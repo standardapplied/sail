@@ -250,7 +250,7 @@ extension WorkbenchView {
             drops(of: tab.id).add(request)
         }
         panel.onDownload = { [weak self, weak view] paths in
-            guard let self, let view, let tab = model.tabs.first(where: { self.tabViews[$0.id] === view }), case let .runner(project, name) = panel.place else { return }
+            guard let self, let view, let tab = model.tabs.first(where: { self.tabViews[$0.id] === view }), case let .runner(project, name) = place else { return }
             drops(of: tab.id).download(DownloadRequest(project: project, workspace: name, paths: paths, folder: downloadsFolder))
         }
         panel.onShowInFinder = { [weak self] in self?.showInFinder($0) }

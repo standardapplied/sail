@@ -510,10 +510,11 @@ final class FilesPanel: NSView {
         case .other: "special file"
         default: "file"
         }
-        let dotted = row.path == unsaved
+        // Made outside the row's autoclosure, which would hold the panel to make it: the list keeps its rows.
+        let dotted = row.path == unsaved, disclose: @MainActor () -> Void = { [weak self] in self?.toggle(row.path) }
         return SailList.Item(
             id: row.path.key, name: row.name, voice: "\(row.name), \(kind)\(new ? ", new" : "")\(dotted ? ", unsaved" : "")",
-            content: TreeRowCell(row, new: new, unsaved: dotted, height: RowStyle.tree.height, direction: direction, look: look) { [weak self] in self?.toggle(row.path) },
+            content: TreeRowCell(row, new: new, unsaved: dotted, height: RowStyle.tree.height, direction: direction, look: look, onDisclose: disclose),
             actions: rowActions(row.path, folder: row.kind == .folder),
             outline: SailList.Outline(level: row.depth, expanded: row.kind == .folder ? row.expanded : nil)
         )
