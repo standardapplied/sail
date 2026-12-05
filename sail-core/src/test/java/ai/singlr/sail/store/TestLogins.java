@@ -18,6 +18,9 @@ public final class TestLogins {
   /** The value every login a test stores holds, so an assertion can look for it anywhere. */
   public static final String VALUE = "sk-test-login-0123456789";
 
+  /** How many logins {@link #store} leaves a person with: one for every harness. */
+  public static final int EACH = Harnesses.all().size();
+
   private TestLogins() {}
 
   /**

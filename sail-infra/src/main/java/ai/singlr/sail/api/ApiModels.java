@@ -1103,16 +1103,17 @@ record AgentModeView(String mode, boolean supported, String reason) implements M
 
 /**
  * One installable agent CLI, for {@code GET /v1/agents}: its member-mode support, declared at the
- * {@link Harness} seam (read only is offered only where the harness enforces it, its refusal
- * travelling so a client greys the option out in the launch gate's words), and its two ways in, as
- * {@link HarnessWaysIn} says them.
+ * {@link Harness} seam (read only is offered only where the harness enforces it, and full only
+ * where Sail starts runs on the harness at all, each refusal travelling so a client greys the
+ * option out in the launch gate's words), and its two ways in, as {@link HarnessWaysIn} says them.
  */
 record AgentView(Harness harness) implements Mappable {
   List<AgentModeView> modes() {
     var refusal = harness.readOnlyRefusal();
+    var runs = harness.runRefusal();
     return List.of(
         new AgentModeView(EngagementMode.READ_ONLY.wire(), refusal.isEmpty(), refusal.orElse(null)),
-        new AgentModeView(EngagementMode.FULL.wire(), true, null));
+        new AgentModeView(EngagementMode.FULL.wire(), runs.isEmpty(), runs.orElse(null)));
   }
 
   @Override

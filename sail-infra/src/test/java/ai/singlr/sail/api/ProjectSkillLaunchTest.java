@@ -230,7 +230,7 @@ class ProjectSkillLaunchTest {
 
     assertEquals(ErrorCode.BAD_REQUEST, refused.failure().errorCode());
     assertEquals(
-        "Unknown agent CLI: 'gemini'. Known agents: claude-code, codex.\n  Check the install list"
+        "Unknown agent CLI: 'gemini'. Known agents: claude-code, codex, antigravity.\n  Check the install list"
             + " in the project's agent section.",
         refused.getMessage());
     assertEquals(SpecStatus.PENDING, loop.specStatus("auth"));

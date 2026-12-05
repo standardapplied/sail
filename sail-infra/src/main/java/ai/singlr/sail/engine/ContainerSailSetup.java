@@ -174,7 +174,7 @@ public final class ContainerSailSetup {
     files.put(SkillCliHelper.SCRIPT_PATH, SkillCliHelper.scriptContent());
     files.put(SpecCliHelper.PROFILE_PATH, SpecCliHelper.profileLine());
     for (var harness : Harnesses.all()) {
-      files.put(harness.hooks().path(), HarnessHooks.render(harness));
+      harness.hooks().ifPresent(hooks -> files.put(hooks.path(), HarnessHooks.render(harness)));
       harness
           .liveSettings()
           .ifPresent(

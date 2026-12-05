@@ -206,7 +206,7 @@ import Testing
         #expect(!sheet.create.isEnabled && sheet.checks.isEmpty && sheet.agentsAgain.superview != nil)
         #expect(Driverless.words(sheet.contentView).contains("Sail could not list the agents: Sail cannot reach the control plane at sail.example.com."))
         Self.press(sheet.agentsAgain)
-        #expect(await RunnerTabTests.until { sheet.checks.count == 2 }, "Try Again listed no agents")
+        #expect(await RunnerTabTests.until { sheet.checks.count == 3 }, "Try Again listed no agents")
         #expect(sheet.checks.allSatisfy(\.checked) && sheet.create.isEnabled && sheet.agentsAgain.superview == nil)
     }
 
@@ -294,7 +294,7 @@ import Testing
         Self.press(create)
         #expect(await RunnerTabTests.until { window.attachedSheet is CreateProjectSheet }, "Create Project opened no sheet")
         let sheet = try #require(window.attachedSheet as? CreateProjectSheet)
-        #expect(sheet.checks.map(\.label) == ["Claude Code", "Codex CLI"] && sheet.checks.allSatisfy(\.checked))
+        #expect(sheet.checks.map(\.label) == ["Claude Code", "Codex CLI", "Antigravity CLI"] && sheet.checks.allSatisfy(\.checked))
         #expect(await server.requests.map(\.route) == ["GET /v1/projects", "GET /v1/agents"])
     }
 

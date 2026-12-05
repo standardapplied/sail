@@ -34,6 +34,40 @@ class HarnessContractTest {
     return Harnesses.all().stream();
   }
 
+  /** The harnesses Sail starts runs on: the ones that run its hooks. */
+  static Stream<Harness> running() {
+    return harnesses().filter(harness -> harness.hooks().isPresent());
+  }
+
+  static Stream<Harness> startedByAPersonOnly() {
+    return harnesses().filter(harness -> harness.hooks().isEmpty());
+  }
+
+  @ParameterizedTest
+  @MethodSource("startedByAPersonOnly")
+  void aHarnessThatRunsNoHooksRefusesARunNamingItself(Harness harness) {
+    var refused =
+        assertThrows(
+            IllegalStateException.class,
+            () -> harness.headless(new Launch(TASK, true, null, null, null, true, null)));
+
+    assertEquals(harness.runRefusal().orElseThrow(), refused.getMessage());
+    assertTrue(refused.getMessage().startsWith(harness.displayName()), refused.getMessage());
+    assertTrue(harness.readOnlyRefusal().isPresent(), harness.yamlName());
+    assertTrue(harness.live(new Harness.LiveLaunch(true, null, null)).isEmpty());
+  }
+
+  @ParameterizedTest
+  @MethodSource("running")
+  void aHarnessThatRunsHooksRefusesNoRun(Harness harness) {
+    assertTrue(harness.runRefusal().isEmpty(), harness.yamlName());
+  }
+
+  @Test
+  void antigravityIsTheOneHarnessSailStartsNoRunOn() {
+    assertEquals(List.of("antigravity"), startedByAPersonOnly().map(Harness::yamlName).toList());
+  }
+
   /** I6: a harness's forms are read from its chat form alone, never from which harness it is. */
   @ParameterizedTest
   @MethodSource("harnesses")
@@ -80,19 +114,19 @@ class HarnessContractTest {
   }
 
   @ParameterizedTest
-  @MethodSource("harnesses")
+  @MethodSource("running")
   void theHookFileNamesEveryRequiredHook(Harness harness) {
-    var declared =
-        harness.hooks().groups().stream().flatMap(group -> group.hooks().stream()).toList();
+    var hooks = harness.hooks().orElseThrow();
+    var declared = hooks.groups().stream().flatMap(group -> group.hooks().stream()).toList();
 
     for (var required : SailHook.required()) {
       assertTrue(declared.contains(required), harness.yamlName() + " runs " + required);
     }
-    assertTrue(harness.hooks().path().startsWith("/home/dev/"), harness.hooks().path());
+    assertTrue(hooks.path().startsWith("/home/dev/"), hooks.path());
   }
 
   @ParameterizedTest
-  @MethodSource("harnesses")
+  @MethodSource("running")
   void headlessWithAMalformedSessionIdThrows(Harness harness) {
     var ex =
         assertThrows(

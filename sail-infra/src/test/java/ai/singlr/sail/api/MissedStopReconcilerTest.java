@@ -486,7 +486,7 @@ class MissedStopReconcilerTest {
 
     assertEquals(List.of("test-project [" + live + "]"), told, "node-b's run is not this box's");
     assertEquals(List.of(), fdes.logins().list("fde_gone000000000000000"));
-    assertEquals(2, fdes.logins().list(kept).size());
+    assertEquals(TestLogins.EACH, fdes.logins().list(kept).size());
   }
 
   /**
@@ -667,9 +667,12 @@ class MissedStopReconcilerTest {
     assertEquals(List.of(), fdes.logins().list(tmp));
     assertEquals(Map.of(), fdes.logins().gitTokens(tmp));
     assertEquals(List.of(), fdes.logins().list(fdes.byHandle("tmp").orElseThrow().id()));
-    assertEquals(2, fdes.logins().list(ada).size());
+    assertEquals(TestLogins.EACH, fdes.logins().list(ada).size());
     assertEquals("disabled", fdes.byHandle("zed").orElseThrow().status());
-    assertEquals(2, fdes.logins().list(zed).size(), "a disabled person main never described keeps");
+    assertEquals(
+        TestLogins.EACH,
+        fdes.logins().list(zed).size(),
+        "a disabled person main never described keeps");
   }
 
   /**

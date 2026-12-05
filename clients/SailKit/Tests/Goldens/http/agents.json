@@ -77,6 +77,41 @@
             ],
             "name": "Your ChatGPT account"
           }
+        },
+        {
+          "display_name": "Antigravity CLI",
+          "kinds": [
+            {
+              "how": [
+                {
+                  "text": "Create an API key at aistudio.google.com/apikey"
+                }
+              ],
+              "kind": "api-key",
+              "label": "API key"
+            }
+          ],
+          "modes": [
+            {
+              "mode": "read_only",
+              "reason": "Antigravity CLI has no harness-enforced read-only session: its plan mode asks the model to plan and stops nothing.",
+              "supported": false
+            },
+            {
+              "mode": "full",
+              "reason": "Antigravity CLI runs as a session a person starts; Sail starts no spec run or room turn on it.",
+              "supported": false
+            }
+          ],
+          "name": "antigravity",
+          "sign_in": {
+            "how": [
+              {
+                "text": "Choose “Google OAuth” when it starts."
+              }
+            ],
+            "name": "Your Google account"
+          }
         }
       ],
       "schema_version": 1

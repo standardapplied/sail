@@ -48,9 +48,11 @@ public final class HarnessHooks {
    * Returns the JSON content that {@link #install} writes for {@code harness}. Pure function, no
    * I/O: the file's settings, then {@code hooks}, one key per event in the order the groups first
    * name it.
+   *
+   * @throws java.util.NoSuchElementException for a harness with no file of hooks
    */
   public static String render(Harness harness) {
-    return render(harness.hooks(), harness);
+    return render(harness.hooks().orElseThrow(), harness);
   }
 
   private static String render(HookFile file, Harness harness) {
@@ -75,14 +77,17 @@ public final class HarnessHooks {
   }
 
   /**
-   * Idempotently writes the hook file of {@code harness} at its declared path in the container, and
-   * its live member's settings file when it has one.
+   * Idempotently writes the hook file of {@code harness} at its declared path in the container,
+   * when it has one, and its live member's settings file when it has one.
    */
   public void install(String container, Harness harness)
       throws IOException, InterruptedException, TimeoutException {
     NameValidator.requireValidProjectName(container);
-    var file = harness.hooks();
-    write(container, file.directory(), file.path(), render(file, harness));
+    var hooks = harness.hooks();
+    if (hooks.isPresent()) {
+      var file = hooks.get();
+      write(container, file.directory(), file.path(), render(file, harness));
+    }
     var live = harness.liveSettings();
     if (live.isPresent()) {
       write(

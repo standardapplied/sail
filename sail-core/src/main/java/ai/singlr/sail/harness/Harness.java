@@ -140,8 +140,9 @@ public interface Harness {
   /**
    * Why the read-only member mode is unavailable for this harness, or empty when the harness
    * enforces one. Declared at the harness seam so the API reports the same reason the launch gate
-   * refuses with, and clients can grey the option out honestly. Every harness supports the full
-   * mode; it buys its authority with the per-turn repo reservation, not a sandbox.
+   * refuses with, and clients can grey the option out honestly. Every harness Sail starts runs on
+   * ({@link #runRefusal}) supports the full mode; it buys its authority with the per-turn repo
+   * reservation, not a sandbox.
    */
   Optional<String> readOnlyRefusal();
 
@@ -406,8 +407,26 @@ public interface Harness {
   /** A line of advice printed before an interactive session, when the harness has one. */
   Optional<String> interactiveTip();
 
-  /** The file of hooks that runs sail's scripts at this harness's events. */
-  HookFile hooks();
+  /**
+   * The file of hooks that runs sail's scripts at this harness's events, or empty for a harness
+   * that cannot run them: a run is watched through its hooks, so Sail starts none on such a harness
+   * ({@link #runRefusal}).
+   */
+  Optional<HookFile> hooks();
+
+  /**
+   * Why Sail starts no run of its own on this harness, a spec's or a room's, or empty when it does:
+   * declared at the harness seam so every door refuses in the same words, as {@link #headless}
+   * does.
+   */
+  default Optional<String> runRefusal() {
+    return hooks().isPresent()
+        ? Optional.empty()
+        : Optional.of(
+            displayName()
+                + " runs as a session a person starts; Sail starts no spec run or room turn on"
+                + " it.");
+  }
 
   /**
    * Whether a recorded session id is safe to interpolate into a shell command. Session ids arrive

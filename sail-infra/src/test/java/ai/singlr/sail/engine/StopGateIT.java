@@ -114,7 +114,7 @@ class StopGateIT extends AbstractIncusIT {
                     "grep -F "
                         + SailStopGate.SCRIPT_PATH
                         + " "
-                        + Harnesses.of("codex").hooks().path()));
+                        + Harnesses.of("codex").hooks().orElseThrow().path()));
         assertTrue(
             codexHooks.ok(),
             "the installed codex hooks.json must wire the stop gate: " + codexHooks.stderr());

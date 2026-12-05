@@ -172,6 +172,59 @@
             "message": "Codex CLI is not installed in harbor's workspaces; its agent installation lists Claude Code."
           },
           "unavailable": "Not installed in harbor"
+        },
+        {
+          "display": "Antigravity CLI",
+          "forms": [
+            "terminal"
+          ],
+          "harness": "antigravity",
+          "inside": false,
+          "kinds": [
+            {
+              "how": [
+                {
+                  "text": "Create an API key at aistudio.google.com/apikey"
+                }
+              ],
+              "kind": "api-key",
+              "label": "API key"
+            }
+          ],
+          "mode_default": "default",
+          "modes": [
+            {
+              "about": "Uses Antigravity's default mode.",
+              "label": "Antigravity's own",
+              "mode": "default",
+              "risky": false
+            },
+            {
+              "about": "Edits files without asking; asks before commands.",
+              "label": "Accept edits",
+              "mode": "accept-edits",
+              "risky": false
+            },
+            {
+              "about": "Plans before it writes code.",
+              "label": "Plan",
+              "mode": "plan",
+              "risky": false
+            },
+            {
+              "about": "Runs everything without asking.",
+              "label": "Skip permissions",
+              "mode": "skip-permissions",
+              "risky": true
+            }
+          ],
+          "refusal": {
+            "action": "An admin adds antigravity to harbor's agent install list and builds its template again.",
+            "code": "harness_not_installed",
+            "field_errors": [],
+            "message": "Antigravity CLI is not installed in harbor's workspaces; its agent installation lists Claude Code."
+          },
+          "unavailable": "Not installed in harbor"
         }
       ],
       "owner": "uday",

@@ -83,7 +83,7 @@ class HarnessHooksGoldenTest {
   void claudeCodeHookFile() {
     var claudeCode = Harnesses.of("claude-code");
 
-    assertEquals("/home/dev/.sail/claude-settings.json", claudeCode.hooks().path());
+    assertEquals("/home/dev/.sail/claude-settings.json", claudeCode.hooks().orElseThrow().path());
     assertEquals(CLAUDE_CODE_HOOKS, HarnessHooks.render(claudeCode));
   }
 
@@ -91,7 +91,7 @@ class HarnessHooksGoldenTest {
   void codexHookFile() {
     var codex = Harnesses.of("codex");
 
-    assertEquals("/home/dev/.codex/hooks.json", codex.hooks().path());
+    assertEquals("/home/dev/.codex/hooks.json", codex.hooks().orElseThrow().path());
     assertEquals(CODEX_HOOKS, HarnessHooks.render(codex));
   }
 }

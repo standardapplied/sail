@@ -304,7 +304,7 @@ class MainRebuiltRoundTest {
 
     round();
 
-    assertEquals(2, new FdeStore(nodeDb).logins().list(ada).size());
+    assertEquals(TestLogins.EACH, new FdeStore(nodeDb).logins().list(ada).size());
     assertEquals(specIds(serving.db()), specIds(nodeDb));
   }
 

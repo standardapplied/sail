@@ -104,20 +104,20 @@ import Testing
     /// and the key's name; the harness's further names are rows of their own.
     @Test func aRowPerListedHarnessWithItsDefaultKey() throws {
         let rows = AccountPage.keyRows(try Self.agents(), logins: try Self.logins("logins-with-a-default"))
-        #expect(rows.map(\.display) == ["Claude Code", "Codex CLI"] && rows.map(\.monogram) == ["Cl", "Co"])
-        #expect(rows.map(\.detail) == ["API key “default”", "API key “work”"])
-        #expect(rows.map(\.login) == ["default", "work"] && rows.map(\.agent.harness) == ["claude-code", "codex"])
+        #expect(rows.map(\.display) == ["Claude Code", "Codex CLI", "Antigravity CLI"] && rows.map(\.monogram) == ["Cl", "Co", "An"])
+        #expect(rows.map(\.detail) == ["API key “default”", "API key “work”", "No key"])
+        #expect(rows.map(\.login) == ["default", "work", nil] && rows.map(\.agent.harness) == ["claude-code", "codex", "antigravity"])
         let none = AccountPage.keyRows(try Self.agents(), logins: try Self.logins("logins-no-default"))
-        #expect(none.map(\.display) == ["Claude Code", "Claude Code", "Codex CLI"])
-        #expect(none.map(\.detail) == ["No key", "API key “home” · not in use", "API key “work”"])
-        #expect(none.map(\.login) == [nil, "home", "work"] && Set(none.map(\.id)).count == 3)
+        #expect(none.map(\.display) == ["Claude Code", "Claude Code", "Codex CLI", "Antigravity CLI"])
+        #expect(none.map(\.detail) == ["No key", "API key “home” · not in use", "API key “work”", "No key"])
+        #expect(none.map(\.login) == [nil, "home", "work", nil] && Set(none.map(\.id)).count == 4)
     }
 
     /// Add Key on a harness with no key in use and Replace on its default; a key not in use offers
     /// Remove alone, so replacing never changes which key new sessions take.
     @Test func onlyTheKeyInUseIsReplacedAndAKeyNotInUseIsOnlyRemoved() throws {
         let rows = AccountPage.keyRows(try Self.agents(), logins: try Self.logins("logins-no-default"))
-        #expect(rows.map(\.login) == [nil, "home", "work"] && rows.map(\.stores) == [true, false, true], "\(rows.map(\.detail))")
+        #expect(rows.map(\.login) == [nil, "home", "work", nil] && rows.map(\.stores) == [true, false, true, true], "\(rows.map(\.detail))")
         #expect(AccountPage.keyRows(try Self.agents(), logins: []).allSatisfy(\.stores))
     }
 
@@ -130,7 +130,7 @@ import Testing
         #expect(rows.map(\.agent.harness) == ["codex"], "a key row names a harness the server did not list: \(rows.map(\.display))")
         #expect(rows.map(\.detail) == ["API key “work”"], "a key of a harness not listed is said: \(rows.map(\.detail))")
         let renamed = try Exchange("agents").altered(at: ["agents", 1, "display_name"], to: "Tide")
-        #expect(AccountPage.keyRows(try Endpoint.knownAgents.decode(response(renamed)).agents, logins: []).map(\.display) == ["Claude Code", "Tide"])
+        #expect(AccountPage.keyRows(try Endpoint.knownAgents.decode(response(renamed)).agents, logins: []).map(\.display) == ["Claude Code", "Tide", "Antigravity CLI"])
         let noSignIn = try Exchange("agents").altered(at: ["agents", 1, "sign_in"], to: nil)
         #expect(AccountPage.keyRows(try Endpoint.knownAgents.decode(response(noSignIn)).agents, logins: []).last?.detail == "No key")
     }
@@ -145,7 +145,7 @@ import Testing
     /// name asks for itself. No key's value or fingerprint is ever said.
     @Test func removingAKeyAsksSayingWhatIsLeft() throws {
         let rows = AccountPage.keyRows(try Self.agents(), logins: try Self.logins("logins-no-default"))
-        try #require(rows.count == 3, "rows: \(rows.map(\.detail))")
+        try #require(rows.count == 4, "rows: \(rows.map(\.detail))")
         #expect(rows[0].removing == nil, "a row with no key offers a removal")
         #expect(rows[1].removing == AccountPage.Question(title: "Remove the Claude Code key “home”?", body: "Sessions already running keep it until they end."))
         #expect(rows[2].removing == AccountPage.Question(

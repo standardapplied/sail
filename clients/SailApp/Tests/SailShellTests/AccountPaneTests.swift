@@ -582,7 +582,7 @@ actor Desk: Transport {
             guard case let .head(title, count, _, _, _)? = list.entries.first else { return "none" }
             return "\(title) \(count.map(String.init) ?? "-")"
         }
-        #expect(heads == ["Passkeys 2", "Keys 3"], "the lists start with \(heads)")
+        #expect(heads == ["Passkeys 2", "Keys 4"], "the lists start with \(heads)")
         #expect(pane.planeHead.superview === pane.planeFrame && pane.planeHead.accessibilityLabel() == "Control plane", "the control plane is headed \(pane.planeHead.accessibilityLabel() ?? "nothing")")
         #expect(pane.planeHead.frame.maxY <= pane.planeRow.frame.minY, "the head \(pane.planeHead.frame) is not over the row \(pane.planeRow.frame)")
     }
@@ -594,7 +594,7 @@ actor Desk: Transport {
         defer { window.orderOut(nil) }
         let font = NSFont.interface(.small), line = Double(NSLayoutManager().defaultLineHeight(for: font))
         let rows = try Self.rows(pane)
-        try #require(rows.count == 7, "\(rows.count) rows: \(pane.text)")
+        try #require(rows.count == 8, "\(rows.count) rows: \(pane.text)")
         for row in rows {
             #expect(Double(row.detail.frame.height) < 1.5 * line, "\(row.title.stringValue): \"\(row.detail.stringValue)\" is \(row.detail.frame.height) pt high in \(row.detail.frame.width) pt")
         }
@@ -638,18 +638,18 @@ actor Desk: Transport {
         let desk = try Desk(Self.goldens)
         let (pane, window) = try await Self.signedIn(desk)
         defer { window.orderOut(nil) }
-        try #require(Self.names(pane.passkeyList) == ["Sail for Mac", "Sail for iPhone"] && Self.names(pane.keyList) == ["Claude Code", "Claude Code", "Codex CLI"], "\(pane.text)")
+        try #require(Self.names(pane.passkeyList) == ["Sail for Mac", "Sail for iPhone"] && Self.names(pane.keyList) == ["Claude Code", "Claude Code", "Codex CLI", "Antigravity CLI"], "\(pane.text)")
         #expect(pane.text.contains("Sail for Mac · This Mac · last used 11 November"), "\(pane.text)")
         #expect(pane.text.contains("Claude Code · No key\nClaude Code · API key “home” · not in use"), "\(pane.text)")
         let actions = Self.items(pane.keyList).map { $0.actions.map(\.title) }
-        #expect(actions == [["Add Key"], ["Remove"], ["Replace", "Remove"]], "a key not in use offers more than Remove: \(actions)")
+        #expect(actions == [["Add Key"], ["Remove"], ["Replace", "Remove"], ["Add Key"]], "a key not in use offers more than Remove: \(actions)")
         let first = try #require(pane.keyList.rowView(atRow: 1, makeIfNecessary: true)?.view(atColumn: 0) as? NSView)
         let offered = WorkspacesViewTests.found(SailButton.self, in: first).filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.title)
         #expect(offered == ["Add Key"], "the row with no key offers \(offered)")
         try await desk.answer("logins-with-a-default")
         pane.load()
         await pane.loading?.value
-        #expect(Self.names(pane.keyList) == ["Claude Code", "Codex CLI"])
+        #expect(Self.names(pane.keyList) == ["Claude Code", "Codex CLI", "Antigravity CLI"])
         #expect(try Self.item("Codex CLI", in: pane.keyList).actions.map(\.title) == ["Replace", "Remove"])
     }
 
@@ -710,7 +710,7 @@ actor Desk: Transport {
         try #require(pane.keys.value != nil, "the keys failed: \(pane.keys.failure ?? [])")
         pane.layoutSubtreeIfNeeded()
         #expect(transport.routes.contains("GET /v1/passkeys") && pane.passkeys.waiting && !pane.passkeyMark.isHidden, "the passkeys answered before the keys were drawn")
-        #expect(pane.keyMark.isHidden && Self.names(pane.keyList) == ["Claude Code", "Claude Code", "Codex CLI"])
+        #expect(pane.keyMark.isHidden && Self.names(pane.keyList) == ["Claude Code", "Claude Code", "Codex CLI", "Antigravity CLI"])
         transport.release()
         await pane.loading?.value
         #expect(Self.names(pane.passkeyList).count == 2)
@@ -732,7 +732,7 @@ actor Desk: Transport {
         pane.load()
         await pane.loading?.value
         await older?.value
-        #expect(!drawn.contains(["Claude Code", "Claude Code", "Codex CLI"]) && Self.names(pane.keyList) == ["Claude Code", "Codex CLI"], "the older load's late answer was drawn: \(drawn)")
+        #expect(!drawn.contains(["Claude Code", "Claude Code", "Codex CLI", "Antigravity CLI"]) && Self.names(pane.keyList) == ["Claude Code", "Codex CLI", "Antigravity CLI"], "the older load's late answer was drawn: \(drawn)")
     }
 
     /// Gone from view, the load under way is stopped and its answer dropped, and nothing asks again
@@ -994,7 +994,7 @@ actor Desk: Transport {
         if rightToLeft { Self.direct(pane) }
         pane.show()
         let rows = try Self.rows(pane)
-        try #require(rows.count == 7, "\(pane.text)")
+        try #require(rows.count == 8, "\(pane.text)")
         let frame = pane.planeFrame.convert(pane.planeFrame.bounds, to: pane), inset = 1 + RowStyle.list.leading
         let edge = rightToLeft ? Double(frame.maxX) - inset : Double(frame.minX) + inset
         let tiles = rows.map { row in row.convert(row.tileBox, to: pane) }.map { Double(rightToLeft ? $0.maxX : $0.minX) }
@@ -1130,7 +1130,7 @@ actor Desk: Transport {
         let (pane, window) = try await Self.signedIn(try Desk(Self.goldens))
         defer { window.orderOut(nil) }
         let rows = try Self.rows(pane)
-        try #require(rows.count == 7, "\(pane.text)")
+        try #require(rows.count == 8, "\(pane.text)")
         for row in rows {
             #expect(!row.title.isSelectable && !row.detail.isSelectable, "\(row.title.stringValue)'s words can be selected")
         }
@@ -1221,11 +1221,11 @@ actor Desk: Transport {
         pane.show()
         window.setContentSize(NSSize(width: width, height: Double(ShellApp.leastFrame.height)))
         let rows = try Self.rows(pane)
-        try #require(rows.count == 7 && pane.ending?.soon == (state != "connected") && !pane.signInAgain.isHidden == (state != "connected"), "\(pane.text)")
+        try #require(rows.count == 8 && pane.ending?.soon == (state != "connected") && !pane.signInAgain.isHidden == (state != "connected"), "\(pane.text)")
         #expect(pane.planeRow.title.stringValue == "sail.standardapplied.com" && pane.planeRow.detail.stringValue == pane.ending?.said)
         let cut = rows.flatMap(Self.cut)
         #expect(cut.isEmpty, "cut short: \(cut)")
-        for (row, group) in zip(rows, [pane.planeFrame] + [ListFrame](repeating: pane.passkeyFrame, count: 2) + [ListFrame](repeating: pane.keyFrame, count: 3) + [pane.workFrame]) {
+        for (row, group) in zip(rows, [pane.planeFrame] + [ListFrame](repeating: pane.passkeyFrame, count: 2) + [ListFrame](repeating: pane.keyFrame, count: 4) + [pane.workFrame]) {
             let box = row.convert(row.bounds, to: group)
             #expect(group.bounds.contains(box), "\(row.title.stringValue) at \(box) runs out of its group's \(group.bounds)")
             let tile = row.tileBox, title = row.title.frame, detail = row.detail.frame
