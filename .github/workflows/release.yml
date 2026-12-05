@@ -3,8 +3,8 @@ name: Release
 on:
   push:
     tags: ['v*']
-  # Dispatched from a tag, it is that tag's release. Dispatched from a branch, it publishes the
-  # binaries but ships no app: the app's check fails, its version being no tag's.
+  # Dispatched from a tag, it is that tag's release. Dispatched from a branch, it publishes nothing:
+  # the app's check fails, its version being no tag's, and the release waits on the app.
   workflow_dispatch:
 
 permissions:
@@ -140,7 +140,8 @@ jobs:
 
   # The app of this release, its zip this run's artifact: clients.yml's app job, bundling the
   # sail-darwin-arm64 the build above made and signed, checked against its published sha256 and its
-  # signature first, so the app and the release ship one binary.
+  # signature first, so the app and the release ship one binary. Signed with Developer ID and
+  # notarized, or the job fails: the release publishes it, and an app follows its server's release.
   app:
     needs: [ci-passed, folded, build]
     permissions:
@@ -152,14 +153,39 @@ jobs:
     secrets: inherit
 
   release:
-    needs: [ci-passed, folded, build]
+    needs: [ci-passed, folded, build, app]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # actions: read, to download the app's zip from the artifact service by its id.
+    permissions:
+      actions: read
+      contents: write
     steps:
       # The two binaries' artifacts alone, never the app's or its reports, which the same run holds.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: sail-*
+
+      # The zip the app job notarized and checked as Finder unpacks it, asked of GitHub's artifact
+      # API by its id and published as Sail-<version>.zip, the name an app asks for when its
+      # server is this version; its bytes must be the upload's digest.
+      - name: The app, named for this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ needs.app.outputs.app-artifact }}
+          DIGEST: ${{ needs.app.outputs.app-digest }}
+        run: |
+          [[ -n $ARTIFACT && -n $DIGEST ]] || { echo "::error::the app job handed back no zip"; exit 1; }
+          mkdir app
+          zip="app/Sail-${GITHUB_REF_NAME#v}.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" > "$zip"
+          got=$(sha256sum "$zip" | cut -d ' ' -f 1)
+          if [[ $got != "${DIGEST#sha256:}" ]]; then
+            echo "::error::the app's download is SHA-256 $got and its upload's digest ${DIGEST#sha256:}: it is not the zip the app job made"
+            exit 1
+          fi
+          echo "$got" > "$zip.sha256"
+          echo "$zip: $(stat -c %s "$zip") bytes, SHA-256 $got"
 
       - name: Create short Linux alias
         run: |
@@ -180,6 +206,8 @@ jobs:
             sail-darwin-arm64/sail-darwin-arm64
             sail-darwin-arm64/sail-darwin-arm64.sha256
             sail-darwin-arm64/sail-darwin-arm64.cosign.bundle
+            app/Sail-*.zip
+            app/Sail-*.zip.sha256
           generate_release_notes: true
           body: |
             ### Verifying this release
@@ -196,3 +224,5 @@ jobs:
             ```
 
             The `.sha256` files remain for a plain checksum check.
+
+            `Sail-<version>.zip` is the Mac app, signed with Developer ID and notarized by Apple.

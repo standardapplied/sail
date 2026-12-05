@@ -5914,7 +5914,10 @@ on it).
 A release calls the workflow for this job alone (`release.yml`'s `app`): its app bundles the
 `sail-darwin-arm64` the release built and signed in the same run, used only once its sha256 is the
 published one and its cosign signature is `release.yml`'s at that tag, so the app and the release
-ship one binary, built and attested once; the app's zip is that run's artifact. The check also
+ship one binary, built and attested once; the app's zip is that run's artifact, which the release
+job waits for and publishes as `Sail-<version>.zip` with its `.sha256`, once the bytes it downloads
+by the artifact's id are the upload's digest. A release without the signing secrets fails at the
+app's first step rather than publish an unsigned app, and so publishes nothing. The check also
 asserts the binary's version is the tag's and its minimum macOS no newer than the app's
 `LSMinimumSystemVersion` (`ci/check min-macos`, which every PR's `host` job runs too). The job that
 builds this commit's darwin `sail` (`host`), the SailKit jobs and the drive do not run in a release:
