@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * A second harness, for tests alone, whose wire is JSON-RPC 2.0 a message a line, as an ACP agent's
@@ -228,13 +229,13 @@ final class RpcChat implements HarnessChat {
     }
 
     @Override
-    public String interrupt(String id) {
-      return notification("cancel", object("session", session));
+    public Optional<String> interrupt(String id) {
+      return Optional.of(notification("cancel", object("session", session)));
     }
 
     @Override
-    public String mode(String id, String mode) {
-      return request(id, "mode", object("session", session, "mode", mode));
+    public Optional<String> mode(String id, String mode) {
+      return Optional.of(request(id, "mode", object("session", session, "mode", mode)));
     }
 
     @Override

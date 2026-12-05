@@ -209,9 +209,6 @@ let chatCalls: [String: @Sendable (SailClient) async throws -> Void] = [
     "refusal-chat-mode-not-offered": {
         _ = try await $0.send(asRecorded(.post, Route.workspace("berth", project: "harbor") + ["chats"], json: #"{"harness":"claude-code","mode":"bypassPermissions"}"#) as Endpoint<ChatOpened>)
     },
-    "refusal-chat-no-chat-form": {
-        _ = try await $0.send(asRecorded(.post, Route.workspace("berth", project: "harbor") + ["chats"], json: #"{"harness":"codex","mode":"full-access"}"#) as Endpoint<ChatOpened>)
-    },
 ]
 
 /// The answer to the two questions of the server's golden chat: `colors` chosen, the size in the
@@ -248,7 +245,6 @@ let chatRefusals: [String: ErrorCode] = [
     "refusal-chat-mode-not-offered": .invalidRequest,
     "refusal-chat-mode-not-yours": .notFound,
     "refusal-chat-mode-turn-open": .turnOpen,
-    "refusal-chat-no-chat-form": .invalidRequest,
     "refusal-chat-not-found": .notFound,
     "refusal-chat-not-your-workspace": .notYourWorkspace,
     "refusal-chat-request-answered": .requestAnswered,
@@ -493,14 +489,14 @@ func answer<Response>(
         }
     }
 
-    /// On a box with no terminal door the server offers Claude Code alone, for a chat, and the app
+    /// On a box with no terminal door the server offers each harness for a chat alone, and the app
     /// reads that offer as it reads it beside a door but for its forms and its chat's sign-in, which
     /// are the server's: it holds no rule of doors.
     @Test func whatCanStartOnABoxWithNoTerminalDoorIsReadAsAnswered() throws {
         let agents = Endpoint.agents(workspace: "dock", project: "harbor")
         let doorless = try agents.decode(response(try Exchange("workspace-agents-dock-no-terminal-door")))
         let withDoor = try agents.decode(response(try Exchange("workspace-agents-dock")))
-        #expect(doorless.refusal == nil && doorless.offered.map(\.harness) == ["claude-code"])
+        #expect(doorless.refusal == nil && doorless.offered.map(\.harness) == ["claude-code", "codex"] && doorless.offered.allSatisfy { $0.forms == [.known(.chat)] })
         #expect(withDoor.offered.map(\.harness) == ["claude-code", "codex"])
         let (alone, beside) = (try #require(doorless.offered.first), try #require(withDoor.offered.first))
         #expect(alone.forms == [.known(.chat)] && beside.forms == [.known(.terminal), .known(.chat)])

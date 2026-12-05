@@ -22,9 +22,9 @@ import Testing
     }
 
     /// Scenario 10's other half and invariant 6: a Chat person sees Claude Code in its chat modes
-    /// and no Shell; Codex, which does not chat, is not listed; starting opens a chat.
+    /// and no Shell; a harness that does not chat is not listed; starting opens a chat.
     @Test func aChatPersonIsOfferedChatsAlone() async throws {
-        let (view, window, panel) = try await Self.opened("chat")
+        let (view, window, panel) = try await Self.opened("chat", agents: try Exchange("workspace-agents-dock").terminalOnly("codex"))
         defer { window.orderOut(nil) }
         let words = panel.view.words
         #expect(words.contains("Claude Code") && !words.contains("Codex") && !words.contains(NewSessionWords.shell), "offered \(words)")
@@ -107,10 +107,7 @@ import Testing
 
     /// A Chat person where no harness chats is told so in one line, and offered nothing to start.
     @Test func aChatPersonWhereNothingChatsIsToldSo() async throws {
-        let dock = try Exchange("workspace-agents-dock")
-        let body = try JSONSerialization.jsonObject(with: dock.body) as? [String: Any]
-        let codex = (body?["offered"] as? [[String: Any]])?.filter { $0["harness"] as? String == "codex" } ?? []
-        let (_, window, panel) = try await Self.opened("chat", agents: try dock.altered(at: ["offered"], to: codex))
+        let (_, window, panel) = try await Self.opened("chat", agents: try Exchange("workspace-agents-dock").terminalOnly("claude-code").terminalOnly("codex"))
         defer { window.orderOut(nil) }
         #expect(panel.view.words.contains(NewSessionWords.noChat), "said \(panel.view.words)")
         #expect(panel.view.primary == nil)

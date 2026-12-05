@@ -166,18 +166,25 @@ final class Codex implements Harness {
    * 0644}, every exported variable in it (codex-cli 0.163 and 0.170).
    */
   private static String provider(LoginKind kind) {
-    var id = providerId();
-    return " -c model_provider="
-        + id
-        + " -c 'model_providers."
-        + id
-        + "={name=\"OpenAI\", base_url=\""
-        + OPENAI_API
-        + "\", env_key=\""
-        + kind.variable()
-        + "\", wire_api=\"responses\"}' -c 'shell_environment_policy.set."
-        + kind.variable()
-        + "=\"\"'";
+    var options = providerOptions(providerId(), kind.variable());
+    return " -c " + options.get(0) + " -c '" + options.get(1) + "' -c '" + options.get(2) + "'";
+  }
+
+  /**
+   * The values of the {@code -c} options that declare the provider {@code id}, its key read from
+   * {@code variable}: the provider chosen, its table, and the variable emptied in Codex's shells.
+   */
+  static List<String> providerOptions(String id, String variable) {
+    return List.of(
+        "model_provider=" + id,
+        "model_providers."
+            + id
+            + "={name=\"OpenAI\", base_url=\""
+            + OPENAI_API
+            + "\", env_key=\""
+            + variable
+            + "\", wire_api=\"responses\"}",
+        "shell_environment_policy.set." + variable + "=\"\"");
   }
 
   /**
@@ -186,7 +193,7 @@ final class Codex implements Harness {
    * received the key, 0.163, measured), so each launch draws its own. A session resumed under
    * another id than it started with resumes, its earlier turns sent with the next (measured).
    */
-  private static String providerId() {
+  static String providerId() {
     var drawn = new byte[6];
     RANDOM.nextBytes(drawn);
     return "sail_" + HexFormat.of().formatHex(drawn);
@@ -213,6 +220,17 @@ final class Codex implements Harness {
         1,
         Remedy.of("Sign in in your browser with the code shown here."),
         List.of("auth.openai.com"));
+  }
+
+  /** Its chat, in the terminal's one mode, a stored key handed in its login kind's variable. */
+  @Override
+  public Optional<HarnessChat> chat() {
+    return Optional.of(
+        new CodexChat(
+            displayName(),
+            modes(),
+            loginKinds().getFirst().variable(),
+            CodexChat.TAKES_WORKSPACE_SIGN_IN));
   }
 
   /** Its own store, where {@code codex login} keeps a ChatGPT sign-in or a key. */

@@ -191,7 +191,9 @@ final class ChatProcess {
    */
   private long stopTurn() {
     stopAsked = timing.clock().get();
-    return hand(wire.interrupt(Ids.newId().toString()), broken, NOTHING, NOTHING);
+    return wire.interrupt(Ids.newId().toString())
+        .map(line -> hand(line, broken, NOTHING, NOTHING))
+        .orElse(0L);
   }
 
   /**
@@ -348,13 +350,14 @@ final class ChatProcess {
     if (this.turnOpen) {
       throw turnOpen;
     }
-    if (!writable()) {
+    var request = Ids.newId().toString();
+    var line = writable() ? wire.mode(request, mode) : Optional.<String>empty();
+    if (line.isEmpty()) {
       log.said(null, mode);
       return log.log(new ChatWire.ModeSet(mode, null, by));
     }
-    var request = Ids.newId().toString();
     var seq = log.log(new ChatWire.ModeSet(mode, request, by));
-    hand(wire.mode(request, mode), broken, NOTHING, () -> log.said(null, mode));
+    hand(line.get(), broken, NOTHING, () -> log.said(null, mode));
     return seq;
   }
 

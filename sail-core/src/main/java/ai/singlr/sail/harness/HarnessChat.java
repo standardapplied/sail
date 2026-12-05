@@ -94,11 +94,18 @@ public interface HarnessChat {
      */
     List<String> message(String text, List<Image> images);
 
-    /** The line that stops the turn in progress, named {@code id} where the harness names one. */
-    String interrupt(String id);
+    /**
+     * The line that stops the turn in progress, named {@code id} where the harness names one: none
+     * while the harness has no turn it can stop yet, whose wire then asks for the stop itself as
+     * soon as it has ({@link Heard#stop}).
+     */
+    Optional<String> interrupt(String id);
 
-    /** The line that puts the process in {@code mode} between turns, asked as {@code id}. */
-    String mode(String id, String mode);
+    /**
+     * The line that puts the process in {@code mode} between turns, asked as {@code id}: none for a
+     * harness that is told nothing of it, whose mode it is from then on.
+     */
+    Optional<String> mode(String id, String mode);
 
     /**
      * The line that puts the process on {@code model} between turns, asked as {@code id}: one of
@@ -119,13 +126,15 @@ public interface HarnessChat {
   /**
    * One chat's launch: the mode it starts in, by the harness's own name, an optional model, the
    * recorded conversation to resume ({@code null} for a fresh one) and the folder beyond its
-   * workspace it reads without asking ({@code reads}, {@code null} for none). A fresh chat starts
-   * in one of the chat {@link #modes}, the one a person chose; a resumed chat starts in the mode
-   * its harness last said it was in, not the one it first started in, even one that is no chat mode
-   * (a workspace's settings may set another default): it is the harness's own word, so it is passed
-   * on as it is, once it is known to be a mode's name and no option.
+   * workspace it reads without asking ({@code reads}, {@code null} for none), and whether it is
+   * handed a person's stored key ({@code stored}) rather than signing in as the workspace is, which
+   * a harness that takes a key only as its launch declares needs to know. A fresh chat starts in
+   * one of the chat {@link #modes}, the one a person chose; a resumed chat starts in the mode its
+   * harness last said it was in, not the one it first started in, even one that is no chat mode (a
+   * workspace's settings may set another default): it is the harness's own word, so it is passed on
+   * as it is, once it is known to be a mode's name and no option.
    */
-  record Launch(String mode, String model, String resumeSessionId, String reads) {
+  record Launch(String mode, String model, String resumeSessionId, String reads, boolean stored) {
 
     /**
      * A folder of the dev user's home, by its whole path: no part of it {@code .} or {@code ..}.
@@ -167,9 +176,9 @@ public interface HarnessChat {
       }
     }
 
-    /** A launch that reads no folder beyond its workspace. */
+    /** A launch that reads no folder beyond its workspace, signed in as the workspace is. */
     public Launch(String mode, String model, String resumeSessionId) {
-      this(mode, model, resumeSessionId, null);
+      this(mode, model, resumeSessionId, null, false);
     }
 
     /** The recorded conversation this launch resumes, or empty for a fresh one. */

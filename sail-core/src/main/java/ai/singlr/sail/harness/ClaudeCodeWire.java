@@ -13,6 +13,7 @@ import ai.singlr.sail.engine.LiveStream.Step;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Claude Code's side of a chat process's pipes: its streaming mode as {@link LiveStream} reads it,
@@ -93,13 +94,13 @@ final class ClaudeCodeWire implements HarnessChat.Wire {
   }
 
   @Override
-  public String interrupt(String id) {
-    return LiveChat.interrupt(id);
+  public Optional<String> interrupt(String id) {
+    return Optional.of(LiveChat.interrupt(id));
   }
 
   @Override
-  public String mode(String id, String mode) {
-    return LiveChat.setMode(id, mode);
+  public Optional<String> mode(String id, String mode) {
+    return Optional.of(LiveChat.setMode(id, mode));
   }
 
   @Override

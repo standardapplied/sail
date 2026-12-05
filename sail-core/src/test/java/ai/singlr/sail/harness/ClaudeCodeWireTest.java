@@ -17,6 +17,7 @@ import ai.singlr.sail.engine.LiveStream;
 import ai.singlr.sail.engine.Recorded;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -174,8 +175,8 @@ class ClaudeCodeWireTest {
         List.of(LiveStream.userMessage("look", image)),
         WIRE.message("look", List.of(new HarnessChat.Image(image.mediaType(), image.data()))),
         "an image a message carries goes as an image block, before its words");
-    assertEquals(LiveChat.interrupt("stop-1"), WIRE.interrupt("stop-1"));
-    assertEquals(LiveChat.setMode("mode-1", "plan"), WIRE.mode("mode-1", "plan"));
+    assertEquals(Optional.of(LiveChat.interrupt("stop-1")), WIRE.interrupt("stop-1"));
+    assertEquals(Optional.of(LiveChat.setMode("mode-1", "plan")), WIRE.mode("mode-1", "plan"));
     assertEquals(
         LiveChat.initialize("initialize"),
         WIRE.opening().getFirst(),

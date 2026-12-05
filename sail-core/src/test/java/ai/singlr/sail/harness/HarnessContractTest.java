@@ -47,15 +47,17 @@ class HarnessContractTest {
         harness.yamlName());
   }
 
-  /** I6, I7: Claude Code chats, signing in inside at the owner's default; Codex not until S4. */
+  /** I6, I7: Claude Code and Codex each chat, signing in inside at the owner's default. */
   @Test
   @Timeout(value = 60, unit = TimeUnit.SECONDS)
-  void claudeCodeChatsAndSignsInInsideAndCodexOnlyRunsInATerminal() {
+  void claudeCodeAndCodexEachChatAndSignInInside() {
     var claude = Harnesses.of("claude-code");
 
     assertEquals(List.of(SessionForm.TERMINAL, SessionForm.CHAT), claude.forms());
     assertTrue(claude.chat().orElseThrow().signsInInside());
-    assertEquals(List.of(SessionForm.TERMINAL), Harnesses.of("codex").forms());
+    var codex = Harnesses.of("codex");
+    assertEquals(List.of(SessionForm.TERMINAL, SessionForm.CHAT), codex.forms());
+    assertTrue(codex.chat().orElseThrow().signsInInside());
     assertEquals(
         List.of(SessionForm.TERMINAL),
         StubHarness.loggingInThrough("claude-code", OptionalInt.empty()).forms(),

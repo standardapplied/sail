@@ -4789,6 +4789,26 @@ before the close; and a line the harness has not taken `ChatTiming.stopBound` af
 (never counting the time it waited behind others) ends the process, its turn cut in that line's
 words (an answer's "…did not get your answer…").
 
+**Codex's chat.** `CodexChat` runs `codex app-server`, one process a chat, and `CodexWire` speaks
+its JSON-RPC lines: `initialize`, then `initialized`, `model/list` and `thread/start` (or
+`thread/resume` for the conversation a launch names), always `approvalPolicy: never` with `sandbox:
+danger-full-access`, the terminal's one mode, in which 0.163 was recorded asking nothing; a request
+it did make is refused at once and said as unreadable. A message said before the thread is named is
+held, and asks nothing while the opening is unanswered; a turn is `turn/start` … `turn/completed`,
+whose status says completed, interrupted or failed (an HTTP 401 or `unauthorized` is a refused
+sign-in, `usageLimitExceeded` a limit, resetting when `account/rateLimits/updated` last said). Its
+words stream (`item/agentMessage/delta`). A stop is `turn/interrupt` only once `turn/started` was
+heard: before that Codex was recorded refusing it and running on, so the wire writes nothing and
+asks as the turn starts (`Wire.interrupt` and `Wire.mode` may write no line; a mode change in its
+one mode writes none). A retry (`error` with `willRetry`) and a compaction are the neutral notices;
+reasoning, plans, sub-agent calls and every item or notice not named are no row. A search is a row
+at its end, since its start names no query. A model has no request of its own: it is checked
+against `model/list` and rides the next `turn/start`. A stored key is handed as the terminal's is
+(`Codex.providerOptions`, an id drawn for the launch, which a resumed thread is told, since Codex
+refuses a thread whose provider is gone); `HarnessChat.Launch.stored` says whether one is. Whether
+a chat may run on the workspace's own ChatGPT sign-in or on a stored key only is one line,
+`CodexChat.TAKES_WORKSPACE_SIGN_IN`. Recordings: `sail-core/src/test/resources/ai/singlr/sail/harness/codex-chat/`.
+
 **One conversation, one process.** Every process of a chat writes its pid to one place, the chat's
 own folder (`AgentUnit.chat`, `~/.sail/chats/<session>/`), and the chat is marked `launched` from
 just before its start until its exit is known. Only a send, or the delivery of a waiting message,
@@ -4951,12 +4971,12 @@ listing makes no query more, and it is only the opener's own words shown back to
 sign-in a person made inside their workspace, which Sail never holds, copies or relays (true for
 Claude Code, the owner's stated default for internal staff). On a runner with no terminal door (no
 `terminal-listen`) each offer holds only the forms it opens (`AgentOffer.forms`), Claude Code
-`["chat"]`, an offer left with none (Codex) is not offered, and an answer left with no offer says once
+and Codex `["chat"]`, an offer left with none (a harness with no chat) is not offered, and an answer left with no offer says once
 why as its `refusal`, in the ticket route's own `terminal_not_offered` words
 (`TerminalTickets.notOffered`). The answer says at its top level whether this runner opens a
 terminal at all (`"terminal": true|false`, the router's door, refused answers too), for what is no
 offer (a Shell, a shell beside a chat); a chat's open of a harness with no chat says "…; start it in
-a terminal." only where it does, and "Codex CLI has no chat form." where it does not, by the same
+a terminal." only where it does, and "… has no chat form." where it does not, by the same
 `AgentOffer.opens`. A chat's open reads the same seam
 (`ChatLaunch.form`): a harness with no chat form is refused, and while the switch is off an
 `inside` open is `422` "Claude Code's chat takes your stored API key here, not the sign-in made in

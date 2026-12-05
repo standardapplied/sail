@@ -1,0 +1,4 @@
+{"id":"open","result":{"userAgent":"sail/0.163.0 (Ubuntu 24.4.0; x86_64) mast/0.48.0 (sail; 0)","codexHome":"/home/dev/.codex","platformFamily":"unix","platformOs":"linux"}}
+{"method":"configWarning","params":{"summary":"Codex's Linux sandbox uses bubblewrap and needs access to create user namespaces.","details":null},"emittedAtMs":1796432326282}
+{"method":"remoteControl/status/changed","params":{"status":"disabled","serverName":"workspace","installationId":"00000000-0000-0000-0000-000000000000","environmentId":null},"emittedAtMs":1796432326282}
+{"error":{"code":-32600,"message":"failed to load configuration: Model provider `sail_aa11` not found"},"id":"thread"}

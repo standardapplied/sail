@@ -1950,13 +1950,6 @@ class ClientGoldensTest {
           claude);
       record(
           goldens,
-          "refusal-chat-no-chat-form",
-          "POST",
-          chats.formatted("berth"),
-          dana,
-          Map.of("harness", "codex", "mode", "full-access"));
-      record(
-          goldens,
           "refusal-chat-mode-not-offered",
           "POST",
           chats.formatted("berth"),

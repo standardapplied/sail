@@ -121,9 +121,22 @@
           }
         },
         {
+          "chat": {
+            "inside": false,
+            "mode_default": "full-access",
+            "modes": [
+              {
+                "about": "Runs everything without asking.",
+                "label": "Full access",
+                "mode": "full-access",
+                "risky": true
+              }
+            ]
+          },
           "display": "Codex CLI",
           "forms": [
-            "terminal"
+            "terminal",
+            "chat"
           ],
           "harness": "codex",
           "inside": false,

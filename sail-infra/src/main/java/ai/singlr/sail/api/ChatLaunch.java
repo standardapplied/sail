@@ -207,7 +207,11 @@ final class ChatLaunch {
       attachments.folder(chat.id());
       var launch =
           new HarnessChat.Launch(
-              chat.mode(), model, chat.conversation(), AgentUnit.dropsDir(chat.id()));
+              chat.mode(),
+              model,
+              chat.conversation(),
+              AgentUnit.dropsDir(chat.id()),
+              login.isPresent());
       var wire = form.wire(launch);
       return new Started(
           processes.start(
