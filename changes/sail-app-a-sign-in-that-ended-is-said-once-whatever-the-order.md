@@ -1,1 +1,0 @@
-- **The ended sign-in test fixes the order it needs.** Nothing a person sees changes. The app's test of several calls finding the session ended together no longer leaves the Sessions sweep's place among them to the machine: it waits for the sweep to end, runs with the listing first and with Start first, and a new test has the sweep find the end first.

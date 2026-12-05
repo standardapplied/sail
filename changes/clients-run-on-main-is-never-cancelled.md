@@ -1,1 +1,0 @@
-- **A push to main no longer cancels the Clients run of the push before it** Each commit on main keeps its own Clients run to its end, as its CI run already did; only a pull request's newer push replaces the run of its older one. Two runs on main were cancelled this way on 3 and 4 December and said nothing of their commits.

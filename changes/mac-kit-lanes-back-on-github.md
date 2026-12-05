@@ -1,1 +1,0 @@
-- **SailKit on macOS, SailKit on iOS and SailPhone on iOS run on GitHub's macOS 15 runner again.** They ran on Blacksmith for one day as a measured trial; only the job that builds the darwin `sail` stays there.

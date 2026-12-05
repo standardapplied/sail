@@ -1,1 +1,0 @@
-- **Sail for iPhone and iPad: a terminal follows the keyboard after a sheet.** After a paste was asked on a sheet, the terminal's cells could stay held where they ended, no longer on the keyboard, until the keyboard next said it had come up. They are on the keyboard again as soon as the sheet has gone.

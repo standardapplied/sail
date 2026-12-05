@@ -1,1 +1,0 @@
-- **Sessions in the rail is a chat over a terminal.** The rail's Sessions icon in the Mac app is the app's own drawing of a chat bubble before a terminal, in place of the stacked terminals: the same size, weight and ink as the Workspaces and Account icons beside it, at rest, under the pointer and chosen, in both looks.
