@@ -191,10 +191,11 @@ public final class Screen: Sendable {
     }
 
     /// The web addresses in what the program finished printing on the screen, in the order it
-    /// printed them: of each line above the cursor's, its OSC 8 links' addresses, each whole however
-    /// the line wrapped, scrolled or arrived, then the addresses its text holds where the line
-    /// starts on the screen. The line the cursor is on is still being printed, so it is never read:
-    /// a line is read only once it ends on a row above the cursor's.
+    /// printed them: of each line above the cursor's, its OSC 8 links' addresses, then the addresses
+    /// its text holds, each whole however the line wrapped, scrolled or arrived, a line whose start
+    /// scrolled above the screen read from the scrollback (a sign-in's terminal is short, and a
+    /// sign-in's plain link longer than it). The line the cursor is on is still being printed, so
+    /// it is never read: a line is read only once it ends on a row above the cursor's.
     /// Reading it leaves the next frame's changes as they were.
     public func finishedAddresses() throws(ScreenError) -> [String] {
         try read { (parts: Parts, _: Wait) throws(ScreenError) in
@@ -212,8 +213,9 @@ public final class Screen: Sendable {
         }
     }
 
-    /// The addresses of line `line`, its rows of `rows`: its links', then its text's unless it
-    /// started above the screen, where its start is not there to read.
+    /// The addresses of line `line`, its rows of `rows`: its links', then those its text holds
+    /// besides, the text of one that started above the screen read from the scrollback, where it
+    /// is still held.
     private static func addresses(in line: [Int], of rows: [ScreenFrame.Row], core: TerminalCore) -> [String] {
         var linked: [String] = []
         for y in line {
@@ -221,8 +223,9 @@ public final class Screen: Sendable {
                 if let address = core.hyperlink(at: CellPoint(x: x, y: y)), linked.last != address { linked.append(address) }
             }
         }
-        guard let first = line.first, !rows[first].continues else { return linked }
-        return linked + TerminalURL.addresses(in: line.map { characters(of: rows[$0]) }.joined())
+        guard let first = line.first else { return linked }
+        let text = rows[first].continues ? core.line(at: first) : line.map { characters(of: rows[$0]) }.joined()
+        return linked + TerminalURL.addresses(in: text ?? "").filter { !linked.contains($0) }
     }
 
     /// `rows` as plain text.

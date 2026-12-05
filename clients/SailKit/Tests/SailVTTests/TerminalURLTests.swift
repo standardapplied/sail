@@ -78,4 +78,54 @@ import Testing
         #expect(try plain.finishedAddresses() == ["https://claude.com/cai/oauth/authorize?state=s"])
         #expect(try plain.text().hasPrefix("visit:\nhttps://claude.com/c\nai/"))
     }
+
+    /// Antigravity's sign-in link as `agy acp --login` 1.5.25 prints it, in one write: a plain
+    /// line of 704 characters after two spaces, then the prompt for the code (shape recorded; the
+    /// client, challenge and state here are made up).
+    private static let googleLink = "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=1234567890123-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com&code_challenge=Qm9hdHNJbkJlcnRoNEF0UGllcjRUaWRlVGFibGUxMjM&code_challenge_method=S256&prompt=consent&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcloud-platform+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcclog+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fexperimentsandconfigs+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Faicode+openid&state=VGlkZXNBdDVtaW51dGVzUA"
+    private static let googleSignIn = Array(
+        "Open this link in a browser to log in with Google:\r\n\r\n  \(googleLink)\r\n\r\nThen paste the authorization code, or the full URL of the page you land on, and press Enter:\r\n".utf8
+    )
+
+    /// A plain link is read whole, byte for byte, at every width and at every height that still
+    /// shows a row of it under the prompt that follows, its start on the screen or scrolled above
+    /// it, in one write or cut in two.
+    @Test(arguments: [40, 60, 80, 100]) func aPlainLinkIsReadWholeAtEverySize(_ columns: Int) throws {
+        #expect(Self.googleLink.utf8.count == 704)
+        for rows in 6 ... 30 {
+            for cut in [0, 60, 300, Self.googleSignIn.count - 100, Self.googleSignIn.count] {
+                let screen = try Screen(size: GridSize(columns: columns, rows: rows), scrollbackBytes: 1 << 20, palette: .dark)
+                _ = screen.feed(Array(Self.googleSignIn.prefix(cut)))
+                let early = try screen.finishedAddresses()
+                _ = screen.feed(Array(Self.googleSignIn.suffix(from: cut)))
+                #expect(early.isEmpty || early == [Self.googleLink], "\(columns)x\(rows) cut at \(cut): \(early)")
+                #expect(try screen.finishedAddresses() == [Self.googleLink], "\(columns)x\(rows) cut at \(cut)")
+            }
+        }
+    }
+
+    /// A line whose start the scrollback no longer holds is never read: half a link is no link,
+    /// least of all the other address its tail holds.
+    @Test func aLineWhoseStartIsGoneIsNotRead() throws {
+        let link = "https://accounts.google.com/o/oauth2/auth?" + String(repeating: "a", count: 1200) + "&next=https://accounts.google.com/elsewhere"
+        let kept = try Screen(size: GridSize(columns: 80, rows: 6), scrollbackBytes: 1 << 20, palette: .dark)
+        _ = kept.feed(Array("\(link)\r\nPaste the code:\r\n".utf8))
+        #expect(try kept.finishedAddresses() == [link])
+        let gone = try Screen(size: GridSize(columns: 80, rows: 6), scrollbackBytes: 0, palette: .dark)
+        _ = gone.feed(Array("\(link)\r\nPaste the code:\r\n".utf8))
+        #expect(try gone.text().replacingOccurrences(of: "\n", with: "").contains("&next=https://accounts.google.com/elsewhere"))
+        #expect(try gone.finishedAddresses().isEmpty)
+    }
+
+    /// The code a person pastes reaches the program byte for byte: as it is where the program did
+    /// not ask for bracketed pastes, as a sign-in reading a line does not, and framed only where it
+    /// asked.
+    @Test func aPastedCodeIsSentByteForByte() throws {
+        let code = "4/0AbcdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbcdEfGhIjKlMnOpQrStUvWxYz0123"
+        let screen = try Screen(size: GridSize(columns: 80, rows: 13), scrollbackBytes: 1 << 20, palette: .dark)
+        _ = screen.feed(Self.googleSignIn)
+        #expect(screen.paste(code) == .send(Array(code.utf8)))
+        _ = screen.feed(Array("\u{1B}[?2004h".utf8))
+        #expect(screen.paste(code) == .send(Array("\u{1B}[200~\(code)\u{1B}[201~".utf8)))
+    }
 }
