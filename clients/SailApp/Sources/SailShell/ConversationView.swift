@@ -6,9 +6,10 @@ import SailLook
 /// The conversation: a document of row views in a scroll view, in the chat's column (``ChatColumn``),
 /// its rows at its foot while they are fewer than fill it (frame 1a). Only the rows in sight, and a
 /// screen above and below, have views: every other row is a height, measured once it was in sight
-/// and estimated before, so ten thousand rows cost what a screen of them costs. A view let go that
-/// can show another row of its kind is kept, a few at most, and made over for the next row that
-/// comes into sight, so a scroll or a burst of rows makes few views new.
+/// and estimated before, so ten thousand rows cost what a screen of them costs. A view let go is
+/// kept, a few at most and the oldest dropped first, and made over for a row coming into sight
+/// that it can show: a message, a tool line or a quiet line any other of its kind, an answer only
+/// its own, its blocks as they were left; so a scroll or a burst of rows makes few views new.
 /// Drawn from the model's rows appended and changed since it last drew. At the bottom it stays
 /// pinned to the newest line; scrolled up it stays where the person is, the first row in sight
 /// held in place while rows above it are measured, and Jump to Latest floats over its foot, raised
@@ -37,7 +38,7 @@ final class ConversationView: NSView {
     private var rows: [ChatModel.Row] = []
     private var heights = ConversationHeights()
     private(set) var live: [Int: RowView] = [:]
-    /// Views let go, kept to be made over for a row of their kind.
+    /// Views let go, the oldest first, kept to be made over.
     private var spare: [RowView] = []
     private var pending: [SaidRow] = []
     private var fitted = 0.0
@@ -335,7 +336,8 @@ final class ConversationView: NSView {
         for (index, view) in live where !wanted.contains(index) {
             view.removeFromSuperview()
             live[index] = nil
-            if spare.count < Self.spares { spare.append(view) }
+            if spare.count == Self.spares { spare.removeFirst() }
+            spare.append(view)
         }
         for index in wanted where index != held {
             let fresh = live[index] == nil, view = live[index] ?? make(index)

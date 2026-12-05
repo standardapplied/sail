@@ -1139,13 +1139,15 @@ import Testing
 
     /// A long conversation scrolled to its top and back makes fewer row views new than one screen
     /// holds: those let go are made over for the rows that come, each showing its own row, nothing
-    /// selected in it.
+    /// selected in it; answers let go, which only their own row takes, never crowd them out.
     @Test func aScrolledConversationMakesOverTheViewsItLetsGo() async throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
         for index in 1 ... 300 {
             if index.isMultiple(of: 3) {
                 try desk.append("tool", to: Self.five, ["id": "t\(index)", "words": "Run test \(index)"])
                 try desk.append("tool_done", to: Self.five, ["id": "t\(index)"])
+            } else if index.isMultiple(of: 5) {
+                try desk.append("text", to: Self.five, ["text": "Answer \(index)."])
             } else {
                 try desk.append("message", to: Self.five, ["text": "Message \(index) of the long conversation."])
             }
@@ -1156,9 +1158,12 @@ import Testing
         let selected = try #require(view.rows.live.values.compactMap { $0 as? SaidRow }.first)
         selected.text.setSelectedRange(NSRange(location: 0, length: 7))
         let made = view.rows.made, scroll = view.rows.scroll, clip = scroll.contentView, step = Double(clip.bounds.height)
+        var answers = Set(view.rows.live.values.compactMap { $0 as? TextRow }.map(ObjectIdentifier.init))
+        let answersAtStart = answers.count
         func scrolled(to y: Double) {
             clip.scroll(to: NSPoint(x: 0, y: y))
             scroll.reflectScrolledClipView(clip)
+            answers.formUnion(view.rows.live.values.compactMap { $0 as? TextRow }.map(ObjectIdentifier.init))
         }
         var y = Double(clip.bounds.minY)
         while y > 0 {
@@ -1171,7 +1176,8 @@ import Testing
             scrolled(to: y)
         }
         #expect(view.rows.pinned, "never came back to the bottom")
-        #expect(view.rows.made - made < made, "scrolling 405 rows made \(view.rows.made - made) row views new, more than the \(made) of the screen it started on")
+        let others = view.rows.made - made - (answers.count - answersAtStart)
+        #expect(others < made, "scrolling 405 rows made \(others) row views new besides answers, more than the \(made) of the screen it started on")
         let rows = view.conversation.model.rows
         for (index, row) in view.rows.live {
             switch (row, rows[index].kind) {
@@ -1179,9 +1185,53 @@ import Testing
                 #expect(said.text.string == words && said.text.selectedRange().length == 0, "row \(index) shows \(said.text.string), \(said.text.selectedRange().length) selected")
             case let (tool as ToolRow, .tool(call)):
                 #expect(tool.words.stringValue == call.call.words, "row \(index) shows \(tool.words.stringValue)")
+            case let (text as TextRow, .text(answer)):
+                #expect(answer.blocks.blocks == [.paragraph(Self.words(in: text))], "row \(index) shows \(Self.words(in: text))")
             default:
                 Issue.record("row \(index) is a \(type(of: row)) for \(rows[index].kind.form)")
             }
+        }
+        view.stopFollowing()
+    }
+
+    /// A long answer scrolled out of sight and back, past a short one each way, comes back in the
+    /// view that showed it, its blocks neither made nor laid out again, nothing selected in it; the
+    /// short answer never takes that view.
+    @Test func aLongAnswerScrolledBackComesBackAsItWasLeft() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        let long = (1 ... 60).map { "Paragraph \($0) of the long answer." }.joined(separator: "\n\n")
+        try desk.append("message", to: Self.five, ["text": "Explain the berths at length."])
+        try desk.append("text", to: Self.five, ["text": long])
+        for index in 1 ... 300 {
+            if index == 150 { try desk.append("text", to: Self.five, ["text": "A short answer."]) }
+            try desk.append("message", to: Self.five, ["text": "Message \(index) of the long conversation."])
+        }
+        view.follow()
+        #expect(await RunnerTabTests.until(30) { view.conversation.model.last == 308 })
+        Self.settle(view)
+        let scroll = view.rows.scroll, clip = scroll.contentView, step = Double(clip.bounds.height)
+        func answer() -> TextRow? {
+            view.rows.live.values.compactMap { $0 as? TextRow }.first { Self.words(in: $0).hasPrefix("Paragraph 1 ") }
+        }
+        func scrolled(toTop: Bool) {
+            for _ in 0 ..< 400 where toTop ? answer() == nil : !view.rows.pinned {
+                clip.scroll(to: NSPoint(x: 0, y: max(0, Double(clip.bounds.minY) + (toTop ? -step : step))))
+                scroll.reflectScrolledClipView(clip)
+            }
+        }
+        scrolled(toTop: true)
+        let first = try #require(answer(), "the long answer never came into sight")
+        first.blocks.views.compactMap { $0 as? Paragraph }.first?.text.setSelectedRange(NSRange(location: 0, length: 9))
+        let layouts = first.blocks.layouts
+        scrolled(toTop: false)
+        #expect(answer() == nil && view.rows.pinned, "never came back to the bottom")
+        scrolled(toTop: true)
+        let again = try #require(answer(), "the long answer never came back into sight")
+        let selected = again.blocks.views.compactMap { ($0 as? Paragraph)?.text.selectedRange().length }.reduce(0, +)
+        #expect(again === first && again.blocks.layouts == layouts && selected == 0, "the answer came back \(again === first ? "in its view" : "in another view"), laid out \(again.blocks.layouts - layouts) more times, \(selected) selected")
+        for (index, row) in view.rows.live {
+            guard let text = row as? TextRow, case let .text(shown) = view.conversation.model.rows[index].kind else { continue }
+            #expect(text.blocks.views.count == shown.blocks.blocks.count, "row \(index) shows \(text.blocks.views.count) blocks of \(shown.blocks.blocks.count)")
         }
         view.stopFollowing()
     }
