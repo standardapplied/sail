@@ -591,7 +591,25 @@ class CiChangelogTest {
     assertTrue(workflow.contains("run: ci/changelog released \"${GITHUB_REF_NAME#v}\""), workflow);
     assertTrue(
         workflow.contains("    needs: [ci-passed, folded, build]\n    permissions:"), workflow);
-    assertTrue(workflow.contains("  release:\n    needs: [ci-passed, folded, build]"), workflow);
+    assertTrue(
+        workflow.contains("  release:\n    needs: [ci-passed, folded, build, app]"), workflow);
+  }
+
+  @Test
+  void theReleasePublishesTheSignedAppItWaitedForNamedForItsVersion() throws Exception {
+    var release = Files.readString(CI.resolveSibling(".github/workflows/release.yml"));
+    var clients = Files.readString(CI.resolveSibling(".github/workflows/clients.yml"));
+
+    assertTrue(release.contains("zip=\"app/Sail-${GITHUB_REF_NAME#v}.zip\""), release);
+    assertTrue(
+        release.contains("            app/Sail-*.zip\n            app/Sail-*.zip.sha256\n"),
+        release);
+    assertTrue(
+        clients.contains("if [[ $RELEASE == true && $mode != on ]]; then"),
+        "a release without the signing secrets must fail before it publishes an unsigned app");
+    assertTrue(
+        clients.contains("app-artifact:\n        value: ${{ jobs.app.outputs.artifact }}"),
+        clients);
   }
 
   private String commit(String date) throws Exception {

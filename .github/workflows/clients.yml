@@ -2,12 +2,18 @@ name: Clients
 
 on:
   # A release calls this for its app alone (release.yml's app job): the app then bundles the
-  # darwin sail the release built and signed in the same run, and no SailKit lane runs again.
+  # darwin sail the release built and signed in the same run, and no SailKit lane runs again. It
+  # hands back the signed, notarized zip's artifact id and digest, which the release publishes.
   workflow_call:
     inputs:
       release:
         type: boolean
         default: false
+    outputs:
+      app-artifact:
+        value: ${{ jobs.app.outputs.artifact }}
+      app-digest:
+        value: ${{ jobs.app.outputs.digest }}
   pull_request:
   push:
     branches:
@@ -437,6 +443,9 @@ jobs:
     permissions:
       actions: read
       contents: read
+    outputs:
+      artifact: ${{ steps.shipped.outputs.artifact-id }}
+      digest: ${{ steps.shipped.outputs.artifact-digest }}
     defaults:
       run:
         working-directory: clients/SailApp
@@ -454,8 +463,11 @@ jobs:
       - name: Xcode
         run: sudo xcode-select --switch /Applications/Xcode_26.3.app
 
+      # A release ships only a signed, notarized app: without the secrets it fails here, before
+      # anything is built, rather than publish an unsigned one.
       - name: Signing on or off (all seven secrets, or none)
         env:
+          RELEASE: ${{ inputs.release }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -465,6 +477,10 @@ jobs:
           APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
         run: |
           mode=$(ci/signing)
+          if [[ $RELEASE == true && $mode != on ]]; then
+            echo "::error::A release ships only a signed, notarized app, and this run has none of the seven signing secrets."
+            exit 1
+          fi
           echo "SIGNING=$mode" | tee -a "$GITHUB_ENV"
 
       - name: A Metal device
@@ -648,12 +664,19 @@ jobs:
       # Checked on every build: the bundle's shape, the accent its Info.plist names compiled into its
       # Assets.car with the components its colour set declares in each look, the hardened runtime, no harness and no software
       # passkey in the shipped binary, no entitlements on the bundled sail, the bundled sail running
-      # from inside it, and the app launching and staying up.
+      # from inside it, and the app launching and staying up; in a release, its version the tag's.
       - name: Check the bundle (every build)
+        env:
+          RELEASE: ${{ inputs.release }}
         run: |
           app="$RUNNER_TEMP/app/Sail.app"
           test "$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")" = Sail
           test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = sh.standardapplied.sail
+          version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+          if [[ $RELEASE == true && $version != "${GITHUB_REF_NAME#v}" ]]; then
+            echo "the app's version is $version, not the release $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
           test -x "$app/Contents/MacOS/Sail" && test -x "$app/Contents/Helpers/sail"
           for font in Regular Medium SemiBold Bold Italic BoldItalic; do test -f "$app/Contents/Resources/Fonts/JetBrainsMono-$font.ttf"; done
           test -f "$app/Contents/Resources/Fonts/OFL.txt" && test -f "$app/Contents/Resources/Acknowledgements.txt"
