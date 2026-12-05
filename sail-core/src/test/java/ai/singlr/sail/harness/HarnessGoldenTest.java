@@ -1307,7 +1307,7 @@ class HarnessGoldenTest {
         ANTIGRAVITY.readOnlyRefusal().orElseThrow());
     assertThrows(IllegalStateException.class, () -> ANTIGRAVITY.readOnly(launch));
     assertEquals(Optional.empty(), ANTIGRAVITY.live(new LiveLaunch(true, null, null)));
-    assertEquals(List.of(SessionForm.TERMINAL), ANTIGRAVITY.forms());
+    assertEquals(List.of(SessionForm.TERMINAL, SessionForm.CHAT), ANTIGRAVITY.forms());
     assertEquals(Harness.ReportFile.AGENT_LOG, ANTIGRAVITY.reportFile());
     assertEquals(List.of(), ANTIGRAVITY.reportMarkers());
     assertEquals(RunUsage.NONE, ANTIGRAVITY.usage("{\"event\":\"result\"}"));

@@ -4814,6 +4814,27 @@ refuses a thread whose provider is gone); `HarnessChat.Launch.stored` says wheth
 a chat may run on the workspace's own ChatGPT sign-in or on a stored key only is one line,
 `CodexChat.TAKES_WORKSPACE_SIGN_IN`. Recordings: `sail-core/src/test/resources/ai/singlr/sail/harness/codex-chat/`.
 
+**Antigravity's chat.** `AntigravityChat` runs `agy acp`, one process a chat, and `AntigravityWire`
+speaks the Agent Client Protocol: `initialize` offering no file system and no terminal (agy reads,
+writes and runs in the workspace itself), `authenticate` with `gemini-api-key` when the launch is
+handed a stored key (`HarnessChat.Launch.stored`; agy reads it from its environment), then
+`session/new` in the workspace or `session/resume`. agy's headless stream (`agy -p`) is never used:
+1.5.24 ends its session at an answer to a request, so it cannot ask a person anything. A session
+refused with -32000 ("Authentication required") is the workspace's sign-in not made
+(`ChatItem.SignedOut`). A message said before the session is named is held; a turn is one
+`session/prompt`, ended by its answer (`stopReason`, usage); words, tools and mode changes arrive as
+`session/update`s. A request to make a call (`session/request_permission`) is a person's card,
+answered with the option of the kind the decision names (`allow_once`, `reject_once`): agy offers
+nothing always, and a denial's words have no place in the protocol. A stop is `session/cancel` with
+every request still open answered `cancelled`, as the protocol requires, written as one text of
+several lines. agy resumes a session in its own default mode (recorded), so the wire sets the mode
+the chat was in once the session is named. Models are listed but not offered: no choice of one was
+recorded. Any other request of agy's is refused at once and said as unreadable. Whether a chat may
+run on the workspace's own Google sign-in or on a stored key only is one line,
+`AntigravityChat.TAKES_WORKSPACE_SIGN_IN`; Google's terms permit wrapping the unmodified harness in
+another interface over this protocol (2026-12-01). Recordings:
+`sail-core/src/test/resources/ai/singlr/sail/harness/antigravity-chat/`.
+
 **One conversation, one process.** Every process of a chat writes its pid to one place, the chat's
 own folder (`AgentUnit.chat`, `~/.sail/chats/<session>/`), and the chat is marked `launched` from
 just before its start until its exit is known. Only a send, or the delivery of a waiting message,

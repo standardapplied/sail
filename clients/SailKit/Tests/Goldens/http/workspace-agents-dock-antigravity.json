@@ -201,9 +201,50 @@
           }
         },
         {
+          "chat": {
+            "inside": true,
+            "mode_default": "default",
+            "modes": [
+              {
+                "about": "Asks before edits and commands.",
+                "label": "Asks first",
+                "mode": "default",
+                "risky": false
+              },
+              {
+                "about": "Edits files without asking; asks before commands.",
+                "label": "Edits freely",
+                "mode": "accept-edits",
+                "risky": false
+              },
+              {
+                "about": "Plans carefully before it acts.",
+                "label": "Plans first",
+                "mode": "plan",
+                "risky": false
+              }
+            ],
+            "sign_in": {
+              "hosts": [
+                "accounts.google.com"
+              ],
+              "how": [
+                {
+                  "text": "You sign in when you send your first message."
+                }
+              ],
+              "line": [
+                {
+                  "text": "Sign in in your browser, then paste the code here."
+                }
+              ],
+              "word": "/login"
+            }
+          },
           "display": "Antigravity CLI",
           "forms": [
-            "terminal"
+            "terminal",
+            "chat"
           ],
           "harness": "antigravity",
           "inside": true,
