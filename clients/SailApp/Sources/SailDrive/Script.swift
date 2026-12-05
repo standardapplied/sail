@@ -485,8 +485,9 @@ struct Step: Decodable {
     /// The group's head reads this name in place of this Mac's, "" this Mac's own again: drawn whole,
     /// or cut at its end where long, within `seconds` (5 by default).
     var macName: String?
-    /// `[project, "open" | "shut"]`: the left panel's project made so by a click on its disclosure
-    /// where it is not so already, waited on until it is.
+    /// `[project, "open" | "shut" | "as it was"]`: the left panel's project made so by a click on its
+    /// disclosure where it is not so already, waited on until it is; "as it was" makes it what the
+    /// last "open" or "shut" found.
     var panelDisclose: [String]?
     /// The left panel's rows under the control plane's head are these, by name, in order, within
     /// `seconds` (10 by default).
@@ -942,6 +943,14 @@ struct Step: Decodable {
     var chatAppend: ChatAppend?
     /// `chatAppend` this many times over, each a message: a long conversation.
     var chatMany: Int?
+    /// An answer streamed into the newest chat this many pieces over, each timed to the screen,
+    /// then a message carrying a file timed to its chip: said and kept as figures.
+    var chatStream: Int?
+    /// `round`'s steps run this many times over, as a person opens and closes things for an hour:
+    /// the app's footprint read before, after each round and at the end, said and kept as figures,
+    /// judged by nothing but each step's own result.
+    var rounds: Int?
+    var round: [Step]?
     /// A turn is open, or not, in the newest chat: a message sent meanwhile is queued.
     var chatTurn: Bool?
     /// The newest chat ended on the server.

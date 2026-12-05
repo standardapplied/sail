@@ -87,6 +87,78 @@ struct ChatAppend: Decodable {
 }
 
 extension Driver {
+    /// A chat's `count` messages just logged, timed to the last shown, then its conversation
+    /// scrolled to its top and back by the wheel: said and kept as figures, judged by nothing.
+    private func longChat(_ count: Int) async -> (Bool, String) {
+        _ = mainStacks
+        let last = "Message \(count) of a long conversation", began = CACurrentMediaTime()
+        mainThread.reset()
+        mainTurns.reset()
+        guard await waitUntil(30, { self.shell.thisMac.chatWords.contains { $0.contains(last) } }) else { return (false, "\(last) was never shown") }
+        let shown = (CACurrentMediaTime() - began) * 1000, shownTurn = mainTurns.longest, shownCPU = mainTurns.longestCPU
+        tellHeld("taking \(count) messages")
+        guard let scroll = shell.thisMac.chatScroll else { return (false, "no chat in front to scroll") }
+        mainThread.reset()
+        mainTurns.reset()
+        let up = await flick(scroll, to: 0), down = await flick(scroll, to: 1)
+        let scrollTurn = mainTurns.longest, scrollCPU = mainTurns.longestCPU
+        tellHeld("scrolling \(count) messages")
+        told("a chat of \(count) messages: logged to the last shown ms", shown)
+        told("a chat of \(count) messages: the main thread's longest turn until shown ms", shownTurn)
+        told("a chat of \(count) messages: the main thread's costliest turn until shown, CPU ms", shownCPU)
+        told("a chat of \(count) messages scrolled end to end: the main thread's longest turn ms", scrollTurn)
+        told("a chat of \(count) messages scrolled end to end: the main thread's costliest turn, CPU ms", scrollCPU)
+        let said = String(format: "logged %d messages, the last shown %.1f ms after (the main thread's longest turn %.1f ms, its costliest %.1f ms of CPU); ", count, shown, shownTurn, shownCPU)
+            + String(format: "scrolled end to end (%@; %@): its longest turn %.1f ms, its costliest %.1f ms of CPU", up.1, down.1, scrollTurn, scrollCPU)
+        return (up.0 && down.0, said)
+    }
+
+    /// `count` pieces of an answer streamed into an open turn of `chat`, each logged once the one
+    /// before is on the screen and timed from the chat server's log to the screen (to the drive's
+    /// 10 ms look), the app's CPU over the stream; then a message carrying a file, timed to its
+    /// chip: said and kept as figures, judged by nothing.
+    private func streamedAnswer(_ count: Int, in chat: String) async -> (Bool, String) {
+        let desk = GoldenDesk.chats.desk
+        desk.turnOpen(chat, true)
+        mainThread.reset()
+        mainTurns.reset()
+        let began = CACurrentMediaTime(), cpu = Self.cpuSeconds
+        var waits: [Double] = []
+        for index in 1 ... max(count, 1) {
+            let piece = "p\(index)x", logged = CACurrentMediaTime()
+            guard (try? desk.append("text", to: chat, ["text": index.isMultiple(of: 20) ? "\(piece).\n\n" : "\(piece) "])) != nil else { return (false, "the chat server logged no piece \(index)") }
+            guard await waitUntil(10, { self.shell.thisMac.chatNewestWords.contains(piece) }) else { return (false, "piece \(index) was never shown") }
+            waits.append((CACurrentMediaTime() - logged) * 1000)
+        }
+        let share = (Self.cpuSeconds - cpu) / (CACurrentMediaTime() - began) * 100, turn = mainTurns.longest, turnCPU = mainTurns.longestCPU
+        tellHeld("streaming \(count) pieces")
+        _ = try? desk.append("turn_ended", to: chat)
+        let sorted = waits.sorted(), median = sorted[sorted.count / 2], p95 = sorted[min(sorted.count - 1, sorted.count * 95 / 100)]
+        let file = "/home/dev/.sail/drops/0190a1b2-0000-7000-8000-00000000000b/1-berths.pdf", sent = CACurrentMediaTime()
+        guard (try? desk.append("message", to: chat, ["text": "Check the berths file", "attachments": [file]])) != nil else { return (false, "the chat server logged no message with a file") }
+        guard await waitUntil(10, { self.shell.thisMac.chatNewestWords.contains("berths.pdf") }) else { return (false, "the file's chip was never shown: \(shell.thisMac.chatNewestWords)") }
+        let chip = (CACurrentMediaTime() - sent) * 1000
+        told("an answer streamed: a piece logged to shown, median ms", median)
+        told("an answer streamed: a piece logged to shown, p95 ms", p95)
+        told("an answer streamed: the app's CPU, % of one core", share)
+        told("an answer streamed: the main thread's longest turn ms", turn)
+        told("an answer streamed: the main thread's costliest turn, CPU ms", turnCPU)
+        told("a message carrying a file: logged to its chip shown ms", chip)
+        return (true, String(format: "streamed %d pieces: logged to shown median %.1f ms, p95 %.1f ms, longest %.1f ms; the app's CPU %.0f%% of a core; the main thread's longest turn %.1f ms (%.1f ms of CPU); a file's chip shown %.1f ms after its message was logged", count, median, p95, sorted.last ?? 0, share, turn, turnCPU, chip))
+    }
+
+    /// The app's CPU time so far, the drive's own included, in seconds.
+    private static var cpuSeconds: Double {
+        var usage = rusage()
+        guard getrusage(RUSAGE_SELF, &usage) == 0 else { return 0 }
+        return Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1_000_000
+    }
+
+    private func tellHeld(_ phase: String) {
+        guard let gap = mainThread.stalls.longest() else { return }
+        mainStacks.told(gap).forEach { print("chat, \(phase), the main thread's longest hold: \($0)") }
+    }
+
     /// The chat steps, on the drive's chat server and the chat in front.
     func performChat(_ step: Step) async -> (Bool, String)? {
         let desk = GoldenDesk.chats.desk
@@ -103,7 +175,10 @@ extension Driver {
             for index in 1 ... max(count, 1) {
                 _ = try? desk.append("message", to: newest, ["text": "Message \(index) of a long conversation about the berths at pier 4."])
             }
-            return (true, "logged \(count) messages in \(newest)")
+            return await longChat(count)
+        }
+        if let count = step.chatStream {
+            return await streamedAnswer(count, in: newest)
         }
         if let open = step.chatTurn {
             desk.turnOpen(newest, open)
