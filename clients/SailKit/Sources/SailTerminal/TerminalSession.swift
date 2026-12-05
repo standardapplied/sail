@@ -129,16 +129,20 @@ public final class TerminalSession: Sendable {
         case finished(SessionEnd)
     }
 
-    /// A session to open with `create` through `door`, drawn on `screen`.
-    public convenience init(open create: SessionCreate, door: Door, screen: Screen) {
-        self.init(intent: .open(create), door: door, screen: screen)
+    /// A session to open with `create` through `door`, drawn on `screen`, its reconnects waiting
+    /// with `wait`.
+    public convenience init(open create: SessionCreate, door: Door, screen: Screen, wait: @escaping @Sendable (Duration) async throws -> Void = Door.wallClock) {
+        self.init(intent: .open(create), door: door, screen: screen, sleep: wait)
     }
 
     /// A session that attaches to `session` through `door`, asking for the write token when `write`:
     /// taking it from the person's other live client when `takes` (the person asked now), and never
-    /// otherwise (a restore).
-    public convenience init(attach session: String, write: Bool, takes: Bool = true, door: Door, screen: Screen) {
-        self.init(intent: .attach(session: session, write: write), door: door, screen: screen)
+    /// otherwise (a restore); its reconnects wait with `wait`.
+    public convenience init(
+        attach session: String, write: Bool, takes: Bool = true, door: Door, screen: Screen,
+        wait: @escaping @Sendable (Duration) async throws -> Void = Door.wallClock
+    ) {
+        self.init(intent: .attach(session: session, write: write), door: door, screen: screen, sleep: wait)
         core.withLock { $0.takes = takes }
     }
 
