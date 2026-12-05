@@ -12,8 +12,8 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * The box's single ambient credential: the FDE identity every project container on this devbox
- * carries for sessions sail did not launch (an engineer's SSH shell, an IDE-spawned agent). One
+ * The box's single ambient credential: the FDE identity every project container on a node carries
+ * for sessions sail did not launch (an engineer's SSH shell, an IDE-spawned agent). At most one
  * row, hashed at rest; {@link #replace} mints a fresh plaintext and atomically retires the previous
  * one, so rotation is a single call and the old secret dies with it. Resolution is the inverse:
  * plaintext in, owning FDE handle out, empty for anything unknown.
@@ -44,6 +44,11 @@ public final class BoxCredentialStore {
         TokenStore.sha256(credential),
         DateTimeUtils.now());
     return credential;
+  }
+
+  /** Retires the credential, if any: no plaintext resolves afterwards. */
+  public void revoke() {
+    db.execute("DELETE FROM box_credential");
   }
 
   /** Resolves a plaintext credential to the box FDE handle, or empty when it does not match. */

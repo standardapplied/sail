@@ -6,6 +6,7 @@
 package ai.singlr.sail.commands;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -21,7 +22,6 @@ import ai.singlr.sail.engine.OperatorCommand;
 import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.engine.SyncOperations;
 import ai.singlr.sail.identity.Acting;
-import ai.singlr.sail.store.BoxCredentialStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.RunStore;
 import ai.singlr.sail.store.SchemaManager;
@@ -176,8 +176,12 @@ class HostSyncCommandTest {
         HostSyncCommand.roleLines(role, OperatorCommand.PLAIN, Ansi.OFF));
   }
 
+  /**
+   * {@code sail init --as-main --handle}: main hosts every person's workspaces, each reading the
+   * socket's mount, so main takes its operator without a box credential beside the socket.
+   */
   @Test
-  void aMainTakingItsOperatorWhileSailApiServesHoldsTheBoxCredentialOfThatHandle(@TempDir Path dir)
+  void aMainTakingItsOperatorWhileSailApiServesHoldsNoBoxCredential(@TempDir Path dir)
       throws Exception {
     YamlUtil.dumpToFile(BASE.toMap(), dir.resolve("host.yaml"));
     try (var db = Sqlite.open(dir.resolve("sail.db"))) {
@@ -186,11 +190,11 @@ class HostSyncCommandTest {
 
     asMainOperatedBy(dir, "ada");
 
-    var credential =
-        Files.readString(SailPaths.apiSocketHostDir(dir).resolve(BoxCredentialFile.FILE_NAME))
-            .strip();
+    assertFalse(Files.exists(SailPaths.apiSocketHostDir(dir).resolve(BoxCredentialFile.FILE_NAME)));
     try (var db = Sqlite.open(dir.resolve("sail.db"))) {
-      assertEquals(Optional.of("ada"), new BoxCredentialStore(db).resolve(credential));
+      assertEquals(
+          Optional.of(0L),
+          db.queryOne("SELECT COUNT(*) FROM box_credential", row -> row.integer(0)));
     }
   }
 

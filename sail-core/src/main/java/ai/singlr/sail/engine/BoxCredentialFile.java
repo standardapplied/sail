@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.engine;
 
+import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.store.BoxCredentialStore;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -18,8 +19,10 @@ import java.util.Objects;
  * host makes it instantly readable in every project container with zero per-container work.
  * Self-healing by construction: a missing file, tampered contents, a rotated row, or a changed box
  * handle all converge to a freshly minted pair on the next call. World-readable on purpose — the
- * mount surfaces unmapped uids inside containers, and the directory sits inside the trust boundary
- * the box owner's SSH key already defines.
+ * mount surfaces unmapped uids inside containers. Because every container reads it, only a node
+ * holds one: a node is one person's box, so every container on it is that person's. Main hosts
+ * every person's workspaces, so a credential there would let each of them act as main's person;
+ * main and a standalone box hold none ({@link #reconcile}).
  */
 public final class BoxCredentialFile {
 
@@ -27,13 +30,27 @@ public final class BoxCredentialFile {
 
   private static final String FILE_PERMISSIONS = "rw-r--r--";
 
-  /** What {@link #ensure} found and did. */
+  /** What {@link #ensure} or {@link #reconcile} found and did. */
   public enum Outcome {
     ALREADY_PRESENT,
-    PROVISIONED
+    PROVISIONED,
+    NONE
   }
 
   private BoxCredentialFile() {}
+
+  /**
+   * The credential a box whose identity is {@code box} holds in {@code dir}: its own person's on a
+   * node with a sync handle ({@link #ensure}), none anywhere else ({@link #revoke}).
+   */
+  public static Outcome reconcile(BoxCredentialStore store, SyncConfig box, Path dir)
+      throws IOException {
+    Objects.requireNonNull(store, "store");
+    Objects.requireNonNull(box, "box");
+    return box.isNode() && box.handle() != null
+        ? ensure(store, box.handle(), dir)
+        : revoke(store, dir);
+  }
 
   /**
    * Ensures {@code dir/box.credential} holds a plaintext that resolves to {@code handle}, minting
@@ -52,5 +69,15 @@ public final class BoxCredentialFile {
     Files.writeString(file, store.replace(handle) + "\n");
     Files.setPosixFilePermissions(file, PosixFilePermissions.fromString(FILE_PERMISSIONS));
     return Outcome.PROVISIONED;
+  }
+
+  /**
+   * Retires the box credential: the row first, so a copy read before stands for no one, then the
+   * file.
+   */
+  private static Outcome revoke(BoxCredentialStore store, Path dir) throws IOException {
+    store.revoke();
+    Files.deleteIfExists(dir.resolve(FILE_NAME));
+    return Outcome.NONE;
   }
 }

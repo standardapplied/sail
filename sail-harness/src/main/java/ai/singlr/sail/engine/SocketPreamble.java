@@ -12,10 +12,11 @@ import ai.singlr.sail.common.Remedy;
  * hostname, the credential it presents, and an {@code api} that calls the host's API over the
  * bind-mounted socket. A sail-launched session presents the run credential injected at launch
  * ({@code SAIL_RUN_CREDENTIAL}); any other session, a person's shell or an agent they run there,
- * falls back to the box's ambient credential beside the socket. Who is acting is decided on the
- * host from the credential; nothing here names an actor. Written once, so every helper finds its
- * credential the same way: the lookup is POSIX ({@link #credentialLookup}), so the session report,
- * a {@code sh} hook that fails silently, finds it by the same lines.
+ * falls back to the box's ambient credential beside the socket, which only a node, one person's
+ * box, holds ({@link BoxCredentialFile}); on main such a session presents none. Who is acting is
+ * decided on the host from the credential; nothing here names an actor. Written once, so every
+ * helper finds its credential the same way: the lookup is POSIX ({@link #credentialLookup}), so the
+ * session report, a {@code sh} hook that fails silently, finds it by the same lines.
  */
 public final class SocketPreamble {
 
@@ -53,7 +54,7 @@ public final class SocketPreamble {
 
       die() { echo "__TOOL__: $*" >&2; exit 1; }
       [ -S "$SOCKET" ] || die "API socket not found at $SOCKET (is the project running?)"
-      [ -n "$CREDENTIAL" ] || die "no credential: SAIL_RUN_CREDENTIAL is unset and $BOX_CREDENTIAL_FILE is unreadable: this box has no sync handle. Give it one on the host: __SAIL_SET_HANDLE__"
+      [ -n "$CREDENTIAL" ] || die "no credential: SAIL_RUN_CREDENTIAL is unset and $BOX_CREDENTIAL_FILE is unreadable. Main gives its workspaces none: use the Sail app there. A node with no sync handle gives none: on the host, __SAIL_SET_HANDLE__"
 
       api() {
         local status=0

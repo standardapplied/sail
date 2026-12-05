@@ -2239,6 +2239,11 @@ class SailOperationsTest {
    * holds uday, an admin, and ada, a member granted acme alone.
    */
   private SailOperations nodeOf(Sqlite db, Supplier<String> handle) throws IOException {
+    return boxOf(db, () -> new SyncConfig("node", "main", handle.get(), "box"));
+  }
+
+  /** As {@link #nodeOf}, on a box whose identity {@code config} gives when asked. */
+  private SailOperations boxOf(Sqlite db, Supplier<SyncConfig> config) throws IOException {
     var yaml = tempDir.resolve("sail-" + System.nanoTime() + ".yaml");
     Files.writeString(yaml, baseYaml());
     new SchemaManager(db).migrate();
@@ -2270,7 +2275,7 @@ class SailOperationsTest {
                 db,
                 "box",
                 tempDir,
-                () -> new SyncConfig("node", "main", handle.get(), "box"),
+                config,
                 target -> {
                   throw new IOException("main unavailable");
                 }));
@@ -2305,6 +2310,28 @@ class SailOperationsTest {
     assertTrue(
         operations.boxActorForCredential(boxStore.replace("departed")).isEmpty(),
         "a handle absent from the roster must refuse");
+  }
+
+  @Test
+  void boxCredentialStandsForNoOneOnMainOrAStandaloneBox() throws Exception {
+    var db = databases.open(tempDir.resolve("specs-" + System.nanoTime() + ".db"));
+    var box = new AtomicReference<>(new SyncConfig("main", null, "uday", "box"));
+    var operations = boxOf(db, box::get);
+    var udays = new BoxCredentialStore(db).replace("uday");
+
+    assertEquals(
+        Optional.empty(),
+        operations.boxActorForCredential(udays),
+        "every person's workspace on main reads the mount, so none acts as main's person");
+
+    box.set(new SyncConfig(null, null, "uday", "box"));
+    assertEquals(Optional.empty(), operations.boxActorForCredential(udays));
+
+    box.set(new SyncConfig("node", "main", "uday", "box"));
+    assertEquals(
+        Optional.of(new Actor("uday", Role.ADMIN, Actor.Lane.CONTAINER)),
+        operations.boxActorForCredential(udays),
+        "a node is its person's own box");
   }
 
   @Test

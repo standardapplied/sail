@@ -1843,6 +1843,59 @@ class WorkspaceIT extends AbstractIncusIT {
 
   @Test
   void theInContainerSpecBoardOfAWorkspaceReadsItsProjectsSpecs() throws Exception {
+    onTheSocket(
+        new SyncConfig("node", "sail@main", "it"),
+        "it",
+        fix -> {
+          var board =
+              shell.exec(
+                  ContainerExec.asDevUser(
+                      fix.instance(), List.of(SpecCliHelper.SCRIPT_PATH, "board")));
+
+          assertTrue(board.ok(), "spec board failed: " + board.stderr() + board.stdout());
+          assertTrue(
+              board.stdout().contains(SPEC_ID),
+              "the board lists the project's spec: " + board.stdout());
+        });
+  }
+
+  /**
+   * On main, a second person's workspace is given the socket and nothing else under its mount, so
+   * nothing in it can present main's person: its spec CLI has no credential to send.
+   */
+  @Test
+  void aSecondPersonsWorkspaceOnMainIsGivenTheSocketAloneAndActsAsNoOne() throws Exception {
+    onTheSocket(
+        new SyncConfig("main", null, "it"),
+        "eng",
+        fix -> {
+          var mounted =
+              shell.exec(
+                  ContainerExec.asDevUser(
+                      fix.instance(), List.of("ls", "-A", CONTAINER_DIR.toString())));
+          assertTrue(mounted.ok(), mounted.stderr());
+          assertEquals("api.sock", mounted.stdout().strip());
+
+          var board =
+              shell.exec(
+                  ContainerExec.asDevUser(
+                      fix.instance(), List.of(SpecCliHelper.SCRIPT_PATH, "board")));
+          assertFalse(board.ok(), board.stdout());
+          assertTrue(board.stderr().contains("spec: no credential"), board.stderr());
+        });
+  }
+
+  /** What {@link #onTheSocket} runs against the workspace it made. */
+  private interface InWorkspace {
+    void run(Workspaces.Created fix) throws Exception;
+  }
+
+  /**
+   * Runs {@code check} against workspace {@link #FIX}, made for {@code owner} on a box whose
+   * identity is {@code box}, its socket's mount attached and served, the box credential reconciled
+   * as a start reconciles it.
+   */
+  private void onTheSocket(SyncConfig box, String owner, InWorkspace check) throws Exception {
     var socketDir = Files.createTempDirectory("sail-it-ws-socket");
     Files.setPosixFilePermissions(socketDir, PosixFilePermissions.fromString("rwxr-xr-x"));
     var dbPath = Files.createTempDirectory("sail-it-ws-db").resolve("sail.db");
@@ -1853,8 +1906,9 @@ class WorkspaceIT extends AbstractIncusIT {
       Acting.as("it", () -> specs.create(probe()));
       var fdes = new FdeStore(db);
       fdes.add("it", "IT", "it@example.dev", "admin");
+      fdes.add("eng", "Eng", "eng@example.dev", "member");
       var boxes = new BoxCredentialStore(db);
-      BoxCredentialFile.ensure(boxes, "it", socketDir);
+      BoxCredentialFile.reconcile(boxes, box, socketDir);
       var operations =
           new SailOperations(
                   new ShellExecutor(false),
@@ -1870,21 +1924,13 @@ class WorkspaceIT extends AbstractIncusIT {
               .useMessages(new MessageStore(db))
               .useBoxCredentials(boxes)
               .useRooms(new RoomStore(db));
-      TestControlPlane.on(operations, db, socketDir, new SyncConfig(null, null, "it"));
+      TestControlPlane.on(operations, db, socketDir, box);
       try (var server = new LocalApiSocket(operations, socketDir.resolve("api.sock"))) {
         server.start();
-        var fix = workspaces.create(definition(), FIX, source(), null, "eng", TestOwners::of);
+        var fix = workspaces.create(definition(), FIX, source(), null, owner, TestOwners::of);
         new IncusDeviceManager(shell).ensureEventSocket(fix.instance(), socketDir, CONTAINER_DIR);
 
-        var board =
-            shell.exec(
-                ContainerExec.asDevUser(
-                    fix.instance(), List.of(SpecCliHelper.SCRIPT_PATH, "board")));
-
-        assertTrue(board.ok(), "spec board failed: " + board.stderr() + board.stdout());
-        assertTrue(
-            board.stdout().contains(SPEC_ID),
-            "the board lists the project's spec: " + board.stdout());
+        check.run(fix);
       }
     }
   }

@@ -74,6 +74,18 @@ class BoxCredentialStoreTest {
   }
 
   @Test
+  void revokeLeavesNoCredentialThatResolves() {
+    var credential = store.replace("uday");
+
+    store.revoke();
+    store.revoke();
+
+    assertEquals(Optional.empty(), store.resolve(credential));
+    assertEquals(
+        0, db.queryOne("SELECT COUNT(*) FROM box_credential", r -> r.integer(0)).orElseThrow());
+  }
+
+  @Test
   void replaceRequiresAHandle() {
     assertThrows(IllegalArgumentException.class, () -> store.replace(" "));
     assertThrows(IllegalArgumentException.class, () -> store.replace(null));

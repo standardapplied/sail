@@ -171,8 +171,13 @@ class NativeFleetIT {
     }
   }
 
+  /**
+   * A node, one person's box, answers an interactive spec session as its handle from the moment it
+   * joins; main, whose socket's mount every person's workspace reads, answers it as no one, and
+   * keeps no box credential, even across a handle change.
+   */
   @Test
-  void aBoxAnswersAnInteractiveSpecSessionAsItsHandleFromTheMomentItTakesOne() throws Exception {
+  void aNodeAnswersAnInteractiveSpecSessionAsItsHandleAndMainAsNoOne() throws Exception {
     try (var fleet = NativeFleet.openOrSkip()) {
       var main = fleet.main("uday", fleet.candidate());
       var mady = fleet.node("mady", fleet.candidate());
@@ -180,16 +185,10 @@ class NativeFleetIT {
 
       main.serving(
           () -> {
-            assertEquals(
-                "uday", NativeFleet.json(main.interactiveSpec("whoami").output()).get("handle"));
+            assertPresentsNoOne(main);
             main.sailOk("fde", "add", "grace", "--role", "admin", "--email", "grace@example.dev");
-            var uday = main.boxCredential();
-
             main.sailOk("host", "config", "set", "sync-handle", "grace");
-
-            assertEquals(
-                "grace", NativeFleet.json(main.interactiveSpec("whoami").output()).get("handle"));
-            assertEquals("401", main.whoamiStatus(uday), "the old handle's credential is revoked");
+            assertPresentsNoOne(main);
           });
       mady.sailOk("sync");
       fleet.offline(
@@ -200,6 +199,13 @@ class NativeFleetIT {
                 "mady", NativeFleet.json(mady.interactiveSpec("whoami").output()).get("handle"));
           });
     }
+  }
+
+  private static void assertPresentsNoOne(NativeFleet.Box main) throws Exception {
+    var refused = main.interactiveSpec("whoami");
+    assertNotEquals(0, refused.exit(), refused.output());
+    assertTrue(refused.output().contains("spec: no credential"), refused.output());
+    assertNotEquals(0, main.sh("test -e " + main.boxCredentialPath()).exit());
   }
 
   @Test
@@ -380,8 +386,7 @@ class NativeFleetIT {
       main.serving(
           () -> {
             main.apiOk("spec", "list", "-p", "demo");
-            assertEquals(
-                "uday", NativeFleet.json(main.interactiveSpec("whoami").output()).get("handle"));
+            assertPresentsNoOne(main);
           });
       mady.sailOk("sync");
       assertEquals("1", main.query("SELECT count(*) FROM specs WHERE id = 'node-new-1'").strip());

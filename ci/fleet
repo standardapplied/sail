@@ -3391,6 +3391,43 @@ claude_starts_clean() {
 
 # Workspace INSTANCE on BOX holds nothing of the fleet's forge token, which BOX's own person
 # stored: the token arrives on stdin as grep's pattern list, never on a command line.
+readonly PRESENTS_NO_ONE='set -u
+instance=$1
+mount=/var/lib/sail/run
+credential="(sail|sailbox|sailrun|sess)_[0-9a-f]{64}"
+disks=$(sudo incus query "/1.0/instances/$instance" | python3 -c "
+import json, sys
+for name, device in sorted(json.load(sys.stdin)[\"expanded_devices\"].items()):
+    if device.get(\"type\") == \"disk\":
+        print(name, device.get(\"source\", \"-\"), device.get(\"path\", \"-\"))
+") || { echo "the instance was not read"; exit 1; }
+echo "$disks"
+status=0
+while read -r name source path; do
+  [ "$path" = / ] && continue
+  echo "$name at $path holds:"
+  sudo incus exec "$instance" -- runuser -u dev -- find "$path" -mindepth 1 -maxdepth 3 -printf "  %M %u %p\n" 2>&1
+  if sudo incus exec "$instance" -- grep -r -l -E "$credential" "$path" 2>/dev/null; then
+    echo "a credential is readable under $path"; status=1
+  fi
+done <<< "$disks"
+listed=$(sudo incus exec "$instance" -- runuser -u dev -- ls -A "$mount")
+echo "the socket mount lists: $listed"
+[ "$listed" = api.sock ] || status=1
+if sudo test -e "$mount/box.credential"; then echo "main keeps a box credential beside the socket"; status=1; fi
+said=$(sudo incus exec "$instance" -- runuser -u dev -- env HOME=/home/dev /home/dev/.sail/bin/spec whoami 2>&1)
+echo "spec whoami said: $said"
+case $said in *"spec: no credential"*) ;; *) status=1 ;; esac
+exit $status'
+
+# On main, every person's workspace reads the socket's shared mount. Lists every disk Incus gives
+# the instance and what the dev user sees under each but its root: no file there holds a Sail
+# credential, the socket's mount holds the socket alone, main keeps no box credential beside it,
+# and the workspace's spec CLI has no one to present.
+presents_no_one() {
+  on "$1" "$2" "cat > /tmp/sail-presents-no-one && bash /tmp/sail-presents-no-one $3" <<< "$PRESENTS_NO_ONE"
+}
+
 holds_no_forge_token() {
   local found
   found=$(on "$1" "$2" "sudo sh -c 'incus exec $3 -- grep -r -l -F -f - /home/dev /root < /root/.fleet/gh; echo exit \$?'") || return 1
@@ -3625,6 +3662,8 @@ storage() {
     chat_lists "$run" main eng acme eng-own client
   check "$run" "eng's workspace commits as eng" commits_as "$run" main acme-eng-own eng@fleet.example
   check "$run" "eng's workspace holds none of main's person's forge token" holds_no_forge_token "$run" main acme-eng-own
+  check "$run" "eng's workspace on main can neither read nor present uday's credential: every disk it is given is listed, none holds a Sail credential, the socket's shared mount holds the socket alone, main keeps no box credential, and spec whoami in it has no credential to send" \
+    presents_no_one "$run" main acme-eng-own
   check "$run" "client, a member, is refused eng's workspace on main, naming her" \
     http_token_door "$run" main client member 403 POST /v1/projects/acme/workspaces/eng-own/stop '' "belongs to 'eng'"
   check "$run" "obs, a viewer, creates no workspace on main" \
