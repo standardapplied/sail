@@ -233,10 +233,10 @@ public final class TerminalPane: NSView {
         begin()
     }
 
-    /// The Mac woke, or its network reaches somewhere again: a session waiting to try again tries
-    /// now, one that stopped trying starts again, and one attached proves its connection, which
-    /// shows nothing while it holds (``TerminalSession/reconnectNow()``). Asked off the main
-    /// thread, as proving a connection writes to it.
+    /// Reconnect Now, Try Again, or the Mac woke or its network reaches somewhere again: a session
+    /// waiting to try again tries now, one that stopped trying starts again, and one attached
+    /// proves its connection, which shows nothing while it holds (``TerminalSession/reconnectNow()``).
+    /// Asked off the main thread, as proving a connection writes to it.
     func reconnect() {
         guard let session else { return }
         DispatchQueue.global(qos: .userInitiated).async { session.reconnectNow() }
@@ -311,7 +311,7 @@ public final class TerminalPane: NSView {
                 Task { await self?.tryAgain() }
             }
         }
-        if case .ended = session?.state.phase { openAgain() } else { session?.reconnectNow() }
+        if case .ended = session?.state.phase { openAgain() } else { reconnect() }
     }
 
     private func say(_ sentence: String) {
@@ -347,12 +347,12 @@ public final class TerminalPane: NSView {
             beep()
         case .phase(.reconnecting) where place.onRunner:
             banner.show(RunnerLine.reconnecting(to: place.label), button: RunnerLine.reconnectNow) { [weak self] in
-                MainActor.assumeIsolated { self?.session?.reconnectNow() }
+                MainActor.assumeIsolated { self?.reconnect() }
             }
         case .phase(.reconnecting):
             banner.show("Reconnecting to this Mac's terminal host")
         case let .phase(.parked(reason)) where place.onRunner:
-            banner.show(Said.sentence(reason), tone: .warning, button: RunnerLine.reconnectNow) { [weak self] in MainActor.assumeIsolated { self?.session?.reconnectNow() } }
+            banner.show(Said.sentence(reason), tone: .warning, button: RunnerLine.reconnectNow) { [weak self] in MainActor.assumeIsolated { self?.reconnect() } }
         case let .phase(.parked(reason)):
             banner.show(host.endedBy ?? Said.sentence("this Mac's terminal host does not answer: \(reason)"), tone: .warning, button: "Try Again") { [weak self] in
                 Task { await self?.tryAgain() }

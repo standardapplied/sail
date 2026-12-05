@@ -1,0 +1,1 @@
+- **Reconnect Now and Try Again ask a terminal to reconnect the way a wake does.** A runner terminal's Reconnect Now and This Mac's Try Again now go through the one path a wake or a network change takes, which asks the session off the main thread, since proving an attached connection writes to it. Nothing a person sees changes.
