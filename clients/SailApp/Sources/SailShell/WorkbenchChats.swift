@@ -9,13 +9,15 @@ import SailWorkbench
 /// chat as whoever is signed in now; a new chat bound to the chat its first message opened;
 /// closing one ending its chat on the server, asking first only while a turn is open.
 extension WorkbenchView {
-    /// A new chat in workspace `place` with `agent`, its tab selected and its field given the keys.
+    /// A new chat in workspace `place` with `agent`, its tab selected and its field given the keys,
+    /// its harness's sign-in asked at once where the workspace holds none.
     func openChat(_ agent: AgentStart, in place: Place) {
         let id = model.newChat(in: place, agent: agent)
         if let pane = model.panes[id], makeChat(pane) == nil { model.close(id) }
         apply()
         showAsked()
         chats[id]?.focusField()
+        if let conversation = chats[id]?.conversation { Task { await conversation.signInFirst() } }
     }
 
     /// The view for chat or new chat `pane`, following its chat; the conversation a sign-out parked

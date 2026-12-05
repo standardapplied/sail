@@ -4728,7 +4728,7 @@ the quick answer. Start never waits on it.
 
 Where a harness chats inside its own sign-in, `chat.sign_in` says how a chat signs a person in
 (`ChatSignIn`): the `word` typed in a chat that opens the sign-in instead of being sent (`/login`),
-`how` (New session's line for a chat: "You sign in when you send your first message."), the
+`how` (New session's line for a chat: "You sign in when the chat opens."), the
 sign-in sheet's `line`, and the `hosts` its sign-in page's link is on (Claude Code: `claude.com`,
 and `platform.claude.com` where its settings force a Console account), the only links the app
 opens from the sheet's terminal, `https` on one of them exactly. The sheet is a terminal of a

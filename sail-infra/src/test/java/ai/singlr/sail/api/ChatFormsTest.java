@@ -78,7 +78,7 @@ class ChatFormsTest {
                 "word",
                 "/login",
                 "how",
-                List.of(Map.of("text", "You sign in when you send your first message.")),
+                List.of(Map.of("text", "You sign in when the chat opens.")),
                 "line",
                 List.of(Map.of("text", "Sign in in your browser, then paste the code here.")),
                 "hosts",

@@ -546,10 +546,10 @@ import Testing
     @Test func aChatOnItsOwnSignInIsPromisedOnlyWhatItGives() throws {
         let out = try Self.agents("workspace-agents-dock-signed-out")
         let claude = try #require(out.offered.first)
-        #expect(claude.chat?.signIn?.word == "/login" && claude.chat?.signIn?.how == [.words("You sign in when you send your first message.")])
+        #expect(claude.chat?.signIn?.word == "/login" && claude.chat?.signIn?.how == [.words("You sign in when the chat opens.")])
         var panel = NewSession(out, memory: ModeMemory(ways: ["claude-code": .signIn]), preference: .chat)
         #expect(panel.way(of: "claude-code") == .signIn)
-        #expect(NewSessionWords.signInHelp(claude, way: .signIn, form: .chat) == "You sign in when you send your first message.")
+        #expect(NewSessionWords.signInHelp(claude, way: .signIn, form: .chat) == "You sign in when the chat opens.")
         #expect(NewSessionWords.signInHelp(claude, way: .signIn, form: .terminal) == "Sign in with Claude when it starts.")
         #expect(panel.start()?.inside == true)
         let held = try Self.agents("workspace-agents-dock-signed-in")
