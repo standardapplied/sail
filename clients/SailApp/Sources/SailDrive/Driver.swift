@@ -620,12 +620,16 @@ final class Driver {
     }
 
     /// A flood judged as the app's, in ms (``FloodVerdict``): the larger of its longest output's
-    /// wait and the main thread's longest hold over it, each less the machine's share; with the
-    /// words that say what each waited for and whose it was.
+    /// wait and the main thread's longest hold over it, each less the machine's share, the wait
+    /// less the time a frame's commands were late at the GPU; with the words that say what each
+    /// waited for and whose it was.
     func flood(_ figures: LatencyFigures) -> (ours: Double, said: String) {
         let verdict = FloodVerdict.ours(figures, mainHold: mainThread.stalls.longest(), tick: Heartbeat.interval, own: ownThread.stalls, main: mainStacks.looks)
         let gap = figures.longestBetweenCommits?.length ?? 0
-        return (max(verdict.shown, verdict.held) * 1000, "the longest any output waited to be shown: \(ours(figures.longestToShown).said); "
+        let completed = figures.commitToCompleted
+        let atGPU = String(format: "a frame's commands were late at the GPU %.1f ms of that wait (commit to completed p50 %.1f p95 %.1f max %.1f ms over %ld frames), "
+            + "so the app's %.1f ms; ", figures.longestToShownAtGPU * 1000, completed.p50, completed.p95, completed.max, completed.count, verdict.shown * 1000)
+        return (max(verdict.shown, verdict.held) * 1000, "the longest any output waited to be shown: \(ours(figures.longestToShown).said); " + atGPU
             + "the main thread's longest hold: \(mainHeld().said); its longest gap between commits \(Self.ms(gap * 1000)) ms, "
             + "\(figures.longestGapOutputs) outputs reached the screen in it, a drawable was being asked for \(Self.ms(figures.longestGapFetching)) ms of it; "
             + "the main thread took the wake for an output at most \(Self.ms((figures.longestToTold?.length ?? 0) * 1000)) ms after the screen took it"

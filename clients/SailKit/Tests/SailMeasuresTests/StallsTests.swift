@@ -270,6 +270,78 @@ import Testing
         let quiet = Self.figures(outputAt: 10.005, shownAt: 10.02, gapUntil: 10.03)
         #expect(abs(FloodVerdict.ours(quiet, mainHold: Span(10.0, 10.21), tick: 0.01, own: Stalls(tick: 0.01), main: []).held - 0.2) < 1e-9)
     }
+
+    /// Twenty frames, each committed at `10 + n / 10` and its commands completed `usual` later,
+    /// but frame 10's, completed `late` later; one output taken as that frame is committed and
+    /// drawn by the first frame after its completion.
+    static func figures(usual: Double, late: Double) -> LatencyFigures {
+        var marks = LatencyMarks()
+        var waiting = false
+        for frame in 1 ... 20 {
+            let commit = 10 + Double(frame) / 10
+            if frame == 10 { marks.output(at: commit + 0.001) }
+            let completes = commit + (frame == 10 ? late : usual)
+            if waiting {
+                marks.committed(frame: UInt64(frame), at: commit + 0.05, read: commit + 0.049, target: commit + 0.066)
+                marks.completed(frame: UInt64(frame), at: commit + 0.05 + usual, ok: true)
+                waiting = false
+            } else {
+                marks.committed(frame: UInt64(frame), at: commit, read: commit - 0.001, target: commit + 0.016)
+                marks.completed(frame: UInt64(frame), at: completes, ok: true)
+            }
+            if frame == 10 { waiting = true }
+        }
+        return marks.figures
+    }
+
+    /// The runner's four red floods of 4 December: one frame's commands completed 120 to 420 ms
+    /// after their commit where the flood's frames took 1.5 ms, no drawable came meanwhile, and
+    /// the output that waited behind it was judged the view's.
+    @Test func anOutputsWaitBehindAFrameLateAtTheGPUIsNotTheViews() {
+        let stalled = Self.figures(usual: 0.0015, late: 0.14)
+        #expect(abs((stalled.longestToShown?.length ?? 0) - 0.1505) < 1e-9, "the output at 11.001 shown at 11.1515")
+        #expect(abs(stalled.longestToShownAtGPU - 0.1385) < 1e-9, "frame 10's commands late from 11.0015 to 11.14, the output waiting from 11.001")
+        let verdict = FloodVerdict.ours(stalled, mainHold: nil, tick: 0.01, own: Stalls(tick: 0.01), main: [])
+        #expect(abs(verdict.shown - 0.012) < 1e-9, "what is left is the view's: the frame after it, read to completed")
+    }
+
+    /// Commands that take the GPU long in every frame are what the app asks of it: none is late.
+    @Test func framesAllSlowAtTheGPUAreTheApps() {
+        let slow = Self.figures(usual: 0.14, late: 0.14)
+        #expect(slow.longestToShownAtGPU == 0)
+        let verdict = FloodVerdict.ours(slow, mainHold: nil, tick: 0.01, own: Stalls(tick: 0.01), main: [])
+        #expect(abs(verdict.shown - (slow.longestToShown?.length ?? 0)) < 1e-9 && verdict.shown > 0.1)
+    }
+
+    /// Two frames late at the GPU over one stretch are that stretch once.
+    @Test func framesLateTogetherAreCountedOnce() {
+        var marks = LatencyMarks()
+        for frame in 1 ... 38 {
+            let commit = 10 + Double(frame) / 100
+            marks.committed(frame: UInt64(frame), at: commit, read: commit - 0.001, target: commit + 0.016)
+            marks.completed(frame: UInt64(frame), at: commit + 0.001, ok: true)
+        }
+        marks.output(at: 11.0)
+        marks.committed(frame: 39, at: 11.01, read: 10.99, target: 11.026)
+        marks.committed(frame: 40, at: 11.02, read: 10.995, target: 11.036)
+        marks.completed(frame: 39, at: 11.11, ok: true)
+        marks.completed(frame: 40, at: 11.12, ok: true)
+        marks.committed(frame: 41, at: 11.13, read: 11.129, target: 11.146)
+        marks.completed(frame: 41, at: 11.131, ok: true)
+        let figures = marks.figures
+        #expect(abs((figures.longestToShown?.length ?? 0) - 0.131) < 1e-9)
+        #expect(abs(figures.longestToShownAtGPU - 0.109) < 1e-9, "late from 11.011 to 11.12, the two frames' stretches joined")
+    }
+
+    /// The machine's share and the GPU's lateness may be the same stretch: the larger is taken
+    /// off, never their sum.
+    @Test func aStalledDriveThreadAndALateFrameAreTakenOffOnce() {
+        let stalled = Self.figures(usual: 0.0015, late: 0.14)
+        var own = Stalls(tick: 0.01)
+        own.record(Span(11.0, 11.16))
+        let verdict = FloodVerdict.ours(stalled, mainHold: nil, tick: 0.01, own: own, main: [])
+        #expect(abs(verdict.shown - (0.1505 - own.shared(with: stalled.longestToShown ?? Span(0, 0)))) < 1e-9)
+    }
 }
 
 @Suite struct HeartbeatTests {
