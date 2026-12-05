@@ -8,10 +8,12 @@ public struct Whoami: Codable, Equatable, Sendable {
     public let email: String?
     public let role: Open<Role>
     public let capabilities: [Open<Capability>]
+    /// The control plane's own version, which an app built from a release follows.
+    public let version: String?
 
     public init(
         fde: String? = nil, name: String? = nil, displayName: String? = nil, email: String? = nil,
-        role: Open<Role>, capabilities: [Open<Capability>]
+        role: Open<Role>, capabilities: [Open<Capability>], version: String? = nil
     ) {
         self.fde = fde
         self.name = name
@@ -19,10 +21,11 @@ public struct Whoami: Codable, Equatable, Sendable {
         self.email = email
         self.role = role
         self.capabilities = capabilities
+        self.version = version
     }
 
     private enum CodingKeys: String, CodingKey {
-        case fde, name, role, capabilities, email
+        case fde, name, role, capabilities, email, version
         case displayName = "display_name"
     }
 }

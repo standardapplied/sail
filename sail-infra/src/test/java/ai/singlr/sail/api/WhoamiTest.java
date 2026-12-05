@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.SailVersion;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.store.AuthSessionStore;
 import ai.singlr.sail.store.FdeStore;
@@ -79,6 +80,7 @@ class WhoamiTest {
     assertEquals("alex@example.com", body.get("email"));
     assertEquals("admin", body.get("role"));
     assertEquals(List.of("read", "write", "admin", "build"), body.get("capabilities"));
+    assertEquals(SailVersion.version(), body.get("version"));
   }
 
   @Test

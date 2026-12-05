@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.SailVersion;
 import ai.singlr.sail.access.Action;
 import ai.singlr.sail.access.Whoami;
 import ai.singlr.sail.api.RouteTable.Served;
@@ -1228,7 +1229,8 @@ public final class ApiRouter implements HttpHandler, RouteTable {
             Objects.toString(exchange.getAttribute("token.displayName"), null),
             Objects.toString(exchange.getAttribute("token.email"), null),
             shown.role(),
-            shown.capabilities());
+            shown.capabilities(),
+            SailVersion.version());
     return ApiResponse.ok(response).withHeader("Cache-Control", "no-store");
   }
 

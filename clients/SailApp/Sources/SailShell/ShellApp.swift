@@ -2,6 +2,7 @@ import AppKit
 import SailAccount
 import SailAPI
 import SailControls
+import SailFiles
 import SailLook
 import SailRenderer
 import SailTerminal
@@ -63,6 +64,12 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         !buttonsWatch.isEmpty
     }
     private var fitting = false
+    /// What keeps a release of the app at its control plane's release; none for any other build.
+    package private(set) var updates: AppUpdate?
+    /// Whether the quit under way was asked by Restart, so the app opens again once it has quit.
+    package private(set) var restarting = false
+    /// Opens the app again once it has quit: what a test watches.
+    package var relaunch: @MainActor (URL) -> Void = { AppUpdate.relaunch($0) }
     /// The strip's width when last fitted beside the window buttons: back in the title bar it keeps
     /// it until they show again, never 0 pt, at which its row is laid out with no tab shown.
     private var fittedWidth = 0.0
@@ -83,6 +90,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             fonts: resources.appending(path: "Fonts"), helper: FileManager.default.isExecutableFile(atPath: helper) ? helper : nil,
             look: Look.of(NSApplication.shared.effectiveAppearance), passkeys: passkeys, connect: connect, longPoll: longPoll, vault: vault
         )
+        follow(AppUpdate.of(bundle))
     }
 
     init(
@@ -236,6 +244,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.answerTerminate(false)
             self?.terminateAgain()
         }, otherwise: { [weak self] in
+            self?.restarting = false
             self?.answerTerminate(false)
         })
         return .terminateLater
@@ -243,10 +252,25 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Quitting detaches every terminal, this Mac's and the runner's, and asks nothing: each
     /// session lives on at its host. Every tab's drops and downloads end, so a download under way
-    /// or cut short leaves no temporary file on this Mac.
+    /// or cut short leaves no temporary file on this Mac. A release staged takes the app's place,
+    /// so Sail opens as it next time, and at once when Restart asked for the quit.
     public func applicationWillTerminate(_: Notification) {
         thisMac.detachAll()
         thisMac.endDrops()
+        guard let updates else { return }
+        _ = updates.apply()
+        if restarting { relaunch(updates.installed) }
+    }
+
+    /// Keeps this app at the release of the control plane it is signed in to: a release staged is
+    /// said over the tabs, and its Restart quits, asking first what any quit asks.
+    package func follow(_ updates: AppUpdate?) {
+        self.updates = updates
+        updates?.onStaged = { [weak self] in self?.thisMac.updateReady = $0 }
+        thisMac.onRestart = { [weak self] in
+            self?.restarting = true
+            self?.terminateAgain()
+        }
     }
 
     /// File ▸ Download reaches the app only where neither the tree nor an open file holds the
@@ -350,6 +374,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Workspaces.
     private func standing(_ signedIn: SignedIn?, byAPerson: Bool) {
         let person = WorkspacesModel.Person(signedIn)
+        if let version = signedIn.flatMap({ try? $0.whoami.get() })?.version { updates?.check(server: version) }
         workspaces.client = flow.client()
         workspaces.person = person
         takePreference(defaults.string(forKey: Self.chosenKey(person, Self.preferenceKind)).flatMap(FormPreference.init(rawValue:)))

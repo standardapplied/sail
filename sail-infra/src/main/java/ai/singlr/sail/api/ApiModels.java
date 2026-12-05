@@ -186,13 +186,18 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
   }
 }
 
+/**
+ * Who the caller is, and the version of this control plane: an app built from a release follows its
+ * server's release, as the two speak one terminal wire only within a release.
+ */
 record WhoamiResponse(
     String fde,
     String name,
     String displayName,
     String email,
     String role,
-    List<String> capabilities)
+    List<String> capabilities,
+    String version)
     implements Mappable {
   @Override
   public Map<String, Object> toMap() {
@@ -203,6 +208,7 @@ record WhoamiResponse(
     m.put("email", email);
     m.put("role", role);
     m.put("capabilities", capabilities);
+    m.put("version", version);
     return m;
   }
 }
