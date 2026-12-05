@@ -52,6 +52,32 @@ import Testing
         bench.model.tabs.contains { $0.id == tab }
     }
 
+    /// Sends `words` as `chat`'s first message and returns the chat it opened once the pane read
+    /// the message back. The pane is bound to its chat before the message is posted, and the server
+    /// logs a message before any item of the turn it opens: a test writes the agent's items only
+    /// after this, or they come before the message and its turn never ends.
+    static func said(_ words: String, in chat: ChatPane) async throws -> String {
+        chat.composer.text = words
+        chat.composer.sendPressed()
+        await read(chat) { chat.conversation.model.rows.first?.kind == .said(words, attachments: []) }
+        return try #require(chat.conversation.chat)
+    }
+
+    /// Returns once `chat` read what makes `condition` hold: its pane is told of every read, and
+    /// whoever it told before is told still.
+    static func read(_ chat: ChatPane, until condition: @escaping @MainActor () -> Bool) async {
+        guard !condition() else { return }
+        let told = chat.onRead
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            chat.onRead = { pane in
+                told(pane)
+                guard condition() else { return }
+                pane.onRead = told
+                done.resume()
+            }
+        }
+    }
+
     /// Scenario 1: a chat started from New session opens a new chat tab, its field holding the
     /// keys; the first message opens the chat, binds the pane, and the tab takes the chat's title.
     @Test func aChatFromNewSessionIsANewChatTabUntilItsFirstMessage() async throws {
@@ -203,10 +229,7 @@ import Testing
         defer { window.orderOut(nil); local.stop(); runner.stop() }
         bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
         let chat = try #require(Self.chat(bench)), tab = try #require(bench.model.selectedTab).id
-        chat.composer.text = "Fix the berths"
-        chat.composer.sendPressed()
-        #expect(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat })
-        let session = try #require(bench.model.focusedPane?.session)
+        let session = try await Self.said("Fix the berths", in: chat)
         try desk.append("text", to: session)
         #expect(await RunnerTabTests.until { bench.model.mark(of: tab) == .working })
         window.key = false
@@ -226,10 +249,7 @@ import Testing
         defer { window.orderOut(nil); local.stop(); runner.stop() }
         bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
         let chat = try #require(Self.chat(bench)), tab = try #require(bench.model.selectedTab).id
-        chat.composer.text = "Fix the berths"
-        chat.composer.sendPressed()
-        #expect(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat })
-        let session = try #require(bench.model.focusedPane?.session)
+        let session = try await Self.said("Fix the berths", in: chat)
         try desk.append("text", to: session)
         #expect(await RunnerTabTests.until { Self.chat(bench)?.conversation.model.turnOpen == true })
         bench.closePane(nil)
@@ -255,10 +275,7 @@ import Testing
         defer { window.orderOut(nil); local.stop(); runner.stop() }
         bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
         let chat = try #require(Self.chat(bench)), tab = try #require(bench.model.selectedTab).id
-        chat.composer.text = "Fix the berths"
-        chat.composer.sendPressed()
-        #expect(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat })
-        let session = try #require(bench.model.focusedPane?.session)
+        let session = try await Self.said("Fix the berths", in: chat)
         try desk.append("text", to: session)
         #expect(await RunnerTabTests.until { Self.chat(bench)?.conversation.model.turnOpen == true })
         bench.closePane(nil)
@@ -278,10 +295,7 @@ import Testing
         defer { window.orderOut(nil); local.stop(); runner.stop() }
         bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
         let chat = try #require(Self.chat(bench)), tab = try #require(bench.model.selectedTab).id
-        chat.composer.text = "Fix the berths"
-        chat.composer.sendPressed()
-        #expect(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat })
-        let session = try #require(bench.model.focusedPane?.session)
+        let session = try await Self.said("Fix the berths", in: chat)
         try desk.append("text", to: session)
         #expect(await RunnerTabTests.until { bench.model.mark(of: tab) == .working })
         bench.newTab(nil)
@@ -367,10 +381,7 @@ import Testing
         defer { window.orderOut(nil); local.stop(); runner.stop() }
         bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
         let chat = try #require(Self.chat(bench)), tab = try #require(bench.model.selectedTab).id
-        chat.composer.text = "Fix the berths"
-        chat.composer.sendPressed()
-        #expect(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat })
-        let session = try #require(bench.model.focusedPane?.session)
+        let session = try await Self.said("Fix the berths", in: chat)
         try desk.append("text", to: session)
         #expect(await RunnerTabTests.until { chat.conversation.model.turnOpen })
         let running = bench.panes.values.contains { $0.mayEndAProgram }
