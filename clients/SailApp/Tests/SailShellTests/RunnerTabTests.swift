@@ -135,14 +135,15 @@ actor Proxied: Transport {
     }
 
     static func pane(
-        _ place: Place, runner: (any TicketSource)?, start: TerminalPane.Start = .open, session: String? = nil, person: String = ""
+        _ place: Place, runner: (any TicketSource)?, start: TerminalPane.Start = .open, session: String? = nil, person: String = "",
+        wait: @escaping @Sendable (Duration) async throws -> Void = Door.wallClock
     ) throws -> TerminalPane {
         let shell = try WorkbenchLookTests.shell(.light)
         var bench = Workbench()
         let id = bench.newTab(session: session ?? place.newSessionName, place: place)
         return try TerminalPane(
             try #require(bench.panes[id]), start: start, host: shell.thisMac.host, runner: runner, person: person,
-            fonts: TerminalFonts(directory: LookTests.fonts), points: 15, look: .light
+            fonts: TerminalFonts(directory: LookTests.fonts), points: 15, look: .light, reconnectWait: wait
         )
     }
 
@@ -162,13 +163,15 @@ actor Proxied: Transport {
     }
 
     /// Q2: while a runner tab's session keeps trying, the banner names where it is going back to and
-    /// still offers Reconnect Now, which asks a ticket at once.
+    /// still offers Reconnect Now, which asks a ticket at once, where its own wait would have kept it.
     @Test func aRunnerTabSaysWhereItIsReconnectingAndOffersReconnectNow() async throws {
         let tickets = RecordingTickets(answering: .unreachable("the runner does not answer"))
-        let pane = try Self.pane(.workspace(project: "harbor", name: "dock"), runner: tickets)
+        let pane = try Self.pane(.workspace(project: "harbor", name: "dock"), runner: tickets, wait: Self.unending)
         pane.begin()
         #expect(await Self.until { pane.status.says == "Reconnecting to harbor · dock…" }, "the banner says \(pane.status.says ?? "nothing")")
-        #expect(pane.status.offers == ["Reconnect Now"])
+        #expect(pane.status.offers == ["Reconnect Now"] && tickets.requests.count == 1, "offers \(pane.status.offers), asked \(tickets.requests.count) tickets")
+        #expect(pane.press("Reconnect Now"))
+        #expect(await Self.until { tickets.requests.count == 2 }, "asked \(tickets.requests.count) tickets after Reconnect Now")
         pane.detach()
     }
 
