@@ -116,15 +116,37 @@ public final class SessionLogin {
   }
 
   /**
-   * The step that ends a session 127, saying why, in a workspace that does not hold {@code
-   * harness}.
+   * How a process ends whose command its shell did not find: in a workspace, a harness the
+   * workspace does not hold.
+   */
+  public static final int NOT_INSTALLED = 127;
+
+  /** What a person does where a harness is not installed in their workspace. */
+  public static final String START_ELSEWHERE = "Start it in a new workspace.";
+
+  /**
+   * Why the harness shown as {@code display} does not start in a workspace that does not hold it: a
+   * session, a chat and the agents route say it alike.
+   */
+  public static String notInstalled(String display) {
+    return display
+        + " is not installed in this workspace: its template was built before the project"
+        + " installed it.";
+  }
+
+  /**
+   * The step that ends a session {@value #NOT_INSTALLED}, saying why, in a workspace that does not
+   * hold {@code harness}.
    */
   private static String installed(Harness harness) {
     return "command -v "
         + harness.binaryName()
         + " > /dev/null 2>&1 || { echo \""
-        + harness.displayName()
-        + " is not installed in this workspace: its template was built before the project"
-        + " installed it.\"; exit 127; }";
+        + notInstalled(harness.displayName())
+        + " "
+        + START_ELSEWHERE
+        + "\"; exit "
+        + NOT_INSTALLED
+        + "; }";
   }
 }

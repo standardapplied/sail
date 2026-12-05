@@ -5,6 +5,9 @@
 
 package ai.singlr.sail.api;
 
+import static ai.singlr.sail.api.WorkspaceSignIns.Held.NOT_INSTALLED;
+import static ai.singlr.sail.api.WorkspaceSignIns.Held.SIGNED_IN;
+import static ai.singlr.sail.api.WorkspaceSignIns.Held.SIGNED_OUT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import ai.singlr.sail.engine.ContainerExec;
@@ -31,9 +34,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Whether a workspace holds a harness's own sign-in: as the harness's own status command says by
- * its exit, 0 yes, 1 no and anything else no answer, nothing it prints read; run as the dev user in
- * one login shell for every harness, side by side, each bounded, and nothing said when the
- * workspace does not answer.
+ * its exit, 0 yes, 1 no, 127 the harness not there and anything else no answer, nothing it prints
+ * read; run as the dev user in one login shell for every harness, side by side, each bounded, and
+ * nothing said when the workspace does not answer.
  */
 class WorkspaceSignInsTest {
 
@@ -49,7 +52,7 @@ class WorkspaceSignInsTest {
    * $HOME}, whose profile alone puts {@code bin}, the harnesses' binaries, on its {@code PATH}, as
    * a harness's installer leaves a workspace: what it says of each harness.
    */
-  private Map<String, Boolean> heldHere() throws Exception {
+  private Map<String, WorkspaceSignIns.Held> heldHere() throws Exception {
     Files.writeString(home.resolve(".profile"), "PATH=\"" + bin + ":$PATH\"\n");
     var process = new ProcessBuilder(WorkspaceSignIns.command(HARNESSES)).redirectErrorStream(true);
     process.environment().put("HOME", home.toString());
@@ -94,7 +97,7 @@ class WorkspaceSignInsTest {
         """);
     binary("codex", "[ \"$1 $2\" = \"login status\" ] || exit 2\necho 'Not logged in'\nexit 1\n");
 
-    assertEquals(Map.of("claude-code", true, "codex", false), heldHere());
+    assertEquals(Map.of("claude-code", SIGNED_IN, "codex", SIGNED_OUT), heldHere());
   }
 
   /**
@@ -110,7 +113,7 @@ class WorkspaceSignInsTest {
     binary("claude", "echo 'Not logged in. Run claude auth login to authenticate.'\nexit 1\n");
     binary("codex", "exit 0\n");
 
-    assertEquals(Map.of("claude-code", false, "codex", true), heldHere());
+    assertEquals(Map.of("claude-code", SIGNED_OUT, "codex", SIGNED_IN), heldHere());
   }
 
   /** Both signed in, both are said. */
@@ -120,7 +123,7 @@ class WorkspaceSignInsTest {
     binary("claude", "exit 0\n");
     binary("codex", "exit 0\n");
 
-    assertEquals(Map.of("claude-code", true, "codex", true), heldHere());
+    assertEquals(Map.of("claude-code", SIGNED_IN, "codex", SIGNED_IN), heldHere());
   }
 
   /**
@@ -134,7 +137,7 @@ class WorkspaceSignInsTest {
     binary("claude", "read x < \"$HOME/never\"\nexit 1\n");
     binary("codex", "exit 0\n");
 
-    assertEquals(Map.of("codex", true), heldHere());
+    assertEquals(Map.of("codex", SIGNED_IN), heldHere());
   }
 
   /**
@@ -161,7 +164,7 @@ class WorkspaceSignInsTest {
     binary("claude", "printf x > \"$HOME/a\"\nread x < \"$HOME/b\"\nexit 0\n");
     binary("codex", "read x < \"$HOME/a\"\nprintf x > \"$HOME/b\"\nexit 0\n");
 
-    assertEquals(Map.of("claude-code", true, "codex", true), heldHere());
+    assertEquals(Map.of("claude-code", SIGNED_IN, "codex", SIGNED_IN), heldHere());
   }
 
   /** Named pipes {@code names} in {@code home}, which open only once both ends are opened. */
@@ -174,14 +177,15 @@ class WorkspaceSignInsTest {
 
   /**
    * A harness the workspace does not hold, as one whose template was built before the project
-   * installed it, gives no answer (127), and the read still answers for the others.
+   * installed it, is said not installed there, as its shell finds no command for its status (127),
+   * and the read still answers for the others.
    */
   @Test
   @EnabledOnOs(OS.LINUX)
-  void aHarnessTheWorkspaceDoesNotHoldGivesNoAnswer() throws Exception {
+  void aHarnessTheWorkspaceDoesNotHoldIsSaidNotInstalled() throws Exception {
     binary("codex", "exit 0\n");
 
-    assertEquals(Map.of("codex", true), heldHere());
+    assertEquals(Map.of("claude-code", NOT_INSTALLED, "codex", SIGNED_IN), heldHere());
   }
 
   /**
@@ -191,10 +195,22 @@ class WorkspaceSignInsTest {
   @Test
   void eachHarnessIsSaidByItsLastLine() {
     assertEquals(
-        Map.of("claude-code", false),
+        Map.of("claude-code", SIGNED_OUT),
         WorkspaceSignIns.answers(
             "claude-code 0\ncodex 0\nvim 0\ncodex\nclaude-code 1\ncodex 124\ncodex 0 1\n",
             WorkspaceSignIns.signedOutExits(HARNESSES)));
+  }
+
+  /**
+   * Only the shell's "command not found", 127, says a harness is not in the workspace: a command
+   * found but not run, 126, is no answer.
+   */
+  @Test
+  void onlyACommandNotFoundSaysTheHarnessIsNotThere() {
+    assertEquals(
+        Map.of("claude-code", NOT_INSTALLED),
+        WorkspaceSignIns.answers(
+            "claude-code 127\ncodex 126\n", WorkspaceSignIns.signedOutExits(HARNESSES)));
   }
 
   /**
@@ -206,7 +222,7 @@ class WorkspaceSignInsTest {
     assertEquals(
         Map.of("claude-code", "1", "codex", "1"), WorkspaceSignIns.signedOutExits(HARNESSES));
     assertEquals(
-        Map.of("claude-code", false, "codex", true),
+        Map.of("claude-code", SIGNED_OUT, "codex", SIGNED_IN),
         WorkspaceSignIns.answers(
             "claude-code 3\ncodex 0\nother 1\n",
             Map.of("claude-code", "3", "codex", "3", "other", "3")));
@@ -267,7 +283,7 @@ class WorkspaceSignInsTest {
     var signIns = new WorkspaceSignIns(shell);
 
     assertEquals(
-        Optional.of(Map.of("codex", true, "claude-code", false)),
+        Optional.of(Map.of("codex", SIGNED_IN, "claude-code", SIGNED_OUT)),
         signIns.held("acme-try", HARNESSES));
     assertEquals(
         List.of(

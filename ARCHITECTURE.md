@@ -4712,11 +4712,19 @@ harness's own status (about 300 ms for Claude Code's). Read, it is as the harnes
 command says by its exit alone (`SignIn.status`: `claude auth status`, `codex login status`), its
 output never read (`WorkspaceSignIns`, one `incus exec` of a login shell as the dev user for every
 installed harness, each status side by side within three seconds, the whole bounded by five, none
-when none is installed), and has three answers: 0 is signed in, the exit the adapter declares for
-signed out (`SignIn.signedOut`, 1 to 123) is signed out, and anything else (a status that times
-out, 124; one not installed, 127; a parser's refusal, 2) is no answer (Claude Code 2.1.332 and
+when none is installed), and has four answers: 0 is signed in, the exit the adapter declares for
+signed out (`SignIn.signedOut`, 1 to 123) is signed out, 127, its shell's "command not found", is
+the harness not in the workspace (one made from a template built before the project installed it),
+and anything else (a status that times out, 124; a parser's refusal, 2) is no answer (Claude Code 2.1.332 and
 Codex 0.163.0 both declare 1, measured; Claude Code's parser exits 1 for a command it does not know
-as well). The sheet needs Claude Code 2.1.126 or later: `claude auth` came in 2.1.41, before
+as well). A harness the read finds not in the workspace is refused there as one the project does
+not install is, `harness_not_installed` with `unavailable` "Not in this workspace", in the words a
+session's start says there (`SessionLogin.notInstalled`, "Antigravity CLI is not installed in this
+workspace: its template was built before the project installed it.", and "Start it in a new
+workspace."); Sail records nothing of what a template version installed, so only the read knows,
+and the quick answer, which reads nothing, still offers it until the full one lands. A chat whose
+process ends 127, its command not found, says the same words in its turn's place, never an exit
+code or that the next message starts it again (`ChatEnd.why`). The sheet needs Claude Code 2.1.126 or later: `claude auth` came in 2.1.41, before
 which `claude auth status` is a prompt, and `claude auth login` takes a pasted code from 2.1.126. `signed_in` is said only when it was read and answered: a stopped workspace is
 not started to read it, and a read that fails, or a status that does not answer, says nothing for
 that harness. A client treats no answer as not known signed out: a chat sends, and its turn says
@@ -4736,7 +4744,7 @@ sign-in session: a `Create` whose agent says `sign_in` (the agent's fourth field
 the sidecar, `agent_sign_in`), in no mode and with nothing handed over, which runs
 `SignIn.command` (`claude auth login`) under `timeout -k 10s --foreground 15m`, saying so when the
 15 minutes end, and says not installed, exit 127, where the workspace's template predates the
-harness. The sessions listing says `sign_in` on such a session's `agent`, so no client adopts it as
+harness, as an agent's session does, in the same words. The sessions listing says `sign_in` on such a session's `agent`, so no client adopts it as
 a terminal. The sheet closes once its session ended and a fresh read says signed in, or gives no
 answer after a sign-in that exited 0; then each message that waited is sent. A
 harness the project does not install carries `harness_not_installed`, `unavailable` beside it ("Not

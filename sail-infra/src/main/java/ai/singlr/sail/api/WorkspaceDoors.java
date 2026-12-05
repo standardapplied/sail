@@ -309,9 +309,10 @@ public final class WorkspaceDoors {
    * answer to see New session. Whether a running workspace holds each installed harness's own
    * sign-in is read in it ({@link WorkspaceSignIns}) only when asked ({@code readSignIns}), since
    * that runs each harness's status there and New session does not wait for it; a stopped one is
-   * not started to read it. Each offer holds the forms this runner opens, a terminal only with its
-   * door ({@code terminal}), as {@link AgentOffersResponse#opening} keeps them, and the answer says
-   * whether it has that door.
+   * not started to read it. A harness that read finds not in the workspace, which its template was
+   * built without, does not start, said why ({@link AgentStarts#notInWorkspace}). Each offer holds
+   * the forms this runner opens, a terminal only with its door ({@code terminal}), as {@link
+   * AgentOffersResponse#opening} keeps them, and the answer says whether it has that door.
    */
   public AgentOffersResponse agents(
       ProjectDefinition config, String name, FdeStore fdes, boolean terminal, boolean readSignIns)
@@ -330,25 +331,28 @@ public final class WorkspaceDoors {
           project, name, person, running, terminal, refused.get().error(), List.of());
     }
     var fdeId = owners.apply(person).id();
-    var notInstalled = new HashMap<Harness, AgentStarts.OfferRefusal>();
+    var refusals = new HashMap<Harness, AgentStarts.OfferRefusal>();
     for (var harness : Harnesses.all()) {
       AgentStarts.notInstalled(config, harness)
-          .ifPresent(refusal -> notInstalled.put(harness, refusal));
+          .ifPresent(refusal -> refusals.put(harness, refusal));
     }
     var installed =
-        Harnesses.all().stream().filter(harness -> !notInstalled.containsKey(harness)).toList();
+        Harnesses.all().stream().filter(harness -> !refusals.containsKey(harness)).toList();
     var held =
         running && readSignIns
             ? signIns.held(found.name(), installed)
-            : Optional.<Map<String, Boolean>>empty();
+            : Optional.<Map<String, WorkspaceSignIns.Held>>empty();
     var offered = new ArrayList<AgentOffer>();
     for (var harness : Harnesses.all()) {
-      if (notInstalled.containsKey(harness)) {
-        offered.add(
-            new AgentOffer(harness, null, false, null, notInstalled.get(harness), terminal));
+      var read = held.map(answers -> answers.get(harness.yamlName()));
+      if (read.filter(WorkspaceSignIns.Held.NOT_INSTALLED::equals).isPresent()) {
+        refusals.put(harness, AgentStarts.notInWorkspace(harness));
+      }
+      if (refusals.containsKey(harness)) {
+        offered.add(new AgentOffer(harness, null, false, null, refusals.get(harness), terminal));
         continue;
       }
-      var signedIn = held.map(answers -> answers.get(harness.yamlName())).orElse(null);
+      var signedIn = read.map(WorkspaceSignIns.Held.SIGNED_IN::equals).orElse(null);
       var key = fdes.logins().defaultFor(fdeId, harness).map(LoginStore.Login::row).orElse(null);
       offered.add(new AgentOffer(harness, key, true, signedIn, null, terminal));
     }

@@ -340,7 +340,7 @@ class PtyAgentsTest {
                   "-lc",
                   "command -v claude > /dev/null 2>&1 || { echo \"Claude Code is not installed in"
                       + " this workspace: its template was built before the project installed"
-                      + " it.\"; exit 127; }; timeout -k 10s --foreground 15m claude auth login;"
+                      + " it. Start it in a new workspace.\"; exit 127; }; timeout -k 10s --foreground 15m claude auth login;"
                       + " ended=$?; case $ended in 124|137) echo \"The sign-in waited 15 minutes"
                       + " for a code, so it stopped.\";; esac; exit $ended")),
           awaitArgv());
