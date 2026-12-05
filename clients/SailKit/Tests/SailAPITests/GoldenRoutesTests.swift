@@ -497,7 +497,7 @@ func answer<Response>(
         let agents = Endpoint.agents(workspace: "dock", project: "harbor")
         let doorless = try agents.decode(response(try Exchange("workspace-agents-dock-no-terminal-door")))
         let withDoor = try agents.decode(response(try Exchange("workspace-agents-dock")))
-        #expect(doorless.refusal == nil && doorless.offered.map(\.harness) == ["claude-code", "codex"] && doorless.offered.allSatisfy { $0.forms == [.known(.chat)] })
+        #expect(doorless.refusal == nil && doorless.offered.map(\.harness) == ["claude-code", "codex", "antigravity"] && doorless.offered.allSatisfy { $0.forms == [.known(.chat)] })
         #expect(withDoor.offered.map(\.harness) == ["claude-code", "codex", "antigravity"])
         let (alone, beside) = (try #require(doorless.offered.first), try #require(withDoor.offered.first))
         #expect(alone.forms == [.known(.chat)] && beside.forms == [.known(.terminal), .known(.chat)])

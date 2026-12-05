@@ -21,9 +21,9 @@ import Testing
         try Endpoint.agents(workspace: "any", project: "harbor").decode(HTTPResponse(status: 200, headers: [:], body: exchange.body))
     }
 
-    /// Dock's agents with Codex opening only as a terminal: a harness with no chat form.
+    /// Dock's agents with Codex and Antigravity opening only as a terminal: harnesses with no chat form.
     static func dockWithATerminalOnlyHarness() throws -> WorkspaceAgents {
-        try agents(try Exchange("workspace-agents-dock").terminalOnly("codex"))
+        try agents(try Exchange("workspace-agents-dock").terminalOnly("codex").terminalOnly("antigravity"))
     }
 
     @Test func itListsExactlyWhatTheRouteOffersInItsOrderThenTheShell() throws {
@@ -590,7 +590,7 @@ import Testing
     }
 
     @Test func aChatPersonWhereNothingChatsIsOfferedNothing() throws {
-        let unchatty = try Exchange("workspace-agents-dock").terminalOnly("claude-code").terminalOnly("codex")
+        let unchatty = try Exchange("workspace-agents-dock").terminalOnly("claude-code").terminalOnly("codex").terminalOnly("antigravity")
         let agents = try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, body: unchatty.body))
         var panel = NewSession(agents, memory: ModeMemory(), preference: .chat)
         #expect(panel.choices.isEmpty && panel.readiness == .nothing && NewSessionWords.primary(panel.readiness) == nil)
@@ -606,7 +606,7 @@ import Testing
         tide["chat"] = ["modes": [own], "mode_default": "calm", "inside": false]
         let agents = try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, body: try Exchange("workspace-agents-dock").offering([tide]).body))
         var panel = NewSession(agents, memory: ModeMemory(), preference: .chat)
-        #expect(panel.choices == [.harness("claude-code"), .harness("codex"), .harness("tide")])
+        #expect(panel.choices == [.harness("claude-code"), .harness("codex"), .harness("antigravity"), .harness("tide")])
         panel.choose(.harness("tide"))
         #expect(panel.readiness == .start(AgentStart(harness: "tide", display: "Tide", mode: "calm", inside: false, form: .chat, chatModes: agents.offered.last?.chat?.modes)))
         #expect(NewSession(agents, memory: ModeMemory(), preference: .terminal).choices == [.harness("claude-code"), .harness("codex"), .harness("antigravity"), .shell])

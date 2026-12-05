@@ -308,7 +308,7 @@ import Testing
             }
         }
         let agents = try Endpoint.agents(workspace: "berth", project: "harbor").decode(response(try Exchange("workspace-agents")))
-        #expect(agents.offered.map(\.forms) == [[.known(.terminal), .known(.chat)], [.known(.terminal), .known(.chat)], [.known(.terminal)]])
+        #expect(agents.offered.map(\.forms) == [[.known(.terminal), .known(.chat)], [.known(.terminal), .known(.chat)], [.known(.terminal), .known(.chat)]])
         let chat = try #require(agents.offered.first?.chat)
         #expect(chat.modes.map(\.label) == ["Asks first", "Edits freely", "Plans first"] && chat.modeDefault == "default" && chat.inside)
     }
