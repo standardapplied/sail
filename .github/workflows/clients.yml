@@ -22,12 +22,14 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request replaces the run of the push before it. A run on main, by hand or
-# of a release is never cancelled: each is its own group, main's by its commit (two pushes to main
-# 27 seconds apart once cancelled the first one's run, which then said nothing of its commit) and
-# a release's call by its run, since a release started by hand on main shares main's ref.
+# A new push to a pull request replaces the run of the push before it. Pushes to main share one
+# group that cancels nothing in progress: the run under way ends with its verdict, one more waits
+# behind it, and a newer push takes the waiting one's place (GitHub keeps one pending run a group),
+# so six merges in a row leave two runs, the first and the newest, where they left six queued for
+# the Mac runners. A run by hand or of a release is its own group, by its run: never cancelled,
+# never waiting (a release started by hand on main shares main's ref).
 concurrency:
-  group: clients-${{ inputs.release && format('release-{0}', github.run_id) || github.event.pull_request.number || github.sha }}
+  group: clients-${{ inputs.release && format('release-{0}', github.run_id) || github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
