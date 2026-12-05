@@ -755,8 +755,15 @@ extension Driver {
             Self.row(id, in: list).flatMap { list.rowView(atRow: $0, makeIfNecessary: false) }.flatMap { Self.found(SidebarRowCell.self, in: $0).first }
         }
         if let pair = step.panelDisclose, pair.count == 2, let name = pair.first {
-            let open = pair[1] == "open"
             guard let disclosure = cell(name)?.disclosure else { return (false, "\(name) shows no disclosure; the panel's rows: \(rows())") }
+            let open: Bool
+            if pair[1] == "as it was" {
+                guard let found = disclosedBefore.removeValue(forKey: name) else { return (false, "no step opened or shut \(name) to go back from") }
+                open = found
+            } else {
+                open = pair[1] == "open"
+                disclosedBefore[name] = disclosure.open
+            }
             if disclosure.open != open {
                 let clicked = await clickWhenReached { cell(name)?.disclosure.map { ($0, NSPoint(x: $0.bounds.midX, y: $0.bounds.midY)) } }
                 guard clicked else { return (false, "\(name)'s disclosure could not be clicked") }

@@ -270,9 +270,20 @@ extension WorkbenchView {
 
     /// The chat in front's conversation scrolled to its top: false with no chat in front.
     package func scrollChatToTop() -> Bool {
-        guard let chat = frontChat else { return false }
-        chat.rows.scroll.contentView.scroll(to: .zero)
-        chat.rows.scroll.reflectScrolledClipView(chat.rows.scroll.contentView)
+        guard let scroll = chatScroll else { return false }
+        scroll.contentView.scroll(to: .zero)
+        scroll.reflectScrolledClipView(scroll.contentView)
         return true
+    }
+
+    /// The words of the newest row of the chat in front, joined: what the drive waits on as an
+    /// answer streams.
+    package var chatNewestWords: String {
+        frontChat?.rows.live.max { $0.key < $1.key }.map { Self.words(in: $0.value).joined(separator: " ") } ?? ""
+    }
+
+    /// The focused chat's conversation, as the drive scrolls it.
+    package var chatScroll: NSScrollView? {
+        frontChat?.rows.scroll
     }
 }

@@ -89,6 +89,9 @@ final class Driver {
     var layoutBeforeResize = "", layoutAtOpen = ""
     /// Where each Workspaces page's head stood in the window, at each window width it was measured.
     var heads: [Head: NSPoint] = [:]
+    /// Whether each project of the left panel was open when a `panelDisclose` step last opened or
+    /// shut it, for "as it was".
+    var disclosedBefore: [String: Bool] = [:]
 
     struct Head: Hashable {
         let page: String, width: Int
@@ -372,6 +375,9 @@ final class Driver {
                 return (false, "a sheet no step answered is up over the window, saying \"\(words)\": this step (\(stray.sorted().joined(separator: ", "))) does not answer it")
             }
         }
+        if let rounds = step.rounds, let round = step.round {
+            return await churn(round, rounds: rounds)
+        }
         if let account = await performAccount(step) {
             return account
         }
@@ -488,7 +494,9 @@ final class Driver {
             return await latencyOverlay(within: step.seconds ?? 5)
         }
         if step.machineState == true {
-            return machineState
+            let footprint = Footprint.now
+            told("footprint at launch, one terminal attached MB", footprint)
+            return (machineState.0, String(format: "footprint %.1f MB; ", footprint) + machineState.1)
         }
         if step.resetLatency == true {
             resetLatency()
@@ -700,6 +708,44 @@ final class Driver {
         terminal.resetLatency()
         mainThread.reset()
         ownThread.reset()
+    }
+
+    /// A figure said and kept as a row of `figures.tsv`, judged by nothing.
+    func told(_ name: String, _ value: Double) {
+        figureRows.append([name, String(format: "%.1f", value), "", "", "", "", "", "no"].joined(separator: "\t"))
+    }
+
+    /// `round` run `rounds` times, the app's footprint read before and after each: what an hour of
+    /// opening and closing leaves held. The first round warms caches the app keeps for its life,
+    /// so growth is counted from its end.
+    private func churn(_ round: [Step], rounds: Int) async -> (Bool, String) {
+        let found = asFound
+        var footprints = [Footprint.now]
+        for number in 1 ... max(rounds, 1) {
+            for step in round {
+                let (ok, detail) = await perform(step, name: step.name ?? "step")
+                guard ok else { return (false, "round \(number), \(step.name ?? "step"): \(detail)") }
+                await Task.yield()
+            }
+            guard await waitUntil(5, { self.asFound == found }) else { return (false, "round \(number) left \(asFound); it found \(found)") }
+            footprints.append(Footprint.now)
+        }
+        let warmed = footprints[1], last = footprints[footprints.count - 1], perRound = (last - warmed) / Double(max(rounds - 1, 1))
+        told("footprint before the rounds MB", footprints[0])
+        told("footprint after the first round MB", warmed)
+        told("footprint after \(rounds) rounds MB", last)
+        told("footprint growth a round after the first MB", perRound)
+        let each = footprints.map { String(format: "%.1f", $0) }.joined(separator: ", ")
+        return (true, String(format: "%d rounds of %d steps; footprint MB before and after each: %@; %.2f MB a round after the first", rounds, round.count, each, perRound))
+    }
+
+    /// What a later step may stand on: the window, the rail, the left panel's rows and choice, the
+    /// page's choice, New Session and the workbench's tabs.
+    private var asFound: String {
+        let pane = shell.workspaces, list = pane.panel.list
+        let rows = list.entries.compactMap { entry -> String? in if case let .item(item) = entry { item.id } else { nil } }
+        return "the window at \(shell.window.frame), the rail on \(shell.rail.selected?.rawValue ?? "nothing"), the panel's rows \(rows) with \(list.chosen ?? "none") chosen, "
+            + "the page's \(pane.project.list.chosen ?? "none"), New Session \(pane.newSession.isOpen ? "open" : "closed"), \(arrangementSaid)"
     }
 
     /// A wait timed on a hosted runner, judged as the app's, in ms: less the machine's share of

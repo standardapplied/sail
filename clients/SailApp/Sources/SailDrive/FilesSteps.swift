@@ -237,7 +237,7 @@ extension Driver {
     /// The rows scrolled end to end as a fast flick scrolls them: a wheel event of 20 rows a frame,
     /// each frame given its 16 ms to draw before the next, so the main thread's longest hold is the
     /// app's own drawing, not the drive's wheel events piled into one turn.
-    private func flick(_ view: NSScrollView, to fraction: Double) async -> (Bool, String) {
+    func flick(_ view: NSScrollView, to fraction: Double) async -> (Bool, String) {
         guard let document = view.documentView else { return (false, "the scroll view holds nothing") }
         let room = Double(document.frame.height) - Double(view.contentSize.height)
         guard room > 0 else { return (false, "nothing to scroll") }
