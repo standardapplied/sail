@@ -12,8 +12,8 @@ import java.util.Optional;
 import java.util.OptionalInt;
 
 /**
- * Google's Antigravity CLI, {@code agy}: a session a person starts, in a terminal. Sail starts no
- * run of its own on it ({@link #hooks}).
+ * Google's Antigravity CLI, {@code agy}: a session a person starts, in a terminal or a chat. Sail
+ * starts no run of its own on it ({@link #hooks}).
  */
 final class Antigravity implements Harness {
 
@@ -102,6 +102,12 @@ final class Antigravity implements Harness {
             "Runs everything without asking.",
             SKIP_PERMISSIONS,
             true));
+  }
+
+  /** Its chat, over the Agent Client Protocol ({@link AntigravityChat}). */
+  @Override
+  public Optional<HarnessChat> chat() {
+    return Optional.of(new AntigravityChat(displayName(), AntigravityChat.TAKES_WORKSPACE_SIGN_IN));
   }
 
   @Override

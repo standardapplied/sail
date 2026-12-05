@@ -636,10 +636,10 @@ class WorkspaceAgentsTest {
       assertFalse(answer.body().containsKey("refusal"));
       assertEquals(List.of("chat"), answer.offer("claude-code").get("forms"));
       assertEquals(
-          List.of("claude-code", "codex"),
+          List.of("claude-code", "codex", "antigravity"),
           ((List<?>) both.body().get("offered"))
               .stream().map(offer -> ((Map<?, ?>) offer).get("harness")).toList());
-      for (var harness : List.of("claude-code", "codex")) {
+      for (var harness : List.of("claude-code", "codex", "antigravity")) {
         var doored = new LinkedHashMap<Object, Object>(withDoor.offer(harness));
         assertEquals(List.of("terminal", "chat"), doored.put("forms", List.of("chat")), harness);
         var chat = new LinkedHashMap<Object, Object>((Map<?, ?>) doored.get("chat"));

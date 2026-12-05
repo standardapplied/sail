@@ -466,7 +466,7 @@ A run of your spec starts its harness with a key you stored, never one made by h
 container. Each harness has exactly two ways in: its own sign-in, inside its session in your
 workspace, or one stored key its own vendor issues for programs: a Claude Console API key for
 Claude Code, an OpenAI API key for Codex, a Gemini API key for Antigravity (`agy`, which you start
-in a terminal; Sail starts no spec run on it). Store one once; it is read from stdin and never shown
+in a terminal or a chat; Sail starts no spec run on it). Store one once; it is read from stdin and never shown
 again, and it is sent to its own service whatever the container's environment and the harness's user
 and project settings say, an interactive Claude Code session on an API key included. Some ways
 remain for the container to send it elsewhere, and the draft spec

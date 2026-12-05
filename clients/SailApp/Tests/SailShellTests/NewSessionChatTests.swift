@@ -107,7 +107,7 @@ import Testing
 
     /// A Chat person where no harness chats is told so in one line, and offered nothing to start.
     @Test func aChatPersonWhereNothingChatsIsToldSo() async throws {
-        let (_, window, panel) = try await Self.opened("chat", agents: try Exchange("workspace-agents-dock").terminalOnly("claude-code").terminalOnly("codex"))
+        let (_, window, panel) = try await Self.opened("chat", agents: try Exchange("workspace-agents-dock").terminalOnly("claude-code").terminalOnly("codex").terminalOnly("antigravity"))
         defer { window.orderOut(nil) }
         #expect(panel.view.words.contains(NewSessionWords.noChat), "said \(panel.view.words)")
         #expect(panel.view.primary == nil)

@@ -174,9 +174,34 @@
           "unavailable": "Not installed in harbor"
         },
         {
+          "chat": {
+            "inside": false,
+            "mode_default": "default",
+            "modes": [
+              {
+                "about": "Asks before edits and commands.",
+                "label": "Asks first",
+                "mode": "default",
+                "risky": false
+              },
+              {
+                "about": "Edits files without asking; asks before commands.",
+                "label": "Edits freely",
+                "mode": "accept-edits",
+                "risky": false
+              },
+              {
+                "about": "Plans carefully before it acts.",
+                "label": "Plans first",
+                "mode": "plan",
+                "risky": false
+              }
+            ]
+          },
           "display": "Antigravity CLI",
           "forms": [
-            "terminal"
+            "terminal",
+            "chat"
           ],
           "harness": "antigravity",
           "inside": false,

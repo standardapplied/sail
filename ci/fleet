@@ -956,8 +956,8 @@ echo "CHAT WALKED"'
 # the first message's; ended, it is listed ended and not live. Another member
 # listing the workspace sees no such chat while the opener still does. Her preference reads chat, is
 # set to terminal and read back, the other member's still reads chat, and a word no preference
-# takes is refused. With no terminal door the agents route says terminal false, Claude Code offers a
-# chat alone, in its three chat modes, and Codex, left with no form, is not offered. The chat is
+# takes is refused. With no terminal door the agents route says terminal false, and Claude Code,
+# Codex and Antigravity each offer a chat alone, Claude Code's in its three chat modes. The chat is
 # ended, the preference put back, the login removed, the key file and both tokens gone, whatever
 # failed.
 readonly CHAT_LIST='set -u
@@ -1054,7 +1054,7 @@ offers = {o[\"harness\"]: o for o in answer[\"offered\"]}
 claude = offers[\"claude-code\"]
 forms = {name: offer[\"forms\"] for name, offer in offers.items()}
 print(\"terminal %s; offered %s; forms %s; claude-code %d chat modes\" % (answer[\"terminal\"], sorted(offers), forms, len(claude[\"chat\"][\"modes\"])))
-sys.exit(0 if answer[\"terminal\"] is False and sorted(offers) == [\"claude-code\", \"codex\"] and all(f == [\"chat\"] for f in forms.values()) and len(claude[\"chat\"][\"modes\"]) == 3 else 1)
+sys.exit(0 if answer[\"terminal\"] is False and sorted(offers) == [\"antigravity\", \"claude-code\", \"codex\"] and all(f == [\"chat\"] for f in forms.values()) and len(claude[\"chat\"][\"modes\"]) == 3 else 1)
 " || fail "the agents route offers a form this box does not open"
 echo "CHAT LISTED"'
 
@@ -3658,7 +3658,7 @@ storage() {
     chat_answers "$run" main eng acme eng-own client
   check "$run" "main holds the fleet's Claude Code key again where only root reads it, for eng's listed chat" \
     place_secret "$run" main fleet-anthropic-key anthropic
-  check "$run" "eng's chat in eng-own is listed through a real turn on main's API while main offers no terminal door, so the listing is her chats alone and not refused: idle and untitled when opened, your_turn once pong's turn ended and titled by the first line of that first message, needs_you while Claude Code asks before printf x > listed.txt with the same title, ended and not live once she ends it; client lists none of it; eng's preference reads chat, is set to terminal and read back, client's still reads chat, and tab is refused; with no terminal door the agents route says terminal false, Claude Code offers a chat alone, in three modes, and Codex is not offered; the chat ended, the preference put back, the key, the login and the tokens removed after" \
+  check "$run" "eng's chat in eng-own is listed through a real turn on main's API while main offers no terminal door, so the listing is her chats alone and not refused: idle and untitled when opened, your_turn once pong's turn ended and titled by the first line of that first message, needs_you while Claude Code asks before printf x > listed.txt with the same title, ended and not live once she ends it; client lists none of it; eng's preference reads chat, is set to terminal and read back, client's still reads chat, and tab is refused; with no terminal door the agents route says terminal false, and Claude Code, Codex and Antigravity each offer a chat alone, Claude Code's in three modes; the chat ended, the preference put back, the key, the login and the tokens removed after" \
     chat_lists "$run" main eng acme eng-own client
   check "$run" "eng's workspace commits as eng" commits_as "$run" main acme-eng-own eng@fleet.example
   check "$run" "eng's workspace holds none of main's person's forge token" holds_no_forge_token "$run" main acme-eng-own

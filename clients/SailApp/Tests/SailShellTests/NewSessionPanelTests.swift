@@ -792,7 +792,8 @@ import Testing
     /// no sign-in, one that holds both, and a person with no key; the line a stored key says
     /// is one line too, with nothing under Sign in but its one line and, where a person must do
     /// something first (Codex, signed out), the plain line that says what. A chat mode's line is one the
-    /// panel showed for a terminal mode, so it is one line too, until the panel draws chats.
+    /// panel showed for a terminal mode of a harness that starts, so it is one line too, until the panel
+    /// draws chats.
     @Test func everyModeAndSignInSaysItInOneLine() async throws {
         var faults: [String] = [], said = Set<String>(), chats = Set<String>()
         let storedLines = try Self.storedLines()
@@ -834,7 +835,7 @@ import Testing
                     }
                 }
                 let agents = try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, headers: [:], body: answer.body))
-                chats.formUnion(agents.offered.flatMap { $0.chat?.modes.map(\.about) ?? [] })
+                chats.formUnion(agents.offered.filter { $0.unavailable == nil }.flatMap { $0.chat?.modes.map(\.about) ?? [] })
                 for line in storedLines {
                     panel.show(.agents(agents), memory: ModeMemory(modes: [:], ways: ["claude-code": .key]), stored: line, harness: "claude-code", inUse: true)
                     let at = "\(golden) at \(width) pt, a key stored"
