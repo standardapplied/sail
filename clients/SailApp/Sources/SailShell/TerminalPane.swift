@@ -73,6 +73,8 @@ public final class TerminalPane: NSView {
     private let tickets: (any TicketSource)?
     /// The person the pane's runner session is reached as, empty when no one is named.
     let person: String
+    /// How its session waits between reconnects; a test or a drive holds it.
+    private let reconnectWait: @Sendable (Duration) async throws -> Void
     private(set) var keyboard = Keyboard(on: .mac)
     /// A key typed while the keyboard is elsewhere was refused, and said: once until it moves again.
     private var refusedSaid = false
@@ -101,8 +103,9 @@ public final class TerminalPane: NSView {
 
     init(
         _ pane: Pane, start: Start, host: LocalHost, runner: (any TicketSource)?, person: String, fonts: TerminalFonts, points: Double,
-        mono: LabelFont? = nil, look: Look
+        mono: LabelFont? = nil, look: Look, reconnectWait: @escaping @Sendable (Duration) async throws -> Void = Door.wallClock
     ) throws(ShellError) {
+        self.reconnectWait = reconnectWait
         id = pane.id
         name = pane.session
         place = pane.place
@@ -150,11 +153,11 @@ public final class TerminalPane: NSView {
         let size = TerminalSize(columns: Int32(grid.columns), rows: Int32(grid.rows))
         let next = switch start {
         case .open:
-            TerminalSession(open: place.sessionCreate(session: name, size: size, agent: agent), door: door, screen: screen)
+            TerminalSession(open: place.sessionCreate(session: name, size: size, agent: agent), door: door, screen: screen, wait: reconnectWait)
         case .attach:
-            TerminalSession(attach: name, write: true, door: door, screen: screen)
+            TerminalSession(attach: name, write: true, door: door, screen: screen, wait: reconnectWait)
         case .resume:
-            TerminalSession(attach: name, write: true, takes: false, door: door, screen: screen)
+            TerminalSession(attach: name, write: true, takes: false, door: door, screen: screen, wait: reconnectWait)
         }
         session = next
         if let agent, start == .open, let label = place.label {
@@ -228,6 +231,15 @@ public final class TerminalPane: NSView {
         session = nil
         start = .open
         begin()
+    }
+
+    /// The Mac woke, or its network reaches somewhere again: a session waiting to try again tries
+    /// now, one that stopped trying starts again, and one attached proves its connection, which
+    /// shows nothing while it holds (``TerminalSession/reconnectNow()``). Asked off the main
+    /// thread, as proving a connection writes to it.
+    func reconnect() {
+        guard let session else { return }
+        DispatchQueue.global(qos: .userInitiated).async { session.reconnectNow() }
     }
 
     /// Ends this client's part only; the session lives on at the host.

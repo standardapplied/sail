@@ -90,6 +90,8 @@ public final class WorkbenchView: NSView {
     }
     /// How a workspace's files connection waits between its attempts after a drop.
     package var reconnectWait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    /// How a terminal's session waits between its attempts after a drop.
+    package var terminalReconnectWait = Door.wallClock
     /// The bar over the tabs (``showBar()``).
     private(set) lazy var bar = makeBar()
 
@@ -551,6 +553,14 @@ public final class WorkbenchView: NSView {
         views.map(\.person).first { !$0.isEmpty }
     }
 
+    /// The Mac woke, or its network reaches somewhere again: every terminal and every files panel
+    /// whose connection is down tries now, once, instead of sitting out its wait or staying
+    /// stopped until asked; a terminal that is attached proves its connection (``TerminalPane/reconnect()``).
+    func reached() {
+        panes.values.forEach { $0.reconnect() }
+        tabViews.values.forEach { $0.files?.reconnect() }
+    }
+
     func detachAll() {
         keep()
         panes.values.forEach { $0.detach() }
@@ -761,7 +771,7 @@ public final class WorkbenchView: NSView {
         let tickets = reached.map { reached in
             kept ? SignedInTickets(for: reached.handle) { reached } : SignedInTickets(for: reached.handle, current: signedIn)
         }
-        return try TerminalPane(pane, start: start, host: host, runner: tickets, person: reached?.handle ?? "", fonts: fonts, points: points, mono: labels, look: look)
+        return try TerminalPane(pane, start: start, host: host, runner: tickets, person: reached?.handle ?? "", fonts: fonts, points: points, mono: labels, look: look, reconnectWait: terminalReconnectWait)
     }
 
     /// The view for `pane`, added once to its tab's view; nil, said in the banner, when it cannot

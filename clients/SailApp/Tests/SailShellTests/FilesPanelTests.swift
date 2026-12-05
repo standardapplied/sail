@@ -9,7 +9,35 @@ import SailLook
 import SailTerminal
 import SailTerminalWire
 import SailWorkbench
+import Synchronization
 import Testing
+
+/// A files connection that says nothing and counts how often it was asked to try now.
+final class AskedSource: FilesSource {
+    let events: AsyncStream<FilesSession.Event>
+    private let sink: AsyncStream<FilesSession.Event>.Continuation
+    private let asked = Mutex(0)
+
+    init() {
+        (events, sink) = AsyncStream.makeStream(of: FilesSession.Event.self)
+    }
+
+    var reconnects: Int {
+        asked.withLock { $0 }
+    }
+
+    func start() {}
+
+    func send(_: [Frame]) {}
+
+    func reconnectNow() {
+        asked.withLock { $0 += 1 }
+    }
+
+    func close() {
+        sink.finish()
+    }
+}
 
 /// A workspace's files panel: in the workspace's tab at its trailing edge (⌃⌘S, one View item that
 /// says what it will do in front), a plain tree the workspace's files fill and follow over the
@@ -521,6 +549,25 @@ import Testing
             panel.heard(.admitted)
             #expect(Self.stats(sent).isEmpty && said.count == 1, "\(name), parked first \(parkedFirst): the ended lookup was asked when the connection came back")
         }
+    }
+
+    /// The Mac woke, or its network came back: a files connection that is trying again, or stopped
+    /// trying, is asked to try now; one in any other state is left as it is.
+    @Test func onlyAFilesConnectionThatIsDownTriesWhenTheMacCanReachAgain() throws {
+        let panel = FilesPanel(project: "harbor", workspace: "dock", tickets: nil, look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts))
+        let source = AskedSource()
+        panel.source = { source }
+        panel.open()
+        let phases: [(FilesSession.Phase, Int)] = [
+            (.connecting, 0), (.connected, 0), (.reconnecting(TerminalError.closed.description), 1), (.unreachable("the runner does not answer"), 2),
+            (.stopped(""), 2), (.gone("Workspace dock of harbor no longer exists."), 2), (.refused(["Not yours."]), 2), (.limited("Too many."), 2),
+        ]
+        for (phase, asked) in phases {
+            panel.heard(.phase(phase))
+            panel.reconnect()
+            #expect(source.reconnects == asked, "\(phase): asked \(source.reconnects) times in all")
+        }
+        panel.close()
     }
 
     /// M1: a lookup whose connection drops mid-way is said in the drop's words and never asked

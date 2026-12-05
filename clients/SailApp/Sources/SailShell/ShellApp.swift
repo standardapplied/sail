@@ -51,6 +51,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var appearanceWatch: NSKeyValueObservation?
     private lazy var editorWatch = HolderWatch { [weak self] in self?.paintFieldEditor() }
     private var contrastWatch: (any NSObjectProtocol)?
+    private var reach: Reach?
     private let titleBarRow = NSTitlebarAccessoryViewController()
     private let band = NSToolbar(identifier: "sh.standardapplied.sail.band")
     private var stripInTheWindow: [NSLayoutConstraint] = []
@@ -134,6 +135,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.apply(Look.of(NSApp.effectiveAppearance)) }
         }
+        reach = Reach { [weak self] in self?.thisMac.reached() }
         if let visible = (window.screen ?? NSScreen.main)?.visibleFrame { window.setFrame(Self.fitted(window.frame, in: visible), display: false) }
         window.center()
         window.makeKeyAndOrderFront(nil)

@@ -172,6 +172,45 @@ actor Proxied: Transport {
         pane.detach()
     }
 
+    /// A wait no clock ends: only a ring, which cancels it, does.
+    static let unending: @Sendable (Duration) async throws -> Void = { _ in for await _ in AsyncStream<Void> { _ in } {} }
+
+    /// The Mac woke, or its network came back: every terminal waiting to try again asks its ticket
+    /// now, each once, where its own wait would have kept it.
+    @Test func everyTerminalWaitingToReconnectTriesWhenTheMacCanReachAgain() async throws {
+        let shell = try WorkbenchLookTests.shell(.light), bench = shell.thisMac
+        let tickets = RecordingTickets(answering: .unreachable("the runner does not answer"))
+        bench.signedIn = { ("uday", tickets) }
+        bench.terminalReconnectWait = Self.unending
+        for session in ["uday-dock-1", "uday-dock-2"] {
+            let id = bench.model.newTab(session: session, place: .workspace(project: "harbor", name: "dock"))
+            bench.makeView(try #require(bench.model.panes[id]), start: .attach, points: 15)
+        }
+        bench.apply()
+        #expect(await Self.until { tickets.requests.count == 2 }, "asked \(tickets.requests.count) tickets at the start")
+        bench.reached()
+        #expect(await Self.until { tickets.requests.count == 4 }, "asked \(tickets.requests.count) tickets once it could reach again")
+        let again = tickets.requests.suffix(2)
+        #expect(again.contains(.attach(session: "uday-dock-1")) && again.contains(.attach(session: "uday-dock-2")), "each once: \(again)")
+        bench.detachAll()
+    }
+
+    /// A wake is the Mac reaching again; the network's first report is where it stands, a later
+    /// one that reaches nowhere is no reason to try, and one that reaches somewhere is.
+    @Test func aWakeAndANetworkThatReachesAgainAreSaidOnce() {
+        let center = NotificationCenter()
+        var said = 0
+        let reach = Reach(center: center, network: nil) { said += 1 }
+        center.post(name: NSWorkspace.didWakeNotification, object: nil)
+        #expect(said == 1, "a wake said \(said) times")
+        reach.heard(reaches: true)
+        #expect(said == 1, "the network's first report said it")
+        reach.heard(reaches: false)
+        #expect(said == 1, "a network that reaches nowhere said it")
+        reach.heard(reaches: true)
+        #expect(said == 2, "a network that reaches again said \(said - 1) times")
+    }
+
     /// A tab in a workspace is made only for a person signed in: its tickets are theirs.
     @Test func aWorkspaceTabNeedsSomeoneSignedIn() throws {
         #expect(throws: ShellError.host("Sign in to open a terminal in a workspace.")) {

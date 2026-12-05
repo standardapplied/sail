@@ -575,6 +575,15 @@ final class FilesPanel: NSView {
         }
     }
 
+    /// The Mac woke, or its network reaches somewhere again: a connection waiting to try again, or
+    /// one that stopped trying, tries now. Any other is left as it is.
+    func reconnect() {
+        switch phase {
+        case .reconnecting, .unreachable: session?.reconnectNow()
+        default: break
+        }
+    }
+
     private func act(_ action: FilesLine.Action) {
         switch action {
         case .tryAgain:
