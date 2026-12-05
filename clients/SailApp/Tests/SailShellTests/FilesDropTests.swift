@@ -238,7 +238,9 @@ import Testing
     // MARK: Through the door
 
     /// A shell on `door` with its files panel open on a root holding docs, and the waits of its
-    /// tabs' drops held.
+    /// tabs' drops held. The window is displayed once the tree came: its display cycle owes a row
+    /// the table made in that same turn a layout pass that `layoutIfNeeded` does not pay, which
+    /// would otherwise land in a later turn, inside whatever a test counts from here.
     static func bench(_ door: FakeRunnerDoor, _ waits: HeldWaits) async throws -> (ShellApp, WorkbenchView, FilesPanel) {
         door.setFolder(Self.root, [FilesPanelTests.folder("docs")])
         door.setFolder(Self.root + "/docs", [])
@@ -247,6 +249,7 @@ import Testing
         bench.toggleFiles(nil)
         let panel = try #require(FilesPanelTests.panel(bench))
         try #require(await RunnerTabTests.until(10) { panel.list.numberOfRows == 1 }, "the tree never came: \(panel.shownLine?.words ?? "no line")")
+        bench.window?.displayIfNeeded()
         return (shell, bench, panel)
     }
 

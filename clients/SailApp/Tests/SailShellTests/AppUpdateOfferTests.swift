@@ -56,7 +56,6 @@ import Testing
         let (shell, bench, _) = try await FilesDropTests.bench(door, waits)
         var restarts = 0
         bench.onRestart = { restarts += 1 }
-        bench.window?.layoutIfNeeded()
         let stood = bench.contentStands, passes = LayoutPasses.ran
         bench.updateReady = "0.81.0"
         bench.window?.layoutIfNeeded()
