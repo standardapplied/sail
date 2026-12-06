@@ -650,6 +650,59 @@ final class AskedSource: FilesSource {
         #expect(abs(top.by) < 0.5, "\(top.id), at the tree's top, moved \(top.by) pt as berth-0.json arrived above it")
     }
 
+    /// What the list holds each time the main run loop goes to sleep, past the drawing of the turn
+    /// that ends there.
+    @MainActor final class AtSleep {
+        var rows: [Int] = []
+        var remade: [Int] = []
+    }
+
+    /// A burst the watch brings, 1,000 new entries in one listing, is made ``FilesPanel/madePerTurn``
+    /// rows a turn of the main run loop, never all in the turn that heard it and never as a fill;
+    /// once its turns are done the rows are the tree's, each marked new. Its marks ending are made
+    /// over as few a turn, and leave no row marked.
+    @Test func aBurstIsMadeAFewRowsATurnAndEndsWhole() async throws {
+        var now = 0.0
+        let base = (0 ..< 4).map { Self.file("berth-\($0).json") }, burst = (0 ..< 1000).map { Self.file(String(format: "burst-%04d.log", $0)) }
+        let panel = try Self.played(base) { now }
+        let window = NSWindow(contentRect: panel.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = panel
+        window.orderFront(nil)
+        let list = panel.list, fills = list.fills, turns = AtSleep()
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { _, _ in
+            MainActor.assumeIsolated {
+                turns.rows.append(list.numberOfRows)
+                turns.remade.append(list.appliedRows)
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        defer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
+        let each = FilesPanel.madePerTurn
+        func most(_ counts: [Int], from start: Int) -> Int {
+            zip([start] + counts, counts).map { $1 - $0 }.max() ?? 0
+        }
+        panel.heard(.frame(.filesChanged(paths: [FileName(Self.root)])))
+        panel.heard(.frame(.filesListing(FileListing(id: 2, version: "v2", entries: base + burst, more: false, truncated: false))))
+        #expect(list.numberOfRows == base.count + each, "the turn that heard the burst made \(list.numberOfRows - base.count) of its rows, not \(each)")
+        #expect(await RunnerTabTests.until(20) { list.numberOfRows == base.count + burst.count }, "the burst never ended whole: \(list.numberOfRows) rows")
+        #expect(most(turns.rows, from: base.count) <= each, "a turn made \(most(turns.rows, from: base.count)) of the burst's rows, over \(each)")
+        #expect(list.fills == fills, "the burst filled the list afresh \(list.fills - fills) times")
+        #expect(list.entries.compactMap(SailList.id) == panel.tree.rows.map(\.path.key), "the rows are not the tree's")
+        func marked() -> Int {
+            list.entries.count(where: { entry in if case let .item(item) = entry { item.voice.hasSuffix(", new") } else { false } })
+        }
+        #expect(marked() == burst.count, "\(marked()) rows marked new, not the burst's \(burst.count)")
+        let applied = list.appliedRows
+        turns.remade = []
+        now = FileTree.newFor + 1
+        panel.refresh()
+        #expect((1 ... each).contains(list.appliedRows - applied), "the turn that saw the marks end made \(list.appliedRows - applied) rows over, not 1 to \(each)")
+        #expect(await RunnerTabTests.until(20) { panel.waiting.isEmpty }, "\(panel.waiting.count) rows still wait to lose their marks")
+        #expect(most(turns.remade, from: applied) <= each, "a turn made \(most(turns.remade, from: applied)) rows over, over \(each)")
+        #expect(list.numberOfRows == base.count + burst.count && marked() == 0, "\(marked()) of \(list.numberOfRows) rows still marked new once the marks ended")
+    }
+
     /// A folder scrolled into, its rows filling the view, removed whole (`rm -rf build/`): the gap
     /// closes where the person was, the row after the folder at the top of the view and the row above
     /// the folder right above it; no row after it is hidden above the view, and the tree never jumps.

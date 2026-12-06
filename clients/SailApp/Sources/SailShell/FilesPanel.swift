@@ -92,6 +92,14 @@ final class FilesPanel: NSView {
     private var shownRevision: Int?
     private var shownRows: [FileTree.Row] = []
     private(set) var shownNew: Set<FileName> = []
+    /// Each row shown as it was made: a row whose row and marks are the same keeps its item, so a
+    /// listing that adds a few entries to thousands makes a few items, not thousands.
+    private var made: [FileName: Made] = [:]
+    /// Rows the watch brought, or whose new mark alone changed, that wait for a later turn of the
+    /// main run loop (``madePerTurn``), and how many such rows this turn has made.
+    private(set) var waiting: Set<FileName> = []
+    private var madeThisTurn = 0
+    private var nextTurn: Timer?
     /// How many times the rows were set: what a tick that changes nothing leaves alone.
     private(set) var rowSets = 0
     /// The chosen entry, by its path: the panel's own, never the list's row. Rows made again keep it
@@ -411,31 +419,104 @@ final class FilesPanel: NSView {
         sayLine(at: now)
         schedule(after: now)
         let new = tree.newPaths(at: now), marked = new != shownNew || unsaved != shownUnsaved || naming != shownNaming
-        guard tree.revision != shownRevision || marked else { return chooseMade() }
-        let rows = tree.rows, wasNew = shownNew
+        let owed = !waiting.isEmpty && madeThisTurn < Self.madePerTurn
+        guard tree.revision != shownRevision || marked || owed else { return chooseMade() }
+        let rows = tree.rows
         if let naming, !shows(naming, in: rows) { return endNaming() }
         shownRevision = tree.revision
         shownNew = new
-        guard rows != shownRows || marked else { return chooseMade() }
-        let place = chosenPath.flatMap { path in shownRows.firstIndex { $0.path == path } }
-        let before = Dictionary(shownRows.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
-        let dotted = Set([unsaved, shownUnsaved].compactMap { $0 })
         shownUnsaved = unsaved
-        var changed = Set(rows.filter { row in before[row.path].map { $0 != row } ?? false || wasNew.contains(row.path) != new.contains(row.path) || dotted.contains(row.path) }.map(\.path.key))
-        if naming != shownNaming { changed.formUnion([naming?.id, shownNaming?.id].compactMap { $0 }) }
+        guard rows != shownRows || marked || owed else { return chooseMade() }
+        let place = chosenPath.flatMap { path in shownRows.firstIndex { $0.path == path } }
         let fresh = shownRows.isEmpty && (!rows.isEmpty || list.entries.isEmpty)
+        let fields = naming != shownNaming ? Set([naming?.id, shownNaming?.id].compactMap { $0 }) : []
         let focus = naming.map { $0.id != shownNaming?.id || $0.refusal != nil && $0.refusal != shownNaming?.refusal } ?? false
-        shownRows = rows
+        let taken = take(rows, new: new, fields: fields, fresh: fresh)
+        shownRows = taken.rows
         shownNaming = naming
         rowSets += 1
         rebuilding = true
-        let entries = shownEntries(rows, new: new)
-        if fresh { scroll.keepingScroll { list.entries = entries } } else { list.apply(entries, changed: changed) }
+        if fresh { scroll.keepingScroll { list.entries = taken.entries } } else { list.apply(taken.entries, changed: taken.changed) }
         rebuilding = false
         named(focus: focus)
-        keepChoice(in: rows, place: place)
+        keepChoice(in: taken.rows, place: place)
         chooseMade()
         needsLayout = true
+        countTurn()
+    }
+
+    /// How many rows the watch brought, or whose new mark alone changed, one turn of the main run
+    /// loop makes: the rest wait, unshown or as they were, for the turns after, each drawn between.
+    /// A burst of thousands of changes is then never made in one turn, whatever the listing it
+    /// arrived in held (on CI's runners a listing of 2,000 new entries held the main thread over
+    /// 40 ms); a folder's first listing, a fill, and the person's own changes are made at once.
+    static let madePerTurn = 16
+
+    /// A row as it was made into the list: its row and marks, and the item made from them.
+    private struct Made {
+        let row: FileTree.Row
+        let new: Bool
+        let unsaved: Bool
+        let item: SailList.Item
+
+        /// Whether it was made from `row` as it is now, its new mark aside.
+        func shows(_ row: FileTree.Row, unsaved: Bool) -> Bool {
+            self.row == row && self.unsaved == unsaved
+        }
+    }
+
+    /// Of `rows`, those shown this turn, the list's entries for them (a rename's entry as its field,
+    /// a new entry's field at the top of its folder) and the ids whose items were made again: a row
+    /// made as it is now keeps its item, but in a `fresh` fill, which makes every row again; a row
+    /// never shown that the watch brought (marked new, or already waiting), or one whose new mark
+    /// alone changed, is made only while the turn has room, else it waits, unshown or as it was; any
+    /// other row is made at once. `fields`, the ids the name field came to or left, are always made
+    /// again.
+    private func take(_ rows: [FileTree.Row], new: Set<FileName>, fields: Set<String>, fresh: Bool) -> (rows: [FileTree.Row], entries: [SailList.Entry], changed: Set<String>) {
+        let waited = waiting
+        var shown: [FileTree.Row] = [], entries: [SailList.Entry] = [], taken: [FileName: Made] = [:], changed = fields
+        waiting = []
+        for row in rows {
+            let isNew = new.contains(row.path), dotted = row.path == unsaved, before = made[row.path], had = fresh ? nil : before, remade = fields.contains(row.path.key)
+            var now = had
+            if remade || had?.shows(row, unsaved: dotted) != true || had?.new != isNew {
+                let mayWait = !remade && (had.map { $0.shows(row, unsaved: dotted) } ?? (before == nil && (isNew || waited.contains(row.path))))
+                if mayWait, madeThisTurn >= Self.madePerTurn {
+                    waiting.insert(row.path)
+                } else {
+                    if mayWait { madeThisTurn += 1 }
+                    now = Made(row: row, new: isNew, unsaved: dotted, item: item(row, new: isNew))
+                    if had != nil { changed.insert(row.path.key) }
+                }
+            }
+            guard let now else { continue }
+            shown.append(now.row)
+            taken[row.path] = now
+            entries.append(.item(naming?.id == row.path.key ? nameItem() : now.item))
+        }
+        made = taken
+        if let naming, naming.renaming == nil {
+            let at = naming.folder == tree.root ? 0 : (shown.firstIndex { $0.path == naming.folder }).map { $0 + 1 } ?? 0
+            entries.insert(.item(nameItem()), at: at)
+        }
+        return (shown, entries, changed)
+    }
+
+    /// Once this turn has made rows by ``madePerTurn`` or left some waiting: when the main run loop
+    /// next wakes, past the drawing of this turn, the count starts again and the rows waiting are made.
+    private func countTurn() {
+        guard nextTurn == nil, madeThisTurn > 0 || !waiting.isEmpty else { return }
+        let timer = Timer(timeInterval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.turnEnded() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        nextTurn = timer
+    }
+
+    private func turnEnded() {
+        nextTurn = nil
+        madeThisTurn = 0
+        if !waiting.isEmpty { refresh() }
     }
 
     /// The line as the tree, the connection and what holds the keys say at `now`, drawn again only
@@ -1230,17 +1311,6 @@ extension FilesPanel {
         case let .rename(path): rows.contains { $0.path == path }
         case .file, .folder: naming.folder == tree.root || rows.contains { $0.path == naming.folder && $0.expanded }
         }
-    }
-
-    /// The rows as the list shows them: the tree's, a rename's entry as its field, a new entry's
-    /// field at the top of its folder.
-    private func shownEntries(_ rows: [FileTree.Row], new: Set<FileName>) -> [SailList.Entry] {
-        var entries = rows.map { row in SailList.Entry.item(naming?.id == row.path.key ? nameItem() : item(row, new: new.contains(row.path))) }
-        if let naming, naming.renaming == nil {
-            let at = naming.folder == tree.root ? 0 : (rows.firstIndex { $0.path == naming.folder }).map { $0 + 1 } ?? 0
-            entries.insert(.item(nameItem()), at: at)
-        }
-        return entries
     }
 
     private func nameItem() -> SailList.Item {
