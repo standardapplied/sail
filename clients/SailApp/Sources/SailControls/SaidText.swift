@@ -168,8 +168,13 @@ public final class SaidText: NSView {
         text.fit(width)
     }
 
+    /// The words' width unwrapped, as wide as their longest line, the copy icon's room in it.
+    public var unwrappedWidth: Double {
+        text.widest()
+    }
+
     override public var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: height(width: bounds.width > 0 ? Double(bounds.width) : 10000))
+        NSSize(width: NSView.noIntrinsicMetric, height: height(width: bounds.width > 0 ? Double(bounds.width) : SelectableText.unwrapped))
     }
 
     override public func setFrameSize(_ newSize: NSSize) {
@@ -340,6 +345,20 @@ final class SelectableText: NSTextView {
         layout.ensureLayout(for: container)
         return Double(layout.usedRect(for: container).height).rounded(.up)
     }
+
+    /// Its width unwrapped, as wide as its longest line: laid out apart from its own layout, which
+    /// keeps the lines and the width it was laid out at.
+    func widest() -> Double {
+        let storage = NSTextStorage(attributedString: textStorage ?? NSAttributedString()), layout = NSLayoutManager()
+        let container = NSTextContainer(size: NSSize(width: Self.unwrapped, height: CGFloat.greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        layout.addTextContainer(container)
+        storage.addLayoutManager(layout)
+        layout.ensureLayout(for: container)
+        return Double(layout.usedRect(for: container).width).rounded(.up)
+    }
+
+    static let unwrapped = 10000.0
 
     override func copy(_: Any?) {
         let selected = plain(selectedRange())

@@ -161,9 +161,9 @@ public final class TerminalPane: NSView {
         }
         session = next
         if let agent, start == .open, let label = place.label {
-            banner.show(NewSessionWords.starting(agent, in: label))
+            banner.show(NewSessionWords.starting(agent, in: label), working: true)
         } else {
-            banner.show(place.label.map(RunnerLine.connecting) ?? "Connecting to this Mac's terminal host")
+            banner.show(place.label.map(RunnerLine.connecting) ?? "Connecting to this Mac's terminal host", working: true)
         }
         terminal.onEvent = { [weak self] event in self?.handle(event) }
         terminal.recolour(look.palette)
@@ -210,7 +210,7 @@ public final class TerminalPane: NSView {
         Task { [weak self] in
             await self?.nap(Self.endingSaidAfter)
             guard let self, isEnding else { return }
-            banner.show(place.onRunner ? "Ending this terminal on the runner…" : "Ending this terminal…")
+            banner.show(place.onRunner ? "Ending this terminal on the runner…" : "Ending this terminal…", working: true)
         }
     }
 
@@ -281,6 +281,11 @@ public final class TerminalPane: NSView {
         (banner.shown, banner.offers)
     }
 
+    /// Whether the banner says something under way, its spinner in its mark's place.
+    package var statusWorking: Bool {
+        banner.working
+    }
+
     /// Whether the banner's first button answers Return now.
     package var statusReturns: Bool {
         banner.returns
@@ -346,11 +351,11 @@ public final class TerminalPane: NSView {
             refusedSaid = true
             beep()
         case .phase(.reconnecting) where place.onRunner:
-            banner.show(RunnerLine.reconnecting(to: place.label), button: RunnerLine.reconnectNow) { [weak self] in
+            banner.show(RunnerLine.reconnecting(to: place.label), working: true, button: RunnerLine.reconnectNow) { [weak self] in
                 MainActor.assumeIsolated { self?.reconnect() }
             }
         case .phase(.reconnecting):
-            banner.show("Reconnecting to this Mac's terminal host")
+            banner.show("Reconnecting to this Mac's terminal host", working: true)
         case let .phase(.parked(reason)) where place.onRunner:
             banner.show(Said.sentence(reason), tone: .warning, button: RunnerLine.reconnectNow) { [weak self] in MainActor.assumeIsolated { self?.reconnect() } }
         case let .phase(.parked(reason)):

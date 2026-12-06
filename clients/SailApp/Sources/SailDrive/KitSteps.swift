@@ -632,6 +632,19 @@ final class Kit {
         let calm = Banner(.info, title: "Your sign-in ended on 25 November. Your sessions on the runner kept running.", bold: false, look: look)
         calm.widthAnchor.constraint(equalToConstant: 380).isActive = true
         row("info · one calm sentence, regular", [held("banner-calm", calm)])
+        func card(_ name: String, _ words: String, _ tone: BannerTone = .info, working: Bool = false, button: String? = nil, second: String? = nil) -> Specimen {
+            let card = Card(look: look, mono: mono)
+            card.show(words, tone: tone, working: working, button: button, second: second)
+            return held("card-\(name)", card)
+        }
+        row("card over a terminal · waiting, its spinner in the mark's place", [
+            card("connecting", "Connecting to harbor · agy on the runner", working: true),
+            card("reconnecting", "Reconnecting to harbor · agy…", working: true, button: "Reconnect Now"),
+        ])
+        row("card · warning · two actions", [
+            card("restarted", "The runner restarted, which ends every session it held.", .warning, button: "Open Again"),
+            card("ended", "This terminal ended: Workspace dock of harbor was stopped by ana.", .warning, button: "Open a New One", second: "Close"),
+        ])
     }
 
     /// A toast in each state with the room its shadow takes around it, one whose sentence takes
