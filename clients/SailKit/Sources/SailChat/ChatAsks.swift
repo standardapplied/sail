@@ -158,7 +158,7 @@ extension ChatWords {
 
     private static func title(_ asked: ChatModel.Request.Asked) -> String {
         switch asked {
-        case let .permission(permission): permission.words
+        case let .permission(permission): permission.words ?? ""
         case let .question(question): question.questions.first.map { $0.header ?? QuestionDraft.key($0) } ?? ""
         case .plan: "Plan"
         case .unreadable: unreadable

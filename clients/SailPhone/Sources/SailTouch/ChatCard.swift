@@ -159,7 +159,7 @@ public final class ChatCard: UIView {
     }
 
     private func build(_ permission: ChatItem.Permission, disclosed: Bool) {
-        parts.addArrangedSubview(type.words(permission.words, .body.weighted(.semibold)) { $0.text })
+        parts.addArrangedSubview(type.words(permission.words ?? "", .body.weighted(.semibold)) { $0.text })
         let lines = ChatWords.detail(permission.detail)
         if !lines.isEmpty { parts.addArrangedSubview(detail(lines.joined(separator: "\n"))) }
         if let reason = permission.reason { parts.addArrangedSubview(type.words(reason, .label) { $0.textSecondary }) }

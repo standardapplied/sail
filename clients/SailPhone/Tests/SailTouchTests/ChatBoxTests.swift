@@ -153,7 +153,7 @@ import UIKit
         card.show(ChatCard.Content(request, eyebrow: eyebrow, draft: QuestionDraft(), disclosed: false))
         window.layoutIfNeeded()
         #expect(card.buttons.map(\.button.title) == request.buttons.map(\.title) && card.buttons.map(\.button.kind) == request.buttons.map(\.kind) && card.buttons.allSatisfy(\.button.isEnabled))
-        #expect(card.said.first == eyebrow && card.said.contains(permission.words) && !card.mark.isHidden)
+        #expect(card.said.first == eyebrow && permission.words.map(card.said.contains) == true && !card.mark.isHidden)
         card.buttons.forEach { $0.button.sendActions(for: .touchUpInside) }
         #expect(pressed == request.buttons.map(\.decision))
         let keeps = try #require(ChatWords.always(permission)), closed = card.bounds.height

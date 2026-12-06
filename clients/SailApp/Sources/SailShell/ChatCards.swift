@@ -249,7 +249,7 @@ final class RequestCard: CardRow {
         (choices, chosen, always, keeps) = ([], [:], nil, nil)
         switch request.asked {
         case let .permission(permission):
-            add(said(permission.words, strong, ink.look.text))
+            add(said(permission.words ?? "", strong, ink.look.text))
             let lines = ChatWords.detail(permission.detail)
             if !lines.isEmpty { add(DetailBox(lines.joined(separator: "\n"), ink: ink)) }
             if let reason = permission.reason { add(said(reason, .interface(.label), ink.look.textSecondary)) }
@@ -648,7 +648,7 @@ final class FailedCard: CardRow {
     override func show(_ row: ChatModel.Row) -> Bool {
         guard case let .failed(failed) = row.kind else { return false }
         self.row = row
-        let views = [said(failed.words, .interface(.labelStrong), ink.look.text)] + [ChatWords.login(failed.login)].compactMap { $0.map { said($0, .interface(.small), ink.look.textSecondary) } }
+        let views = [said(failed.words ?? "", .interface(.labelStrong), ink.look.text)] + [ChatWords.login(failed.login)].compactMap { $0.map { said($0, .interface(.small), ink.look.textSecondary) } }
         setParts(views)
         _ = refresh()
         return true

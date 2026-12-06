@@ -64,7 +64,7 @@ public final class ChatScreen: UIViewController {
         working = WorkingLine(type: type)
         let views = RowViews(type: type) { [conversation] row in
             switch row.kind {
-            case let .failed(failed): ChatLine(words: failed.words, tone: .error)
+            case let .failed(failed): ChatLine(words: failed.words ?? "", tone: .error)
             case .signedOut: ChatLine(words: ChatWords.signInOnTheMac(harness), tone: .secondary)
             default: ChatWords.line(row.kind, harness: harness, person: conversation.person(), on: device) ?? ChatLine(words: "", tone: .tertiary)
             }

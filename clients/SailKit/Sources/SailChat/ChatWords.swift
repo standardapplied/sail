@@ -72,7 +72,7 @@ public enum ChatWords {
         case let .retrying(retrying): "Busy, retrying in \(max(1, (retrying.delayMs + 999) / 1000)) s (attempt \(retrying.attempt) of \(retrying.attempts))"
         case .compacted: "Earlier messages summarised to make room"
         case .stopped: "Stopped"
-        case let .refused(refused): refused.words
+        case let .refused(refused): refused.words ?? ""
         case let .unreadable(unreadable): unreadable.tooLarge ? "Too large to show" : "This item could not be read"
         case .undecodable: "This item could not be read"
         }
@@ -86,7 +86,7 @@ public enum ChatWords {
         case let .read(read): read.path ?? ""
         case let .search(search): [search.what.map { "“\($0)”" }, search.where.map { "in \($0)" }].compactMap(\.self).joined(separator: " ")
         case let .fetch(fetch): fetch.address ?? ""
-        case let .other(other): other.name
+        case let .other(other): other.name ?? ""
         case .unknown: ""
         }
     }

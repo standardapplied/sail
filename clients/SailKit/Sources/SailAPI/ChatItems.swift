@@ -219,16 +219,16 @@ extension ChatItem {
     }
 
     /// One model a person may choose: the harness's `name` for it, which a choice is asked by, what
-    /// a person reads it as, what the harness says of it, and the model it stands for where its
-    /// name is another's, which is how a ``Session`` names the model answering.
+    /// a person reads it as where the harness says, what the harness says of it, and the model it
+    /// stands for where its name is another's, which is how a ``Session`` names the model answering.
     public struct Model: Codable, Equatable, Sendable {
         public let name: String
-        public let label: String
+        public let label: String?
         public let about: String?
         public let resolved: String?
         public let clipped: Bool
 
-        public init(name: String, label: String, about: String? = nil, resolved: String? = nil, clipped: Bool = false) {
+        public init(name: String, label: String?, about: String? = nil, resolved: String? = nil, clipped: Bool = false) {
             self.name = name
             self.label = label
             self.about = about
@@ -278,33 +278,36 @@ extension ChatItem {
         }
     }
 
-    /// A tool call began: its row in the plain words of what it does, and what it works on.
+    /// A tool call began: its row in the plain words of what it does, where the harness gave any,
+    /// and what it works on.
     public struct Tool: Decodable, Equatable, Sendable {
         public let under: String?
         public let id: String
         public let kind: Open<ChatToolKind>
-        public let words: String
+        public let words: String?
         public let detail: ChatDetail
         public let clipped: Bool
     }
 
-    /// The tool call `id` came back with `output`, which says why when it `failed`.
+    /// The tool call `id` came back with `output`, which says why when it `failed`; none where the
+    /// call gave back no text, such as an edit, or ended with its turn.
     public struct ToolDone: Decodable, Equatable, Sendable {
         public let under: String?
         public let id: String
-        public let output: String
+        public let output: String?
         public let failed: Bool
         public let clipped: Bool
     }
 
-    /// The agent, or its subagent `agent`, asks to make the call `call`: in its own words, why where
-    /// the harness says, what the call works on, and the ways to allow it always.
+    /// The agent, or its subagent `agent`, asks to make the call `call`: in its own words, the call
+    /// and its words where the harness says them, why where it says, what the call works on, and the
+    /// ways to allow it always.
     public struct Permission: Decodable, Equatable, Sendable {
         public let id: String
-        public let call: String
+        public let call: String?
         public let agent: String?
         public let kind: Open<ChatToolKind>
-        public let words: String
+        public let words: String?
         public let reason: String?
         public let detail: ChatDetail
         public let always: [Always]
@@ -385,10 +388,11 @@ extension ChatItem {
         }
     }
 
-    /// The harness refused what the host asked of it (`id`, where it names one), in its own words.
+    /// The harness refused what the host asked of it (`id`, where it names one), in its own words
+    /// where it gave any.
     public struct Refused: Decodable, Equatable, Sendable {
         public let id: String?
-        public let words: String
+        public let words: String?
         public let clipped: Bool
     }
 
@@ -403,9 +407,10 @@ extension ChatItem {
         }
     }
 
-    /// The turn failed, in the harness's words, and what came of the login when that is why.
+    /// The turn failed, in the harness's words where it gave any, and what came of the login when
+    /// that is why.
     public struct Failed: Decodable, Equatable, Sendable {
-        public let words: String
+        public let words: String?
         public let login: ChatLoginOutcome?
         public let clipped: Bool
     }
@@ -471,9 +476,9 @@ public enum ChatDetail: Decodable, Equatable, Sendable {
         public let clipped: Bool
     }
 
-    /// Any other call: the tool's name and its input as text.
+    /// Any other call: the tool's name where the harness gave it, and its input as text.
     public struct Other: Decodable, Equatable, Sendable {
-        public let name: String
+        public let name: String?
         public let input: String
         public let clipped: Bool
     }

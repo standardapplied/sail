@@ -286,7 +286,7 @@ public struct ChatModel: Sendable {
         case let .models(listed): models = listed.models
         case let .refused(refused):
             if modelsAsked.refuse(refused.id, &model) {
-                modelRefused = refused.words
+                modelRefused = refused.words ?? ""
             } else {
                 _ = modesAsked.refuse(refused.id, &mode)
                 draw(item)
