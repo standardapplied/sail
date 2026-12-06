@@ -219,13 +219,14 @@ final class ToolRow: RowView {
     override func show(_ row: ChatModel.Row) -> Bool {
         guard case let .tool(tool) = row.kind else { return false }
         (call, whole) = (tool.call.id, ChatWords.target(tool.call.detail))
-        words.stringValue = ChatWords.oneLine(tool.call.words)
+        let callWords = tool.call.words ?? ""
+        words.stringValue = ChatWords.oneLine(callWords)
         target.stringValue = ChatWords.oneLine(whole)
-        let cutWords = words.stringValue == tool.call.words ? nil : tool.call.words
+        let cutWords = words.stringValue == callWords ? nil : callWords
         tip = whole.isEmpty ? cutWords : whole
         meta.stringValue = ChatWords.outcome(tool)
         meta.textColor = NSColor(tool.state == .failed ? Tint(ink.look.error) : ink.look.textTertiary)
-        mark.image = SymbolInk.image(ChatWords.symbol(tool.call.kind), points: TextStyle.micro.size, weight: .regular, colour: ink.look.textTertiary, accessibility: tool.call.words)
+        mark.image = SymbolInk.image(ChatWords.symbol(tool.call.kind), points: TextStyle.micro.size, weight: .regular, colour: ink.look.textTertiary, accessibility: callWords)
         detail?.removeFromSuperview()
         detail = nil
         _ = refresh()

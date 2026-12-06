@@ -46,7 +46,7 @@ import Testing
         guard case let .models(listed)? = items.first(where: { if case .models = $0.body { true } else { false } })?.body else { Issue.record("no models are listed"); return }
         #expect(items.first?.body == .modelChanged(.init(model: chosen)))
         #expect(listed.models.count == 14 && listed.models.contains { $0.name == chosen && $0.label != chosen && $0.resolved != nil })
-        #expect(listed.models.allSatisfy { !$0.name.isEmpty && !$0.label.isEmpty && !$0.clipped })
+        #expect(listed.models.allSatisfy { !$0.name.isEmpty && $0.label?.isEmpty == false && !$0.clipped })
         guard case let .modelSet(set)? = items.last?.body else { Issue.record("the log ends with \(String(describing: items.last?.body))"); return }
         #expect(set.model == chosen && set.by == "dana" && set.request != nil)
     }
@@ -217,13 +217,40 @@ import Testing
     /// A request whose body does not read is kept, and the conversation after it reads: its answer,
     /// the next request, the turn's end.
     @Test func aPermissionWithABadFieldIsKeptAndTheConversationContinues() throws {
-        let bad = try Exchange("chat-items-answered").altered(at: ["items", 5, "words"], to: NSNull())
+        let bad = try Exchange("chat-items-answered").altered(at: ["items", 5, "id"], to: NSNull())
         let items = try Endpoint<ChatPage>.chat(sixthChat, after: 0).decode(response(bad)).items
         let golden = try Endpoint<ChatPage>.chat(sixthChat, after: 0).decode(response(try Exchange("chat-items-answered"))).items
         try #require(items.count == golden.count)
         #expect(items[5].seq == 6)
-        #expect(items[5].body == .undecodable(type: .permission, reason: "words: it is null, in the item at seq 6"))
+        #expect(items[5].body == .undecodable(type: .permission, reason: "id: it is null, in the item at seq 6"))
         #expect(Array(items.dropFirst(6)) == Array(golden.dropFirst(6)) && Array(items.prefix(5)) == Array(golden.prefix(5)))
+    }
+
+    /// The end of an Antigravity edit as the server logged it: agy gave back only the diff, so the
+    /// server left the output out, and the call reads as done with none.
+    @Test func aCallThatGaveBackNoTextReadsAsDoneWithoutOutput() throws {
+        let logged: [String: Any] = [
+            "seq": 10, "at": "2026-11-11T09:00:00.656Z", "type": "tool_done", "id": "call_17754462691461843919", "failed": false, "clipped": false,
+        ]
+        let page = try Self.page(try Exchange("chat-items").altered(at: ["items"], to: [logged]))
+        #expect(page.items.map(\.body) == [.toolDone(.init(under: nil, id: "call_17754462691461843919", output: nil, failed: false, clipped: false))])
+    }
+
+    /// Each field the server leaves out where the harness said none reads as absent, never as an
+    /// item that does not read: a call's output and words, a request's words and the call it is
+    /// about, a refusal's and a failure's words, a model's label, an other call's tool.
+    @Test func aFieldTheHarnessMayNotSayReadsAsAbsent() throws {
+        let written = Exchange(method: "GET", path: "/", status: 200, body: Data(try Goldens.bytes("chat/items.json")))
+        let unsaid: [[any JSONPathStep]] = [
+            [15, "output"], [9, "words"], [16, "words"], [16, "call"], [23, "words"], [26, "words"], [33, "models", 0, "label"], [14, "detail", "name"],
+        ]
+        let whole = try Self.page(written).items
+        for path in unsaid {
+            let read = try Self.page(try written.altered(at: ["items"] + path, to: nil)).items
+            let index = try #require(path.first as? Int)
+            if case .undecodable = read[index].body { Issue.record("\(path) left out does not read: \(read[index].body)") }
+            #expect(read[index].body != whole[index].body, "\(path) was not left out")
+        }
     }
 
     /// A number that does not fit its field, written as raw JSON, is kept as the item that does not

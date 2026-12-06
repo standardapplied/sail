@@ -154,7 +154,7 @@ public struct ModelControl: Equatable, Sendable {
     }
 
     public var title: String {
-        current.map { Self.line(models[$0].label) } ?? ChatWords.model
+        current.map { Self.line(models[$0].label ?? models[$0].name) } ?? ChatWords.model
     }
 
     public var shows: Bool {
@@ -169,7 +169,7 @@ public struct ModelControl: Equatable, Sendable {
     public var rows: [ComposerBox.Choice] {
         let current = current
         return models.enumerated().map { index, model in
-            ComposerBox.Choice(label: Self.line(model.label), detail: nil, about: model.about.map(Self.line).flatMap { $0.isEmpty ? nil : $0 }, current: index == current)
+            ComposerBox.Choice(label: Self.line(model.label ?? model.name), detail: nil, about: model.about.map(Self.line).flatMap { $0.isEmpty ? nil : $0 }, current: index == current)
         }
     }
 

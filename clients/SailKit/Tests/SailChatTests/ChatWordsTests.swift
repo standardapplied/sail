@@ -43,6 +43,25 @@ import Testing
         #expect(notes == ["This item could not be read", "This item could not be read"])
     }
 
+    /// An Antigravity edit's turn as the server logs it: the call, its card, the answer, and its end
+    /// with no output, since agy gives back only the diff. The call is done, and no line says an
+    /// item could not be read.
+    @Test func anEditThatGaveBackOnlyItsDiffIsDoneAndNothingIsUnread() throws {
+        let call = "call_17754462691461843919", at = "2026-11-11T09:00:00.656Z"
+        let detail: [String: Any] = ["type": "edit", "changes": [["kind": "add", "path": "hello.md", "after": "# Hello\n", "everywhere": false, "clipped": false]]]
+        let items: [[String: Any]] = [
+            ["seq": 7, "at": at, "type": "tool", "id": call, "kind": "edit", "words": "File hello.md", "detail": detail, "clipped": false],
+            ["seq": 8, "at": at, "type": "permission", "id": "1", "call": call, "kind": "edit", "words": "File hello.md", "detail": detail, "always": [Any](), "clipped": false],
+            ["seq": 9, "at": at, "type": "answered", "request": "1", "decision": "allow", "by": "dana"],
+            ["seq": 10, "at": at, "type": "tool_done", "id": call, "failed": false, "clipped": false],
+        ]
+        var model = ChatModel()
+        model.take(try page(Exchange(method: "GET", path: "/", status: 200, body: JSONSerialization.data(withJSONObject: ["ended": false, "items": items]))).items, ended: false)
+        let notes = model.rows.compactMap { row -> String? in if case let .note(note) = row.kind { ChatWords.note(note) } else { nil } }
+        #expect(notes.isEmpty, "\(notes)")
+        #expect(model.tool(7)?.state == .done && model.tool(7)?.done?.output == nil)
+    }
+
     /// A call whose detail names nothing, or that this app cannot read, says no target; one file
     /// changed is named alone; a sub-agent's call counts the steps it took; an agent and an unknown kind draw their symbols.
     @Test func aCallWithoutATargetOrWithStepsSaysSo() async throws {
@@ -86,7 +105,7 @@ import Testing
             guard case let .tool(tool) = row.kind else { return nil }
             return tool
         }
-        #expect(tools.map { ChatWords.oneLine($0.call.words) } == ["python - <<'PY'…", "set -C…", CommandCall.long.words, "Check image pixel colors", "Read PNG corner pixel color"])
+        #expect(tools.map { ChatWords.oneLine($0.call.words ?? "") } == ["python - <<'PY'…", "set -C…", CommandCall.long.words, "Check image pixel colors", "Read PNG corner pixel color"])
         #expect(tools.map { ChatWords.oneLine(ChatWords.target($0.call.detail)) } == [#"/bin/bash -lc "python - <<'PY'…"#, "/bin/bash -lc 'set -C…", CommandCall.long.line, #"python3 -c "…"#, #"python3 -c "…"#])
         #expect(tools.map { ChatWords.target($0.call.detail) } == CommandCall.all.map(\.line), "the target is no longer whole")
         #expect(CommandCall.long.words.count == 2000 && !CommandCall.long.line.contains(where: \.isNewline))

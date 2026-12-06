@@ -44,7 +44,7 @@ public final class RowViews {
             return reply
         case let .tool(tool):
             let call = had as? ToolLine ?? take { ToolLine(type: type) }
-            call.show(words: tool.call.words, target: ChatWords.target(tool.call.detail), outcome: ChatWords.outcome(tool), failed: tool.state == .failed)
+            call.show(words: tool.call.words ?? "", target: ChatWords.target(tool.call.detail), outcome: ChatWords.outcome(tool), failed: tool.state == .failed)
             return call
         case let .request(request) where request.asksOnACard:
             let asked = had as? ChatCard ?? take { ChatCard(type: type) }
