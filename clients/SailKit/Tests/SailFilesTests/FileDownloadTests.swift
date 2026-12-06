@@ -46,6 +46,13 @@ import Testing
         return try FileManager.default.contentsOfDirectory(atPath: root).sorted() + staged
     }
 
+    /// Whether the folder `held` opens still stands at `path`: a folder held open keeps its inode,
+    /// so another folder made at the same path since is told apart from it.
+    static func stands(_ path: String, as held: Int32) -> Bool {
+        var mine = stat(), now = stat()
+        return fstat(held, &mine) == 0 && stat(path, &now) == 0 && mine.st_dev == now.st_dev && mine.st_ino == now.st_ino
+    }
+
     static func placed(_ disk: DropDisk) throws -> [String] {
         try FileManager.default.contentsOfDirectory(atPath: disk.root.path).sorted()
     }
@@ -347,15 +354,18 @@ import Testing
     /// The download as the app runs it, against this machine's own file system and nothing played
     /// but the runner: the system's own folder for a file being replaced (``FileDownload/staging``),
     /// a name the folder holds, the placing that cannot write over it, and on a Mac the mark a
-    /// downloaded file carries, read back.
+    /// downloaded file carries, read back. The folder is held open from its making, so that it is
+    /// judged gone by what it is, not by its path: on Linux the system names these folders by the
+    /// lowest number free, and hands a gone one's path to the next test that asks for one.
     @Test func intoARealFolderItLandsBesideATakenNameMarkedAsDownloadedAndNothingElseIsLeft() async throws {
         let door = try FakeRunnerDoor(), disk = try DropDisk(), bytes = FileDropTests.bytes(250_000, seed: 9)
         try disk.file("tool.sh", Array("mine".utf8))
         door.setFile("\(Self.home)/tool.sh", bytes)
-        let staged = Mutex<[String]>([])
+        let staged = Mutex<[(path: String, held: Int32)]>([])
+        defer { staged.withLock { $0.forEach { close($0.held) } } }
         let download = FileDownload(Self.request(disk, ["tool.sh"]), door: .runner(FilesSessionTests.Desk(door)), on: .mac, timeout: Patience.answer, range: 100_000, room: FileDownload.free) { folder in
             let made = try FileDownload.staging(folder)
-            staged.withLock { $0.append(made) }
+            staged.withLock { $0.append((made, open(made, O_RDONLY | O_DIRECTORY))) }
             return made
         }
         #expect(await download.run() == .downloaded([disk.path("tool 2.sh")]))
@@ -363,7 +373,7 @@ import Testing
         #expect(try Array(Data(contentsOf: URL(filePath: disk.path("tool 2.sh")))) == bytes)
         #expect(try Array(Data(contentsOf: URL(filePath: disk.path("tool.sh")))) == Array("mine".utf8))
         let made = staged.withLock { $0 }
-        #expect(made.count == 1 && !FileManager.default.fileExists(atPath: made[0]), "the folder made for the temporary file stayed")
+        #expect(made.count == 1 && made[0].held >= 0 && !Self.stands(made[0].path, as: made[0].held), "the folder made for the temporary file stayed")
         #if os(macOS)
         var mark = [UInt8](repeating: 0, count: 64)
         let length = getxattr(disk.path("tool 2.sh"), FileDownload.quarantined, &mark, mark.count, 0, 0)
