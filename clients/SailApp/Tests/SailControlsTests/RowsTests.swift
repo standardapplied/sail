@@ -1491,7 +1491,7 @@ import Testing
         NSLayoutConstraint.activate([card.leadingAnchor.constraint(equalTo: room.leadingAnchor), card.topAnchor.constraint(equalTo: room.topAnchor)])
         room.layoutSubtreeIfNeeded()
         #expect(card.frame.width <= 420.5 && card.frame.width > 200, "\(name): the card is \(card.frame)")
-        let buttons = card.subviews.flatMap(\.subviews).flatMap { [$0] + $0.subviews }.compactMap { $0 as? SailButton }.filter { !$0.isHidden }
+        let buttons = card.subviews.compactMap { $0 as? SailButton }.filter { !$0.isHidden }
         #expect(buttons.map(\.title) == ["Open a New One", "Close"] && card.offers == ["Open a New One", "Close"])
         let boxes = buttons.map { card.convert($0.alignmentRect(forFrame: $0.bounds), from: $0) }
         for box in boxes {
@@ -1499,8 +1499,7 @@ import Testing
         }
         #expect(boxes[0].maxX <= boxes[1].minX, "\(name): the primary \(boxes[0]) is not before the secondary \(boxes[1])")
         #expect(abs(Double(boxes[0].minY - boxes[1].minY)) < 0.5)
-        let words = try #require(card.subviews.flatMap(\.subviews).first { $0 is SaidText })
-        let wordsBox = card.convert(words.alignmentRect(forFrame: words.frame), from: words.superview)
+        let wordsBox = card.said.alignmentRect(forFrame: card.said.frame)
         #expect(wordsBox.minX >= card.markBox.maxX && wordsBox.maxX <= card.bounds.maxX - 10 && wordsBox.maxY <= boxes[0].minY, "\(name): the words at \(wordsBox)")
         #expect(card.markBox.minX >= 12 && card.markBox.maxX <= wordsBox.minX)
         for (button, face) in zip(buttons, boxes) {

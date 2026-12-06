@@ -148,8 +148,8 @@ actor Proxied: Transport {
     }
 
     /// A3, A5, A13: the session asks a ticket naming the tab's project and workspace; refused, the
-    /// banner says the server's sentence and the fix in words; Open Again asks a new ticket for
-    /// the same workspace.
+    /// banner says the server's sentence and the fix in words, no spinner; Open Again asks a new
+    /// ticket for the same workspace.
     @Test func aRunnerTabsTicketNamesItsWorkspaceAtEveryOpen() async throws {
         let tickets = RecordingTickets(answering: .refused(Self.notYours))
         let pane = try Self.pane(.workspace(project: "acme", name: "try"), runner: tickets)
@@ -157,18 +157,21 @@ actor Proxied: Transport {
         pane.begin()
         #expect(await Self.until { pane.status.says == "Workspace 'dock' belongs to 'uday', not you. Ask uday to enter it, or have an admin do it." },
                 "the banner says \(pane.status.says ?? "nothing")")
+        #expect(!pane.statusWorking, "a refusal turns the spinner")
         pane.openAgain()
         #expect(await Self.until { tickets.requests.count == 2 })
         #expect(tickets.requests == [.open(project: "acme", workspace: "try"), .open(project: "acme", workspace: "try")])
     }
 
-    /// Q2: while a runner tab's session keeps trying, the banner names where it is going back to and
-    /// still offers Reconnect Now, which asks a ticket at once, where its own wait would have kept it.
+    /// Q2: while a runner tab's session keeps trying, the banner names where it is going back to,
+    /// its spinner turning, and still offers Reconnect Now, which asks a ticket at once, where its
+    /// own wait would have kept it.
     @Test func aRunnerTabSaysWhereItIsReconnectingAndOffersReconnectNow() async throws {
         let tickets = RecordingTickets(answering: .unreachable("the runner does not answer"))
         let pane = try Self.pane(.workspace(project: "harbor", name: "dock"), runner: tickets, wait: Self.unending)
         pane.begin()
         #expect(await Self.until { pane.status.says == "Reconnecting to harbor · dock…" }, "the banner says \(pane.status.says ?? "nothing")")
+        #expect(pane.statusWorking, "the reconnecting card shows no spinner")
         #expect(pane.status.offers == ["Reconnect Now"] && tickets.requests.count == 1, "offers \(pane.status.offers), asked \(tickets.requests.count) tickets")
         #expect(pane.press("Reconnect Now"))
         #expect(await Self.until { tickets.requests.count == 2 }, "asked \(tickets.requests.count) tickets after Reconnect Now")
