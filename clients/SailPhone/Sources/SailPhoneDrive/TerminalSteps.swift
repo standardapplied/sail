@@ -6,6 +6,7 @@ import SailTerminal
 import SailTerminalWire
 import SailTouch
 import SailVT
+import SailWorkbench
 import UIKit
 
 /// The drive's steps on a terminal: dock's listed terminal opened from Sessions against a runner's
@@ -36,7 +37,76 @@ extension Drive {
         await cut(screen, by: door)
         try await ended(screen, by: door, on: stack)
         try await gone(from: sessions, on: stack)
+        try await newSessionOverATerminal()
         try await signedOut()
+    }
+
+    /// New Session asked from a terminal that holds the keys, the keyboard up: the sheet rises
+    /// and the runner hears no size for it; Start pressed twice, the runner hears one create,
+    /// naming the harness, and its terminal takes the place in front. On its side the sheet
+    /// still shows its primary, and Open Shell there is a create with no agent.
+    private func newSessionOverATerminal() async throws {
+        let door = try await Planes.door()
+        Self.door = door
+        defer { Self.door = nil }
+        guard let (screen, _, stack) = try await opened(by: door) else { return }
+        let view = screen.terminal
+        tapTerminal(view)
+        await until("tapped, its cells end on the keyboard and the runner is told so") {
+            view.isFirstResponder && abs(view.frame.maxY - screen.view.keyboardLayoutGuide.layoutFrame.minY) < 0.5 && door.resizes(of: Planes.terminal).last == view.grid.map(Self.gridSize)
+        }
+        await settle()
+        let told = door.resizes(of: Planes.terminal).count, grid = view.grid, creates = door.createsReceived
+        guard let sheet = await newSession(over: screen) else { return }
+        check("New Session is a sheet that says when it has gone", (sheet as UIViewController) is any PartingSheet, "")
+        check("over a terminal with the keyboard up, the runner hears no size for it", door.resizes(of: Planes.terminal).count == told && view.grid == grid, "\(door.resizes(of: Planes.terminal).dropFirst(told))")
+        check("it rises as tall as what it says: every word of it is above its primary", sheet.height > 0 && sheet.list.contentSize.height <= sheet.list.bounds.height + 1, "\(sheet.list.contentSize.height) in \(sheet.list.bounds.height)")
+        try await shot("new-session-over-terminal")
+        guard case let .offered(panel) = sheet.content, case let .harness(harness) = panel.chosen else { return check("it offers a harness", false, "\(sheet.text)") }
+        let start = sheet.primary
+        tap(start)
+        start.sendActions(for: .touchUpInside)
+        await until("Start opens the harness's terminal in the first one's place, attached") {
+            (stack.topViewController as? TerminalScreen).map { $0 !== screen && $0.link?.state.phase == .attached } == true && stack.presentedViewController == nil
+        }
+        guard let begun = stack.topViewController as? TerminalScreen, begun !== screen else { return }
+        await settle()
+        check("pressed twice, the runner heard one create", door.createsReceived == creates + 1, "\(door.createsReceived - creates) creates")
+        check("and it names the harness chosen, in its mode", door.create(of: begun.session)?.agent.harness == harness && door.create(of: begun.session)?.agent.signIn == false, "\(String(describing: door.create(of: begun.session)?.agent))")
+
+        window.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+        await until("the window turns with the phone") { self.window.bounds.width > self.window.bounds.height }
+        await settle()
+        guard let wide = await newSession(over: begun) else { return }
+        check("on its side its primary is still on the screen", wide.primary.convert(wide.primary.bounds, to: window).maxY <= window.bounds.maxY && !wide.primary.isHidden, "\(wide.primary.convert(wide.primary.bounds, to: window)) in \(window.bounds)")
+        try await shot("new-session-landscape")
+        if let plain = wide.list.groups.first(where: { !$0.rows.isEmpty })?.rows.last { tap(plain) }
+        await settle()
+        check("the Shell chosen, the primary opens it", wide.primary.title == NewSessionWords.openShell, "\(wide.text)")
+        tap(wide.primary)
+        await until("Open Shell opens a shell in its place, attached") {
+            (stack.topViewController as? TerminalScreen).map { $0 !== begun && $0.title == NewSessionWords.shell && $0.link?.state.phase == .attached } == true
+        }
+        if let shell = stack.topViewController as? TerminalScreen {
+            check("the runner heard one more create, with no agent", door.createsReceived == creates + 2 && door.create(of: shell.session)?.agent == SessionAgent.none, "\(door.createsReceived - creates) creates")
+        }
+        window.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
+        await until("upright again") { self.window.bounds.width < self.window.bounds.height }
+        await settle()
+    }
+
+    /// New Session asked from `screen`'s title: the workspace's sessions, then its New Session row.
+    private func newSession(over screen: TerminalScreen) async -> NewSessionSheet? {
+        tap(screen.heading)
+        await until("the title opens the workspace's sessions") { self.shell.switcher?.viewIfLoaded?.window != nil }
+        guard let row = shell.switcher?.list.groups.last?.rows.first(where: { $0.content.name == NewSessionWords.newSession }) else {
+            check("the sessions sheet ends in New Session", false, "\(shell.switcher?.text ?? [])")
+            return nil
+        }
+        tap(row)
+        await until("New Session rises over the terminal") { self.shell.newSession?.viewIfLoaded?.window != nil }
+        await settle()
+        return shell.newSession
     }
 
     /// Dock's terminal opened by its row on Sessions, the row tapped `tapped` times before its

@@ -5,9 +5,8 @@ import SailWorkbench
 import UIKit
 
 /// Every live session of the person, across their workspaces, as the kit's list groups them: the
-/// chats that need them first and marked, those working, then the rest. A chat's row opens it; a
-/// terminal is listed, and its group says once where terminals open for now. Its tab counts the
-/// chats that need the person. It asks again each time it comes into sight, so a chat the person
+/// chats that need them first and marked, those working, then the rest. A row opens its chat or
+/// its terminal. Its tab counts the chats that need the person. It asks again each time it comes into sight, so a chat the person
 /// watched end, or answered, is not listed as it was; a pull asks again too.
 @MainActor
 public final class SessionsScreen: UIViewController {

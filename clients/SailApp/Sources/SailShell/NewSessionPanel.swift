@@ -49,12 +49,6 @@ package final class NewSessionPanel: NSObject {
         min(Double(area.maxY) - inset, window.screen.map { Double($0.visibleFrame.maxY) - Popover.room } ?? .infinity)
     }
 
-    /// The agents route's answer as the panel takes it: what can start, or why nothing was listed.
-    enum Answer: Equatable {
-        case agents(WorkspaceAgents)
-        case failed(String, remedy: String?)
-    }
-
     package var look: Look {
         didSet {
             view.look = look
@@ -79,7 +73,7 @@ package final class NewSessionPanel: NSObject {
     package let popover: Popover
     private let keys = NewSessionKeys()
     /// What it shows.
-    package private(set) var content: NewSessionView.Content?
+    package private(set) var content: NewSession.Content?
     package private(set) var workspace = ""
     /// The quiet line in Sign in's place, a key stored or why none can be, while the kind and the way
     /// in it was said for stay chosen (over the foot where nothing starts for the person).
@@ -126,12 +120,12 @@ package final class NewSessionPanel: NSObject {
     /// down. `beside`, a row of the left panel: it stands past the row's trailing edge, its top on
     /// the row's where that stays in the page, else as high as it needs. `hanging`, a control above
     /// the page (the strip's +): it hangs ``gap`` under it, over what lies there, whatever the page.
-    func open(_ answer: Answer, workspace: String, memory: ModeMemory, under row: NSRect, page: NSView, narrow: Bool, beside: Bool = false, hanging: Bool = false, anchor: NSView?) {
+    func open(_ answer: NewSession.Answer, workspace: String, memory: ModeMemory, under row: NSRect, page: NSView, narrow: Bool, beside: Bool = false, hanging: Bool = false, anchor: NSView?) {
         guard let window = page.window, !isOpen else { return }
         self.workspace = workspace
         line = nil
         signInFocused = false
-        content = Self.content(answer, memory: memory, preference: preference)
+        content = NewSession.Content(answer, memory: memory, preference: preference)
         view.direction = page.userInterfaceLayoutDirection
         let area = Self.shows(page, in: window), row = window.convertToScreen(row)
         let width = narrow ? Double(area.width) - 2 * Self.inset : min(Self.width, Double(area.width) - 2 * Self.inset)
@@ -197,8 +191,8 @@ package final class NewSessionPanel: NSObject {
     /// they still stand, a refusal said in its place. Nothing where the panel no longer shows
     /// `quick`, a key stored since or another press's answer, which is newer.
     func read(_ full: WorkspaceAgents, over quick: WorkspaceAgents) {
-        guard isOpen, case let .offered(panel)? = content, panel.agents == quick else { return }
-        content = full.refusal == nil ? .offered(panel.reading(full)) : Self.content(.agents(full), memory: panel.memory, preference: preference)
+        guard isOpen, let read = content?.reading(full, over: quick, preference: preference) else { return }
+        content = read
         redraw()
     }
 
@@ -206,9 +200,9 @@ package final class NewSessionPanel: NSObject {
     /// way in for it, `line` said in its Sign in's place, the primary holding the keys;
     /// VoiceOver hears it ready on the key where the key is its way in, and hears `line` where the
     /// key is not `inUse`, as a sighted person reads it.
-    func show(_ answer: Answer, memory: ModeMemory, stored line: String, harness: String, inUse: Bool) {
+    func show(_ answer: NewSession.Answer, memory: ModeMemory, stored line: String, harness: String, inUse: Bool) {
         guard isOpen else { return }
-        var shown = Self.content(answer, memory: memory, preference: preference)
+        var shown = NewSession.Content(answer, memory: memory, preference: preference)
         if case var .offered(panel) = shown {
             panel.choose(.harness(harness))
             shown = .offered(panel)
@@ -240,15 +234,6 @@ package final class NewSessionPanel: NSObject {
     /// How the person works, as the server keeps it: what the panel offers.
     var preference = FormPreference.terminal
 
-    static func content(_ answer: Answer, memory: ModeMemory, preference: FormPreference = .terminal) -> NewSessionView.Content {
-        switch answer {
-        case let .failed(sentence, remedy): return .refused(sentence: sentence, remedy: remedy, shell: false)
-        case let .agents(agents):
-            guard let refusal = agents.refusal else { return .offered(NewSession(agents, memory: memory, preference: preference)) }
-            return .refused(sentence: refusal.message, remedy: NewSessionWords.remedy(refusal), shell: refusal.code == .known(.notYourWorkspace))
-        }
-    }
-
     /// What of it holds the keys (``KeyHolder``): its rows, or Sign in after ⇥, while its keys view
     /// holds the window's; nothing while it does not.
     private var holder: NewSessionWords.Holder {
@@ -256,7 +241,7 @@ package final class NewSessionPanel: NSObject {
     }
 
     /// Built `width` wide showing `shown`, what it shows by default, no taller than its top leaves.
-    private func draw(width: Double, showing shown: NewSessionView.Content? = nil, cap: Double? = nil) {
+    private func draw(width: Double, showing shown: NewSession.Content? = nil, cap: Double? = nil) {
         guard let content = shown ?? content else { return }
         let padding = 2 * Popover.padding
         view.show(content, workspace: workspace, line: line, veiled: loginSheet != nil, holder: holder, keys: keys, width: width - padding, cap: (cap ?? top - lowest) - padding)
@@ -511,13 +496,6 @@ package final class NewSessionView: NSView {
         let act: Act
     }
 
-    /// What it shows: the route's harnesses and the Shell, or why no agent starts and whether the
-    /// workspace still opens as a shell for the person.
-    package enum Content: Equatable {
-        case offered(NewSession)
-        case refused(sentence: String, remedy: String?, shell: Bool)
-    }
-
     enum Act: Equatable {
         case choose(NewSession.Choice), mode(String), form(SessionForm), way(Way), storeKey, start, shell, close
     }
@@ -641,7 +619,7 @@ package final class NewSessionView: NSView {
     /// under a sheet), and names its ⏎ while `keys`, whose Return presses it, holds the keys. The
     /// rows keep their scroll, the chosen one scrolled into view, and the one under the pointer is
     /// hovered.
-    func show(_ content: Content, workspace: String, line: Line?, veiled: Bool, holder: NewSessionWords.Holder, keys: NSView, width: Double, cap: Double) {
+    func show(_ content: NewSession.Content, workspace: String, line: Line?, veiled: Bool, holder: NewSessionWords.Holder, keys: NSView, width: Double, cap: Double) {
         picker.close()
         let scrolled = Double(list.contentView.bounds.minY)
         build(content, workspace: workspace, line: line, veiled: veiled, holder: holder, keys: keys, width: width, rows: .infinity)
@@ -651,7 +629,7 @@ package final class NewSessionView: NSView {
         reveal(scrolled: scrolled)
     }
 
-    private func build(_ content: Content, workspace: String, line: Line?, veiled: Bool, holder: NewSessionWords.Holder, keys: NSView, width: Double, rows room: Double) {
+    private func build(_ content: NewSession.Content, workspace: String, line: Line?, veiled: Bool, holder: NewSessionWords.Holder, keys: NSView, width: Double, rows room: Double) {
         self.veiled = veiled
         self.holder = holder
         subviews.forEach { $0.removeFromSuperview() }
@@ -890,10 +868,8 @@ package final class NewSessionView: NSView {
     /// key where they have one, and Store a Key apart; where the line ends.
     private func signInLine(_ offer: AgentOffer, way: Way, x: Double, after: Double, y: Double, room: Double) -> Double {
         placeLabel(NewSessionWords.signIn, x: x, y: y)
-        let account = offer.signIn?.name, key = NewSessionWords.key(offer)
-        let ways = [(account, Way.signIn), (key, Way.key)].compactMap { title, chose -> Choice? in
-            guard let title, !title.isEmpty else { return nil }
-            return Choice(item: Picker.Item(MenuRow.Content(title, current: chose == way)), act: .way(chose))
+        let ways = NewSessionWords.ways(offer).map { chose, title in
+            Choice(item: Picker.Item(MenuRow.Content(title, current: chose == way)), act: .way(chose))
         }
         wayChoices = ways + [Choice(item: Picker.Item(MenuRow.Content(NewSessionWords.storeKey, current: false), divided: true), act: .storeKey)]
         let button = popUp(NewSessionWords.way(offer, way), action: #selector(pressedSignIn(_:)), name: NewSessionWords.signIn, x: after, y: y, room: room)
@@ -1050,25 +1026,6 @@ package final class NewSessionView: NSView {
         for line in hairlines {
             NSRect(x: 0, y: line, width: Double(bounds.width), height: Look.hairline).fill()
         }
-    }
-}
-
-extension ModeMemory {
-    /// Where `person`'s starts are kept: one person on one control plane, so whoever signs in next
-    /// on this Mac, or the same handle on another control plane, inherits nothing. The parts are
-    /// joined by the unit separator, which neither an address nor a handle holds.
-    static func key(for person: WorkspacesModel.Person) -> String {
-        ["sail.agentStarts", person.controlPlane, person.handle].joined(separator: "\u{1F}")
-    }
-
-    /// What `defaults` remember of `person`'s starts; nothing, before any or past a reading.
-    static func stored(in defaults: UserDefaults, for person: WorkspacesModel.Person) -> ModeMemory {
-        defaults.data(forKey: key(for: person)).flatMap { try? JSONDecoder().decode(ModeMemory.self, from: $0) } ?? ModeMemory()
-    }
-
-    func store(in defaults: UserDefaults, for person: WorkspacesModel.Person) {
-        guard let data = try? JSONEncoder().encode(self) else { return }
-        defaults.set(data, forKey: Self.key(for: person))
     }
 }
 

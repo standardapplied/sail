@@ -3,6 +3,7 @@ import SailDesign
 import SailRenderer
 import SailSurface
 import SailTerminal
+import SailTerminalWire
 import SailTouch
 import SailVT
 import SailWorkbench
@@ -24,8 +25,17 @@ import UIKit
 /// so with Take Keyboard, as the Mac's pane does, and a tap raises nothing. A phone that watches
 /// is shown what the Mac's watching pane is: the screen at the holder's grid whenever the host
 /// says its size, from its top left, in the cells that fit.
+///
+/// A session the person just started is opened, not attached: the line says what starts until
+/// it is there, and the keyboard is the opener's.
 @MainActor
 public final class TerminalScreen: UIViewController {
+    /// How the screen comes to its session: one that runs, or a new one, a shell or `agent`.
+    public enum Start: Equatable, Sendable {
+        case attach
+        case open(AgentStart?)
+    }
+
     public let session: String
     public let place: Place
     public let terminal: TerminalView
@@ -41,7 +51,11 @@ public final class TerminalScreen: UIViewController {
     public private(set) var asking: Task<Void, Never>?
     /// The title was tapped: the workspace's sessions.
     public var onSwitch: @MainActor () -> Void = {}
+    /// The session this screen opened is there: the workspace lists one more.
+    public var onStarted: @MainActor () -> Void = {}
 
+    private let start: Start
+    private var started = false
     private let tickets: any TicketSource
     private let person: String
     private let type: TouchType
@@ -56,10 +70,14 @@ public final class TerminalScreen: UIViewController {
     private var over = NSLayoutConstraint(), under = NSLayoutConstraint(), veiled = NSLayoutConstraint()
     private var resting = NSLayoutConstraint(), riding = NSLayoutConstraint(), kept = NSLayoutConstraint()
 
-    /// Session `session` of `place`, called `name`, reached with `tickets` as `person` on
-    /// `device` and drawn in `fonts`.
-    public init(session: String, name: String, place: Place, tickets: any TicketSource, person: String, on device: Device, fonts: TerminalFonts, type: TouchType) throws(RenderError) {
+    /// Session `session` of `place`, called `name`, come to as `start` says, reached with
+    /// `tickets` as `person` on `device` and drawn in `fonts`.
+    public init(
+        session: String, name: String, place: Place, start: Start = .attach, tickets: any TicketSource, person: String, on device: Device, fonts: TerminalFonts,
+        type: TouchType
+    ) throws(RenderError) {
         self.session = session
+        self.start = start
         self.place = place
         self.tickets = tickets
         self.person = person
@@ -160,9 +178,18 @@ public final class TerminalScreen: UIViewController {
         guard let screen = try? Screen(size: terminal.fits, scrollbackBytes: TerminalSession.historyBytes, palette: palette) else {
             return banner.show(Said.sentence("the terminal screen could not be made"), tone: .error)
         }
-        let next = TerminalSession(attach: session, write: true, takes: false, door: .runner(tickets), screen: screen)
+        let size = TerminalSize(columns: Int32(terminal.fits.columns), rows: Int32(terminal.fits.rows))
+        let next = switch start {
+        case .attach: TerminalSession(attach: session, write: true, takes: false, door: .runner(tickets), screen: screen)
+        case let .open(agent): TerminalSession(open: place.sessionCreate(session: session, size: size, agent: agent), door: .runner(tickets), screen: screen)
+        }
         link = next
-        show(.connecting)
+        if case let .open(agent?) = start, let label = place.label {
+            phaseLine = (RunnerLine(said: NewSessionWords.starting(agent, in: label), warns: false, reconnects: false), false)
+            say()
+        } else {
+            show(.connecting)
+        }
         terminal.recolour(palette)
         terminal.attach(next)
         next.start()
@@ -193,6 +220,10 @@ public final class TerminalScreen: UIViewController {
         if case .ended = phase { stays = true }
         terminal.inert = stays
         if phase == .attached { notConnected = false }
+        if phase == .attached, start != .attach, !started {
+            started = true
+            onStarted()
+        }
         phaseLine = RunnerLine.of(phase, in: place.label ?? place.names.name).map { ($0, stays) }
         say()
     }
