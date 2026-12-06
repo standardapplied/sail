@@ -91,6 +91,32 @@ public enum ChatWords {
         }
     }
 
+    /// What `call`'s row says it acted on, after its words: its target, or nothing where that says
+    /// only the words again, read without their quotes and escapes: the same words, or for a
+    /// command the same command run by a shell (Codex's `/bin/bash -lc "…"`).
+    public static func target(of call: ChatItem.Tool) -> String {
+        let whole = target(call.detail)
+        var run = whole[...]
+        if case .command = call.detail { run = launched(run) }
+        return bare(run) == bare((call.words ?? "")[...]) ? "" : whole
+    }
+
+    private static let shells: Set<Substring> = ["sh", "bash", "zsh", "dash", "ksh", "fish"]
+
+    /// `line` less the shell and its options that start it, where a shell does.
+    private static func launched(_ line: Substring) -> Substring {
+        guard let program = line.split(whereSeparator: \.isWhitespace).first, shells.contains(program.split(separator: "/").last ?? "") else { return line }
+        var rest = line.drop(while: \.isWhitespace).dropFirst(program.count).drop(while: \.isWhitespace)
+        while rest.hasPrefix("-") {
+            rest = rest.drop(while: { !$0.isWhitespace }).drop(while: \.isWhitespace)
+        }
+        return rest
+    }
+
+    private static func bare(_ text: Substring) -> String {
+        text.filter { !"\"'\\".contains($0) }.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// `text` for a row one line tall, as a call's words or target can span many (a heredoc): its
     /// first line that is not blank, then "…" when another follows.
     public static func oneLine(_ text: String) -> String {

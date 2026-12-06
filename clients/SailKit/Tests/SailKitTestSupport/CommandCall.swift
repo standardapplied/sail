@@ -37,6 +37,10 @@ public struct CommandCall: Sendable {
         """#
     )
 
+    /// The first of Codex's three rows the owner saw on 6 December, its shell's line escaping the
+    /// words' backslash.
+    public static let appended = CommandCall(words: #"printf '%s\n' 'my name is chatgpt' >> hello.txt && tail -n 1 hello.txt"#, line: #"/bin/bash -lc "printf '%s\\n' 'my name is chatgpt' >> hello.txt && tail -n 1 hello.txt""#)
+
     public static let twoLines = CommandCall(words: "set -C\n: > hello.txt && ls -l hello.txt", line: "/bin/bash -lc 'set -C\n: > hello.txt && ls -l hello.txt'")
 
     public static let long: CommandCall = {

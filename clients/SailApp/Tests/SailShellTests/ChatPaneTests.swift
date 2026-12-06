@@ -417,7 +417,7 @@ import Testing
         #expect(await RunnerTabTests.until { view.rows.working.words.stringValue == "Run the tests" && !view.rows.working.isHidden })
         Self.settle(view)
         #expect(view.rows.working.target.stringValue == "./gradlew test" && !view.rows.working.target.isHidden)
-        let said = { view.rows.live.values.compactMap { ($0 as? ToolRow)?.words.stringValue } }
+        let said = { view.rows.live.values.compactMap { ($0 as? ToolRow)?.line.words.stringValue } }
         #expect(!said().contains("Run the tests"), "the open call is said twice: \(said())")
         let reduced = Motion.shared.reduced
         defer { Motion.shared.reduced = reduced }
@@ -432,8 +432,8 @@ import Testing
     }
 
     /// Commands as Codex and Antigravity sent them on 5 December, a heredoc, two lines, one line of
-    /// 2,000 characters and two `python3 -c` of many lines, each keep to their row in both looks: as tall as a one-line command's row, every
-    /// part inside it, its words and target one line each, and the rows and the answer under them
+    /// 2,000 characters and two `python3 -c` of many lines, their run opened, each keep to their row in both looks: as tall as a one-line command's row, every
+    /// part inside it, its words and target one line each, a shell's line around its words not said again, and the rows and the answer under them
     /// where one-line commands leave them; its tooltip says the command whole.
     @Test(arguments: [Look.light, Look.dark]) func aCommandOfManyLinesKeepsToItsRow(look: Look) async throws {
         func drawn(_ calls: [CommandCall]) async throws -> (rows: [ToolRow], frames: [NSRect], answer: NSRect) {
@@ -447,24 +447,31 @@ import Testing
             let last = try desk.append("text", to: Self.five, ["text": "Added my name is chatgpt on a new line in hello.txt."])
             try #require(await RunnerTabTests.until { view.conversation.model.last == last })
             Self.settle(view)
+            let run = try #require(view.rows.live.values.compactMap { $0 as? RunRow }.first, "the commands are not one run")
+            try ChatCardsTests.click(run, at: NSPoint(x: run.bounds.midX, y: ToolRow.height / 2))
+            Self.settle(view)
             let live = view.rows.live.sorted { $0.key < $1.key }.map(\.value)
-            let rows = live.compactMap { $0 as? ToolRow }.suffix(calls.count)
+            let rows = live.compactMap { ($0 as? ToolRow) ?? ($0 as? RunRow)?.first }.suffix(calls.count)
             let answer = try #require(live.last as? TextRow)
             return (Array(rows), rows.map(\.frame), answer.frame)
         }
         let long = try await drawn(CommandCall.all)
         let short = try await drawn(["python hello.py", "ls -l hello.txt", "tail -n 2 hello.txt", "ls", "pwd"].map { CommandCall(words: $0, line: "/bin/bash -lc '\($0)'") })
-        #expect(long.rows.map(\.words.stringValue) == ["python - <<'PY'…", "set -C…", CommandCall.long.words, "Check image pixel colors", "Read PNG corner pixel color"])
-        #expect(long.rows.map(\.target.stringValue) == [#"/bin/bash -lc "python - <<'PY'…"#, "/bin/bash -lc 'set -C…", CommandCall.long.line, #"python3 -c "…"#, #"python3 -c "…"#])
+        #expect(long.rows.map(\.line.words.stringValue) == ["python - <<'PY'…", "set -C…", CommandCall.long.words, "Check image pixel colors", "Read PNG corner pixel color"])
+        let targets: [String] = ["", "", "", #"python3 -c "…"#, #"python3 -c "…"#]
+        #expect(long.rows.map(\.line.target.stringValue) == targets, "a shell's line around the words is said again")
         #expect(long.rows.allSatisfy(\.opens) && !short.rows.contains(where: \.opens), "a row that cuts its command does not open, or one that shows it whole does")
-        #expect(long.rows.map(\.tip) == CommandCall.all.map(\.line), "the command is no longer whole on hover")
-        #expect(long.rows.allSatisfy { $0.words.lineBreakMode == .byTruncatingTail && $0.target.lineBreakMode == .byTruncatingTail }, "a line too long for the row is cut with no mark")
+        let tips: [String?] = [CommandCall.heredoc.words, CommandCall.twoLines.words, CommandCall.long.words, CommandCall.pixelColors.line, CommandCall.cornerPixel.line]
+        #expect(long.rows.map(\.tip) == tips, "the command is no longer whole on hover")
+        #expect(short.rows.allSatisfy { $0.tip == nil && $0.line.target.stringValue.isEmpty }, "a short command's shell line is said on hover")
+        #expect(long.rows.allSatisfy { $0.line.words.lineBreakMode == .byTruncatingTail && $0.line.target.lineBreakMode == .byTruncatingTail }, "a line too long for the row is cut with no mark")
         for row in long.rows {
             #expect(Double(row.frame.height) == ToolRow.height, "a row \(row.frame.height) pt tall")
             let chevron = Double(row.bounds.width) - ConversationMeasure.fold.chevron - Look.Space.s
-            #expect(row.subviews.allSatisfy { Double($0.frame.maxX) <= chevron + 0.5 }, "\(row.words.stringValue.prefix(20)): a part runs under the chevron: \(row.subviews.map(\.frame))")
-            let outside = row.subviews.filter { !row.bounds.contains($0.frame) }.map(\.frame)
-            #expect(outside.isEmpty, "\(row.words.stringValue.prefix(20)): parts drawn outside the row at \(outside)")
+            #expect(row.line.frame == row.bounds)
+            #expect(row.line.subviews.allSatisfy { Double($0.frame.maxX) <= chevron + 0.5 }, "\(row.line.words.stringValue.prefix(20)): a part runs under the chevron: \(row.line.subviews.map(\.frame))")
+            let outside = row.line.subviews.filter { !row.line.bounds.contains($0.frame) }.map(\.frame)
+            #expect(outside.isEmpty, "\(row.line.words.stringValue.prefix(20)): parts drawn outside the row at \(outside)")
         }
         #expect(long.frames == short.frames && long.answer == short.answer, "the rows or the answer moved: \(long.frames), \(long.answer) against \(short.frames), \(short.answer)")
     }
@@ -477,8 +484,10 @@ import Testing
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, size: NSSize(width: 520, height: 900))
         view.follow()
         defer { view.stopFollowing() }
+        try desk.append("text", to: Self.five, ["text": "Reading the image's corner."])
         try desk.append("tool", to: Self.five, CommandCall.cornerPixel.fields(id: "c0"))
         try desk.append("tool_done", to: Self.five, ["id": "c0"])
+        try desk.append("text", to: Self.five, ["text": "Now the image."])
         try desk.append("tool", to: Self.five, ["id": "c1", "kind": "read", "words": "Read the image", "detail": ["type": "read", "path": CommandCall.imagePath, "clipped": false] as [String: any Sendable]])
         try desk.append("tool_done", to: Self.five, ["id": "c1"])
         let last = try desk.append("text", to: Self.five, ["text": "The image has a solid royal blue background."])
@@ -491,7 +500,7 @@ import Testing
             try #require(view.rows.live.sorted { $0.key < $1.key }.last?.value as? TextRow).frame
         }
         let (command, path) = (try #require(rows().first, "no tool rows in \(view.rows.live.keys.sorted())"), try #require(rows().last))
-        #expect(command.opens && path.opens && path.target.stringValue == CommandCall.imagePath && Double(path.target.fittingSize.width) > Double(path.target.frame.width), "the path is not cut: \(path.target.frame)")
+        #expect(command.opens && path.opens && path.line.target.stringValue == CommandCall.imagePath && Double(path.line.target.fittingSize.width) > Double(path.line.target.frame.width), "the path is not cut: \(path.line.target.frame)")
         func gaps() throws -> [Double] {
             [Double(path.frame.minY - command.frame.maxY), Double(try answer().minY - path.frame.maxY)]
         }
@@ -515,18 +524,168 @@ import Testing
         #expect(path.detail?.text.string == CommandCall.imagePath)
     }
 
-    /// A call with no target whose words span lines shows their first, and says them whole on hover.
+    /// A call with no target whose words span lines shows their first, says them whole on hover,
+    /// and opens to show them.
     @Test func wordsOfManyLinesWithNoTargetAreWholeOnHover() async throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
         view.follow()
         defer { view.stopFollowing() }
         let bare: [String: any Sendable] = ["type": "command", "background": false, "clipped": false]
+        try desk.append("text", to: Self.five, ["text": "Emptying hello.txt."])
         try desk.append("tool", to: Self.five, ["id": "c0", "kind": "command", "words": CommandCall.twoLines.words, "detail": bare])
         let last = try desk.append("tool_done", to: Self.five, ["id": "c0"])
         try #require(await RunnerTabTests.until { view.conversation.model.last == last })
         Self.settle(view)
-        let row = try #require(view.rows.live.values.compactMap { $0 as? ToolRow }.first { $0.words.stringValue == "set -C…" }, "no row says set -C…")
-        #expect(row.target.stringValue.isEmpty && row.tip == CommandCall.twoLines.words)
+        let row = try #require(view.rows.live.values.compactMap { $0 as? ToolRow }.first { $0.line.words.stringValue == "set -C…" }, "no row says set -C…")
+        #expect(row.line.target.stringValue.isEmpty && row.tip == CommandCall.twoLines.words && row.opens)
+    }
+
+    /// Every label's words in `view` and the views inside it.
+    static func labels(in view: NSView) -> [String] {
+        ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(labels)
+    }
+
+    /// The three commands Codex ran on 6 December, nothing said between them, are one line in both
+    /// looks: "Ran 3 commands", a tool row tall, shut, no command or shell line said, the answer a
+    /// row's gap under it. A click on the line opens it: the three rows at the tool rows' pitch
+    /// under it, each opening on its own; a second click folds them, the line and the answer where
+    /// they were, and the composer never moves.
+    @Test(arguments: [Look.light, Look.dark]) func aRunOfStepsIsOneLineThatOpensToItsRows(look: Look) async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, look: look)
+        view.follow()
+        defer { view.stopFollowing() }
+        let sed = CommandCall(words: "sed -i '$d' hello.txt && tail -2 hello.txt", line: #"/bin/bash -lc "sed -i '\$d' hello.txt && tail -2 hello.txt""#)
+        try desk.append("message", to: Self.five, ["text": "update the file to add my name is chatgpt"])
+        for (index, call) in [CommandCall.appended, .heredoc, sed].enumerated() {
+            try desk.append("tool", to: Self.five, call.fields(id: "c\(index)"))
+            try desk.append("tool_done", to: Self.five, ["id": "c\(index)"])
+        }
+        let last = try desk.append("text", to: Self.five, ["text": "Added my name is chatgpt on a new line in hello.txt."])
+        try #require(await RunnerTabTests.until { view.conversation.model.last == last })
+        Self.settle(view)
+        func run() throws -> RunRow {
+            try #require(view.rows.live.values.compactMap { $0 as? RunRow }.last, "no run among \(view.rows.live.values.map { type(of: $0) })")
+        }
+        func answer() throws -> NSRect {
+            try #require(view.rows.live.sorted { $0.key < $1.key }.last?.value as? TextRow).frame
+        }
+        func click(_ row: NSView) throws {
+            try ChatCardsTests.click(row, at: NSPoint(x: row.bounds.midX, y: ToolRow.height / 2))
+            Self.settle(view)
+        }
+        let shut = (run: try run().frame, answer: try answer(), composer: view.composer.frame)
+        let folded = try run()
+        #expect(folded.line.words.stringValue == "Ran 3 commands")
+        #expect(folded.line.chevron == false && folded.first == nil)
+        #expect(Double(shut.run.height) == ToolRow.height)
+        #expect(view.rows.live.values.compactMap { ($0 as? ToolRow)?.line.words.stringValue } == ["Print probe-ok"], "a step of the run shut is drawn")
+        #expect(!Self.labels(in: view.rows.document).contains { $0.contains("/bin/bash") || $0.contains("printf") }, "a command is said in the shut run: \(Self.labels(in: view.rows.document))")
+        #expect(Double(shut.answer.minY - shut.run.maxY) == ConversationMeasure.gap)
+        try click(try run())
+        let opened = try run(), first = try #require(opened.first, "the click did not open the run")
+        let rows = [first] + view.rows.live.sorted { $0.key < $1.key }.compactMap { $0.value as? ToolRow }.suffix(2)
+        let said: [String] = [CommandCall.appended.words, "python - <<'PY'…", sed.words]
+        #expect(rows.map(\.line.words.stringValue) == said)
+        #expect(rows.allSatisfy { $0.line.target.stringValue.isEmpty })
+        #expect(opened.line.chevron == true && opened.line.words.stringValue == "Ran 3 commands")
+        let pitch: Double = ToolRow.height + ConversationMeasure.listedGap
+        #expect(Double(first.frame.minY) == pitch && opened.bounds.contains(first.frame))
+        let tops = [Double(opened.convert(first.frame, to: view.rows.document).minY)] + rows.dropFirst().map { Double($0.frame.minY) }
+        #expect(zip(tops, tops.dropFirst()).allSatisfy { $1 - $0 == pitch }, "the steps are not at the tool rows' pitch: \(tops)")
+        let under = try answer()
+        #expect(Double(under.minY - rows[2].frame.maxY) == ConversationMeasure.gap)
+        #expect(view.composer.frame == shut.composer)
+        try click(rows[1])
+        #expect(rows[1].detail?.text.string == CommandCall.heredoc.words, "a step of the open run does not open on its own")
+        try click(rows[1])
+        #expect(rows[1].detail == nil)
+        try click(try run())
+        let refolded = try run(), below = try answer()
+        #expect(refolded.first == nil && refolded.frame == shut.run, "the run folded elsewhere")
+        #expect(below == shut.answer && view.composer.frame == shut.composer)
+        #expect(view.rows.live.values.compactMap { ($0 as? ToolRow)?.line.words.stringValue } == ["Print probe-ok"])
+    }
+
+    /// A run opened at the foot of a chat taller than its pane keeps its last step in sight, clear
+    /// of Jump to Latest, as an opened row keeps its foot; it stays where it was otherwise.
+    @Test func aRunOpenedAtTheChatsFootKeepsItsLastStepInSight() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, size: NSSize(width: 520, height: 420))
+        view.follow()
+        defer { view.stopFollowing() }
+        for index in 1 ... 20 {
+            try desk.append("message", to: Self.five, ["text": "Message \(index) of a chat taller than its pane."])
+        }
+        for index in 0 ..< 6 {
+            try desk.append("tool", to: Self.five, ["id": "c\(index)", "words": "Run step \(index)"])
+            try desk.append("tool_done", to: Self.five, ["id": "c\(index)"])
+        }
+        let last = try desk.append("message", to: Self.five, ["text": "And then?"])
+        try #require(await RunnerTabTests.until { view.conversation.model.last == last })
+        Self.settle(view)
+        let run = try #require(view.rows.live.values.compactMap { $0 as? RunRow }.last)
+        try ChatCardsTests.click(run, at: NSPoint(x: run.bounds.midX, y: ToolRow.height / 2))
+        Self.settle(view)
+        let step = try #require(view.rows.live.values.compactMap { $0 as? ToolRow }.first { $0.line.words.stringValue == "Run step 5" }, "the run's last step is not drawn")
+        let shown = view.rows.scroll.contentView.bounds
+        #expect(Double(step.frame.maxY) <= Double(shown.maxY) - ButtonSize.small.height, "the last step's foot at \(step.frame.maxY), what is shown ends at \(shown.maxY)")
+    }
+
+    /// A step still running beside the open one the working line says is said live on its run's
+    /// line, with what it acts on and that it is running; once all came back, the run is counted.
+    @Test func aStepStillRunningIsSaidLiveOnItsRunsLine() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        defer { view.stopFollowing() }
+        try desk.append("message", to: Self.five, ["text": "Run them all"])
+        for step in ["a", "b", "c"] {
+            try desk.append("tool", to: Self.five, ["id": step, "words": "Run \(step)"])
+        }
+        try desk.append("tool_done", to: Self.five, ["id": "a"])
+        #expect(await RunnerTabTests.until { view.rows.working.words.stringValue == "Run c" })
+        Self.settle(view)
+        let live = try #require(view.rows.live.values.compactMap { $0 as? RunRow }.last)
+        #expect(live.line.words.stringValue == "Run b" && live.line.target.stringValue == "./gradlew test")
+        #expect(live.line.meta.stringValue == ChatWords.running)
+        try desk.append("tool_done", to: Self.five, ["id": "b"])
+        let last = try desk.append("tool_done", to: Self.five, ["id": "c"])
+        try #require(await RunnerTabTests.until { view.conversation.model.last == last })
+        Self.settle(view)
+        let counted = try #require(view.rows.live.values.compactMap { $0 as? RunRow }.last)
+        #expect(counted.line.words.stringValue == "Ran 3 commands")
+        #expect(counted.line.meta.stringValue.isEmpty && counted.line.target.stringValue.isEmpty)
+    }
+
+    /// Antigravity's edit of 6 December: its permission asks on its card while open, the call's
+    /// row above it saying no answer; allowed, it is a mark on the call's row, "File hello.md",
+    /// the file, then "Allowed", in both looks, and no line of its own.
+    @Test(arguments: [Look.light, Look.dark]) func anAnsweredPermissionIsAMarkOnItsCallsRow(look: Look) async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, look: look)
+        view.conversation.person = { "dana" }
+        view.follow()
+        defer { view.stopFollowing() }
+        let path = "/home/dev/workspace/hello.md"
+        let detail: [String: any Sendable] = ["type": "edit", "changes": [["kind": "change", "path": path, "after": "my name is gemini", "everywhere": false, "clipped": false] as [String: any Sendable]]]
+        try desk.append("message", to: Self.five, ["text": "add my name to hello.md"])
+        try desk.append("tool", to: Self.five, ["id": "e0", "kind": "edit", "words": "File hello.md", "detail": detail])
+        let asked = try desk.append("permission", to: Self.five, ["id": "p0", "call": "e0", "kind": "edit", "words": "File hello.md", "detail": detail, "always": [[String: any Sendable]]()])
+        try #require(await RunnerTabTests.until { view.conversation.model.last == asked })
+        Self.settle(view)
+        func edit() throws -> ToolRow {
+            try #require(view.rows.live.values.compactMap { $0 as? ToolRow }.first { $0.line.words.stringValue == "File hello.md" })
+        }
+        let asking = try edit()
+        #expect(asking.line.target.stringValue == path && asking.line.meta.stringValue.isEmpty)
+        #expect(ChatCardsTests.cards(view).count == 1)
+        let card = try #require(ChatCardsTests.cards(view).first)
+        card.pressed(try #require(card.foot.buttons.first { $0.title == ChatWords.allow }))
+        try #require(await RunnerTabTests.until { view.conversation.model.request("p0")?.closed != nil })
+        let done = try desk.append("tool_done", to: Self.five, ["id": "e0"])
+        try #require(await RunnerTabTests.until { view.conversation.model.last == done })
+        Self.settle(view)
+        let allowed = try edit()
+        #expect(allowed.line.meta.stringValue == "Allowed" && allowed.line.target.stringValue == path)
+        #expect(ChatCardsTests.cards(view).isEmpty)
+        #expect(ChatCardsTests.lines(view).allSatisfy { !$0.hasPrefix("File hello.md") }, "the answer has a line of its own: \(ChatCardsTests.lines(view))")
     }
 
     /// The bar says a chat's place and state as one phrase (1a): the line's ink 16 pt in, the
@@ -1282,7 +1441,7 @@ import Testing
             case let (said as SaidRow, .said(words, _)):
                 #expect(said.text.string == words && said.text.selectedRange().length == 0, "row \(index) shows \(said.text.string), \(said.text.selectedRange().length) selected")
             case let (tool as ToolRow, .tool(call)):
-                #expect(tool.words.stringValue == call.call.words, "row \(index) shows \(tool.words.stringValue)")
+                #expect(tool.line.words.stringValue == call.call.words, "row \(index) shows \(tool.line.words.stringValue)")
             case let (text as TextRow, .text(answer)):
                 #expect(answer.blocks.blocks == [.paragraph(Self.words(in: text))], "row \(index) shows \(Self.words(in: text))")
             default:
