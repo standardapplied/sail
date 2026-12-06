@@ -1,0 +1,203 @@
+import Foundation
+import SailAPI
+@testable import SailChat
+import SailKitTestSupport
+import Testing
+
+/// A run of a turn's steps folds to one line by kind and count; a step that failed or waits for the
+/// person stays in sight; an answered permission is said on its call's row.
+@MainActor @Suite(.timeLimit(.minutes(1))) struct ChatRunsTests {
+    typealias Place = ChatRuns.Place
+    /// An item to log: its type and the fields it is given in place of the server's own item's.
+    typealias Item = (String, [String: any Sendable])
+
+    /// A model that read the items of `parts`, in order, from a chat.
+    static func model(_ parts: [Item]...) async throws -> ChatModel {
+        let desk = try ChatDesk()
+        for (type, fields) in parts.joined() {
+            try desk.append(type, to: five, fields)
+        }
+        var model = ChatModel()
+        try await model.read(five, from: desk)
+        return model
+    }
+
+    static let go: [Item] = [("message", ["text": "go"])]
+
+    static func text(_ words: String) -> [Item] {
+        [("text", ["text": words])]
+    }
+
+    /// A command step `id` that came back, failed where `failed`.
+    static func ran(_ id: String, failed: Bool = false) -> [Item] {
+        [("tool", ["id": id, "words": "Run \(id)"]), ("tool_done", ["id": id, "failed": failed])]
+    }
+
+    static func detail(_ fields: [String: any Sendable]) -> [String: any Sendable] {
+        fields.merging(["clipped": false]) { $1 }
+    }
+
+    static func read(_ id: String, _ path: String) -> [Item] {
+        [("tool", ["id": id, "kind": "read", "words": "Read \(path)", "detail": detail(["type": "read", "path": path])]), ("tool_done", ["id": id])]
+    }
+
+    static func call(_ detail: [String: any Sendable], kind: String = "command", words: String = "") throws -> ChatItem.Tool {
+        let json: [String: Any] = ["id": "t", "kind": kind, "words": words, "clipped": false, "detail": Self.detail(detail)]
+        return try JSONDecoder().decode(ChatItem.Tool.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    static func command(_ line: String, words: String) throws -> ChatItem.Tool {
+        try call(["type": "command", "line": line, "background": false], words: words)
+    }
+
+    static func edit(_ paths: String...) throws -> ChatItem.Tool {
+        try call(["type": "edit", "changes": paths.map { ["kind": "change", "path": $0, "everywhere": false, "clipped": false] as [String: any Sendable] }], kind: "edit")
+    }
+
+    static func run(_ place: Place) -> ChatRuns.Run? {
+        if case let .run(run) = place { run } else { nil }
+    }
+
+    static func places(_ model: ChatModel, holding held: Int? = nil) -> [Place] {
+        ChatRuns.places(model, holding: held, open: [])
+    }
+
+    /// Steps one after another fold to one line, each step but the first taking no room; words
+    /// between them end a run, and a run of one is its step's own row.
+    @Test func stepsOneAfterAnotherFoldToOneLineAndWordsEndARun() async throws {
+        let model = try await Self.model(Self.go, Self.ran("a"), Self.ran("b"), Self.ran("c"), Self.text("Now the README."), Self.ran("d"), Self.text("And the docs."), Self.ran("e"), Self.read("f", "docs/README.md"), Self.read("g", "docs/README.md"))
+        let places = Self.places(model)
+        let first = try #require(Self.run(places[1]), "\(places)")
+        #expect(first.rows == [1, 2, 3] && !first.open && first.live == nil)
+        #expect(first.summary == "Ran 3 commands")
+        #expect(first.kind == Open<ChatToolKind>.known(.command))
+        #expect(places[2 ... 3].allSatisfy { $0 == Place.folded && !$0.takesRoom }, "\(places)")
+        #expect(Array(places[4 ... 6]) == [Place.row, .row, .row], "\(places)")
+        #expect(Self.run(places[7])?.summary == "Ran a command, read README.md", "a file read twice is counted twice")
+        #expect(Array(places[8 ... 9]) == [Place.folded, .folded], "\(places)")
+        #expect(places.count == model.rows.count)
+    }
+
+    /// A step that failed, or whose permission waits for the person, is never folded: it stays its
+    /// own row and ends the run before it, and the card that asks stays a card.
+    @Test func aStepThatFailedOrWaitsForThePersonStaysInSight() async throws {
+        let asking: [Item] = [("tool", ["id": "toolu_cmd", "words": "Run the tests"]), ("permission", [:])]
+        let model = try await Self.model(Self.go, Self.ran("a"), Self.ran("b", failed: true), Self.ran("c"), Self.ran("d"), asking)
+        let places = Self.places(model)
+        #expect(Array(places[1 ... 2]) == [Place.row, .row], "a run of one, then the failed step: \(places)")
+        #expect(Self.run(places[3])?.rows == [3, 4])
+        #expect(places[4] == Place.folded)
+        #expect(Array(places[5 ... 6]) == [Place.row, .row], "the step waiting for the person or its card folded: \(places)")
+        #expect(model.rows[6].kind.asks)
+        #expect(Self.places(model, holding: 5)[6] == Place.row, "the card hid while its step was held")
+    }
+
+    /// The open step the working line speaks for is no step of a run, its line said once there;
+    /// another still running is said live on the run's line while the turn is open, and as one
+    /// counted once it has ended.
+    @Test func theOpenStepIsTheWorkingLinesAndAnotherRunningIsSaidLive() async throws {
+        let running: [Item] = [("tool", ["id": "b", "words": "Run b"]), ("tool", ["id": "c", "words": "Run c"])]
+        let model = try await Self.model(Self.go, Self.ran("a"), running)
+        let places = Self.places(model, holding: 3)
+        let run = try #require(Self.run(places[1]), "\(places)")
+        #expect(run.rows == [1, 2] && run.live?.id == "b")
+        #expect(run.summary == "Ran 2 commands" && places[3] == Place.row)
+        let ended = try await Self.model(Self.go, Self.ran("a"), running, [("turn_ended", [:])])
+        let counted = try #require(Self.run(Self.places(ended)[1]))
+        #expect(counted.rows == [1, 2, 3] && counted.live == nil, "a step of a turn that ended is said live")
+        #expect(counted.summary == "Ran 3 commands")
+    }
+
+    /// A run opens by any of its rows: its steps then take room, each drawn as its own row; shut,
+    /// they fold again. The conversation opens and shuts the run its person clicks.
+    @Test func aRunOpensToShowItsStepsAndShutsToFoldThem() async throws {
+        let desk = try ChatDesk(), readers = ChatReaders()
+        let watched = Watched(conversation(desk, chat: five, readers: readers))
+        let steps: [Item] = Self.ran("a") + Self.ran("b") + Self.ran("c")
+        for (type, fields) in steps + [("turn_ended", [:])] {
+            try desk.append(type, to: five, fields)
+        }
+        watched.conversation.follow(readers)
+        await watched.until { $0.model.state == .yourTurn }
+        let conversation = watched.conversation
+        let shut = try #require(Self.run(conversation.places[0]))
+        #expect(!shut.open && conversation.places.dropFirst().allSatisfy { $0 == Place.folded })
+        conversation.toggle(shut)
+        let open = try #require(Self.run(conversation.places[0]))
+        #expect(open.open && open.rows == shut.rows)
+        #expect(conversation.places.dropFirst().allSatisfy { $0 == Place.row && $0.takesRoom })
+        let byItsLast = ChatRuns.places(conversation.model, holding: nil, open: [conversation.model.rows[2].id])
+        #expect(Self.run(byItsLast[0])?.open == true, "its last row did not open the run")
+        conversation.toggle(open)
+        #expect(conversation.places == Self.places(conversation.model) && conversation.opened.isEmpty)
+        conversation.stopFollowing()
+    }
+
+    /// An answered permission is said on its call's row, asked before the call or after it, its own
+    /// row taking no room; one open stays a card, one withdrawn its own line, and a sub-agent's,
+    /// whose call's row is under the sub-agent's, too.
+    @Test func anAnsweredPermissionIsSaidOnItsCallsRow() async throws {
+        let tool: [Item] = [("tool", [:])], asked: [Item] = [("permission", [:])]
+        let allowed: [Item] = [("answered", ["request": "req-2", "decision": "allow"])]
+        let after = try await Self.model(Self.go, tool, asked, allowed, [("tool_done", [:])])
+        let afterTool = try #require(after.rows[1].tool)
+        #expect(afterTool.permission?.id == "req-2" && afterTool.permission?.closed != nil)
+        #expect(Self.places(after) == [Place.row, .row, .folded])
+        #expect(ChatWords.outcome(afterTool, harness: "Codex", person: "dana", on: .mac) == "Allowed")
+        let denied = try await Self.model(Self.go, tool, asked, [("answered", ["request": "req-2", "decision": "deny", "by": "uday"]), ("tool_done", ["failed": true])])
+        let refused = try #require(denied.rows[1].tool)
+        #expect(ChatWords.outcome(refused, harness: "Codex", person: "dana", on: .mac) == "Not allowed · uday · failed")
+        #expect(Self.places(denied) == [Place.row, .row, .folded])
+        let before = try await Self.model(Self.go, asked, allowed, tool)
+        #expect(before.rows[2].tool?.permission?.id == "req-2")
+        #expect(Self.places(before) == [Place.row, .folded, .row])
+        let open = try await Self.model(Self.go, tool, asked)
+        #expect(open.rows[1].tool?.permission == nil && open.rows[2].kind.asks)
+        #expect(Self.places(open) == [Place.row, .row, .row])
+        let withdrawn = try await Self.model(Self.go, tool, asked, [("withdrawn", ["id": "req-2"])])
+        #expect(withdrawn.rows[1].tool?.permission == nil && Self.places(withdrawn)[2] == Place.row)
+        let sub = try await Self.model(Self.go, [("tool", ["id": "toolu_sub"]), ("tool", ["id": "toolu_cmd", "under": "toolu_sub"])], asked, allowed)
+        #expect(Self.places(sub).last == Place.row, "a sub-agent's permission, whose call's row the conversation does not draw, left its line")
+    }
+
+    /// A run's words: each kind in the order it first came, counted, a file once however often it
+    /// was edited or read, and named where there is one.
+    @Test func aRunSaysItsStepsByKindAndCount() throws {
+        let line = try Self.command("ls", words: "ls")
+        let search = try Self.call(["type": "search", "what": "TODO"], kind: "search")
+        let fetch = try Self.call(["type": "fetch", "address": "https://example.com"], kind: "web")
+        let other = try Self.call(["type": "other", "name": "tracker_lookup", "input": "{}"], kind: "mcp")
+        let reads = try ["a.swift", "b.swift", "src/c.swift", "d.swift"].map { try Self.call(["type": "read", "path": $0], kind: "read") }
+        #expect(ChatWords.steps([line, line, line]) == "Ran 3 commands")
+        let json: [String: Any] = ["id": "t", "kind": "command", "clipped": false, "detail": Self.detail(["type": "command", "line": "ls", "background": false])]
+        let wordless = try JSONDecoder().decode(ChatItem.Tool.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(wordless.words == nil)
+        #expect(ChatWords.steps([wordless, wordless]) == "Ran 2 commands", "a call with no words")
+        #expect(ChatWords.target(of: wordless) == "ls")
+        let hello = try Self.edit("/home/dev/workspace/hello.md"), a = try Self.edit("a.txt"), b = try Self.edit("b.txt")
+        #expect(ChatWords.steps([hello, hello]) == "Edited hello.md")
+        #expect(ChatWords.steps([a, line, b]) == "Edited 2 files, ran a command")
+        #expect(ChatWords.steps(reads) == "Read 4 files")
+        #expect(ChatWords.steps([search, fetch, other, search, fetch, other]) == "Searched 2 times, fetched 2 pages, used 2 tools")
+        let unnamed = try Self.call(["type": "edit", "changes": [[String: any Sendable]]()], kind: "edit")
+        #expect(ChatWords.steps([line, search, fetch, other, unnamed]) == "Ran a command, searched, fetched a page, used a tool, edited a file")
+    }
+
+    /// A row says what its call acted on only where that says more than its words: a command run
+    /// by a shell around the same words (the screenshot's printf, the heredoc, two lines, one
+    /// line of 2,000 characters), or the same words again, says nothing more.
+    @Test func aRowSaysItsTargetOnlyWhereItSaysMoreThanItsWords() throws {
+        let said: [CommandCall] = [.appended, .heredoc, .twoLines, .long, CommandCall(words: "ls -la", line: "ls -la"), CommandCall(words: "make test", line: "sh -c 'make test'"), CommandCall(words: "make", line: "/usr/bin/zsh -l -c make")]
+        for repeated in said {
+            #expect(ChatWords.target(of: try Self.command(repeated.line, words: repeated.words)).isEmpty, "\(repeated.line.prefix(40)) is said again")
+        }
+        let saying: [CommandCall] = [.pixelColors, .cornerPixel, CommandCall(words: "git status", line: "/bin/bash -lc 'cd /home/dev/workspace && git status'"), CommandCall(words: "List the files", line: "ls -la"), CommandCall(words: "bash", line: "bash -lc 'make'")]
+        for more in saying {
+            #expect(ChatWords.target(of: try Self.command(more.line, words: more.words)) == more.line)
+        }
+        #expect(ChatWords.target(of: try Self.call(["type": "read", "path": "README.md"], kind: "read", words: "README.md")).isEmpty)
+        let change: [String: any Sendable] = ["kind": "change", "path": "/home/dev/workspace/hello.md", "everywhere": false, "clipped": false]
+        let file = try Self.call(["type": "edit", "changes": [change]], kind: "edit", words: "File hello.md")
+        #expect(ChatWords.target(of: file) == "/home/dev/workspace/hello.md")
+    }
+}

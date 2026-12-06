@@ -510,7 +510,7 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         await watched.until { $0.working?.words == "Working" }
         try desk.append("tool", to: chat, CommandCall.heredoc.fields(id: "t2"))
         await watched.until { $0.working?.words != "Working" }
-        #expect(watched.conversation.working?.words == "python - <<'PY'…" && watched.conversation.working?.target == #"/bin/bash -lc "python - <<'PY'…"#, "the open step spans lines")
+        #expect(watched.conversation.working?.words == "python - <<'PY'…" && watched.conversation.working?.target == "", "the open step spans lines, or its shell's line says it again")
         try desk.append("tool_done", to: chat, ["id": "t2"])
         await watched.until { $0.working?.words == "Working" }
         try desk.append("permission", to: chat)

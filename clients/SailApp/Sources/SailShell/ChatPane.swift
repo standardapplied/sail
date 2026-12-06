@@ -214,7 +214,7 @@ final class ChatPane: NSView, CardHost {
         drawPending = false
         draws += 1
         let model = conversation.model, working = conversation.working
-        rows.draw(model, working: working, now: now())
+        rows.draw(model, working: working, places: conversation.places, now: now())
         conversation.drawn()
         showBarWords()
         showComposer()

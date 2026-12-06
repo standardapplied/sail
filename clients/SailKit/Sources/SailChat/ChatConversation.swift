@@ -91,6 +91,8 @@ public final class ChatConversation {
     public var drafts: [String: QuestionDraft] = [:]
     /// The permissions whose words Always Allow keeps the person opened.
     public var disclosed: Set<String> = []
+    /// The rows of the runs of steps the person opened (``ChatRuns``).
+    public private(set) var opened: Set<ChatModel.Row.ID> = []
     /// Who is signed in, whose answers given on another Mac are said so.
     public var person: @MainActor () -> String? = { nil }
 
@@ -700,13 +702,25 @@ public final class ChatConversation {
         public let row: Int?
     }
 
+    /// How each row is drawn once its runs of steps are folded, the open step the working line
+    /// speaks for in none of them.
+    public var places: [ChatRuns.Place] {
+        ChatRuns.places(model, holding: working?.row, open: opened)
+    }
+
+    /// Opens `run`, or shuts it while it is open.
+    public func toggle(_ run: ChatRuns.Run) {
+        let ids = run.rows.filter(model.rows.indices.contains).map { model.rows[$0].id }
+        if run.open { opened.subtract(ids) } else { opened.formUnion(ids.prefix(1)) }
+    }
+
     /// The working line while a turn is open and not waiting on the person: the open step, else
     /// "Working" since the person's message.
     public var working: Working? {
         guard model.turnOpen, !model.ended, model.state != .needsYou else { return nil }
         for (index, row) in model.rows.enumerated().reversed() {
             if case let .tool(tool) = row.kind, tool.state == .running {
-                return Working(words: ChatWords.oneLine(tool.call.words ?? ""), target: ChatWords.oneLine(ChatWords.target(tool.call.detail)), since: row.at, row: index)
+                return Working(words: ChatWords.oneLine(tool.call.words ?? ""), target: ChatWords.oneLine(ChatWords.target(of: tool.call)), since: row.at, row: index)
             }
             if case .said = row.kind { return Working(words: ChatWords.working, target: "", since: row.at, row: nil) }
         }

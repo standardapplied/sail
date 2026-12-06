@@ -144,10 +144,14 @@ extension WorkbenchView {
 
     /// The button titled `title`, the line opening what it names, or the first choice of that
     /// label (Other for Other's), on the newest card of the chat in front that offers one; or the
-    /// newest tool row of those words that opens.
+    /// newest run's line of those words, or tool row of those words that opens.
     package func cardControl(_ title: String) -> NSView? {
-        frontChat?.rows.live.sorted { $0.key < $1.key }.compactMap { _, row -> NSView? in
-            if let tool = row as? ToolRow { return tool.opens && tool.words.stringValue == title ? tool : nil }
+        func opening(_ tool: ToolRow?) -> NSView? {
+            tool.flatMap { $0.opens && $0.line.words.stringValue == title ? $0 : nil }
+        }
+        return frontChat?.rows.live.sorted { $0.key < $1.key }.compactMap { _, row -> NSView? in
+            if let run = row as? RunRow { return run.line.words.stringValue == title ? run : opening(run.first) }
+            if let tool = row as? ToolRow { return opening(tool) }
             guard let card = row as? CardRow else { return nil }
             if let always = (card as? RequestCard)?.always, always.words.string == title { return always }
             if let choice = (card as? RequestCard)?.choices.first(where: { $0.name.string == title }) { return choice }
@@ -155,10 +159,10 @@ extension WorkbenchView {
         }.last
     }
 
-    /// Where a person clicks `control`, one ``cardControl(_:)`` found: a tool row's line, which
-    /// opens or shuts it, the middle of anything else.
+    /// Where a person clicks `control`, one ``cardControl(_:)`` found: a tool row's or a run's
+    /// line, which opens or shuts it, the middle of anything else.
     package func cardPoint(_ control: NSView) -> NSPoint {
-        NSPoint(x: control.bounds.midX, y: control is ToolRow ? ToolRow.height / 2 : control.bounds.midY)
+        NSPoint(x: control.bounds.midX, y: control is ToolRow || control is RunRow ? ToolRow.height / 2 : control.bounds.midY)
     }
 
     /// The pointer resting on the middle of the chat in front's Jump to Latest, read by every

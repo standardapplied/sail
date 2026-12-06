@@ -59,6 +59,8 @@ public struct ChatModel: Sendable {
     private var modesAsked = Asked()
     private var modelsAsked = Asked()
     var tools: [String: Slot] = [:]
+    /// The row of the permission asked for each call, by the call.
+    var permissions: [String: Int] = [:]
     private var sends = 0
     private var spoke = false
     private var unmatched = 0
@@ -341,6 +343,7 @@ public struct ChatModel: Sendable {
         append(Row(id: item.seq, at: item.at, kind: .request(Request(asked: asked))))
         held.append(rows.count - 1)
         if let id = request(at: rows.count - 1)?.id { requests[id] = rows.count - 1 }
+        if case let .permission(permission) = asked, let call = permission.call { permissions[call] = rows.count - 1 }
     }
 
     private mutating func close(_ id: String, _ closed: Request.Closed) {
@@ -352,6 +355,7 @@ public struct ChatModel: Sendable {
             $0.sending = nil
         }
         held.removeAll { $0 == row }
+        if case let .permission(permission)? = request(at: row)?.asked, let call = permission.call { answer(call: call) }
     }
 
     /// An answer or a withdrawal naming no request this app read is for one it could not read,

@@ -49,7 +49,7 @@ import Testing
         #expect(Set(rows.map(\.kind.form)) == [.said, .text, .tool, .card, .failed, .line, .signedOut], "a form is not estimated")
     }
 
-    @Test func rowsStandOneUnderAnotherTheListedOnesAtTheirPitchAndTheHeldOneTakingNoRoom() {
+    @Test func rowsStandOneUnderAnotherTheListedOnesAtTheirPitchAndTheHeldOrFoldedTakingNoRoom() {
         var column = Self.column(4, listed: [1, 2])
         #expect(column.tops == [0, 112, 213, 325] && column.height == 425 && column.count == 4)
         #expect(column.gap(after: 0) == ConversationMeasure.gap && column.gap(after: 1) == ConversationMeasure.listedGap && column.gap(after: 3) == ConversationMeasure.gap)
@@ -59,6 +59,19 @@ import Testing
         column.held = 0
         column.sum()
         #expect(column.tops == [0, 0, 101, 213] && column.height == 313, "a gap stood over the first row in sight")
+        column.held = nil
+        column.fold(1, true)
+        column.fold(2, true)
+        column.sum()
+        #expect(column.tops == [0, 100, 100, 112] && column.height == 212 && !column.takesRoom(1) && column.gap(after: 0) == ConversationMeasure.gap, "folded rows took room, or a listed row's pitch reached past them")
+        #expect(column.rowsFromTheEnd(covering: 150) == 0 ..< 4, "folded rows covered the screen")
+        column.fold(1, false)
+        column.sum()
+        #expect(column.tops == [0, 112, 212, 224] && column.gap(after: 1) == ConversationMeasure.gap)
+        var after = Self.column(3, listed: [1, 2])
+        after.fold(1, true)
+        after.sum()
+        #expect(after.tops == [0, 100, 112], "a row after a folded one stood at the listed pitch from a row that is not listed")
         let empty = ConversationHeights()
         #expect(empty.tops.isEmpty && empty.height == 0 && empty.rows(from: 0, to: 100).isEmpty && empty.anchor(at: 0) == nil && empty.rowsFromTheEnd(covering: 100).isEmpty)
     }

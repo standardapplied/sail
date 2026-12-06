@@ -14,7 +14,9 @@ import SailLook
 /// pinned to the newest line; scrolled up it stays where the person is, the first row in sight
 /// held in place while rows above it are measured, and Jump to Latest floats over its foot, raised
 /// on the raised shadow (4b). The open tool call the working line speaks for waits there until it
-/// closes (1a); rows pass under a fade at its top. What it moves under a still pointer, its own
+/// closes (1a); a run of steps is its first row's line, its other rows taking no room until the
+/// person opens it, and an answered permission is said on its call's row (``ChatRuns``); rows
+/// pass under a fade at its top. What it moves under a still pointer, its own
 /// scrolls and rows that grow, come or go, answers the pointer where it now is.
 @MainActor
 final class ConversationView: NSView {
@@ -36,6 +38,8 @@ final class ConversationView: NSView {
     let fade: TopFade
     private var ink: ChatInk
     private var rows: [ChatModel.Row] = []
+    /// Where each row stands once its runs of steps are folded, as last drawn.
+    private var places: [ChatRuns.Place] = []
     private var heights = ConversationHeights()
     private(set) var live: [Int: RowView] = [:]
     /// Views let go, the oldest first, kept to be made over.
@@ -129,11 +133,12 @@ final class ConversationView: NSView {
     }
 
     /// Draws `model`'s rows past those it holds and those changed since it last drew (a view made
-    /// for a model drawn before draws every row), the messages sending from this Mac after them,
-    /// and the working line, as `working` says it, at `now`, holding back the row it speaks for.
-    /// A row holding the keys that leaves, a card folded or withdrawn, gives them to the composer,
-    /// so the next words typed are never lost.
-    func draw(_ model: ChatModel, working said: ChatConversation.Working?, now: Date) {
+    /// for a model drawn before draws every row), each at its place in `places`, the messages
+    /// sending from this Mac after them, and the working line, as `working` says it, at `now`,
+    /// holding back the row it speaks for. A row holding the keys that leaves, a card folded or
+    /// withdrawn, gives them to the composer, so the next words typed are never lost.
+    func draw(_ model: ChatModel, working said: ChatConversation.Working?, places: [ChatRuns.Place], now: Date) {
+        precondition(places.count == model.rows.count, "a place for every row")
         let rowHeld = keysInARow
         let known = heights.count
         rows = model.rows
@@ -158,12 +163,25 @@ final class ConversationView: NSView {
             held = said?.row
             heights.held = held
         }
+        place(places, known: known)
         if let said { working.show(said, now: now) }
         working.isHidden = said == nil
         showPending(model.pending)
         if pinned, let asking = (known ..< rows.count).last(where: { rows[$0].kind.asks }) { arriving = asking }
         relayout()
         if rowHeld, !keysInARow { host?.keysLeft() }
+    }
+
+    /// Each row whose place changed (folded, opened, or the first of a run or no longer) made anew
+    /// where it now stands.
+    private func place(_ new: [ChatRuns.Place], known: Int) {
+        for index in new.indices where !places.indices.contains(index) || places[index] != new[index] {
+            heights.fold(index, !new[index].takesRoom)
+            guard index < known else { continue }
+            forget(index)
+            live.removeValue(forKey: index)?.removeFromSuperview()
+        }
+        places = new
     }
 
     /// Row `index` is measured again the next time it is in sight.
@@ -192,10 +210,11 @@ final class ConversationView: NSView {
     /// Card `view` changes its height under the pointer: through the draw that follows, what is in
     /// sight stays where it is, unless that puts the card's foot, in sight before, out of sight;
     /// then the foot stays in sight, clear of Jump to Latest, the pane following the bottom again
-    /// once it is there.
+    /// once it is there. A run opening keeps its last step's foot so, its steps all in sight.
     func keep(_ view: RowView) {
-        guard let index = live.first(where: { $0.value === view })?.key else { return }
-        keeping = foot(of: index) <= Double(scroll.contentView.bounds.maxY) ? index : nil
+        guard let index = live.first(where: { view.isDescendant(of: $0.value) })?.key else { return }
+        let opening = (live[index] as? RunRow).flatMap { $0.run.open ? nil : $0.run.rows.last }
+        keeping = foot(of: index) <= Double(scroll.contentView.bounds.maxY) ? opening ?? index : nil
         pinned = false
     }
 
@@ -339,22 +358,23 @@ final class ConversationView: NSView {
             if spare.count == Self.spares { spare.removeFirst() }
             spare.append(view)
         }
-        for index in wanted where index != held {
+        for index in wanted where heights.takesRoom(index) {
             let fresh = live[index] == nil, view = live[index] ?? make(index)
             if fresh || heights.unmeasured(index) { heights.measure(index, as: view.fit(width)) }
         }
     }
 
     private func make(_ index: Int) -> RowView {
-        let view = madeOver(as: rows[index]) ?? RowView.make(rows[index], ink: ink, host: host)
+        let view = madeOver(index) ?? RowView.make(rows[index], at: places[index], ink: ink, host: host)
         live[index] = view
         document.addSubview(view)
         return view
     }
 
-    /// A view let go made over to show `row`; nil, counted as one to make new, where none can.
-    private func madeOver(as row: ChatModel.Row) -> RowView? {
-        guard let at = spare.firstIndex(where: { $0.madeOver(as: row) }) else {
+    /// A view let go made over to show row `index`, one drawn as itself; nil, counted as one to
+    /// make new, where none can.
+    private func madeOver(_ index: Int) -> RowView? {
+        guard places[index] == .row, let at = spare.firstIndex(where: { $0.madeOver(as: rows[index]) }) else {
             made += 1
             return nil
         }

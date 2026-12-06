@@ -14,6 +14,7 @@ public struct ConversationHeights: Equatable, Sendable {
     private var heights: [Double] = []
     private var measured: [Bool] = []
     private var listed: [Bool] = []
+    private var folded: [Bool] = []
     /// Each row's top as last summed, the first at zero.
     public private(set) var tops: [Double] = []
     /// The rows' height as last summed, the gaps between them in it.
@@ -34,6 +35,17 @@ public struct ConversationHeights: Equatable, Sendable {
         heights.append(estimate)
         measured.append(false)
         self.listed.append(listed)
+        folded.append(false)
+    }
+
+    /// `row` takes no room while `folded`: a step of a run shut, or a permission its call's row says.
+    public mutating func fold(_ row: Int, _ folded: Bool) {
+        self.folded[row] = folded
+    }
+
+    /// Whether `row` takes room: neither held nor folded.
+    public func takesRoom(_ row: Int) -> Bool {
+        row != held && !folded[row]
     }
 
     /// Whether `row` is to be measured: never yet, or changed since.
@@ -58,26 +70,32 @@ public struct ConversationHeights: Equatable, Sendable {
         measured = measured.map { _ in false }
     }
 
-    /// Tool rows and folded requests one after another read as one list, at the tool rows' pitch.
+    /// Tool rows and folded requests one after another read as one list, at the tool rows' pitch:
+    /// the gap after `row` before the next row that takes room.
     public func gap(after row: Int) -> Double {
-        row + 1 < count && listed[row] && listed[row + 1] ? ConversationMeasure.listedGap : ConversationMeasure.gap
+        let next = heights.indices.dropFirst(row + 1).first(where: takesRoom)
+        return next.map { gap(between: row, and: $0) } ?? ConversationMeasure.gap
     }
 
-    /// Each row's top from the heights as they are now, the gap after a row before the next; the
-    /// held row takes no room.
+    private func gap(between row: Int, and next: Int) -> Double {
+        listed[row] && listed[next] ? ConversationMeasure.listedGap : ConversationMeasure.gap
+    }
+
+    /// Each row's top from the heights as they are now, the gap between each row that takes room
+    /// and the next; a row that takes none stands where the one before it ends.
     public mutating func sum() {
         tops = []
         tops.reserveCapacity(count)
-        var y = 0.0, gap = 0.0
+        var y = 0.0, last: Int?
         for row in heights.indices {
-            guard row != held else {
+            guard takesRoom(row) else {
                 tops.append(y)
                 continue
             }
-            y += gap
+            if let last { y += gap(between: last, and: row) }
             tops.append(y)
             y += heights[row]
-            gap = self.gap(after: row)
+            last = row
         }
         height = y
     }
@@ -98,7 +116,7 @@ public struct ConversationHeights: Equatable, Sendable {
         var first = count, covered = 0.0
         while first > 0, covered < height {
             first -= 1
-            covered += heights[first] + ConversationMeasure.gap
+            covered += takesRoom(first) ? heights[first] + ConversationMeasure.gap : 0
         }
         return first ..< count
     }

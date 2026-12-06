@@ -45,13 +45,15 @@ extension ChatModel {
         }
     }
 
-    /// A tool call, its result once it came, and what a sub-agent it started did, in order.
+    /// A tool call, its result once it came, what a sub-agent it started did, in order, and the
+    /// permission it was made under once that was answered, which its row says.
     public struct Tool: Equatable, Sendable {
         public enum State: Equatable, Sendable { case running, done, failed }
 
         public let call: ChatItem.Tool
         public internal(set) var done: ChatItem.ToolDone?
         public internal(set) var rows: [Row] = []
+        public internal(set) var permission: Request?
 
         public var state: State {
             guard let done else { return .running }
@@ -130,6 +132,7 @@ extension ChatModel {
         case let .tool(tool):
             let row = Row(id: item.seq, at: item.at, kind: .tool(Tool(call: tool)))
             tools[tool.id] = place(row, under: tool.under)
+            answer(call: tool.id)
         case let .toolDone(done):
             guard let place = tools[done.id] else { return }
             changeTool(at: place) { $0.done = done }
@@ -151,6 +154,13 @@ extension ChatModel {
             append(Row(id: item.seq, at: item.at, kind: .note(.undecodable)))
         default: break
         }
+    }
+
+    /// The row of the call `call` takes the permission it was made under once that is answered,
+    /// whichever of the two came first.
+    mutating func answer(call: String) {
+        guard let slot = tools[call], let asked = permissions[call], let request = request(at: asked), case .answered? = request.closed else { return }
+        changeTool(at: slot) { $0.permission = request }
     }
 
     /// The last message drawn, nil before any.
