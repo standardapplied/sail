@@ -21,6 +21,11 @@ readonly ON="ellipsis lists tooltips corners colours depth motion type menus spa
 readonly NOT_YET="comments sleeps tokens components function-lines parameters nesting file-lines"
 readonly PULL_REQUEST="changes"
 
+# Every other job of both workflows waits for these rules, and CI's runner names gawk awk, which
+# reads this tree in 14 s where its mawk takes 2: the sources are read by mawk where there is one.
+AWK=$(command -v mawk || echo awk)
+readonly AWK
+
 usage() {
   cat >&2 <<'EOF'
 Usage:
@@ -48,7 +53,7 @@ tree() {
   list=$(mktemp)
   sources > "$list"
   if [[ -s $list ]]; then
-    LC_ALL=C xargs -0 awk -v rules="$1" -v first="${2:-}" "$(program)" < "$list"
+    LC_ALL=C xargs -0 "$AWK" -v rules="$1" -v first="${2:-}" "$(program)" < "$list"
   fi
   rm -f "$list"
 }
@@ -121,7 +126,7 @@ sentence() {
     echo "A pull request adds or edits its own entry, changes/<name>.md of its branch agent/<name>, adds or deletes no other, and never edits CHANGELOG.md."
     return
   }
-  LC_ALL=C awk -v rules="$1" -v sentence="$1" "$(program)" < /dev/null
+  LC_ALL=C "$AWK" -v rules="$1" -v sentence="$1" "$(program)" < /dev/null
 }
 
 summary() {

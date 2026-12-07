@@ -6045,23 +6045,28 @@ and shared; each view keeps its own command queue, atlases and display link.
 
 One workflow, `.github/workflows/ci.yml`, runs on a pull request, on a push to main and on
 `workflow_dispatch`. Every job starts at once except the two native suites and the terminal end
-to end, which wait only for the one native build:
+to end, which wait only for the one native build, and the coverage gate, which waits for the unit
+jobs:
 
 | Check | What it runs | What it needs |
 |---|---|---|
 | `What the change touches` | `ci/check base`, where a pull request left main (the first parent of the merge it checked out, never the event's base sha, which can be older), then from it `ci/check rules` (`ci/rules`: the rules a script decides, and the pull request's one entry) and `ci/changes`, which lanes the change can affect; Clients' job of the same name runs the same three | nothing else; every other job needs it |
-| `Unit tests (<module>, <os>)` | `ci/check unit <module>`: the module's unit tests, its JaCoCo gates, its PMD gate and spotless, on Linux, where `sail-infra`'s job also runs `ci/exclusions` (no Java line silences PMD or CPD, and the PMD exclusions only shrink, against where the pull request left main, from `ci/check base`), the `architecture` module's rules and the reactor's duplication report; the same tests without gates on macOS (`--tests-only`) | its upstream modules, installed first |
+| `Unit tests (<module>, <os>)` | `ci/check unit <module>`: the module's unit tests, its JaCoCo gates, its PMD gate and spotless, on Linux, where `sail-infra`'s job also runs `ci/exclusions` (no Java line silences PMD or CPD, and the PMD exclusions only shrink, against where the pull request left main, from `ci/check base`), the `architecture` module's rules and the reactor's duplication report; the same tests without gates on macOS (`--tests-only`), on a push to main only. `sail-infra`'s Linux job is three, `shard i of 3` (`--shard i 3`): each a third of its test classes and every gate but coverage | its upstream modules, installed first |
+| `Coverage (sail-infra)` | `ci/check coverage sail-infra`: `sail-infra`'s JaCoCo gates, over what its three shards recorded together | every shard's `coverage-sail-infra-shard-i` (their execution data and classes) |
 | `Dependency scan` | OWASP dependency-check, offline against a cached NVD database refreshed best-effort | the NVD cache |
 | `Native binaries` | the candidate (`-Ob` quick build) and the release `.github/released-tag` pins, each smoke-tested, uploaded as `native-binaries` | nothing else |
 | `Native fleet sync tests (part i of 3)` | `ci/check methods NativeFleetIT i 3`: every third test of `NativeFleetIT`, sync end to end on native binaries in Podman boxes | `native-binaries` |
 | `Multi-node control-plane integration tests` | every `*IT` that runs without incus | the runner's systemd user manager |
 | `Native upgrade tests` | `UpgradeE2EIT`: the pinned release upgraded to this commit's binary on a real incus | incus and `native-binaries` |
 | `Terminal end to end` | SailKit's terminal tests and `sail-term-probe`'s scripts against this commit's `sail _pty-host --local` and a box's ticketed TCP door (Incus, a project, the API and terminal door on loopback); its reports are the artifact `terminal-e2e-reports` | `native-binaries` and incus |
-| `Incus-backed integration tests (shard i of 4)` | `ci/check its i 4 NativeFleetIT UpgradeE2EIT`: that shard's `*IT` classes on a real incus | incus |
+| `Incus-backed integration tests (shard i of 16)` | `ci/check its i 16 NativeFleetIT UpgradeE2EIT`: that shard's `*IT` classes on a real incus, then `ci/check shard-time`, which warns of a shard whose tests ran over 210 s | incus |
 | `CI passed` | nothing: it fails unless every job above succeeded | every job |
 
 - **One entry point.** `ci/check` is what CI runs and what a contributor runs, so the two cannot
   drift; see CONTRIBUTING.
+- **Every job waits for the first, so it is seconds.** `What the change touches` takes about 16 s.
+  `ci/rules` reads the sources with mawk where there is one: the runner's `awk` is gawk, which
+  took 14 s over the tree where mawk takes 2.
 - **The unit verdict is one job per module.** The reactor's modules ran in series; as a matrix,
   the slowest module bounds the verdict, not their sum. Surefire runs one fork per core
   (`forkCount=1C` in the root pom), so a test that cannot share a runner with another class
@@ -6074,9 +6079,20 @@ to end, which wait only for the one native build:
   install that analyses is `sail-infra`'s on Linux, whose `ExclusionsShrinkTest` reads sail-core's
   and sail-harness's PMD reports: it writes them with `-Dpmd.failOnViolation=false`, and each
   module's own job judges them.
-- **macOS runs the unit suite on every pull request.** A release ships a macOS binary, and only
-  its own tests see Apple's libraries; a test of Linux-only behaviour says so with
-  `@EnabledOnOs(OS.LINUX)`.
+- **`sail-infra`'s Linux unit job is three shards and one coverage gate.** `ci/check unit
+  sail-infra --shard i 3` runs a third of the test classes of `sail-infra` and `architecture`, the
+  heaviest first onto the lightest shard by `ci/test-seconds`. The classes are the files
+  surefire's own patterns pick (`Test*`, `*Test`, `*Tests`, `*TestCase`), so the shards leave none
+  out. Each shard runs every other gate and records its coverage in `target/jacoco-shard-i.exec`,
+  which its own report and check do not read: a third of the tests cannot meet the gate.
+  `Coverage (sail-infra)` takes every shard's file and the classes they are of, appends them as
+  the JaCoCo agent appends each fork's, and judges the module's gates once (`ci/check coverage`).
+- **macOS runs the unit suite on a push to main, never on a pull request.** A release ships a
+  macOS binary, and only its own tests see Apple's libraries; a test of Linux-only behaviour says
+  so with `@EnabledOnOs(OS.LINUX)`. The account runs five macOS jobs at once, which the app's lanes
+  share, so on a pull request these jobs queued for longer than every other job ran. A release
+  waits for main's run, macOS included, so nothing ships that macOS has not tested; a failure only
+  macOS shows is seen on main, after the merge.
 - **One native build per commit.** The `Native binaries` job builds the candidate once and every
   native suite downloads it. The build is cached under its inputs (the poms, every module's
   `src/main`, the `native-binaries` action, the optimization level and the GraalVM build), so a
@@ -6087,8 +6103,16 @@ to end, which wait only for the one native build:
   faster code opens, a miscompile — is the accepted gap.
 - **The incus suites run in balanced shards.** `ci/check shard` places every concrete `*IT`
   class, one with no recorded time included, in exactly one shard, longest first onto the
-  lightest, from the per-class seconds in `ci/it-seconds`. A class's line there is only a weight:
-  refresh it from a run's failsafe times when the shards drift apart.
+  lightest, from the seconds in `ci/test-seconds`. A class over 120 s is placed by its tests, each
+  `Class#test` with its own seconds, so no class bounds a shard; one whose tests share what it
+  sets up once (`@BeforeAll`) or run in an order stays whole. A shard takes 70 to 115 s before its
+  first test, so 16 shards of about 115 s of tests each end inside five minutes of the push.
+  `ci/check shard-time` ends each shard: it prints every test's seconds from the failsafe reports
+  and, for a shard whose tests ran over 210 s, a warning on the run that names the class that
+  weighs most in it. It fails nothing: a runner's speed decides no verdict. `ci/check seconds
+  <run>` rewrites `ci/test-seconds` from that run's logs (the unit shards' classes, the incus
+  shards' classes and tests), which balances the shards again and splits a class that outgrew
+  120 s; a shard is added in the workflow's list when every one is full.
 - **What CI installs is prepared once a week and kept in caches.** `ci/images` holds the
   recipes, and nothing else, so a cache key that hashes it changes only with a recipe: the incus
   suites' prepared image (the base plus every package the suites and a project's provisioning
@@ -6100,7 +6124,14 @@ to end, which wait only for the one native build:
   packages also per runner image, and `warm.yml` refills them on main early each week.
 - **Dependencies come from a cache.** Every job restores `~/.m2` through the `maven-cache`
   action, one cache per kind of job keyed on the poms, so each kind keeps what it alone resolves;
-  this repository's own modules are never cached.
+  this repository's own modules are never cached. On a push to main the terminal end to end keeps
+  SailKit's `.build` under the hash of `clients/SailKit` and the runner image whose Swift built
+  it, and every run restores the one of its sources: a change that leaves SailKit alone compiles
+  none of it and runs the kept build's probe. A pull request that changes SailKit finds no build,
+  makes its own and keeps none, since each is 305 MB of the repository's 10 GB of caches. Maven
+  asks Central for nothing a cache holds: its prefix filter is off (`.mvn/maven.config`), since it
+  fetched Central's list of prefixes afresh in every job from the day after a cache was saved, and
+  Central at times answered 429, which the retries beside it turned into 75 s of waiting.
 - **One check proves a commit.** `CI passed` fails unless every other job succeeded: a job that
   needs a failed one reads as skipped, and a skipped check reads as passing, so a branch rule
   requires this check, not the jobs one by one. `release.yml` waits for the whole run.

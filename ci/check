@@ -4,23 +4,34 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 readonly MODULES="sail-core sail-harness sail-infra"
+readonly DEFAULT_UNIT_SECONDS=1
 readonly DEFAULT_IT_SECONDS=10
-readonly SPLIT_IT_SECONDS=360
+readonly SPLIT_IT_SECONDS=120
+readonly SHARD_SECONDS=210
 usage() {
   cat >&2 <<'EOF'
 Usage:
   ci/check                      format, then run the tests of classes changed against origin/main
   ci/check quick                format, then every module's unit tests, incrementally and without coverage
   ci/check full                 every module's tests and gates, as CI's unit jobs run them together
-  ci/check unit MODULE [--tests-only | BASE]
+  ci/check unit MODULE [--shard INDEX COUNT] [--tests-only | BASE]
                                 one module's tests and gates, its upstream installed first; sail-infra's
                                 adds the architecture rules, the duplication report and ci/exclusions
                                 from BASE (default: where it left origin/main); --tests-only runs the
-                                tests alone, without coverage or quality gates
+                                tests alone, without coverage or quality gates; --shard runs the test
+                                classes of shard INDEX (1-based) of COUNT, balanced on ci/test-seconds,
+                                and leaves the coverage it recorded to `coverage`, judging none
+  ci/check coverage MODULE      MODULE's coverage gate over what its shards recorded together
   ci/check shard INDEX COUNT [EXCLUDED_IT...]
-                                print the IT classes of shard INDEX (1-based) of COUNT
+                                print the IT classes of shard INDEX (1-based) of COUNT, a class too
+                                long for one shard by its tests
   ci/check its INDEX COUNT [EXCLUDED_IT...] -- [MAVEN_ARG...]
                                 run the IT classes of that shard under -Pintegration
+  ci/check shard-time           print the seconds of each IT test this shard ran, as failsafe reported
+                                them, and when together they pass a shard's share, a warning for the
+                                run that names the class that weighs most; it fails nothing
+  ci/check seconds RUN          rewrite ci/test-seconds from RUN, a run of CI whose tests passed (its
+                                id, as `gh run list --workflow ci.yml` prints it)
   ci/check methods CLASS INDEX COUNT
                                 print CLASS#a+b+... : every COUNT-th of its @Test methods from INDEX
   ci/check local-host BINARY    run BINARY's own terminal host as the app's agent does, in this
@@ -64,9 +75,16 @@ require_module() {
 }
 
 unit() {
-  local module=${1:-} gates=true base=""
+  local module=${1:-} gates=true base="" shard=""
   [[ -n $module ]] || usage
   require_module "$module"
+  # A shard records its coverage in a file of its own, which its report and check do not read: a
+  # part of the tests cannot meet the gate, so `coverage` judges it over every shard's.
+  if [[ ${2:-} == --shard ]]; then
+    shard=$(unit_shard "$module" "${3:-}" "${4:-}")
+    shard="-Dtest=$shard -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.destFile=target/jacoco-shard-$3.exec"
+    shift 3
+  fi
   case ${2:-} in
     "") ;;
     --tests-only) gates=false ;;
@@ -84,13 +102,49 @@ unit() {
       -Dcpd.skip=true "$upstream_pmd"
   fi
   if ! $gates; then
-    mvn -B verify -pl "$module" -Djacoco.skip=true -Dpmd.skip=true -Dcpd.skip=true
+    mvn -B verify -pl "$module" -Djacoco.skip=true -Dpmd.skip=true -Dcpd.skip=true $shard
   elif [[ $module == sail-infra ]]; then
-    mvn -B verify -pl sail-infra,architecture
+    mvn -B verify -pl sail-infra,architecture $shard
     mvn -B pmd:aggregate-cpd@cpd pmd:aggregate-cpd-check@cpd-check
   else
-    mvn -B verify -pl "$module"
+    mvn -B verify -pl "$module" $shard
   fi
+}
+
+# The test classes of one shard of MODULE's unit job, as surefire's -Dtest takes them. The classes
+# are the files surefire's own patterns pick, so the shards together leave none of them out, and
+# sail-infra's are the architecture rules' too, which its job runs.
+unit_shard() {
+  local module=$1 index=$2 count=$3 sources members
+  [[ $index =~ ^[1-9][0-9]*$ && $count =~ ^[1-9][0-9]*$ && $index -le $count ]] || usage
+  sources=$module/src/test/java
+  if [[ $module == sail-infra ]]; then
+    sources="$sources architecture/src/test/java"
+  fi
+  members=$(find $sources -name 'Test*.java' -o -name '*Test.java' -o -name '*Tests.java' -o -name '*TestCase.java' \
+    | sed -E 's#.*/([^/]+)\.java$#\1#' \
+    | weighed "$DEFAULT_UNIT_SECONDS" \
+    | spread "$index" "$count")
+  if [[ -z $members ]]; then
+    echo "ci/check: shard $index of $count of $module holds no test class." >&2
+    exit 1
+  fi
+  echo "$members"
+}
+
+# The JaCoCo agent appends each fork's execution data to one file, so the shards' files, one after
+# another, are that file. With no data or no classes the gate would pass, having judged nothing.
+coverage() {
+  local module=${1:-}
+  [[ -n $module ]] || usage
+  require_module "$module"
+  local recorded=("$module"/target/jacoco-shard-*.exec)
+  if [[ ! -d $module/target/classes || ! -f ${recorded[0]} ]]; then
+    echo "ci/check: $module/target holds no classes or no shard's coverage (jacoco-shard-*.exec), so there is nothing to judge." >&2
+    exit 1
+  fi
+  cat "${recorded[@]}" > "$module/target/jacoco.exec"
+  mvn -B -pl "$module" jacoco:report@report jacoco:check@coverage-check
 }
 
 quick() {
@@ -113,42 +167,65 @@ it_classes() {
     | sort
 }
 
-# Each IT class with its recorded cost, a class over SPLIT_IT_SECONDS as that many parts of its
-# methods (`methods`), each "Class#a+b+..." costing its share, so no one class outlasts a shard.
+# Each name on stdin with the seconds ci/test-seconds records for it, FALLBACK for one with none.
+weighed() {
+  awk -v fallback="$1" '
+    NR == FNR { seconds[$2] = $1; next }
+    { print ($1 in seconds ? seconds[$1] : fallback), $1 }
+  ' ci/test-seconds -
+}
+
+# Each IT class with its recorded cost, a class over SPLIT_IT_SECONDS as its tests, each
+# "Class#test" with its own cost, or its share of the class's where it has none, so no one class
+# outlasts a shard. A class stays whole when it only inherits its tests, or when they share what
+# it sets up once or run in an order.
 it_units() {
-  local cost class parts part
+  local cost class tests
   it_classes "$@" \
-    | awk -v fallback="$DEFAULT_IT_SECONDS" '
-        NR == FNR { seconds[$2] = $1; next }
-        { cost = ($1 in seconds) ? seconds[$1] : fallback; print cost, $1 }
-      ' ci/it-seconds - \
+    | weighed "$DEFAULT_IT_SECONDS" \
     | while read -r cost class; do
-        if (( cost <= SPLIT_IT_SECONDS )); then
-          echo "$cost $class"
-          continue
+        tests=""
+        if (( cost > SPLIT_IT_SECONDS )) && ! shares_a_fixture "$class"; then
+          tests=$(test_methods "$class")
         fi
-        parts=$(( (cost + SPLIT_IT_SECONDS - 1) / SPLIT_IT_SECONDS ))
-        for part in $(seq 1 "$parts"); do
-          echo "$(( cost / parts )) $(methods "$class" "$part" "$parts")"
-        done
+        if [[ -z $tests ]]; then
+          echo "$cost $class"
+        else
+          sed "s/^/$class#/" <<< "$tests" | weighed $(( cost / $(wc -l <<< "$tests") ))
+        fi
       done
+}
+
+# The members of shard INDEX of COUNT, of the "seconds name" lines on stdin: the heaviest first,
+# each onto the lightest shard so far, and the tests of one class that land together as one
+# "Class#a+b".
+spread() {
+  sort -k1,1nr -k2,2 \
+    | awk -v index_="$1" -v count="$2" '
+        {
+          best = 1
+          for (i = 2; i <= count; i++) if (load[i] < load[best]) best = i
+          load[best] += $1
+          if (best != index_) next
+          split($2, unit, "#")
+          if (!(unit[1] in tests)) {
+            classes[++held] = unit[1]
+            tests[unit[1]] = ""
+          }
+          if (unit[2] != "") tests[unit[1]] = tests[unit[1]] (tests[unit[1]] == "" ? "#" : "+") unit[2]
+        }
+        END {
+          for (i = 1; i <= held; i++) members = members (i > 1 ? "," : "") classes[i] tests[classes[i]]
+          print members
+        }
+      '
 }
 
 shard() {
   local index=${1:-} count=${2:-}
   [[ $index =~ ^[1-9][0-9]*$ && $count =~ ^[1-9][0-9]*$ && $index -le $count ]] || usage
   shift 2
-  it_units "$@" \
-    | sort -k1,1nr -k2,2 \
-    | awk -v index_="$index" -v count="$count" '
-        {
-          best = 1
-          for (i = 2; i <= count; i++) if (load[i] < load[best]) best = i
-          load[best] += $1
-          if (best == index_) members = members (members ? "," : "") $2
-        }
-        END { print members }
-      '
+  it_units "$@" | spread "$index" "$count"
 }
 
 its() {
@@ -179,16 +256,80 @@ its() {
     "$@"
 }
 
-methods() {
-  local class=${1:-} index=${2:-} count=${3:-}
-  [[ -n $class && $index =~ ^[1-9][0-9]*$ && $count =~ ^[1-9][0-9]*$ && $index -le $count ]] || usage
-  local file
+# What failsafe reported of this shard: "test-seconds SECONDS Class#test" for each test, the lines
+# `seconds` reads, then their sum. A shard over SHARD_SECONDS holds CI's verdict up for everyone,
+# so it says so in a warning on the run, naming the class that weighs most in it. It fails
+# nothing: a runner's speed decides no verdict.
+shard_time() {
+  sed -nE 's/^ *<testcase name="([^"(]+)[^"]*" classname="([^"]*\.)?([^".]+)" time="([0-9.]+)".*/\4 \3#\1/p' \
+      sail-*/target/failsafe-reports/TEST-*.xml \
+    | awk -v limit="$SHARD_SECONDS" -v split_="$SPLIT_IT_SECONDS" '
+        {
+          print "test-seconds", $1, $2
+          sub(/#.*/, "", $2)
+          class[$2] += $1
+          total += $1
+          if (class[$2] > class[heaviest]) heaviest = $2
+        }
+        END {
+          printf "This shard ran %d s of tests; one shard is meant to take %d s at most.\n", total, limit
+          if (total > limit) printf "::warning title=An incus shard ran over its share::This shard ran %d s of tests, over the %d s one shard is meant to take. %s weighs most in it, %d s. Rewrite ci/test-seconds from a run whose tests passed (ci/check seconds RUN): the shards balance again, and a class over %d s runs by its tests. If each shard is that full, add a shard in ci.yml.\n", total, limit, heaviest, class[heaviest], split_
+        }
+      '
+}
+
+# The seconds of each class in the logs of RUN's sail-infra unit shards and incus shards, as
+# surefire and failsafe printed them, a class that ran in several shards as their sum; an IT class
+# over SPLIT_IT_SECONDS also by its tests, as `shard-time` printed them. A unit class of
+# DEFAULT_UNIT_SECONDS or less takes no line, which weighs the same.
+seconds() {
+  local run=${1:-} job name measured
+  [[ $run =~ ^[0-9]+$ ]] || usage
+  measured=$(gh run view "$run" --json jobs --jq '.jobs[] | "\(.databaseId) \(.name)"' \
+    | while read -r job name; do
+        if [[ $name == "Incus-backed integration tests"* || $name == "Unit tests (sail-infra, ubuntu"* ]]; then
+          gh api "repos/{owner}/{repo}/actions/jobs/$job/logs"
+        fi
+      done \
+    | awk -v split_="$SPLIT_IT_SECONDS" -v least="$DEFAULT_UNIT_SECONDS" '
+        function whole(seconds) { return seconds > int(seconds) ? int(seconds) + 1 : seconds }
+        / Time elapsed: [0-9.]+ s -- in [A-Za-z0-9_.]+$/ {
+          name = $NF
+          sub(/.*\./, "", name)
+          class[name] += $(NF - 4)
+        }
+        NF > 2 && $(NF - 2) == "test-seconds" { test[$NF] += $(NF - 1) }
+        END {
+          for (name in class) if (name ~ /IT$/ || class[name] > least) print whole(class[name]), name
+          for (name in test) {
+            of = name
+            sub(/#.*/, "", of)
+            if (class[of] > split_) print whole(test[name]), name
+          }
+        }
+      ' \
+    | LC_ALL=C sort -k2,2)
+  if [[ -z $measured ]]; then
+    echo "ci/check: run $run holds no test time of a sail-infra unit shard or an incus shard." >&2
+    exit 1
+  fi
+  echo "$measured" > ci/test-seconds
+}
+
+shares_a_fixture() {
+  grep -qE '@(BeforeAll|AfterAll|TestMethodOrder|TestInstance|Nested)\b' \
+    "$(find sail-*/src/test/java -name "$1.java" | head -1)"
+}
+
+# CLASS's own test methods, one a line.
+test_methods() {
+  local class=$1 file
   file=$(find sail-*/src/test/java -name "$class.java" | head -1)
   if [[ -z $file ]]; then
     echo "ci/check: no test class $class." >&2
     exit 2
   fi
-  local annotated all picked
+  local annotated all
   annotated=$(grep -cE '^[[:space:]]*@(Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b' "$file" || true)
   all=$(awk '/^[[:space:]]*@(Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)([^A-Za-z]|$)/ { test = 1 }
              test {
@@ -205,7 +346,14 @@ methods() {
     echo "ci/check: $class has $annotated tests but $(printf '%s\n' "$all" | grep -c .) were read; split it by hand." >&2
     exit 1
   fi
-  picked=$(printf '%s\n' "$all" \
+  printf '%s\n' "$all"
+}
+
+methods() {
+  local class=${1:-} index=${2:-} count=${3:-}
+  [[ -n $class && $index =~ ^[1-9][0-9]*$ && $count =~ ^[1-9][0-9]*$ && $index -le $count ]] || usage
+  local picked
+  picked=$(test_methods "$class" \
     | awk -v index_="$index" -v count="$count" '(NR - index_) % count == 0' \
     | paste -sd+ -)
   if [[ -z $picked ]]; then
@@ -359,8 +507,11 @@ case ${1:-} in
   quick) quick ;;
   full) full ;;
   unit) shift; unit "$@" ;;
+  coverage) shift; coverage "$@" ;;
   shard) shift; shard "$@" ;;
   its) shift; its "$@" ;;
+  shard-time) shard_time ;;
+  seconds) shift; seconds "$@" ;;
   methods) shift; methods "$@" ;;
   local-host) shift; local_host "$@" ;;
   min-macos) shift; min_macos "$@" ;;

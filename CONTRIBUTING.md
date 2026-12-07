@@ -26,11 +26,13 @@ The incus-backed integration tests need a real incus daemon and run in CI only.
 
 ## Continuous integration
 
-One workflow, `.github/workflows/ci.yml`: the unit suite per module on Linux (with its gates)
-and macOS, the dependency scan, one native build, the native fleet sync tests, the multi-node
-integration tests and the incus-backed integration tests in four shards. Each test runs once
-per pull request. A failed job uploads its surefire and failsafe reports and summarises the
-failed tests. Details in ARCHITECTURE's "Continuous integration".
+One workflow, `.github/workflows/ci.yml`: the unit suite per module on Linux (with its gates;
+`sail-infra`'s in three shards) and, on a push to main, on macOS; the dependency scan, one native
+build, the native fleet sync tests, the multi-node integration tests and the incus-backed
+integration tests in sixteen shards. Each test runs once per pull request. A failed job uploads
+its surefire and failsafe reports and summarises the failed tests. `ci/check seconds <run>`
+rewrites `ci/test-seconds`, which balances the shards, from a run of CI; do it when a shard
+warns that it ran long. Details in ARCHITECTURE's "Continuous integration".
 
 ## The GCP fleet
 

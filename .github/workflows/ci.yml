@@ -66,13 +66,17 @@ jobs:
   # The unit verdict, one module per job so the slowest module bounds it, not their sum. `ci/check
   # unit` runs the module's tests and spotless with its coverage and quality gates on Linux, where
   # sail-infra's job also runs the architecture rules, the duplication report and ci/exclusions.
+  # sail-infra's Linux job is three, each a third of its test classes by their recorded seconds
+  # (ci/test-seconds) with every gate but coverage, which the coverage job judges over the three.
   # macOS runs the same tests without the gates, since a release ships a macOS binary and only its
-  # own tests see Apple's libraries, while the gates read the same sources on either system. A
-  # job's install of its upstream modules skips PMD, but for sail-infra's Linux job, whose
-  # ExclusionsShrinkTest reads their reports, so it writes them without judging; each module's own
-  # job judges it. No other job runs a unit test or the quality gate.
+  # own tests see Apple's libraries, while the gates read the same sources on either system: on a
+  # push to main, which a release waits for, and never on a pull request, whose verdict would
+  # wait for the few macOS runners the app's lanes share. A job's install of its upstream modules
+  # skips PMD, but for sail-infra's Linux jobs, whose ExclusionsShrinkTest reads their reports, so
+  # it writes them without judging; each module's own job judges it. No other job runs a unit test
+  # or the quality gate.
   unit:
-    name: Unit tests (${{ matrix.module }}, ${{ matrix.os }})
+    name: Unit tests (${{ matrix.module }}, ${{ matrix.os }}${{ matrix.shard && format(', shard {0} of 3', matrix.shard) || '' }})
     needs: changes
     if: needs.changes.outputs.ci == 'true'
     strategy:
@@ -81,7 +85,13 @@ jobs:
         module: [sail-core, sail-harness, sail-infra]
         # macOS 15, never macos-latest: the oldest macOS the app supports (its
         # LSMinimumSystemVersion), the image the Clients lanes and the release's darwin build use.
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "macos-15"]') }}
+        exclude:
+          - {module: sail-infra, os: ubuntu-24.04}
+        include:
+          - {module: sail-infra, os: ubuntu-24.04, shard: 1}
+          - {module: sail-infra, os: ubuntu-24.04, shard: 2}
+          - {module: sail-infra, os: ubuntu-24.04, shard: 3}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -103,12 +113,24 @@ jobs:
 
       - name: Unit tests and quality gates
         run: >
-          ci/check unit ${{ matrix.module }} ${{ matrix.os != 'ubuntu-24.04' && '--tests-only' || needs.changes.outputs.base }}
+          ci/check unit ${{ matrix.module }} ${{ matrix.shard && format('--shard {0} 3', matrix.shard) || '' }}
+          ${{ matrix.os != 'ubuntu-24.04' && '--tests-only' || needs.changes.outputs.base }}
           2>&1 | tee "$RUNNER_TEMP/maven.log"
+
+      - name: Leave the shard's coverage and the classes it is of
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.shard
+        with:
+          name: coverage-${{ matrix.module }}-shard-${{ matrix.shard }}
+          if-no-files-found: error
+          retention-days: 1
+          path: |
+            ${{ matrix.module }}/target/classes
+            ${{ matrix.module }}/target/jacoco-shard-${{ matrix.shard }}.exec
 
       - name: Upload coverage reports
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always() && matrix.os == 'ubuntu-24.04'
+        if: always() && matrix.os == 'ubuntu-24.04' && !matrix.shard
         with:
           name: jacoco-reports-${{ matrix.module }}
           path: |
@@ -120,7 +142,42 @@ jobs:
         uses: ./.github/actions/test-evidence
         with:
           job-status: ${{ job.status }}
-          label: ${{ matrix.module }}-${{ matrix.os }}
+          label: ${{ matrix.module }}-${{ matrix.os }}${{ matrix.shard && format('-shard-{0}', matrix.shard) || '' }}
+
+  # sail-infra's coverage gate, judged once over what its shards recorded: no shard's own tests
+  # reach it, and the shards' data together are the one file an unsplit job writes. It compiles
+  # and runs nothing of Sail's, so the runner's own Java runs Maven and JaCoCo: the unit jobs'
+  # verdict waits for this job, and GraalVM's setup would be half of it.
+  coverage:
+    name: Coverage (sail-infra)
+    needs: unit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - uses: ./.github/actions/maven-cache
+        with:
+          kind: unit-sail-infra
+
+      - name: Take each shard's coverage and the classes it is of
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: coverage-sail-infra-shard-*
+          merge-multiple: true
+          path: sail-infra/target
+
+      - name: The coverage gate
+        run: ci/check coverage sail-infra
+
+      - name: Upload coverage reports
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: jacoco-reports-sail-infra
+          path: |
+            sail-infra/target/site/jacoco
+            sail-infra/target/site/jacoco.xml
 
   # A job of its own, so an NVD refresh that retries for minutes never holds the unit verdict.
   dependency-scan:
@@ -265,13 +322,37 @@ jobs:
           path: ~/.cache/org.swift.swiftpm
           key: swiftpm-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift') }}
 
+      # The runner image holds the Swift that builds, so its version names the compiler.
+      - name: Name this runner image
+        id: image
+        run: echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      # The build main kept of exactly these sources by exactly this Swift, so a change that
+      # leaves SailKit alone builds nothing. No older build is ever restored: the key is the
+      # sources' hash. Only a push to main keeps one, once this job's tests have passed: each is
+      # 305 MB of the repository's 10 GB of caches, so a pull request that changes SailKit builds
+      # it, as it always did, and keeps nothing.
+      - name: Take the build main kept of these sources
+        id: build
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: clients/SailKit/.build
+          key: sailkit-build-${{ steps.image.outputs.image }}-${{ runner.arch }}-${{ hashFiles('clients/SailKit/**') }}
+
+      # SwiftPM compiles again whatever is newer than its last build, and a checkout makes every
+      # file new: each takes one fixed time, as it had when the kept build was made. That spares
+      # the tests' build but not the probe's, whose optimized modules are compiled whole whenever
+      # they are asked for, so the kept build's own probe is the one that runs.
       - name: Build the tests and the probe
+        env:
+          KEPT: ${{ steps.build.outputs.cache-hit }}
         run: |
+          find . -path ./.build -prune -o -type f -exec touch -t 202601010000 {} +
           scripts/libghostty-vt "$HOME/.cache/sailkit/libghostty-vt" "$RUNNER_TEMP/libghostty-vt-downloads"
           export PKG_CONFIG_PATH="$HOME/.cache/sailkit/libghostty-vt/lib/pkgconfig"
           echo "PKG_CONFIG_PATH=$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
           swift build --build-tests
-          swift build -c release --product sail-term-probe
+          [[ $KEPT == true ]] || swift build -c release --product sail-term-probe
           echo "PROBE=$(swift build -c release --show-bin-path)/sail-term-probe" >> "$GITHUB_ENV"
           chmod +x "$RUNNER_TEMP/native/sail"
           mkdir -p "$RUNNER_TEMP/reports"
@@ -364,6 +445,13 @@ jobs:
           [[ $status == 0 ]]
           SAIL_E2E_TOKEN=$token "$PROBE" --api "$SAIL_API" --token-env SAIL_E2E_TOKEN --project term \
             --script Tests/Probe/measure.json --report "$RUNNER_TEMP/reports/runner-measure.json"
+
+      - name: Keep the build of these sources
+        if: github.event_name == 'push' && steps.build.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: clients/SailKit/.build
+          key: ${{ steps.build.outputs.cache-primary-key }}
 
       - name: What init recorded of a host step that timed out
         if: failure()
@@ -481,17 +569,18 @@ jobs:
         with:
           job-status: ${{ job.status }}
 
-  # The incus suites in shards balanced on ci/it-seconds. `ci/check shard` places every IT class,
-  # one with no recorded time included, in exactly one shard. The two suites that take the native
-  # binaries run in their own jobs, so no shard waits for the native build.
+  # The incus suites in shards balanced on ci/test-seconds. `ci/check shard` places every IT
+  # class, one with no recorded time included, in exactly one shard, and a class too long for one
+  # by its tests. The two suites that take the native binaries run in their own jobs, so no shard
+  # waits for the native build. A shard is the list below: its length is the count.
   incus-integration:
-    name: Incus-backed integration tests (shard ${{ matrix.shard }} of 4)
+    name: Incus-backed integration tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     needs: changes
     if: needs.changes.outputs.ci == 'true'
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -516,8 +605,14 @@ jobs:
 
       - name: Run incus integration tests
         run: >
-          ci/check its ${{ matrix.shard }} 4 NativeFleetIT UpgradeE2EIT -- -Dsail.it.requireNative=true
+          ci/check its ${{ matrix.shard }} ${{ strategy.job-total }} NativeFleetIT UpgradeE2EIT -- -Dsail.it.requireNative=true
           2>&1 | tee "$RUNNER_TEMP/maven.log"
+
+      # Every shard is on the path to CI's verdict, so one that outgrows its share says so in a
+      # warning on the run. It fails nothing: a slow runner is no fault of the change. The times it
+      # prints are what `ci/check seconds` reads.
+      - name: The shard's test time
+        run: ci/check shard-time
 
       - name: What Sail recorded of an incus start or stop that timed out
         if: failure()
@@ -614,7 +709,7 @@ jobs:
     name: CI passed
     if: always()
     needs:
-      [changes, unit, dependency-scan, native, native-fleet, native-upgrade, fleet-integration, incus-integration, terminal-e2e]
+      [changes, unit, coverage, dependency-scan, native, native-fleet, native-upgrade, fleet-integration, incus-integration, terminal-e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -623,7 +718,7 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           CI_LANES: ${{ needs.changes.outputs.ci }}
           CI_RESULTS: >-
-            ${{ needs.unit.result }} ${{ needs.dependency-scan.result }} ${{ needs.native-fleet.result }}
+            ${{ needs.unit.result }} ${{ needs.coverage.result }} ${{ needs.dependency-scan.result }} ${{ needs.native-fleet.result }}
             ${{ needs.native-upgrade.result }} ${{ needs.fleet-integration.result }} ${{ needs.incus-integration.result }}
           TERMINAL_LANES: ${{ needs.changes.outputs.terminal }}
           TERMINAL_RESULTS: ${{ needs.native.result }} ${{ needs.terminal-e2e.result }}
