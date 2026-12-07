@@ -33,7 +33,11 @@ public interface HostCatalog {
 
   boolean roomKnown(String room);
 
-  ProjectDefinition demoDefinition();
+  /**
+   * The demo's definition for {@code sail project demo}, which is what puts the demo in the
+   * catalog; a {@code dryRun} writes nothing.
+   */
+  ProjectDefinition demoDefinition(boolean dryRun);
 
   List<String> projectsWithFiles();
 

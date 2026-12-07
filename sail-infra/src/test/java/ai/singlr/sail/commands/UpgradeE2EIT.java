@@ -114,6 +114,8 @@ class UpgradeE2EIT extends AbstractIncusIT {
       push(candidate, STAGED);
       rootOk("printf '\\n' >> " + STAGED);
       rootOk(PROVISION_MAIN);
+      assertEquals("0", query("SELECT count(*) FROM projects"), "a new main holds no project");
+      rootOk("sail project create demo --image ubuntu/24.04");
       provisionNode();
       seed();
       var socket = ptyProxy();

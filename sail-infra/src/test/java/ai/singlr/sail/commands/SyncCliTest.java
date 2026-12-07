@@ -88,7 +88,7 @@ class SyncCliTest {
   }
 
   @Test
-  void aNodeNeverSeedsTheDemoOnMigrateOrWhenAskedForIt() throws Exception {
+  void aNodeNeverEntersTheDemoWhenAskedForIt() throws Exception {
     runIsolated("node-demo");
   }
 
@@ -243,9 +243,9 @@ class SyncCliTest {
         return;
       }
       if ("node-demo".equals(args[0])) {
-        assertFalse(DemoSeeder.seedIfAbsent(db));
-        assertFalse(DemoSeeder.seedIfAbsent());
-        assertThrows(IllegalStateException.class, () -> operations.catalog().demoDefinition());
+        assertEquals(Optional.empty(), DemoSeeder.definition(db, false));
+        assertThrows(IllegalStateException.class, () -> operations.catalog().demoDefinition(false));
+        assertThrows(IllegalStateException.class, () -> operations.catalog().demoDefinition(true));
         assertNull(new ProjectStore(db).latestRev(DemoProject.NAME));
         return;
       }

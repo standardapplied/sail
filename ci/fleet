@@ -544,11 +544,24 @@ create_project() {
   on "$1" main "echo '{\"name\":\"$2\",\"resources\":{\"cpu\":2,\"memory\":\"4GB\",\"disk\":\"20GB\"}}' | sudo sail project create $2 --definition -"
 }
 
+projects_on() {
+  on "$1" "$2" "sudo sail project list --json 2>/dev/null" \
+    | python3 -I -c 'import json,sys; print(" ".join(sorted(p["name"] for p in json.load(sys.stdin))))'
+}
+
+# Every project main holds: acme, beta and gamma, and the demo too where main was installed at a
+# release that still seeded one unasked.
+every_project() {
+  local run=$1 listed
+  listed=$(projects_on "$run" main)
+  [[ " $listed " == *" acme "*" beta "*" gamma "* ]] || listed="main holds '$listed', not acme, beta and gamma"
+  echo "$listed"
+}
+
 holds() {
   local run=$1 box=$2 expected=$3 listed
   on "$run" "$box" "sudo sail sync" > /dev/null
-  listed=$(on "$run" "$box" "sudo sail project list --json 2>/dev/null" \
-    | python3 -I -c 'import json,sys; print(" ".join(sorted(p["name"] for p in json.load(sys.stdin))))')
+  listed=$(projects_on "$run" "$box")
   echo "$box holds: $listed"
   [[ $listed == "$expected" ]]
 }
@@ -726,7 +739,7 @@ projects() {
   done
   check "$run" "main grants client acme, obs acme and beta" \
     on "$run" main "sudo sail fde grant client acme && sudo sail fde grant obs acme && sudo sail fde grant obs beta"
-  check "$run" "eng holds every project" holds "$run" eng "acme beta demo gamma"
+  check "$run" "eng holds every project" holds "$run" eng "$(every_project "$run")"
   check "$run" "client holds acme alone" holds "$run" client "acme"
   check "$run" "observer holds acme and beta" holds "$run" observer "acme beta"
   check "$run" "matrix 3: main sends client nothing of beta, gamma or demo, and its database has no trace of them [sync]" holds_no_trace_of "$run" client beta gamma demo
@@ -3831,7 +3844,7 @@ rebuilt() {
   check "$run" "main holds the spec client wrote while it was gone" holds_spec "$run" "while-main-gone$x" main eng observer
   check "$run" "after-copy is gone from every box, and stays in each node's history" \
     lost_but_in_history "$run" "after-copy$x" eng client observer
-  check "$run" "eng still holds every project" holds "$run" eng "acme beta demo gamma"
+  check "$run" "eng still holds every project" holds "$run" eng "$(every_project "$run")"
   check "$run" "client still holds acme alone" holds "$run" client "acme"
   check "$run" "observer still holds acme and beta" holds "$run" observer "acme beta"
   check "$run" "every box still holds shared with eng's title" everywhere "$run" "$shared" title "eng renamed it"
@@ -4545,7 +4558,7 @@ upgrade() {
     fi
   done
   check "$run" "every node syncs twice after the upgrade" sync_all "$run"
-  check "$run" "eng still holds every project" holds "$run" eng "acme beta demo gamma"
+  check "$run" "eng still holds every project" holds "$run" eng "$(every_project "$run")"
   check "$run" "client still holds acme alone" holds "$run" client "acme"
   check "$run" "observer still holds acme and beta" holds "$run" observer "acme beta"
   [[ -f $(log_dir "$run")/attempts-conflicts ]] || return 0

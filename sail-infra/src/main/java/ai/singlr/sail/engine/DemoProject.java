@@ -11,10 +11,10 @@ import java.util.Map;
 
 /**
  * The bundled demo project — an Outline wiki (Postgres + Redis) — shipped inside the binary so
- * {@code sail project demo} needs no network and no external repository. The definition is seeded
- * into the control-plane catalog on install/upgrade (see {@link DemoSeeder}); its workspace files
- * are shared through the catalog's file store when the demo is made. This keeps a single concept:
- * every project, the demo included, lives in the database.
+ * {@code sail project demo} needs no network and no external repository. The definition enters the
+ * control-plane catalog when that command is first run (see {@link DemoSeeder}), and its workspace
+ * files are shared through the catalog's file store then too. This keeps a single concept: every
+ * project, the demo included, lives in the database.
  */
 public final class DemoProject {
 

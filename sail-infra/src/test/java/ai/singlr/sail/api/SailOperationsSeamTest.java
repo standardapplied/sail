@@ -1656,16 +1656,23 @@ class SailOperationsSeamTest {
                   "{}"));
       assertEquals(
           1L, box.db.queryOne("SELECT count(*) FROM events", row -> row.integer(0)).orElseThrow());
-      assertEquals("demo", operations.catalog().demoDefinition().name());
+      assertTrue(
+          operations.catalog().definitions().read("demo").isEmpty(),
+          "no demo until it is asked for");
+      assertEquals("demo", operations.catalog().demoDefinition(true).name());
+      assertTrue(
+          operations.catalog().definitions().read("demo").isEmpty(), "a dry run enters nothing");
+      assertEquals("demo", operations.catalog().demoDefinition(false).name());
       assertEquals("demo", operations.catalog().definitions().require("demo").name());
       assertTrue(operations.catalog().destroy("demo", true).purged());
       assertTrue(operations.catalog().definitions().read("demo").isEmpty());
       var missing =
-          assertThrows(IllegalStateException.class, () -> operations.catalog().demoDefinition());
+          assertThrows(
+              IllegalStateException.class, () -> operations.catalog().demoDefinition(false));
       assertEquals(
-          "The demo project isn't on this box. On main or a standalone box, 'sail migrate'"
-              + " seeds it; a node gets it from main once an admin grants it there: sail fde"
-              + " grant <handle> demo.",
+          "The demo project isn't on this box. A box that purged it does not create it again;"
+              + " a node gets it from main, once it is created there and an admin grants it: sail"
+              + " fde grant <handle> demo.",
           missing.getMessage(),
           "a purged demo is not resurrected");
       operations.useSyncScheduler(SyncScheduler.disabled());

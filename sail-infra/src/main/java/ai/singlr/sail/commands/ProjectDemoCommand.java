@@ -35,6 +35,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Help.Ansi;
@@ -58,7 +59,7 @@ public final class ProjectDemoCommand implements Runnable {
   @Option(names = "--json", description = "Output in JSON format.")
   private boolean json;
 
-  private final Supplier<ProjectDefinition> definition;
+  private final Function<Boolean, ProjectDefinition> definition;
   private final Supplier<WorkspaceVerbs.Keeper> keeper;
 
   public ProjectDemoCommand() {
@@ -66,11 +67,12 @@ public final class ProjectDemoCommand implements Runnable {
   }
 
   /**
-   * @param definition the demo's definition, as the catalog holds it
+   * @param definition the demo's definition, as the catalog holds it, given whether this is a dry
+   *     run
    * @param keeper whose stored tokens the demo clones with
    */
   ProjectDemoCommand(
-      Supplier<ProjectDefinition> definition, Supplier<WorkspaceVerbs.Keeper> keeper) {
+      Function<Boolean, ProjectDefinition> definition, Supplier<WorkspaceVerbs.Keeper> keeper) {
     this.definition = definition;
     this.keeper = keeper;
   }
@@ -150,7 +152,7 @@ public final class ProjectDemoCommand implements Runnable {
       out.println();
     }
 
-    var config = definition.get();
+    var config = definition.apply(dryRun);
     var tokens = keeper.get().check(config);
     if (!json) {
       out.println(ansi.string("  @|green \u2713|@ demo project loaded from the catalog"));
@@ -245,9 +247,9 @@ public final class ProjectDemoCommand implements Runnable {
     }
   }
 
-  private static ProjectDefinition demoDefinition() {
+  private static ProjectDefinition demoDefinition(boolean dryRun) {
     try (var operations = OperationsFactory.open()) {
-      return operations.catalog().demoDefinition();
+      return operations.catalog().demoDefinition(dryRun);
     }
   }
 

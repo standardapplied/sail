@@ -51,6 +51,14 @@ import java.util.stream.Collectors;
 public final class NativeFleet implements AutoCloseable {
 
   private static final String IMAGE = "sail-native-fleet";
+
+  /**
+   * The project the fleet's specs and files go to unless a test names another. Main catalogs it
+   * when it is set up, unless it already holds it: the release the fleet upgrades from seeded a
+   * project of this name by itself.
+   */
+  static final String PROJECT = "demo";
+
   private static final String PROVISION_MAIN =
       "set -e\n"
           + accountSteps()
@@ -191,6 +199,11 @@ public final class NativeFleet implements AutoCloseable {
     box.sailOk("host", "config", "set", "sync-handle", box.name);
     box.sailOk("server", "init");
     box.sailOk("fde", "add", box.name, "--role", "admin", "--email", box.name + "@example.dev");
+    if (box.query("SELECT count(*) FROM projects WHERE name = '" + PROJECT + "'")
+        .strip()
+        .equals("0")) {
+      box.catalog(PROJECT);
+    }
   }
 
   /**
@@ -583,7 +596,7 @@ public final class NativeFleet implements AutoCloseable {
      * bodyBytes} of filler. Only callable inside {@link #serving}.
      */
     public void createSpecs(String prefix, int count, int bodyBytes) throws Exception {
-      createSpecs(prefix, count, bodyBytes, "demo");
+      createSpecs(prefix, count, bodyBytes, PROJECT);
     }
 
     /** As {@link #createSpecs(String, int, int)}, in {@code project}. */

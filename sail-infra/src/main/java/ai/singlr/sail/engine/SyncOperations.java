@@ -259,7 +259,6 @@ public final class SyncOperations implements AutoCloseable {
     if (roster != null) {
       requireNoStrangers(new FdeStore(db), roster, handle);
     }
-    DemoSeeder.unseed(db);
     var settled = new ArrayList<>(NodeRound.begin(session, db, handle));
     session.keep(NodeRound.kept(settled));
     var types = new ArrayList<SyncSession.TypeReport>();

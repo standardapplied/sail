@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -26,8 +27,6 @@ import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.SshIdentityProvisioner;
 import ai.singlr.sail.engine.SshdKeepalive;
 import ai.singlr.sail.engine.SystemdServiceInstaller;
-import ai.singlr.sail.identity.Actor;
-import ai.singlr.sail.store.ChangeLog;
 import ai.singlr.sail.store.LegacyConversion;
 import ai.singlr.sail.store.LegacyDatabase;
 import ai.singlr.sail.store.ProjectStore;
@@ -158,8 +157,8 @@ class MigrateCommandTest {
   }
 
   @Test
-  void aMigratedDatabaseHoldsTheDemoOnceSeededByThisBoxsMachinery() {
-    var path = tempDir.resolve("demo/sail.db");
+  void aMigratedDatabaseHoldsNoProjectForNoDemoIsSeeded() {
+    var path = tempDir.resolve("empty/sail.db");
 
     MigrateCommand.converge(
         path, true, new MigrateCommand.Scope.DatabaseOnly(""), (db, json) -> {});
@@ -167,13 +166,8 @@ class MigrateCommandTest {
         path, true, new MigrateCommand.Scope.DatabaseOnly(""), (db, json) -> {});
 
     try (var migrated = Sqlite.open(path)) {
-      assertEquals(
-          List.of("demo"),
-          new ProjectStore(migrated).list().stream().map(ProjectStore.ProjectRow::name).toList());
-      assertEquals(
-          List.of(Actor.system().handle()),
-          new ChangeLog(migrated)
-              .history("project", "demo").stream().map(ChangeLog.Entry::actor).toList());
+      assertEquals(List.of(), new ProjectStore(migrated).list());
+      assertNull(new ProjectStore(migrated).latestRev("demo"));
     }
   }
 
@@ -192,7 +186,7 @@ class MigrateCommandTest {
   }
 
   @Test
-  void aReaderIsToldWhichDatabaseWasPreparedAtWhichSchemaAndThatTheDemoWasSeeded() {
+  void aReaderIsToldWhichDatabaseWasPreparedAtWhichSchemaAndNothingOfADemo() {
     var path = tempDir.resolve("told/sail.db");
 
     var out =
@@ -208,8 +202,6 @@ class MigrateCommandTest {
                     + " @|faint (schema v"
                     + SchemaManager.CURRENT_VERSION
                     + ")|@")
-            + "\n"
-            + Ansi.AUTO.string("  @|green ✓|@ demo project seeded")
             + "\n",
         out);
   }
@@ -238,8 +230,7 @@ class MigrateCommandTest {
   }
 
   @Test
-  void aDatabaseSail058MadeIsConvertedThenPreparedAndItsDeletedDemoIsNotSeededAgain()
-      throws Exception {
+  void aDatabaseSail058MadeIsConvertedThenPreparedAndItsDeletedDemoStaysDeleted() throws Exception {
     var path = Files.createDirectories(tempDir.resolve("legacy")).resolve("sail.db");
     try (var legacy = LegacyDatabase.create(path, "catalog")) {
       legacy.project("sail", "name: sail\n", "uday", "uday");

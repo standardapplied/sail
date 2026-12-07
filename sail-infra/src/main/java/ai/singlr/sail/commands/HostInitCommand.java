@@ -10,7 +10,6 @@ import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.HostYaml;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.Banner;
-import ai.singlr.sail.engine.DemoSeeder;
 import ai.singlr.sail.engine.HostDetector;
 import ai.singlr.sail.engine.HostProvisioner;
 import ai.singlr.sail.engine.IncusStorage;
@@ -278,9 +277,6 @@ public final class HostInitCommand implements Runnable {
       System.out.println(Ansi.AUTO.string("    @|bold Server:|@   " + hostYaml.serverIp()));
     }
 
-    if (!dryRun) {
-      DemoSeeder.seedIfAbsent();
-    }
     nextStep(standalone, Files.exists(SailPaths.SYSTEM_UNIT), operator)
         .ifPresent(
             line -> {

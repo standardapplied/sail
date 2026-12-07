@@ -200,20 +200,16 @@ final class HostLanes {
     }
 
     @Override
-    public ProjectDefinition demoDefinition() {
+    public ProjectDefinition demoDefinition(boolean dryRun) {
       schema.initialize();
-      DemoSeeder.seedIfAbsent(db);
-      return projectStore
-          .findByName("demo")
-          .map(ProjectStore.ProjectRow::definition)
+      return DemoSeeder.definition(db, dryRun)
           .orElseThrow(
               () ->
                   Remedied.state(
                       "The demo project isn't on this box.",
                       Remedy.of(
-                          "On main or a standalone box, '",
-                          Remedy.sail("migrate"),
-                          "' seeds it; a node gets it from main once an admin grants it there: ",
+                          "A box that purged it does not create it again; a node gets it from"
+                              + " main, once it is created there and an admin grants it: ",
                           Remedy.sail("fde grant", "<handle>", "demo"),
                           ".")));
     }
