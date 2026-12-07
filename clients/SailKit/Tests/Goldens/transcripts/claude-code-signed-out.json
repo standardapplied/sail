@@ -1,0 +1,439 @@
+{
+  "ended": false,
+  "items": [
+    {
+      "seq": 1,
+      "at": "2026-11-29T16:52:03.393Z",
+      "type": "message",
+      "text": "lorem?",
+      "queued": false
+    },
+    {
+      "seq": 2,
+      "at": "2026-11-29T16:52:05.263Z",
+      "type": "session",
+      "model": "claude-opus-5-5",
+      "mode": "default",
+      "commands": [
+        "sail-portal",
+        "spec-board",
+        "deep-research",
+        "design",
+        "design-sync",
+        "dataviz",
+        "update-config",
+        "verify",
+        "debug",
+        "code-review",
+        "simplify",
+        "batch",
+        "fewer-permission-prompts",
+        "doctor",
+        "loop",
+        "claude-api",
+        "workflow-authoring",
+        "run",
+        "run-skill-generator",
+        "plugin-authoring",
+        "agents",
+        "auto-mode-setup",
+        "autocompact",
+        "clear",
+        "color",
+        "compact",
+        "config",
+        "output-style",
+        "context",
+        "effort",
+        "fast",
+        "focus",
+        "heapdump",
+        "init",
+        "mcp",
+        "model",
+        "__remote-workflow",
+        "workflow-launch-exec",
+        "reload-plugins",
+        "reload-skills",
+        "rename",
+        "security-review",
+        "usage",
+        "insights",
+        "recap",
+        "goal",
+        "design-consent",
+        "design-revoke",
+        "list-agents",
+        "team-onboarding"
+      ],
+      "skills": [
+        "sail-portal",
+        "spec-board",
+        "deep-research",
+        "design",
+        "design-sync",
+        "dataviz",
+        "update-config",
+        "verify",
+        "debug",
+        "code-review",
+        "simplify",
+        "batch",
+        "fewer-permission-prompts",
+        "doctor",
+        "loop",
+        "claude-api",
+        "workflow-authoring",
+        "run",
+        "run-skill-generator",
+        "plugin-authoring"
+      ],
+      "clipped": false
+    },
+    {
+      "seq": 3,
+      "at": "2026-11-29T16:52:05.672Z",
+      "type": "failed",
+      "words": "Not logged in · Please run /login",
+      "login": {
+        "type": "undelivered"
+      },
+      "clipped": false
+    },
+    {
+      "seq": 4,
+      "at": "2026-11-29T16:52:05.677Z",
+      "type": "turn_ended",
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "duration_ms": 422
+    },
+    {
+      "seq": 5,
+      "at": "2026-11-29T16:52:11.158Z",
+      "type": "message",
+      "text": "/ipsum",
+      "queued": false
+    },
+    {
+      "seq": 6,
+      "at": "2026-11-29T16:52:11.269Z",
+      "type": "turn_ended",
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "duration_ms": 85
+    },
+    {
+      "seq": 7,
+      "at": "2026-11-29T16:58:00.045Z",
+      "type": "message",
+      "text": "dol's ame cons adipi",
+      "queued": false
+    },
+    {
+      "seq": 8,
+      "at": "2026-11-29T16:58:03.699Z",
+      "type": "text",
+      "text": "Elits! S doe'e tem",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 9,
+      "at": "2026-11-29T16:58:04.022Z",
+      "type": "text",
+      "text": " `/ipsum` inc utl. La's e dolor-ma ALI loremip, ips dolorsita S doe sita, ame con adipisc",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 10,
+      "at": "2026-11-29T16:58:04.083Z",
+      "type": "text",
+      "text": " elit sedd doeiusmodte eiusm'e",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 11,
+      "at": "2026-11-29T16:58:04.088Z",
+      "type": "text",
+      "text": " tempori in.",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 12,
+      "at": "2026-11-29T16:58:04.138Z",
+      "type": "text",
+      "text": " Utlabo in adipi labo",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 13,
+      "at": "2026-11-29T16:58:04.183Z",
+      "type": "text",
+      "text": " etdo",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 14,
+      "at": "2026-11-29T16:58:04.284Z",
+      "type": "text",
+      "text": " dolore magn con aliq loremi",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 15,
+      "at": "2026-11-29T16:58:04.472Z",
+      "type": "text",
+      "text": ".\n\nIpsu dolore dolorsi:\n- **Sit ametcon co adipisc elitseddoeius**",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 16,
+      "at": "2026-11-29T16:58:04.534Z",
+      "type": "text",
+      "text": " sedd doeiu eiu, inc tempori inci",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 17,
+      "at": "2026-11-29T16:58:04.633Z",
+      "type": "text",
+      "text": " ut LAB etd do magna",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 18,
+      "at": "2026-11-29T16:58:04.689Z",
+      "type": "text",
+      "text": "al loremipsumd set ip do si",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 19,
+      "at": "2026-11-29T16:58:04.782Z",
+      "type": "text",
+      "text": "ametc cons sedd doeiusmodte.",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 20,
+      "at": "2026-11-29T16:58:04.786Z",
+      "type": "text",
+      "text": " Adi'el sed",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 21,
+      "at": "2026-11-29T16:58:04.836Z",
+      "type": "text",
+      "text": "doei ei te inc, ut la",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 22,
+      "at": "2026-11-29T16:58:04.885Z",
+      "type": "text",
+      "text": "et co dolorem.\n- **Magn",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 23,
+      "at": "2026-11-29T16:58:04.986Z",
+      "type": "text",
+      "text": " co ut aliqualo do LOR-",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 24,
+      "at": "2026-11-29T16:58:05.082Z",
+      "type": "text",
+      "text": "ipsum set",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 25,
+      "at": "2026-11-29T16:58:05.138Z",
+      "type": "text",
+      "text": "ip** dolor sitamet amet",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 26,
+      "at": "2026-11-29T16:58:05.234Z",
+      "type": "text",
+      "text": "cons adip `/ipsum` ame",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 27,
+      "at": "2026-11-29T16:58:05.332Z",
+      "type": "text",
+      "text": " `/elitse` sed doeius",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 28,
+      "at": "2026-11-29T16:58:05.387Z",
+      "type": "text",
+      "text": " eiu.\n\nTe utl inci ei utlabo laboreet do",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 29,
+      "at": "2026-11-29T16:58:05.482Z",
+      "type": "text",
+      "text": " etdo",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 30,
+      "at": "2026-11-29T16:58:05.537Z",
+      "type": "text",
+      "text": "dolorem, utl'm",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 31,
+      "at": "2026-11-29T16:58:05.633Z",
+      "type": "text",
+      "text": " aliqual lo cons ips",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 32,
+      "at": "2026-11-29T16:58:05.639Z",
+      "type": "text",
+      "text": "dolo sedd",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 33,
+      "at": "2026-11-29T16:58:05.689Z",
+      "type": "text",
+      "text": " ametcon. Sita ametc",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 34,
+      "at": "2026-11-29T16:58:05.731Z",
+      "type": "text",
+      "text": " cons adipisc `",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 35,
+      "at": "2026-11-29T16:58:05.832Z",
+      "type": "text",
+      "text": "ELITSEDDO",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 36,
+      "at": "2026-11-29T16:58:05.888Z",
+      "type": "text",
+      "text": "_LAB_SED`, do doeiusm `eiu",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 37,
+      "at": "2026-11-29T16:58:05.981Z",
+      "type": "text",
+      "text": "tem`",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 38,
+      "at": "2026-11-29T16:58:06.035Z",
+      "type": "text",
+      "text": " inci `/ipsum` ma e utl",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 39,
+      "at": "2026-11-29T16:58:06.041Z",
+      "type": "text",
+      "text": "labo etdolore dolorem. Ma",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 40,
+      "at": "2026-11-29T16:58:06.249Z",
+      "type": "text",
+      "text": "aliqual, lor con ipsum do sedd doeiusmodte.\n\nSita lo utl inci",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 41,
+      "at": "2026-11-29T16:58:06.332Z",
+      "type": "text",
+      "text": " ei ame",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 42,
+      "at": "2026-11-29T16:58:06.389Z",
+      "type": "text",
+      "text": " ma inc? Te in's dolorsita consecte, adipi",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 43,
+      "at": "2026-11-29T16:58:06.482Z",
+      "type": "text",
+      "text": " elits se doeiusm eiu ei lo",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 44,
+      "at": "2026-11-29T16:58:06.487Z",
+      "type": "text",
+      "text": " in.",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 45,
+      "at": "2026-11-29T16:58:06.546Z",
+      "type": "turn_ended",
+      "cost_usd": 0.101438,
+      "tokens_in": 18932,
+      "tokens_out": 339,
+      "duration_ms": 6463
+    }
+  ]
+}

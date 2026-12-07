@@ -203,12 +203,29 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
         var model = ChatModel()
         try await model.read("c", from: desk)
         #expect(model.state == .needsYou && model.composer == Composer(verb: .queue, stop: .stop, changes: false))
-        model.answer("req-2", with: .allow)
+        model.answer(at: try #require(model.row(of: "req-2")), with: .allow)
         #expect(model.card(2)?.sending == .allow)
         try desk.append("answered", to: "c", ["request": "req-2", "by": "uday", "decision": "allow"])
         try await model.read("c", from: desk)
         #expect(answered(model.card(2))?.by == "uday" && model.card(2)?.sending == nil)
         #expect(model.held.isEmpty && model.state == .working)
+    }
+
+    /// A harness's request ids restart with its process, so two requests may share one: an answer
+    /// or a withdrawal by that id reaches the one held, though another was asked by it since.
+    @Test func anAnswerOrAWithdrawalByAnIdReachesTheRequestHeld() async throws {
+        let desk = try ChatDesk()
+        try desk.append("message", to: "c")
+        try desk.append("permission", to: "c", ["id": "1", "call": "call_a"])
+        try desk.append("permission", to: "c", ["id": "1", "call": "call_b"])
+        try desk.append("answered", to: "c", ["request": "1", "decision": "allow"])
+        var model = ChatModel()
+        try await model.read("c", from: desk)
+        let older = try #require(model.row(2))
+        #expect(model.card(3)?.closed != nil && model.held == [older] && model.row(of: "1") == older)
+        try desk.append("withdrawn", to: "c", ["id": "1"])
+        try await model.read("c", from: desk)
+        #expect(model.card(2)?.closed == .withdrawn && model.held.isEmpty && model.state == .working)
     }
 
     /// Scenario 6: an answer the server refuses closes the card in the server's words, which stay
@@ -222,8 +239,9 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
         var model = ChatModel()
         model.take(log.items.prefix(Int(seq)), ended: false)
         #expect(model.state == .needsYou)
-        model.answer(id, with: .allow)
-        model.notAnswered(id, try refusal(.answer(id, chat: six, with: .allow), golden))
+        let row = try #require(model.row(of: id))
+        model.answer(at: row, with: .allow)
+        model.notAnswered(at: row, try refusal(.answer(id, chat: six, with: .allow), golden))
         #expect(model.card(seq)?.sending == nil && model.card(seq)?.closed == .refused)
         #expect(model.card(seq)?.refusal?.description == words)
         #expect(model.held.isEmpty && model.state == .working)
@@ -237,11 +255,12 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
         let id = "00000000-0000-7000-8000-000000000011"
         var model = ChatModel()
         model.take(try page("chat-items-answered").items.prefix(10), ended: false)
-        model.answer(id, with: .allow)
-        model.notAnswered(id, .unreachable("the network went away"))
+        let row = try #require(model.row(of: id))
+        model.answer(at: row, with: .allow)
+        model.notAnswered(at: row, .unreachable("the network went away"))
         #expect(model.card(10)?.sending == nil && model.card(10)?.closed == nil && model.card(10)?.refusal == .unreachable("the network went away"))
-        #expect(model.held == [try #require(model.row(10))] && model.state == .needsYou)
-        model.answer(id, with: .allow)
+        #expect(model.held == [row] && row == model.row(10) && model.state == .needsYou)
+        model.answer(at: row, with: .allow)
         #expect(model.card(10)?.sending == .allow && model.card(10)?.refusal == nil)
     }
 

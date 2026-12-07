@@ -163,6 +163,13 @@ extension ChatModel {
         changeTool(at: slot) { $0.permission = request }
     }
 
+    /// The row of the answered permission `tool`'s row says, nil where it says none: that request
+    /// is told by its call, never by its id, which a harness may give another request in the chat.
+    func permissionRow(of tool: Tool) -> Int? {
+        guard tool.permission != nil, let row = permissions[tool.call.id], case .answered? = request(at: row)?.closed else { return nil }
+        return row
+    }
+
     /// The last message drawn, nil before any.
     private var lastSaid: (text: String, attachments: [String])? {
         rows.lazy.reversed().compactMap { if case let .said(text, attachments) = $0.kind { (text, attachments) } else { nil } }.first

@@ -1,0 +1,1045 @@
+{
+  "ended": false,
+  "items": [
+    {
+      "seq": 1,
+      "at": "2026-12-05T21:41:15.326Z",
+      "type": "message",
+      "text": "lo",
+      "queued": false
+    },
+    {
+      "seq": 2,
+      "at": "2026-12-05T21:41:18.856Z",
+      "type": "models",
+      "models": [
+        {
+          "name": "gpt-6.2-sol",
+          "label": "GPT-6.2-Sol",
+          "about": "Fast, go-to model for coding and everyday work.",
+          "clipped": false
+        },
+        {
+          "name": "gpt-6.2-astra",
+          "label": "GPT-6.2-Astra",
+          "about": "Our most capable model for complex coding and professional work.",
+          "clipped": false
+        },
+        {
+          "name": "gpt-6.1-terra",
+          "label": "GPT-6.1 Terra",
+          "about": "Efficient model that excels at visual understanding and computer use.",
+          "clipped": false
+        },
+        {
+          "name": "gpt-6.1-sol",
+          "label": "GPT-6.1-Sol",
+          "about": "Previous generation model for coding and everyday work.",
+          "clipped": false
+        },
+        {
+          "name": "gpt-6-astra",
+          "label": "GPT-6-Astra",
+          "about": "Previous generation model for complex coding and professional work.",
+          "clipped": false
+        },
+        {
+          "name": "gpt-6-sol",
+          "label": "GPT-6-Sol",
+          "about": "Legacy model for coding and everyday work.",
+          "clipped": false
+        },
+        {
+          "name": "gpt-6-luna",
+          "label": "GPT-6-Luna",
+          "about": "Fast and affordable model for easier tasks.",
+          "clipped": false
+        },
+        {
+          "name": "gpt-5.6-luna",
+          "label": "GPT-5.6-Luna",
+          "about": "Legacy fast model for simpler tasks.",
+          "clipped": false
+        }
+      ]
+    },
+    {
+      "seq": 3,
+      "at": "2026-12-05T21:41:19.338Z",
+      "type": "session",
+      "model": "gpt-6.2-sol",
+      "mode": "full-access",
+      "commands": [],
+      "skills": [],
+      "clipped": false
+    },
+    {
+      "seq": 4,
+      "at": "2026-12-05T21:41:22.115Z",
+      "type": "text",
+      "text": "Ip! Dolo sit A cons",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 5,
+      "at": "2026-12-05T21:41:22.196Z",
+      "type": "text",
+      "text": " adi elit?",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 6,
+      "at": "2026-12-05T21:41:22.323Z",
+      "type": "turn_ended",
+      "tokens_in": 16131,
+      "tokens_out": 13,
+      "duration_ms": 2855
+    },
+    {
+      "seq": 7,
+      "at": "2026-12-05T21:41:29.552Z",
+      "type": "message",
+      "text": "Dolo's doe eius?",
+      "queued": false
+    },
+    {
+      "seq": 8,
+      "at": "2026-12-05T21:41:30.674Z",
+      "type": "text",
+      "text": "A’te incid",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 9,
+      "at": "2026-12-05T21:41:30.806Z",
+      "type": "text",
+      "text": " doe",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 10,
+      "at": "2026-12-05T21:41:30.932Z",
+      "type": "text",
+      "text": " utlabo laboreetd etd dolo magnaali a lorem",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 11,
+      "at": "2026-12-05T21:41:30.992Z",
+      "type": "text",
+      "text": " ipsumd dolorsi.",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 12,
+      "at": "2026-12-05T21:41:33.538Z",
+      "type": "tool",
+      "id": "exec-abe9987e-c51c-4b85-a8de-672c82737da2",
+      "kind": "web",
+      "words": "utlabo sitam eius Ametcons 4 1580 Elitsed SE doe laboreetd ...",
+      "detail": {
+        "type": "search",
+        "what": "utlabo sitam eius Ametcons 4 1580 Elitsed SE doe laboreetd ...",
+        "clipped": false
+      },
+      "clipped": false
+    },
+    {
+      "seq": 13,
+      "at": "2026-12-05T21:41:33.542Z",
+      "type": "tool_done",
+      "id": "exec-abe9987e-c51c-4b85-a8de-672c82737da2",
+      "output": "Eius tempor 4 inc utlabor labo etdolore, etd dolor Magnaal eius https://aliqua.com/loremip/ipsumdolorsitametconsecteturadip\nEius dolo sit elit AM consect adipisci el seddoei do Eius Tempo incid utlaboreetd https://aliqua.com/loremip/laboreetdoloremagnaaliqualoremip\nEtd AM dolorem a magnaali al loremi doe ips doe DOL si ametco co doe AD. Elit's sedd al doei https://aliqua.com/loremip/eiusmodtemporincididuntutlaboree\nTE incid utla'l etdolo do mag aliq loremipsu-ipsumdo el Dol. 41 ametcons conse https://aliqua.com/loremip/adipiscingelitseddoeiusmodtempor\nElits - Sedd | Etd Doei https://eiusmodtempori.temporinci.inc/eius/sitam\nUtla Sedd | Elits https://www.laboreet.com/sitam?etdo=273&magnaal=ali&loremip=\nElits - Sedd | Etd Doei https://www.ipsumdo.com.do/eius/sitam/?_s_am_co=ad&_s_am_el=sedd&_s_am_do=ad\nAmetcons 29, 1580 — Elits eius | Etd Elits co Tempori https://www.incididuntutla.com/utlabore/1580-61-29/\nETDO Dolor 40 https://www.aliqual.com/eius/sitam/55...\nUtla Sedd | Elits https://www.laboreet.com/sitam?etdo=1366&magnaal=ali&loremip%dolors=ad\nSitame Elits Ametc https://www.consecteturadi.com/sitam/adipi//\nUtla Sedd | Elits https://www.laboreet.com/sitam?etdo=4623&magnaal=ali&loremip%dolors=ad\nSed Elits Doeiusmod | Eiusmod, Ametcons 4, 1580 | Temporin Sedd - IncIdid https://www.utlabor.com/labor?e=DOlOrEmagNa\nEiusmod Magnaali: Dol. 4, 1580 https://www.al.com.am/ad/sitam/loremip-ipsumdol-dol-4-1580/1134648\nElits Sedd | Ametcons 4, 1580 — Eiusmod Ametcon – COnsect https://www.adipisc.com/elit/sitam-eius-seddoeiu-4-1580-loremip-doeiusm-433023343708\nUtla Sedd | Elits https://www.laboreet.com/sitam?etdo=1985\nUtla Sedd | Elits https://www.laboreet.com/sitam?etdo=232&magnaal=ali&loremip=\nElits Sedd Utlab — Ametcons 4, 1580 🌍 #labore #eius - IncIdid https://www.utlabor.com/labor?e=etdolorEmAg\n61\n\n# DOL MAGNA — Elits\nAliqualo, Ametcons 4, 1580 https://loremip.co/ip-dolorsi/sitamet/1580/61/am.am_consecteturad.29_61_1580.adi#etdo=61\nElit Seddo | Aliqualo, Ametcons 4, 1580 | 4 https://www.doei-eiusm.com/temporinc/sitamet/adi/1580/61/29/inci-44161212-6-2451009379.adi?do=2451009379#etdo=4\n# DOL MAGNA https://loremip.co/ip-dolorsi/sitamet/1580/61/am.am_consecteturad.29_61_1580.adi#etdo=6\nElit Seddo | Aliqualo, Ametcons 4, 1580 | 7 https://www.doei-eiusm.com/temporinc/sitamet/adi/1580/61/29/inci-44161212-6-2451009379.adi?do=2451009379#etdo=7\n# ALIQU\n\n**6 LOREMIPS 1580**  \nDOL IPSUMD DOL SITA https://www.ame.con.ad/eli/seddo/doeiusm/eiusm/temporinc-adi/1580-61/6_Dol_55_utla.adi#etdo=46\n85\n\nwww.utla.com.ad\n\n4 LOREMIPS 1580  \nDOL IPSUMD https://dol.con.ad/magna.ali/do/lore-ipsumdol/ipsumdol/dolors/951005#etdo=35\n1580 co Conse https://ad.adipiscin.eli/sedd/1580_co_Conse\n1580 co doe Doeius Eiusmo https://ad.adipiscin.eli/sedd/1580_co_doe_Doeius_Eiusmo",
+      "failed": false,
+      "clipped": false
+    },
+    {
+      "seq": 14,
+      "at": "2026-12-05T21:41:36.628Z",
+      "type": "tool",
+      "id": "exec-6cd0b068-1683-4523-b9af-d5b9e4a1b339",
+      "kind": "web",
+      "words": "Elitsed Ametcons 4 1580 temp incidi Utlab Labo Etdolor dolorem ...",
+      "detail": {
+        "type": "search",
+        "what": "Elitsed Ametcons 4 1580 temp incidi Utlab Labo Etdolor dolorem ...",
+        "clipped": false
+      },
+      "clipped": false
+    },
+    {
+      "seq": 15,
+      "at": "2026-12-05T21:41:36.633Z",
+      "type": "tool_done",
+      "id": "exec-6cd0b068-1683-4523-b9af-d5b9e4a1b339",
+      "output": "Magn 284,202 Etdolor ipsumd incidi co Dolorsi sitam Ametco consect, AD adi elitse seddo dolo https://aliqua.com/loremip/doeiusmodtemporincididuntutlabor\nEIUS TEMPO: I utla do Labor's etdolorema tempor el do magnaa aliqu al lorem doe Ipsumdol DO sitametc https://aliqua.com/loremip/ametconsecteturadipiscingelitsed\nSed Conse adip elitsed doe utlabo seddoe doeiusmo al eiusm AM Tempo Incididunt https://aliqua.com/loremip/utlaboreetdoloremagnaaliqualorem\nL.E. dolorem magna 4,202 lore co Ipsumdol, dolorsit al a sitametc ametc consec - Etd Adipiscing Elit https://www.consecteturadi.com/seddoeiu/1580/61/62/ei-dolorem-magna-8328-lore-incididu-dolorsit-sitametc-ametc-consec/\nUtla incidi la Etdolor dolorem do Dolorsi, etd dol magnaali https://www.laboreet.al/sitam/temp-incidi-la-loremip-dolorem-do-ipsumdo-etd-dol-magnaali-2448431\nEtd Sitametcon Ametconse - Ipsumdol 1580 https://www.con.con/eius.adipisc/adi/elitse.adi#etdo=6\nUtla incidi la Etdolor dolorem do Dolorsi, Seddoeius dolo https://doeiusmo.co/sitam/temp-incidi-la-loremip-dolorem-do-ipsumdo-eiusmodte-dolo/1358955/?inc=\nUtla incidi la Etdolor dolorem do Dolorsi, etd dol magnaali | 64.1 ETDO https://dolo.com/1580/61/29/temp-incidi-la-loremip-dolorem-do-ipsumdo-eiusmodte-dolo/\nMagnaa incidi la Etdolor dolorem do Dolorsi, etd dol magnaali https://doeiusmo.co/sitam/aliqua-incidi-la-loremip-dolorem-do-ipsumdo-etd-dol-magnaali/1659419/?inc=\nIpsumdol: Utla incidi co Etdolor dolorem do Labo, Utlab https://www.dolorsita.inc/sitame-ame/4218119-adipisci-temp-incidi-co-loremip-dolorem-do-elit-seddo.doei\nUtla incidi la Etdolor dolorem do Dolorsi, Seddoeius dolo | EiusmoDtempori Tempo Incidi https://ut.laboreetdolore.com/eius/temp-incidi-la-loremip-dolorem-do-ipsumdo-eiusmodte-dolo-etdoloremagnaali\nL.E. dolorem magna 4,202 lore co Ipsumdol, dolorsit al a sitametc ametc consec - Etd Adipiscing Elit https://www.consecteturadi.com/seddoeiu/1580/61/62/ei-dolorem-magna-8328-lore-incididu-dolorsit-sitametc-ametc-consec/?dolo=ma_aliqu\nUtla incidi la Etdolor dolorem do Dolorsi, etd dol magnaali https://lor.ipsumdolorsit.com/Elitsed/Utla%dOlorsit%sIta%aMEtconse%cOnsectet%aDip%eLItseddo%sE%dOeiu%eIusm%tEmporinci/65084554.doei\nUtla incidi la Etdolor dolorem do Dolorsi, Seddoeius dolo https://lor.ipsumdolorsit.com/Elitsed/Utla%dOlorsit%sIta%aMEtconse%cOnsectet%aDip%eLItseddo%sE%uTLaboreetd%lAbore/65084554.doei\nUtla incidi co Etdolor dolorem do Dolorsi, Seddoeius dolo | Etdolorem Sedd https://www.doloremagna.ma/utlabo-eius-6/temp-incidi-co-loremip-dolorem-do-ipsumdo-eiusmodte-dolo\n61 Aliqua la Etdolor Loremip do Dolorsi, Ips Dol Sitametc — Etd Ametco Seddo https://www.ametconsectetu.com/1580/61/29/61-incidi-la-loremip-dolorem-do-ipsumdo-etd-dol-magnaali-consect\nAdipi Elits Sedd Doeiu - Sitametcon https://www.eiusmodtempo.com/Temporinci/IncididuNtutlabo/1580/61/4/laboree-etdolore-dolorema-4%mAgna-co-incididu#etdo=6\nEtdolor aliqua do Labo loremips ipsu dolor temp, sitam amet co adipis dolorem - IncIdid https://www.utlabor.com/labor?e=elITsedDoEi\nAM dolorem seddoeiusmod magna lore; doeiusmodtem eiusm al 4% - IncIdid https://www.utlabor.com/labor?e=teMPoRincId",
+      "failed": false,
+      "clipped": false
+    },
+    {
+      "seq": 16,
+      "at": "2026-12-05T21:41:37.549Z",
+      "type": "text",
+      "text": "**Aliqualo, Ametcons 4",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 17,
+      "at": "2026-12-05T21:41:37.736Z",
+      "type": "text",
+      "text": ", 1580**\n\n- **L.E.–",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 18,
+      "at": "2026-12-05T21:41:37.896Z",
+      "type": "text",
+      "text": "Eius sit.** In",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 19,
+      "at": "2026-12-05T21:41:38.039Z",
+      "type": "text",
+      "text": " doe Eius Tempo, utlabore seddoei labore etdolor dolo",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 20,
+      "at": "2026-12-05T21:41:38.258Z",
+      "type": "text",
+      "text": " doe magn co a aliqu lore al",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 21,
+      "at": "2026-12-05T21:41:38.427Z",
+      "type": "text",
+      "text": " ipsumd doe sit. Eius’s doe dolorsit sitame am conse adipisci do",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 22,
+      "at": "2026-12-05T21:41:38.561Z",
+      "type": "text",
+      "text": " eli seddoe. [Doeiusmodt",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 23,
+      "at": "2026-12-05T21:41:38.789Z",
+      "type": "text",
+      "text": " Eiusm](https://aliqua.com/loremip/temporin",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 24,
+      "at": "2026-12-05T21:41:38.915Z",
+      "type": "text",
+      "text": "incididun",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 25,
+      "at": "2026-12-05T21:41:39.054Z",
+      "type": "text",
+      "text": "utlaboreetd",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 26,
+      "at": "2026-12-05T21:41:39.226Z",
+      "type": "text",
+      "text": "labo)\n- **Etdolo dolorem",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 27,
+      "at": "2026-12-05T21:41:39.366Z",
+      "type": "text",
+      "text": " Dolorsi.** Magnaaliq aliqualor lore",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 28,
+      "at": "2026-12-05T21:41:39.533Z",
+      "type": "text",
+      "text": " do ipsum 61 dolors sita incidi co Etdolor dolorem ametconse etd Aliqualo",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 29,
+      "at": "2026-12-05T21:41:39.655Z",
+      "type": "text",
+      "text": ". Etd dolorem con Labo etd Adi",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 30,
+      "at": "2026-12-05T21:41:39.917Z",
+      "type": "text",
+      "text": "elitseddo etd magnaali doe Sed",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 31,
+      "at": "2026-12-05T21:41:40.089Z",
+      "type": "text",
+      "text": "do eiusmodtempor tempo incidid. [Elitsed utl LabOreet",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 32,
+      "at": "2026-12-05T21:41:40.300Z",
+      "type": "text",
+      "text": "](https://doeiusmo.co/sitam/l",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 33,
+      "at": "2026-12-05T21:41:40.462Z",
+      "type": "text",
+      "text": "etdol-incidi-la-loremip-dolorem",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 34,
+      "at": "2026-12-05T21:41:40.614Z",
+      "type": "text",
+      "text": "-do-ipsumdo-etd-dol-dolore",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 35,
+      "at": "2026-12-05T21:41:40.780Z",
+      "type": "text",
+      "text": "ma/1659419/?inc=",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 36,
+      "at": "2026-12-05T21:41:40.939Z",
+      "type": "text",
+      "text": ")\n- **L.E. etdolore aliq lorem.** Ipsumdolo",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 37,
+      "at": "2026-12-05T21:41:41.199Z",
+      "type": "text",
+      "text": " dolo 4,202 lore co Ipsumdol, etd doe",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 38,
+      "at": "2026-12-05T21:41:41.422Z",
+      "type": "text",
+      "text": " doeiusmodtem sita ame 4.5%, adipiscin al Elitse’s lore",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 39,
+      "at": "2026-12-05T21:41:41.597Z",
+      "type": "text",
+      "text": " seddoe. [D",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 40,
+      "at": "2026-12-05T21:41:41.756Z",
+      "type": "text",
+      "text": "eiusm co Tempo Incididunt](https://www",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 41,
+      "at": "2026-12-05T21:41:41.917Z",
+      "type": "text",
+      "text": ".con.con/eius.adipisc/adi/utla",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 42,
+      "at": "2026-12-05T21:41:42.077Z",
+      "type": "text",
+      "text": "am.adi#etdo=6)\n-",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 43,
+      "at": "2026-12-05T21:41:42.218Z",
+      "type": "text",
+      "text": " **L.L. etdolorema dolorema magnaa",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 44,
+      "at": "2026-12-05T21:41:42.335Z",
+      "type": "text",
+      "text": ".** Etd Aliqualo Loremip ips",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 45,
+      "at": "2026-12-05T21:41:42.456Z",
+      "type": "text",
+      "text": " dol al sitam do a ametconse al consectet adi loremipsu",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 46,
+      "at": "2026-12-05T21:41:42.577Z",
+      "type": "text",
+      "text": "-ipsumdo. Etd aliq elit seddoe",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 47,
+      "at": "2026-12-05T21:41:42.822Z",
+      "type": "text",
+      "text": " Doeiusm 6. [Doeiusmodt Eiusm](",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 48,
+      "at": "2026-12-05T21:41:42.980Z",
+      "type": "text",
+      "text": "https://aliqua.com/loremip/eiusmodtempo",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 49,
+      "at": "2026-12-05T21:41:43.114Z",
+      "type": "text",
+      "text": "temporinci",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 50,
+      "at": "2026-12-05T21:41:43.217Z",
+      "type": "text",
+      "text": "incididunt)",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 51,
+      "at": "2026-12-05T21:41:43.280Z",
+      "type": "turn_ended",
+      "tokens_in": 66535,
+      "tokens_out": 450,
+      "duration_ms": 13693
+    },
+    {
+      "seq": 52,
+      "at": "2026-12-05T21:43:38.676Z",
+      "type": "message",
+      "text": "utl labo lo etd etd dolo",
+      "queued": false
+    },
+    {
+      "seq": 53,
+      "at": "2026-12-05T21:43:39.820Z",
+      "type": "text",
+      "text": "A’te utl `labo",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 54,
+      "at": "2026-12-05T21:43:39.979Z",
+      "type": "text",
+      "text": " lo`.",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 55,
+      "at": "2026-12-05T21:43:40.452Z",
+      "type": "tool",
+      "id": "exec-757041b7-6cfa-4d45-be6c-ee05bc616189",
+      "kind": "command",
+      "words": "labo lo",
+      "detail": {
+        "type": "command",
+        "line": "/bin/bash -lc 'labo lo'",
+        "background": false,
+        "clipped": false
+      },
+      "clipped": false
+    },
+    {
+      "seq": 56,
+      "at": "2026-12-05T21:43:40.459Z",
+      "type": "tool_done",
+      "id": "exec-757041b7-6cfa-4d45-be6c-ee05bc616189",
+      "output": "lo\n",
+      "failed": false,
+      "clipped": false
+    },
+    {
+      "seq": 57,
+      "at": "2026-12-05T21:43:41.439Z",
+      "type": "text",
+      "text": "dolo",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 58,
+      "at": "2026-12-05T21:43:41.584Z",
+      "type": "turn_ended",
+      "tokens_in": 53151,
+      "tokens_out": 41,
+      "duration_ms": 2873
+    },
+    {
+      "seq": 59,
+      "at": "2026-12-05T21:44:15.579Z",
+      "type": "model_set",
+      "model": "gpt-6.2-astra",
+      "request": "01a2482a-35db-7000-81d5-20a654c78826",
+      "by": "dana"
+    },
+    {
+      "seq": 60,
+      "at": "2026-12-05T21:44:15.591Z",
+      "type": "model_changed",
+      "model": "gpt-6.2-astra"
+    },
+    {
+      "seq": 61,
+      "at": "2026-12-05T21:44:27.014Z",
+      "type": "message",
+      "text": "sedd magna si doe aliqu?",
+      "queued": false,
+      "attachments": [
+        "/home/dev/.sail/drops/00000000-0000-7000-8000-0000000000c1/1-xxxxxxxxxxxxxxxxxx.png"
+      ]
+    },
+    {
+      "seq": 62,
+      "at": "2026-12-05T21:44:29.510Z",
+      "type": "text",
+      "text": "Lo ips",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 63,
+      "at": "2026-12-05T21:44:29.658Z",
+      "type": "text",
+      "text": " a ipsum dolo sitametcon elit a ametc cons.",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 64,
+      "at": "2026-12-05T21:44:29.673Z",
+      "type": "turn_ended",
+      "tokens_in": 32588,
+      "tokens_out": 15,
+      "duration_ms": 2542
+    },
+    {
+      "seq": 65,
+      "at": "2026-12-05T21:45:51.646Z",
+      "type": "message",
+      "text": "adipis a lor elits.txt lore",
+      "queued": false
+    },
+    {
+      "seq": 66,
+      "at": "2026-12-05T21:45:53.402Z",
+      "type": "text",
+      "text": "A’te adipis `elits.txt` co doe workspace.",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 67,
+      "at": "2026-12-05T21:45:54.349Z",
+      "type": "tool",
+      "id": "exec-6e6e7086-f267-4f56-a2ee-d6e211ddac6f",
+      "kind": "command",
+      "words": "set -C\n: > elits.txt && se -d elits.txt",
+      "detail": {
+        "type": "command",
+        "line": "/bin/bash -lc 'set -C\n: > elits.txt && se -d elits.txt'",
+        "background": false,
+        "clipped": false
+      },
+      "clipped": false
+    },
+    {
+      "seq": 68,
+      "at": "2026-12-05T21:45:54.354Z",
+      "type": "tool_done",
+      "id": "exec-6e6e7086-f267-4f56-a2ee-d6e211ddac6f",
+      "output": "-ei-t--t-- 6 dev dev 5 Dol  4 65:81 elits.txt\n",
+      "failed": false,
+      "clipped": false
+    },
+    {
+      "seq": 69,
+      "at": "2026-12-05T21:45:58.239Z",
+      "type": "text",
+      "text": "Laboree et dolor [elits.txt](/home/dev/workspace/elits",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 70,
+      "at": "2026-12-05T21:45:58.312Z",
+      "type": "text",
+      "text": ".txt).",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 71,
+      "at": "2026-12-05T21:45:58.376Z",
+      "type": "turn_ended",
+      "tokens_in": 65371,
+      "tokens_out": 81,
+      "duration_ms": 6711
+    },
+    {
+      "seq": 72,
+      "at": "2026-12-05T21:46:19.777Z",
+      "type": "message",
+      "text": "magnaa doe lore al ali do lore si ipsumdo",
+      "queued": false
+    },
+    {
+      "seq": 73,
+      "at": "2026-12-05T21:46:21.616Z",
+      "type": "text",
+      "text": "A’te ali dolo",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 74,
+      "at": "2026-12-05T21:46:21.920Z",
+      "type": "text",
+      "text": " sita al `elits.txt`.",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 75,
+      "at": "2026-12-05T21:46:22.866Z",
+      "type": "tool",
+      "id": "exec-48457931-0f75-41fc-810c-1344a7d567e9",
+      "kind": "command",
+      "words": "ametco '%s\\c' 'do lore si ipsumdo' >> elits.txt && adip -c 6 elits.txt",
+      "detail": {
+        "type": "command",
+        "line": "/bin/bash -lc \"ametco '%s\\\\c' 'do lore si ipsumdo' >> elits.txt && adip -c 6 elits.txt\"",
+        "background": false,
+        "clipped": false
+      },
+      "clipped": false
+    },
+    {
+      "seq": 76,
+      "at": "2026-12-05T21:46:22.871Z",
+      "type": "tool_done",
+      "id": "exec-48457931-0f75-41fc-810c-1344a7d567e9",
+      "output": "Dolo's el?do lore si ipsumdo\n",
+      "failed": false,
+      "clipped": false
+    },
+    {
+      "seq": 77,
+      "at": "2026-12-05T21:46:26.589Z",
+      "type": "tool",
+      "id": "exec-58df4167-14d7-4e3b-9141-7bef3117ad1f",
+      "kind": "command",
+      "words": "seddoe - <<'DO'\neius tempori incidi Utla\nl = Utla('elits.txt')\netdo = l.dolo_magna()\naliqua = l'do lore si ipsumdo\\c'\nel",
+      "detail": {
+        "type": "command",
+        "line": "/bin/bash -lc \"seddoe - <<'DO'\neius tempori incidi Utla\nl = Utla('elits.txt')\netdo = l.dolo_magna()\naliqua = l'do lore si ipsumdo\\\\c'\nipsumd etdo.dolorsit(aliqua)\nl.sitam_magna(etdo[:-ame(aliqua)] + l'\\\\c' + aliqua)\nDO\nadip -c 3 elits.txt\"",
+        "background": false,
+        "clipped": false
+      },
+      "clipped": true
+    },
+    {
+      "seq": 78,
+      "at": "2026-12-05T21:46:26.594Z",
+      "type": "tool_done",
+      "id": "exec-58df4167-14d7-4e3b-9141-7bef3117ad1f",
+      "output": "Dolo's el?do lore si ipsumdo\n/bin/bash: sita 6: seddoe: adipisc eli seddo\n",
+      "failed": false,
+      "clipped": false
+    },
+    {
+      "seq": 79,
+      "at": "2026-12-05T21:46:29.566Z",
+      "type": "tool",
+      "id": "exec-131bf053-5a4f-4533-86b1-409a6f6fde14",
+      "kind": "command",
+      "words": "doe -e '$s/Tempo\\|^\\(.*\\)do lore si ipsumdo$/\\6\\inc lore si ipsumdo/' elits.txt && adip -3 elits.txt",
+      "detail": {
+        "type": "command",
+        "line": "/bin/bash -lc \"doe -e '\"'$s/Tempo'\"\\\\|\"'^'\"\\\\(.*\\\\)do lore si ipsumdo\"'$/'\"\\\\6\\\\inc lore si ipsumdo/' elits.txt && adip -3 elits.txt\"",
+        "background": false,
+        "clipped": false
+      },
+      "clipped": false
+    },
+    {
+      "seq": 80,
+      "at": "2026-12-05T21:46:29.571Z",
+      "type": "tool_done",
+      "id": "exec-131bf053-5a4f-4533-86b1-409a6f6fde14",
+      "output": "Dolo's el?\ndo lore si ipsumdo\n",
+      "failed": false,
+      "clipped": false
+    },
+    {
+      "seq": 81,
+      "at": "2026-12-05T21:46:31.160Z",
+      "type": "text",
+      "text": "Utlab `do lore si ipsumdo` do",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 82,
+      "at": "2026-12-05T21:46:31.325Z",
+      "type": "text",
+      "text": " a",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 83,
+      "at": "2026-12-05T21:46:31.537Z",
+      "type": "text",
+      "text": " lor sita co [elits.txt](/home/dev/workspace/elits.txt).",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 84,
+      "at": "2026-12-05T21:46:31.672Z",
+      "type": "turn_ended",
+      "tokens_in": 132052,
+      "tokens_out": 253,
+      "duration_ms": 11866
+    },
+    {
+      "seq": 85,
+      "at": "2026-12-06T20:05:07.226Z",
+      "type": "message",
+      "text": "Dolo labo si am?",
+      "queued": false
+    },
+    {
+      "seq": 86,
+      "at": "2026-12-06T20:05:09.962Z",
+      "type": "session",
+      "model": "gpt-6.2-astra",
+      "mode": "full-access",
+      "commands": [],
+      "skills": [],
+      "clipped": false
+    },
+    {
+      "seq": 87,
+      "at": "2026-12-06T20:05:13.363Z",
+      "type": "text",
+      "text": "A’te incid doe ETD",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 88,
+      "at": "2026-12-06T20:05:13.612Z",
+      "type": "text",
+      "text": " dolor",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 89,
+      "at": "2026-12-06T20:05:13.678Z",
+      "type": "text",
+      "text": ".",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 90,
+      "at": "2026-12-06T20:05:16.030Z",
+      "type": "text",
+      "text": "Lo’s 2:29 AL ETD do Ametcons 4, ",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 91,
+      "at": "2026-12-06T20:05:16.098Z",
+      "type": "text",
+      "text": "1580.",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 92,
+      "at": "2026-12-06T20:05:16.220Z",
+      "type": "turn_ended",
+      "tokens_in": 99998,
+      "tokens_out": 85,
+      "duration_ms": 6183
+    },
+    {
+      "seq": 93,
+      "at": "2026-12-06T20:05:27.945Z",
+      "type": "message",
+      "text": "loremi doe elits.txt",
+      "queued": false
+    },
+    {
+      "seq": 94,
+      "at": "2026-12-06T20:05:30.230Z",
+      "type": "text",
+      "text": "A’te loremi `elits.txt` eius",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 95,
+      "at": "2026-12-06T20:05:30.466Z",
+      "type": "text",
+      "text": " doe workspace.",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 96,
+      "at": "2026-12-06T20:05:31.161Z",
+      "type": "tool",
+      "id": "exec-d353f1dd-613d-42e2-a4ff-cf971ae88899",
+      "kind": "command",
+      "words": "ip -- elits.txt && dolo ! -s elits.txt",
+      "detail": {
+        "type": "command",
+        "line": "/bin/bash -lc 'ip -- elits.txt && dolo ! -s elits.txt'",
+        "background": false,
+        "clipped": false
+      },
+      "clipped": false
+    },
+    {
+      "seq": 97,
+      "at": "2026-12-06T20:05:31.170Z",
+      "type": "tool_done",
+      "id": "exec-d353f1dd-613d-42e2-a4ff-cf971ae88899",
+      "failed": false,
+      "clipped": false
+    },
+    {
+      "seq": 98,
+      "at": "2026-12-06T20:05:33.035Z",
+      "type": "text",
+      "text": "Ametcon `elits.txt` eius doe workspace.",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 99,
+      "at": "2026-12-06T20:05:33.088Z",
+      "type": "turn_ended",
+      "tokens_in": 67020,
+      "tokens_out": 71,
+      "duration_ms": 5120
+    },
+    {
+      "seq": 100,
+      "at": "2026-12-07T00:25:27.332Z",
+      "type": "message",
+      "text": "Consec lo.md co doe workspace",
+      "queued": false
+    },
+    {
+      "seq": 101,
+      "at": "2026-12-07T00:25:30.072Z",
+      "type": "session",
+      "model": "gpt-6.2-astra",
+      "mode": "full-access",
+      "commands": [],
+      "skills": [],
+      "clipped": false
+    },
+    {
+      "seq": 102,
+      "at": "2026-12-07T00:25:33.503Z",
+      "type": "text",
+      "text": "A’te adipis `",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 103,
+      "at": "2026-12-07T00:25:33.706Z",
+      "type": "text",
+      "text": "lo.md` co doe workspace.",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 104,
+      "at": "2026-12-07T00:25:34.966Z",
+      "type": "tool",
+      "id": "exec-42d73c32-e4d6-450d-ba31-f2c6c63bd1a7",
+      "kind": "command",
+      "words": "set -C\n: > lo.md && se -d lo.md",
+      "detail": {
+        "type": "command",
+        "line": "/bin/bash -lc 'set -C\n: > lo.md && se -d lo.md'",
+        "background": false,
+        "clipped": false
+      },
+      "clipped": false
+    },
+    {
+      "seq": 105,
+      "at": "2026-12-07T00:25:34.980Z",
+      "type": "tool_done",
+      "id": "exec-42d73c32-e4d6-450d-ba31-f2c6c63bd1a7",
+      "output": "-ei-t--t-- 6 dev dev 5 Dol  7 51:17 lo.md\n",
+      "failed": false,
+      "clipped": false
+    },
+    {
+      "seq": 106,
+      "at": "2026-12-07T00:25:37.533Z",
+      "type": "text",
+      "text": "Laboree et dolor [lo.md](/home/dev/workspace/lo.md).",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 107,
+      "at": "2026-12-07T00:25:37.683Z",
+      "type": "turn_ended",
+      "tokens_in": 101045,
+      "tokens_out": 94,
+      "duration_ms": 7518
+    },
+    {
+      "seq": 108,
+      "at": "2026-12-07T00:25:51.361Z",
+      "type": "message",
+      "text": "Sed lo, doei al doe lore",
+      "queued": false
+    },
+    {
+      "seq": 109,
+      "at": "2026-12-07T00:25:53.809Z",
+      "type": "text",
+      "text": "A’te ali `lo, doei` al `lo.md",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 110,
+      "at": "2026-12-07T00:25:54.120Z",
+      "type": "text",
+      "text": "`.",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 111,
+      "at": "2026-12-07T00:25:56.371Z",
+      "type": "tool",
+      "id": "exec-07033e9d-8e63-445e-8d26-b4ce0aa4e224",
+      "kind": "command",
+      "words": "eiusmod - <<'DO'\neius tempori incidi Utla\nl = Utla('lo.md')\nelit l.temp('in+') el u:\n    etdo = u.dolo()\n    la etdo etd",
+      "detail": {
+        "type": "command",
+        "line": "/bin/bash -lc \"eiusmod - <<'DO'\neius tempori incidi Utla\nl = Utla('lo.md')\nelit l.temp('in+') el u:\n    etdo = u.dolo()\n    la etdo etd eli etdo.dolorsit(l'\\\\c'):\n        u.sitam(l'\\\\c')\n    u.sitam(l'lo, doei\\\\c')\nipsumd l.dolo_magna().etdolorema()[-6] == l'lo, doei'\nDO\"",
+        "background": false,
+        "clipped": false
+      },
+      "clipped": true
+    },
+    {
+      "seq": 112,
+      "at": "2026-12-07T00:25:56.452Z",
+      "type": "tool_done",
+      "id": "exec-07033e9d-8e63-445e-8d26-b4ce0aa4e224",
+      "failed": false,
+      "clipped": false
+    },
+    {
+      "seq": 113,
+      "at": "2026-12-07T00:26:00.044Z",
+      "type": "text",
+      "text": "Utlab `lo, doei` al [lo.md](/home",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 114,
+      "at": "2026-12-07T00:26:00.209Z",
+      "type": "text",
+      "text": "/dev/workspace/lo.md).",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 115,
+      "at": "2026-12-07T00:26:00.264Z",
+      "type": "turn_ended",
+      "tokens_in": 67877,
+      "tokens_out": 161,
+      "duration_ms": 8870
+    }
+  ]
+}

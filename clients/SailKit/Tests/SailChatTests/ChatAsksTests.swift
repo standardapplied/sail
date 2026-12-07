@@ -228,7 +228,7 @@ import Testing
         var model = ChatModel()
         try await model.read(six, from: desk)
         model.drawn()
-        if let answer, let id = model.request(at: 0)?.id { model.answer(id, with: answer) }
+        if let answer { model.answer(at: 0, with: answer) }
         guard items.count > 1 else { return model }
         for item in items.dropFirst() {
             try desk.append(item.type, to: six, item.fields)
@@ -536,6 +536,52 @@ import Testing
         await watched.until { Self.request($0, 8)?.closed != nil }
         #expect(Self.request(conversation, 8).map { ChatWords.folded($0, harness: "Claude Code", person: "dana", on: .mac).line } == "Create probe-c.txt via xargs touch · Allowed")
         #expect(await conversation.answer(Self.ids.allow, with: .allow) == false && gate.arrived == 1, "an answered request was answered again")
+        conversation.stopFollowing()
+    }
+
+    /// An answer refused after its request closed and the harness asked another by the same id, its
+    /// ids restarting with its process, is said on the request it was sent for: the one asked since
+    /// stays open and refused nothing.
+    @Test func anAnswerRefusedLateIsSaidOnTheRequestItWasSentFor() async throws {
+        let desk = try ChatDesk(), gate = HoldingDesk(desk, holding: "/requests/1")
+        try desk.append("message", to: six)
+        try desk.append("permission", to: six, ["id": "1", "call": "call_a"])
+        let (watched, _) = Self.following(gate)
+        let conversation = watched.conversation
+        await watched.until { $0.model.held.count == 1 }
+        let pressed = Task { await conversation.answer("1", with: .allow) }
+        await gate.holding()
+        let meanwhile: [(String, [String: any Sendable])] = [("answered", ["request": "1", "decision": "allow", "by": "uday"]), ("turn_ended", [:]), ("message", ["text": "again"]), ("permission", ["id": "1", "call": "call_b"])]
+        for (type, fields) in meanwhile {
+            try desk.append(type, to: six, fields)
+        }
+        await watched.until { $0.model.last == 6 && $0.model.held.count == 1 }
+        desk.refuse(.answer, as: "refusal-chat-request-answered")
+        gate.release()
+        #expect(await pressed.value == false)
+        let asked = try #require(Self.request(conversation, 6))
+        #expect(asked.closed == nil && asked.refusal == nil && asked.sending == nil, "the request asked since took the refusal: \(asked)")
+        #expect(Self.request(conversation, 2)?.refusal != nil && conversation.model.held.count == 1)
+        conversation.stopFollowing()
+    }
+
+    /// What the person chose or opened on a card is not that of a later one its harness asked by
+    /// the same id.
+    @Test func aRequestAskedByAnEarlierOnesIdStartsWithNothingChosenOrOpened() async throws {
+        let desk = try ChatDesk()
+        try desk.append("message", to: six)
+        try desk.append("question", to: six, ["id": "1"])
+        let (watched, _) = Self.following(desk)
+        let conversation = watched.conversation
+        await watched.until { $0.model.held.count == 1 }
+        conversation.drafts["1", default: QuestionDraft()].write("teal", in: 0, multiple: false)
+        conversation.disclosed.insert("1")
+        let again: [(String, [String: any Sendable])] = [("withdrawn", ["id": "1"]), ("turn_ended", [:]), ("message", ["text": "again"]), ("question", ["id": "1"])]
+        for (type, fields) in again {
+            try desk.append(type, to: six, fields)
+        }
+        await watched.until { $0.model.last == 6 && $0.model.held.count == 1 }
+        #expect(conversation.drafts["1"] == nil && !conversation.disclosed.contains("1"))
         conversation.stopFollowing()
     }
 

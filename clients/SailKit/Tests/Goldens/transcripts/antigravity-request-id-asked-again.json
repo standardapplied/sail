@@ -1,0 +1,226 @@
+{
+  "ended": false,
+  "items": [
+    {
+      "seq": 1,
+      "at": "2026-12-06T00:04:00.240Z",
+      "type": "message",
+      "text": "lo",
+      "queued": false
+    },
+    {
+      "seq": 2,
+      "at": "2026-12-06T00:04:01.496Z",
+      "type": "session",
+      "model": "gemini-4-hydrogen",
+      "mode": "default",
+      "commands": [],
+      "skills": [],
+      "clipped": false
+    },
+    {
+      "seq": 3,
+      "at": "2026-12-06T00:04:03.186Z",
+      "type": "text",
+      "text": "Ip! Dol sit A cons adi elits?",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 4,
+      "at": "2026-12-06T00:04:03.191Z",
+      "type": "turn_ended",
+      "tokens_in": 9824,
+      "tokens_out": 36,
+      "duration_ms": 0
+    },
+    {
+      "seq": 5,
+      "at": "2026-12-06T20:06:57.520Z",
+      "type": "message",
+      "text": "seddoe d eius tempor incid.md ut lab workspace etd dol incid magna aliq ut lo",
+      "queued": false
+    },
+    {
+      "seq": 6,
+      "at": "2026-12-06T20:06:58.508Z",
+      "type": "session",
+      "model": "gemini-4-hydrogen",
+      "mode": "default",
+      "commands": [],
+      "skills": [],
+      "clipped": false
+    },
+    {
+      "seq": 7,
+      "at": "2026-12-06T20:07:00.438Z",
+      "type": "tool",
+      "id": "call_17754462691461843919",
+      "kind": "edit",
+      "words": "Ipsu incid.md",
+      "detail": {
+        "type": "edit",
+        "changes": [
+          {
+            "kind": "change",
+            "path": "/home/dev/workspace/incid.md",
+            "after": "incid magna\n",
+            "everywhere": false,
+            "clipped": false
+          }
+        ]
+      },
+      "clipped": false
+    },
+    {
+      "seq": 8,
+      "at": "2026-12-06T20:07:00.446Z",
+      "type": "permission",
+      "id": "1",
+      "call": "call_17754462691461843919",
+      "kind": "edit",
+      "words": "Ipsu incid.md",
+      "detail": {
+        "type": "edit",
+        "changes": [
+          {
+            "kind": "change",
+            "path": "/home/dev/workspace/incid.md",
+            "after": "incid magna\n",
+            "everywhere": false,
+            "clipped": false
+          }
+        ]
+      },
+      "always": [],
+      "clipped": false
+    },
+    {
+      "seq": 9,
+      "at": "2026-12-06T20:07:04.678Z",
+      "type": "answered",
+      "request": "1",
+      "decision": "allow",
+      "by": "dana"
+    },
+    {
+      "seq": 10,
+      "at": "2026-12-06T20:07:04.700Z",
+      "type": "tool_done",
+      "id": "call_17754462691461843919",
+      "failed": false,
+      "clipped": false
+    },
+    {
+      "seq": 11,
+      "at": "2026-12-06T20:07:05.928Z",
+      "type": "text",
+      "text": "Dolorsi [incid.md",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 12,
+      "at": "2026-12-06T20:07:06.017Z",
+      "type": "text",
+      "text": "](eius:///home/dev/workspace/incid.md) sita `incid magna`.",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 13,
+      "at": "2026-12-06T20:07:06.098Z",
+      "type": "turn_ended",
+      "tokens_in": 20263,
+      "tokens_out": 149,
+      "duration_ms": 0
+    },
+    {
+      "seq": 14,
+      "at": "2026-12-07T00:24:09.868Z",
+      "type": "message",
+      "text": "ametco lab eius etd cons adi, elitse Ip, Sedd",
+      "queued": false
+    },
+    {
+      "seq": 15,
+      "at": "2026-12-07T00:24:10.928Z",
+      "type": "session",
+      "model": "gemini-4-hydrogen",
+      "mode": "default",
+      "commands": [],
+      "skills": [],
+      "clipped": false
+    },
+    {
+      "seq": 16,
+      "at": "2026-12-07T00:24:12.837Z",
+      "type": "tool",
+      "id": "call_11644091261298807617",
+      "kind": "other",
+      "words": "Ipsu incid.md",
+      "detail": {
+        "type": "other",
+        "name": "read_file",
+        "input": "{\"Doei\": \"/home/dev/workspace/incid.md\"}",
+        "clipped": false
+      },
+      "clipped": false
+    },
+    {
+      "seq": 17,
+      "at": "2026-12-07T00:24:12.847Z",
+      "type": "tool_done",
+      "id": "call_11644091261298807617",
+      "output": "Eiusmod tempo 6-6 ut 6\n6: incid magna",
+      "failed": false,
+      "clipped": false
+    },
+    {
+      "seq": 18,
+      "at": "2026-12-07T00:24:26.359Z",
+      "type": "tool",
+      "id": "call_6675321250715213356",
+      "kind": "edit",
+      "words": "Ipsu incid.md",
+      "detail": {
+        "type": "edit",
+        "changes": [
+          {
+            "kind": "change",
+            "path": "/home/dev/workspace/incid.md",
+            "before": "incid magna",
+            "after": "incid magna\nIp, Sedd",
+            "everywhere": false,
+            "clipped": false
+          }
+        ]
+      },
+      "clipped": false
+    },
+    {
+      "seq": 19,
+      "at": "2026-12-07T00:24:26.367Z",
+      "type": "permission",
+      "id": "1",
+      "call": "call_6675321250715213356",
+      "kind": "edit",
+      "words": "Ipsu incid.md",
+      "detail": {
+        "type": "edit",
+        "changes": [
+          {
+            "kind": "change",
+            "path": "/home/dev/workspace/incid.md",
+            "before": "incid magna",
+            "after": "incid magna\nIp, Sedd",
+            "everywhere": false,
+            "clipped": false
+          }
+        ]
+      },
+      "always": [],
+      "clipped": false
+    }
+  ]
+}

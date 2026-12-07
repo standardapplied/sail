@@ -251,8 +251,9 @@ public final class ChatConversation {
     /// Takes `read`; a turn of the message this pane sent last coming back signed out asks for
     /// the sign-in, holding that message and those signed out before it.
     private func take(_ read: ChatRead) {
-        let asked = model.signInAsked
+        let asked = model.signInAsked, before = model.rows.count
         model.take(read)
+        forgetChoices(asked: before ..< model.rows.count)
         rememberModels()
         for entry in model.unsent where entry.maybeSent {
             attachments?.forget(entry.attachments)
@@ -265,6 +266,15 @@ public final class ChatConversation {
             }
         }
         onChange()
+    }
+
+    /// A request asked in `rows` may take the id of one asked before it, its harness's ids
+    /// restarting with its process: what the person chose or opened on that one is not its own.
+    private func forgetChoices(asked rows: Range<Int>) {
+        for id in rows.compactMap({ model.request(at: $0)?.id }) {
+            drafts[id] = nil
+            disclosed.remove(id)
+        }
     }
 
     /// What a sign-in sends again for the signed-out line at `row`.
@@ -527,19 +537,21 @@ public final class ChatConversation {
         }
     }
 
-    /// Answers request `id` with `answer`, as the person pressed it: sending until the log says it
-    /// was answered; false, the server's words on its card, when it was not taken; false at once
-    /// for one closed or being answered, which a second press reaches before its card is drawn.
+    /// Answers request `id`, the one held, with `answer`, as the person pressed it: sending until
+    /// the log says it was answered; false, the server's words on its card, when it was not taken;
+    /// false at once for one closed or being answered, which a second press reaches before its
+    /// card is drawn. Its row is found once: by the time the server answers, another request may
+    /// be asked by the same id.
     @discardableResult
     public func answer(_ id: String, with answer: ChatAnswer) async -> Bool {
-        guard let chat, let request = model.request(id), request.closed == nil, request.sending == nil, let client = client() else { return false }
-        model.answer(id, with: answer)
+        guard let chat, let row = model.row(of: id), let request = model.request(at: row), request.closed == nil, request.sending == nil, let client = client() else { return false }
+        model.answer(at: row, with: answer)
         onChange()
         do throws(SailError) {
             _ = try await client.send(.answer(id, chat: chat, with: answer))
             return true
         } catch {
-            model.notAnswered(id, error)
+            model.notAnswered(at: row, error)
             onChange()
             return false
         }

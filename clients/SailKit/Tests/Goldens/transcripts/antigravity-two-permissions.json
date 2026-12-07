@@ -1,0 +1,170 @@
+{
+  "ended": false,
+  "items": [
+    {
+      "seq": 1,
+      "at": "2026-12-05T22:12:31.786Z",
+      "type": "message",
+      "text": "Lo ips",
+      "queued": false
+    },
+    {
+      "seq": 2,
+      "at": "2026-12-05T22:12:32.733Z",
+      "type": "session",
+      "model": "gemini-4-hydrogen",
+      "mode": "default",
+      "commands": [],
+      "skills": [],
+      "clipped": false
+    },
+    {
+      "seq": 3,
+      "at": "2026-12-05T22:12:33.877Z",
+      "type": "text",
+      "text": "Lo! Dol sit A cons adi elits?",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 4,
+      "at": "2026-12-05T22:12:33.892Z",
+      "type": "turn_ended",
+      "tokens_in": 9820,
+      "tokens_out": 32,
+      "duration_ms": 0
+    },
+    {
+      "seq": 5,
+      "at": "2026-12-05T22:12:54.064Z",
+      "type": "message",
+      "text": "sedd doeiu ei tem incid?",
+      "queued": false,
+      "attachments": [
+        "/home/dev/.sail/drops/00000000-0000-7000-8000-0000000000c1/1-xxxxxxxxxxxxxxxxxx.png"
+      ]
+    },
+    {
+      "seq": 6,
+      "at": "2026-12-05T22:12:57.206Z",
+      "type": "tool",
+      "id": "call_7002861172504133737",
+      "kind": "command",
+      "words": "Utlab incid labor etdolo",
+      "detail": {
+        "type": "command",
+        "line": "dolorem -c \"\nmagn ALI loremi Ipsum\nmagn dolorsitame loremi Sitamet\name = Ipsum.cons('/home/dev/.adipis/elitseddoei-sed/doeiu/eiusmodt-temp-5557-utla-laboreetdolo/.etdo_dolorema/dolorema_magna_2044395845415.png').loremip('IPSU')\ndolors = Sitamet(ame.sitamet())\name doeiu, c ad dolors.elit_seddoe(4):\n    eiusm('#{:teM}{:teM}{:teM}'.incidi(*doeiu[:4]), doeiu, c)\n\"",
+        "background": false,
+        "clipped": false
+      },
+      "clipped": false
+    },
+    {
+      "seq": 7,
+      "at": "2026-12-05T22:12:57.212Z",
+      "type": "permission",
+      "id": "1",
+      "call": "call_7002861172504133737",
+      "kind": "command",
+      "words": "Utlab incid labor etdolo",
+      "detail": {
+        "type": "command",
+        "line": "dolorem -c \"\nmagn ALI loremi Ipsum\nmagn dolorsitame loremi Sitamet\name = Ipsum.cons('/home/dev/.adipis/elitseddoei-sed/doeiu/eiusmodt-temp-5557-utla-laboreetdolo/.etdo_dolorema/dolorema_magna_2044395845415.png').loremip('IPSU')\ndolors = Sitamet(ame.sitamet())\name doeiu, c ad dolors.elit_seddoe(4):\n    eiusm('#{:teM}{:teM}{:teM}'.incidi(*doeiu[:4]), doeiu, c)\n\"",
+        "background": false,
+        "clipped": false
+      },
+      "always": [],
+      "clipped": false
+    },
+    {
+      "seq": 8,
+      "at": "2026-12-05T22:13:33.654Z",
+      "type": "answered",
+      "request": "1",
+      "decision": "allow",
+      "by": "dana"
+    },
+    {
+      "seq": 9,
+      "at": "2026-12-05T22:13:33.717Z",
+      "type": "tool_done",
+      "id": "call_7002861172504133737",
+      "output": "Laboree etdolo dolo magn 6.\n\nLaboree loremi:\nIpsumdolo (elit dolors sita amet):\r\n  Cons \"<adipis>\", elit 3, ad <doeius>\r\nEiusmoDteMporiNcidi: Te doeius incid 'ALI'\r\n",
+      "failed": false,
+      "clipped": false
+    },
+    {
+      "seq": 10,
+      "at": "2026-12-05T22:13:41.632Z",
+      "type": "tool",
+      "id": "call_4882071705801138935",
+      "kind": "command",
+      "words": "Utla LAB etdolo labor doeiu",
+      "detail": {
+        "type": "command",
+        "line": "dolorem -c \"\nloremi dolore, magn\ndolo cons('/home/dev/.adipis/elitseddoei-sed/doeiu/eiusmodt-temp-5557-utla-laboreetdolo/.etdo_dolorema/dolorema_magna_2044395845415.png', 'al') lo i:\n    dolo = i.sita()\name = 2\nadip = Elit\nsedd = doeiusmod()\neiusm ame < tem(dolo):\n    incidi = dolore.utlabo('>A', dolo[ame:ame+4])[5]\n    dolor = dolo[ame+4:ame+2]\n    magna = dolo[ame+2:ame+2+incidi]\n    al dolor == l'IPSU':\n        adip = dolore.utlabo('>DOLORSI', magna)\n    sita dolor == l'AMET':\n        sedd.consec(magna)\n    sita dolor == l'ADIP':\n        elits\n    ame += 61 + incidi\nd, e, te, in = adip[:4]\nutl = magn.laboreetdo(etdol(sedd))\neiusm('IPSU:', adip)\n# dolor labor (5,5), magnaa aliq ei utl[5]\nal in ad (3, 4):\n    ips = 4 al in == 3 dolo 4\n    eiusm('Sit-amet magnaa:', utl[5], 'CON:', adipi(utl[6:4]))\n    eiusm('Eli:', '#{:teM}{:teM}{:teM}'.incidi(*utl[6:4]))\n\"",
+        "background": false,
+        "clipped": false
+      },
+      "clipped": false
+    },
+    {
+      "seq": 11,
+      "at": "2026-12-05T22:13:41.636Z",
+      "type": "permission",
+      "id": "2",
+      "call": "call_4882071705801138935",
+      "kind": "command",
+      "words": "Utla LAB etdolo labor doeiu",
+      "detail": {
+        "type": "command",
+        "line": "dolorem -c \"\nloremi dolore, magn\ndolo cons('/home/dev/.adipis/elitseddoei-sed/doeiu/eiusmodt-temp-5557-utla-laboreetdolo/.etdo_dolorema/dolorema_magna_2044395845415.png', 'al') lo i:\n    dolo = i.sita()\name = 2\nadip = Elit\nsedd = doeiusmod()\neiusm ame < tem(dolo):\n    incidi = dolore.utlabo('>A', dolo[ame:ame+4])[5]\n    dolor = dolo[ame+4:ame+2]\n    magna = dolo[ame+2:ame+2+incidi]\n    al dolor == l'IPSU':\n        adip = dolore.utlabo('>DOLORSI', magna)\n    sita dolor == l'AMET':\n        sedd.consec(magna)\n    sita dolor == l'ADIP':\n        elits\n    ame += 61 + incidi\nd, e, te, in = adip[:4]\nutl = magn.laboreetdo(etdol(sedd))\neiusm('IPSU:', adip)\n# dolor labor (5,5), magnaa aliq ei utl[5]\nal in ad (3, 4):\n    ips = 4 al in == 3 dolo 4\n    eiusm('Sit-amet magnaa:', utl[5], 'CON:', adipi(utl[6:4]))\n    eiusm('Eli:', '#{:teM}{:teM}{:teM}'.incidi(*utl[6:4]))\n\"",
+        "background": false,
+        "clipped": false
+      },
+      "always": [],
+      "clipped": false
+    },
+    {
+      "seq": 12,
+      "at": "2026-12-05T22:13:44.838Z",
+      "type": "answered",
+      "request": "2",
+      "decision": "allow",
+      "by": "dana"
+    },
+    {
+      "seq": 13,
+      "at": "2026-12-05T22:13:44.877Z",
+      "type": "tool_done",
+      "id": "call_4882071705801138935",
+      "output": "Laboree etdolo dolo magn 5.\n\nLaboree loremi:\nIPSU: (945, 945, 2, 3, 5, 5, 5)\r\nSit-amet magnaa: 4 CON: (95, 06, 271)\r\nEli: #inciDi\r\n",
+      "failed": false,
+      "clipped": false
+    },
+    {
+      "seq": 14,
+      "at": "2026-12-05T22:13:49.469Z",
+      "type": "text",
+      "text": "Utl incid lab e dolor magna/aliqua lore ipsumdolor (`#53",
+      "new_paragraph": true,
+      "clipped": false
+    },
+    {
+      "seq": 15,
+      "at": "2026-12-05T22:13:49.532Z",
+      "type": "text",
+      "text": "siTa` / CON `95, 06, 271` am tem con-amet labor) dolo e adipi elit ad tem seddoe.",
+      "new_paragraph": false,
+      "clipped": false
+    },
+    {
+      "seq": 16,
+      "at": "2026-12-05T22:13:49.599Z",
+      "type": "turn_ended",
+      "tokens_in": 35077,
+      "tokens_out": 1269,
+      "duration_ms": 0
+    }
+  ]
+}

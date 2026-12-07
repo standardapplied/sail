@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 
 /**
  * One chat's log, as its host writes it: each entry, an agent's {@link ChatItem} or Sail's own
@@ -319,11 +320,15 @@ final class ChatLog {
   }
 
   /**
-   * What the log says of the request {@code id}: its asking, the person's answer and its
-   * withdrawal, as logged, oldest first; none when the agent never asked it here.
+   * What the log says of the request {@code id} last asked: its asking, the person's answer and its
+   * withdrawal, as logged, oldest first; none when the agent never asked it here. A harness's
+   * request ids may restart with its process, so an earlier request asked by the same id says
+   * nothing of this one.
    */
   List<ChatStore.Item> about(String id) {
-    return store.naming(session, id, REQUEST);
+    var named = store.naming(session, id, REQUEST);
+    var asked = IntStream.range(0, named.size()).filter(i -> asks(named.get(i))).max().orElse(0);
+    return named.subList(asked, named.size());
   }
 
   /** Whether {@code item}, of {@link #about}, is the asking of its request. */

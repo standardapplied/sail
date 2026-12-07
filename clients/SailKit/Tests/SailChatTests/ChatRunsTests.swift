@@ -164,6 +164,15 @@ import Testing
         #expect(Self.places(sub).last == Place.row, "a sub-agent's permission, whose call's row the conversation does not draw, left its line")
     }
 
+    /// A call asked about again after its row took the first answer keeps the second asking a card:
+    /// only the answered permission its row says is folded.
+    @Test func aCallAskedAboutAgainKeepsItsSecondCard() async throws {
+        let answered: [Item] = [("permission", ["id": "1"]), ("answered", ["request": "1", "decision": "allow"])]
+        let model = try await Self.model(Self.go, [("tool", [:])], answered, [("permission", ["id": "2"])])
+        #expect(model.rows[1].tool?.permission?.id == "1" && model.rows[3].kind.asks)
+        #expect(Self.places(model)[3] == Place.row, "the second asking was folded away")
+    }
+
     /// A run's words: each kind in the order it first came, counted, a file once however often it
     /// was edited or read, and named where there is one.
     @Test func aRunSaysItsStepsByKindAndCount() throws {
