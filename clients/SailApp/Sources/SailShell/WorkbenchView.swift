@@ -89,6 +89,9 @@ public final class WorkbenchView: NSView {
     }
     /// Restart, on the toast that says a release is ready.
     package var onRestart: @MainActor () -> Void = {}
+    /// A runner's terminal attached again after its connection dropped, as when its server
+    /// restarted for an upgrade.
+    package var onReconnected: @MainActor () -> Void = {}
     /// How a tab's drops wait before a toast says one runs, and how its toasts wait while one
     /// says a result.
     package var dropWait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) } {
@@ -846,6 +849,7 @@ public final class WorkbenchView: NSView {
         switch event {
         case .phase(.attached):
             runnerTabsChanged(in: view.place)
+            if view.place.onRunner, view.attaches > 1 { onReconnected() }
         case let .screen(.title(title)):
             model.setTitle(title, of: view.id)
             showTitles()

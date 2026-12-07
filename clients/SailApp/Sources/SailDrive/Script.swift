@@ -911,6 +911,8 @@ struct Step: Decodable {
     var tabsMenuShot: String?
     /// The menu bar's Window menu lists this many tabs, each as the count's menu lists it.
     var windowMenuTabs: Int?
+    /// The menu bar's Sail menu starts with these items, a separator said as "".
+    var appMenu: [String]?
 
     /// The workbench: panes in each tab, the selected tab and focused pane (from 0, reading order),
     /// the selected tab's pane frames as fractions of its room `[x, y, width, height]`, and points

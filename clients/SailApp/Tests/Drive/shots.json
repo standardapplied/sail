@@ -62,6 +62,7 @@
   {"name": "st-the-usual-window-for-the-tenth", "resize": [1180, 800]},
   {"name": "st-the-tenth-chosen", "tabsMenu": 12, "chooseTab": 10},
   {"name": "st-the-window-menu-lists-twelve", "windowMenuTabs": 12},
+  {"name": "st-the-sail-menu-starts-with-about-and-updates", "appMenu": ["About Sail", "Check for Updates", ""]},
   {"name": "st-the-tenth-selected", "shot": "strip-tenth"},
   {"name": "st-wide", "resize": [1600, 800]},
   {"name": "st-twelve-tabs-wide", "shot": "strip-twelve-wide"},

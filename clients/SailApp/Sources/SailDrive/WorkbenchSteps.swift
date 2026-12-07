@@ -118,6 +118,11 @@ extension Driver {
             let said = Self.said(tabs), wanted = Self.said(workbench.tabItems())
             return (tabs.count == listed && said == wanted, "the Window menu lists " + said.joined(separator: " | ") + (said == wanted ? "" : "; the count's: " + wanted.joined(separator: " | ")))
         }
+        if let leading = step.appMenu {
+            let items = NSApp.mainMenu?.items.first?.submenu?.items ?? []
+            let said = items.prefix(leading.count).map { $0.isSeparatorItem ? "" : $0.title }
+            return (said == leading, "the Sail menu starts " + said.joined(separator: " | "))
+        }
         if let name = step.shotMenu {
             return await inBothLooks(name) { file in await self.captureWithTheMenuOpen(to: file) }
         }

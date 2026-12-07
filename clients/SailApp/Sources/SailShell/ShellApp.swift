@@ -66,6 +66,19 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var fitting = false
     /// What keeps a release of the app at its control plane's release; none for any other build.
     package private(set) var updates: AppUpdate?
+    /// A release staged, said over Workspaces and Account as Sessions says it over its tabs: every
+    /// launch opens on Workspaces, where the launch's check stages it.
+    package let news: ToastStack
+    /// How the app waits between checks of its control plane's release while it runs: what a test
+    /// holds. Taken when the app starts to follow its control plane (``follow(_:)``).
+    package var updateWait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    /// How long after one check of the control plane's release the next is asked.
+    static let updateEvery = Duration.seconds(6 * 60 * 60)
+    private var rechecking: Task<Void, Never>?
+    /// The check Check for Updates asked, until it is answered: what a test awaits.
+    package private(set) var askedForUpdates: Task<Void, Never>?
+    /// The sheet `tell` showed last: what a test reads, AppKit's own views differing by release.
+    package private(set) var told: NSAlert?
     /// Whether the quit under way was asked by Restart, so the app opens again once it has quit.
     package private(set) var restarting = false
     /// Opens the app again once it has quit: what a test watches.
@@ -128,6 +141,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         rail = Rail(look: look)
         cardEdge = CardEdge(look: look)
         userMenu = UserMenu(look: look, mono: labels)
+        news = ToastStack(look: look)
         self.defaults = defaults
         super.init()
         compose()
@@ -262,15 +276,132 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if restarting { relaunch(updates.installed) }
     }
 
-    /// Keeps this app at the release of the control plane it is signed in to: a release staged is
-    /// said over the tabs, and its Restart quits, asking first what any quit asks.
+    /// Keeps this app at the release of the control plane it is signed in to, checked at each answer
+    /// of who is signed in: at launch, at each activation, when a runner's terminal attaches again
+    /// after a drop (its server restarted for an upgrade), and every ``updateEvery`` while the app
+    /// runs. A release staged is said wherever the person is, and its Restart quits, asking first
+    /// what any quit asks.
     package func follow(_ updates: AppUpdate?) {
         self.updates = updates
-        updates?.onStaged = { [weak self] in self?.thisMac.updateReady = $0 }
+        updates?.onStaged = { [weak self] in self?.ready($0) }
         thisMac.onRestart = { [weak self] in
             self?.restarting = true
             self?.terminateAgain()
         }
+        rechecking?.cancel()
+        rechecking = nil
+        thisMac.onReconnected = {}
+        guard updates != nil else { return }
+        thisMac.onReconnected = { [weak self] in self?.askWhoIsSignedIn() }
+        rechecking = Task { [weak self, updateWait] in
+            while (try? await updateWait(Self.updateEvery)) != nil {
+                guard let self else { return }
+                askWhoIsSignedIn()
+            }
+        }
+    }
+
+    /// Release `version` is staged: said over the tabs, and over whichever section is shown.
+    private func ready(_ version: String) {
+        thisMac.updateReady = version
+        sayNews(atOnce: false)
+    }
+
+    /// The release staged, said over Workspaces and Account; in Sessions the tabs' stack says it,
+    /// over the selected tab with its drops.
+    private func sayNews(atOnce: Bool) {
+        let ready = rail.selected == .sessions ? nil : thisMac.updateReady
+        news.userInterfaceLayoutDirection = content.userInterfaceLayoutDirection
+        news.show(ready.map { [ToastStack.Item(id: WorkbenchView.updateToast, says: WorkbenchView.ready($0))] } ?? [], atOnce: atOnce)
+    }
+
+    /// Check for Updates: who is signed in asked, then the release their control plane runs checked
+    /// (or the check under way awaited); a release found is said by its toast, as every check's
+    /// is, and up to date or not checked, why, in a sheet. One is asked at a time.
+    @objc func checkForUpdates(_: Any?) {
+        guard let updates, updatesOff == nil, askedForUpdates == nil else { return }
+        askedForUpdates = Task { [weak self] in
+            await self?.checking?.value
+            await self?.flow.refresh()
+            guard let self else { return }
+            let outcome = await outcome(of: updates)
+            askedForUpdates = nil
+            say(outcome)
+        }
+    }
+
+    /// Why Check for Updates is off now, nil while it is on: a build that is no release never
+    /// updates itself, and signed out there is no control plane whose release to follow.
+    var updatesOff: String? {
+        if updates == nil { return AppUpdate.notARelease }
+        if flow.standing == nil { return "Sail follows the release of the control plane you sign in to." }
+        return nil
+    }
+
+    /// What a check of `updates` comes to now, as the control plane last answered who is signed in.
+    private func outcome(of updates: AppUpdate) async -> AppUpdate.Outcome {
+        guard let standing = flow.standing else { return .failed(SignIn.signedOut.lines.joined(separator: " ")) }
+        switch standing.whoami {
+        case let .success(whoami):
+            return await updates.check(server: whoami.version).value
+        case let .failure(refusal):
+            let lines = refusal.reason == .unreachable ? AccountPage.unreachable(at: standing.controlPlane.named, on: .mac) : refusal.lines(on: .mac)
+            return .failed(lines.joined(separator: " "))
+        }
+    }
+
+    /// What a check the person asked for came to, said.
+    private func say(_ outcome: AppUpdate.Outcome) {
+        switch outcome {
+        case let .ready(version): ready(version)
+        case let .current(version): tell("Sail \(version) is up to date", "It is the release your control plane runs.")
+        case let .failed(why): tell("Sail could not check for updates", why)
+        }
+    }
+
+    /// `title` and `detail` in a sheet over the window, brought to the front, with OK.
+    private func tell(_ title: String, _ detail: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.addButton(withTitle: "OK")
+        told = alert
+        window.makeKeyAndOrderFront(nil)
+        alert.beginSheetModal(for: window)
+    }
+
+    /// About Sail: AppKit's panel, saying this build (``aboutVersion(_:)``) and, signed in, the
+    /// release the control plane runs.
+    @objc func showAbout(_: Any?) {
+        NSApp.orderFrontStandardAboutPanel(options: aboutOptions())
+    }
+
+    /// What About Sail's panel says beyond AppKit's own (the name, the icon, the copyright), for a
+    /// bundle whose Info.plist is `info`.
+    func aboutOptions(_ info: [String: Any] = Bundle.main.infoDictionary ?? [:]) -> [NSApplication.AboutPanelOptionKey: Any] {
+        var options: [NSApplication.AboutPanelOptionKey: Any] = [:]
+        if let about = Self.aboutVersion(info) {
+            options[.applicationVersion] = about.version
+            options[.version] = about.build
+        }
+        if let standing = flow.standing, let server = (try? standing.whoami.get())?.version {
+            let centred = NSMutableParagraphStyle()
+            centred.alignment = .center
+            options[.credits] = NSAttributedString(
+                string: "\(standing.controlPlane.named) runs Sail \(server).",
+                attributes: [.font: NSFont.interface(.label), .foregroundColor: NSColor(look.textSecondary), .paragraphStyle: centred]
+            )
+        }
+        return options
+    }
+
+    /// What About Sail says this build is: a release by its number, its build after it; any other
+    /// build by the release it comes after (CHANGELOG.md's newest, as ci/bundle writes it), its
+    /// build said to be no release; nil for a bundle that names no version, leaving AppKit's own.
+    static func aboutVersion(_ info: [String: Any]) -> (version: String, build: String)? {
+        guard let version = info["CFBundleShortVersionString"] as? String, !version.isEmpty else { return nil }
+        let build = info["CFBundleVersion"] as? String ?? "0", release = info[AppUpdate.releaseKey] as? String ?? ""
+        return release.isEmpty ? (version, "\(build), not a release") : (release, build)
     }
 
     /// File ▸ Download reaches the app only where neither the tree nor an open file holds the
@@ -292,6 +423,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         welcome.isHidden = item != .workspaces || !welcoming
         account.isHidden = item != .account
         rail.show(item)
+        sayNews(atOnce: true)
         paintChrome()
         thisMac.connectFiles()
         switch item {
@@ -374,7 +506,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Workspaces.
     private func standing(_ signedIn: SignedIn?, byAPerson: Bool) {
         let person = WorkspacesModel.Person(signedIn)
-        if let version = signedIn.flatMap({ try? $0.whoami.get() })?.version { updates?.check(server: version) }
+        if let whoami = signedIn.flatMap({ try? $0.whoami.get() }) { updates?.check(server: whoami.version) }
         workspaces.client = flow.client()
         workspaces.person = person
         takePreference(defaults.string(forKey: Self.chosenKey(person, Self.preferenceKind)).flatMap(FormPreference.init(rawValue:)))
@@ -469,6 +601,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         welcome.look = look
         workspaces.look = look
         thisMac.look = look
+        news.look = look
         paintChrome()
     }
 
@@ -719,6 +852,14 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             side.isHidden = true
             content.addSubview(side)
         }
+        news.frame = content.bounds
+        news.autoresizingMask = [.width, .height]
+        content.addSubview(news)
+        news.onAction = { [weak self] _ in self?.thisMac.onRestart() }
+        news.onClose = { [weak self] _ in
+            self?.thisMac.updateReady = nil
+            self?.sayNews(atOnce: false)
+        }
         thisMac.strip.showsTabs = false
         window.contentView = root
         let belowTheTitleBar = (window.contentLayoutGuide as? NSLayoutGuide)?.topAnchor ?? root.topAnchor
@@ -832,6 +973,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let terminals = thisMac
         let app: [NSMenuItem] = [
+            item("About \(Self.title)", #selector(ShellApp.showAbout(_:)), "", target: self),
+            item("Check for Updates", #selector(ShellApp.checkForUpdates(_:)), "", target: self), .separator(),
             item("Account", #selector(ShellApp.showAccount(_:)), ",", target: self),
             item("Sign Out", #selector(AccountPane.signOutHere(_:)), "", target: account), .separator(),
             item("Quit \(Self.title)", #selector(NSApplication.terminate(_:)), "q"),
@@ -936,9 +1079,15 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
 extension ShellApp: NSMenuItemValidation {
     /// View ▸ ⌃⌘S says what it will do right now, and is off, with its reason, where it does nothing;
-    /// File ▸ Add Workspace is off while Workspaces shows no workspace of this Mac's (signed out).
+    /// File ▸ Add Workspace is off while Workspaces shows no workspace of this Mac's (signed out);
+    /// Sail ▸ Check for Updates is off, with its reason, for a build that is no release or while
+    /// no one is signed in.
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(addWorkspace(_:)) { return workspaces.addsWorkspaces }
+        if item.action == #selector(checkForUpdates(_:)) {
+            item.toolTip = updatesOff
+            return updatesOff == nil
+        }
         if item.action == #selector(downloadFiles(_:)) {
             item.title = FilesPanel.download
             return false

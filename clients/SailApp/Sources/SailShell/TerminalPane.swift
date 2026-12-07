@@ -50,8 +50,12 @@ public final class TerminalPane: NSView {
     /// How many items its session's drops folder was sent, so the next ones are numbered on.
     var taken = 0
     let dropEdge = DropEdge()
+    /// How many times the session attached: more than once, it lost its connection and got it back.
+    public private(set) var attaches = 0
     /// Whether the session was ever attached: a tab refused before then holds none.
-    public private(set) var attachedOnce = false
+    public var attachedOnce: Bool {
+        attaches > 0
+    }
     /// The end under way, nil once it answered.
     private var ending: Task<EndOutcome, Never>?
     /// Waits out ``endingSaidAfter``; a test holds it.
@@ -343,7 +347,7 @@ public final class TerminalPane: NSView {
         if case .phase(.ended) = event { terminal.inert = true } else if case .phase(.attached) = event { terminal.inert = false }
         switch event {
         case .phase(.attached):
-            attachedOnce = true
+            attaches += 1
             banner.hide()
         case let .writerChanged(writer, yours) where place.onRunner && !person.isEmpty:
             showKeyboard(writer, yours: yours)

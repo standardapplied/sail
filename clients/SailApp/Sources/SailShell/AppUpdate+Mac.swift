@@ -13,9 +13,14 @@ extension AppUpdate {
     /// with a team, as a CI build, a person's own build and an ad hoc signature are, which never
     /// update themselves.
     static func of(_ bundle: Bundle) -> AppUpdate? {
-        guard let own = bundle.object(forInfoDictionaryKey: releaseKey) as? String, !own.isEmpty,
-              let requirement = requirement(team: runningTeam(), identifier: bundle.bundleIdentifier)
-        else { return nil }
+        guard let own = bundle.object(forInfoDictionaryKey: releaseKey) as? String, !own.isEmpty else {
+            updateLog.notice("this build is no release: it never updates itself")
+            return nil
+        }
+        guard let requirement = requirement(team: runningTeam(), identifier: bundle.bundleIdentifier) else {
+            updateLog.error("release \(own, privacy: .public) is signed with no team: it never updates itself")
+            return nil
+        }
         return AppUpdate(own: own, installed: bundle.bundleURL, seams: .mac(requirement))
     }
 

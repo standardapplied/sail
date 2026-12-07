@@ -14,11 +14,12 @@ import Testing
     final class Release: Sendable {
         let root: URL
         let asked = Mutex<[URL]>([]), logged = Mutex<[String]>([])
-        let missing: Bool, trusted: Bool
+        let missing: Bool, unpacks: Bool, trusted: Bool
 
-        init(version: String, says: String? = nil, digest: String? = nil, missing: Bool = false, trusted: Bool = true) throws {
+        init(version: String, says: String? = nil, digest: String? = nil, missing: Bool = false, unpacks: Bool = true, trusted: Bool = true) throws {
             root = FileManager.default.temporaryDirectory.appending(path: "app-update-\(UUID().uuidString)")
             self.missing = missing
+            self.unpacks = unpacks
             self.trusted = trusted
             let zip = Data("the zip of \(version)".utf8)
             try FileManager.default.createDirectory(at: root.appending(path: "Sail.app/Contents"), withIntermediateDirectories: true)
@@ -43,6 +44,7 @@ import Testing
                 try FileManager.default.copyItem(at: root.appending(path: url.pathExtension == "sha256" ? "sha256" : "zip"), to: copy)
                 return copy
             }, unpack: { [self] _, folder in
+                if !unpacks { throw CocoaError(.fileReadCorruptFile) }
                 try FileManager.default.copyItem(at: root.appending(path: "Sail.app"), to: folder.appending(path: "Sail.app"))
             }, trusted: { [self] _ in trusted }, log: { [self] line in logged.withLock { $0.append(line) } })
         }
@@ -50,7 +52,13 @@ import Testing
         var fetched: [String] {
             asked.withLock { $0.map(\.absoluteString) }
         }
+
+        var said: [String] {
+            logged.withLock { $0 }
+        }
     }
+
+    static let fetching = "the control plane runs 0.81.0 and this app 0.80.0: fetching it"
 
     nonisolated static func info(_ release: String) throws -> Data {
         try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": release, "SailRelease": release], format: .xml, options: 0)
@@ -106,78 +114,95 @@ import Testing
         let update = AppUpdate(own: "0.80.0", installed: installed, seams: release.seams)
         var told: [String] = []
         update.onStaged = { told.append($0) }
-        await update.check(server: "0.81.0")?.value
-        let staged = try #require(update.staged, "nothing staged: \(release.logged.withLock { $0 })")
+        #expect(await update.check(server: "0.81.0").value == .ready("0.81.0"))
+        let staged = try #require(update.staged, "nothing staged: \(release.said)")
         #expect(staged.version == "0.81.0" && told == ["0.81.0"] && Self.which(staged.bundle) == "new")
         #expect(release.fetched == [AppUpdate.zip(of: "0.81.0"), AppUpdate.digest(of: "0.81.0")].map(\.absoluteString))
         let left = try FileManager.default.contentsOfDirectory(atPath: release.root.appending(path: "fetched").path)
         #expect(left.isEmpty, "the fetched files stayed: \(left.count)")
-        #expect(update.check(server: "0.81.0") == nil && release.fetched.count == 2, "a release staged is fetched again")
-        #expect(release.logged.withLock { $0 } == ["the app's new release is ready: 17 bytes"])
+        #expect(await update.check(server: "0.81.0").value == .ready("0.81.0") && release.fetched.count == 2, "a release staged is fetched again")
+        #expect(told == ["0.81.0"] && release.said == [Self.fetching, "the app's new release is ready: 17 bytes"])
     }
 
-    @Test func versionsThatMatchOrAnAppThatIsNoReleaseFetchNothing() async throws {
+    @Test func versionsThatMatchOrAnAppThatIsNoReleaseFetchNothingAndSaySo() async throws {
         let release = try Release(version: "0.81.0"), installed = try Self.installed()
-        #expect(AppUpdate(own: "0.81.0", installed: installed, seams: release.seams).check(server: "0.81.0") == nil)
-        #expect(AppUpdate(own: nil, installed: installed, seams: release.seams).check(server: "0.81.0") == nil)
-        #expect(AppUpdate(own: "dev", installed: installed, seams: release.seams).check(server: "0.81.0") == nil)
-        #expect(release.fetched.isEmpty)
+        #expect(await AppUpdate(own: "0.81.0", installed: installed, seams: release.seams).check(server: "0.81.0").value == .current("0.81.0"))
+        for own in [nil, "dev"] {
+            let said = await AppUpdate(own: own, installed: installed, seams: release.seams).check(server: "0.81.0").value
+            #expect(said == .failed("This build of Sail is not a release, so it does not update itself."), "\(own ?? "no release"): \(said)")
+        }
+        #expect(release.fetched.isEmpty && release.said.isEmpty)
+    }
+
+    /// A control plane that says no release (one older than whoami's version, or a build of its
+    /// own) is followed nowhere: the check says so in words and in the log, fetches nothing, and
+    /// drops a release staged for another.
+    @Test(arguments: [nil, "dev"]) func aControlPlaneThatNamesNoReleaseChecksNothingAndSaysSo(_ server: String?) async throws {
+        let release = try Release(version: "0.81.0"), installed = try Self.installed()
+        let update = AppUpdate(own: "0.80.0", installed: installed, seams: release.seams)
+        await update.check(server: "0.81.0").value
+        #expect(update.staged != nil)
+        #expect(await update.check(server: server).value == .failed("Your control plane does not say which release of Sail it runs."))
+        #expect(update.staged == nil && release.fetched.count == 2 && release.said.last == "the control plane names no release: nothing checked")
     }
 
     @Test(arguments: [
-        ("a digest of other bytes", AppUpdateTests.Fault.digest, AppUpdate.Refusal.digest),
-        ("no digest at all", .notADigest, .digest),
-        ("a bundle of another release", .otherRelease, .notTheRelease),
-        ("a signature that is not the app's", .untrusted, .untrusted),
+        ("a digest of other bytes", AppUpdateTests.Fault.digest, "digest", "The download of Sail 0.81.0 is not the file its release published."),
+        ("no digest at all", .notADigest, "digest", "The download of Sail 0.81.0 is not the file its release published."),
+        ("a zip that does not unpack", .unpack, "\(CocoaError.errorDomain) \(CocoaError.fileReadCorruptFile.rawValue)", "The download of Sail 0.81.0 could not be unpacked."),
+        ("a bundle of another release", .otherRelease, "notTheRelease", "The download of Sail 0.81.0 is another release."),
+        ("a signature that is not the app's", .untrusted, "untrusted", "The download of Sail 0.81.0 is not signed as this Sail is."),
     ])
-    func aReleaseThatFailsAnyCheckIsNotStagedAndLeavesNothing(_ what: String, _ fault: Fault, _ refusal: AppUpdate.Refusal) async throws {
+    func aReleaseThatFailsAnyCheckIsNotStagedLeavesNothingAndSaysWhy(_ what: String, _ fault: Fault, _ logged: String, _ words: String) async throws {
         let release = try fault.release(), installed = try Self.installed()
         let update = AppUpdate(own: "0.80.0", installed: installed, seams: release.seams)
-        await update.check(server: "0.81.0")?.value
+        #expect(await update.check(server: "0.81.0").value == .failed(words), "\(what)")
         #expect(update.staged == nil, "\(what) was staged")
-        #expect(release.logged.withLock { $0 } == ["the app's new release was not staged after 17 bytes: \(refusal)"], "\(what)")
+        #expect(release.said == [Self.fetching, "the app's new release was not staged after 17 bytes: \(logged)"], "\(what)")
         #expect(Self.which(installed) == "old")
-        await update.check(server: "0.81.0")?.value
+        await update.check(server: "0.81.0").value
         #expect(release.fetched.count == 4, "\(what) is not tried again at the next check")
     }
 
     enum Fault: Sendable {
-        case digest, notADigest, otherRelease, untrusted
+        case digest, notADigest, unpack, otherRelease, untrusted
 
         func release() throws -> Release {
             switch self {
             case .digest: try Release(version: "0.81.0", digest: String(repeating: "0", count: 64))
             case .notADigest: try Release(version: "0.81.0", digest: "<html>sign in</html>")
+            case .unpack: try Release(version: "0.81.0", unpacks: false)
             case .otherRelease: try Release(version: "0.81.0", says: "0.79.0")
             case .untrusted: try Release(version: "0.81.0", trusted: false)
             }
         }
     }
 
-    @Test func aReleaseNotPublishedYetIsTriedAgainAtTheNextCheck() async throws {
+    @Test func aReleaseNotPublishedYetSaysSoAndIsTriedAgainAtTheNextCheck() async throws {
         let release = try Release(version: "0.81.0", missing: true), installed = try Self.installed()
         let update = AppUpdate(own: "0.80.0", installed: installed, seams: release.seams)
-        await update.check(server: "0.81.0")?.value
-        #expect(update.staged == nil && release.logged.withLock { $0 } == ["the app's new release was not staged after 0 bytes: \(URLError.errorDomain) \(URLError.fileDoesNotExist.rawValue)"])
-        await update.check(server: "0.81.0")?.value
+        #expect(await update.check(server: "0.81.0").value == .failed("Sail 0.81.0 could not be downloaded from GitHub."))
+        #expect(update.staged == nil && release.said == [Self.fetching, "the app's new release was not staged after 0 bytes: \(URLError.errorDomain) \(URLError.fileDoesNotExist.rawValue)"])
+        await update.check(server: "0.81.0").value
         #expect(release.fetched.count == 2)
     }
 
-    @Test func aCheckWhileOneIsUnderWayAsksNothingMore() async throws {
+    /// A check asked while one is under way, for any version, is answered by that one: one fetch.
+    @Test func aCheckWhileOneIsUnderWayIsAnsweredByIt() async throws {
         let release = try Release(version: "0.81.0"), installed = try Self.installed()
         let update = AppUpdate(own: "0.80.0", installed: installed, seams: release.seams)
-        let first = try #require(update.check(server: "0.81.0"))
-        #expect(update.check(server: "0.81.0") == nil && update.check(server: "0.82.0") == nil)
-        await first.value
-        #expect(update.staged?.version == "0.81.0" && release.fetched.count == 2)
+        let first = update.check(server: "0.81.0")
+        #expect(update.check(server: "0.81.0") == first && update.check(server: "0.82.0") == first && update.checking == first)
+        #expect(await first.value == .ready("0.81.0"))
+        #expect(update.staged?.version == "0.81.0" && release.fetched.count == 2 && update.checking == nil)
     }
 
     @Test func aServerBackAtTheAppsOwnReleaseDropsWhatWasStaged() async throws {
         let release = try Release(version: "0.81.0"), installed = try Self.installed()
         let update = AppUpdate(own: "0.80.0", installed: installed, seams: release.seams)
-        await update.check(server: "0.81.0")?.value
+        await update.check(server: "0.81.0").value
         let folder = try #require(update.staged).bundle.deletingLastPathComponent()
-        #expect(update.check(server: "0.80.0") == nil && update.staged == nil)
+        #expect(await update.check(server: "0.80.0").value == .current("0.80.0") && update.staged == nil)
         #expect(!FileManager.default.fileExists(atPath: folder.path), "the dropped release stayed on disk")
         #expect(!update.apply() && Self.which(installed) == "old")
     }
@@ -186,7 +211,7 @@ import Testing
         let release = try Release(version: "0.81.0"), installed = try Self.installed()
         let update = AppUpdate(own: "0.80.0", installed: installed, seams: release.seams)
         #expect(!update.apply(), "nothing staged, and yet applied")
-        await update.check(server: "0.81.0")?.value
+        await update.check(server: "0.81.0").value
         let folder = try #require(update.staged).bundle.deletingLastPathComponent()
         #expect(update.apply())
         #expect(Self.which(installed) == "new" && AppUpdate.release(of: installed) == "0.81.0")
