@@ -6,6 +6,7 @@
 package ai.singlr.sail.harness;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -110,17 +111,76 @@ class AntigravityChatTest {
   }
 
   @Test
-  void itRunsAsAgentClientProtocolOverItsPipesInTheThreeModesAWorkspaceLists() {
+  void itRunsAsAgentClientProtocolOverItsPipesInTheModesAWorkspaceListsAndItsFlag() {
     var chat = chat();
     assertEquals(List.of("agy", "acp"), chat.argv(launch("default", null, true)));
     assertEquals(
-        List.of("default", "accept-edits", "plan"),
+        List.of("default", "accept-edits", "plan", "skip-permissions"),
         chat.modes().stream().map(Harness.Mode::name).toList());
     assertEquals(
-        List.of("Asks first", "Edits freely", "Plans first"),
+        List.of("Asks first", "Edits freely", "Plans first", "Skip permissions"),
         chat.modes().stream().map(Harness.Mode::label).toList());
     assertTrue(chat.signsInInside());
     assertEquals("/login", chat.signInWord());
+  }
+
+  @Test
+  void itsFlagThatAsksNothingIsTheTerminalsOwnModeAndALaunchsAlone() {
+    var chat = chat();
+    var skipping = chat.modes().getLast();
+    assertEquals(Harnesses.of("antigravity").modes().getLast(), skipping, "one mode, named once");
+    assertTrue(skipping.risky());
+    assertEquals(
+        List.of("agy", "acp", "--dangerously-skip-permissions"),
+        chat.argv(launch("skip-permissions", SESSION, false)));
+    assertEquals(List.of("agy", "acp"), chat.argv(launch("plan", SESSION, false)));
+  }
+
+  @Test
+  void launchedWithItsFlagItIsKeptInAgysOwnModeAndSaidInTheFlags() {
+    var wire = chat().wire(launch("skip-permissions", null, true));
+    replay(wire, head("turn", 2));
+    var named = wire.read(recorded("turn").get(2));
+    assertEquals(new HarnessChat.Said(TURN_SESSION, "skip-permissions"), named.said());
+    assertEquals(
+        List.of(
+            new ChatItem.Session(
+                "gemini-3.1-pro", "skip-permissions", List.of(), List.of(), false)),
+        named.items());
+    assertEquals(List.of(), named.replies(), "agy's own mode is the one it is in");
+    assertEquals(Optional.empty(), wire.mode("m1", "skip-permissions"), "the mode it is in");
+    assertEquals(
+        new HarnessChat.Said(null, "skip-permissions"), wire.read(recorded("modes").get(1)).said());
+
+    var resumed = chat().wire(launch("skip-permissions", SESSION, true));
+    var lines = recorded("resumed");
+    replay(resumed, lines.subList(0, 2));
+    var inPlan =
+        resumed.read(
+            lines.get(2).replace("\"currentModeId\":\"default\"", "\"currentModeId\":\"plan\""));
+    assertEquals(
+        Map.of("sessionId", SESSION, "modeId", "default"),
+        params(inPlan.replies().getFirst()),
+        "a line no run recorded: resumed in plan, it is put back in its own mode");
+    assertEquals(new HarnessChat.Said(SESSION, "skip-permissions"), inPlan.said());
+  }
+
+  @Test
+  void aChangeAcrossItsFlagTakesANewProcessAndNoOtherDoes() {
+    var modes = List.of("skip-permissions", "default", "accept-edits", "plan");
+    var asking = chat().wire(launch("default", null, false));
+    var skipping = chat().wire(launch("skip-permissions", null, false));
+    assertEquals(
+        List.of(true, false, false, false), modes.stream().map(asking::relaunches).toList());
+    assertEquals(
+        List.of(false, true, true, true), modes.stream().map(skipping::relaunches).toList());
+    assertFalse(
+        Harnesses.of("codex")
+            .chat()
+            .orElseThrow()
+            .wire(launch("full-access", null, false))
+            .relaunches("full-access"),
+        "a wire that says nothing of it takes every mode in its process");
   }
 
   @Test

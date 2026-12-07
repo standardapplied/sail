@@ -108,6 +108,16 @@ public interface HarnessChat {
     Optional<String> mode(String id, String mode);
 
     /**
+     * Whether putting the process in {@code mode} takes a process of its own: a mode only a launch
+     * sets, or one a process launched in such a mode cannot leave. A host then asks no line of
+     * {@link #mode}, keeps {@code mode} as the one the next process starts in, and ends this one
+     * between turns. None by default.
+     */
+    default boolean relaunches(String mode) {
+      return false;
+    }
+
+    /**
      * The line that puts the process on {@code model} between turns, asked as {@code id}: one of
      * the models the harness listed ({@link ChatItem.Models}), by its name there. Its harness then
      * says the chat is on it ({@link ChatItem.ModelChanged}) or refuses it ({@link
