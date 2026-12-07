@@ -44,7 +44,7 @@ public final class ChatScreen: UIViewController {
     private var sending: [MessageBubble] = []
     private var stale = true
     private var ticker: Timer?
-    private var waiting: Set<String>?
+    private var waiting: Set<Int>?
     private var refused = 0
     private var over = false
 
@@ -113,7 +113,7 @@ public final class ChatScreen: UIViewController {
 
     private func resize(_ card: ChatCard, of id: String) {
         show(id, in: card)
-        conversation.model.held.first { conversation.model.request(at: $0)?.id == id }.map(transcript.remeasure)
+        conversation.model.row(of: id).map(transcript.remeasure)
     }
 
     private func press(_ decision: ChatDecision, on id: String) {
@@ -249,7 +249,7 @@ public final class ChatScreen: UIViewController {
     /// A card that came while the person watched, and a send refused, are felt once each; a card
     /// come or gone, what lists the sessions is told.
     private func felt(_ model: ChatModel) {
-        let held = Set(model.held.compactMap { model.request(at: $0)?.id })
+        let held = Set(model.held)
         if let waiting, !held.isSubset(of: waiting) { feel(.warning) }
         if let waiting, held != waiting { onActed() }
         if !model.rows.isEmpty { waiting = held }

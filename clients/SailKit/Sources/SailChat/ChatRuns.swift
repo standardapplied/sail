@@ -34,9 +34,9 @@ public enum ChatRuns {
     /// whose runs the person opened (any row of a run opens it).
     public static func places(_ model: ChatModel, holding held: Int?, open: Set<ChatModel.Row.ID>) -> [Place] {
         let rows = model.rows
-        var said = Set<String>(), waiting = Set<String>()
+        var said = Set<Int>(), waiting = Set<String>()
         for row in rows {
-            if case let .tool(tool) = row.kind, let id = tool.permission?.id { said.insert(id) }
+            if case let .tool(tool) = row.kind, let asked = model.permissionRow(of: tool) { said.insert(asked) }
             if case let .request(request) = row.kind, request.closed == nil, case let .permission(permission) = request.asked, let call = permission.call { waiting.insert(call) }
         }
         var places = [Place](repeating: .row, count: rows.count), run: [Int] = []
@@ -51,7 +51,7 @@ public enum ChatRuns {
         for (index, row) in rows.enumerated() where index != held {
             switch row.kind {
             case let .tool(tool) where tool.state != .failed && !waiting.contains(tool.call.id): run.append(index)
-            case let .request(request) where request.id.map(said.contains) == true: places[index] = .folded
+            case .request where said.contains(index): places[index] = .folded
             default: end()
             }
         }

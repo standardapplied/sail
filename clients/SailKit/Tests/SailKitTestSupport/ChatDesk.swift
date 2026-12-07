@@ -336,14 +336,16 @@ public final class ChatDesk: Transport, Sendable {
 
     /// Logs the answer `request` gives request `id` as its person's, refusing it as the server does
     /// for a chat ended, a request answered or withdrawn, Always where none is offered, and an
-    /// answer to a question naming labels and own words both.
+    /// answer to a question naming labels and own words both. The request is the one last asked by
+    /// `id`: what befell one asked before it by the same id is not its own.
     private func answer(_ id: String, _ request: HTTPRequest, in session: String) throws(SailError) -> HTTPResponse {
         let body = request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         let items = state.withLock { state in (state.chats[session]?.items ?? []).compactMap { try? JSONSerialization.jsonObject(with: $0.json) as? [String: Any] } }
-        let asked = items.first { $0["id"] as? String == id && $0["type"] as? String != "withdrawn" }
+        let at = items.lastIndex { $0["id"] as? String == id && $0["type"] as? String != "withdrawn" }, since = items[(at ?? 0)...]
+        let asked = at.map { items[$0] }
         if state.withLock({ $0.chats[session]?.ended == true }) { return Self.recorded("refusal-chat-answer-ended") }
-        if items.contains(where: { $0["type"] as? String == "answered" && $0["request"] as? String == id }) { return Self.recorded("refusal-chat-request-answered") }
-        if items.contains(where: { $0["type"] as? String == "withdrawn" && $0["id"] as? String == id }) { return Self.recorded("refusal-chat-request-withdrawn") }
+        if since.contains(where: { $0["type"] as? String == "answered" && $0["request"] as? String == id }) { return Self.recorded("refusal-chat-request-answered") }
+        if since.contains(where: { $0["type"] as? String == "withdrawn" && $0["id"] as? String == id }) { return Self.recorded("refusal-chat-request-withdrawn") }
         if body["decision"] as? String == "allow_always", (asked?["always"] as? [Any])?.isEmpty != false { return Self.recorded("refusal-chat-always-not-offered-redirect") }
         var fields: [String: any Sendable] = ["request": id, "decision": body["decision"] as? String ?? "", "by": person]
         if let message = body["message"] as? String { fields["message"] = message }

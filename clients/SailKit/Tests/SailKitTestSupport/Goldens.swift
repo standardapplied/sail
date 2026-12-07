@@ -1,7 +1,8 @@
 import Foundation
 
 /// The goldens the server's `ClientGoldensTest` writes, read where it writes them, so every shape
-/// a test decodes is one the server produced.
+/// a test decodes is one the server produced; and in `transcripts`, chats a real server stored as
+/// pages of its items, every id, field and order as logged and only their words made neutral.
 public enum Goldens {
     static let root = URL(filePath: #filePath)
         .deletingLastPathComponent()

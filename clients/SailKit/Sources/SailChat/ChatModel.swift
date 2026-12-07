@@ -55,6 +55,7 @@ public struct ChatModel: Sendable {
     private var outgoing: [Sending] = []
     private var drawnRows = 0
     private var endings: [ChatItemType] = []
+    /// The row of the request last asked by each id.
     private var requests: [String: Int] = [:]
     private var modesAsked = Asked()
     private var modelsAsked = Asked()
@@ -131,7 +132,14 @@ public struct ChatModel: Sendable {
     }
 
     public func request(_ id: String) -> Request? {
-        requests[id].flatMap(request(at:))
+        row(of: id).flatMap(request(at:))
+    }
+
+    /// The row of the request `id` names: the one held, else the one last asked. A harness's ids
+    /// restart with its process (Antigravity's are its JSON-RPC ids), so a chat may ask several
+    /// requests by one id, and only the one its process holds is answered or withdrawn.
+    public func row(of id: String) -> Int? {
+        held.last { request(at: $0)?.id == id } ?? requests[id]
     }
 
     public func request(at row: Int) -> Request? {
@@ -194,22 +202,23 @@ public struct ChatModel: Sendable {
         unsent.removeAll { $0.id == id }
     }
 
-    /// This Mac answers request `id` with `answer`: sending until its `answered` item arrives.
-    public mutating func answer(_ id: String, with answer: ChatAnswer) {
-        changeRequest(id) {
+    /// This Mac answers the request at `row` with `answer`: sending until its `answered` item
+    /// arrives.
+    public mutating func answer(at row: Int, with answer: ChatAnswer) {
+        changeRequest(at: row) {
             $0.sending = answer
             $0.refusal = nil
         }
     }
 
-    /// The answer to request `id` was not taken: said on its card; one the server refused because
-    /// the request is answered, withdrawn or gone, or the chat ended, closes it.
-    public mutating func notAnswered(_ id: String, _ reason: SailError) {
-        changeRequest(id) {
+    /// The answer to the request at `row` was not taken: said on its card; one the server refused
+    /// because the request is answered, withdrawn or gone, or the chat ended, closes it.
+    public mutating func notAnswered(at row: Int, _ reason: SailError) {
+        changeRequest(at: row) {
             $0.sending = nil
             $0.refusal = reason
         }
-        guard case let .refused(refusal) = reason, Self.closing.contains(refusal.code), let row = requests[id] else { return }
+        guard case let .refused(refusal) = reason, Self.closing.contains(refusal.code) else { return }
         close(row, .refused)
     }
 
@@ -347,7 +356,7 @@ public struct ChatModel: Sendable {
     }
 
     private mutating func close(_ id: String, _ closed: Request.Closed) {
-        guard let row = requests[id] else { return closeUnread(closed) }
+        guard let row = row(of: id) else { return closeUnread(closed) }
         let drawn = row < drawnRows
         changeRequest(at: row) {
             if case let .answered(answered) = closed { $0.elsewhere = drawn && $0.sending.map { .known($0.decision) != answered.decision } ?? true }
@@ -387,13 +396,8 @@ public struct ChatModel: Sendable {
         stopping = false
     }
 
-    private mutating func changeRequest(_ id: String, _ change: (inout Request) -> Void) {
-        guard let row = requests[id] else { return }
-        changeRequest(at: row, change)
-    }
-
     private mutating func changeRequest(at row: Int, _ change: (inout Request) -> Void) {
-        guard case var .request(request) = rows[row].kind else { return }
+        guard rows.indices.contains(row), case var .request(request) = rows[row].kind else { return }
         change(&request)
         rows[row].kind = .request(request)
         touch(row)

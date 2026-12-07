@@ -438,6 +438,29 @@ class ChatAnswersTest {
         List.of(refusal.code(), refusal.reason()));
   }
 
+  /**
+   * A request asked by the id of one asked before it, its harness's ids restarting with its
+   * process, is refused for what befell it, never for what befell the earlier one.
+   */
+  @Test
+  void aRequestAskedByAnEarlierOnesIdIsRefusedForWhatBefellIt() {
+    var session = bench.samsChat();
+    var at = bench.clock.instant();
+    bench.store.append(session, "permission", "{\"id\":\"1\"}", at);
+    bench.store.append(
+        session, "answered", "{\"request\":\"1\",\"decision\":\"allow\",\"by\":\"sam\"}", at);
+    bench.store.append(session, "permission", "{\"id\":\"1\"}", at);
+    bench.store.append(session, "withdrawn", "{\"id\":\"1\"}", at);
+
+    var refusal = refused(() -> answer(session, "1", ALLOW));
+
+    assertEquals(
+        List.of(
+            "request_withdrawn",
+            "Claude Code no longer waits for this answer, so it was not sent."),
+        List.of(refusal.code(), refusal.reason()));
+  }
+
   private static void await(CountDownLatch latch) {
     try {
       if (!latch.await(20, TimeUnit.SECONDS)) {

@@ -1,0 +1,41 @@
+{
+  "ended": false,
+  "items": [
+    {
+      "seq": 1,
+      "at": "2026-12-05T21:40:03.240Z",
+      "type": "message",
+      "text": "Lo",
+      "queued": false
+    },
+    {
+      "seq": 2,
+      "at": "2026-12-05T21:40:03.310Z",
+      "type": "told",
+      "words": "Antigravity CLI's process ended before its turn did (exit code 127); your next message starts it again."
+    },
+    {
+      "seq": 3,
+      "at": "2026-12-05T21:40:03.311Z",
+      "type": "interrupted"
+    },
+    {
+      "seq": 4,
+      "at": "2026-12-05T21:47:53.969Z",
+      "type": "message",
+      "text": "ipsu",
+      "queued": false
+    },
+    {
+      "seq": 5,
+      "at": "2026-12-05T21:47:54.043Z",
+      "type": "told",
+      "words": "Antigravity CLI's process ended before its turn did (exit code 127); your next message starts it again."
+    },
+    {
+      "seq": 6,
+      "at": "2026-12-05T21:47:54.044Z",
+      "type": "interrupted"
+    }
+  ]
+}
