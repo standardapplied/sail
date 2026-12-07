@@ -220,7 +220,8 @@ public struct Account: Sendable {
     }
 
     /// Who `stored` signs in as. A session the server ended is forgotten and said, whether or not
-    /// the vault could forget it: the next launch is told again and tries again.
+    /// the vault could forget it: the next launch is told again and tries again. Only while the vault
+    /// still holds that session: a person may have signed out and in again while the call was out.
     private func standing(_ stored: PasskeySession, at plane: ControlPlane, on transport: any Transport) async throws(AccountRefusal) -> SignedIn {
         do {
             let whoami = try await SailClient(transport: transport, token: stored.sessionToken).send(.whoami)
@@ -228,11 +229,16 @@ public struct Account: Sendable {
         } catch {
             let refusal = AccountRefusal(error, at: plane, step: .asking)
             guard refusal.reason != .ended else {
-                try? vault.forget(plane)
+                forgetIfHeld(stored, at: plane)
                 throw refusal
             }
             return SignedIn(controlPlane: plane, fde: stored.fde, until: stored.expiresAt, whoami: .failure(refusal))
         }
+    }
+
+    private func forgetIfHeld(_ stored: PasskeySession, at plane: ControlPlane) {
+        guard (try? vault.session(for: plane))?.sessionToken == stored.sessionToken else { return }
+        try? vault.forget(plane)
     }
 
     private func requireSails(_ relyingParty: String, at plane: ControlPlane) throws(AccountRefusal) {

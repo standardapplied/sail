@@ -1061,7 +1061,7 @@ extension Driver {
     /// The Workspaces card while the app checks the session it holds, on the pane already chosen
     /// (`waitForSignIn(at:)` is what a launch calls; the launch's own order, the mark made under
     /// the hidden pane and then shown, is `ControlsTests.theMarkDrawsOnlyWhileItCanBeSeen`'s): Sail's
-    /// mark alone in the card, the same mark in each look and in that look, and what it draws placed
+    /// mark over its two ways out in the card, the same mark in each look and in that look, and what it draws placed
     /// on the card's centre: the label's ink centred, the sigma's where Mast's stands in its box (its
     /// ink's middle 47 of Mast's 100 units, 3 left of the box's), as AppKit draws the window's
     /// content at 1x and at 2x, within half a backing pixel (or half a drawn pixel where that is
@@ -1072,15 +1072,15 @@ extension Driver {
         let pane = shell.workspaces, host = shell.flow.memory.plane?.named ?? ""
         pane.waitForSignIn(at: host)
         shell.select(.workspaces)
-        guard pane.text == "Workspaces\n\(WorkspacesView.connecting(to: host))", !pane.isHiddenOrHasHiddenAncestor, pane.card.subviews.count == 1,
-              let mark = pane.card.subviews.first as? BrandMark
+        guard pane.text == "Workspaces\n\(WorkspacesView.connecting(to: host))", !pane.isHiddenOrHasHiddenAncestor,
+              let mark = pane.card.subviews.first as? BrandMark, Self.views(in: pane.card).compactMap({ $0 as? SailButton }).map(\.title) == ["Change Server", "Sign Out"]
         else {
             return (false, "asking, the card holds \(pane.card.subviews) and says \(pane.text)")
         }
         var held = true, said: [String] = []
         let (taken, shots) = await inBothLooks(name) { file in
             pane.layoutSubtreeIfNeeded()
-            let same = pane.card.subviews.count == 1 && pane.card.subviews.first === mark && mark.look == self.shell.look
+            let same = pane.card.subviews.first === mark && mark.look == self.shell.look
             let centring = [1.0, 2.0].map { scale -> (Bool, String) in
                 let image = Self.drawn(self.shell.window.contentView, at: scale)
                 if scale == 2 { try? image?.representation(using: .png, properties: [:])?.write(to: file) }

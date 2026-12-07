@@ -129,8 +129,13 @@ public final class WorkspacesView: NSView {
     private var unseen: LocalWorkspaceView.Told?
     /// Remove from Sail's question while it asks.
     package private(set) var removing: Sheet?
-    /// Open Account, from the card that says the control plane is out of reach.
-    var onSignIn: @MainActor () -> Void = {}
+    /// Change Server and Sign Out, from the cards that wait on the control plane.
+    var onChangeServer: @MainActor () -> Void = {}
+    var onSignOut: @MainActor () -> Void = {}
+    /// Whether those two may act now: not while a person's action of the account's is under way.
+    var canLeave = true {
+        didSet { exits.forEach { $0.isEnabled = canLeave } }
+    }
     /// The clipboard a login's sheet reads and clears: the person's; a test's own.
     var pasteboard = NSPasteboard.general
     /// Its look, taken at once while shown and on being shown while hidden: a look switched under
@@ -177,6 +182,8 @@ public final class WorkspacesView: NSView {
     /// The card's first action as last drawn: Sign In or Try Again.
     private(set) var tryAgain: SailButton
     private var cardSaid: [String] = []
+    /// The card's Change Server and Sign Out, as last drawn.
+    private var exits: [SailButton] = []
     /// When the projects were last asked for and not listed.
     private var triedAt: Date? {
         desk.triedAt
@@ -1213,7 +1220,7 @@ public final class WorkspacesView: NSView {
             return
         }
         cardSaid = [said.title, said.body].filter { !$0.isEmpty }
-        var actions = [SailButton("Open Account", kind: .quiet, look: look, target: self, action: #selector(openAccount(_:)))]
+        var actions = makeExits()
         if said.action != nil {
             let first = SailButton("Try Again", kind: .primary, look: look, target: self, action: #selector(askAgain(_:)))
             first.shortcut("r", modifiers: .command, mono: mono)
@@ -1231,23 +1238,39 @@ public final class WorkspacesView: NSView {
     }
 
     /// The mark already drawing stays, in this look, so a redraw while asking does not begin its
-    /// cycle again. It spans the card, so its centre is the card's on any pixel grid: a view as wide
-    /// as its label would stand half a point off on a 1x screen wherever the two widths' parities differ.
+    /// cycle again. It spans the card's width, so its centre is the card's on any pixel grid: a view as
+    /// wide as its label would stand half a point off on a 1x screen wherever the two widths' parities
+    /// differ. The two ways out stand under it, the group as a whole centred in the card.
     private func showAsking(_ host: String) {
         let words = Self.connecting(to: host)
         cardSaid = [words]
-        if card.subviews.count == 1, let drawing = card.subviews.first as? BrandMark, drawing.presentation == .drawing(label: words) {
+        if let drawing = card.subviews.first as? BrandMark, drawing.presentation == .drawing(label: words) {
             drawing.look = look
+            exits.forEach { $0.look = look }
             return
         }
         card.subviews.forEach { $0.removeFromSuperview() }
         let mark = BrandMark(.drawing(label: words), look: look, mono: mono)
         mark.translatesAutoresizingMaskIntoConstraints = false
+        let row = NSStackView(views: makeExits())
+        row.spacing = Look.Space.s
+        row.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(mark)
+        card.addSubview(row)
         NSLayoutConstraint.activate([
             mark.leadingAnchor.constraint(equalTo: card.leadingAnchor), mark.trailingAnchor.constraint(equalTo: card.trailingAnchor),
-            mark.topAnchor.constraint(equalTo: card.topAnchor), mark.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+            mark.topAnchor.constraint(equalTo: card.topAnchor), row.topAnchor.constraint(equalTo: mark.bottomAnchor, constant: Look.Space.xxl),
+            row.centerXAnchor.constraint(equalTo: card.centerXAnchor), row.bottomAnchor.constraint(equalTo: card.bottomAnchor),
         ])
+    }
+
+    /// Change Server and Sign Out, quiet, the way out of every card that waits on the control plane.
+    private func makeExits() -> [SailButton] {
+        exits = [("Change Server", #selector(changeServer(_:))), ("Sign Out", #selector(signOut(_:)))].map { title, action in
+            SailButton(title, kind: .quiet, look: look, target: self, action: action)
+        }
+        exits.forEach { $0.isEnabled = canLeave }
+        return exits
     }
 
     private static let clock = {
@@ -1256,8 +1279,12 @@ public final class WorkspacesView: NSView {
         return clock
     }()
 
-    @objc private func openAccount(_: Any?) {
-        onSignIn()
+    @objc private func changeServer(_: Any?) {
+        onChangeServer()
+    }
+
+    @objc private func signOut(_: Any?) {
+        onSignOut()
     }
 
     private var panelShown = true
