@@ -18,6 +18,6 @@ public final class TestOwners {
 
   public static WorkspaceOwner of(String handle) {
     return new WorkspaceOwner(
-        handle, handle, handle + "@sail.invalid", Map.of(), List.of(), "fde_" + handle);
+        handle, handle, handle + "@sail.invalid", Map.of(), List.of(), "fde_" + handle, Map.of());
   }
 }

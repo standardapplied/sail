@@ -614,7 +614,7 @@ class RunPlacesTest {
   }
 
   private static WorkspaceOwner withoutEmail(String handle) {
-    return new WorkspaceOwner(handle, handle, "", Map.of(), List.of(), "fde_" + handle);
+    return new WorkspaceOwner(handle, handle, "", Map.of(), List.of(), "fde_" + handle, Map.of());
   }
 
   /**
@@ -719,7 +719,8 @@ class RunPlacesTest {
                 handle + "@sail.invalid",
                 reads.getAndIncrement() == 0 ? Map.of("github.com", "ghp_gone") : Map.of(),
                 List.of(),
-                "fde_" + handle);
+                "fde_" + handle,
+                Map.of());
     var places = owning(incus, owners, told);
     var check = places.checkSpec("acme", config(), "auth", Lane.BUILD, "ana");
 

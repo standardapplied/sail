@@ -28,6 +28,10 @@ public final class NameValidator {
       Pattern.compile(
           "^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|[0-9A-Fa-f]*:[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*)$");
   private static final Pattern EMAIL = Pattern.compile("^[^@\\s\\p{Cntrl}]+@[^@\\s\\p{Cntrl}]+$");
+  private static final Pattern COMMIT_EMAIL =
+      Pattern.compile(
+          "^[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+              + "(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$");
   private static final Pattern CONTROL = Pattern.compile("\\p{Cntrl}");
   private static final int MAX_HOST_LENGTH = 253;
   private static final int MAX_EMAIL_LENGTH = 254;
@@ -164,6 +168,21 @@ public final class NameValidator {
     if (email == null || email.length() > MAX_EMAIL_LENGTH || !EMAIL.matcher(email).matches()) {
       throw new IllegalArgumentException(
           "Invalid email: '" + email + "'. Must be one address, like ada@example.com.");
+    }
+  }
+
+  /**
+   * Validates an email a person sets for their own commits, which git is handed as an argument and
+   * a forge's push rule compares: letters, digits and {@code . _ % + -} before the {@code @},
+   * starting with a letter or digit so git never reads it as an option, and a dotted host name
+   * after it.
+   */
+  public static void requireValidCommitEmail(String email) {
+    if (email == null
+        || email.length() > MAX_EMAIL_LENGTH
+        || !COMMIT_EMAIL.matcher(email).matches()) {
+      throw new IllegalArgumentException(
+          "Invalid commit email. Must be one plain address, like ada@example.com.");
     }
   }
 

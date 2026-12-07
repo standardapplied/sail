@@ -771,7 +771,13 @@ class WorkspacesTest {
             .onceOnFail("gh auth login", "error connecting to api.github.com");
     var ana =
         new WorkspaceOwner(
-            "ana", "Ana", "ana@sail.invalid", Map.of("github.com", "ghp_a"), List.of(), "fde_ana");
+            "ana",
+            "Ana",
+            "ana@sail.invalid",
+            Map.of("github.com", "ghp_a"),
+            List.of(),
+            "fde_ana",
+            Map.of());
 
     var failure =
         assertThrows(
@@ -2977,6 +2983,41 @@ class WorkspacesTest {
   }
 
   /**
+   * A start gives its owner's credentials again, so a workspace stopped when its owner set a commit
+   * email for its project commits with that from its next start, and one of a project they set none
+   * for commits with the roster's.
+   */
+  @Test
+  void aStartGivesTheCommitEmailItsOwnerSetForItsProjectAndTheRostersWithoutOne() throws Exception {
+    var here =
+        new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
+            .onOk("incus list --format json", list(specWorkspace("Stopped", "fix-login", "uday")));
+    var elsewhere =
+        new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
+            .onOk("incus list --format json", list(specWorkspace("Stopped", "fix-login", "uday")));
+
+    workspaces(here, ticks(0))
+        .startExisting(FIX, acme(), handle -> committing(Map.of("acme", "uday@client.example")));
+    workspaces(elsewhere, ticks(0))
+        .startExisting(FIX, acme(), handle -> committing(Map.of("other", "uday@other.example")));
+
+    assertTrue(
+        here.invocations()
+            .contains(String.join(" ", strip("acme-fix-login", "Uday", "uday@client.example"))),
+        here.invocations().toString());
+    assertTrue(
+        elsewhere
+            .invocations()
+            .contains(String.join(" ", strip("acme-fix-login", "Uday", "uday@sail.invalid"))),
+        elsewhere.invocations().toString());
+  }
+
+  private static WorkspaceOwner committing(Map<String, String> commitEmails) {
+    return new WorkspaceOwner(
+        "uday", "Uday", "uday@sail.invalid", Map.of(), List.of(), "fde_uday", commitEmails);
+  }
+
+  /**
    * Rule G of round 4: an attach finds its spec's workspace under the entry's lock and starts it
    * when stopped, and does nothing else: no pool or template read, no kept mark cleared, nothing
    * made. One that is not there is refused naming the dispatch whose run makes it, as printed.
@@ -3271,7 +3312,8 @@ class WorkspacesTest {
           "uday@sail.invalid",
           Map.of("github.com", "ghp_uday"),
           List.of("ssh-ed25519 AAAAuday uday@laptop", "ssh-ed25519 AAAAbox uday@box"),
-          "fde_uday");
+          "fde_uday",
+          Map.of());
   private static final WorkspaceOwner ANA =
       new WorkspaceOwner(
           "ana",
@@ -3279,7 +3321,8 @@ class WorkspacesTest {
           "ana@sail.invalid",
           Map.of("github.com", "ghp_ana"),
           List.of("ssh-ed25519 AAAAana ana@laptop"),
-          "fde_ana");
+          "fde_ana",
+          Map.of());
 
   /** A shell that keeps what each push carried, by destination, before its staging file goes. */
   static final class Pushing implements ShellExec {
@@ -3398,7 +3441,7 @@ class WorkspacesTest {
   @Test
   void aPersonsCreateForAnOwnerWithNoEmailIsRefusedBeforeAnythingIsCopied() {
     var shell = incus(DIR_AND_ZFS, list(template("v1", "an-older-definition")), snapshots("v1"));
-    var owner = new WorkspaceOwner("ana", "Ana", "", Map.of(), List.of(), "fde_ana");
+    var owner = new WorkspaceOwner("ana", "Ana", "", Map.of(), List.of(), "fde_ana", Map.of());
 
     var refused =
         assertThrows(
@@ -3428,7 +3471,13 @@ class WorkspacesTest {
     var shell = new Pushing(scripted);
     var owner =
         new WorkspaceOwner(
-            "ana", "Ana", "ana@sail.invalid", Map.of(), List.of("ssh-ed25519 AAAAana"), "fde_ana");
+            "ana",
+            "Ana",
+            "ana@sail.invalid",
+            Map.of(),
+            List.of("ssh-ed25519 AAAAana"),
+            "fde_ana",
+            Map.of());
 
     new Workspaces(shell, shell, ticks(0, 1, 2, 3, 4, 5, 6, 7), locks(), () -> 65536, url -> false)
         .create(
@@ -3503,7 +3552,13 @@ class WorkspacesTest {
   void anEntryJudgesAWorkspaceByItsStoredOwnerIdNotItsHandle() throws Exception {
     var ana =
         new WorkspaceOwner(
-            ANA.handle(), ANA.name(), ANA.email(), ANA.tokens(), ANA.keys(), "fde_new_ana");
+            ANA.handle(),
+            ANA.name(),
+            ANA.email(),
+            ANA.tokens(),
+            ANA.keys(),
+            "fde_new_ana",
+            Map.of());
     for (var labelled : List.of("fde_old_ana", "fde_new_ana")) {
       var scripted =
           incus(
@@ -3599,7 +3654,8 @@ class WorkspacesTest {
             "ana@sail.invalid",
             Map.of("github.com", "ghp_new"),
             ANA.keys(),
-            "fde_ana");
+            "fde_ana",
+            Map.of());
 
     var unreached =
         new Workspaces(shell, shell, ticks(), locks(), () -> 65536, url -> false)

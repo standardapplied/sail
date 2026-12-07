@@ -330,7 +330,8 @@ class AccessDoorsBaselineTest {
 
   /**
    * The preference doors: one's own, which every person keeps and no agent or container credential
-   * does, nor a credential that acts for no person.
+   * does, nor a credential that acts for no person; a commit email is kept for a project its person
+   * reads.
    */
   private static void preferences(List<Door> doors) {
     doors.add(new Door("read my preferences", ops -> ops.preferences().read()));
@@ -338,6 +339,16 @@ class AccessDoorsBaselineTest {
         new Door(
             "set my preferences",
             ops -> ops.preferences().keep(Map.of("session_form", "terminal"))));
+    doors.add(
+        new Door("read my commit email in acme", ops -> ops.preferences().commitEmail("acme")));
+    doors.add(
+        new Door(
+            "set my commit email in acme",
+            ops ->
+                ops.preferences().keepCommitEmail("acme", Map.of("email", "me@client.example"))));
+    doors.add(
+        new Door(
+            "clear my commit email in acme", ops -> ops.preferences().forgetCommitEmail("acme")));
   }
 
   /**

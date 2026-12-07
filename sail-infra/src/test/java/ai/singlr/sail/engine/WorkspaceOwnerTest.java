@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.engine;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -80,7 +81,8 @@ class WorkspaceOwnerTest {
             "uday@example.com",
             Map.of("github.com", "ghp_uday_0123456789ab"),
             List.of(UDAY_KEY.line(), WORKSTATION.line()),
-            fdes.byHandle("uday").orElseThrow().id()),
+            fdes.byHandle("uday").orElseThrow().id(),
+            Map.of()),
         owner);
     assertFalse(owner.toString().contains("ghp_uday_0123456789ab"), owner.toString());
   }
@@ -97,7 +99,8 @@ class WorkspaceOwnerTest {
             "ana@example.com",
             Map.of(),
             List.of(ANA_KEY.line()),
-            fdes.byHandle("ana").orElseThrow().id()),
+            fdes.byHandle("ana").orElseThrow().id(),
+            Map.of()),
         owner);
   }
 
@@ -159,6 +162,52 @@ class WorkspaceOwnerTest {
         "nomail has no email on this box, and a workspace commits as its owner. Ask an admin to"
             + " run on main: sail fde update nomail --email <email>.",
         member.getMessage());
+  }
+
+  /**
+   * A person commits in a project with the email they set for it on this box, and with the roster's
+   * in every other; nobody else's is theirs.
+   */
+  @Test
+  void anOwnerCommitsWithTheEmailTheySetForAProjectAndTheRostersInEveryOther() {
+    var uday = fdes.byHandle("uday").orElseThrow().id();
+    var ana = fdes.byHandle("ana").orElseThrow().id();
+    fdes.preferences().commitEmail(uday, "acme", "uday@client.example");
+    fdes.preferences().commitEmail(ana, "beta", "ana@beta.example");
+
+    var owner = WorkspaceOwner.of(fdes, "uday", "uday", Optional.empty());
+
+    assertEquals(Map.of("acme", "uday@client.example"), owner.commitEmails());
+    assertEquals(
+        List.of("uday@client.example", "uday@example.com", "uday@example.com"),
+        List.of(owner.emailIn("acme"), owner.emailIn("beta"), owner.email()));
+  }
+
+  /**
+   * A person the roster holds no email for owns a workspace of the one project they set one for.
+   */
+  @Test
+  void anOwnerWithNoRosterEmailIsRefusedOnlyWhereTheySetNoneForTheProject() {
+    fdes.preferences()
+        .commitEmail(fdes.byHandle("nomail").orElseThrow().id(), "acme", "nomail@client.example");
+    var owner = WorkspaceOwner.of(fdes, "nomail", "uday", Optional.empty());
+    var beta =
+        new ProjectDefinition(
+            "beta", null, null, null, null, null, List.of(), null, null, null, null);
+
+    assertDoesNotThrow(() -> owner.require(acme(), url -> false));
+    var refused =
+        assertThrows(
+            WorkspaceOwner.Refused.class,
+            () ->
+                Actor.call(
+                    new Actor("nomail", Role.MEMBER, Actor.Lane.CLI),
+                    () -> {
+                      owner.require(beta, url -> false);
+                      return null;
+                    }));
+    assertEquals(
+        "nomail has no email on this box, and a workspace commits as its owner.", refused.reason());
   }
 
   /** High 1 of the proof: a person a node marks disabled, as main's removal does, owns nothing. */

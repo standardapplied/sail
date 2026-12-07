@@ -164,11 +164,17 @@ revision ids), `ConflictDetector` (a pure three-way merge), `ConflictResolver` (
 by the three synced stores), `SyncConflicts` (parked conflicts), `SyncState` (per-peer
 checkpoints), `ExpiredRowSweeper` (hourly housekeeping), and `PushOutcome` (the CAS result).
 
-The schema is one baseline. `SchemaManager` creates it on a fresh database in one
-transaction and stamps it `CURRENT_VERSION`; a database stamped with that version opens as it
-is, and any other is refused with a remedy: one made by a release before v1 is replaced (move
-it aside, `sail init`), a newer one needs a newer binary. There is no version to walk and no
-data fix-up framework. `BoxDatabase.prepare` opens the schema on every daemon start and every
+The schema is one baseline and the migrations after it. `SchemaManager` creates both on a fresh
+database in one transaction and stamps it `CURRENT_VERSION`; a database stamped with that version
+opens as it is; one stamped with the baseline's version (`BASELINE_VERSION`, 1008, what 0.82.2 and
+0.82.3 made) or a later one is walked forward in one transaction, each entry of
+`SchemaManager.MIGRATIONS` after its stamp run and stamped, keeping every row; and any other is
+refused with a remedy: one made by a release before the baseline is replaced (move it aside,
+`sail init`), a newer one needs a newer binary. The live database survives every upgrade: the
+baseline is frozen, and a change to the schema is one entry appended to `MIGRATIONS`, one version
+on, never an edit, an insert or a reorder of what a release shipped, and a test seeds the release
+before's database and walks it (`SchemaManagerTest` pins the baseline and each shipped entry by
+digest, and holds a walked database to a fresh one's schema). `BoxDatabase.prepare` opens the schema on every daemon start and every
 `sail migrate`, then lets a box that is not a node forget the scope main last named it.
 `sail migrate` is how a release converges its box: it prepares the database
 and on the box itself re-issues the host token, re-syncs the `sail` user's
@@ -1869,7 +1875,8 @@ Each row with the tests that prove it:
   person its runs act for (every lane of a box runs for its person, `boxFde()`), or the creator of
   a person's workspace. The owner step (`WorkspaceCredentials.give`) runs after the clone's start
   and before its prepare, so the fetch already uses the owner's token: it strips the four, sets
-  `user.name` (display name, else handle) and `user.email` from the owner's FDE row, writes their
+  `user.name` (display name, else handle) and `user.email` from the owner's FDE row, or the email
+  the owner set for that one project on this box (`WorkspaceOwner.emailIn`, below), writes their
   `fde_ssh_keys` as `authorized_keys` (with the box's workstation key only when the owner is the
   box's person), and their git tokens for the project's https hosts as the token store. gh is
   logged in once the prepare has the network up. Only hosts the owner keeps a token for are
@@ -1880,7 +1887,21 @@ Each row with the tests that prove it:
   What is written is what is true when it is written: the owner is read again at the give, and a
   token or email gone since the check is refused there as the same refusal, the run given back.
   The no-email remedy is the command for an admin and "Ask an admin to run on main: …" for anyone
-  else. `fde_ssh_keys` is box-local (the storage table), never synced: a key registered on main reaches
+  else. A person commits in one project with another email than the roster's when they set one
+  for it (`sail git email <project> <email>`, `PUT /v1/projects/{p}/commit-email {"email"}`), for
+  a forge that takes only commits of its own domain; `--clear` or `DELETE` goes back to the
+  roster's, and `GET` answers `{"project", "email", "override"}`, the email that project's
+  workspaces are given and whether it is one set for the project. Each decides Keep preferences on
+  the caller's own, for a project the caller reads: no door names another person, an admin's
+  neither, and no agent or container credential reaches one. The email is one plain address
+  (`NameValidator.requireValidCommitEmail`: ASCII letters, digits and `._%+-`, never a leading
+  `-`, a dotted host), stored by a bound statement and handed to git as an argument. It is a
+  box-local row (`commit_emails`, `PreferenceStore`), never synced, erased with its person (the
+  roster's cascade) and with its project (`Erasure`); a project renamed is another project and
+  starts with none. It is written by the give alone, so a new workspace has it, a stopped one
+  takes it at its next start, and a running one keeps the email it was given until it is stopped
+  and started. The single project container of `sail project apply` commits with the box's own
+  git identity and reads none of this. `fde_ssh_keys` is box-local (the storage table), never synced: a key registered on main reaches
   no node's workspaces. On a node its person reaches their workspaces with the box's workstation
   key (a pairing, or `host config set ssh-public-key`), and any other key is registered on that
   node with `sudo sail fde key add`, which reaches that person's workspaces there.

@@ -15,13 +15,20 @@ import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.harness.LoginKind;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,6 +69,7 @@ class SchemaManagerTest {
             "chat_items",
             "chat_sessions",
             "chunks",
+            "commit_emails",
             "compacted_entries",
             "container_leases",
             "enrollment_tickets",
@@ -130,8 +138,8 @@ class SchemaManagerTest {
     var refusal = assertThrows(Remedied.State.class, schema::migrate);
 
     assertEquals(
-        "Database schema v244 was made by an earlier Sail release; this release opens only v1008"
-            + " and converts none: the box is reinstalled.",
+        "Database schema v244 was made by an earlier Sail release; this release upgrades only"
+            + " v1008 and later: the box is reinstalled.",
         refusal.reason());
     assertEquals(List.of(Remedy.sail("init")), refusal.remedy().commands());
     assertEquals(
@@ -145,11 +153,11 @@ class SchemaManagerTest {
   }
 
   /**
-   * The database the release before made, which holds no preferences: refused whole, the reinstall
+   * A database older than the baseline, which holds no preferences: refused whole, the reinstall
    * named, nothing created or changed beside it.
    */
   @Test
-  void aDatabaseTheReleaseBeforeMadeIsRefusedNamingAReinstallAndLeftAsItWas() {
+  void aDatabaseOlderThanTheBaselineIsRefusedNamingAReinstallAndLeftAsItWas() {
     stageAtVersion(1007);
     db.execute("CREATE TABLE runs (id TEXT PRIMARY KEY)");
     var schema = new SchemaManager(db);
@@ -157,8 +165,8 @@ class SchemaManagerTest {
     var refusal = assertThrows(Remedied.State.class, schema::migrate);
 
     assertEquals(
-        "Database schema v1007 was made by an earlier Sail release; this release opens only v1008"
-            + " and converts none: the box is reinstalled.",
+        "Database schema v1007 was made by an earlier Sail release; this release upgrades only"
+            + " v1008 and later: the box is reinstalled.",
         refusal.reason());
     assertEquals(
         "Move " + tempDir.resolve("test.db") + " aside and run 'sail init' to make a fresh one.",
@@ -173,6 +181,99 @@ class SchemaManagerTest {
         db.query(
             "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
             row -> row.text(0)));
+  }
+
+  /**
+   * The database 0.82.3 made (v1008), a person and their preference in it: walked to this release
+   * with every row kept, each step stamped, and left with exactly the schema a fresh one gets.
+   */
+  @Test
+  void aDatabaseTheReleaseBeforeMadeIsWalkedToThisOneKeepingWhatItHolds() {
+    stageRelease(SchemaManager.BASELINE_VERSION);
+    db.execute(
+        "INSERT INTO fdes (id, handle, email, created_at)"
+            + " VALUES ('fde_maya', 'maya', 'maya@example.com', 1)");
+    db.execute("INSERT INTO preferences (person, session_form) VALUES ('fde_maya', 'terminal')");
+    var schema = new SchemaManager(db);
+
+    schema.migrate();
+    schema.migrate();
+
+    assertEquals(
+        List.of(1008L, 1009L),
+        db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
+    assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
+    assertEquals(
+        List.of("maya|maya@example.com|terminal"),
+        db.query(
+            "SELECT f.handle, f.email, p.session_form FROM fdes f"
+                + " JOIN preferences p ON p.person = f.id",
+            row -> row.text(0) + "|" + row.text(1) + "|" + row.text(2)));
+    var preferences = new PreferenceStore(db);
+    preferences.commitEmail("fde_maya", "acme", "maya@client.example");
+    assertEquals(Map.of("acme", "maya@client.example"), preferences.commitEmails("fde_maya"));
+    try (var fresh = Sqlite.open(tempDir.resolve("fresh.db"))) {
+      new SchemaManager(fresh).migrate();
+      assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
+    }
+  }
+
+  /** A migration that fails leaves the database as the release before made it, stamp and all. */
+  @Test
+  void aWalkThatFailsLeavesTheDatabaseAsItWas() {
+    stageRelease(SchemaManager.BASELINE_VERSION);
+    db.execute("CREATE TABLE commit_emails (made_by_hand TEXT)");
+    var schema = new SchemaManager(db);
+
+    assertThrows(SqliteException.class, schema::migrate);
+
+    assertEquals(SchemaManager.BASELINE_VERSION, schema.currentVersion());
+    assertEquals(
+        List.of("made_by_hand"),
+        db.query("SELECT name FROM pragma_table_info('commit_emails')", row -> row.text(0)));
+  }
+
+  /**
+   * The live database must survive every upgrade: the baseline and each migration a release shipped
+   * are what live databases already ran, so none is ever edited, moved or removed, and a change to
+   * the schema is one more entry, one version on, pinned here beside the others.
+   */
+  @Test
+  void theBaselineAndEveryShippedMigrationAreFrozenAndTheNextIsAppended() {
+    assertEquals(
+        "51e27a8775437847480a5895666087b0f91d05141ba221793b5c031042a81e3d",
+        digest(SchemaManager.BASELINE),
+        "the baseline is frozen: append a migration");
+    assertEquals(
+        Map.of(1009, "a6e1fa38bcefd09563da49a9304be14512ed43c7e7605309bfbf93cfa14fe807"),
+        SchemaManager.MIGRATIONS.stream()
+            .collect(
+                Collectors.toMap(
+                    SchemaManager.Migration::version, migration -> digest(migration.statements()))),
+        "a shipped migration is frozen: append the next");
+    assertEquals(
+        IntStream.rangeClosed(SchemaManager.BASELINE_VERSION + 1, SchemaManager.CURRENT_VERSION)
+            .boxed()
+            .toList(),
+        SchemaManager.MIGRATIONS.stream().map(SchemaManager.Migration::version).toList(),
+        "one migration a version, in order, the last the current version");
+  }
+
+  private static List<String> objects(Sqlite database) {
+    return database.query(
+        "SELECT type, name, sql FROM sqlite_master ORDER BY type, name",
+        row -> row.text(0) + " " + row.text(1) + " " + row.text(2));
+  }
+
+  private static String digest(List<String> statements) {
+    try {
+      return HexFormat.of()
+          .formatHex(
+              MessageDigest.getInstance("SHA-256")
+                  .digest(String.join("\n", statements).getBytes(StandardCharsets.UTF_8)));
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   @Test
@@ -503,8 +604,8 @@ class SchemaManagerTest {
             .map(kind -> kind.strip().replace("'", ""))
             .sorted()
             .toList(),
-        "a kind added, renamed or removed changes runs.login_kind: bump"
-            + " SchemaManager.CURRENT_VERSION with the literal and say so in the change's entry");
+        "a kind added, renamed or removed changes runs.login_kind: append the"
+            + " SchemaManager.MIGRATIONS entry that rebuilds it and say so in the change's entry");
   }
 
   @Test
@@ -554,6 +655,14 @@ class SchemaManagerTest {
             row -> Optional.ofNullable(row.instant(0)))
         .orElseThrow()
         .orElse(null);
+  }
+
+  /** The database a release made: the baseline, stamped {@code version}, as its binary left it. */
+  private void stageRelease(int version) {
+    db.execute(SchemaManager.SCHEMA_VERSION_TABLE);
+    SchemaManager.BASELINE.forEach(db::execute);
+    SchemaManager.FEED_INDEXES.forEach(db::execute);
+    db.execute("INSERT INTO schema_version (version, applied_at) VALUES (?, 1)", version);
   }
 
   private void stageAtVersion(int version) {

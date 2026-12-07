@@ -15,9 +15,10 @@ import java.util.stream.Collectors;
 
 /**
  * Creates the one schema this release opens. A fresh database gets it in one shot, stamped {@value
- * #CURRENT_VERSION}; a database with that stamp opens as it is; any other is refused with what to
- * do. There is no version to walk: a box made by a release before v1 is reinstalled, not migrated,
- * and an older binary never opens a newer schema.
+ * #CURRENT_VERSION}; a database with that stamp opens as it is; one a release since {@value
+ * #BASELINE_VERSION} made is walked to it, keeping what it holds ({@link #MIGRATIONS}); any other
+ * is refused with what to do. A box made by a release before v1 is reinstalled, not migrated, and
+ * an older binary never opens a newer schema.
  *
  * <p>The local-only tables never join a sync snapshot: {@code run_credentials} (per-run credential
  * hashes), {@code run_delivered_messages} (delivery bookkeeping), {@code room_guard} (the room
@@ -31,11 +32,12 @@ import java.util.stream.Collectors;
  * saw a person give a conversation), {@code chat_sessions} and {@code chat_items} (each chat a
  * person holds with an agent here, and every item of it, the person's: erased with them, their
  * workspace or its project), {@code preferences} (the form each person starts a session in here,
- * erased with them), {@code session_usage} (each harness session's highest running total here and
- * what its runs were given of it, which retention never touches) and {@code uncounted_runs} (the
- * runs main erased before this box saw them finish). A spec's kept sums of its runs ({@code
- * runs_total} through {@code run_cost_usd}) are box-local columns: each box folds the run rows it
- * holds, so they never join a snapshot either.
+ * erased with them), {@code commit_emails} (the email a person commits with in one project here,
+ * erased with them or the project), {@code session_usage} (each harness session's highest running
+ * total here and what its runs were given of it, which retention never touches) and {@code
+ * uncounted_runs} (the runs main erased before this box saw them finish). A spec's kept sums of its
+ * runs ({@code runs_total} through {@code run_cost_usd}) are box-local columns: each box folds the
+ * run rows it holds, so they never join a snapshot either.
  */
 public final class SchemaManager {
 
@@ -43,9 +45,15 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1008;
+  public static final int CURRENT_VERSION = 1009;
 
-  private static final String SCHEMA_VERSION_TABLE =
+  /** The version {@link #BASELINE} is: the oldest database this release walks forward. */
+  static final int BASELINE_VERSION = 1008;
+
+  /** What takes a database from the version before {@code version} to it. */
+  record Migration(int version, List<String> statements) {}
+
+  static final String SCHEMA_VERSION_TABLE =
       """
       CREATE TABLE IF NOT EXISTS schema_version (
           version INTEGER PRIMARY KEY,
@@ -181,7 +189,10 @@ public final class SchemaManager {
   private static final String RUN_RECOUNTED_INTO =
       counting("runs_recounted_into", "UPDATE", "NEW.status IN " + FINISHED, "NEW", "+");
 
-  private static final List<String> BASELINE =
+  /**
+   * Frozen at {@value #BASELINE_VERSION}: a change to the schema is a {@link #MIGRATIONS} entry.
+   */
+  static final List<String> BASELINE =
       List.of(
           """
           CREATE TABLE specs (
@@ -761,6 +772,24 @@ public final class SchemaManager {
               spec_id TEXT
           ) WITHOUT ROWID""");
 
+  /**
+   * Every change to the schema since the baseline, one entry a version, the last {@value
+   * #CURRENT_VERSION}. An entry is appended and never edited, moved or removed: a live database has
+   * run the ones before it, and runs only those after its stamp.
+   */
+  static final List<Migration> MIGRATIONS =
+      List.of(
+          new Migration(
+              1009,
+              List.of(
+                  """
+                  CREATE TABLE commit_emails (
+                      person TEXT NOT NULL REFERENCES fdes(id) ON DELETE CASCADE,
+                      project TEXT NOT NULL,
+                      email TEXT NOT NULL,
+                      PRIMARY KEY (person, project)
+                  ) WITHOUT ROWID""")));
+
   private final Sqlite db;
 
   public SchemaManager(Sqlite db) {
@@ -778,7 +807,8 @@ public final class SchemaManager {
               + " ON change_heads(entity_type, project, seq)");
 
   /**
-   * Creates the schema on a fresh database and stamps it, atomically; on a database this release
+   * Creates the schema on a fresh database and stamps it, atomically; walks a database a release
+   * since the baseline made to this one, atomically ({@link #MIGRATIONS}); on one this release
    * made, adds only the feed's indexes it lacks ({@link #FEED_INDEXES}). Any other database is
    * refused naming what to do: an older one was made by a release before v1 and is replaced, as is
    * one holding tables but no version, and a newer one needs a newer binary.
@@ -793,22 +823,41 @@ public final class SchemaManager {
         () -> {
           var current = currentVersion();
           if (current == CURRENT_VERSION) return;
-          if (current != 0) throw refused(current);
-          if (holdsOtherTables()) throw unversioned();
-          createBaseline();
+          if (current == 0) {
+            if (holdsOtherTables()) throw unversioned();
+            createBaseline();
+            return;
+          }
+          if (current < BASELINE_VERSION || current > CURRENT_VERSION) throw refused(current);
+          walkFrom(current);
         });
   }
 
   /**
    * Creates this release's schema and stamps it, beside whatever the database holds: the one place
-   * the baseline is made, by {@link #migrate} on a fresh database and by {@link LegacyConversion}
+   * it is made whole, by {@link #migrate} on a fresh database and by {@link LegacyConversion}
    * beside the 0.58 tables it has set aside.
    */
   void createBaseline() {
     db.execute(SCHEMA_VERSION_TABLE);
     BASELINE.forEach(db::execute);
     FEED_INDEXES.forEach(db::execute);
+    MIGRATIONS.forEach(migration -> migration.statements().forEach(db::execute));
     stamp(CURRENT_VERSION);
+  }
+
+  /**
+   * Runs each migration after {@code version}, in order, stamping each as it lands, so the database
+   * a release before made ends as a fresh one of this release is made.
+   */
+  private void walkFrom(int version) {
+    FEED_INDEXES.forEach(db::execute);
+    for (var migration : MIGRATIONS) {
+      if (migration.version() > version) {
+        migration.statements().forEach(db::execute);
+        stamp(migration.version());
+      }
+    }
   }
 
   private boolean holdsOtherTables() {
@@ -849,9 +898,9 @@ public final class SchemaManager {
     return Remedied.state(
         "Database schema v"
             + version
-            + " was made by an earlier Sail release; this release opens only v"
-            + CURRENT_VERSION
-            + " and converts none: the box is reinstalled.",
+            + " was made by an earlier Sail release; this release upgrades only v"
+            + BASELINE_VERSION
+            + " and later: the box is reinstalled.",
         freshStart());
   }
 

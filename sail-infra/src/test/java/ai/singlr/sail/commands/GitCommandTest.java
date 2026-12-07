@@ -21,11 +21,14 @@ import ai.singlr.sail.api.TestControlPlane;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.config.ProjectDefinition;
+import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.WorkspaceOwner;
+import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.store.FdeStore;
+import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.TokenStore;
@@ -189,9 +192,10 @@ class GitCommandTest {
             null,
             null,
             null);
-    var noEmail = new WorkspaceOwner("ana", "Ana", "", Map.of(), List.of(), "fde_ana");
+    var noEmail = new WorkspaceOwner("ana", "Ana", "", Map.of(), List.of(), "fde_ana", Map.of());
     var noToken =
-        new WorkspaceOwner("ana", "Ana", "ana@sail.invalid", Map.of(), List.of(), "fde_ana");
+        new WorkspaceOwner(
+            "ana", "Ana", "ana@sail.invalid", Map.of(), List.of(), "fde_ana", Map.of());
     var commands = new ArrayList<Remedy.Command>();
     for (var owner : List.of(noEmail, noToken)) {
       var refused =
@@ -233,7 +237,8 @@ class GitCommandTest {
             null,
             null);
     var owner =
-        new WorkspaceOwner("uday", "Uday", "uday@example.com", Map.of(), List.of(), "fde_uday");
+        new WorkspaceOwner(
+            "uday", "Uday", "uday@example.com", Map.of(), List.of(), "fde_uday", Map.of());
     var refused =
         assertThrows(IllegalStateException.class, () -> owner.require(config, url -> true));
     var printed = Remedied.remedyOf(refused).commands().getFirst();
@@ -246,6 +251,91 @@ class GitCommandTest {
     assertEquals(0, stored.exit(), stored.err());
     var uday = new FdeStore(db).byHandle("uday").orElseThrow().id();
     assertEquals(Map.of("git.example.com:8443", KEY), new FdeStore(db).logins().gitTokens(uday));
+  }
+
+  /**
+   * {@code sail git email} as a person runs it: their roster email until they set one for the
+   * project, the one they set from then on, and the roster's again once cleared.
+   */
+  @Test
+  void aPersonSetsShowsAndClearsTheEmailTheyCommitWithInOneProject() {
+    Acting.system(() -> new ProjectStore(db).upsert(TestDefinitions.named("acme")));
+    var uday = new FdeStore(db).byHandle("uday").orElseThrow().id();
+
+    var before = sail("", "email", "acme");
+    var set = sail("", "email", "acme", "uday@client.example");
+    var stored = new FdeStore(db).preferences().commitEmails(uday);
+    var shown = sail("", "email", "acme", "--json");
+    var cleared = sail("", "email", "acme", "--clear");
+
+    assertEquals("  acme: uday@example.com (your roster email)\n", before.out());
+    assertEquals(
+        "  acme: uday@client.example (set for it)\n"
+            + "  Your workspaces of acme commit with it from their next start.\n",
+        set.out());
+    assertEquals(Map.of("acme", "uday@client.example"), stored);
+    assertEquals(
+        Map.of(
+            "schema_version",
+            1,
+            "project",
+            "acme",
+            "email",
+            "uday@client.example",
+            "override",
+            true),
+        YamlUtil.parseMap(shown.out()));
+    assertEquals(
+        "  acme: uday@example.com (your roster email)\n"
+            + "  Your workspaces of acme commit with it from their next start.\n",
+        cleared.out());
+    assertEquals(Map.of(), new FdeStore(db).preferences().commitEmails(uday));
+  }
+
+  /** A person the roster holds no email for is told so, not shown a blank. */
+  @Test
+  void aPersonWithNoEmailAnywhereIsToldSo() {
+    Acting.system(() -> new ProjectStore(db).upsert(TestDefinitions.named("acme")));
+    var fde = Acting.system(() -> new FdeStore(db).add("nomail", "No Mail", null, "member"));
+    token = new TokenStore(db).create("nomail", "member", fde.id(), null).token();
+
+    var shown = sail("", "email", "acme");
+
+    assertEquals(
+        "  acme: no email. The roster holds none for you, and none is set for it.\n", shown.out());
+  }
+
+  /**
+   * An email that is not one plain address, an email beside {@code --clear}, a name that is no
+   * project's and a project this box does not hold are each refused, and nothing is kept.
+   */
+  @Test
+  void aBadEmailOrProjectIsRefusedAndNothingIsKept() {
+    Acting.system(() -> new ProjectStore(db).upsert(TestDefinitions.named("acme")));
+
+    var option = sail("", "email", "acme", "--", "-c@client.example");
+    var plain = sail("", "email", "acme", "uday@client.example;id");
+    var both = sail("", "email", "acme", "uday@client.example", "--clear");
+    var name = sail("", "email", "../acme", "uday@client.example");
+    var absent = sail("", "email", "ghost", "uday@client.example", "--json");
+
+    for (var refused : List.of(option, plain)) {
+      assertEquals(1, refused.exit());
+      assertTrue(
+          refused
+              .err()
+              .contains("Invalid commit email. Must be one plain address, like ada@example.com."),
+          refused.err());
+    }
+    assertEquals(1, both.exit());
+    assertTrue(both.err().contains("Give an email or --clear, not both."), both.err());
+    assertEquals(1, name.exit());
+    assertEquals(1, absent.exit());
+    assertEquals(
+        "project_not_in_catalog",
+        ((Map<?, ?>) YamlUtil.parseMap(absent.out()).get("error")).get("code"));
+    var uday = new FdeStore(db).byHandle("uday").orElseThrow().id();
+    assertEquals(Map.of(), new FdeStore(db).preferences().commitEmails(uday));
   }
 
   /** Review minor 6: a {@code --json} refusal is the API's error, its code included, on stdout. */

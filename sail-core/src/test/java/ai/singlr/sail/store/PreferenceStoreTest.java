@@ -13,6 +13,7 @@ import ai.singlr.sail.identity.ActingAs;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.PreferenceStore.StartsIn;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
@@ -91,5 +92,45 @@ class PreferenceStoreTest {
                     maya)
                 .orElseThrow(),
             preferences.sessionForm(ana)));
+  }
+
+  @Test
+  void aCommitEmailIsOnePersonsInOneProjectReplacedByTheNextAndGoneWhenForgotten() {
+    assertEquals(Map.of(), preferences.commitEmails(maya));
+
+    preferences.commitEmail(maya, "acme", "maya@acme.example");
+    preferences.commitEmail(maya, "acme", "m@acme.example");
+    preferences.commitEmail(maya, "beta", "maya@beta.example");
+    preferences.commitEmail(ana, "acme", "ana@acme.example");
+
+    assertEquals(
+        List.of(
+            Map.of("acme", "m@acme.example", "beta", "maya@beta.example"),
+            Map.of("acme", "ana@acme.example")),
+        List.of(preferences.commitEmails(maya), preferences.commitEmails(ana)));
+
+    preferences.forgetCommitEmail(maya, "acme");
+    preferences.forgetCommitEmail(maya, "acme");
+
+    assertEquals(
+        List.of(Map.of("beta", "maya@beta.example"), Map.of("acme", "ana@acme.example")),
+        List.of(preferences.commitEmails(maya), preferences.commitEmails(ana)));
+  }
+
+  @Test
+  void aCommitEmailIsOnlyAPersonsOfTheRosterAndGoesWithThem() {
+    assertThrows(
+        RuntimeException.class,
+        () -> preferences.commitEmail("fde_nobody", "acme", "n@acme.example"),
+        "only a person the roster holds");
+    preferences.commitEmail(maya, "acme", "maya@acme.example");
+    preferences.commitEmail(ana, "acme", "ana@acme.example");
+
+    Acting.system(() -> new FdeStore(db).remove(maya));
+
+    assertEquals(
+        List.of("acme|ana@acme.example"),
+        db.query(
+            "SELECT project, email FROM commit_emails", row -> row.text(0) + "|" + row.text(1)));
   }
 }

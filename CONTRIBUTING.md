@@ -106,11 +106,18 @@ Gates are ratchets: each protects the current baseline and only moves up.
 
 ## Database migration policy
 
-The SQLite schema is one baseline, `SchemaManager.BASELINE` in `sail-core`, stamped
-`SchemaManager.CURRENT_VERSION`. A fresh database gets it in one transaction; a database
-stamped with any other version is refused naming what to do, never migrated. A change to the
-schema edits the baseline and its test (`SchemaManagerTest` lists every table), and until the
-first post-v1 migration exists, a box carries no database across it: it is reinstalled.
+The live database survives every upgrade. The SQLite schema is one baseline,
+`SchemaManager.BASELINE` in `sail-core` (version 1008, frozen), and the migrations after it,
+`SchemaManager.MIGRATIONS`. A fresh database gets both in one transaction, stamped
+`SchemaManager.CURRENT_VERSION`; a database a release since the baseline made is walked forward
+in one transaction, keeping what it holds; an older or a newer one is refused naming what to do.
+
+A change to the schema appends one entry to `MIGRATIONS`, one version on, and moves
+`CURRENT_VERSION` to it. Never edit, insert before, reorder or remove the baseline or an entry a
+release shipped: live databases have already run them. The same pull request adds the entry's
+digest to `SchemaManagerTest` (which pins the baseline and every entry, and holds a walked
+database to exactly a fresh one's schema), adds the table to its list, and has a test that seeds
+the database the release before made, with rows in it, and walks it.
 
 ## Cutting a release
 

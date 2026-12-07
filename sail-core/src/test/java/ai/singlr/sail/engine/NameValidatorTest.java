@@ -341,6 +341,52 @@ class NameValidatorTest {
   }
 
   @ParameterizedTest
+  @ValueSource(
+      strings = {"ada@client.example", "ada.lovelace+box@mail.example.co.uk", "9_a%b-c@x-y.io"})
+  void validCommitEmails(String email) {
+    assertDoesNotThrow(() -> NameValidator.requireValidCommitEmail(email));
+  }
+
+  /** What the roster's rule lets through and git or a shell could read as something else. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "",
+        "ada",
+        "a@b",
+        "-c@x.com",
+        "--global@x.com",
+        "ada@x..com",
+        "ada@-x.com",
+        "ada@x.com.",
+        "a@b@c.com",
+        "ada @x.com",
+        "ada@x.com\n",
+        "ada@x.com\nbcc: z",
+        "Ada <ada@x.com>",
+        "ada;rm@x.com",
+        "$(id)@x.com",
+        "ada'@x.com",
+        "ädä@x.com"
+      })
+  void invalidCommitEmails(String email) {
+    var ex =
+        assertThrows(
+            IllegalArgumentException.class, () -> NameValidator.requireValidCommitEmail(email));
+    assertEquals(
+        "Invalid commit email. Must be one plain address, like ada@example.com.", ex.getMessage());
+  }
+
+  @Test
+  void aNullOrOverlongCommitEmailIsInvalid() {
+    assertThrows(IllegalArgumentException.class, () -> NameValidator.requireValidCommitEmail(null));
+    assertDoesNotThrow(() -> NameValidator.requireValidCommitEmail("a".repeat(250) + "@b.c"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> NameValidator.requireValidCommitEmail("a".repeat(251) + "@b.c"));
+  }
+
+  @ParameterizedTest
   @ValueSource(strings = {"Ada Lovelace", "José Ñ.", "a"})
   void validDisplayNames(String name) {
     assertDoesNotThrow(() -> NameValidator.requireValidDisplayName(name));

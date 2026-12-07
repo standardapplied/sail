@@ -309,7 +309,7 @@ final class WorkspaceCredentials {
     run(
         shell,
         instance,
-        List.of(owner.name(), owner.email()),
+        List.of(owner.name(), owner.emailIn(config.name())),
         "Could not give " + instance + " to " + owner.handle());
     ContainerFilePush.push(
         shell,

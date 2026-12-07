@@ -57,6 +57,7 @@ public final class ApiRouter implements HttpHandler, RouteTable {
   private static final String PROJECT = "/v1/projects/{project}";
   private static final String SESSION = "/v1/sessions/{session}";
   private static final String PREFERENCES = "/v1/me/preferences";
+  private static final String COMMIT_EMAIL = PROJECT + "/commit-email";
 
   private static final String SPEC = "spec";
   private static final String ROOM = "room";
@@ -385,6 +386,23 @@ public final class ApiRouter implements HttpHandler, RouteTable {
             Gate.decides(Action.READ_DEFINITION),
             call -> ApiResponse.from(operations.projectDefinition(call.project()))),
         route(PUT, PROJECT + "/definition/{section}", journal, this::writeProjectSection),
+        route(
+            GET,
+            COMMIT_EMAIL,
+            keepPreferences,
+            call -> ApiResponse.ok(operations.preferences().commitEmail(call.project()))),
+        route(
+            PUT,
+            COMMIT_EMAIL,
+            keepPreferences,
+            call ->
+                ApiResponse.ok(
+                    operations.preferences().keepCommitEmail(call.project(), call.body()))),
+        route(
+            DELETE,
+            COMMIT_EMAIL,
+            keepPreferences,
+            call -> ApiResponse.ok(operations.preferences().forgetCommitEmail(call.project()))),
         route(Route.ANY, PROJECT + "/{rest...}", unserved, ApiRouter::absent));
   }
 

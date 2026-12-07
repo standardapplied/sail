@@ -20,6 +20,7 @@ import ai.singlr.sail.identity.ProjectScope;
 import ai.singlr.sail.identity.Role;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
@@ -503,5 +504,21 @@ class ErasureTest {
         ProjectScope.of(List.of("beta")),
         fdes.scopeOf("bob"),
         "a project created under the erased name later is another, granted anew");
+  }
+
+  @Test
+  void aProjectsErasureTakesTheCommitEmailsSetForItAndNoOtherProjects() {
+    var bob = new FdeStore(db).add("bob", null, null, "member").id();
+    new ProjectStore(db).upsert(TestDefinitions.named("alpha"));
+    var preferences = new PreferenceStore(db);
+    preferences.commitEmail(bob, "alpha", "bob@alpha.example");
+    preferences.commitEmail(bob, "beta", "bob@beta.example");
+
+    erasure.erase(erasure.closure(List.of(new Erasure.Target(Erasure.PROJECT, "alpha"))), "local");
+
+    assertEquals(
+        Map.of("beta", "bob@beta.example"),
+        preferences.commitEmails(bob),
+        "a project created under the erased name later is another, and commits as the roster says");
   }
 }

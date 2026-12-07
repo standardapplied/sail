@@ -517,6 +517,18 @@ workstation key when you are its person). A dispatch whose workspace would need 
 not store, for a repo that asks for one, is refused before anything starts, naming the `sail git
 login` that fixes it.
 
+A client's forge may take only commits whose author email is on its own domain. Set the email
+you commit with in that one project; every other project keeps your roster email:
+
+```bash
+sudo sail git email acme                            # the email your workspaces of acme commit with, and whose it is
+sudo sail git email acme ada@client.example         # commit with this one in acme
+sudo sail git email acme --clear                    # your roster email again
+```
+
+A new workspace of the project commits with it, and one you already have does from its next
+start (stop and start a running one). It is yours alone, kept on the box you set it on.
+
 ### A stage's brief
 
 The loop is sail's: a build, then review stages, then a fix when a stage fails. What the

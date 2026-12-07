@@ -970,11 +970,13 @@ echo "CHAT WALKED"'
 # command Claude Code asks before running, read to its permission, lists it needs_you, its title still
 # the first message's; ended, it is listed ended and not live. Another member
 # listing the workspace sees no such chat while the opener still does. Her preference reads chat, is
-# set to terminal and read back, the other member's still reads chat, and a word no preference
-# takes is refused. With no terminal door the agents route says terminal false, and Claude Code,
-# Codex and Antigravity each offer a chat alone, Claude Code's in its three chat modes. The chat is
-# ended, the preference put back, the login removed, the key file and both tokens gone, whatever
-# failed.
+# set to terminal and read back, the other member's still reads chat, and a word no preference takes
+# is refused. Her commit email in the project reads as the roster's, is set and read back as hers
+# for the project while the other member's stays the roster's, one git would read as an option is
+# refused, and it is cleared. With no terminal door the agents route says terminal false, and Claude
+# Code, Codex and Antigravity each offer a chat alone, Claude Code's in its three chat modes. The
+# chat is ended, the preference put back, the commit email cleared, the login removed, the key file
+# and both tokens gone, whatever failed.
 readonly CHAT_LIST='set -u
 handle=$1 project=$2 workspace=$3 other=$4
 api=http://127.0.0.1:7070
@@ -986,6 +988,7 @@ call() { curl -s -o /tmp/list.json -w "%{http_code}" -X "$2" -H "Authorization: 
 cleanup() {
   if [ -n "$session" ]; then call "$token" POST "/v1/sessions/$session:end" > /dev/null; fi
   call "$token" PUT /v1/me/preferences "{\"session_form\":\"chat\"}" > /dev/null
+  call "$token" DELETE "/v1/projects/$project/commit-email" > /dev/null
   call "$token" DELETE /v1/logins/claude-code/fleet-list > /dev/null
   sudo rm -f /root/.fleet/anthropic /tmp/list.json /tmp/list-items.json
   sudo sail server token revoke "list-$handle" > /dev/null 2>&1
@@ -1060,6 +1063,16 @@ status=$(call "$stranger" GET /v1/me/preferences)
 [ "$status" = 200 ] && grep -q "\"session_form\": \"chat\"" /tmp/list.json || fail "$other reads another preference than chat: HTTP $status"
 status=$(call "$token" PUT /v1/me/preferences "{\"session_form\":\"tab\"}")
 [ "$status" = 422 ] && grep -qF "session_form is chat, terminal or both." /tmp/list.json || fail "tab was not refused: HTTP $status"
+status=$(call "$token" GET "/v1/projects/$project/commit-email")
+[ "$status" = 200 ] && grep -q "\"override\": false" /tmp/list.json || fail "a commit email never set reads as set: HTTP $status"
+status=$(call "$token" PUT "/v1/projects/$project/commit-email" "{\"email\":\"$handle@client.example\"}")
+[ "$status" = 200 ] && grep -q "\"email\": \"$handle@client.example\"" /tmp/list.json && grep -q "\"override\": true" /tmp/list.json || fail "the commit email was not set: HTTP $status"
+status=$(call "$stranger" GET "/v1/projects/$project/commit-email")
+[ "$status" = 200 ] && grep -q "\"override\": false" /tmp/list.json || fail "$other reads a commit email $handle set: HTTP $status"
+status=$(call "$token" PUT "/v1/projects/$project/commit-email" "{\"email\":\"-c@client.example\"}")
+[ "$status" = 422 ] && grep -qF "Invalid commit email." /tmp/list.json || fail "an email git would read as an option was not refused: HTTP $status"
+status=$(call "$token" DELETE "/v1/projects/$project/commit-email")
+[ "$status" = 200 ] && grep -q "\"override\": false" /tmp/list.json || fail "the commit email was not cleared: HTTP $status"
 status=$(call "$token" GET "$place/agents")
 [ "$status" = 200 ] || fail "the agents route was refused: HTTP $status"
 python3 -I -c "

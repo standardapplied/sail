@@ -121,6 +121,7 @@ public final class Erasure {
   private final SlackThreadStore slackThreads;
   private final AttentionStore attention;
   private final ChatStore chats;
+  private final PreferenceStore preferences;
   private final Map<String, SyncedStore> stores = new LinkedHashMap<>();
 
   public Erasure(Sqlite db) {
@@ -135,6 +136,7 @@ public final class Erasure {
     this.slackThreads = new SlackThreadStore(db);
     this.attention = new AttentionStore(db);
     this.chats = new ChatStore(db);
+    this.preferences = new PreferenceStore(db);
     for (var entity : SyncedEntities.all()) {
       stores.put(entity.type(), entity.store(db));
     }
@@ -434,6 +436,7 @@ public final class Erasure {
         runs.eraseLeases(target.id());
         fdes.revokeFromEveryone(target.id());
         chats.eraseProject(target.id());
+        preferences.forgetProject(target.id());
         yield events.eraseByProject(target.id());
       }
       default -> 0;

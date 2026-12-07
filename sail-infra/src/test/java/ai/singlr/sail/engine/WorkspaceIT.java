@@ -441,7 +441,8 @@ class WorkspaceIT extends AbstractIncusIT {
             "uday@sail.invalid",
             Map.of("example.invalid", "tok-uday"),
             List.of(),
-            "fde_uday");
+            "fde_uday",
+            Map.of());
     var ana =
         new WorkspaceOwner(
             "ana",
@@ -449,7 +450,8 @@ class WorkspaceIT extends AbstractIncusIT {
             "ana@sail.invalid",
             Map.of("example.invalid", "tok-ana"),
             List.of("ssh-ed25519 AAAAana ana@laptop"),
-            "fde_ana");
+            "fde_ana",
+            Map.of());
 
     var fix = workspaces.create(definition(), FIX, source(), null, uday.handle(), h -> uday);
     var second = workspaces.create(definition(), SECOND, source(), null, ana.handle(), h -> ana);
@@ -599,7 +601,8 @@ class WorkspaceIT extends AbstractIncusIT {
             "uday@sail.invalid",
             Map.of(host, "tok-private"),
             List.of(),
-            "fde_uday");
+            "fde_uday",
+            Map.of());
 
     var made =
         workspaces.create(
@@ -1033,7 +1036,8 @@ class WorkspaceIT extends AbstractIncusIT {
         "tmp@sail.invalid",
         Map.of("example.invalid", STRIPPED_TOKEN),
         List.of("ssh-ed25519 AAAAtmp tmp@laptop"),
-        "fde_old_tmp");
+        "fde_old_tmp",
+        Map.of());
   }
 
   /**
@@ -1200,7 +1204,8 @@ class WorkspaceIT extends AbstractIncusIT {
             "ana@sail.invalid",
             Map.of("example.invalid", "tok-ana-0123456789abcdef"),
             List.of("ssh-ed25519 AAAAana ana@laptop"),
-            "fde_ana");
+            "fde_ana",
+            Map.of());
 
     workspaces.enterSpec(
         workspaces.checkSpec(place, inputs, name -> false),
@@ -1262,7 +1267,8 @@ class WorkspaceIT extends AbstractIncusIT {
             "ana@sail.invalid",
             Map.of("example.invalid", "tok-ana-0123456789abcdef"),
             List.of("ssh-ed25519 AAAAana ana@laptop"),
-            "fde_ana");
+            "fde_ana",
+            Map.of());
 
     workspaces.enterSpec(
         workspaces.checkSpec(place, inputs, name -> false),
@@ -1435,7 +1441,8 @@ class WorkspaceIT extends AbstractIncusIT {
         "uday@sail.invalid",
         Map.of("example.invalid", token),
         List.of(),
-        "fde_uday");
+        "fde_uday",
+        Map.of());
   }
 
   private static final String WATCH =

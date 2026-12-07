@@ -54,9 +54,8 @@ class SyncSchemaConvergenceTest {
     var failure = assertThrows(Remedied.State.class, () -> SyncDatabase.converge(path, "box"));
 
     assertEquals(
-        "Database schema v100 was made by an earlier Sail release; this release opens only v"
-            + SchemaManager.CURRENT_VERSION
-            + " and converts none: the box is reinstalled.",
+        "Database schema v100 was made by an earlier Sail release; this release upgrades only"
+            + " v1008 and later: the box is reinstalled.",
         failure.reason());
     assertEquals(List.of(Remedy.sail("init")), failure.remedy().commands());
     try (var db = Sqlite.open(path)) {

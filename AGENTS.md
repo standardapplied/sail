@@ -90,8 +90,9 @@ whether it works. Each of these is a finding at review and a reason not to merge
   second catch ladder. One seam, used from both sides.
 - A test fake that re-implements a support class (`ScriptedShellExecutor`, `ManualClock`,
   `SyncBox`, `Fleet`), a private row builder, a copied preamble.
-- Compatibility with an older release: a box of another release is refused at its database
-  and at the sync hello, so nothing reads what an older one wrote.
+- Compatibility with an older release beyond its database, which `SchemaManager.MIGRATIONS`
+  walks forward: a box of another protocol is refused at the sync hello, and nothing else reads
+  what an older one wrote.
 
 A refactor spec is behaviour-preserving and its bar is the net deletion it names; a feature spec
 names the mechanism its behaviour folds into. Before merge: a full verify logged to a file, an
@@ -117,7 +118,8 @@ tests bite, and the deletion count in the body.
 - Every sentence Sail prints that names a command works when that command is pasted as printed,
   and a test proves it. A `--json` refusal carries the API's error code.
 - No secret in any command line, log, event, test output or pull request body.
-- Fresh installs only: no migration, upgrade or reinstall polish.
+- The database is carried across an upgrade (`SchemaManager.MIGRATIONS`); nothing else of an
+  older release is: no upgrade or reinstall polish.
 - One rule, one place: every permission is `Access.decide` over the `Policy` table
   (`ai.singlr.sail.access`), every read of a row `ReadFilter`, every resource and its owners
   built by `Resources` from the facts its caller selects of the row, every door's credential
@@ -371,9 +373,10 @@ their reports and writes them without judging; each module's own job judges it.
 
 ## Gotchas
 
-- The schema is one baseline (`SchemaManager.BASELINE`): a database of another version is
-  refused, never walked. A schema change edits the baseline and is a fleet reinstall until
-  the first post-v1 migration exists.
+- The live database survives every upgrade: the baseline (`SchemaManager.BASELINE`) is frozen,
+  and a schema change is one entry appended to `SchemaManager.MIGRATIONS`, never an edit, an
+  insert or a reorder, with a test that seeds the release before's database and walks it
+  (`CONTRIBUTING.md`, "Database migration policy").
 - `sail upgrade` runs the old binary; a fix to the upgrade path only takes effect one
   release later unless it rides `migrate`, which the new binary runs.
 - Hook scripts drain stdin before anything else, or the hook writer gets `EPIPE`.

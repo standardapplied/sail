@@ -7,12 +7,15 @@ package ai.singlr.sail.store;
 
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * Each person's preferences on this box, keyed by their FDE id: box-local, never synced, and erased
- * with the person (the roster's cascade). A person using two boxes sets each.
+ * with the person (the roster's cascade). A person using two boxes sets each. A commit email is one
+ * project's, and leaves with the project too ({@link Erasure}).
  */
 public final class PreferenceStore {
 
@@ -56,5 +59,36 @@ public final class PreferenceStore {
             + " ON CONFLICT (person) DO UPDATE SET session_form = excluded.session_form",
         person,
         form.wire());
+  }
+
+  /** The email {@code person} commits with in each project they set one for, by project. */
+  public Map<String, String> commitEmails(String person) {
+    return db
+        .query(
+            "SELECT project, email FROM commit_emails WHERE person = ?",
+            row -> Map.entry(row.text(0), row.text(1)),
+            person)
+        .stream()
+        .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
+  }
+
+  /** {@code person} commits with {@code email} in {@code project} from now on. */
+  public void commitEmail(String person, String project, String email) {
+    db.execute(
+        "INSERT INTO commit_emails (person, project, email) VALUES (?, ?, ?)"
+            + " ON CONFLICT (person, project) DO UPDATE SET email = excluded.email",
+        person,
+        project,
+        email);
+  }
+
+  /** {@code person} commits with their roster email in {@code project} again. */
+  public void forgetCommitEmail(String person, String project) {
+    db.execute("DELETE FROM commit_emails WHERE person = ? AND project = ?", person, project);
+  }
+
+  /** Nobody keeps a commit email for {@code project}: it is erased, or left this box. */
+  public void forgetProject(String project) {
+    db.execute("DELETE FROM commit_emails WHERE project = ?", project);
   }
 }

@@ -151,6 +151,13 @@ public final class FdeStore {
     return new FdeSshKeyStore(db);
   }
 
+  /**
+   * What the people of this roster prefer on this box ({@code preferences}, {@code commit_emails}).
+   */
+  public PreferenceStore preferences() {
+    return new PreferenceStore(db);
+  }
+
   public Optional<Fde> byId(String id) {
     return db.queryOne(SELECT + " WHERE id = ?", FdeStore::map, id);
   }

@@ -24,20 +24,32 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
 
-/** The workstation key goes only to the box's own person: it is their laptop's (T2). */
+/**
+ * The workstation key goes only to the box's own person: it is their laptop's (T2). {@code email}
+ * is the roster's; {@code commitEmails} holds the one they set for a project instead, by project.
+ */
 public record WorkspaceOwner(
     String handle,
     String name,
     String email,
     Map<String, String> tokens,
     List<String> keys,
-    String id) {
+    String id,
+    Map<String, String> commitEmails) {
 
   public WorkspaceOwner {
     Objects.requireNonNull(handle, "handle");
     Objects.requireNonNull(id, "id");
     tokens = Map.copyOf(tokens);
     keys = List.copyOf(keys);
+    commitEmails = Map.copyOf(commitEmails);
+  }
+
+  /**
+   * The email a workspace of {@code project} commits with: the one set for it, else the roster's.
+   */
+  public String emailIn(String project) {
+    return commitEmails.getOrDefault(project, email);
   }
 
   /** Its own type so a refusal at the give is told apart from a create that failed. */
@@ -103,12 +115,13 @@ public record WorkspaceOwner(
         Objects.toString(fde.email(), ""),
         fdes.logins().gitTokens(fde.id()),
         keys,
-        fde.id());
+        fde.id(),
+        fdes.preferences().commitEmails(fde.id()));
   }
 
   /** A workspace commits as its owner, and fetches as them: without either it cannot work. */
   public void require(ProjectDefinition config, Predicate<String> asks) {
-    if (Strings.isBlank(email)) {
+    if (Strings.isBlank(emailIn(config.name()))) {
       var update = Remedy.sail("fde update", handle, "--email", "<email>");
       throw new Refused(
           handle + " has no email on this box, and a workspace commits as its owner.",
