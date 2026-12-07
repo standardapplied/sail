@@ -18,7 +18,7 @@ import SailWorkbench
 /// what failed said under it as under the other groups. No button here is primary. Signed out it shows nothing: the welcome is on Workspaces. Laid out whole by
 /// arithmetic in a centred column (``column(width:)``), scrolling, mirrored right to left.
 @MainActor
-public final class AccountPane: NSView, NSMenuItemValidation {
+public final class AccountPane: NSView {
     static let groupGap = Look.Space.xxl, headGap = Look.Space.s, disc = 52.0, row = Look.Size.rowTwoLine, widest = 720.0
     static let refusalPadding = Look.Space.s, bannerFoot = Look.Space.m
 
@@ -304,15 +304,19 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     /// Signs out at once, asking nothing: what the sign-in opened on the runner lives on there,
     /// for the same person's next sign-in.
     @objc public func signOutHere(_: Any?) {
+        signOutRefusal()
+    }
+
+    /// Signs out as ``signOutHere(_:)`` does; the lines the refusal says when the vault would not
+    /// forget the session, none otherwise.
+    @discardableResult
+    func signOutRefusal() -> [String] {
         let leaving = flow.standing, refused = flow.signOut()
         if let leaving, flow.standing == nil { onSignedOut(leaving) }
         signOutLines = refused?.lines(on: .mac) ?? []
         whose = flow.standing.map(Self.whose)
         show()
-    }
-
-    public func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        item.action != #selector(signOutHere(_:)) || (flow.standing != nil && !flow.isActing)
+        return signOutLines
     }
 
     /// Try Again: who is signed in asked again, then the groups.

@@ -137,13 +137,13 @@ import Testing
         #expect(near(shell.userMenu.identity.avatarDisc.width, 32) && near(shell.userMenu.identity.avatarDisc.minX, MenuRow.leading))
         let signOut = try #require(view.rows.last), account = try #require(view.rows.first { $0.content.title == "Account" })
         #expect(signOut.frame.minY - account.frame.maxY > PickerList.head, "Sign Out is not in a section apart: \(signOut.frame) after \(account.frame)")
-        let signedIn = ["Uday Chandra", "@uday · Admin", "Account", "Appearance", "Sign Out"]
+        let signedIn = ["Uday Chandra", "@uday · Admin", "Account", "Appearance", "Sign Out"], unreachable = ["Uday Chandra", "@uday · Admin", "Account", "Appearance", "Change Server", "Sign Out"]
         let states: [(String, UserMenuContent, [String], Double)] = [
             ("connected", Self.uday, signedIn, 3),
-            ("reconnecting", .signedIn(handle: "uday", whoami: Self.whoami, unreachable: true, refreshing: true), signedIn, 3),
-            ("out of reach", .signedIn(handle: "uday", whoami: Self.whoami, unreachable: true, refreshing: false), signedIn, 3),
+            ("reconnecting", .signedIn(handle: "uday", whoami: Self.whoami, unreachable: true, refreshing: true), unreachable, 3),
+            ("out of reach", .signedIn(handle: "uday", whoami: Self.whoami, unreachable: true, refreshing: false), unreachable, 3),
             ("signed out", .signedOut, ["Not signed in", "Sign In", "Appearance"], 2),
-            ("checking", .checking, ["Checking", "Account", "Appearance"], 2),
+            ("checking", .checking, ["Checking", "Appearance", "Change Server", "Sign Out"], 2),
         ]
         for (state, content, rows, dividers) in states {
             shell.userMenu.update(content, appearance: .auto)
@@ -377,10 +377,10 @@ import Testing
         let said = { "the menu \(shell.userMenu.isOpen ? "open" : "closed (its window gave up the keys)") says \(shell.userMenu.content.name), \(shell.userMenu.content.plane.map { "\($0)" } ?? "no state"); the account \(shell.flow.standing == nil ? "knows no one" : "knows uday"), \(shell.flow.checks) checks" }
         let check = Task { await shell.flow.refresh() }
         await transport.arrived(1, during: check)
-        #expect(shell.userMenu.isOpen && Self.rows(view) == ["Checking", "Account", "Appearance"], "during the first check \(said()): \(Self.rows(view))")
+        #expect(shell.userMenu.isOpen && Self.rows(view) == ["Checking", "Appearance", "Change Server", "Sign Out"], "during the first check \(said()): \(Self.rows(view))")
         transport.answer()
         await check.value
-        #expect(shell.userMenu.isOpen && shell.userMenu.content.plane == .unreachable && Self.rows(view) == ["uday", "@uday", "Account", "Appearance", "Sign Out"], "the check ended: \(said()): \(Self.rows(view))")
+        #expect(shell.userMenu.isOpen && shell.userMenu.content.plane == .unreachable && Self.rows(view) == ["uday", "@uday", "Account", "Appearance", "Change Server", "Sign Out"], "the check ended: \(said()): \(Self.rows(view))")
         #expect(shell.userMenu.content == shell.flow.menuContent, "the menu and the account disagree: \(shell.userMenu.content) against \(shell.flow.menuContent)")
         let again = Task { await shell.flow.refresh() }
         await transport.arrived(2, during: again)

@@ -8,7 +8,7 @@ import Testing
 @Suite struct UserMenuContentTests {
     static let uday = Whoami(fde: "uday", displayName: "Uday Chandra", role: .known(.admin), capabilities: [])
 
-    @Test func signedInItSaysWhoAndOffersAccountAndSignOut() {
+    @Test func signedInAndConnectedItSaysWhoAndOffersAccountAndSignOut() {
         let menu = UserMenuContent.signedIn(handle: "uday", whoami: Self.uday, unreachable: false, refreshing: false)
         #expect(menu.name == "Uday Chandra" && menu.disc == .initial("U") && menu.detail == "@uday · Admin" && menu.plane == .connected)
         #expect(menu.items == [.account, .signOut])
@@ -46,7 +46,18 @@ import Testing
     @Test func whileCheckingItSaysSo() {
         let menu = UserMenuContent.checking
         #expect(menu.name == "Checking" && menu.disc == nil && menu.detail == nil && menu.plane == nil)
-        #expect(menu.items == [.account])
+        #expect(menu.items == [.changeServer, .signOut])
+    }
+
+    /// Change Server is offered while the control plane does not answer, however the person got there.
+    @Test(arguments: [(true, false), (true, true)])
+    func whileTheControlPlaneDoesNotAnswerItOffersChangeServer(_ unreachable: Bool, _ refreshing: Bool) {
+        let menu = UserMenuContent.signedIn(handle: "uday", whoami: Self.uday, unreachable: unreachable, refreshing: refreshing)
+        #expect(menu.items == [.account, .changeServer, .signOut])
+    }
+
+    @Test func theItemsThatLeaveAreChangeServerAndSignOut() {
+        #expect(UserMenuContent.Item.allCases.map(\.leaves) == [false, true, true, false])
     }
 
     /// The menu says the handle and the role in one line, the handle alone while the role is not
@@ -56,7 +67,7 @@ import Testing
         #expect(menu.detail == "@uday · Admin")
         let unknown = UserMenuContent.signedIn(handle: "ana", whoami: nil, unreachable: false, refreshing: false)
         #expect(unknown.detail == "@ana")
-        #expect(UserMenuContent.Item.allCases.map(\.key) == [",", nil, nil])
+        #expect(UserMenuContent.Item.allCases.map(\.key) == [",", nil, nil, nil])
     }
 
     /// On the main actor, as ``SignInMemoryTests`` are: Foundation's `UserDefaults` on Linux is not

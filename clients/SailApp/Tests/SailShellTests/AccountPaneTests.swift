@@ -10,10 +10,11 @@ import Synchronization
 import Testing
 
 /// A vault holding one session as `fde`, for any control plane, ending `lasts` from when it is
-/// read; a session kept is not held.
+/// read; a session kept is not held; it cannot be forgotten when `refusing` says why.
 struct OneSession: TokenVault {
     let fde: String
     var lasts: TimeInterval = 3600
+    var refusing: VaultFailure?
 
     func session(for _: ControlPlane) throws(VaultFailure) -> PasskeySession? {
         PasskeySession(sessionToken: "tok-\(fde)", fde: fde, expiresAt: Date(timeIntervalSinceNow: lasts))
@@ -21,7 +22,9 @@ struct OneSession: TokenVault {
 
     func keep(_: PasskeySession, for _: ControlPlane) throws(VaultFailure) {}
 
-    func forget(_: ControlPlane) throws(VaultFailure) {}
+    func forget(_: ControlPlane) throws(VaultFailure) {
+        if let refusing { throw refusing }
+    }
 }
 
 /// Shut until opened: whatever waits on it meanwhile goes on once it is, or once the task waiting
@@ -359,6 +362,114 @@ func signInExchanges() throws -> [Exchange] {
         flow.onChecked = { told = ($0, $1) }
         await flow.refresh()
         #expect(flow.standing == nil && told?.1 == min(now, now.addingTimeInterval(offset)), "told \(String(describing: told))")
+    }
+
+    /// A flow at the drive's control plane over `vault`, its sign-in asked of a passkey that waits on `sheet`.
+    static func flow(over vault: any TokenVault, _ transport: any Transport, sheet: Gate? = nil, asked: Gate? = nil) -> AccountFlow {
+        let defaults = ReattachTests.defaults()
+        SignInMemory(defaults).reached(plane)
+        let account = Account(authenticator: Signs(sheet: sheet, asked: asked), vault: vault, on: .mac) { _ in transport }
+        return AccountFlow(account: account, memory: SignInMemory(defaults))
+    }
+
+    static let session = PasskeySession(sessionToken: "tok-uday", fde: "uday", expiresAt: Date(timeIntervalSinceNow: 3600))
+
+    /// A person can leave while a session is held to leave: signed in, or while a check asks about
+    /// it; never with nothing held to forget, nor while an action of theirs is under way.
+    @Test func aPersonCanLeaveSignedInOrWhileACheckAsksButNotWhileActingOrWithNoCheck() async throws {
+        let idle = Self.flow(over: MemoryVaultOf(Self.session), RecordedServer([]))
+        #expect(!idle.canSignOut, "signed out, with no check, the plane remembered")
+
+        let transport = Held(RecordedServer([try Exchange("whoami")] + (try signInExchanges())), holding: "whoami")
+        let sheet = Gate(), asked = Gate()
+        let flow = Self.flow(over: MemoryVaultOf(Self.session), transport, sheet: sheet, asked: asked)
+        let checking = Task { await flow.refresh() }
+        await transport.arrived(during: checking)
+        #expect(flow.standing == nil && flow.canSignOut, "no one is known and a check is under way")
+        flow.signIn(at: Self.plane) { _ in }
+        await asked.wait(during: flow.underWay)
+        #expect(!flow.canSignOut, "a sign-in is under way while a check is")
+        sheet.open()
+        await flow.underWay?.value
+        transport.release()
+        await checking.value
+        #expect(flow.standing?.fde == "uday" && flow.canSignOut, "signed in")
+        flow.signInAgain { _ in }
+        #expect(flow.isActing && !flow.canSignOut, "a sign-in again is under way while signed in")
+        await flow.underWay?.value
+        #expect(flow.canSignOut)
+    }
+
+    /// Signing out while a check still asks forgets the session at once and says no one is signed
+    /// in once; whatever the check then answers, success, no answer or an ended session, is not
+    /// taken: it would undo the sign-out or tell of a check the person left.
+    @Test(arguments: ["whoami", "unanswered", "refusal-invalid-bearer-token"])
+    func signingOutDuringACheckForgetsTheSessionAndDropsTheCheckAnswer(_ answer: String) async throws {
+        let vault = MemoryVaultOf(Self.session)
+        let ending = answer.hasPrefix("refusal") ? try Exchange(answer) : nil
+        let transport = Held(RecordedServer(answer == "whoami" ? [try Exchange("whoami")] : []), holding: "whoami", then: ending)
+        let flow = Self.flow(over: vault, transport)
+        var told: [Bool] = [], checked = 0
+        flow.onStanding = { signedIn, _ in told.append(signedIn != nil) }
+        flow.onChecked = { _, _ in checked += 1 }
+        let checking = Task { await flow.refresh() }
+        await transport.arrived(during: checking)
+
+        #expect(flow.signOut() == nil)
+        #expect(try vault.session(for: Self.plane) == nil && flow.standing == nil && told == [false])
+        #expect(!flow.canSignOut && flow.menuContent == .signedOut && flow.signOut() == nil && told == [false], "the check left is still awaited")
+
+        transport.release()
+        await checking.value
+        #expect(flow.standing == nil && told == [false] && checked == 0 && flow.checks == 0, "the check's \(answer) answer was taken")
+        await flow.refresh()
+        #expect(transport.routes.filter { $0.hasSuffix("whoami") }.count == 1 && flow.standing == nil, "a later check found a session: \(transport.routes)")
+    }
+
+    /// A vault that will not forget leaves the person signed out of nothing: the refusal is told,
+    /// the session still stands, and the check's answer is taken as it always is.
+    @Test func signingOutDuringACheckThatTheVaultRefusesIsRefusedAndTheCheckStillAnswers() async throws {
+        let transport = Held(RecordedServer([try Exchange("whoami")]), holding: "whoami")
+        let vault = OneSession(fde: "uday", refusing: VaultFailure(status: "User interaction is not allowed. (-25308)"))
+        let flow = Self.flow(over: vault, transport)
+        var told = 0, checked = 0
+        flow.onStanding = { _, _ in told += 1 }
+        flow.onChecked = { _, _ in checked += 1 }
+        let checking = Task { await flow.refresh() }
+        await transport.arrived(during: checking)
+
+        let refused = flow.signOut()
+        #expect(refused?.reason == .keychain("remove", "User interaction is not allowed. (-25308)") && told == 0 && !flow.isActing, "\(String(describing: refused))")
+
+        transport.release()
+        await checking.value
+        #expect(flow.standing?.fde == "uday" && told == 1 && checked == 1, "the check's answer was dropped though no one left")
+    }
+
+    @Test func signingOutWithNoOneSignedInAndNoCheckForgetsNothing() throws {
+        let vault = MemoryVaultOf(Self.session)
+        let flow = Self.flow(over: vault, RecordedServer([]))
+        var told = 0
+        flow.onStanding = { _, _ in told += 1 }
+        #expect(flow.signOut() == nil)
+        #expect(try vault.session(for: Self.plane) == Self.session && told == 0 && flow.actions == 0)
+    }
+
+    /// The server's end of the old session, told late, must not take the session of a sign-in made
+    /// since from the vault: the person signed out and in again while the old check was out.
+    @Test func anEndedAnswerForAnOldSessionLeavesTheSessionKeptSince() async throws {
+        let vault = MemoryVaultOf(Self.session)
+        let transport = Held(RecordedServer([]), holding: "whoami", then: try Exchange("refusal-invalid-bearer-token"))
+        let flow = Self.flow(over: vault, transport)
+        let checking = Task { await flow.refresh() }
+        await transport.arrived(during: checking)
+        #expect(flow.signOut() == nil)
+        let newer = PasskeySession(sessionToken: "tok-newer", fde: "uday", expiresAt: Date(timeIntervalSinceNow: 3600))
+        try vault.keep(newer, for: Self.plane)
+
+        transport.release()
+        await checking.value
+        #expect(try vault.session(for: Self.plane) == newer, "the old session's end forgot the new one")
     }
 }
 

@@ -77,13 +77,14 @@ package final class UserMenu: NSObject {
         self.content = content
         identity.show(content)
         segments.chosen = appearance
-        picker.list.control = PickerList.Control(segments, head: "Appearance", before: content.items.firstIndex(of: .signOut) ?? content.items.count)
+        picker.list.control = PickerList.Control(segments, head: "Appearance", before: content.items.firstIndex(where: \.leaves) ?? content.items.count)
     }
 
-    /// The items under the identity's divider, Sign Out apart under Appearance.
+    /// The items under the identity's divider, those that leave apart under Appearance.
     private var items: [Picker.Item] {
-        content.items.enumerated().map { index, item in
-            Picker.Item(MenuRow.Content(item.rawValue, key: item.key.map { "⌘" + $0 }), divided: index == 0 || item == .signOut)
+        let firstLeaving = content.items.firstIndex(where: \.leaves)
+        return content.items.enumerated().map { index, item in
+            Picker.Item(MenuRow.Content(item.rawValue, key: item.key.map { "⌘" + $0 }), divided: index == 0 || index == firstLeaving)
         }
     }
 

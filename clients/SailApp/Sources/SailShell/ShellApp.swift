@@ -497,8 +497,25 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         switch item {
         case .account: select(.account)
         case .signIn: select(.workspaces)
-        case .signOut: account.signOutHere(nil)
+        case .changeServer: changeServer(nil)
+        case .signOut: signOut(nil)
         }
+    }
+
+    /// Sign Out, from the menu bar, the user menu or a card: the account forgets the session at once.
+    /// A refusal is seen: in the Account pane where someone still stands, else in a sheet, as the
+    /// check that lands would clear what the pane says.
+    @objc func signOut(_: Any?) {
+        let lines = account.signOutRefusal()
+        guard !lines.isEmpty else { return }
+        if flow.standing != nil { select(.account) } else { tell("Sail could not sign out", lines.joined(separator: " ")) }
+    }
+
+    /// Change Server: signed out as Sign Out does, then the welcome, where it shows, asks for the
+    /// address again with this one in its field. A session that was not forgotten leaves no welcome.
+    @objc func changeServer(_: Any?) {
+        signOut(nil)
+        if welcoming { welcome.change(nil) }
     }
 
     /// Who is signed in, as the flow learnt it: Workspaces and the runner's tickets are theirs, and
@@ -889,6 +906,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         flow.onStanding = { [weak self] signedIn, byAPerson in self?.standing(signedIn, byAPerson: byAPerson) }
         flow.onChecked = { [weak self] answer, endedOn in self?.checked(answer, endedOn: endedOn) }
         flow.onChange = { [weak self] in
+            self?.workspaces.canLeave = self?.flow.canSignOut ?? true
             self?.account.show()
             self?.updateMenu()
         }
@@ -917,7 +935,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 return [Said.sentence(error.description)]
             }
         }
-        workspaces.onSignIn = { [weak self] in self?.select(.account) }
+        workspaces.onChangeServer = { [weak self] in self?.changeServer(nil) }
+        workspaces.onSignOut = { [weak self] in self?.signOut(nil) }
         workspaces.onPreference = { [weak self] form in self.map { $0.known(form, for: $0.workspaces.person) } }
         account.onPreference = { [weak self] form in self.map { $0.known(form, for: $0.workspaces.person) } }
         account.onSignedOut = { [weak self] leaving in
@@ -976,7 +995,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item("About \(Self.title)", #selector(ShellApp.showAbout(_:)), "", target: self),
             item("Check for Updates", #selector(ShellApp.checkForUpdates(_:)), "", target: self), .separator(),
             item("Account", #selector(ShellApp.showAccount(_:)), ",", target: self),
-            item("Sign Out", #selector(AccountPane.signOutHere(_:)), "", target: account), .separator(),
+            item("Change Server", #selector(ShellApp.changeServer(_:)), "", target: self),
+            item("Sign Out", #selector(ShellApp.signOut(_:)), "", target: self), .separator(),
             item("Quit \(Self.title)", #selector(NSApplication.terminate(_:)), "q"),
         ]
         let file: [NSMenuItem] = [
@@ -1081,9 +1101,11 @@ extension ShellApp: NSMenuItemValidation {
     /// View ▸ ⌃⌘S says what it will do right now, and is off, with its reason, where it does nothing;
     /// File ▸ Add Workspace is off while Workspaces shows no workspace of this Mac's (signed out);
     /// Sail ▸ Check for Updates is off, with its reason, for a build that is no release or while
-    /// no one is signed in.
+    /// no one is signed in; Sail ▸ Change Server and Sign Out are off where there is no session to
+    /// forget or a person's action is under way.
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(addWorkspace(_:)) { return workspaces.addsWorkspaces }
+        if item.action == #selector(changeServer(_:)) || item.action == #selector(signOut(_:)) { return flow.canSignOut }
         if item.action == #selector(checkForUpdates(_:)) {
             item.toolTip = updatesOff
             return updatesOff == nil
