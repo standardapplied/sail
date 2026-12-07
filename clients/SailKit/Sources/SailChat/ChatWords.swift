@@ -93,12 +93,22 @@ public enum ChatWords {
 
     /// What `call`'s row says it acted on, after its words: its target, or nothing where that says
     /// only the words again, read without their quotes and escapes: the same words, or for a
-    /// command the same command run by a shell (Codex's `/bin/bash -lc "…"`).
+    /// command the same command run by a shell (Codex's `/bin/bash -lc "…"`). Words cut for length
+    /// (`clipped`, the server's first 120 characters) say it again where the command starts with
+    /// them.
     public static func target(of call: ChatItem.Tool) -> String {
         let whole = target(call.detail)
         var run = whole[...]
         if case .command = call.detail { run = launched(run) }
-        return bare(run) == bare((call.words ?? "")[...]) ? "" : whole
+        let (ran, words) = (bare(run), bare((call.words ?? "")[...]))
+        return ran == words || call.clipped && !words.isEmpty && ran.hasPrefix(words) ? "" : whole
+    }
+
+    /// What a row opens to show of `call`: the target it says; where it says none, the whole
+    /// target where the words were cut for length, else the words.
+    public static func whole(of call: ChatItem.Tool) -> String {
+        let said = target(of: call), all = target(call.detail)
+        return !said.isEmpty ? said : call.clipped && !all.isEmpty ? all : call.words ?? ""
     }
 
     private static let shells: Set<Substring> = ["sh", "bash", "zsh", "dash", "ksh", "fish"]

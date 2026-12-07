@@ -47,6 +47,13 @@ public struct TextSetting {
         return lines
     }
 
+    /// How far below the middle of a line its words sit, set in ``lines()``: TextKit gives a line
+    /// taller than its font all the room over the words, where the design's pages (CSS) share it
+    /// above and below. A box padded evenly around the lines is raised by this to centre the words.
+    public var drop: Double {
+        (lineHeight - Double(font.ascender - font.descender + font.leading)) / 2
+    }
+
     /// What an attributed string of this text in `ink` carries: a letter spacing only where the
     /// style has one, so the face's own kerning stands everywhere else.
     public func attributes(_ ink: Tint, alignment: NSTextAlignment = .natural) -> [NSAttributedString.Key: Any] {

@@ -6,10 +6,13 @@ import Foundation
 public struct CommandCall: Sendable {
     public let words: String
     public let line: String
+    /// The words were cut for length, as the server cuts a call's words past 120 characters.
+    public let clipped: Bool
 
-    public init(words: String, line: String) {
+    public init(words: String, line: String, clipped: Bool = false) {
         self.words = words
         self.line = line
+        self.clipped = clipped
     }
 
     public static let heredoc = CommandCall(
@@ -90,8 +93,41 @@ public struct CommandCall: Sendable {
 
     public static let all = [heredoc, twoLines, long, pixelColors, cornerPixel]
 
+    /// Codex's heredoc of 7 December as the server stored it, the person's name in it changed: its
+    /// words the command's first 120 characters, cut for length, its shell's line whole.
+    public static let clippedHeredoc = CommandCall(
+        words: #"""
+        python3 - <<'PY'
+        from pathlib import Path
+        p = Path('hi.md')
+        with p.open('rb+') as f:
+            data = f.read()
+            if data and
+        """#,
+        line: #"""
+        /bin/bash -lc "python3 - <<'PY'
+        from pathlib import Path
+        p = Path('hi.md')
+        with p.open('rb+') as f:
+            data = f.read()
+            if data and not data.endswith(b'\\n'):
+                f.write(b'\\n')
+            f.write(b'hi, dock\\n')
+        assert p.read_bytes().splitlines()[-1] == b'hi, dock'
+        PY"
+        """#,
+        clipped: true
+    )
+
+    /// Codex's sed of 6 December, its shell's line closing its double quotes around each `$` to
+    /// say it in single quotes.
+    public static let requoted = CommandCall(
+        words: #"sed -i '$s/Whats\|^\(.*\)my name is chatgpt$/\1\nmy name is chatgpt/' hello.txt && tail -2 hello.txt"#,
+        line: #"/bin/bash -lc "sed -i '"'$s/Whats'"\\|"'^'"\\(.*\\)my name is chatgpt"'$/'"\\1\\nmy name is chatgpt/' hello.txt && tail -2 hello.txt""#
+    )
+
     /// The call as a `tool` item's fields, numbered `id`.
     public func fields(id: String) -> [String: any Sendable] {
-        ["id": id, "kind": "command", "words": words, "detail": ["type": "command", "line": line, "background": false, "clipped": false] as [String: any Sendable]]
+        ["id": id, "kind": "command", "words": words, "clipped": clipped, "detail": ["type": "command", "line": line, "background": false, "clipped": false] as [String: any Sendable]]
     }
 }
