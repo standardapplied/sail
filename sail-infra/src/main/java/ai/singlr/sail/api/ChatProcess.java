@@ -341,8 +341,9 @@ final class ChatProcess {
   /**
    * Puts the process in {@code mode}, the person {@code by}'s choice, between turns: logged, then
    * asked of the harness under an id of its own, which its answer names; one that takes no line, or
-   * does not take this one, keeps it as the mode the next process starts in. Returns the seq it was
-   * logged as.
+   * does not take this one, keeps it as the mode the next process starts in. A mode that takes a
+   * process of its own ({@link HarnessChat.Wire#relaunches}) is asked of none: this one is ended as
+   * an idle one is, so the next message starts one in it. Returns the seq it was logged as.
    *
    * @throws ApiException {@code turnOpen} while a turn is open
    */
@@ -351,10 +352,16 @@ final class ChatProcess {
       throw turnOpen;
     }
     var request = Ids.newId().toString();
-    var line = writable() ? wire.mode(request, mode) : Optional.<String>empty();
+    var relaunched = writable() && wire.relaunches(mode);
+    var line = writable() && !relaunched ? wire.mode(request, mode) : Optional.<String>empty();
     if (line.isEmpty()) {
       log.said(null, mode);
-      return log.log(new ChatWire.ModeSet(mode, null, by));
+      var seq = log.log(new ChatWire.ModeSet(mode, null, by));
+      if (relaunched) {
+        end.begin(null);
+        Thread.ofVirtual().name("sail-chat-mode-" + session).start(this::awaitIdleEnd);
+      }
+      return seq;
     }
     var seq = log.log(new ChatWire.ModeSet(mode, request, by));
     hand(line.get(), broken, NOTHING, () -> log.said(null, mode));

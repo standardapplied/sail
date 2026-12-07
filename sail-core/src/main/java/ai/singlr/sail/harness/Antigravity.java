@@ -32,6 +32,19 @@ final class Antigravity implements Harness {
 
   private static final String SKIP_PERMISSIONS = " --dangerously-skip-permissions";
 
+  /**
+   * Its flag that asks nothing, which {@code agy} and {@code agy acp} each take as they start and
+   * no mode of agy's is ("Auto-approve all tool permission requests", 1.5.25): one mode, named
+   * once, for its terminal and its chat.
+   */
+  static final Mode SKIPS_PERMISSIONS =
+      new Mode(
+          "skip-permissions",
+          "Skip permissions",
+          "Runs everything without asking.",
+          SKIP_PERMISSIONS,
+          true);
+
   private static final List<String> EFFORTS = List.of("low", "medium", "high", "xhigh");
 
   @Override
@@ -96,12 +109,7 @@ final class Antigravity implements Harness {
             " --mode accept-edits",
             false),
         new Mode("plan", "Plan", "Plans before it writes code.", " --mode plan", false),
-        new Mode(
-            "skip-permissions",
-            "Skip permissions",
-            "Runs everything without asking.",
-            SKIP_PERMISSIONS,
-            true));
+        SKIPS_PERMISSIONS);
   }
 
   /** Its chat, over the Agent Client Protocol ({@link AntigravityChat}). */

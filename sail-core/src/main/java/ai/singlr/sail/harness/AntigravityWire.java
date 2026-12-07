@@ -37,7 +37,10 @@ import java.util.Set;
  * mode arrive as {@code session/update}s. What agy asks before a call ({@code
  * session/request_permission}) is a person's to answer, allowed once or denied: it offers nothing
  * else. Anything else it asks of its client is refused at once. It lists models, but a choice of
- * one is not offered: none was recorded.
+ * one is not offered: none was recorded. A process launched with agy's flag that asks nothing
+ * ({@link Antigravity#SKIPS_PERMISSIONS}) is kept in agy's own mode and said to be in the flag's,
+ * whatever agy says, since the flag holds for the process's life; a change across the flag is a new
+ * process's ({@link #relaunches}).
  *
  * <p>What it says that is none of these is no row: its thoughts, its usage, its commands, its
  * session's title and its options.
@@ -51,6 +54,9 @@ final class AntigravityWire implements HarnessChat.Wire {
   private static final String PROMPT = "prompt";
   private static final String LAUNCH_MODE = "mode";
 
+  /** agy's own mode, the one {@code session/new} says it starts in (1.5.25, measured). */
+  private static final String OWN_MODE = "default";
+
   /** JSON-RPC's code for a method its receiver does not serve. */
   private static final int NOT_SERVED = -32601;
 
@@ -59,6 +65,9 @@ final class AntigravityWire implements HarnessChat.Wire {
 
   private final AntigravityItems items;
   private final HarnessChat.Launch launch;
+
+  /** Whether the process was launched with agy's flag that asks nothing. */
+  private final boolean skipping;
 
   /** The prompt of each message held until the session is named. */
   private final List<List<Object>> held = new ArrayList<>();
@@ -87,7 +96,8 @@ final class AntigravityWire implements HarnessChat.Wire {
   AntigravityWire(AntigravityChat chat, HarnessChat.Launch launch) {
     this.items = new AntigravityItems(chat);
     this.launch = launch;
-    this.wanted = launch.mode();
+    this.skipping = AntigravityChat.skipsPermissions(launch.mode());
+    this.wanted = skipping ? OWN_MODE : launch.mode();
   }
 
   @Override
@@ -211,7 +221,7 @@ final class AntigravityWire implements HarnessChat.Wire {
             .findFirst()
             .orElse(null);
     var items = new ArrayList<ChatItem>();
-    items.add(new ChatItem.Session(model, mode, List.of(), List.of(), false));
+    items.add(new ChatItem.Session(model, said(mode), List.of(), List.of(), false));
     var replies = new ArrayList<String>();
     if (!wanted.equals(mode)) {
       replies.add(setMode(LAUNCH_MODE, wanted));
@@ -224,7 +234,7 @@ final class AntigravityWire implements HarnessChat.Wire {
     }
     held.clear();
     stopping = false;
-    return new Heard(items, null, new Said(session, mode), false, false, replies);
+    return new Heard(items, null, new Said(session, said(mode)), false, false, replies);
   }
 
   /**
@@ -245,7 +255,7 @@ final class AntigravityWire implements HarnessChat.Wire {
       case "tool_call" -> Heard.of(begun(update));
       case "tool_call_update" -> Heard.of(done(update));
       case "current_mode_update" -> {
-        var mode = AntigravityChat.text(update, "currentModeId");
+        var mode = said(AntigravityChat.text(update, "currentModeId"));
         yield new Heard(
             List.of(new ChatItem.ModeChanged(mode, false)),
             null,
@@ -256,6 +266,11 @@ final class AntigravityWire implements HarnessChat.Wire {
       }
       default -> Heard.of(List.of());
     };
+  }
+
+  /** The mode the chat is in where agy says {@code mode}: the flag's, while it is launched so. */
+  private String said(String mode) {
+    return skipping ? Antigravity.SKIPS_PERMISSIONS.name() : mode;
   }
 
   /** A fragment of its words, the first since the turn began or a tool ran a new paragraph. */
@@ -391,15 +406,27 @@ final class AntigravityWire implements HarnessChat.Wire {
     return Optional.of(String.join("\n", lines));
   }
 
-  /** The mode set, or, before the session is named, kept to be set once it is. */
+  /**
+   * The mode set, or, before the session is named, kept to be set once it is; nothing under agy's
+   * flag that asks nothing, whose process is in that mode alone.
+   */
   @Override
   public Optional<String> mode(String id, String mode) {
+    if (skipping) {
+      return Optional.empty();
+    }
     if (session == null) {
       wanted = mode;
       return Optional.empty();
     }
     modesAsked.add(id);
     return Optional.of(setMode(id, mode));
+  }
+
+  /** A change across agy's flag that asks nothing, which only its launch sets. */
+  @Override
+  public boolean relaunches(String mode) {
+    return skipping != AntigravityChat.skipsPermissions(mode);
   }
 
   /**

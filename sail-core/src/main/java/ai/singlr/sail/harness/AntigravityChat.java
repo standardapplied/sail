@@ -38,9 +38,12 @@ final class AntigravityChat implements HarnessChat {
     this.inside = inside;
   }
 
+  /** {@code agy acp}, given its flag that asks nothing where the launch is in that mode. */
   @Override
   public List<String> argv(Launch launch) {
-    return List.of("agy", "acp");
+    return skipsPermissions(launch.mode())
+        ? List.of("agy", "acp", Antigravity.SKIPS_PERMISSIONS.args().strip())
+        : List.of("agy", "acp");
   }
 
   @Override
@@ -48,7 +51,12 @@ final class AntigravityChat implements HarnessChat {
     return new AntigravityWire(this, launch);
   }
 
-  /** The modes {@code session/new} lists in a workspace, by agy's own names (1.5.24, measured). */
+  /**
+   * The modes {@code session/new} lists in a workspace, by agy's own names (1.5.24, measured), then
+   * its flag that asks nothing, which it lists as none: launched with it, {@code session/new} still
+   * lists those three and says {@code default}, and an edit it made asked nothing (1.5.25,
+   * measured).
+   */
   @Override
   public List<Harness.Mode> modes() {
     return List.of(
@@ -59,7 +67,13 @@ final class AntigravityChat implements HarnessChat {
             "Edits files without asking; asks before commands.",
             "",
             false),
-        new Harness.Mode("plan", "Plans first", "Plans carefully before it acts.", "", false));
+        new Harness.Mode("plan", "Plans first", "Plans carefully before it acts.", "", false),
+        Antigravity.SKIPS_PERMISSIONS);
+  }
+
+  /** Whether {@code mode} is agy's flag that asks nothing, which only a launch sets. */
+  static boolean skipsPermissions(String mode) {
+    return Antigravity.SKIPS_PERMISSIONS.name().equals(mode);
   }
 
   /** As its launch was told ({@link #TAKES_WORKSPACE_SIGN_IN}). */

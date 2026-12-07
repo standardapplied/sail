@@ -190,6 +190,12 @@
                 "label": "Plans first",
                 "mode": "plan",
                 "risky": false
+              },
+              {
+                "about": "Runs everything without asking.",
+                "label": "Skip permissions",
+                "mode": "skip-permissions",
+                "risky": true
               }
             ]
           },
