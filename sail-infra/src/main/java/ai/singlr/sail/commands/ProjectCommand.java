@@ -33,7 +33,6 @@ import picocli.CommandLine.Command;
       ProjectResourcesCommand.class,
       ProjectDestroyCommand.class,
       ProjectInstallAgentCommand.class,
-      ProjectDemoCommand.class,
       ProjectFilesCommand.class,
       ProjectSkillsCommand.class,
       ProjectServeCommand.class,

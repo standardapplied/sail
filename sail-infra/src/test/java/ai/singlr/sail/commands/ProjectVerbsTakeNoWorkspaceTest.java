@@ -65,7 +65,6 @@ class ProjectVerbsTakeNoWorkspaceTest {
           Map.entry(ProjectAddRepoCommand.class, "queryState("),
           Map.entry(ProjectAddServiceCommand.class, "queryState("),
           Map.entry(ProjectRemoveServiceCommand.class, "queryState("),
-          Map.entry(ProjectDemoCommand.class, "queryState("),
           Map.entry(ProjectApplyCommand.class, "queryState("),
           Map.entry(ProjectDestroyCommand.class, "requireNotTakenFor("),
           Map.entry(ProjectCreateCommand.class, "requireNotTakenFor("),

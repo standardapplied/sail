@@ -8,14 +8,12 @@ package ai.singlr.sail.api;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
-import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.config.Spec;
 import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.engine.AgentSession;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.ContainerExec;
 import ai.singlr.sail.engine.ContainerState;
-import ai.singlr.sail.engine.DemoSeeder;
 import ai.singlr.sail.engine.HostAccess;
 import ai.singlr.sail.engine.HostToken;
 import ai.singlr.sail.engine.NameValidator;
@@ -197,21 +195,6 @@ final class HostLanes {
     @Override
     public boolean roomKnown(String room) {
       return room != null && rooms.findById(room).isPresent();
-    }
-
-    @Override
-    public ProjectDefinition demoDefinition(boolean dryRun) {
-      schema.initialize();
-      return DemoSeeder.definition(db, dryRun)
-          .orElseThrow(
-              () ->
-                  Remedied.state(
-                      "The demo project isn't on this box.",
-                      Remedy.of(
-                          "A box that purged it does not create it again; a node gets it from"
-                              + " main, once it is created there and an admin grants it: ",
-                          Remedy.sail("fde grant", "<handle>", "demo"),
-                          ".")));
     }
 
     @Override

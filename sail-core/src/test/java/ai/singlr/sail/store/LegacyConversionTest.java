@@ -490,7 +490,7 @@ class LegacyConversionTest {
   }
 
   @Test
-  void aProjectTheLegacyJournalDeletedStaysDeletedSoTheDemoIsNotSeededAgain() {
+  void aProjectTheLegacyJournalDeletedStaysDeleted() {
     try (var legacy = LegacyDatabase.create(file, CATALOG)) {
       legacy.project("sail", DEFINITION, "uday", "sail");
       legacy.journal("project", "demo", "2-demo", "uday", "erasure");

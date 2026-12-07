@@ -37,28 +37,11 @@ public final class NodeIdentity {
   }
 
   /**
-   * Whether this box authors erasures: main, or a box that syncs with nobody. A {@code host.yaml}
-   * that cannot be read answers no — a node mistaken for main would erase what it merely has not
-   * pulled yet.
-   */
-  public static boolean authoritative() {
-    var path = SailPaths.hostConfigPath();
-    if (!Files.exists(path)) {
-      return true;
-    }
-    try {
-      return !HostYaml.fromMap(YamlUtil.parseFile(path)).sync().isNode();
-    } catch (IOException | RuntimeException e) {
-      return false;
-    }
-  }
-
-  /**
    * Whether {@code host.yaml}, read whole, declares this box main or standalone: the reading on
-   * which a box forgets the scope main last named it ({@code BoxDatabase}). Unlike {@link
-   * #authoritative()}, a file absent, empty or unreadable answers no — one being moved into the
-   * shared data directory or truncated by a writer would otherwise pass for a standalone box's, and
-   * a node would lose its grant until its next round.
+   * which a box forgets the scope main last named it ({@code BoxDatabase}). A file absent, empty or
+   * unreadable answers no — one being moved into the shared data directory or truncated by a writer
+   * would otherwise pass for a standalone box's, and a node would lose its grant until its next
+   * round.
    */
   public static boolean declaresNotNode() {
     return declaresNotNode(SailPaths.hostConfigPath());

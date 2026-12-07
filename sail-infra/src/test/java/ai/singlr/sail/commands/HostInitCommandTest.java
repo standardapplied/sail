@@ -60,7 +60,6 @@ class HostInitCommandTest {
         dryRun(home, POOLS, "--storage", "zfs", "--pool-file-size", "20GiB", "--pool", "tank");
 
     assertTrue(said.contains("singlr-base (already exists): containers on devpool (dir)"), said);
-    assertFalse(said.contains("demo project"), said);
     assertTrue(said.contains("Dry run done: nothing was changed."), said);
     assertFalse(said.contains("Server ready"), said);
     try (var held = Files.list(home.resolve("data"))) {

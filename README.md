@@ -309,9 +309,6 @@ as it. Apply records each provisioning step for the definition it ran with, so a
 after a failed or finished run is provisioned again from the first step, each step installing
 only what is missing.
 
-`sudo sail project demo` spins up a bundled zero-config demo (an Outline wiki) end to end. A box
-has no `demo` project until that command is run on it.
-
 ### The portal: run the app and open it
 
 A process declares the command that starts the project's app and the port it listens on.

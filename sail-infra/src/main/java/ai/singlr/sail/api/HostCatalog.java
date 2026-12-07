@@ -5,7 +5,6 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.config.Spec;
 import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.SpecStore;
@@ -32,12 +31,6 @@ public interface HostCatalog {
   Optional<SpecStore.SpecContent> specContent(String id);
 
   boolean roomKnown(String room);
-
-  /**
-   * The demo's definition for {@code sail project demo}, which is what puts the demo in the
-   * catalog; a {@code dryRun} writes nothing.
-   */
-  ProjectDefinition demoDefinition(boolean dryRun);
 
   List<String> projectsWithFiles();
 

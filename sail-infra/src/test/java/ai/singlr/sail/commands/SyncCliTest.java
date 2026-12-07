@@ -7,7 +7,6 @@ package ai.singlr.sail.commands;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -22,8 +21,6 @@ import ai.singlr.sail.config.HostYaml;
 import ai.singlr.sail.config.SpecStatus;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.Child;
-import ai.singlr.sail.engine.DemoProject;
-import ai.singlr.sail.engine.DemoSeeder;
 import ai.singlr.sail.engine.HandleChange;
 import ai.singlr.sail.engine.NodeIdentity;
 import ai.singlr.sail.engine.OperatorCommand;
@@ -85,11 +82,6 @@ class SyncCliTest {
   @Test
   void aScheduledRoundSpeaksForTheOperatorWhoStartedTheCommand() throws Exception {
     runIsolated("sudo-round");
-  }
-
-  @Test
-  void aNodeNeverEntersTheDemoWhenAskedForIt() throws Exception {
-    runIsolated("node-demo");
   }
 
   @Test
@@ -240,13 +232,6 @@ class SyncCliTest {
       }
       if ("sudo-round".equals(args[0])) {
         verifyScheduledRoundWording();
-        return;
-      }
-      if ("node-demo".equals(args[0])) {
-        assertEquals(Optional.empty(), DemoSeeder.definition(db, false));
-        assertThrows(IllegalStateException.class, () -> operations.catalog().demoDefinition(false));
-        assertThrows(IllegalStateException.class, () -> operations.catalog().demoDefinition(true));
-        assertNull(new ProjectStore(db).latestRev(DemoProject.NAME));
         return;
       }
       var health = new SyncHealth(db);

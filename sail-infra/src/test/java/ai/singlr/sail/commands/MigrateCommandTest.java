@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -157,7 +156,7 @@ class MigrateCommandTest {
   }
 
   @Test
-  void aMigratedDatabaseHoldsNoProjectForNoDemoIsSeeded() {
+  void aMigratedDatabaseHoldsNoProject() {
     var path = tempDir.resolve("empty/sail.db");
 
     MigrateCommand.converge(
@@ -167,7 +166,6 @@ class MigrateCommandTest {
 
     try (var migrated = Sqlite.open(path)) {
       assertEquals(List.of(), new ProjectStore(migrated).list());
-      assertNull(new ProjectStore(migrated).latestRev("demo"));
     }
   }
 
@@ -186,7 +184,7 @@ class MigrateCommandTest {
   }
 
   @Test
-  void aReaderIsToldWhichDatabaseWasPreparedAtWhichSchemaAndNothingOfADemo() {
+  void aReaderIsToldWhichDatabaseWasPreparedAtWhichSchemaAndNothingElse() {
     var path = tempDir.resolve("told/sail.db");
 
     var out =
@@ -230,7 +228,8 @@ class MigrateCommandTest {
   }
 
   @Test
-  void aDatabaseSail058MadeIsConvertedThenPreparedAndItsDeletedDemoStaysDeleted() throws Exception {
+  void aDatabaseSail058MadeIsConvertedThenPreparedAndItsDeletedProjectStaysDeleted()
+      throws Exception {
     var path = Files.createDirectories(tempDir.resolve("legacy")).resolve("sail.db");
     try (var legacy = LegacyDatabase.create(path, "catalog")) {
       legacy.project("sail", "name: sail\n", "uday", "uday");

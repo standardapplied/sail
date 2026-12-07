@@ -285,21 +285,6 @@ class CliEntryPointTest {
   }
 
   @Test
-  void projectDemoHelpShowsDescription() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("project", "demo", "--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertTrue(output.contains("zero configuration"));
-    assertTrue(output.contains("--dry-run"));
-    assertTrue(output.contains("--json"));
-  }
-
-  @Test
   void projectResourcesHelpShowsDescription() {
     var cmd = new CommandLine(new Sail());
     var sw = new StringWriter();

@@ -514,7 +514,7 @@ public final class LegacyConversion {
   /**
    * Keeps what main carries across: the blobs and slack threads the kept rows name, then each kept
    * entity adopted in the order a node adopts them, then a tombstone for every project the legacy
-   * journal deleted, so nothing that was deleted, the demo among them, comes back.
+   * journal deleted, so nothing that was deleted comes back.
    */
   private Map<String, Long> carrySynced(Sqlite db) {
     var open =

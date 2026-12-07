@@ -38,7 +38,6 @@
 6 ContainerManagerTest
 2 ContainerSailSetupTest
 9 CrossBoxRunOwnershipIT
-2 DemoSeederTest
 15 DirectTerminalTest
 5 DispatchCommandWiringTest
 10 DispatchLocalityIT
@@ -90,7 +89,6 @@
 8 PoolDevicesIT
 3 PoolDevicesTest
 2 ProjectCatalogTest
-3 ProjectDemoCommandTest
 3 ProjectFilesCommandTest
 7 ProjectProvisionerTest
 8 ProjectRenameOnNodePropagationIT

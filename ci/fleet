@@ -549,8 +549,8 @@ projects_on() {
     | python3 -I -c 'import json,sys; print(" ".join(sorted(p["name"] for p in json.load(sys.stdin))))'
 }
 
-# Every project main holds: acme, beta and gamma, and the demo too where main was installed at a
-# release that still seeded one unasked.
+# Every project main holds: acme, beta and gamma, and demo too where main was installed at a
+# release that seeded one by itself.
 every_project() {
   local run=$1 listed
   listed=$(projects_on "$run" main)
