@@ -1252,7 +1252,7 @@ class BannerTest {
             new ProjectDefinition.Resources(4, "12GB", "150GB"),
             "ubuntu/24.04",
             List.of("postgresql-client-16"),
-            new ProjectDefinition.Runtimes(25, "22", null),
+            new ProjectDefinition.Runtimes(25, "22", null, "1.3.3"),
             null,
             services,
             null,
@@ -1272,6 +1272,8 @@ class BannerTest {
     assertTrue(output.contains("10.0.0.42"));
     assertTrue(output.contains("25"));
     assertTrue(output.contains("22"));
+    assertTrue(output.contains("Bun:"), output);
+    assertTrue(output.contains("1.3.3"), output);
     assertTrue(output.contains("postgres (5432)"));
     assertTrue(output.contains("meilisearch (7700)"));
     assertTrue(output.contains("claude-code"));
@@ -1373,7 +1375,7 @@ class BannerTest {
             new ProjectDefinition.Resources(2, "4GB", "50GB"),
             "ubuntu/24.04",
             null,
-            new ProjectDefinition.Runtimes(25, null, null),
+            new ProjectDefinition.Runtimes(25, null, null, null),
             null,
             null,
             null,

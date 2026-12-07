@@ -48,17 +48,17 @@ import Testing
     /// drawn from; a template with no build answers none.
     @Test func theTemplateIsReadAsTheServerSaysIt() throws {
         let building = try Self.status("template-2e-building")
-        #expect(building.project == "lighthouse" && building.state == .known(.building) && building.steps == 20 && building.stepNames.count == 20)
+        #expect(building.project == "lighthouse" && building.state == .known(.building) && building.steps == 21 && building.stepNames.count == 21)
         let build = try #require(building.build)
         #expect(build.by == "dana" && build.step == 9 && build.startedAt.milliseconds == 1_794_387_350_656 && build.endedAt == nil && build.reason == nil)
         let failed = try #require(try Self.status("template-2h-failed").build)
-        #expect(failed.step == 13 && failed.endedAt != nil && failed.reason?.hasPrefix("github.com did not give lighthouse's repo lamp") == true && failed.remedy?.count == 3)
+        #expect(failed.step == 14 && failed.endedAt != nil && failed.reason?.hasPrefix("github.com did not give lighthouse's repo lamp") == true && failed.remedy?.count == 3)
         #expect(try Self.status("template-2c-missing").build == nil)
     }
 
     /// The card's lines over the server's steps: "Project saved", then each group found by the name
     /// of its first step, done, running or to come by the step the build is on.
-    @Test(arguments: [(1, 1), (4, 1), (5, 2), (12, 2), (13, 3), (14, 3), (15, 4), (18, 4), (19, 5), (20, 5)])
+    @Test(arguments: [(1, 1), (4, 1), (5, 2), (13, 2), (14, 3), (15, 3), (16, 4), (19, 4), (20, 5), (21, 5)])
     func theGroupsAreFoundByStepName(_ step: Int, _ running: Int) throws {
         let card = try #require(Self.card(Self.read(try Self.status("template-2e-building", step: step))))
         let names = ["Project saved", "Container created", "Tools installed", "Repositories cloned", "Agents installed", "Ready for workspaces"]
@@ -76,10 +76,10 @@ import Testing
         var names = try Self.status("template-2e-building").stepNames
         names.insert("gpu_drivers_installed", at: try #require(names.firstIndex(of: "jdk_installed")) + 1)
         names.insert("image_pulled", at: 0)
-        let card = try #require(Self.card(Self.read(try Self.status("template-2e-building", step: 14, [(["step_names"], names), (["steps"], 22), (["build", "steps"], 22)]))))
+        let card = try #require(Self.card(Self.read(try Self.status("template-2e-building", step: 14, [(["step_names"], names), (["steps"], 23), (["build", "steps"], 23)]))))
         #expect(card.groups.map(\.name) == ["Project saved", "Container created", "Tools installed", "Repositories cloned", "Agents installed", "Ready for workspaces"])
         #expect(card.groups.map(\.mark) == [.done, .done, .running, .coming, .coming, .coming], "\(card.groups)")
-        let first = try #require(Self.card(Self.read(try Self.status("template-2e-building", step: 1, [(["step_names"], names), (["steps"], 22)]))))
+        let first = try #require(Self.card(Self.read(try Self.status("template-2e-building", step: 1, [(["step_names"], names), (["steps"], 23)]))))
         #expect(first.groups.map(\.mark) == [.done, .running, .coming, .coming, .coming, .coming], "\(first.groups)")
     }
 
@@ -87,17 +87,17 @@ import Testing
     /// the app's own.
     @Test func theBarIsTheServersStepOfItsSteps() throws {
         let card = try #require(Self.card(Self.read(try Self.status("template-2e-building", step: 10))))
-        #expect(card.at == "step 10 of 20" && card.done == 0.5 && card.stage == .building)
+        #expect(card.at == "step 10 of 21" && card.done == 10.0 / 21.0 && card.stage == .building)
         var names = try Self.status("template-2e-building").stepNames
         names += ["cache_warmed", "smoke_tested", "image_published"]
-        let more = try #require(Self.card(Self.read(try Self.status("template-2e-building", step: 10, [(["step_names"], names), (["steps"], 23)]))))
-        #expect(more.at == "step 10 of 23" && more.done == 10.0 / 23.0)
+        let more = try #require(Self.card(Self.read(try Self.status("template-2e-building", step: 10, [(["step_names"], names), (["steps"], 24)]))))
+        #expect(more.at == "step 10 of 24" && more.done == 10.0 / 24.0)
         let early = try #require(Self.card(Self.read(try Self.status("template-2e-building", step: 0))))
-        #expect(early.at == "step 1 of 20", "a build before its first step said \(early.at ?? "")")
+        #expect(early.at == "step 1 of 21", "a build before its first step said \(early.at ?? "")")
         let named = try #require(Self.card(Self.read(try Self.status("template-2e-building", step: 10, [(["step_names"], names)]))))
-        #expect(named.at == "step 10 of 20" && named.done == 0.5, "N taken from the \(names.count) names, not the server's steps: \(named.at ?? "")")
+        #expect(named.at == "step 10 of 21" && named.done == 10.0 / 21.0, "N taken from the \(names.count) names, not the server's steps: \(named.at ?? "")")
         let past = try #require(Self.card(Self.read(try Self.status("template-2e-building", step: 25))))
-        #expect(past.at == "step 20 of 20" && past.done == 1, "a step past the server's steps said \(past.at ?? "")")
+        #expect(past.at == "step 21 of 21" && past.done == 1, "a step past the server's steps said \(past.at ?? "")")
     }
 
     /// Who started it and when, at the person's clock (India's, 5:30 ahead of the server's UTC, where
@@ -121,12 +121,12 @@ import Testing
     /// told who can. An interrupted build's remedy is the server's own words.
     @Test func aFailureSaysWhyInWords() throws {
         let failed = try #require(Self.card(Self.read(try Self.status("template-2h-failed"), state: .failed)))
-        #expect(failed.stage == .failed && failed.title == "lighthouse’s template did not finish" && failed.at == "stopped at step 13 of 20")
+        #expect(failed.stage == .failed && failed.title == "lighthouse’s template did not finish" && failed.at == "stopped at step 14 of 21")
         #expect(failed.groups.map(\.mark) == [.done, .done, .done, .failed, .coming, .coming])
         #expect(failed.reason == [
             "github.com did not give lighthouse's repo lamp to the token stored for it: the token may not read the repo, or the repo may not exist.", "An admin stores it on the runner for now.",
         ])
-        #expect(failed.buildsAgain && failed.foot == "Build Again picks up at step 13; the 12 before it are kept." && failed.endedAt != nil)
+        #expect(failed.buildsAgain && failed.foot == "Build Again picks up at step 14; the 13 before it are kept." && failed.endedAt != nil)
         let theirs = try #require(Self.card(Self.read(try Self.status("template-2h-failed"), state: .failed, as: Self.ana)))
         #expect(!theirs.buildsAgain && theirs.foot == "Ask an admin to build it again." && theirs.started == "Started by dana at 14:25")
         let cut = try #require(Self.card(Self.read(try Self.status("template-2h-interrupted"), state: .failed)))
@@ -134,7 +134,7 @@ import Testing
         #expect(cut.foot == "Build Again picks up at step 9; the 8 before it are kept.")
         let second = try #require(Self.card(Self.read(try Self.status("template-2h-failed", step: 2), state: .failed)))
         #expect(second.foot == "Build Again picks up at step 2; the step before it is kept.")
-        for step in [1, 20] {
+        for step in [1, 21] {
             let all = try #require(Self.card(Self.read(try Self.status("template-2h-failed", step: step), state: .failed)))
             #expect(all.foot == "Build Again runs every step again.", "stopped at step \(step): \(all.foot ?? "")")
         }
@@ -153,9 +153,9 @@ import Testing
         model.templateRead("lighthouse", .failure(.unreachable("lost")))
         let kept = try #require(Self.card(model))
         #expect(kept.missed == "No answer just now; asking again" && kept.at == card.at && kept.groups == card.groups)
-        #expect(kept.lines.contains("step 10 of 20 · No answer just now; asking again"))
+        #expect(kept.lines.contains("step 10 of 21 · No answer just now; asking again"))
         model.templateRead("lighthouse", .success(try Self.status("template-2e-building", step: 11)))
-        #expect(Self.card(model)?.missed == nil && Self.card(model)?.at == "step 11 of 20")
+        #expect(Self.card(model)?.missed == nil && Self.card(model)?.at == "step 11 of 21")
         model.templateRead("lighthouse", .success(try Self.status("template-2g-built", [(["project"], "lighthouse")])))
         let page = try #require(WorkspacesModelTests.page(model))
         guard case let .empty(empty) = page.body else { Issue.record("still \(page.body)"); return }
@@ -206,7 +206,7 @@ import Testing
             seen.append(Self.card(model)?.at ?? "no card")
             return model.readsAgain("lighthouse")
         }
-        #expect(seen == ["step 9 of 20", "step 9 of 20", "step 12 of 20", "no card"])
+        #expect(seen == ["step 9 of 21", "step 9 of 21", "step 12 of 21", "no card"])
         #expect(slept.withLock { $0 } == [.seconds(2), .seconds(2), .seconds(2)])
         let asked = await reads.asked, most = await reads.most
         #expect(asked == 4 && most == 1)

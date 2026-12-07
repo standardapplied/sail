@@ -108,12 +108,12 @@ class ProjectCreateCommandTest {
 
   @Test
   void anAppIsAskedForOnlyWhenARuntimeImpliesOneAndRunsFromTheFirstRepo() {
-    var node = new ProjectDefinition.Runtimes(0, "22", null);
-    var java = new ProjectDefinition.Runtimes(25, null, "3.9.14");
+    var node = new ProjectDefinition.Runtimes(0, "22", null, null);
+    var java = new ProjectDefinition.Runtimes(25, null, "3.9.14", null);
     var repo = List.of(new ProjectDefinition.Repo("https://github.com/acme/web.git", "web", null));
 
     assertNull(app("", null, repo));
-    assertNull(app("", new ProjectDefinition.Runtimes(0, null, "3.9.14"), repo));
+    assertNull(app("", new ProjectDefinition.Runtimes(0, null, "3.9.14", null), repo));
     assertEquals("", asked.toString(StandardCharsets.UTF_8), "nothing was asked");
     assertEquals(
         Map.of("app", new ProjectDefinition.Process("npm run dev", "web", 3000, Map.of())),
@@ -127,6 +127,9 @@ class ProjectCreateCommandTest {
         Map.of("app", new ProjectDefinition.Process("mvn spring-boot:run", null, 9090, Map.of())),
         app("mvn spring-boot:run\n9090\n", java, null));
     assertNull(app("\n", node, repo), "a blank command skips the app");
+    assertEquals(
+        Map.of("app", new ProjectDefinition.Process("bun run dev", "web", 3000, Map.of())),
+        app("bun run dev\n\n", new ProjectDefinition.Runtimes(0, null, null, "1.3.3"), repo));
   }
 
   private ProjectDefinition created(String stdin, String... args) throws Exception {
@@ -158,7 +161,7 @@ class ProjectCreateCommandTest {
             description: Storefront
             resources: {cpu: 4, memory: 16GB, disk: 100GB}
             image: debian/12
-            runtimes: {jdk: 26, node: "24", maven: 3.9.14}
+            runtimes: {jdk: 26, node: "24", maven: 3.9.14, bun: 1.3.3}
             repos:
               - {url: "https://github.com/acme/web.git", path: web}
             services:
@@ -188,6 +191,8 @@ class ProjectCreateCommandTest {
             "24",
             "--maven",
             "3.9.14",
+            "--bun",
+            "1.3.3",
             "--repo",
             "https://github.com/acme/web.git",
             "--service",

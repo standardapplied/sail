@@ -183,19 +183,19 @@ class TemplateBuildServiceTest {
                     told,
                     (into, tracker, listener) -> {
                       during.add(record(recordFile()));
-                      listener.onStep(1, 19, "Container launched");
+                      listener.onStep(1, 20, "Container launched");
                       during.add(record(recordFile()));
-                      listener.onStep(13, 19, "Repositories cloned");
+                      listener.onStep(14, 20, "Repositories cloned");
                       during.add(record(recordFile()));
                     }));
 
     assertTrue(built.built());
-    assertEquals(20, TemplateBuild.STEPS);
+    assertEquals(21, TemplateBuild.STEPS);
     assertEquals(List.of(running("dana", 0)), started);
-    assertEquals(List.of(0, 1, 13), during.stream().map(TemplateRecord::step).toList());
+    assertEquals(List.of(0, 1, 14), during.stream().map(TemplateRecord::step).toList());
     assertTrue(during.stream().allMatch(TemplateRecord::running));
     assertEquals(
-        running("dana", 20).ended(TemplateRecord.Outcome.BUILT, AT, null, null),
+        running("dana", 21).ended(TemplateRecord.Outcome.BUILT, AT, null, null),
         record(recordFile()));
   }
 
@@ -213,14 +213,14 @@ class TemplateBuildServiceTest {
                         "dana",
                         () -> {},
                         (into, tracker, listener) -> {
-                          listener.onStep(13, 19, "Repositories cloned");
+                          listener.onStep(14, 20, "Repositories cloned");
                           throw new IOException(
                               "fatal: Authentication failed for 'https://github.com/acme/app.git'");
                         })));
 
     var ended = record(recordFile());
     assertEquals(TemplateRecord.Outcome.FAILED, ended.outcome());
-    assertEquals(13, ended.step());
+    assertEquals(14, ended.step());
     assertEquals(PtyAdmission.Unavailable.UNFINISHED, ended.reason());
     assertEquals(PtyAdmission.Unavailable.REMEDY, ended.remedy());
     assertTrue(shell.invocations().contains("incus stop acme--tmpl"), "a failed build is stopped");
@@ -322,7 +322,7 @@ class TemplateBuildServiceTest {
   @Test
   void aRebuildThatFailedWhileAnOlderVersionServesIsReadyAndSaysItsFailure() throws Exception {
     write(
-        running("dana", 13)
+        running("dana", 14)
             .ended(TemplateRecord.Outcome.FAILED, AT, "github.com refused the clone.", null));
 
     var status = builds(incus(ZFS, current("v1", "older"), snapshots("v1"))).status(acme());
@@ -334,7 +334,7 @@ class TemplateBuildServiceTest {
 
   @Test
   void aFailedBuildWithNoVersionCurrentIsFailed() throws Exception {
-    write(running("dana", 13).ended(TemplateRecord.Outcome.FAILED, AT, "refused", null));
+    write(running("dana", 14).ended(TemplateRecord.Outcome.FAILED, AT, "refused", null));
 
     assertEquals(
         TemplateBuildService.State.FAILED, builds(incus(ZFS, "[]", "[]")).status(acme()).state());
@@ -362,7 +362,7 @@ class TemplateBuildServiceTest {
   @Test
   void aHeldLockWithAnEndedRecordIsNoBuild() throws Exception {
     var shell = incus(ZFS, current("v1", inputs()), snapshots("v1"));
-    write(running("dana", 20).ended(TemplateRecord.Outcome.BUILT, AT, null, null));
+    write(running("dana", 21).ended(TemplateRecord.Outcome.BUILT, AT, null, null));
     var seen = new ArrayList<TemplateBuildService.Status>();
 
     HeldLocks.whileHeld(
@@ -462,7 +462,7 @@ class TemplateBuildServiceTest {
   void aBuildThatFinishesBeforeThePassHoldsItsLockIsLeftAsItEnded() throws Exception {
     var shell = incus(ZFS, template("Stopped", ""), "[]");
     write(running("dana", 9));
-    var finished = running("dana", 20).ended(TemplateRecord.Outcome.BUILT, AT, null, null);
+    var finished = running("dana", 21).ended(TemplateRecord.Outcome.BUILT, AT, null, null);
     var builds =
         new TemplateBuildService(
             records(),
@@ -592,7 +592,7 @@ class TemplateBuildServiceTest {
                     "dana",
                     started,
                     (into, tracker, listener) -> {
-                      listener.onStep(5, 19, "Packages installed");
+                      listener.onStep(5, 20, "Packages installed");
                       inside.countDown();
                       assertTrue(release.await(10, TimeUnit.SECONDS));
                     }));
@@ -726,9 +726,9 @@ class TemplateBuildServiceTest {
 
   /**
    * The chain the GCP proof could not reach, on the scripted shell through the real provisioner: a
-   * clone the host refuses fails the build at step 13 with the token sentence; once a token is
-   * stored, Build Again resumes at that step with twelve kept, writes the new token for the clone,
-   * searches the built template for it, and ends built.
+   * clone the host refuses fails the build at step 14 with the token sentence; once a token is
+   * stored, Build Again resumes at that step with thirteen kept, writes the new token for the
+   * clone, searches the built template for it, and ends built.
    */
   @Test
   void aRefusedCloneThenAStoredTokenResumesAtTheCloneAndEndsBuilt() throws Exception {
@@ -743,7 +743,7 @@ class TemplateBuildServiceTest {
 
     var failed = record(recordFile());
     assertEquals(TemplateRecord.Outcome.FAILED, failed.outcome());
-    assertEquals(13, failed.step());
+    assertEquals(14, failed.step());
     assertEquals(
         "github.com did not give acme's repo app: the repo may ask for a token, or may not exist.",
         failed.reason());
@@ -755,7 +755,7 @@ class TemplateBuildServiceTest {
     assertTrue(built.built());
     var ended = record(recordFile());
     assertEquals(TemplateRecord.Outcome.BUILT, ended.outcome());
-    assertEquals(12, ended.kept(), "it resumed at the clone");
+    assertEquals(13, ended.kept(), "it resumed at the clone");
     assertTrue(
         stored.inputs().stream().anyMatch(input -> input.contains("ghp_stored_now")),
         "the clone was given the token stored since, and the template searched for it");
@@ -802,7 +802,7 @@ class TemplateBuildServiceTest {
   @Test
   void aRecordReadBackIsTheRecordWrittenAndAnUnreadableOneIsNone() throws Exception {
     var ended =
-        running("dana", 13)
+        running("dana", 14)
             .keeping(2)
             .ended(
                 TemplateRecord.Outcome.FAILED,
@@ -888,7 +888,7 @@ class TemplateBuildServiceTest {
 
   /**
    * Each step a build reports has a name a client draws, step n the n-th: the provisioner's phases
-   * in their order, then the lane's finish, so step 13 is the clone.
+   * in their order, then the lane's finish, so step 14 is the clone.
    */
   @Test
   void eachStepIsNamedInTheOrderABuildCountsIt() {
@@ -906,6 +906,7 @@ class TemplateBuildServiceTest {
             "node_installed",
             "git_configured",
             "maven_installed",
+            "bun_installed",
             "repos_cloned",
             "workspace_files_pushed",
             "services_provisioned",
@@ -916,6 +917,6 @@ class TemplateBuildServiceTest {
             "template_finished"),
         TemplateBuild.STEP_NAMES);
     assertEquals(TemplateBuild.STEPS, TemplateBuild.STEP_NAMES.size());
-    assertEquals("repos_cloned", TemplateBuild.STEP_NAMES.get(13 - 1));
+    assertEquals("repos_cloned", TemplateBuild.STEP_NAMES.get(14 - 1));
   }
 }

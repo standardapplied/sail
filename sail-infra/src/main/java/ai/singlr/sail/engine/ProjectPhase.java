@@ -36,6 +36,8 @@ public enum ProjectPhase {
   GIT_CONFIGURED,
   /** Maven installed at the version the definition's runtimes name. */
   MAVEN_INSTALLED,
+  /** Bun installed at the version the definition's runtimes name. */
+  BUN_INSTALLED,
   /** Source repositories cloned into ~/workspace/. */
   REPOS_CLONED,
   /** The project's shared files, from the catalog's file store, pushed into ~/workspace/. */

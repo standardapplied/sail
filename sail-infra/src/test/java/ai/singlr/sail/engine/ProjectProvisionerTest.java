@@ -41,6 +41,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -60,7 +61,7 @@ class ProjectProvisionerTest {
         new ProjectDefinition.Resources(4, "12GB", "150GB"),
         "ubuntu/24.04",
         List.of("postgresql-client-16"),
-        new ProjectDefinition.Runtimes(25, "22", null),
+        new ProjectDefinition.Runtimes(25, "22", null, null),
         null,
         Map.of(
             "postgres",
@@ -231,7 +232,12 @@ class ProjectProvisionerTest {
 
   /** Shell for minimalConfig — no runtimes, no services, no ssh block, no git/repos. */
   private ScriptedShellExecutor minimalSuccessShell() {
-    return new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
+    return minimalSuccessShell(new ScriptedShellExecutor(new ShellExec.Result(0, "", "")));
+  }
+
+  /** As {@link #minimalSuccessShell()}, after what {@code first} already answers. */
+  private ScriptedShellExecutor minimalSuccessShell(ScriptedShellExecutor first) {
+    return first
         .onFail("incus info simple", "not found")
         .onOk("incus launch")
         .onOk("ip -4 addr show")
@@ -268,15 +274,15 @@ class ProjectProvisionerTest {
 
     provisioner.provision(fullConfig(), hostYaml(), none(fullConfig()), GIT, null);
 
-    assertEquals(35, steps.size());
+    assertEquals(36, steps.size());
     assertTrue(steps.stream().anyMatch(s -> s.contains("done:1/")));
-    assertTrue(steps.stream().anyMatch(s -> s.contains("done:19/")));
+    assertTrue(steps.stream().anyMatch(s -> s.contains("done:20/")));
   }
 
   /**
    * Each step a provision reports is named, by the names a template's build sends, for the phase it
    * reports: a step starts at the phase the run resumes from and is done or skipped once that phase
-   * is recorded, so every one of the 19 is the phase at its number and step 13 is the clone.
+   * is recorded, so every one of the 20 is the phase at its number and step 14 is the clone.
    */
   @Test
   void eachStepAProvisionReportsIsNamedForThePhaseItRecords() throws Exception {
@@ -326,7 +332,7 @@ class ProjectProvisionerTest {
 
     assertEquals(List.of(), named.stream().filter(line -> line.contains(" but ")).toList());
     assertTrue(
-        named.stream().anyMatch(line -> line.startsWith("13 ") && line.endsWith(" repos_cloned")),
+        named.stream().anyMatch(line -> line.startsWith("14 ") && line.endsWith(" repos_cloned")),
         named.toString());
     assertEquals(
         TemplateBuild.STEPS - 1,
@@ -406,7 +412,7 @@ class ProjectProvisionerTest {
     provisioner.provision(minimalConfig(), hostYaml(), none(minimalConfig()), GIT, null);
 
     assertTrue(tracker.isComplete());
-    assertTrue(steps.contains("done:6/19:Created user dev (uid 1000)"));
+    assertTrue(steps.contains("done:6/20:Created user dev (uid 1000)"));
     assertFalse(Files.exists(tempDir.resolve("provision-state.yaml")));
   }
 
@@ -495,8 +501,8 @@ class ProjectProvisionerTest {
             OperatorCommand.PLAIN)
         .provision(minimalConfig(), hostYaml(), none(minimalConfig()), GIT, null);
 
-    assertEquals("step:1/19:Launching container simple...", steps.getFirst());
-    assertTrue(steps.contains("done:6/19:Created user dev (uid 1000)"), steps.toString());
+    assertEquals("step:1/20:Launching container simple...", steps.getFirst());
+    assertTrue(steps.contains("done:6/20:Created user dev (uid 1000)"), steps.toString());
     assertEquals(before, Files.readString(stateFile));
   }
 
@@ -516,7 +522,7 @@ class ProjectProvisionerTest {
 
     provisioner.provision(fullConfig(), hostYaml(), none(fullConfig()), GIT, null);
 
-    assertEquals(32, steps.size());
+    assertEquals(33, steps.size());
     assertTrue(steps.get(0).contains("skipped:1/"));
     assertTrue(steps.get(1).contains("skipped:2/"));
     assertTrue(steps.get(2).contains("skipped:3/"));
@@ -556,7 +562,7 @@ class ProjectProvisionerTest {
 
     provisioner.provision(fullConfig(), hostYaml(), none(fullConfig()), GIT, null);
 
-    assertEquals(31, steps.size());
+    assertEquals(32, steps.size());
     assertTrue(steps.get(0).contains("skipped:1/"));
     assertTrue(steps.get(2).contains("skipped:3/"));
     assertTrue(steps.get(3).contains("step:4/"), steps.get(3));
@@ -599,7 +605,7 @@ class ProjectProvisionerTest {
 
     provisioner.provision(fullConfig(), hostYaml(), none(fullConfig()), GIT, null);
 
-    assertEquals(30, steps.size());
+    assertEquals(31, steps.size());
     assertTrue(steps.get(0).contains("skipped:1/"));
     assertTrue(steps.get(3).contains("step:4/"), steps.get(3));
     assertTrue(steps.get(6).contains("skipped:6/"));
@@ -622,7 +628,7 @@ class ProjectProvisionerTest {
             new ProjectDefinition.Resources(4, "12GB", "150GB"),
             "ubuntu/24.04",
             List.of("postgresql-client-16"),
-            new ProjectDefinition.Runtimes(25, "22", "3.9.9"),
+            new ProjectDefinition.Runtimes(25, "22", "3.9.9", null),
             List.of(new ProjectDefinition.Repo("https://github.com/acme/app.git", "app", null)),
             fullConfig().services(),
             fullConfig().processes(),
@@ -689,7 +695,7 @@ class ProjectProvisionerTest {
 
     provisioner.provision(fullConfig(), hostYaml(), none(fullConfig()), GIT, null);
 
-    assertEquals(19, steps.size());
+    assertEquals(20, steps.size());
     assertTrue(steps.stream().allMatch(s -> s.startsWith("skipped:")));
   }
 
@@ -699,7 +705,7 @@ class ProjectProvisionerTest {
     var setupTracker = new ProvisionTracker<>(ProjectPhase.class, stateFile, false);
     setupTracker.load(ProjectProvisioner.inputs(minimalConfig(), Optional.empty()));
     setupTracker.advance(ProjectPhase.SSH_CONFIGURED);
-    var edited = minimalConfigWith(new ProjectDefinition.Runtimes(25, null, null));
+    var edited = minimalConfigWith(new ProjectDefinition.Runtimes(25, null, null, null));
 
     var shell = minimalSuccessShell();
     var steps = new ArrayList<String>();
@@ -708,7 +714,7 @@ class ProjectProvisionerTest {
             shell, tracker, new RecordingListener(steps), Optional.empty(), OperatorCommand.PLAIN)
         .provision(edited, hostYaml(), none(edited), GIT, null);
 
-    assertEquals("step:1/19:Launching container simple...", steps.getFirst());
+    assertEquals("step:1/20:Launching container simple...", steps.getFirst());
     assertTrue(shell.invocations().contains("incus exec simple -- id dev"));
     assertTrue(shell.invocations().contains("incus exec simple -- useradd -m -s /bin/bash dev"));
     assertTrue(
@@ -738,7 +744,7 @@ class ProjectProvisionerTest {
             shell, tracker, new RecordingListener(steps), Optional.empty(), OperatorCommand.PLAIN)
         .provision(minimalConfig(), hostYaml(), none(minimalConfig()), GIT, null);
 
-    assertEquals("step:1/19:Launching container simple...", steps.getFirst());
+    assertEquals("step:1/20:Launching container simple...", steps.getFirst());
     assertTrue(shell.invocations().contains("incus exec simple -- useradd -m -s /bin/bash dev"));
   }
 
@@ -749,7 +755,7 @@ class ProjectProvisionerTest {
     var setupTracker = new ProvisionTracker<>(ProjectPhase.class, stateFile, false);
     setupTracker.load(ProjectProvisioner.inputs(minimalConfig(), Optional.empty()));
     setupTracker.advance(ProjectPhase.MAVEN_INSTALLED);
-    var withJdk = minimalConfigWith(new ProjectDefinition.Runtimes(25, null, null));
+    var withJdk = minimalConfigWith(new ProjectDefinition.Runtimes(25, null, null, null));
 
     var shell = provisionedSimpleShell().onFail("dpkg -s temurin-25-jdk", "not installed");
     var steps = new ArrayList<String>();
@@ -767,14 +773,14 @@ class ProjectProvisionerTest {
                 c -> c.contains("gpg --batch --yes --dearmor -o /usr/share/keyrings/adoptium")),
         "a keyring a run cut short left is replaced, never asked about on a terminal it has none of");
     assertAlreadyProvisioned(steps, cmds);
-    assertTrue(steps.contains("done:9/19:JDK 25 (Temurin)"), steps.toString());
+    assertTrue(steps.contains("done:9/20:JDK 25 (Temurin)"), steps.toString());
   }
 
   @Test
   void aRuntimeAddedToAFinishedContainersDefinitionIsInstalledAndTheRestIsAlreadyThere()
       throws Exception {
     var stateFile = tempDir.resolve("provision-state.yaml");
-    var withNode = minimalConfigWith(new ProjectDefinition.Runtimes(0, "22", null));
+    var withNode = minimalConfigWith(new ProjectDefinition.Runtimes(0, "22", null, null));
 
     var shell = provisionedSimpleShell().onFail("node --version", "not found");
     var steps = new ArrayList<String>();
@@ -786,7 +792,7 @@ class ProjectProvisionerTest {
     var cmds = shell.invocations();
     assertTrue(cmds.stream().anyMatch(c -> c.endsWith("apt-get install -y -qq nodejs")));
     assertAlreadyProvisioned(steps, cmds);
-    assertTrue(steps.contains("done:10/19:Node.js 22"), steps.toString());
+    assertTrue(steps.contains("done:10/20:Node.js 22"), steps.toString());
     assertTrue(
         cmds.contains(
             "incus config set simple user.sail.inputs="
@@ -806,7 +812,7 @@ class ProjectProvisionerTest {
             finished.resources(),
             finished.image(),
             null,
-            new ProjectDefinition.Runtimes(0, "22", null),
+            new ProjectDefinition.Runtimes(0, "22", null, null),
             null,
             null,
             null,
@@ -844,7 +850,7 @@ class ProjectProvisionerTest {
             OperatorCommand.PLAIN)
         .provision(finished, hostYaml(), none(finished), GIT, null);
 
-    assertEquals("step:1/19:Launching container simple...", steps.getFirst());
+    assertEquals("step:1/20:Launching container simple...", steps.getFirst());
     assertEquals("", pushes.pushed.get("simple/home/dev/.ssh/authorized_keys"));
     assertEquals(
         Optional.of(ProjectProvisioner.inputs(finished, Optional.empty())),
@@ -896,7 +902,7 @@ class ProjectProvisionerTest {
     assertEquals(
         "Failed to restart container after config: shutdown timed out", failure.getMessage());
     assertEquals(
-        List.of("step:3/19:Setting resource limits...", "failed"),
+        List.of("step:3/20:Setting resource limits...", "failed"),
         failedRun.subList(failedRun.size() - 2, failedRun.size()));
     assertEquals("DISK_QUOTA_SET", YamlUtil.parseFile(stateFile).get("completed_phase"));
     assertEquals("2", shell.config.get("simple limits.cpu"));
@@ -911,7 +917,7 @@ class ProjectProvisionerTest {
             OperatorCommand.PLAIN)
         .provision(minimalConfig(), hostYaml(), none(minimalConfig()), GIT, null);
 
-    assertTrue(steps.contains("done:3/19:Resources 2 CPU, 4GB RAM"), steps.toString());
+    assertTrue(steps.contains("done:3/20:Resources 2 CPU, 4GB RAM"), steps.toString());
     assertEquals(
         2, script.invocations().stream().filter(c -> c.equals("incus restart simple")).count());
     assertFalse(shell.config.containsKey("simple user.sail.restart_pending"));
@@ -999,7 +1005,8 @@ class ProjectProvisionerTest {
     var incus = new SharedIncus(held, () -> {}, "simple");
     var apply =
         new FutureTask<>(
-            provision(incus, minimalConfigWith(new ProjectDefinition.Runtimes(25, null, null))));
+            provision(
+                incus, minimalConfigWith(new ProjectDefinition.Runtimes(25, null, null, null))));
     new Thread(apply).start();
     assertTrue(held.reached.await(10, TimeUnit.SECONDS), "the apply never reached its JDK step");
 
@@ -1073,10 +1080,10 @@ class ProjectProvisionerTest {
   }
 
   private static void assertAlreadyProvisioned(List<String> steps, List<String> cmds) {
-    assertTrue(steps.contains("done:1/19:Container simple (already exists)"), steps.toString());
+    assertTrue(steps.contains("done:1/20:Container simple (already exists)"), steps.toString());
     assertTrue(
-        steps.contains("done:3/19:Resources 2 CPU, 4GB RAM (already set)"), steps.toString());
-    assertTrue(steps.contains("done:6/19:Created user dev (uid 1000)"), steps.toString());
+        steps.contains("done:3/20:Resources 2 CPU, 4GB RAM (already set)"), steps.toString());
+    assertTrue(steps.contains("done:6/20:Created user dev (uid 1000)"), steps.toString());
     assertFalse(cmds.stream().anyMatch(c -> c.startsWith("incus launch")));
     assertFalse(cmds.stream().anyMatch(c -> c.startsWith("incus restart")));
     assertFalse(
@@ -1468,7 +1475,7 @@ class ProjectProvisionerTest {
 
     provisioner.provision(minimalConfig(), hostYaml(), none(minimalConfig()), GIT, null);
 
-    assertTrue(steps.contains("done:6/19:Created user dev (uid 1000)"), steps.toString());
+    assertTrue(steps.contains("done:6/20:Created user dev (uid 1000)"), steps.toString());
     var cmds = shell.script.invocations();
     assertTrue(cmds.contains("incus exec simple -- useradd -m -s /bin/bash dev"), cmds.toString());
     assertTrue(cmds.contains("incus exec simple -- usermod -aG sudo dev"));
@@ -1530,7 +1537,7 @@ class ProjectProvisionerTest {
 
     provisionedWith(shell, stateFile, config, Optional.of(WORKSTATION_KEY), steps);
 
-    assertTrue(steps.contains("done:6/19:Created user dev (uid 1000)"), steps.toString());
+    assertTrue(steps.contains("done:6/20:Created user dev (uid 1000)"), steps.toString());
     assertEquals(
         WORKSTATION_KEY.line() + "\n", pushes.pushed.get("simple/home/dev/.ssh/authorized_keys"));
     var recorded = ProjectProvisioner.provisionedInputs(shell, "simple");
@@ -1668,7 +1675,7 @@ class ProjectProvisionerTest {
 
     var cmds = shell.invocations();
     assertFalse(cmds.stream().anyMatch(c -> c.contains("useradd")));
-    assertTrue(steps.contains("done:6/19:Created user dev (uid 1000)"), steps.toString());
+    assertTrue(steps.contains("done:6/20:Created user dev (uid 1000)"), steps.toString());
   }
 
   @Test
@@ -2229,7 +2236,7 @@ class ProjectProvisionerTest {
     provisioner.provision(minimalConfig(), hostYaml(), none(minimalConfig()), null, null);
 
     assertTrue(
-        steps.contains("done:11/19:No git identity: the instance is no one's"), steps.toString());
+        steps.contains("done:11/20:No git identity: the instance is no one's"), steps.toString());
     assertFalse(
         shell.invocations().stream().anyMatch(c -> c.contains("git config --global user.")),
         shell.invocations().toString());
@@ -2249,7 +2256,7 @@ class ProjectProvisionerTest {
 
     provisioner.provision(minimalConfig(), hostYaml(), none(minimalConfig()), GIT, null);
 
-    assertTrue(steps.contains("done:11/19:Git identity configured"), steps.toString());
+    assertTrue(steps.contains("done:11/20:Git identity configured"), steps.toString());
     var cmds = shell.invocations();
     assertTrue(
         cmds.stream().anyMatch(c -> c.endsWith("git config --global user.name Acme Eng")),
@@ -2297,7 +2304,7 @@ class ProjectProvisionerTest {
         new ProjectDefinition.Resources(4, "12GB", "150GB"),
         "ubuntu/24.04",
         null,
-        new ProjectDefinition.Runtimes(0, null, mavenVersion),
+        new ProjectDefinition.Runtimes(0, null, mavenVersion, null),
         null,
         null,
         null,
@@ -2433,6 +2440,141 @@ class ProjectProvisionerTest {
     assertEquals("MAVEN_INSTALLED", tracker.currentState().error().failedPhase());
   }
 
+  /** A command that looks for Bun, prepares for it or installs it. */
+  private static final Pattern BUN = Pattern.compile("/usr/local/bin/bun|unzip|bun-install");
+
+  private static ProjectDefinition configWithBun(String bunVersion) {
+    return minimalConfigWith(new ProjectDefinition.Runtimes(0, null, null, bunVersion));
+  }
+
+  private List<String> stepsOfBun(ScriptedShellExecutor shell, String version) throws Exception {
+    var steps = new ArrayList<String>();
+    new ProjectProvisioner(
+            shell, tracker(), new RecordingListener(steps), Optional.empty(), OperatorCommand.PLAIN)
+        .provision(configWithBun(version), hostYaml(), none(configWithBun(version)), GIT, null);
+    return steps;
+  }
+
+  /**
+   * The release is pinned by the one argument after the script, which never holds the version, its
+   * archive is checked against the release's sums before it is unpacked, and the binary lands where
+   * every user's PATH finds it.
+   */
+  @Test
+  void bunIsInstalledAtItsPinnedReleaseCheckedAndForEveryUser() throws Exception {
+    var shell = minimalSuccessShell().onOk("/usr/local/bin/bun --version", "1.3.30\n");
+
+    var steps = stepsOfBun(shell, "1.3.3");
+
+    var install =
+        shell.arguments().stream()
+            .filter(command -> command.contains("bun-install"))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(List.of("incus", "exec", "simple", "--", "bash", "-c"), install.subList(0, 6));
+    assertEquals(List.of("bun-install", "1.3.3"), install.subList(7, install.size()));
+    var script = install.get(6);
+    assertFalse(script.contains("1.3.3"), script);
+    assertTrue(
+        script.contains("release=https://github.com/oven-sh/bun/releases/download/bun-v$1\n"),
+        script);
+    assertTrue(
+        script.indexOf("sha256sum -c --quiet -") > script.indexOf("$release/SHASUMS256.txt")
+            && script.indexOf("sha256sum -c --quiet -") < script.indexOf("unzip -oq"),
+        script);
+    assertTrue(script.contains("install -m 0755 \"bun-$target/bun\" /usr/local/bin/bun"), script);
+    assertTrue(
+        shell.invocations().stream()
+            .anyMatch(c -> c.endsWith("apt-get install -y -qq ca-certificates curl unzip")));
+    assertTrue(steps.contains("step:13/20:Installing Bun 1.3.3..."), steps.toString());
+    assertTrue(steps.contains("done:13/20:Bun 1.3.3"), steps.toString());
+  }
+
+  @Test
+  void aDefinitionWithoutBunInstallsNoneAndRunsNothingForIt() throws Exception {
+    var shell = minimalSuccessShell();
+    var steps = new ArrayList<String>();
+    new ProjectProvisioner(
+            shell, tracker(), new RecordingListener(steps), Optional.empty(), OperatorCommand.PLAIN)
+        .provision(minimalConfig(), hostYaml(), none(minimalConfig()), GIT, null);
+
+    assertTrue(steps.contains("skipped:13/20:no Bun requested"), steps.toString());
+    assertEquals(List.of(), shell.invocations().stream().filter(BUN.asPredicate()).toList());
+  }
+
+  @Test
+  void bunAlreadyAtTheVersionAskedIsNotFetchedAgain() throws Exception {
+    var shell = minimalSuccessShell().onOk("/usr/local/bin/bun --version", "1.3.3\n");
+
+    var steps = stepsOfBun(shell, "1.3.3");
+
+    assertTrue(steps.contains("done:13/20:Bun 1.3.3 (already installed)"), steps.toString());
+    assertEquals(
+        List.of(), shell.invocations().stream().filter(c -> c.contains("bun-install")).toList());
+  }
+
+  @Test
+  void aBunVersionThatWasNeverReleasedFailsTheBuildNamingItAndWhereToLook() {
+    var shell =
+        minimalSuccessShell(
+            new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
+                .onFail("bun-install 9.9.9", "curl: (22) The requested URL returned error: 404"));
+    var tracker = tracker();
+    var provisioner =
+        new ProjectProvisioner(shell, tracker, null, Optional.empty(), OperatorCommand.PLAIN);
+
+    var ex =
+        assertThrows(
+            IOException.class,
+            () ->
+                provisioner.provision(
+                    configWithBun("9.9.9"), hostYaml(), none(configWithBun("9.9.9")), GIT, null));
+
+    assertEquals(
+        "Failed to install Bun 9.9.9: curl: (22) The requested URL returned error: 404"
+            + "\n  Check that Bun 9.9.9 is a release:"
+            + " https://github.com/oven-sh/bun/releases/tag/bun-v9.9.9",
+        ex.getMessage());
+    assertEquals("BUN_INSTALLED", tracker.currentState().error().failedPhase());
+  }
+
+  @Test
+  void bunWithoutItsPrerequisitesFailsBeforeAnythingIsFetched() {
+    var shell = minimalSuccessShell().onFail("ca-certificates curl unzip", "E: no unzip");
+    var provisioner =
+        new ProjectProvisioner(shell, tracker(), null, Optional.empty(), OperatorCommand.PLAIN);
+
+    var ex =
+        assertThrows(
+            IOException.class,
+            () ->
+                provisioner.provision(
+                    configWithBun("1.3.3"), hostYaml(), none(configWithBun("1.3.3")), GIT, null));
+
+    assertEquals("Failed to install Bun prerequisites: E: no unzip", ex.getMessage());
+    assertEquals(
+        List.of(), shell.invocations().stream().filter(c -> c.contains("bun-install")).toList());
+  }
+
+  @Test
+  void aBunVersionThatIsNotDigitsAndDotsRunsNothing() {
+    var shell = minimalSuccessShell();
+    var evil = configWithBun("1.3.3; rm -rf /");
+    var provisioner =
+        new ProjectProvisioner(shell, tracker(), null, Optional.empty(), OperatorCommand.PLAIN);
+
+    var ex =
+        assertThrows(
+            IOException.class,
+            () -> provisioner.provision(evil, hostYaml(), none(evil), GIT, null));
+
+    assertEquals(
+        "Invalid Bun version '1.3.3; rm -rf /': must contain only digits and dots."
+            + "\n  Example: runtimes.bun: 1.3.3",
+        ex.getMessage());
+    assertEquals(List.of(), shell.invocations().stream().filter(BUN.asPredicate()).toList());
+  }
+
   private static ProjectDefinition configWithRepos(List<ProjectDefinition.Repo> repos) {
     return new ProjectDefinition(
         "acme-health",
@@ -2488,7 +2630,7 @@ class ProjectProvisionerTest {
                         && c.contains("--user 1000")),
         "Should clone lib repo as dev user");
     assertTrue(
-        steps.stream().anyMatch(s -> s.contains("done:13/") && s.contains("2/2")),
+        steps.stream().anyMatch(s -> s.contains("done:14/") && s.contains("2/2")),
         "Should report 2/2 repos cloned");
   }
 
@@ -2507,8 +2649,8 @@ class ProjectProvisionerTest {
     provisioner.provision(minimalConfig(), hostYaml(), none(minimalConfig()), GIT, null);
 
     assertTrue(
-        steps.stream().anyMatch(s -> s.contains("skipped:13/") && s.contains("no repos")),
-        "Step 13 should be skipped when repos is null");
+        steps.stream().anyMatch(s -> s.contains("skipped:14/") && s.contains("no repos")),
+        "Step 14 should be skipped when repos is null");
   }
 
   @Test
@@ -2538,7 +2680,7 @@ class ProjectProvisionerTest {
         cmds.stream().anyMatch(c -> c.contains("git clone")),
         "Should NOT clone when repo directory already exists");
     assertTrue(
-        steps.stream().anyMatch(s -> s.contains("done:13/") && s.contains("0/1")),
+        steps.stream().anyMatch(s -> s.contains("done:14/") && s.contains("0/1")),
         "Should report 0/1 repos cloned (existing skipped)");
   }
 
@@ -2754,7 +2896,7 @@ class ProjectProvisionerTest {
     provisioner.provision(fullConfig(), hostYaml(), none(fullConfig()), GIT, null);
 
     assertTrue(
-        steps.stream().anyMatch(s -> s.contains("skipped:14/") && s.contains("no shared files")));
+        steps.stream().anyMatch(s -> s.contains("skipped:15/") && s.contains("no shared files")));
   }
 
   @Test
@@ -2776,7 +2918,7 @@ class ProjectProvisionerTest {
         fullConfig(), hostYaml(), none(fullConfig()), GIT, sailYaml.getParent().resolve("files"));
 
     assertTrue(
-        steps.stream().anyMatch(s -> s.contains("skipped:14/") && s.contains("no shared files")));
+        steps.stream().anyMatch(s -> s.contains("skipped:15/") && s.contains("no shared files")));
   }
 
   @Test
@@ -2803,7 +2945,7 @@ class ProjectProvisionerTest {
         fullConfig(), hostYaml(), none(fullConfig()), GIT, sailYaml.getParent().resolve("files"));
 
     assertTrue(
-        steps.stream().anyMatch(s -> s.contains("done:14/") && s.contains("2 workspace file(s)")));
+        steps.stream().anyMatch(s -> s.contains("done:15/") && s.contains("2 workspace file(s)")));
     assertTrue(
         shell.invocations().stream()
             .anyMatch(
@@ -2858,7 +3000,7 @@ class ProjectProvisionerTest {
     assertEquals(2, pushes.size(), pushes.toString());
     assertEquals(pushes.getFirst(), pushes.getLast());
     assertTrue(
-        steps.stream().anyMatch(s -> s.contains("done:14/") && s.contains("1 workspace file(s)")),
+        steps.stream().anyMatch(s -> s.contains("done:15/") && s.contains("1 workspace file(s)")),
         steps.toString());
   }
 
@@ -2885,7 +3027,7 @@ class ProjectProvisionerTest {
         fullConfig(), hostYaml(), none(fullConfig()), GIT, sailYaml.getParent().resolve("files"));
 
     assertTrue(
-        steps.stream().anyMatch(s -> s.contains("done:14/") && s.contains("1 workspace file(s)")),
+        steps.stream().anyMatch(s -> s.contains("done:15/") && s.contains("1 workspace file(s)")),
         steps.toString());
     assertTrue(
         shell.invocations().stream()
@@ -2918,7 +3060,7 @@ class ProjectProvisionerTest {
         fullConfig(), hostYaml(), none(fullConfig()), GIT, sailYaml.getParent().resolve("files"));
 
     assertTrue(
-        steps.stream().anyMatch(s -> s.contains("skipped:14/") && s.contains("no shared files")),
+        steps.stream().anyMatch(s -> s.contains("skipped:15/") && s.contains("no shared files")),
         steps.toString());
     assertTrue(shell.invocations().stream().noneMatch(c -> c.contains(".sail/skills")));
   }
@@ -2943,7 +3085,7 @@ class ProjectProvisionerTest {
         fullConfig(), hostYaml(), none(fullConfig()), GIT, sailYaml.getParent().resolve("files"));
 
     assertTrue(
-        steps.stream().anyMatch(s -> s.contains("skipped:14/") && s.contains("no shared files")));
+        steps.stream().anyMatch(s -> s.contains("skipped:15/") && s.contains("no shared files")));
   }
 
   @Test
@@ -2980,7 +3122,7 @@ class ProjectProvisionerTest {
     provisioner.provision(minimalConfig(), hostYaml(), none(minimalConfig()), GIT, null);
 
     assertTrue(
-        steps.stream().anyMatch(s -> s.contains("skipped:15/") && s.contains("no services")));
+        steps.stream().anyMatch(s -> s.contains("skipped:16/") && s.contains("no services")));
   }
 
   @Test
@@ -3011,7 +3153,7 @@ class ProjectProvisionerTest {
 
     provisioner.provision(fullConfig(), hostYaml(), none(fullConfig()), GIT, null);
 
-    assertTrue(steps.stream().anyMatch(s -> s.contains("done:15/") && s.contains("0/1")));
+    assertTrue(steps.stream().anyMatch(s -> s.contains("done:16/") && s.contains("0/1")));
     var cmds = shell.invocations();
     assertFalse(
         cmds.stream().anyMatch(c -> c.contains("podman run")),
@@ -3098,7 +3240,7 @@ class ProjectProvisionerTest {
     var pgIdx = indexOfContaining(cmds, "--name postgres");
     var msIdx = indexOfContaining(cmds, "--name meilisearch");
     assertTrue(pgIdx > 0 && msIdx > 0 && pgIdx < msIdx, "postgres before meilisearch");
-    assertTrue(steps.stream().anyMatch(s -> s.contains("done:15/") && s.contains("2/2")));
+    assertTrue(steps.stream().anyMatch(s -> s.contains("done:16/") && s.contains("2/2")));
   }
 
   @Test
@@ -3147,7 +3289,7 @@ class ProjectProvisionerTest {
     provisioner.provision(fullConfig(), hostYaml(), none(fullConfig()), GIT, null);
 
     assertTrue(
-        steps.stream().anyMatch(s -> s.contains("done:16/") && s.contains("already configured")));
+        steps.stream().anyMatch(s -> s.contains("done:17/") && s.contains("already configured")));
   }
 
   @Test
@@ -3165,8 +3307,8 @@ class ProjectProvisionerTest {
     provisioner.provision(fullConfig(), hostYaml(), none(fullConfig()), GIT, null);
 
     assertTrue(
-        steps.stream().anyMatch(s -> s.contains("done:17/") && s.contains("claude-code")),
-        "Step 17 should install agent type when install list is null");
+        steps.stream().anyMatch(s -> s.contains("done:18/") && s.contains("claude-code")),
+        "Step 18 should install agent type when install list is null");
   }
 
   @Test
@@ -3184,8 +3326,8 @@ class ProjectProvisionerTest {
     provisioner.provision(minimalConfig(), hostYaml(), none(minimalConfig()), GIT, null);
 
     assertTrue(
-        steps.stream().anyMatch(s -> s.contains("skipped:17/") && s.contains("no agent")),
-        "Step 17 should be skipped when agent config is null");
+        steps.stream().anyMatch(s -> s.contains("skipped:18/") && s.contains("no agent")),
+        "Step 18 should be skipped when agent config is null");
   }
 
   @Test
@@ -3197,7 +3339,7 @@ class ProjectProvisionerTest {
             new ProjectDefinition.Resources(4, "12GB", "150GB"),
             "ubuntu/24.04",
             null,
-            new ProjectDefinition.Runtimes(25, "22", null),
+            new ProjectDefinition.Runtimes(25, "22", null, null),
             null,
             Map.of(
                 "postgres",
@@ -3234,7 +3376,7 @@ class ProjectProvisionerTest {
     provisioner.provision(configWithInstall, hostYaml(), none(configWithInstall), GIT, null);
 
     assertTrue(
-        steps.stream().anyMatch(s -> s.contains("done:17/") && s.contains("0/1")),
+        steps.stream().anyMatch(s -> s.contains("done:18/") && s.contains("0/1")),
         "Should report 0/1 tools (already installed)");
     var cmds = shell.invocations();
     assertFalse(
@@ -3251,7 +3393,7 @@ class ProjectProvisionerTest {
             new ProjectDefinition.Resources(4, "12GB", "150GB"),
             "ubuntu/24.04",
             null,
-            new ProjectDefinition.Runtimes(25, "22", null),
+            new ProjectDefinition.Runtimes(25, "22", null, null),
             null,
             Map.of(
                 "postgres",
@@ -3300,7 +3442,7 @@ class ProjectProvisionerTest {
             new ProjectDefinition.Resources(4, "12GB", "150GB"),
             "ubuntu/24.04",
             null,
-            new ProjectDefinition.Runtimes(0, "22", null),
+            new ProjectDefinition.Runtimes(0, "22", null, null),
             null,
             null,
             null,
@@ -3341,7 +3483,7 @@ class ProjectProvisionerTest {
     provisioner.provision(configWithMultiple, hostYaml(), none(configWithMultiple), GIT, null);
 
     assertTrue(
-        steps.stream().anyMatch(s -> s.contains("done:17/") && s.contains("3/3")),
+        steps.stream().anyMatch(s -> s.contains("done:18/") && s.contains("3/3")),
         "Should install 3/3 agent tools");
     var cmds = shell.invocations();
     assertTrue(
@@ -3450,7 +3592,7 @@ class ProjectProvisionerTest {
             new ProjectDefinition.Resources(4, "12GB", "150GB"),
             "ubuntu/24.04",
             null,
-            new ProjectDefinition.Runtimes(25, null, null),
+            new ProjectDefinition.Runtimes(25, null, null, null),
             null,
             Map.of(
                 "postgres",
@@ -3504,7 +3646,7 @@ class ProjectProvisionerTest {
                             || c.contains("/workspace/"))),
         "sail writes no context file, in the home or the workspace, on provision");
     assertTrue(
-        steps.stream().anyMatch(s -> s.startsWith("done:18/") && s.contains("spec-board")),
+        steps.stream().anyMatch(s -> s.startsWith("done:19/") && s.contains("spec-board")),
         steps.toString());
   }
 

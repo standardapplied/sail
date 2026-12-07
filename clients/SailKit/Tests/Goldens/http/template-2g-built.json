@@ -12,9 +12,9 @@
         "kept": 0,
         "outcome": "built",
         "started_at": "2026-11-11T08:55:50.656Z",
-        "step": 20,
+        "step": 21,
         "step_started_at": "2026-11-11T08:59:40.656Z",
-        "steps": 20
+        "steps": 21
       },
       "project": "harbor",
       "schema_version": 1,
@@ -33,6 +33,7 @@
         "node_installed",
         "git_configured",
         "maven_installed",
+        "bun_installed",
         "repos_cloned",
         "workspace_files_pushed",
         "services_provisioned",
@@ -42,7 +43,7 @@
         "complete",
         "template_finished"
       ],
-      "steps": 20,
+      "steps": 21,
       "version": "v1"
     },
     "status": 200

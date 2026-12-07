@@ -41,7 +41,7 @@ extension WorkspacesModel {
         public let endedAt: Date?
         /// How far the bar is filled: the server's step of its steps.
         public let done: Double
-        /// "step 10 of 20", or "stopped at step 13 of 20".
+        /// "step 10 of 21", or "stopped at step 14 of 21".
         public let at: String?
         /// The last read got no answer: the card stays as read before, saying so quietly.
         public let missed: String?

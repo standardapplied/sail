@@ -219,6 +219,38 @@ class ProjectDefinitionTest {
   }
 
   @Test
+  void bunIsARuntimeAtAFullVersionAndWrittenBackAsRead() {
+    var runtimes = ProjectDefinition.Runtimes.fromMap(Map.of("jdk", 25, "bun", "1.3.3"));
+
+    assertEquals("1.3.3", runtimes.bun());
+    assertEquals(Map.of("jdk", 25, "bun", "1.3.3"), runtimes.toMap());
+  }
+
+  @Test
+  void aDefinitionWithoutBunReadsAndWritesAsItDidBeforeBunWasARuntime() {
+    var stored = Map.<String, Object>of("jdk", 26, "node", "24.14.1", "maven", "3.9.14");
+
+    var runtimes = ProjectDefinition.Runtimes.fromMap(stored);
+
+    assertNull(runtimes.bun());
+    assertEquals(stored, runtimes.toMap());
+  }
+
+  @Test
+  void aBunVersionThatIsNotAFullReleaseIsRefusedNamingTheField() {
+    for (Object bun : List.of("1", "1.3", 1.3, 1, "1.3.3.1", "v1.3.3", "latest", "1.3.3$(evil)")) {
+      assertEquals(
+          "Invalid runtimes.bun: '"
+              + (bun instanceof Integer ? bun : String.valueOf(bun))
+              + "'. Must be a full Bun version (e.g. 1.3.3).",
+          assertThrows(
+                  IllegalArgumentException.class,
+                  () -> ProjectDefinition.Runtimes.fromMap(Map.of("bun", bun)))
+              .getMessage());
+    }
+  }
+
+  @Test
   void repoFromMapThrowsOnMissingUrl() {
     var ex =
         assertThrows(

@@ -302,9 +302,15 @@ public record ProjectDefinition(
     }
   }
 
-  public record Runtimes(int jdk, String node, String maven) {
+  /**
+   * @param bun a full Bun release such as {@code 1.3.3}: the template pins that release's own
+   *     archive, so a major or a range names nothing to fetch
+   */
+  public record Runtimes(int jdk, String node, String maven, String bun) {
+    private static final Pattern BUN_RELEASE = Pattern.compile("\\d+\\.\\d+\\.\\d+");
+
     static Runtimes fromMap(Map<String, Object> map) {
-      Fields.only(map, "runtimes", List.of("jdk", "node", "maven"));
+      Fields.only(map, "runtimes", List.of("jdk", "node", "maven", "bun"));
       var jdk = Fields.integer(map, "jdk", "runtimes.jdk");
       if (jdk != null && jdk < 1) {
         throw new IllegalArgumentException(
@@ -312,13 +318,18 @@ public record ProjectDefinition(
       }
       var node = toVersionString(map.get("node"), "runtimes.node");
       var maven = toVersionString(map.get("maven"), "runtimes.maven");
+      var bun = toVersionString(map.get("bun"), "runtimes.bun");
       if (node != null) {
         NameValidator.requireValidVersion(node, "runtimes.node");
       }
       if (maven != null) {
         NameValidator.requireValidVersion(maven, "runtimes.maven");
       }
-      return new Runtimes(jdk == null ? 0 : jdk, node, maven);
+      if (bun != null && !BUN_RELEASE.matcher(bun).matches()) {
+        throw new IllegalArgumentException(
+            "Invalid runtimes.bun: '" + bun + "'. Must be a full Bun version (e.g. 1.3.3).");
+      }
+      return new Runtimes(jdk == null ? 0 : jdk, node, maven, bun);
     }
 
     public Map<String, Object> toMap() {
@@ -326,6 +337,7 @@ public record ProjectDefinition(
       if (jdk > 0) map.put("jdk", jdk);
       if (node != null) map.put("node", node);
       if (maven != null) map.put("maven", maven);
+      if (bun != null) map.put("bun", bun);
       return map;
     }
 

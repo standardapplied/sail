@@ -362,6 +362,9 @@ public final class Banner {
       if (config.runtimes().maven() != null) {
         w = Math.max(w, rowWidth("Maven:", config.runtimes().maven()));
       }
+      if (config.runtimes().bun() != null) {
+        w = Math.max(w, rowWidth("Bun:", config.runtimes().bun()));
+      }
     }
     if (config.repos() != null) {
       for (var repo : config.repos()) {
@@ -406,7 +409,8 @@ public final class Banner {
     if (config.runtimes() != null
         && (config.runtimes().jdk() > 0
             || config.runtimes().node() != null
-            || config.runtimes().maven() != null)) {
+            || config.runtimes().maven() != null
+            || config.runtimes().bun() != null)) {
       if (config.runtimes().jdk() > 0) {
         labelRow(out, ansi, w, "JDK:", String.valueOf(config.runtimes().jdk()), null, null);
       }
@@ -415,6 +419,9 @@ public final class Banner {
       }
       if (config.runtimes().maven() != null) {
         labelRow(out, ansi, w, "Maven:", config.runtimes().maven(), null, null);
+      }
+      if (config.runtimes().bun() != null) {
+        labelRow(out, ansi, w, "Bun:", config.runtimes().bun(), null, null);
       }
       emptyRow(out, ansi, w);
     }

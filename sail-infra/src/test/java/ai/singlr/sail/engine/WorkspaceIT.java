@@ -862,7 +862,7 @@ class WorkspaceIT extends AbstractIncusIT {
 
   /**
    * The chain the GCP proof could not reach, on a real Incus with a repo server that refuses
-   * anonymous reads: the real provisioner, resumed at the clone, fails at step 13 with no token;
+   * anonymous reads: the real provisioner, resumed at the clone, fails at step 14 with no token;
    * with a token stored, Build Again resumes there with twelve kept, clones with it, and the
    * template is built holding none of it.
    */
@@ -915,7 +915,7 @@ class WorkspaceIT extends AbstractIncusIT {
     var earlier =
         new ProvisionTracker<>(ProjectPhase.class, progress, false)
             .load(ProjectProvisioner.inputs(config, Optional.empty()));
-    earlier.advance(ProjectPhase.MAVEN_INSTALLED);
+    earlier.advance(ProjectPhase.BUN_INSTALLED);
     var hostYaml =
         new HostYaml(
             "dir", BASE_POOL, null, "incusbr0", "default", "ubuntu/24.04", "6.0", null, null);
@@ -957,10 +957,10 @@ class WorkspaceIT extends AbstractIncusIT {
     var built = builds.status(config);
 
     assertEquals(TemplateRecord.Outcome.FAILED, refused.outcome(), String.valueOf(refused));
-    assertEquals(13, refused.step());
+    assertEquals(14, refused.step());
     assertEquals(
         TemplateRecord.Outcome.BUILT, built.build().orElseThrow().outcome(), String.valueOf(built));
-    assertEquals(12, built.build().orElseThrow().kept());
+    assertEquals(13, built.build().orElseThrow().kept());
     assertTrue(pulled(PROJECT, "/srv/seen").contains("tok-private"), "cloned with the token");
     var version = built.current().orElseThrow().version();
     assertEquals(null, inSnapshot(version, "/home/dev/.git-credentials"));

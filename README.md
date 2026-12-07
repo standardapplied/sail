@@ -298,6 +298,11 @@ Each section is written on its own, over the version it was read from: a section
 changed meanwhile is refused, never overwritten unseen. A wrong value is refused naming the
 field.
 
+`runtimes` takes `jdk` (a major version), `node`, `maven` and `bun`, and installs the ones it
+names: `"runtimes": {"bun": "1.3.3"}` gives every workspace `bun` and `bunx`. Bun is named by a
+full release, whose archive is checked against the sums Bun publishes with it; a version Bun
+never released fails the build saying so.
+
 The definition holds no identity. Every container commits as the git identity of the box that
 provisions it (`git config --global user.name` and `user.email`; on a box `sudo sail init` set
 up, root's, the one `sudo sail init --name … --email …` gave it) and trusts only that box's
@@ -386,7 +391,7 @@ different names build a missing or stale template once and both clone it. `delet
 finds the workspace, before it removes it and its uncommitted work.
 
 A `create` that meets another build of the template, from the command line or the app, waits up
-to a minute and is then refused as busy, naming the build's step of 20 and how long it has run.
+to a minute and is then refused as busy, naming the build's step of 21 and how long it has run.
 An admin can build the template from the app as well (`POST /v1/projects/web/template:build`, with
 the admin's own stored git tokens); either build is seen by the other, and a second request joins
 the one under way. A build cut short by a restart of sail-api is stripped of its builder's

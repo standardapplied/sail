@@ -28,6 +28,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Help.Ansi;
+import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
@@ -67,14 +68,7 @@ public final class ProjectCreateCommand implements Runnable {
   @Option(names = "--disk", description = "Disk (default 50GB).")
   private String disk;
 
-  @Option(names = "--jdk", description = "JDK major version.")
-  private Integer jdk;
-
-  @Option(names = "--node", description = "Node.js version.")
-  private String node;
-
-  @Option(names = "--maven", description = "Maven version.")
-  private String maven;
+  @Mixin private RuntimeFlags runtimeFlags = new RuntimeFlags();
 
   @Option(
       names = "--repo",
@@ -203,9 +197,7 @@ public final class ProjectCreateCommand implements Runnable {
         || cpu != null
         || memory != null
         || disk != null
-        || jdk != null
-        || node != null
-        || maven != null
+        || runtimeFlags.runtimes() != null
         || repos != null
         || services != null
         || agent != null;
@@ -217,10 +209,6 @@ public final class ProjectCreateCommand implements Runnable {
           "Name the project to create, or pass its definition with --definition -.");
     }
     NameValidator.requireNewProjectName(name);
-    var runtimes =
-        jdk != null || node != null || maven != null
-            ? new ProjectDefinition.Runtimes(jdk == null ? 0 : jdk, node, maven)
-            : null;
     return new ProjectDefinition(
         name,
         description,
@@ -230,7 +218,7 @@ public final class ProjectCreateCommand implements Runnable {
             disk == null ? "50GB" : ProjectDefinition.normalizeSize(disk)),
         image == null ? DEFAULT_IMAGE : image,
         null,
-        runtimes,
+        runtimeFlags.runtimes(),
         repos == null
             ? null
             : repos.stream()
@@ -242,6 +230,29 @@ public final class ProjectCreateCommand implements Runnable {
         null,
         agentNamed(agent == null ? Harnesses.DEFAULT.yamlName() : agent),
         null);
+  }
+
+  /** The runtimes the flags name. */
+  static final class RuntimeFlags {
+
+    @Option(names = "--jdk", description = "JDK major version.")
+    private Integer jdk;
+
+    @Option(names = "--node", description = "Node.js version.")
+    private String node;
+
+    @Option(names = "--maven", description = "Maven version.")
+    private String maven;
+
+    @Option(names = "--bun", description = "Bun version, in full (1.3.3).")
+    private String bun;
+
+    /** The definition's runtimes; null when no flag names one. */
+    ProjectDefinition.Runtimes runtimes() {
+      return jdk != null || node != null || maven != null || bun != null
+          ? new ProjectDefinition.Runtimes(jdk == null ? 0 : jdk, node, maven, bun)
+          : null;
+    }
   }
 
   /** The services {@code named} presets give, each at its version when one is named. */
@@ -350,10 +361,14 @@ public final class ProjectCreateCommand implements Runnable {
     var nodeStr = ConsoleHelper.promptWithDefault(out, ansi, "Node.js version (blank to skip)", "");
     var maven =
         ConsoleHelper.promptWithDefault(out, ansi, "Maven version (blank to skip)", "3.9.14");
+    var bunStr = ConsoleHelper.promptWithDefault(out, ansi, "Bun version (blank to skip)", "");
     ProjectDefinition.Runtimes runtimes = null;
     var nodeVersion = nodeStr.isEmpty() ? null : nodeStr;
-    if (jdk > 0 || nodeVersion != null || !maven.isEmpty()) {
-      runtimes = new ProjectDefinition.Runtimes(jdk, nodeVersion, maven.isEmpty() ? null : maven);
+    var bunVersion = bunStr.isEmpty() ? null : bunStr;
+    if (jdk > 0 || nodeVersion != null || !maven.isEmpty() || bunVersion != null) {
+      runtimes =
+          new ProjectDefinition.Runtimes(
+              jdk, nodeVersion, maven.isEmpty() ? null : maven, bunVersion);
     }
 
     out.println();
@@ -423,7 +438,8 @@ public final class ProjectCreateCommand implements Runnable {
       Ansi ansi,
       ProjectDefinition.Runtimes runtimes,
       List<ProjectDefinition.Repo> repos) {
-    if (runtimes == null || (runtimes.node() == null && runtimes.jdk() == 0)) {
+    var script = runtimes != null && (runtimes.node() != null || runtimes.bun() != null);
+    if (!script && (runtimes == null || runtimes.jdk() == 0)) {
       return null;
     }
     out.println();
@@ -433,7 +449,7 @@ public final class ProjectCreateCommand implements Runnable {
     if (command.isBlank()) {
       return null;
     }
-    var conventional = runtimes.node() != null ? 3000 : 8080;
+    var conventional = script ? 3000 : 8080;
     var port = promptInt(out, ansi, "Port it listens on", conventional);
     var workdir = repos == null || repos.isEmpty() ? null : repos.getFirst().path();
     return Map.of("app", new ProjectDefinition.Process(command, workdir, port, Map.of()));

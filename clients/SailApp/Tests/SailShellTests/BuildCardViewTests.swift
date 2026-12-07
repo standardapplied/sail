@@ -217,7 +217,7 @@ import Testing
         let pauses = Pauses()
         let (view, window, _) = try await Self.section("failed", "template-2h-failed", pauses)
         defer { window.orderOut(nil) }
-        #expect(await RunnerTabTests.until { view.text.contains("Build Again picks up at step 13") }, "\(view.text)")
+        #expect(await RunnerTabTests.until { view.text.contains("Build Again picks up at step 14") }, "\(view.text)")
         view.layoutSubtreeIfNeeded()
         let card = view.project.buildCard, frame = view.project.buildFrame
         #expect(Double(frame.frame.height) == card.height(width: Double(frame.frame.width) - 2) + 2, "the frame \(frame.frame) not the card's height at its width")
@@ -282,7 +282,7 @@ import Testing
         #expect(Self.row(view) == "lighthouse, building")
         await desk.answer(try Self.template("template-2e-building", step: 12))
         pauses.letGo()
-        #expect(await RunnerTabTests.until { view.text.contains("step 12 of 20") && pauses.count == 2 }, "\(view.text)")
+        #expect(await RunnerTabTests.until { view.text.contains("step 12 of 21") && pauses.count == 2 }, "\(view.text)")
         await desk.answer(try Self.template("template-2g-built"))
         pauses.letGo()
         #expect(await RunnerTabTests.until { view.text.contains("No workspaces in lighthouse yet") }, "\(view.text)")

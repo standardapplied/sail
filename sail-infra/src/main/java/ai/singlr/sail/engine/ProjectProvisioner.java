@@ -56,6 +56,38 @@ public final class ProjectProvisioner {
   private static final String MAVEN_PRIMARY_BASE_URL = "https://dlcdn.apache.org/maven/maven-3/";
   private static final String MAVEN_ARCHIVE_BASE_URL =
       "https://archive.apache.org/dist/maven/maven-3/";
+  private static final String BUN_RELEASES = "https://github.com/oven-sh/bun/releases/";
+
+  /**
+   * Installs the Bun release named by its first argument for every user: the archive Bun's own
+   * installer fetches for this machine, checked against the release's published SHA-256 sums.
+   */
+  private static final String BUN_INSTALL_SCRIPT =
+      """
+      set -euo pipefail
+      case "$(uname -m)" in
+        aarch64 | arm64) target=linux-aarch64 ;;
+        x86_64)
+          target=linux-x64
+          grep -q avx2 /proc/cpuinfo || target=linux-x64-baseline
+          ;;
+        *)
+          echo "Bun has no build for $(uname -m)" >&2
+          exit 1
+          ;;
+      esac
+      release=%sdownload/bun-v$1
+      work=$(mktemp -d)
+      trap 'rm -rf "$work"' EXIT
+      cd "$work"
+      curl -fsSL -o SHASUMS256.txt "$release/SHASUMS256.txt"
+      curl -fsSL -o "bun-$target.zip" "$release/bun-$target.zip"
+      grep -F "  bun-$target.zip" SHASUMS256.txt | sha256sum -c --quiet -
+      unzip -oq "bun-$target.zip"
+      install -m 0755 "bun-$target/bun" /usr/local/bin/bun
+      ln -sf bun /usr/local/bin/bunx
+      """
+          .formatted(BUN_RELEASES);
 
   static final String INPUTS_KEY = "user.sail.inputs";
 
@@ -190,6 +222,7 @@ public final class ProjectProvisioner {
       installNode(config, name);
       configureGit(name, git);
       installMaven(config, name);
+      installBun(config, name);
       cloneRepos(config, name, gitTokens);
       pushWorkspaceFiles(name, filesDir);
       provisionServices(config, name);
@@ -1098,6 +1131,67 @@ public final class ProjectProvisioner {
 
   private static String mavenBinaryUrl(String version, String baseUrl) {
     return baseUrl + version + "/binaries/apache-maven-" + version + "-bin.tar.gz";
+  }
+
+  private void installBun(ProjectDefinition config, String name) throws Exception {
+    currentPhase = ProjectPhase.BUN_INSTALLED;
+    if (tracker.isCompleted(currentPhase)) {
+      stepSkipped("Bun already installed");
+      return;
+    }
+
+    if (config.runtimes() == null || config.runtimes().bun() == null) {
+      tracker.advance(currentPhase);
+      stepSkipped("no Bun requested");
+      return;
+    }
+
+    var version = config.runtimes().bun();
+    if (!VERSION_PATTERN.matcher(version).matches()) {
+      throw new IOException(
+          "Invalid Bun version '"
+              + version
+              + "': must contain only digits and dots."
+              + "\n  Example: runtimes.bun: 1.3.3");
+    }
+    step("Installing Bun " + version + "...");
+
+    var check = execInContainer(name, List.of("/usr/local/bin/bun", "--version"));
+    if (check.ok() && check.stdout().strip().equals(version)) {
+      tracker.advance(currentPhase);
+      stepDone("Bun " + version + " (already installed)");
+      return;
+    }
+
+    var prereqs =
+        execInContainer(
+            name,
+            List.of("apt-get", "install", "-y", "-qq", "ca-certificates", "curl", "unzip"),
+            INSTALL_TIMEOUT);
+    if (!prereqs.ok()) {
+      throw new IOException("Failed to install Bun prerequisites: " + prereqs.stderr());
+    }
+    var result =
+        execInContainer(
+            name,
+            List.of("bash", "-c", BUN_INSTALL_SCRIPT, "bun-install", version),
+            INSTALL_TIMEOUT);
+    if (!result.ok()) {
+      throw new IOException(
+          "Failed to install Bun "
+              + version
+              + ": "
+              + result.stderr()
+              + "\n  Check that Bun "
+              + version
+              + " is a release: "
+              + BUN_RELEASES
+              + "tag/bun-v"
+              + version);
+    }
+
+    tracker.advance(currentPhase);
+    stepDone("Bun " + version);
   }
 
   private void cloneRepos(ProjectDefinition config, String name, CheckedTokens gitTokens)

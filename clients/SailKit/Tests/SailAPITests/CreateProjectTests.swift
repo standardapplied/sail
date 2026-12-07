@@ -280,7 +280,7 @@ import Testing
     /// The template's build answers with its state and each step by name, in the build's order.
     @Test func aBuildAnswersWithItsStepsByName() throws {
         let joined = try Endpoint.buildTemplate(project: "lighthouse").decode(response(try Exchange("template-2f-joined")))
-        #expect(joined.project == "lighthouse" && joined.state == .known(.building) && joined.stepNames.count == 20)
+        #expect(joined.project == "lighthouse" && joined.state == .known(.building) && joined.stepNames.count == 21)
         #expect(joined.stepNames.first == "container_launched" && joined.stepNames.last == "template_finished")
     }
 
