@@ -41,13 +41,17 @@ import Testing
         [("tool", ["id": id, "kind": "read", "words": "Read \(path)", "detail": detail(["type": "read", "path": path])]), ("tool_done", ["id": id])]
     }
 
-    static func call(_ detail: [String: any Sendable], kind: String = "command", words: String = "") throws -> ChatItem.Tool {
-        let json: [String: Any] = ["id": "t", "kind": kind, "words": words, "clipped": false, "detail": Self.detail(detail)]
+    static func call(_ detail: [String: any Sendable], kind: String = "command", words: String = "", clipped: Bool = false) throws -> ChatItem.Tool {
+        let json: [String: Any] = ["id": "t", "kind": kind, "words": words, "clipped": clipped, "detail": Self.detail(detail)]
         return try JSONDecoder().decode(ChatItem.Tool.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
-    static func command(_ line: String, words: String) throws -> ChatItem.Tool {
-        try call(["type": "command", "line": line, "background": false], words: words)
+    static func command(_ line: String, words: String, clipped: Bool = false) throws -> ChatItem.Tool {
+        try call(["type": "command", "line": line, "background": false], words: words, clipped: clipped)
+    }
+
+    static func command(_ call: CommandCall) throws -> ChatItem.Tool {
+        try command(call.line, words: call.words, clipped: call.clipped)
     }
 
     static func edit(_ paths: String...) throws -> ChatItem.Tool {
@@ -184,20 +188,39 @@ import Testing
     }
 
     /// A row says what its call acted on only where that says more than its words: a command run
-    /// by a shell around the same words (the screenshot's printf, the heredoc, two lines, one
-    /// line of 2,000 characters), or the same words again, says nothing more.
+    /// by a shell around the same words (the screenshot's printf, the heredocs of 5 and 7 December,
+    /// the last cut for length, the sed whose line closes its quotes around each `$`, two lines,
+    /// one line of 2,000 characters), or the same words again, says nothing more. A line that runs
+    /// more than the words, cut for length or not, is said.
     @Test func aRowSaysItsTargetOnlyWhereItSaysMoreThanItsWords() throws {
-        let said: [CommandCall] = [.appended, .heredoc, .twoLines, .long, CommandCall(words: "ls -la", line: "ls -la"), CommandCall(words: "make test", line: "sh -c 'make test'"), CommandCall(words: "make", line: "/usr/bin/zsh -l -c make")]
+        let said: [CommandCall] = [
+            .appended, .heredoc, .clippedHeredoc, .requoted, .twoLines, .long, CommandCall(words: "ls -la", line: "ls -la"),
+            CommandCall(words: "make test", line: "sh -c 'make test'"), CommandCall(words: "make", line: "/usr/bin/zsh -l -c make"),
+        ]
         for repeated in said {
-            #expect(ChatWords.target(of: try Self.command(repeated.line, words: repeated.words)).isEmpty, "\(repeated.line.prefix(40)) is said again")
+            #expect(ChatWords.target(of: try Self.command(repeated)).isEmpty, "\(repeated.line.prefix(40)) is said again")
         }
-        let saying: [CommandCall] = [.pixelColors, .cornerPixel, CommandCall(words: "git status", line: "/bin/bash -lc 'cd /home/dev/workspace && git status'"), CommandCall(words: "List the files", line: "ls -la"), CommandCall(words: "bash", line: "bash -lc 'make'")]
+        let saying: [CommandCall] = [
+            .pixelColors, .cornerPixel, CommandCall(words: "git status", line: "/bin/bash -lc 'cd /home/dev/workspace && git status'"),
+            CommandCall(words: "git status", line: "/bin/bash -lc 'cd /home/dev/workspace && git status'", clipped: true), CommandCall(words: "List the files", line: "ls -la"),
+            CommandCall(words: "bash", line: "bash -lc 'make'"), CommandCall(words: "make", line: "bash -lc 'make' all"), CommandCall(words: "make", line: "bash -lc 'make'; rm -r out"),
+        ]
         for more in saying {
-            #expect(ChatWords.target(of: try Self.command(more.line, words: more.words)) == more.line)
+            #expect(ChatWords.target(of: try Self.command(more)) == more.line, "\(more.line.prefix(40)) is not said")
         }
         #expect(ChatWords.target(of: try Self.call(["type": "read", "path": "README.md"], kind: "read", words: "README.md")).isEmpty)
         let change: [String: any Sendable] = ["kind": "change", "path": "/home/dev/workspace/hello.md", "everywhere": false, "clipped": false]
         let file = try Self.call(["type": "edit", "changes": [change]], kind: "edit", words: "File hello.md")
         #expect(ChatWords.target(of: file) == "/home/dev/workspace/hello.md")
+    }
+
+    /// A row opens to show what its call did whole: the target it says, or where it says none the
+    /// whole target where the words were cut for length, else the words.
+    @Test func aRowOpensToTheWholeCommand() throws {
+        let (clipped, heredoc, cornerPixel) = (try Self.command(.clippedHeredoc), try Self.command(.heredoc), try Self.command(.cornerPixel))
+        #expect(CommandCall.clippedHeredoc.words.unicodeScalars.count == 120)
+        #expect(ChatWords.whole(of: clipped) == CommandCall.clippedHeredoc.line)
+        #expect(ChatWords.whole(of: heredoc) == CommandCall.heredoc.words && ChatWords.whole(of: cornerPixel) == CommandCall.cornerPixel.line)
+        #expect(ChatWords.whole(of: try Self.call(["type": "command", "background": false], words: CommandCall.twoLines.words)) == CommandCall.twoLines.words)
     }
 }

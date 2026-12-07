@@ -47,9 +47,11 @@ class RowView: Fitted {
 }
 
 /// The person's message: its words as typed, in a quiet 6 pt card on the right, at most 80% of the
-/// column, and under them a chip for each file it carried, by the name it is stored under.
+/// column, and under them a chip for each file it carried, by the name it is stored under. Its
+/// words stand in the middle of the card, as much room over them as under.
 @MainActor
 final class SaidRow: RowView {
+    private static let setting = TextSetting.interface(.body)
     let text: MessageText
     /// The card behind the words.
     let box = FlippedView()
@@ -98,7 +100,7 @@ final class SaidRow: RowView {
             carried.forEach(box.addSubview)
         }
         text.isHidden = words.isEmpty
-        text.show(TextSetting.interface(.body).said(words, ink.look.text))
+        text.show(Self.setting.said(words, ink.look.text))
     }
 
     /// The card on the trailing side, as wide as its words or its chips in one row, up to its share
@@ -108,7 +110,7 @@ final class SaidRow: RowView {
         let chips = carried.reduce(-FileChipMeasure.gap) { $0 + $1.width(in: most) + FileChipMeasure.gap }
         let inner = max(1, min(most, max(text.isHidden ? 0 : text.lineWidth + 1, chips)))
         let words = text.isHidden ? 0 : text.fit(inner)
-        text.frame.origin = NSPoint(x: ConversationMeasure.saidPadding.x, y: ConversationMeasure.saidPadding.y)
+        text.frame.origin = NSPoint(x: ConversationMeasure.saidPadding.x, y: ConversationMeasure.saidPadding.y - Self.setting.drop)
         let under = words > 0 && !carried.isEmpty ? words + Look.Space.s : words
         let height = under + FileChip.flow(carried, width: inner, rightToLeft: userInterfaceLayoutDirection == .rightToLeft)
         for chip in carried {
@@ -272,8 +274,7 @@ final class StepLine: Fitted {
 /// went: the answer to the permission it was made under, failed, or what a sub-agent it started
 /// did, counted. A line that cuts its target, or with none its words, opens with a click on the
 /// line to show it whole under the line in the box a permission card shows a command in; open or
-/// shut as the person left it. Its tooltip says the target whole, or its words where the line cuts
-/// them.
+/// shut as the person left it.
 @MainActor
 final class ToolRow: RowView {
     static let height = ConversationMeasure.listedRow, icon = 13.0
@@ -304,7 +305,7 @@ final class ToolRow: RowView {
     override func show(_ row: ChatModel.Row) -> Bool {
         guard case let .tool(tool) = row.kind else { return false }
         let target = ChatWords.target(of: tool.call), words = tool.call.words ?? "", conversation = host?.conversation
-        (call, whole) = (tool.call.id, target.isEmpty ? words : target)
+        (call, whole) = (tool.call.id, ChatWords.whole(of: tool.call))
         let meta = ChatWords.outcome(tool, harness: conversation?.agent.display ?? "", person: conversation?.person(), on: .mac)
         line.show(tool.call.kind, words: words, target: target, meta: meta, failed: tool.state == .failed, said: words)
         detail?.removeFromSuperview()
@@ -352,7 +353,6 @@ final class ToolRow: RowView {
         opens = detail != nil || line.cuts(whole, width: width)
         line.chevron = opens ? detail != nil : nil
         line.frame = NSRect(x: 0, y: 0, width: width, height: line.fit(width))
-        tip = opens || !line.target.stringValue.isEmpty ? whole : nil
         guard let detail else { return Self.height }
         let top = Self.height + Look.Space.xs, tall = detail.fit(width)
         detail.frame = NSRect(x: 0, y: top, width: width, height: tall)

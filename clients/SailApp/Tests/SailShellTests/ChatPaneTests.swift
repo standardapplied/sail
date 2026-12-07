@@ -434,7 +434,7 @@ import Testing
     /// Commands as Codex and Antigravity sent them on 5 December, a heredoc, two lines, one line of
     /// 2,000 characters and two `python3 -c` of many lines, their run opened, each keep to their row in both looks: as tall as a one-line command's row, every
     /// part inside it, its words and target one line each, a shell's line around its words not said again, and the rows and the answer under them
-    /// where one-line commands leave them; its tooltip says the command whole.
+    /// where one-line commands leave them; no tooltip on any row (the owner, 7 December: the chevron opens the command whole).
     @Test(arguments: [Look.light, Look.dark]) func aCommandOfManyLinesKeepsToItsRow(look: Look) async throws {
         func drawn(_ calls: [CommandCall]) async throws -> (rows: [ToolRow], frames: [NSRect], answer: NSRect) {
             let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, look: look)
@@ -461,9 +461,9 @@ import Testing
         let targets: [String] = ["", "", "", #"python3 -c "…"#, #"python3 -c "…"#]
         #expect(long.rows.map(\.line.target.stringValue) == targets, "a shell's line around the words is said again")
         #expect(long.rows.allSatisfy(\.opens) && !short.rows.contains(where: \.opens), "a row that cuts its command does not open, or one that shows it whole does")
-        let tips: [String?] = [CommandCall.heredoc.words, CommandCall.twoLines.words, CommandCall.long.words, CommandCall.pixelColors.line, CommandCall.cornerPixel.line]
-        #expect(long.rows.map(\.tip) == tips, "the command is no longer whole on hover")
-        #expect(short.rows.allSatisfy { $0.tip == nil && $0.line.target.stringValue.isEmpty }, "a short command's shell line is said on hover")
+        let tips = (long.rows + short.rows).flatMap(Self.tips)
+        #expect(tips.isEmpty, "a command row says on hover \(tips)")
+        #expect(short.rows.allSatisfy { $0.line.target.stringValue.isEmpty }, "a short command's shell line is said")
         #expect(long.rows.allSatisfy { $0.line.words.lineBreakMode == .byTruncatingTail && $0.line.target.lineBreakMode == .byTruncatingTail }, "a line too long for the row is cut with no mark")
         for row in long.rows {
             #expect(Double(row.frame.height) == ToolRow.height, "a row \(row.frame.height) pt tall")
@@ -524,9 +524,9 @@ import Testing
         #expect(path.detail?.text.string == CommandCall.imagePath)
     }
 
-    /// A call with no target whose words span lines shows their first, says them whole on hover,
-    /// and opens to show them.
-    @Test func wordsOfManyLinesWithNoTargetAreWholeOnHover() async throws {
+    /// A call with no target whose words span lines shows their first, says nothing on hover, and
+    /// opens to show them.
+    @Test func wordsOfManyLinesWithNoTargetOpenToShowThemWhole() async throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
         view.follow()
         defer { view.stopFollowing() }
@@ -537,7 +537,15 @@ import Testing
         try #require(await RunnerTabTests.until { view.conversation.model.last == last })
         Self.settle(view)
         let row = try #require(view.rows.live.values.compactMap { $0 as? ToolRow }.first { $0.line.words.stringValue == "set -C…" }, "no row says set -C…")
-        #expect(row.line.target.stringValue.isEmpty && row.tip == CommandCall.twoLines.words && row.opens)
+        #expect(row.line.target.stringValue.isEmpty && Self.tips(in: row).isEmpty && row.opens)
+        try ChatCardsTests.click(row, at: NSPoint(x: row.bounds.midX, y: ToolRow.height / 2))
+        Self.settle(view)
+        #expect(row.detail?.text.string == CommandCall.twoLines.words)
+    }
+
+    /// What `view` and the views inside it say on hover.
+    static func tips(in view: NSView) -> [String] {
+        (view.tip.map { [$0] } ?? []) + view.subviews.flatMap(tips)
     }
 
     /// Every label's words in `view` and the views inside it.
@@ -548,8 +556,8 @@ import Testing
     /// The three commands Codex ran on 6 December, nothing said between them, are one line in both
     /// looks: "Ran 3 commands", a tool row tall, shut, no command or shell line said, the answer a
     /// row's gap under it. A click on the line opens it: the three rows at the tool rows' pitch
-    /// under it, each opening on its own; a second click folds them, the line and the answer where
-    /// they were, and the composer never moves.
+    /// under it, each opening on its own, nothing said on hover; a second click folds them, the
+    /// line and the answer where they were, and the composer never moves.
     @Test(arguments: [Look.light, Look.dark]) func aRunOfStepsIsOneLineThatOpensToItsRows(look: Look) async throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, look: look)
         view.follow()
@@ -588,6 +596,7 @@ import Testing
         #expect(rows.map(\.line.words.stringValue) == said)
         #expect(rows.allSatisfy { $0.line.target.stringValue.isEmpty })
         #expect(opened.line.chevron == true && opened.line.words.stringValue == "Ran 3 commands")
+        #expect(Self.tips(in: folded).isEmpty && Self.tips(in: opened).isEmpty, "the run's line or a step says on hover \(Self.tips(in: opened))")
         let pitch: Double = ToolRow.height + ConversationMeasure.listedGap
         #expect(Double(first.frame.minY) == pitch && opened.bounds.contains(first.frame))
         let tops = [Double(opened.convert(first.frame, to: view.rows.document).minY)] + rows.dropFirst().map { Double($0.frame.minY) }
@@ -1569,6 +1578,45 @@ import Testing
             #expect(near(Self.edges(of: block, in: view)), "at \(width) pt a \(type(of: block)) stands at \(Self.edges(of: block, in: view)), the column at \(column)")
         }
         view.stopFollowing()
+    }
+
+    /// The room over a message's first line's words and under its last's, inside its card: from
+    /// the card's edges to where its font's ascender and descender reach on those lines.
+    static func room(around said: SaidRow) throws -> (over: Double, under: Double, lines: Int) {
+        let layout = try #require(said.text.layoutManager), glyphs = layout.numberOfGlyphs
+        let font = try #require(said.text.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+        func line(_ glyph: Int) -> (top: Double, baseline: Double) {
+            let top = Double(said.text.frame.minY + layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY)
+            return (top, top + Double(layout.location(forGlyphAt: glyph).y))
+        }
+        let (first, last) = (line(0), line(glyphs - 1))
+        let lines = Int(((last.top - first.top) / TextStyle.body.lineHeight).rounded()) + 1
+        return (first.baseline - Double(font.ascender), Double(said.box.frame.height) - (last.baseline - Double(font.descender)), lines)
+    }
+
+    /// A person's message holds its words in the middle of its card, one line or several, with
+    /// files under them or not: as much room over its first line's words as under its last's, the
+    /// card's padding and half the line's room around its words each way (the owner's 7 December
+    /// screenshot had each one-line message sitting low), and its files under them as before.
+    @Test func aPersonsMessageHoldsItsWordsInTheMiddleOfItsCard() throws {
+        let ink = try Self.ink, long = String(repeating: "Which berths are free tonight, and which are held? ", count: 8)
+        let padding = ConversationMeasure.saidPadding.y + TextSetting.interface(.body).drop
+        for words in ["What time is it?", "delete the hello.txt", long] {
+            let said = SaidRow(ink: ink)
+            said.say(words)
+            _ = said.fit(600)
+            let room = try Self.room(around: said)
+            #expect((room.lines > 1) == (words == long), "“\(words.prefix(20))” takes \(room.lines) lines")
+            #expect(abs(room.over - room.under) < 0.5 && abs(room.over - padding) < 0.5, "“\(words.prefix(20))”: \(room.over) pt over its words, \(room.under) under, against \(padding)")
+        }
+        let plain = SaidRow(ink: ink), carrying = SaidRow(ink: ink)
+        plain.say("Check it against this survey.")
+        carrying.say("Check it against this survey.", carrying: ["/home/dev/.sail/drops/s7/2-survey.pdf"])
+        _ = (plain.fit(600), carrying.fit(600))
+        let chip = try #require(carrying.carried.first).frame, under = Double(chip.minY - carrying.text.frame.maxY)
+        #expect(try Self.room(around: carrying).over == Self.room(around: plain).over, "the words moved for the file")
+        #expect(abs(under - Look.Space.s - TextSetting.interface(.body).drop) < 0.01, "the file stands \(under) pt under the words' line")
+        #expect(Double(carrying.box.frame.height - chip.maxY) == ConversationMeasure.saidPadding.y, "the file stands \(carrying.box.frame.height - chip.maxY) pt over the card's foot")
     }
 
     /// A person's message stands at the column's trailing edge, at most four fifths of it wide; a
