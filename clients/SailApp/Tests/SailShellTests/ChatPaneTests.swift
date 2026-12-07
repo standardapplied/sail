@@ -586,7 +586,7 @@ import Testing
         #expect(folded.line.words.stringValue == "Ran 3 commands")
         #expect(folded.line.chevron == false && folded.first == nil)
         #expect(Double(shut.run.height) == ToolRow.height)
-        #expect(view.rows.live.values.compactMap { ($0 as? ToolRow)?.line.words.stringValue } == ["Print probe-ok"], "a step of the run shut is drawn")
+        #expect(!view.rows.live.values.contains { $0 is ToolRow }, "a step of the run shut is drawn")
         #expect(!Self.labels(in: view.rows.document).contains { $0.contains("/bin/bash") || $0.contains("printf") }, "a command is said in the shut run: \(Self.labels(in: view.rows.document))")
         #expect(Double(shut.answer.minY - shut.run.maxY) == ConversationMeasure.gap)
         try click(try run())
@@ -612,7 +612,60 @@ import Testing
         let refolded = try run(), below = try answer()
         #expect(refolded.first == nil && refolded.frame == shut.run, "the run folded elsewhere")
         #expect(below == shut.answer && view.composer.frame == shut.composer)
-        #expect(view.rows.live.values.compactMap { ($0 as? ToolRow)?.line.words.stringValue } == ["Print probe-ok"])
+        #expect(!view.rows.live.values.contains { $0 is ToolRow })
+    }
+
+    /// Codex's turn of 6 December, ended 39 s after the message: what it did before its answer,
+    /// its first words and a run of three commands, is one line in both looks, "Worked for 39s", a
+    /// tool row tall, no icon, its words at its start, shut, the answer a row's gap under it. A click opens it: its first
+    /// words under the line, the run under them still "Ran 3 commands"; a second click folds them,
+    /// the line and the answer where they were, and the composer never moves.
+    @Test(arguments: [Look.light, Look.dark]) func anEndedTurnsWorkIsOneLineThatOpensToItsRows(look: Look) async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, look: look)
+        view.follow()
+        defer { view.stopFollowing() }
+        try desk.append("message", to: Self.five, ["text": "update the file to add my name is chatgpt", "at": "2026-12-06T20:00:00.000Z"])
+        try desk.append("text", to: Self.five, ["text": "I'll add that line to hello.txt."])
+        for (index, call) in [CommandCall.appended, .heredoc, .twoLines].enumerated() {
+            try desk.append("tool", to: Self.five, call.fields(id: "c\(index)"))
+            try desk.append("tool_done", to: Self.five, ["id": "c\(index)"])
+        }
+        try desk.append("text", to: Self.five, ["text": "Added my name is chatgpt on a new line in hello.txt."])
+        let last = try desk.append("turn_ended", to: Self.five, ["at": "2026-12-06T20:00:39.400Z", "duration_ms": 0])
+        try #require(await RunnerTabTests.until { view.conversation.model.last == last })
+        Self.settle(view)
+        func worked() throws -> WorkedRow {
+            try #require(view.rows.live.sorted { $0.key < $1.key }.compactMap { $0.value as? WorkedRow }.last, "no line among \(view.rows.live.values.map { type(of: $0) })")
+        }
+        func answer() throws -> TextRow {
+            try #require(view.rows.live.sorted { $0.key < $1.key }.last?.value as? TextRow)
+        }
+        func click(_ row: NSView) throws {
+            try ChatCardsTests.click(row, at: NSPoint(x: row.bounds.midX, y: ToolRow.height / 2))
+            Self.settle(view)
+        }
+        func words(_ row: TextRow) -> String {
+            row.blocks.views.compactMap { ($0 as? Paragraph)?.text.string }.joined()
+        }
+        let shut = (line: try worked().frame, answer: try answer().frame, composer: view.composer.frame)
+        let folded = try worked()
+        #expect(folded.line.words.stringValue == "Worked for 39s" && folded.line.chevron == false && folded.first == nil)
+        #expect(Double(folded.line.words.frame.minX) == 0, "the line's words stand off its start, where no icon is")
+        #expect(Double(shut.line.height) == ToolRow.height && Double(shut.answer.minY - shut.line.maxY) == ConversationMeasure.gap)
+        #expect(words(try answer()) == "Added my name is chatgpt on a new line in hello.txt.")
+        #expect(!view.rows.live.values.contains { $0 is RunRow || $0 is ToolRow }, "a step of the shut turn is drawn")
+        #expect(view.rows.live.values.compactMap { $0 as? TextRow }.map(words) == ["Added my name is chatgpt on a new line in hello.txt."], "the turn's first words are in sight")
+        try click(try worked())
+        let opened = try worked(), first = try #require(opened.first as? TextRow, "the click did not open the turn's work")
+        #expect(opened.line.chevron == true && words(first) == "I'll add that line to hello.txt.")
+        let run = try #require(view.rows.live.values.compactMap { $0 as? RunRow }.last, "the run is not under the line")
+        #expect(run.line.words.stringValue == "Ran 3 commands" && run.first == nil && run.frame.minY > opened.frame.maxY)
+        #expect(try answer().frame.minY > run.frame.maxY && view.composer.frame == shut.composer)
+        try click(try worked())
+        let refolded = try worked()
+        #expect(refolded.first == nil && refolded.frame == shut.line, "the line folded elsewhere")
+        #expect(try answer().frame == shut.answer && view.composer.frame == shut.composer)
+        #expect(!view.rows.live.values.contains { $0 is RunRow || $0 is ToolRow })
     }
 
     /// A run opened at the foot of a chat taller than its pane keeps its last step in sight, clear
@@ -635,6 +688,32 @@ import Testing
         try ChatCardsTests.click(run, at: NSPoint(x: run.bounds.midX, y: ToolRow.height / 2))
         Self.settle(view)
         let step = try #require(view.rows.live.values.compactMap { $0 as? ToolRow }.first { $0.line.words.stringValue == "Run step 5" }, "the run's last step is not drawn")
+        let shown = view.rows.scroll.contentView.bounds
+        #expect(Double(step.frame.maxY) <= Double(shown.maxY) - ButtonSize.small.height, "the last step's foot at \(step.frame.maxY), what is shown ends at \(shown.maxY)")
+    }
+
+    /// A turn's work opened at the foot of a chat taller than its pane keeps its last row in sight,
+    /// clear of Jump to Latest, as a run opened there does.
+    @Test func aTurnsWorkOpenedAtTheChatsFootKeepsItsLastRowInSight() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, size: NSSize(width: 520, height: 420))
+        view.follow()
+        defer { view.stopFollowing() }
+        for index in 1 ... 20 {
+            try desk.append("message", to: Self.five, ["text": "Message \(index) of a chat taller than its pane."])
+        }
+        for index in 0 ..< 6 {
+            try desk.append("tool", to: Self.five, ["id": "c\(index)", "words": "Run step \(index)"])
+            try desk.append("tool_done", to: Self.five, ["id": "c\(index)"])
+            try desk.append("text", to: Self.five, ["text": "Step \(index) is done."])
+        }
+        try desk.append("text", to: Self.five, ["text": "All six steps are done."])
+        let last = try desk.append("turn_ended", to: Self.five)
+        try #require(await RunnerTabTests.until { view.conversation.model.last == last })
+        Self.settle(view)
+        let worked = try #require(view.rows.live.sorted { $0.key < $1.key }.compactMap { $0.value as? WorkedRow }.last)
+        try ChatCardsTests.click(worked, at: NSPoint(x: worked.bounds.midX, y: ToolRow.height / 2))
+        Self.settle(view)
+        let step = try #require(view.rows.live.values.compactMap { $0 as? ToolRow }.first { $0.line.words.stringValue == "Run step 5" }, "the turn's last step is not drawn")
         let shown = view.rows.scroll.contentView.bounds
         #expect(Double(step.frame.maxY) <= Double(shown.maxY) - ButtonSize.small.height, "the last step's foot at \(step.frame.maxY), what is shown ends at \(shown.maxY)")
     }

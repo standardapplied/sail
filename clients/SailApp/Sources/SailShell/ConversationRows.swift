@@ -25,8 +25,14 @@ class RowView: Fitted {
         false
     }
 
-    /// A view for `row`, standing at `place`: a run's line where it begins one.
+    /// A view for `row`, standing at `place`: a run's line where it begins one, the line of a
+    /// turn's work where it begins that.
     static func make(_ row: ChatModel.Row, at place: ChatRuns.Place, ink: ChatInk, host: CardHost?) -> RowView {
+        if case let .worked(worked) = place {
+            let view = WorkedRow(worked, row: row, ink: ink, host: host)
+            _ = view.show(row)
+            return view
+        }
         if case let .run(run) = place {
             let view = RunRow(run, ink: ink, host: host)
             _ = view.show(row)
@@ -180,7 +186,7 @@ final class TextRow: RowView {
     }
 }
 
-/// One step's line (A4 trow), a tool row's or a run's: its kind's icon, its words, what it acted on
+/// One step's line (A4 trow), a tool row's, a run's or a turn's work's: its kind's icon, its words, what it acted on
 /// in mono, and how it went, in at most half the line; where it opens, a chevron at its end,
 /// turning down while open, the words and the target leaving its room. Words or a target of many
 /// lines show their first.
@@ -218,13 +224,13 @@ final class StepLine: Fitted {
     }
 
     /// Says a step of `kind` in `words`, acting on `target`, and `meta` after, in the error's ink
-    /// where it `failed`; its icon reads as `said`.
-    func show(_ kind: Open<ChatToolKind>, words: String, target: String, meta: String, failed: Bool, said: String) {
+    /// where it `failed`; its icon reads as `said`, and none is drawn for no kind.
+    func show(_ kind: Open<ChatToolKind>?, words: String, target: String, meta: String, failed: Bool, said: String) {
         self.words.stringValue = ChatWords.oneLine(words)
         self.target.stringValue = ChatWords.oneLine(target)
         self.meta.stringValue = meta
         self.meta.textColor = NSColor(failed ? Tint(ink.look.error) : ink.look.textTertiary)
-        mark.image = SymbolInk.image(ChatWords.symbol(kind), points: TextStyle.micro.size, weight: .regular, colour: ink.look.textTertiary, accessibility: said)
+        mark.image = kind.map { SymbolInk.image(ChatWords.symbol($0), points: TextStyle.micro.size, weight: .regular, colour: ink.look.textTertiary, accessibility: said) }
     }
 
     /// Whether the line, `width` wide, cuts `whole`, which its target says where it has one and its
@@ -244,8 +250,13 @@ final class StepLine: Fitted {
     /// the end.
     private func spans(_ width: Double, keeping room: Double) -> (words: Double, start: Double, end: Double) {
         let metaRoom = metaWidth(width)
-        let wordsRoom = min(Double(words.fittingSize.width), width - room - ToolRow.icon - Look.Space.s - metaRoom)
-        return (wordsRoom, min(width - room, ToolRow.icon + 2 * Look.Space.s + wordsRoom), width - room - (metaRoom > 0 ? metaRoom + Look.Space.s : 0))
+        let wordsRoom = min(Double(words.fittingSize.width), width - room - lead - metaRoom)
+        return (wordsRoom, min(width - room, lead + Look.Space.s + wordsRoom), width - room - (metaRoom > 0 ? metaRoom + Look.Space.s : 0))
+    }
+
+    /// Where the words start: after the icon and its gap, or at the line's start with no icon.
+    private var lead: Double {
+        mark.image == nil ? 0 : ToolRow.icon + Look.Space.s
     }
 
     override func fit(_ width: Double) -> Double {
@@ -256,7 +267,7 @@ final class StepLine: Fitted {
         }
         let span = spans(width, keeping: room), metaRoom = metaWidth(width)
         place(mark, x: 0, width: ToolRow.icon)
-        place(words, x: ToolRow.icon + Look.Space.s, width: span.words)
+        place(words, x: lead, width: span.words)
         place(target, x: span.start, width: span.end - span.start)
         place(meta, x: width - room - metaRoom, width: metaRoom)
         return ToolRow.height
@@ -412,6 +423,68 @@ final class RunRow: RowView {
     }
 
     /// The line takes the click; the first step's row under it, its own.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard frame.contains(point) else { return nil }
+        let inside = convert(point, from: superview)
+        if let first, first.frame.contains(inside) { return first.hitTest(inside) }
+        return self
+    }
+
+    override func fit(_ width: Double) -> Double {
+        line.frame = NSRect(x: 0, y: 0, width: width, height: line.fit(width))
+        guard let first else { return ToolRow.height }
+        let top = ToolRow.height + ConversationMeasure.listedGap
+        first.frame = NSRect(x: 0, y: top, width: width, height: first.fit(width))
+        return top + Double(first.frame.height)
+    }
+}
+
+/// What an ended turn did before its last words (``ChatRuns/Worked``), folded to one step line
+/// that says how long it worked ("Worked for 39s"), with no icon. A click on the line opens it, its
+/// chevron turning down: its first row under the line, here, as it stands open (a run's line, a
+/// step, words), and the turn's other rows under that; a second click folds them again.
+@MainActor
+final class WorkedRow: RowView {
+    let worked: ChatRuns.Worked
+    let line: StepLine
+    /// The turn's first row of work, under the line while it is open.
+    let first: RowView?
+    private weak var host: CardHost?
+
+    init(_ worked: ChatRuns.Worked, row: ChatModel.Row, ink: ChatInk, host: CardHost?) {
+        self.worked = worked
+        self.host = host
+        line = StepLine(ink: ink)
+        first = worked.open && worked.first.takesRoom ? RowView.make(row, at: worked.first, ink: ink, host: host) : nil
+        super.init(frame: .zero)
+        line.show(nil, words: worked.words, target: "", meta: "", failed: false, said: worked.words)
+        line.chevron = worked.open
+        addSubview(line)
+        if let first { addSubview(first) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func show(_ row: ChatModel.Row) -> Bool {
+        first?.show(row) ?? true
+    }
+
+    override func refresh() -> Bool {
+        first?.refresh() ?? false
+    }
+
+    override func mouseDown(with _: NSEvent) {}
+
+    override func mouseUp(with event: NSEvent) {
+        guard let host, convert(event.locationInWindow, from: nil).y < ToolRow.height else { return }
+        host.conversation.toggle(worked)
+        host.resized(self)
+    }
+
+    /// The line takes the click; the first row under it, its own.
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard frame.contains(point) else { return nil }
         let inside = convert(point, from: superview)

@@ -15,7 +15,8 @@ import SailLook
 /// held in place while rows above it are measured, and Jump to Latest floats over its foot, raised
 /// on the raised shadow (4b). The open tool call the working line speaks for waits there until it
 /// closes (1a); a run of steps is its first row's line, its other rows taking no room until the
-/// person opens it, and an answered permission is said on its call's row (``ChatRuns``); rows
+/// person opens it, an ended turn's work is its first row's line above its last words, and an
+/// answered permission is said on its call's row (``ChatRuns``); rows
 /// pass under a fade at its top. What it moves under a still pointer, its own
 /// scrolls and rows that grow, come or go, answers the pointer where it now is.
 @MainActor
@@ -210,10 +211,15 @@ final class ConversationView: NSView {
     /// Card `view` changes its height under the pointer: through the draw that follows, what is in
     /// sight stays where it is, unless that puts the card's foot, in sight before, out of sight;
     /// then the foot stays in sight, clear of Jump to Latest, the pane following the bottom again
-    /// once it is there. A run opening keeps its last step's foot so, its steps all in sight.
+    /// once it is there. A run or a turn's work opening keeps its last row's foot so, its rows all
+    /// in sight.
     func keep(_ view: RowView) {
         guard let index = live.first(where: { view.isDescendant(of: $0.value) })?.key else { return }
-        let opening = (live[index] as? RunRow).flatMap { $0.run.open ? nil : $0.run.rows.last }
+        let opening: Int? = switch view {
+        case let run as RunRow: run.run.open ? nil : run.run.rows.last
+        case let worked as WorkedRow: worked.worked.open ? nil : worked.worked.rows.last
+        default: nil
+        }
         keeping = foot(of: index) <= Double(scroll.contentView.bounds.maxY) ? opening ?? index : nil
         pinned = false
     }

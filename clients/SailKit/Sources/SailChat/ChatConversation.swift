@@ -93,6 +93,8 @@ public final class ChatConversation {
     public var disclosed: Set<String> = []
     /// The rows of the runs of steps the person opened (``ChatRuns``).
     public private(set) var opened: Set<ChatModel.Row.ID> = []
+    /// The lines of the turns' work the person opened (``ChatRuns/Worked``).
+    public private(set) var turnsOpened: Set<ChatModel.Row.ID> = []
     /// Who is signed in, whose answers given on another Mac are said so.
     public var person: @MainActor () -> String? = { nil }
 
@@ -714,10 +716,15 @@ public final class ChatConversation {
         public let row: Int?
     }
 
-    /// How each row is drawn once its runs of steps are folded, the open step the working line
-    /// speaks for in none of them.
+    /// How each row is drawn once its runs of steps and its ended turns' work are folded, the open
+    /// step the working line speaks for in none of them.
     public var places: [ChatRuns.Place] {
-        ChatRuns.places(model, holding: working?.row, open: opened)
+        ChatRuns.places(model, holding: working?.row, open: opened, turnsOpen: turnsOpened)
+    }
+
+    /// Opens the line of a turn's work, or shuts it while it is open.
+    public func toggle(_ worked: ChatRuns.Worked) {
+        turnsOpened.formSymmetricDifference([worked.id])
     }
 
     /// Opens `run`, or shuts it while it is open.

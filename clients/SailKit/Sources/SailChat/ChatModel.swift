@@ -31,6 +31,8 @@ public struct ChatModel: Sendable {
     public private(set) var modelRefused: String?
     /// The model the log last said the chat is on by a choice, whoever made it.
     public private(set) var modelChosen: String?
+    /// Each turn that ended, oldest first.
+    public private(set) var turns: [Turn] = []
     /// The last turn was begun by the agent itself, not by a message of the person's.
     public private(set) var selfStarted = false
     public private(set) var session: ChatItem.Session?
@@ -65,8 +67,17 @@ public struct ChatModel: Sendable {
     private var sends = 0
     private var spoke = false
     private var unmatched = 0
+    /// The first row of the turn under way or to come.
+    private var turnFrom = 0
     /// The first row a sign-in may send a message again for: those before it it sent again.
     var signInFrom = 0
+
+    /// A turn that ended: its rows, from the first after the turn before it to its last, and when
+    /// it ended.
+    public struct Turn: Equatable, Sendable {
+        public let rows: Range<Int>
+        public let ended: Date
+    }
 
     public struct Queued: Identifiable, Equatable, Sendable {
         public let id: Int64
@@ -316,14 +327,14 @@ public struct ChatModel: Sendable {
         case .selfStarted: (turnOpen, selfStarted) = (true, true)
         case .interrupted:
             draw(item)
-            end(.interrupted)
+            end(.interrupted, at: item.at)
         case .failed:
             draw(item)
             endings = (endings + [.failed]).suffix(2)
         case .signedOut:
             draw(item)
             endings = (endings + [.signedOut]).suffix(2)
-        case .turnEnded: end(.turnEnded)
+        case .turnEnded: end(.turnEnded, at: item.at)
         default: draw(item)
         }
     }
@@ -385,7 +396,9 @@ public struct ChatModel: Sendable {
         held.removeAll { $0 == row }
     }
 
-    private mutating func end(_ ending: ChatItemType) {
+    private mutating func end(_ ending: ChatItemType, at: Date) {
+        if turnOpen { turns.append(Turn(rows: turnFrom ..< rows.count, ended: at)) }
+        turnFrom = rows.count
         endings = (endings + [ending]).suffix(2)
         for row in held {
             changeRequest(at: row) { $0.closed = $0.closed ?? .ended }

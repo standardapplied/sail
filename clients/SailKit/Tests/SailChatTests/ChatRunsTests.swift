@@ -58,8 +58,17 @@ import Testing
         try call(["type": "edit", "changes": paths.map { ["kind": "change", "path": $0, "everywhere": false, "clipped": false] as [String: any Sendable] }], kind: "edit")
     }
 
+    /// The run a place begins, under the line of its turn's work where it stands there.
     static func run(_ place: Place) -> ChatRuns.Run? {
-        if case let .run(run) = place { run } else { nil }
+        switch place {
+        case let .run(run): run
+        case let .worked(worked): run(worked.first)
+        default: nil
+        }
+    }
+
+    static func worked(_ place: Place) -> ChatRuns.Worked? {
+        if case let .worked(worked) = place { worked } else { nil }
     }
 
     static func places(_ model: ChatModel, holding held: Int? = nil) -> [Place] {
@@ -124,6 +133,7 @@ import Testing
         watched.conversation.follow(readers)
         await watched.until { $0.model.state == .yourTurn }
         let conversation = watched.conversation
+        conversation.toggle(try #require(Self.worked(conversation.places[0])))
         let shut = try #require(Self.run(conversation.places[0]))
         #expect(!shut.open && conversation.places.dropFirst().allSatisfy { $0 == Place.folded })
         conversation.toggle(shut)
@@ -133,7 +143,7 @@ import Testing
         let byItsLast = ChatRuns.places(conversation.model, holding: nil, open: [conversation.model.rows[2].id])
         #expect(Self.run(byItsLast[0])?.open == true, "its last row did not open the run")
         conversation.toggle(open)
-        #expect(conversation.places == Self.places(conversation.model) && conversation.opened.isEmpty)
+        #expect(conversation.places == ChatRuns.places(conversation.model, holding: nil, open: [], turnsOpen: conversation.turnsOpened) && conversation.opened.isEmpty)
         conversation.stopFollowing()
     }
 
@@ -171,6 +181,58 @@ import Testing
         let model = try await Self.model(Self.go, [("tool", [:])], answered, [("permission", ["id": "2"])])
         #expect(model.rows[1].tool?.permission?.id == "1" && model.rows[3].kind.asks)
         #expect(Self.places(model)[3] == Place.row, "the second asking was folded away")
+    }
+
+    static let ended: [Item] = [("turn_ended", [:])]
+
+    /// Once a turn with steps has ended, what it did before its last words, its words before them
+    /// included, is one line, the first such row drawing it; its last words stay in sight under it.
+    /// Opened, its rows are as they were, a run still folded; while the turn runs, nothing is.
+    @Test func anEndedTurnsWorkIsOneLineAboveItsLastWords() async throws {
+        let work = Self.go + Self.text("I'll check the clock.") + Self.ran("a") + Self.ran("b") + Self.text("Done.")
+        let running = try await Self.model(work)
+        #expect(Self.places(running) == [Place.row, .row, Self.places(running)[2], .folded, .row] && Self.run(Self.places(running)[2]) != nil)
+        let model = try await Self.model(work, Self.ended)
+        let shut = Self.places(model), line = try #require(Self.worked(shut[1]), "\(shut)")
+        #expect(line.rows == [1, 2, 3] && !line.open && line.first == .row && line.id == model.rows[1].id)
+        #expect(Array(shut[2...]) == [Place.folded, .folded, .row], "the last words or a step: \(shut)")
+        let opened = ChatRuns.places(model, holding: nil, open: [], turnsOpen: [line.id])
+        #expect(Self.worked(opened[1])?.open == true && Self.run(opened[2])?.rows == [2, 3] && Array(opened[3...]) == [Place.folded, .row])
+        let wordless = try await Self.model(Self.go, Self.text("Hi!"), Self.ended)
+        #expect(Self.places(wordless) == [Place.row, .row], "a turn with no steps took a line")
+        let stepsLast = try await Self.model(Self.go, Self.text("On it."), Self.ran("a"), Self.ended)
+        #expect(Self.places(stepsLast) == [Place.row, Self.places(stepsLast)[1], .folded] && Self.worked(Self.places(stepsLast)[1])?.rows == [1, 2])
+    }
+
+    /// A run never reaches across a turn's end: the steps of a turn the agent began by itself are
+    /// a run of their own, the ended turn's step under its line.
+    @Test func aRunEndsWithItsTurn() async throws {
+        let model = try await Self.model(Self.go, Self.ran("a"), Self.ended, [("self_started", [:])], Self.ran("b"), Self.ran("c"))
+        let places = Self.places(model)
+        #expect(Self.worked(places[1])?.rows == [1] && Self.run(places[2])?.rows == [2, 3], "\(places)")
+    }
+
+    /// A step that failed, a stop, a refusal, Sail's words and a turn's failure stay in sight after
+    /// the line; a card still waiting has no line over it, its turn not ended.
+    @Test func whatWentWrongOrWaitsStaysInSight() async throws {
+        let stopped = try await Self.model(Self.go, Self.ran("a"), Self.ran("b", failed: true), [("refused", [:]), ("told", [:])], Self.text("Done."), [("interrupted", [:])])
+        let places = Self.places(stopped)
+        #expect(Self.worked(places[1])?.rows == [1], "\(places)")
+        #expect(Array(places[2...]) == [Place.row, .row, .row, .row, .row], "\(places)")
+        let failed = try await Self.model(Self.go, Self.ran("a"), Self.text("Trying."), [("failed", ["words": "The model stopped."])], Self.ended)
+        #expect(Self.worked(Self.places(failed)[1]) != nil && Self.places(failed)[2...] == [Place.row, .row])
+        let waiting = try await Self.model(Self.go, Self.ran("a"), [("tool", ["id": "toolu_cmd", "words": "Run the tests"]), ("permission", [:])])
+        #expect(Self.places(waiting).allSatisfy { Self.worked($0) == nil } && Self.places(waiting).last == Place.row)
+    }
+
+    /// The line says the time from the person's message to the turn's end, as the ChatGPT app does.
+    @Test func theLineSaysHowLongTheTurnWorked() async throws {
+        let model = try await Self.model([("message", ["text": "go", "at": "2026-11-11T09:00:00.900Z"])], Self.ran("a"), Self.text("Done."), [("turn_ended", ["at": "2026-11-11T09:01:12.950Z", "duration_ms": 0])])
+        #expect(Self.worked(Self.places(model)[1])?.words == "Worked for 1m 12s")
+        let start = Date(timeIntervalSince1970: 0)
+        let said = [0, 39, 60, 72, 3599, 3600, 3780, 7322].map { ChatWords.worked(start, to: start.addingTimeInterval(Double($0))) }
+        #expect(said == ["Worked for 0s", "Worked for 39s", "Worked for 1m", "Worked for 1m 12s", "Worked for 59m 59s", "Worked for 1h", "Worked for 1h 3m", "Worked for 2h 2m"])
+        #expect(ChatWords.worked(start, to: start.addingTimeInterval(-5)) == "Worked for 0s")
     }
 
     /// A run's words: each kind in the order it first came, counted, a file once however often it
