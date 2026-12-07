@@ -378,13 +378,13 @@ extension Driver {
         switch item {
         case .account: done = await waitUntil(2) { !menu.isOpen && self.shell.rail.selected == .account }
         case .signIn: done = await waitUntil(2) { !menu.isOpen && self.shell.rail.selected == .workspaces }
-        case .signOut:
+        case .changeServer, .signOut:
             done = await waitUntil(step.seconds ?? 20) { self.shell.flow.actions > began && !self.shell.flow.isActing && self.shell.flow.standing == nil }
         }
         let took = (ContinuousClock.now - clickedAt) / .milliseconds(1)
         let reached = "\(title) took \(row.downs - before.0) mouse-down and \(row.ups - before.1) mouse-up in \(Self.ms(took)) ms; at the click \(scene); "
             + "the app's current event after it \(NSApp.currentEvent.map { "\($0.type.rawValue) in window \($0.windowNumber)" } ?? "none")"
-        return (done && !menu.isOpen, "\(menuSaid); \(reached)" + (item == .signOut ? "; \(said)" : ""))
+        return (done && !menu.isOpen, "\(menuSaid); \(reached)" + (item.leaves ? "; \(said)" : ""))
     }
 
     /// Where a click at `point` in `view` lands, as the window server and AppKit see it just before

@@ -18,11 +18,17 @@ public struct UserMenuContent: Equatable, Sendable {
 
     /// What the menu offers, in its order; Appearance is offered whoever is signed in.
     public enum Item: String, Equatable, Sendable, CaseIterable {
-        case account = "Account", signOut = "Sign Out", signIn = "Sign In"
+        case account = "Account", changeServer = "Change Server", signOut = "Sign Out", signIn = "Sign In"
 
         /// The key that chooses it with ⌘ from anywhere.
         public var key: String? {
             self == .account ? "," : nil
+        }
+
+        /// Whether choosing it leaves the control plane: such items stand together, apart, at the
+        /// menu's foot.
+        public var leaves: Bool {
+            self == .changeServer || self == .signOut
         }
     }
 
@@ -41,11 +47,12 @@ public struct UserMenuContent: Equatable, Sendable {
     /// No one signed in.
     public static let signedOut = Self(name: "Not signed in", disc: .person, detail: nil, plane: nil, items: [.signIn])
 
-    /// Who is signed in not yet known: the app is asking.
-    public static let checking = Self(name: "Checking", disc: nil, detail: nil, plane: nil, items: [.account])
+    /// Who is signed in not yet known: the app is asking, and the ways out are offered meanwhile.
+    public static let checking = Self(name: "Checking", disc: nil, detail: nil, plane: nil, items: [.changeServer, .signOut])
 
     /// Signed in as `handle`; `whoami` as it last answered, `unreachable` when the control plane
-    /// last did not answer, `refreshing` while it is asked again.
+    /// last did not answer, `refreshing` while it is asked again. Change Server is offered while
+    /// the control plane does not answer.
     public static func signedIn(handle: String, whoami: Whoami?, unreachable: Bool, refreshing: Bool) -> Self {
         let name = [whoami?.displayName, whoami?.name].compactMap { $0 }.first { !$0.isEmpty } ?? handle
         let role = whoami.flatMap { whoami -> String? in
@@ -55,7 +62,7 @@ public struct UserMenuContent: Equatable, Sendable {
         let plane = Plane(unreachable: unreachable, refreshing: refreshing)
         return Self(
             name: name, disc: name.first.map { .initial(String($0).uppercased()) },
-            detail: "@\(handle)" + (role.map { " · \($0)" } ?? ""), plane: plane, items: [.account, .signOut]
+            detail: "@\(handle)" + (role.map { " · \($0)" } ?? ""), plane: plane, items: plane == .connected ? [.account, .signOut] : [.account, .changeServer, .signOut]
         )
     }
 }

@@ -27,6 +27,24 @@ public final class AccountFlow {
         acting > 0
     }
 
+    /// Whether Sign Out and Change Server have a session to forget and no action of a person's in
+    /// their way: someone is signed in, or a check's answer is still awaited.
+    public var canSignOut: Bool {
+        leaving != nil && !isActing
+    }
+
+    /// The control plane a sign-out leaves: where someone is signed in, else, while a check's
+    /// answer is awaited, where it asks.
+    private var leaving: ControlPlane? {
+        standing?.controlPlane ?? (awaitsAnswer ? memory.plane : nil)
+    }
+
+    /// Whether a check is under way whose answer will be taken: who is signed in was not set since
+    /// it began. A check left by a sign-out runs on to its end and is awaited no more.
+    private var awaitsAnswer: Bool {
+        checks > 0 && asked == shown
+    }
+
     /// What this device remembers: the control plane reached and the sign-ins made there.
     public let memory: SignInMemory
     /// The person's action under way, or the last one: what a test awaits.
@@ -46,6 +64,8 @@ public final class AccountFlow {
     /// How many times who is signed in was set: a check that began before the latest answers too
     /// late to be shown.
     private var shown = 0
+    /// What ``shown`` was when the check under way, or the last one, began.
+    private var asked: Int?
     /// How many times a person signed in here: a call tells of its session's end only while the
     /// sign-in it was asked under stands.
     private var signIns = 0
@@ -79,7 +99,7 @@ public final class AccountFlow {
     /// check asks at the control plane last reached and knows no one, that it is checking, never
     /// "Not signed in".
     public var menuContent: UserMenuContent {
-        guard let standing else { return checks > 0 && memory.plane != nil ? .checking : .signedOut }
+        guard let standing else { return awaitsAnswer && memory.plane != nil ? .checking : .signedOut }
         let whoami = try? standing.whoami.get()
         let unreachable: Bool = if case let .failure(refusal) = standing.whoami { refusal.reason == .unreachable } else { false }
         return .signedIn(handle: whoami?.fde ?? standing.fde, whoami: whoami, unreachable: unreachable, refreshing: checks > 0)
@@ -141,6 +161,7 @@ public final class AccountFlow {
     public func refresh() async {
         guard !busy, let plane = memory.plane else { return }
         let seen = shown
+        asked = seen
         checks += 1
         onChange()
         defer {
@@ -235,9 +256,11 @@ public final class AccountFlow {
     }
 
     /// Signs out at once, asking nothing: what the sign-in opened on the runner lives on there, for
-    /// the same person's next sign-in. The refusal when the vault would not forget it.
+    /// the same person's next sign-in. While a check still asks who is signed in, the session it
+    /// asks about is forgotten and its answer, when it comes, is dropped. The refusal when the vault
+    /// would not forget it.
     public func signOut() -> AccountRefusal? {
-        guard let plane = standing?.controlPlane, acting == 0 else { return nil }
+        guard canSignOut, let plane = leaving else { return nil }
         begin()
         defer {
             ended += 1
