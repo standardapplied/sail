@@ -546,21 +546,23 @@ public final class SyncOperations implements AutoCloseable {
   }
 
   /**
-   * After a sync that changed projects, resizes each project's live container to the synced
-   * definition — CPU, memory, and disk, in place — so a resource edit on another box expands or
-   * contracts this box's container without anyone re-provisioning. Best-effort and never fatal:
-   * when incus is unreachable (an unprivileged sync) it is a quiet no-op, and a disk shrink the
-   * backend refuses is reported and skipped. Only runs when the round actually pulled or merged a
-   * project, so an unchanged sync touches no containers.
+   * After a sync that changed projects, resizes every container of each project on this box (its
+   * template, its workspaces and its own) to the synced definition, CPU, memory and disk, in place,
+   * so a resource edit on another box reaches this one without a build or a restart ({@link
+   * ProjectResourceReconciler}). Best-effort and never fatal: when incus is unreachable (an
+   * unprivileged sync) it is a quiet no-op, and a container that refuses, as one whose disk the
+   * backend will not shrink does, is reported and keeps its size. Only runs when the round actually
+   * pulled or merged a project, so an unchanged sync touches no containers.
    */
   private void reconcileLiveResources(ProjectStore projects, SyncEngine.Report projectReport) {
     if (projectReport.pulled() + projectReport.merged() == 0) {
       return;
     }
-    var reconciler = new ProjectResourceReconciler(new ContainerManager(shell));
-    var outcome = reconciler.reconcileCatalog(projects.list());
-    for (var skipped : outcome.diskSkipped()) {
-      System.err.println(Banner.errorLine("Kept disk size for " + skipped, Ansi.AUTO));
+    var outcome =
+        ProjectResourceReconciler.onThisBox(shell.observer(), shell)
+            .reconcileCatalog(projects.list());
+    for (var refused : outcome.refused()) {
+      System.err.println(Banner.errorLine("Kept the size of " + refused, Ansi.AUTO));
     }
     if (!outcome.resized().isEmpty()) {
       System.err.println(

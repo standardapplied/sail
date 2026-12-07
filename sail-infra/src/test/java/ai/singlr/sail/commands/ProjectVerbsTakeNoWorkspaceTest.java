@@ -38,7 +38,10 @@ import picocli.CommandLine;
  * name that is a workspace, a template or a copy, {@code ContainerManagerTest}), or asks {@code
  * BoxInstances.requireNotTakenFor} itself, as the verbs that read no state do. The verbs that read
  * or attach to a run ask {@code AgentPresence.state} of the run's place, which passes the project's
- * container through {@code queryState} and finds a spec's workspace by its own name.
+ * container through {@code queryState} and finds a spec's workspace by its own name. {@code project
+ * resources set} addresses no container by the project's name: it sizes the ones {@code
+ * ProjectResourceReconciler} finds to be the project's by their keys ({@code
+ * ProjectResourceReconcilerTest}).
  */
 class ProjectVerbsTakeNoWorkspaceTest {
 
@@ -59,7 +62,7 @@ class ProjectVerbsTakeNoWorkspaceTest {
           Map.entry(SnapDeleteCommand.class, "queryState("),
           Map.entry(SnapsPruneCommand.class, "requireNotTakenFor("),
           Map.entry(ProjectRenameCommand.class, "queryState("),
-          Map.entry(ProjectResourcesSetCommand.class, "queryInfo("),
+          Map.entry(ProjectResourcesSetCommand.class, "ProjectResourceReconciler.onThisBox("),
           Map.entry(ProjectConfigShowCommand.class, "queryInfo("),
           Map.entry(ProjectInstallAgentCommand.class, "queryState("),
           Map.entry(ProjectAddRepoCommand.class, "queryState("),

@@ -1131,7 +1131,7 @@ class ProjectDefinitionTest {
     assertEquals("resources.cpu must be a whole number.", refusal(resources("'4'", "8GB")));
     assertEquals(
         "resources.cpu is required: a whole number of cores, 1 or more.",
-        refusal(resources("0", "8GB")));
+        refusal("name: acme\nresources:\n  memory: 8GB\n  disk: 50GB\n"));
     assertEquals(
         "resources.memory is required: a size such as \"8GB\".", refusal(resources("4", "[a]")));
     assertEquals("description must be text.", refusal("name: acme\ndescription: [a]\n"));
@@ -1153,6 +1153,59 @@ class ProjectDefinitionTest {
     assertEquals(
         "pipeline.max_iterations must be 1 or more.",
         refusal("name: acme\npipeline:\n  max_iterations: 0\n"));
+  }
+
+  @Test
+  void aSizeIncusWouldRefuseIsRefusedSayingWhatOneLooksLike() {
+    for (var cpu : List.of("0", "-2", "1025", "2147483647")) {
+      assertEquals(
+          "resources.cpu must be a whole number of cores from 1 to 1024, such as 4; got "
+              + cpu
+              + ".",
+          refusal(resources(cpu, "8GB")));
+    }
+    for (var size : List.of("banana", "0GB", "-8GB", "1.5GB", "8G", "8gb", "08GB", "8GB;x", "GB")) {
+      assertEquals(
+          "resources.memory must be a size such as 8GB: a whole number, 1 or more, and a unit"
+              + " (MB, GB, TB, MiB, GiB, TiB); got '"
+              + size
+              + "'.",
+          refusal(resources("4", "'" + size + "'")));
+      assertEquals(
+          "resources.disk must be a size such as 50GB: a whole number, 1 or more, and a unit"
+              + " (MB, GB, TB, MiB, GiB, TiB); got '"
+              + size
+              + "'.",
+          refusal("name: acme\nresources:\n  cpu: 4\n  memory: 8GB\n  disk: '" + size + "'\n"));
+    }
+    assertEquals(
+        "resources.memory must be a size such as 8GB: a whole number, 1 or more, and a unit (MB,"
+            + " GB, TB, MiB, GiB, TiB); got 'null'.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new ProjectDefinition.Resources(4, null, "50GB"))
+            .getMessage());
+  }
+
+  @Test
+  void everySizeADefinitionHoldsTodayStillLoads() {
+    var held =
+        Map.of(
+            "8GB", "8GB", "'16 GB'", "16GB", "32", "32GB", "512MB", "512MB", "12GiB", "12GiB",
+            "2048MiB", "2048MiB", "1TB", "1TB");
+    held.forEach(
+        (written, read) -> {
+          var resources =
+              ProjectDefinition.fromMap(
+                      YamlUtil.parseMap(
+                          "name: acme\nresources:\n  cpu: 1024\n  memory: "
+                              + written
+                              + "\n  disk: "
+                              + written
+                              + "\n"))
+                  .resources();
+          assertEquals(new ProjectDefinition.Resources(1024, read, read), resources);
+        });
   }
 
   private static String resources(String cpu, String memory) {

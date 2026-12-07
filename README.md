@@ -336,6 +336,7 @@ sail project workspace stop web fix-login
 sail project workspace start web fix-login           # says how long it took to be ready
 sudo sail project workspace delete web fix-login     # asks once it finds it; --yes to skip
 sudo sail project template build web                 # build the template now; a no-op when it is current
+sudo sail project resources set web --memory 32GB    # the template, every workspace and main, live, no restart
 sudo sail project template edit web                  # start the template with no credentials and open a shell in it; again to go back into an open edit
 sudo sail project template save web --note "added jq"  # strip logins, stop, and snapshot as the next version
 sudo sail project template discard web               # stop, restore the newest version, and close the edit
@@ -392,6 +393,12 @@ An admin can build the template from the app as well (`POST /v1/projects/web/tem
 the admin's own stored git tokens); either build is seen by the other, and a second request joins
 the one under way. A build cut short by a restart of sail-api is stripped of its builder's
 credentials and stopped, and building again picks up at the step that did not finish.
+
+`project resources set` (`--cpu`, `--memory`, `--disk`) records the size in the definition and
+puts it on every container the project has on the box, one line each: `applied live` on a running
+one, `applied, takes effect at next start` on a stopped one, or why it refused (a disk cannot
+shrink below what it holds). A change of size alone needs no template build, and running it again
+sizes whatever refused.
 
 An edited definition is built as the next version at the next `create`. Workspaces created from an
 older version keep running on it. A stale template is converged on its disk, as `apply` converges

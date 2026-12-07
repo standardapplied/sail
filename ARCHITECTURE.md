@@ -898,15 +898,55 @@ This is the project's own container. A template holds none of it (T1), and a wor
 owner's alone (T2): their name and email from the roster, their git tokens from `sail git login`,
 their `fde_ssh_keys`, and the workstation key only when they are the box's person.
 
-### Live resource resync
+### A project's size reaches every container it has
 
-A project's `resources` (cpu, memory, disk) sync like any other field: bump them on any box
-and they propagate. After a sync that pulled or merged a project,
-`ProjectResourceReconciler` resizes that project's running container in place to the new
-limits, with no recreate and no restart, because a background sync must never disrupt a live
-container. It is best-effort and never fatal. An unprivileged sync with no incus access is a
-quiet no-op, and a disk shrink the backend refuses (below used space on ZFS, advisory on the
-`dir` backend) is reported and skipped.
+A project's `resources` (cpu, memory, disk) are the size of everything it runs in on a box: its
+template, each of its workspaces and its own container. `ProjectResourceReconciler` is the one
+place that makes it so, for `sudo sail project resources set <p> --cpu/--memory/--disk` and for
+a sync that pulled or merged a project (the field syncs like any other: bump it on any box and it
+propagates). It lists the box's containers once, takes those that are the project's by their keys
+(`BoxInstances.Instance.belongsTo`: never a copy, never another project's workspace, never an
+instance that merely has the project's name), and for each, under its config lock, reads its
+limits and root quota again and writes what differs.
+
+- **A size is checked where it is made.** `ProjectDefinition.Resources` refuses, in its
+  constructor, a `cpu` outside 1 to 1024 and a `memory` or `disk` that is not a whole number of 1
+  or more and a unit Incus reads (`8GB`, `512MB`, `12GiB`), saying what one looks like. Every door
+  builds one before it writes: `resources set`, `project config set`, `project create` and
+  `PUT …/definition/resources`. So no value every container would refuse reaches the catalog.
+- **No restart, nothing created.** Incus applies `limits.cpu` and `limits.memory` to a running
+  container (both are "Live update: yes" in its instance options), and a root disk `size` on ZFS is
+  the dataset's quota, set at once whether the container runs or not. A stopped container starts at
+  its new size. The project's own container is sized when it exists and is never required.
+- **Each container answers for itself.** One that fails, or whose disk ZFS will not shrink below
+  what it holds, is refused with Incus's words and the rest are still sized. One whose lock a
+  template build or another change holds for more than ten seconds is refused as busy, not queued
+  behind. A container with no disk quota of its own keeps none. Running it again sizes what was
+  refused and leaves the rest alone.
+- **The command** writes the definition first, then prints one line a container: what changed
+  (`memory 16GB -> 32GB`) and `applied live` or `applied, takes effect at next start`, `already
+  at …`, or the refusal. `--json` carries the same list; `--dry-run` reads Incus for real and
+  prints the commands. It exits non-zero when any container refused, after trying them all.
+- **A sync** is best-effort and never fatal: with no Incus access (an unprivileged sync) it is a
+  quiet no-op, and a refusal is reported and the container keeps its size.
+- **A change of size alone needs no template build.** The digest a template records
+  (`user.sail.template.inputs`) is of the whole definition, so a new size would make it stale.
+  When the template records exactly the definition as it is but for the size the template has
+  now, the reconciler records the new digest once every part of the new size is on it
+  (`WorkspaceTemplate.recordBuiltFrom`); a template that differs in anything else, was sized by
+  hand, or refused part of the size stays stale and is built as before. A version's snapshot keeps
+  the size and the record it was made with, so a clone states the definition's size itself (below)
+  and a template restored to a version is stale until it is sized again.
+- **The API** (`PUT /v1/projects/{p}/definition/resources`) and `sail project config set <p>
+  resources` only record the definition: the box that wrote it sizes nothing until
+  `resources set` runs there, and every other box sizes its containers at the sync that brings it.
+- **Proof.** `ProjectResourceReconcilerTest` (each container kind, a refusal, a busy lock, the
+  template's record), `ProjectResourcesSetCommandTest` (the lines, `--json`, `--dry-run`, the exit
+  code, a second run), `WorkspacesTest` (the copy's size), and on a real Incus and ZFS
+  `WorkspaceIT.aChangeOfSizeReachesARunningWorkspaceWithNoRestartAndTheTemplateStaysCurrent`: the
+  running workspace's `memory.max` and its dataset's quota move while its init's start time does
+  not, and the next workspace is cloned at the new size with no build. The fleet's storage group
+  changes acme's memory on main and reads it on client's node after its sync.
 
 ### No GitHub in the project loop
 
@@ -1067,8 +1107,8 @@ shared files as the catalog's file store materialized them (`SailPaths.projectFi
 the Podman services under `--restart=always`, installs the agent CLIs, and installs the
 project's skills and sail's.
 `ProjectApplier` is the live-delta path for `sail project apply` on an already-running
-container. CPU and memory changes that need a restart are applied by the dedicated resources
-path, not silently here. Neither path deletes or re-clones a checkout already in the
+container. CPU and memory changes are applied by the dedicated resources path (`project
+resources set`), not silently here. Neither path deletes or re-clones a checkout already in the
 container, which may hold work: one whose `origin` is not the definition's repository, or that
 is no git checkout, is refused before the step is recorded (`RepoOrigin`, which reads the same
 host and path as one repository whatever the scheme, user, port or `.git`).
@@ -1446,7 +1486,9 @@ own, about three (2.9 to 4.3 s over 32 creates, median 3.2 s).
   - `sudo sail project workspace create <p> <name>` builds it first when there is none or it is
     stale. It then clones it with `incus copy <p>--tmpl/v<n> <p>-<name>`, passing the workspace's
     keys at the copy: `-c user.sail.project=<p> -c user.sail.workspace=<name> -c
-    user.sail.template=v<n> -c user.sail.created_ms=<ms> -c user.sail.creating=1`.
+    user.sail.template=v<n> -c user.sail.created_ms=<ms> -c user.sail.creating=1`, and the
+    definition's size, which the version's snapshot holds only as it was when it was made: `-c
+    limits.cpu=<n> -c limits.memory=<size> -d root,size=<size>`.
   - It starts the clone and makes it its own in one `incus exec` (`Workspaces.PREPARE`, constant
     text with the project, the workspace and each repo's path and base branch as its arguments):
     a new machine-id, the project's name as its hostname (which the in-container helpers read the
@@ -1500,8 +1542,9 @@ own, about three (2.9 to 4.3 s over 32 creates, median 3.2 s).
   | `snaps prune` (all projects) | plain only |
   | the boot sweep | plain containers of held projects, and whole workspaces of them |
   | the authorized-keys rewrite | every container on remove; a project's container and whole workspaces on add |
+  | `project resources set`, and the sync round's resize | the project's own container, its template and its workspaces, each by its keys (`belongsTo`); an instance of the project's name that is another's is not the project's and is passed over |
   | `project stop --all`, `host status`, the overcommit hints, `host init`'s restart check | every instance, as before |
-  | every verb that addresses a container by a project's name (`project start`, `stop`, `switch`, `shell`, `exec`, `logs`, `connect`, `containers`, `snapshot create`, `list`, `restore`, `delete`, `rename`, `resources set`, `config show`, `install-agent`, `repo add`, `service add`, `service remove`, `apply`, `files`, `agent run`, `attach`, `logs`, `report`, `status`, `sweep`, `watch`) | plain only: `ContainerManager.queryState` and `queryInfo`, which each passes through, refuse an instance of the project's name that is a workspace, a template or a copy (`BoxInstances.Taken`), naming what it is and what frees the name; `snapshot prune`, `create` and `destroy`, which read no state, ask `BoxInstances.requireNotTakenFor` |
+  | every verb that addresses a container by a project's name (`project start`, `stop`, `switch`, `shell`, `exec`, `logs`, `connect`, `containers`, `snapshot create`, `list`, `restore`, `delete`, `rename`, `config show`, `install-agent`, `repo add`, `service add`, `service remove`, `apply`, `files`, `agent run`, `attach`, `logs`, `report`, `status`, `sweep`, `watch`) | plain only: `ContainerManager.queryState` and `queryInfo`, which each passes through, refuse an instance of the project's name that is a workspace, a template or a copy (`BoxInstances.Taken`), naming what it is and what frees the name; `snapshot prune`, `create` and `destroy`, which read no state, ask `BoxInstances.requireNotTakenFor` |
   | every API door that reaches a container by a project's name: every run launch that names no spec (ad hoc, a spec-less room's member), serve and ports, snapshots and restore, skills share, agent status, logs and report, through `ProjectLoader` | plain only: the loader's `queryState` refusal is `409 conflict` with the reason and remedy |
   | dispatch and every run launch of a spec (build, review, fix, resumed build, room wake, live member), through `RunPlaces` | the spec's own workspace alone: the instance `RunPlace` names that carries the project's and the spec's keys; a person's workspace or another spec's under that name is refused, naming it |
   | the terminal host's open (`PtyAdmission.instance`, `HostLanes.Pty.admitInstance`) | plain only: asked once per open, outside the host's lock, of the one instance by name (`incus list ^<p>$`, `BoxInstances.lookup`) within 3 s, and refused, saying so, when Incus does not answer in that time; an attach and a ticket ask Incus nothing, an attach joining a session an open already admitted |

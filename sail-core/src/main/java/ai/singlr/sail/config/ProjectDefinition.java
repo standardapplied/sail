@@ -273,11 +273,51 @@ public record ProjectDefinition(
     return map;
   }
 
+  /**
+   * The size of everything a project runs in. Every way one is made, a stored definition, an API
+   * write, a flag or a prompt, is checked here, so no value Incus would refuse on every container
+   * reaches the catalog: {@code cpu} a count of cores from 1 to {@value #MAX_CPU}, {@code memory}
+   * and {@code disk} a whole number of 1 or more and a unit Incus reads.
+   */
   public record Resources(int cpu, String memory, String disk) {
+
+    /** The most cores a project may name: more than any box sail runs on has. */
+    public static final int MAX_CPU = 1024;
+
+    /** A size as Incus reads one: a whole number, no leading zero, and one of its byte units. */
+    private static final Pattern SIZE =
+        Pattern.compile("[1-9][0-9]{0,8}(B|kB|MB|GB|TB|PB|EB|KiB|MiB|GiB|TiB|PiB|EiB)");
+
+    public Resources {
+      if (cpu < 1 || cpu > MAX_CPU) {
+        throw new IllegalArgumentException(
+            "resources.cpu must be a whole number of cores from 1 to "
+                + MAX_CPU
+                + ", such as 4; got "
+                + cpu
+                + ".");
+      }
+      requireSize("memory", memory, "8GB");
+      requireSize("disk", disk, "50GB");
+    }
+
+    private static void requireSize(String field, String value, String example) {
+      if (value == null || !SIZE.matcher(value).matches()) {
+        throw new IllegalArgumentException(
+            "resources."
+                + field
+                + " must be a size such as "
+                + example
+                + ": a whole number, 1 or more, and a unit (MB, GB, TB, MiB, GiB, TiB); got '"
+                + value
+                + "'.");
+      }
+    }
+
     static Resources fromMap(Map<String, Object> map) {
       Fields.only(map, "resources", List.of("cpu", "memory", "disk"));
       var cpu = Fields.integer(map, "cpu", "resources.cpu");
-      if (cpu == null || cpu < 1) {
+      if (cpu == null) {
         throw new IllegalArgumentException(
             "resources.cpu is required: a whole number of cores, 1 or more.");
       }

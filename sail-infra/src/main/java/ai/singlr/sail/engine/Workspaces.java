@@ -1267,7 +1267,7 @@ public final class Workspaces {
     var copyKeys = new ArrayList<>(keys);
     copyKeys.add(BoxInstances.OWNER_KEY + "=" + owning.handle());
     copyKeys.add(BoxInstances.OWNER_ID_KEY + "=" + owning.owners().apply(owning.handle()).id());
-    clone(project, name, instance, built, copyKeys);
+    clone(project, name, instance, built, copyKeys, config.resources());
     try {
       var cloned = nanos.getAsLong();
       containers.start(instance);
@@ -1656,12 +1656,18 @@ public final class Workspaces {
         Remedy.of(Remedy.sail("project template build", project), "."));
   }
 
+  /**
+   * Copies {@code template}'s version as {@code instance} with its keys, stating the definition's
+   * size on the copy: the version's snapshot holds the size it was made at, which a later change of
+   * the project's resources never reaches.
+   */
   private void clone(
       String project,
       String name,
       String instance,
       WorkspaceTemplate.Template template,
-      List<String> keys)
+      List<String> keys,
+      ProjectDefinition.Resources resources)
       throws IOException, InterruptedException, TimeoutException {
     var argv =
         new ArrayList<>(
@@ -1685,6 +1691,16 @@ public final class Workspaces {
           argv.add("-c");
           argv.add(key);
         });
+    if (resources != null) {
+      argv.addAll(
+          List.of(
+              "-c",
+              "limits.cpu=" + resources.cpu(),
+              "-c",
+              "limits.memory=" + resources.memory(),
+              "-d",
+              "root,size=" + resources.disk()));
+    }
     var copied = shell.exec(argv);
     if (!copied.ok()) {
       throw new IOException(

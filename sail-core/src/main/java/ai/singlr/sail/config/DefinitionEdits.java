@@ -78,15 +78,6 @@ public final class DefinitionEdits {
     if (current == null) {
       throw new IllegalStateException("The definition sets no resources to update.");
     }
-    if (cpu != null && cpu < 1) {
-      throw new IllegalArgumentException("resources.cpu must be >= 1");
-    }
-    if (memory != null && memory.isBlank()) {
-      throw new IllegalArgumentException("resources.memory must not be blank");
-    }
-    if (disk != null && disk.isBlank()) {
-      throw new IllegalArgumentException("resources.disk must not be blank");
-    }
     var merged =
         Map.<String, Object>of(
             "cpu", cpu != null ? cpu : current.cpu(),

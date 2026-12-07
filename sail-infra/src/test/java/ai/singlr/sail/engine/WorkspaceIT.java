@@ -70,6 +70,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -1819,6 +1820,109 @@ class WorkspaceIT extends AbstractIncusIT {
         return new Result(0, YamlUtil.dumpJsonValue(entries), listed.stderr());
       }
     };
+  }
+
+  /**
+   * A project's size on a real Incus and ZFS: a clone states the definition's size, a change of it
+   * reaches the running workspace's cgroup and dataset with its init never restarted, the stopped
+   * template and the project's own container hold it, the template built at the old size stays
+   * current so the next workspace is cloned at the new one with no build, and a second pass finds
+   * nothing to do.
+   */
+  @Test
+  void aChangeOfSizeReachesARunningWorkspaceWithNoRestartAndTheTemplateStaysCurrent()
+      throws Exception {
+    var fix = workspaces.create(definition(), FIX, source(), null, "eng", TestOwners::of);
+    assertEquals("2GB", configOf(fix.instance(), "limits.memory"), "a clone states its size");
+    containers.setDiskQuota(TEMPLATE, "10GB");
+    containers.setResourceLimits(TEMPLATE, new ContainerManager.ResourceLimits("2", "2GB"));
+    var initStarted = initStartOf(fix.instance());
+    var memoryBefore = memoryMaxOf(fix.instance());
+    var dataset = POOL + "/containers/" + fix.instance();
+    var resized = definition().withResources(new ProjectDefinition.Resources(2, "3GB", "12GB"));
+    var grown =
+        List.of(
+            new ProjectResourceReconciler.Change("disk", "10GB", "12GB"),
+            new ProjectResourceReconciler.Change("memory", "2GB", "3GB"));
+    var reconciler = ProjectResourceReconciler.onThisBox(shell, shell);
+
+    var sized = new HashSet<>(reconciler.reconcile(resized));
+
+    assertEquals(
+        Set.of(
+            new ProjectResourceReconciler.Sized(fix.instance(), true, grown, List.of(), false),
+            new ProjectResourceReconciler.Sized(TEMPLATE, false, grown, List.of(), false),
+            new ProjectResourceReconciler.Sized(
+                PROJECT,
+                true,
+                List.of(
+                    new ProjectResourceReconciler.Change("cpu", "unset", "2"),
+                    new ProjectResourceReconciler.Change("memory", "unset", "3GB")),
+                List.of(),
+                false)),
+        sized);
+    var memoryAfter = memoryMaxOf(fix.instance());
+    System.out.println(
+        "workspace-size: memory.max before="
+            + memoryBefore
+            + " after="
+            + memoryAfter
+            + " init_start="
+            + initStarted);
+    assertEquals("3GB", configOf(fix.instance(), "limits.memory"));
+    assertTrue(
+        Math.abs(memoryAfter - 3_000_000_000L) < 65_536 && memoryAfter > memoryBefore,
+        "the running workspace's cgroup holds it: " + memoryBefore + " then " + memoryAfter);
+    assertEquals("12000000000", zfs("get", "-H", "-p", "-o", "value", "quota", dataset));
+    assertEquals(initStarted, initStartOf(fix.instance()), "its init was never restarted");
+    assertEquals("3GB", configOf(TEMPLATE, "limits.memory"));
+    assertEquals(
+        new ContainerState.Stopped(),
+        new BoxInstances(shell).named(TEMPLATE).orElseThrow().state());
+
+    var second =
+        workspaces.create(
+            resized,
+            SECOND,
+            new WorkspaceTemplate.Source(
+                BASE_POOL,
+                ProjectProvisioner.inputs(resized, Optional.empty()),
+                name -> name.equals(PROJECT),
+                (into, fresh) -> {
+                  throw new AssertionError("a change of size alone builds nothing");
+                },
+                List.of()),
+            null,
+            "eng",
+            TestOwners::of);
+
+    assertEquals("v1", second.template().version());
+    assertEquals("3GB", configOf(second.instance(), "limits.memory"));
+    assertEquals(
+        List.of(),
+        reconciler.reconcile(resized).stream()
+            .filter(each -> !each.applied().isEmpty() || !each.refused().isEmpty())
+            .toList(),
+        "a second pass finds every container at the size");
+  }
+
+  private String configOf(String instance, String key) throws Exception {
+    var read = shell.exec(List.of("incus", "config", "get", instance, key));
+    assertTrue(read.ok(), read.reason());
+    return read.stdout().strip();
+  }
+
+  /** When {@code instance}'s init started, in the kernel's ticks: another value after a restart. */
+  private String initStartOf(String instance) throws Exception {
+    var read = exec(instance, List.of("cut", "-d", " ", "-f", "22", "/proc/1/stat"));
+    assertTrue(read.ok(), read.stderr());
+    return read.stdout().strip();
+  }
+
+  private long memoryMaxOf(String instance) throws Exception {
+    var read = exec(instance, List.of("cat", "/sys/fs/cgroup/memory.max"));
+    assertTrue(read.ok(), read.stderr());
+    return Long.parseLong(read.stdout().strip());
   }
 
   @Test

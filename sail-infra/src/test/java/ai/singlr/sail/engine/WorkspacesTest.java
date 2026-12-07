@@ -242,7 +242,13 @@ class WorkspacesTest {
         "-c",
         "user.sail.owner=eng",
         "-c",
-        "user.sail.owner_id=fde_eng");
+        "user.sail.owner_id=fde_eng",
+        "-c",
+        "limits.cpu=2",
+        "-c",
+        "limits.memory=4GB",
+        "-d",
+        "root,size=50GB");
   }
 
   private static int indexOf(ScriptedShellExecutor shell, List<String> argv) {
@@ -2535,7 +2541,13 @@ class WorkspacesTest {
                     "-c",
                     "user.sail.owner=uday",
                     "-c",
-                    "user.sail.owner_id=fde_uday"))
+                    "user.sail.owner_id=fde_uday",
+                    "-c",
+                    "limits.cpu=2",
+                    "-c",
+                    "limits.memory=4GB",
+                    "-d",
+                    "root,size=50GB"))
             >= 0,
         String.join("\n", shell.invocations()));
     assertTrue(
@@ -2559,6 +2571,27 @@ class WorkspacesTest {
                     "develop"))
             >= 0,
         "no branch: every repo is left detached at its base");
+  }
+
+  @Test
+  void aCloneOfADefinitionThatNoLongerNamesResourcesKeepsItsVersionsSize() throws Exception {
+    var shell = incus(DIR_AND_ZFS, list(template("v1", INPUTS)), snapshots("v1"));
+    var workspaces = workspaces(shell, ticks(0, 0, 1, 2, 3, 4, 5, 6, 7));
+
+    workspaces.enterSpec(
+        workspaces.checkSpec(FIX, INPUTS, name -> false),
+        acme().withResources(null),
+        "uday",
+        TestOwners::of,
+        tempDir.resolve("no-files"),
+        whole -> {});
+
+    var copy =
+        shell.invocations().stream()
+            .filter(c -> c.startsWith("incus copy acme--tmpl/v1 acme-fix-login "))
+            .findFirst()
+            .orElseThrow();
+    assertTrue(copy.endsWith("-c user.sail.owner_id=fde_uday"), copy);
   }
 
   @Test

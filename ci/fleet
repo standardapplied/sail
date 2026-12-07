@@ -3543,6 +3543,38 @@ untouched_by_apply_all() {
   [[ $before == "STOPPED STOPPED acme" && $after == "$before" ]]
 }
 
+# What box $2 holds of acme's memory: the limit of its running workspace, of its stopped one and of
+# its template, the running one's cgroup maximum in bytes and when its init started, one a line.
+memory_held() {
+  on "$1" "$2" "for i in acme-fleet-w acme-fleet-v acme--tmpl; do sudo incus config get \$i limits.memory; done; sudo incus exec acme-fleet-w -- cat /sys/fs/cgroup/memory.max; sudo incus exec acme-fleet-w -- cut -d' ' -f22 /proc/1/stat"
+}
+
+# A change of acme's memory made on main, which prints a line for each container it sized there,
+# reaches box $2 at its sync: its running workspace holds it in its cgroup with its init never
+# restarted, its stopped workspace and its template hold it, and the template is still current, so
+# a build does nothing. The size acme had is then put back the same way.
+resized_in_place() {
+  local run=$1 box=$2 before said grown current after was limit max started
+  before=$(memory_held "$run" "$box") || return 1
+  mapfile -t was <<< "$before"
+  said=$(on "$run" main "sudo sail project resources set acme --memory 5GB") || return 1
+  echo "$said"
+  on "$run" "$box" "sudo sail sync" || return 1
+  grown=$(memory_held "$run" "$box") || return 1
+  current=$(on "$run" "$box" "sudo sail project template build acme") || return 1
+  on "$run" main "sudo sail project resources set acme --memory ${was[0]}" || return 1
+  on "$run" "$box" "sudo sail sync" || return 1
+  after=$(memory_held "$run" "$box") || return 1
+  echo "before: $(tr '\n' ' ' <<< "$before"); at 5GB: $(tr '\n' ' ' <<< "$grown"); after: $(tr '\n' ' ' <<< "$after"); $current"
+  mapfile -t limit <<< "$grown"
+  max=${limit[3]}
+  started=${limit[4]}
+  [[ ${was[0]} != 5GB && $said == *" -> 5GB: applied"* && $said != *"refused"* \
+    && ${limit[0]} == 5GB && ${limit[1]} == 5GB && ${limit[2]} == 5GB \
+    && $max -gt 4999000000 && $max -le 5000000000 && $started == "${was[4]}" \
+    && $current == *"so nothing was done"* && $after == "$before" ]]
+}
+
 ten_at_once() {
   local run=$1 box=$2 n created said ready branch failed=0
   on "$run" "$box" 'failed=0; for n in $(seq 1 10); do sudo sail project workspace create acme fleet-p$n --json > /tmp/fleet-p$n.out 2>&1 & done; for job in $(jobs -p); do wait "$job" || failed=1; done; [ "$failed" = 0 ]' || failed=1
@@ -3718,6 +3750,8 @@ storage() {
     allowed "$run" client "sudo sail project workspace create acme fleet-v && sudo sail project workspace stop acme fleet-v"
   check "$run" "apply --all leaves the workspaces and the template as they are" \
     untouched_by_apply_all "$run" client
+  check "$run" "main gives acme 5GB of memory and client's sync puts it on its running workspace's cgroup with its init never restarted, on its stopped workspace and on its template, which is still current; its size before is put back the same way" \
+    resized_in_place "$run" client
   check "$run" "ten workspaces of acme created at once are each whole, each fetched hello onto its own branch (each one's ready steps, its fetch retries among them, in the report), and go" \
     ten_at_once "$run" client
   check "$run" "a dry run of destroying acme names its workspaces and template" \

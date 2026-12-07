@@ -288,5 +288,30 @@ class ProjectDefinitionOperationsTest {
                         Map.of("cpu", "4", "memory", "8GB", "disk", "50GB"),
                         null))
             .getMessage());
+    var before = operations.definition("acme");
+    assertEquals(
+        "resources.disk must be a size such as 50GB: a whole number, 1 or more, and a unit (MB,"
+            + " GB, TB, MiB, GiB, TiB); got '50gigs'.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                    operations.writeSection(
+                        "acme",
+                        "resources",
+                        Map.of("cpu", 4, "memory", "8GB", "disk", "50gigs"),
+                        null))
+            .getMessage());
+    assertEquals(
+        "resources.cpu must be a whole number of cores from 1 to 1024, such as 4; got 4096.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                    operations.writeSection(
+                        "acme",
+                        "resources",
+                        Map.of("cpu", 4096, "memory", "8GB", "disk", "50GB"),
+                        null))
+            .getMessage());
+    assertEquals(before, operations.definition("acme"));
   }
 }

@@ -5,24 +5,27 @@
 
 package ai.singlr.sail.commands;
 
+import ai.singlr.sail.common.Remedied;
+import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.config.DefinitionEdits;
 import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.config.ProjectDefinition.Section;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.Banner;
-import ai.singlr.sail.engine.ContainerManager;
-import ai.singlr.sail.engine.ContainerManager.ResourceLimits;
-import ai.singlr.sail.engine.ContainerState;
-import ai.singlr.sail.engine.ContainerStateGuard;
 import ai.singlr.sail.engine.NameValidator;
 import ai.singlr.sail.engine.OperatorCommand;
+import ai.singlr.sail.engine.ProjectResourceReconciler;
+import ai.singlr.sail.engine.ProjectResourceReconciler.Change;
+import ai.singlr.sail.engine.ProjectResourceReconciler.Sized;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.ShellExecutor;
 import java.io.PrintStream;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.Locale;
-import java.util.Objects;
+import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Help.Ansi;
 import picocli.CommandLine.Model.CommandSpec;
@@ -32,7 +35,9 @@ import picocli.CommandLine.Spec;
 
 @Command(
     name = "set",
-    description = "Update CPU, memory, or disk allocation for an existing project.",
+    description =
+        "Set the CPU, memory or disk of a project: of its template, every workspace and its own"
+            + " container, with no restart.",
     mixinStandardHelpOptions = true)
 public final class ProjectResourcesSetCommand implements Runnable {
 
@@ -56,23 +61,30 @@ public final class ProjectResourcesSetCommand implements Runnable {
   @Option(names = "--json", description = "Output in JSON format.")
   private boolean json;
 
-  private final ShellExec shellOverride;
+  private static final String APPLIED_LIVE = "applied live";
+  private static final String APPLIED_AT_NEXT_START = "applied, takes effect at next start";
+
+  private final Function<Boolean, ShellExec> shells;
   private final BooleanSupplier rootChecker;
   private final ProjectMutations mutations;
   private final PrintStream out;
   private final PrintStream err;
 
   public ProjectResourcesSetCommand() {
-    this(null, ConsoleHelper::isRoot, System.out, System.err, ProjectMutations.here());
+    this(
+        ShellExecutor::new, ConsoleHelper::isRoot, System.out, System.err, ProjectMutations.here());
   }
 
+  /**
+   * @param shells the host shell, by whether this is a dry run
+   */
   ProjectResourcesSetCommand(
-      ShellExec shellOverride,
+      Function<Boolean, ShellExec> shells,
       BooleanSupplier rootChecker,
       PrintStream out,
       PrintStream err,
       ProjectMutations mutations) {
-    this.shellOverride = shellOverride;
+    this.shells = shells;
     this.rootChecker = rootChecker;
     this.out = out;
     this.err = err;
@@ -88,6 +100,7 @@ public final class ProjectResourcesSetCommand implements Runnable {
     var operator = OperatorCommand.here();
     NameValidator.requireValidProjectName(name);
     requireRequestedChange();
+    CliCommand.requireJsonOrDryRun(json, dryRun);
 
     if (!dryRun && !rootChecker.getAsBoolean()) {
       throw RootRequired.refusal(spec);
@@ -95,19 +108,9 @@ public final class ProjectResourcesSetCommand implements Runnable {
 
     var actor = mutations.writer(name);
     var config = ProjectMutations.requireResources(mutations.current(name, operator), operator);
-
-    var desiredResources = DefinitionEdits.mergeResources(config.resources(), cpu, memory, disk);
-    var definitionChanged = !config.resources().equals(desiredResources);
-
-    var queryManager = new ContainerManager(queryShell());
-    var info = queryManager.queryInfo(name);
-    ContainerStateGuard.requireCreated(info.state(), name);
-
-    var cpuOrMemoryRequested = cpu != null || memory != null;
-    var liveLimitsChanged = cpuOrMemoryRequested && limitsDiffer(info.limits(), desiredResources);
-    var diskChanged =
-        disk != null && !Objects.equals(config.resources().disk(), desiredResources.disk());
-    var restarted = false;
+    var edited =
+        ProjectMutations.checked(DefinitionEdits.updateResources(config, cpu, memory, disk));
+    var definitionChanged = !config.resources().equals(edited.resources());
 
     if (!json) {
       Banner.printBranding(out, Ansi.AUTO);
@@ -116,42 +119,32 @@ public final class ProjectResourcesSetCommand implements Runnable {
       out.println();
     }
 
-    if (!definitionChanged && !liveLimitsChanged && !diskChanged) {
-      printAlreadyCurrent(desiredResources);
-      return;
-    }
-
     if (definitionChanged) {
       mutations.write(
           Section.RESOURCES,
           config,
-          ProjectMutations.checked(DefinitionEdits.updateResources(config, cpu, memory, disk)),
+          edited,
           dryRun,
           out,
           "record resources for '" + name + "' in the catalog",
           actor);
     }
 
-    var applyManager = new ContainerManager(applyShell());
-    if (liveLimitsChanged) {
-      applyManager.setResourceLimits(
-          name,
-          new ResourceLimits(String.valueOf(desiredResources.cpu()), desiredResources.memory()));
-    }
-    if (diskChanged) {
-      applyManager.setDiskQuota(name, desiredResources.disk());
-    }
-    if (info.state() instanceof ContainerState.Running && (liveLimitsChanged || diskChanged)) {
-      applyManager.restart(name);
-      restarted = true;
+    var sized =
+        ProjectResourceReconciler.onThisBox(shells.apply(false), shells.apply(dryRun))
+            .reconcile(edited);
+    if (json) {
+      out.println(YamlUtil.dumpJson(document(config, edited, definitionChanged, sized)));
+    } else {
+      print(edited.resources(), definitionChanged, sized, operator);
     }
 
-    printResult(
-        config.resources(),
-        desiredResources,
-        definitionChanged,
-        liveLimitsChanged || diskChanged,
-        restarted);
+    var refused = sized.stream().filter(each -> !each.refused().isEmpty()).count();
+    if (refused > 0) {
+      throw Remedied.state(
+          refused + " of " + sized.size() + " containers of " + name + " were not resized.",
+          Remedy.of("Run it again: ", RootRequired.typed(spec), "."));
+    }
   }
 
   private void requireRequestedChange() {
@@ -160,86 +153,87 @@ public final class ProjectResourcesSetCommand implements Runnable {
     }
   }
 
-  private ShellExec queryShell() {
-    return shellOverride != null ? shellOverride : new ShellExecutor(false);
-  }
-
-  private ShellExec applyShell() {
-    return shellOverride != null ? shellOverride : new ShellExecutor(dryRun);
-  }
-
-  private static boolean limitsDiffer(ResourceLimits limits, ProjectDefinition.Resources desired) {
-    if (limits == null) {
-      return true;
-    }
-    return !Objects.equals(String.valueOf(desired.cpu()), limits.cpu())
-        || !normalizedSize(desired.memory()).equals(normalizedSize(limits.memory()));
-  }
-
-  private static String normalizedSize(String value) {
-    return value == null ? "" : value.strip().replaceAll("\\s+", "").toUpperCase(Locale.ROOT);
-  }
-
-  private void printAlreadyCurrent(ProjectDefinition.Resources desiredResources) {
-    if (json) {
-      var map = new LinkedHashMap<String, Object>();
-      map.put("name", name);
-      map.put("status", "unchanged");
-      map.put("resources", resourceMap(desiredResources));
-      out.println(YamlUtil.dumpJson(map));
-      return;
-    }
-
-    out.println(Ansi.AUTO.string("  @|faint Resources already match the requested allocation.|@"));
-  }
-
-  private void printResult(
-      ProjectDefinition.Resources previous,
+  private void print(
       ProjectDefinition.Resources desired,
       boolean definitionChanged,
-      boolean liveChanged,
-      boolean restarted) {
-    if (json) {
-      var map = new LinkedHashMap<String, Object>();
-      map.put("name", name);
-      map.put("dry_run", dryRun);
-      map.put("updated_definition", definitionChanged);
-      map.put("applied_live", liveChanged);
-      map.put("restarted", restarted);
-      map.put("previous_resources", resourceMap(previous));
-      map.put("resources", resourceMap(desired));
-      out.println(YamlUtil.dumpJson(map));
-      return;
-    }
-
-    if (definitionChanged) {
+      List<Sized> sized,
+      OperatorCommand operator) {
+    if (definitionChanged && !dryRun) {
       out.println(Ansi.AUTO.string("  @|green \u2713|@ Updated the project's definition"));
     }
-    if (liveChanged) {
+    if (sized.isEmpty()) {
       out.println(
-          Ansi.AUTO.string(
-              "  @|green \u2713|@ Applied live resource changes (@|bold "
-                  + desired.cpu()
-                  + " CPU|@, @|bold "
-                  + desired.memory()
-                  + " RAM|@, @|bold "
-                  + desired.disk()
-                  + " disk|@)"));
+          "  " + name + " has no container on this box yet; each starts at " + at(desired) + ".");
+      return;
     }
-    if (restarted) {
-      out.println(Ansi.AUTO.string("  @|green \u2713|@ Restarted running container"));
-    } else if (liveChanged) {
-      out.println(Ansi.AUTO.string("  @|faint Project was stopped; restart not required.|@"));
+    for (var each : sized) {
+      var line = each.container() + ": " + said(each, desired, operator);
+      out.println(
+          each.refused().isEmpty()
+              ? Ansi.AUTO.string("  @|green \u2713|@ " + line)
+              : Banner.errorLine(line, Ansi.AUTO));
     }
-    out.println();
-    out.println(Ansi.AUTO.string("  @|bold,green \u2713 Resource update complete.|@"));
   }
 
-  private static LinkedHashMap<String, Object> resourceMap(ProjectDefinition.Resources resources) {
+  /** One container's line: what changed and how it took, or that nothing had to, then refusals. */
+  private String said(Sized each, ProjectDefinition.Resources desired, OperatorCommand operator) {
+    var parts = new ArrayList<String>();
+    if (!each.applied().isEmpty()) {
+      parts.add(
+          each.applied().stream().map(Change::toString).collect(Collectors.joining(", "))
+              + ": "
+              + (dryRun ? "would be " : "")
+              + (each.live() ? APPLIED_LIVE : APPLIED_AT_NEXT_START));
+    } else if (each.refused().isEmpty()) {
+      parts.add("already at " + at(desired));
+    }
+    each.refused().forEach(reason -> parts.add("refused: " + reason));
+    if (each.staleTemplate()) {
+      parts.add(
+          "stale for the definition's other changes, build it: "
+              + operator.render(Remedy.of(Remedy.sail("project template build", name))));
+    }
+    return String.join("; ", parts);
+  }
+
+  private static String at(ProjectDefinition.Resources resources) {
+    return resources.cpu()
+        + " CPU, "
+        + resources.memory()
+        + " memory, "
+        + resources.disk()
+        + " disk";
+  }
+
+  private LinkedHashMap<String, Object> document(
+      ProjectDefinition config,
+      ProjectDefinition edited,
+      boolean definitionChanged,
+      List<Sized> sized) {
     var map = new LinkedHashMap<String, Object>();
-    map.put("cpu", resources.cpu());
-    map.put("memory", resources.memory());
-    map.put("disk", resources.disk());
+    map.put("name", name);
+    map.put("updated_definition", definitionChanged);
+    map.put("previous_resources", config.resources().toMap());
+    map.put("resources", edited.resources().toMap());
+    map.put("containers", sized.stream().map(ProjectResourcesSetCommand::container).toList());
+    return map;
+  }
+
+  private static LinkedHashMap<String, Object> container(Sized each) {
+    var map = new LinkedHashMap<String, Object>();
+    map.put("name", each.container());
+    map.put("running", each.live());
+    map.put("applied", each.applied().stream().map(ProjectResourcesSetCommand::change).toList());
+    map.put("refused", each.refused());
+    map.put("stale_template", each.staleTemplate());
+    return map;
+  }
+
+  private static LinkedHashMap<String, Object> change(Change change) {
+    var map = new LinkedHashMap<String, Object>();
+    map.put("resource", change.resource());
+    map.put("from", change.from());
+    map.put("to", change.to());
     return map;
   }
 }

@@ -73,6 +73,19 @@ class ProjectConfigSetCommandTest {
   }
 
   @Test
+  void aSizeIncusWouldRefuseIsRefusedSayingWhatOneLooksLikeAndNothingIsWritten() {
+    var run =
+        set("", "acme", "resources", "{\"cpu\": 4, \"memory\": \"lots\", \"disk\": \"80GB\"}");
+
+    assertEquals(1, run.exit());
+    assertEquals(
+        "  ✗ resources.memory must be a size such as 8GB: a whole number, 1 or more, and a unit"
+            + " (MB, GB, TB, MiB, GiB, TiB); got 'lots'.\n",
+        run.err());
+    assertNull(acme().resources());
+  }
+
+  @Test
   void anUnknownSectionIsRefusedListingTheSections() {
     var run = set("", "acme", "ssh", "{}");
 

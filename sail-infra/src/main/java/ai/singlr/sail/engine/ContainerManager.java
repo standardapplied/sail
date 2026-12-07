@@ -85,14 +85,6 @@ public final class ContainerManager {
     }
   }
 
-  /** Restarts a container. Throws on failure. */
-  public void restart(String name) throws IOException, InterruptedException, TimeoutException {
-    var result = shell.exec(List.of("incus", "restart", name));
-    if (!result.ok()) {
-      throw new IOException("Failed to restart container '" + name + "': " + result.stderr());
-    }
-  }
-
   /**
    * Blocks until the dev user's session bus is up inside the container — the readiness signal that
    * {@code incus exec} as the dev user (sail plumbing, agent context) will succeed. {@code incus

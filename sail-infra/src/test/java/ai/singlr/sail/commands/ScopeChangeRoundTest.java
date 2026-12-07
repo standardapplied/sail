@@ -485,8 +485,7 @@ class ScopeChangeRoundTest {
                 + " workspace shell acme fix."),
         said.stream().filter(line -> line.contains("acme-fix")).toList());
     assertEquals(
-        List.of("incus list --format json", "incus list ^acme-fix$ --format json"),
-        incus.invocations);
+        List.of("incus list --format json", "incus list --format json"), incus.invocations);
     incus.invocations.clear();
     assertEquals(List.of(), round());
     assertEquals(List.of(), incus.invocations);

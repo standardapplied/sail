@@ -313,17 +313,6 @@ class ContainerManagerTest {
     assertTrue(cmds.get(1).contains("device set"));
   }
 
-  @Test
-  void restartThrowsOnFailure() {
-    var shell = new ScriptedShellExecutor().onFail("incus restart", "permission denied");
-    var mgr = new ContainerManager(shell);
-
-    var ex = assertThrows(IOException.class, () -> mgr.restart("acme-health"));
-
-    assertTrue(ex.getMessage().contains("Failed to restart"));
-    assertTrue(ex.getMessage().contains("permission denied"));
-  }
-
   /** A renamed project's container carries its new name as its project key: still told its own. */
   @Test
   void aRenameCarriesTheProjectKeyToTheNewName() throws Exception {

@@ -296,6 +296,37 @@ public final class WorkspaceTemplate {
     }
   }
 
+  /** Whether {@code template} records {@code definition} as what it was built from. */
+  static boolean builtFrom(BoxInstances.Instance template, ProjectDefinition definition) {
+    return template
+        .key(INPUTS_KEY)
+        .equals(Optional.of(ProjectProvisioner.inputs(definition, Optional.empty())));
+  }
+
+  /**
+   * Records {@code definition} as what {@code template} was built from, with no build: for the one
+   * change a template takes without one, its size, which {@link ProjectResourceReconciler} has put
+   * on it and every clone states for itself ({@link Workspaces}). Its versions' snapshots keep the
+   * record they were made with, so one restored is stale again until it is resized again.
+   */
+  static void recordBuiltFrom(
+      ShellExec shell, Path locks, String template, ProjectDefinition definition)
+      throws IOException, InterruptedException, TimeoutException {
+    var recorded =
+        new ContainerConfig(shell, locks)
+            .set(
+                template,
+                List.of(
+                    INPUTS_KEY + "=" + ProjectProvisioner.inputs(definition, Optional.empty())));
+    if (!recorded.ok()) {
+      throw new IOException(
+          "Failed to record "
+              + template
+              + " as built for its new size, so it stays stale: "
+              + recorded.reason());
+    }
+  }
+
   /** One read of a project's template: its current version and its Incus instance, when present. */
   record Inspection(Optional<Template> current, Optional<BoxInstances.Instance> instance) {}
 
