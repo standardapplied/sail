@@ -56,10 +56,15 @@ public final class ShellCommand implements Runnable {
 
   /** Opens a login shell as the dev user in {@code instance}, and exits with its status. */
   static void open(String instance) throws Exception {
+    System.exit(runShell(instance));
+  }
+
+  /** Opens a login shell as the dev user in {@code instance} and returns its exit status. */
+  static int runShell(String instance) throws Exception {
     var pb = new ProcessBuilder(command(instance));
     pb.inheritIO();
     var process = pb.start();
-    System.exit(process.waitFor());
+    return process.waitFor();
   }
 
   /** The {@code incus exec} that opens a login shell as the dev user in {@code instance}. */

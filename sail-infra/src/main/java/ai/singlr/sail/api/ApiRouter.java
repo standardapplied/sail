@@ -316,6 +316,21 @@ public final class ApiRouter implements HttpHandler, RouteTable {
             call -> building(operations.buildTemplate(call.project()))),
         route(
             POST,
+            PROJECT + "/template:edit",
+            Gate.decides(Action.BUILD_TEMPLATE),
+            call -> ApiResponse.from(operations.editTemplate(call.project()))),
+        route(
+            POST,
+            PROJECT + "/template:save",
+            Gate.decides(Action.BUILD_TEMPLATE),
+            this::saveTemplate),
+        route(
+            POST,
+            PROJECT + "/template:discard",
+            Gate.decides(Action.BUILD_TEMPLATE),
+            call -> ApiResponse.from(operations.discardTemplate(call.project()))),
+        route(
+            POST,
             PROJECT + "/workspaces/{workspace}/start",
             enterWorkspace,
             call ->
@@ -791,6 +806,14 @@ public final class ApiRouter implements HttpHandler, RouteTable {
             && success.value().status().state() == TemplateBuildService.State.BUILDING
         ? ApiResponse.fromAccepted(answered)
         : ApiResponse.from(answered);
+  }
+
+  /** {@code POST /v1/projects/{p}/template:save} with {@code {"note": ...}}. */
+  private ApiResponse saveTemplate(Call call) throws IOException {
+    if (!(call.body().get("note") instanceof String note)) {
+      throw new IllegalArgumentException("The body describes what changed as {\"note\": ...}.");
+    }
+    return ApiResponse.from(operations.saveTemplate(call.project(), note));
   }
 
   /** {@code POST /v1/projects/{p}/workspaces} with {@code {"name": ...}}: the caller's own. */

@@ -283,7 +283,10 @@ class WorkspacesTest {
                 "acme--tmpl",
                 "user.sail.template.current=v1",
                 "user.sail.template.inputs=" + INPUTS,
-                "user.sail.template.last=v1"));
+                "user.sail.template.last=v1",
+                "user.sail.template.saved.by=",
+                "user.sail.template.saved.at=",
+                "user.sail.template.note="));
     var copy = indexOf(shell, copyArgv("v1"));
     var start = indexOf(shell, List.of("incus", "start", "acme-fix-login"));
     var prepare = indexOf(shell, prepareArgv());
@@ -475,7 +478,10 @@ class WorkspacesTest {
 
     var calls = shell.invocations();
     var restored = calls.indexOf("incus snapshot restore acme--tmpl v1");
-    var cleared = calls.indexOf("incus config set acme--tmpl user.sail.template.unproven=");
+    var cleared =
+        calls.indexOf(
+            "incus config set acme--tmpl user.sail.template.unproven="
+                + " user.sail.template.editing.by= user.sail.template.editing.since=");
     var started = calls.indexOf("incus start acme--tmpl");
     assertTrue(restored >= 0 && restored < cleared && cleared < started, calls.toString());
     assertEquals(List.of(true), builtFresh, "every step runs again on the restored version");
@@ -1655,7 +1661,10 @@ class WorkspacesTest {
                     "incus config set acme-fix-login user.sail.ready="
                         + NOW.toEpochMilli()
                         + " user.sail.creating= user.sail.template.of= user.sail.template.current="
-                        + " user.sail.template.inputs= user.sail.template.last= user.sail.inputs="));
+                        + " user.sail.template.inputs= user.sail.template.last="
+                        + " user.sail.template.editing.by= user.sail.template.editing.since="
+                        + " user.sail.template.saved.by= user.sail.template.saved.at="
+                        + " user.sail.template.note= user.sail.inputs="));
     assertTrue(
         0 <= prepare
             && prepare < pushed

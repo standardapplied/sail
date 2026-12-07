@@ -73,6 +73,9 @@ class RootRequiredTest {
               "project resources set",
               List.of("gamma", "--cpu", "4", "--memory", "8GiB", "--disk", "40GiB", "--json")),
           Map.entry("project template build", List.of("gamma", "--json")),
+          Map.entry("project template discard", List.of("gamma", "--json")),
+          Map.entry("project template edit", List.of("gamma", "--json")),
+          Map.entry("project template save", List.of("gamma", "--note", "added jq", "--json")),
           Map.entry("project workspace create", List.of("gamma", "w", "--json")),
           Map.entry("project workspace delete", List.of("gamma", "w", "--yes", "--json")));
 

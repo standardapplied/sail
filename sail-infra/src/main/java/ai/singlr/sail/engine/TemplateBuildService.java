@@ -8,6 +8,7 @@ package ai.singlr.sail.engine;
 import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.identity.Actor;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -51,9 +52,10 @@ public final class TemplateBuildService {
 
   /**
    * A project's template now: its state, the version workspaces are created from when one is
-   * current, whether that version was built from the definition as it is, and its last build's
-   * record, running or ended; {@code joined} when a request that asked for a build found this one
-   * under way, and {@code builtNothing} when it found the version current and built nothing.
+   * current, whether that version was built from the definition as it is, its last build's record,
+   * running or ended, any open edit session, and the hand-saved facts when the current version was
+   * saved by hand; {@code joined} when a request that asked for a build found this one under way,
+   * and {@code builtNothing} when it found the version current and built nothing.
    */
   public record Status(
       String project,
@@ -61,6 +63,8 @@ public final class TemplateBuildService {
       Optional<WorkspaceTemplate.Template> current,
       boolean stale,
       Optional<TemplateRecord> build,
+      Optional<TemplateEdit.Editing> editing,
+      Optional<TemplateEdit.Saved> saved,
       boolean joined,
       boolean builtNothing) {
     public Status {
@@ -68,6 +72,42 @@ public final class TemplateBuildService {
       Objects.requireNonNull(state, "state");
       Objects.requireNonNull(current, "current");
       Objects.requireNonNull(build, "build");
+      Objects.requireNonNull(editing, "editing");
+      Objects.requireNonNull(saved, "saved");
+    }
+
+    /** This status as the HTTP route and the CLI {@code --json} output both carry it. */
+    public Map<String, Object> toMap() {
+      var m = new LinkedHashMap<String, Object>();
+      m.put("project", project);
+      m.put("state", state.wire());
+      current.ifPresent(version -> m.put("version", version.version()));
+      m.put("stale", stale);
+      m.put("steps", TemplateBuild.STEPS);
+      m.put("step_names", TemplateBuild.STEP_NAMES);
+      if (builtNothing) {
+        m.put("outcome", "current");
+      }
+      build.ifPresent(
+          last -> {
+            var said = new LinkedHashMap<>(last.toMap());
+            said.put("joined", joined);
+            m.put("build", said);
+          });
+      saved.ifPresent(
+          hand -> {
+            m.put("saved_by", hand.by());
+            m.put("saved_at", hand.at().toString());
+            m.put("note", hand.note());
+          });
+      editing.ifPresent(
+          edit -> {
+            var open = new LinkedHashMap<String, Object>();
+            open.put("by", edit.by());
+            open.put("since", edit.since().toString());
+            m.put("editing", open);
+          });
+      return m;
     }
   }
 
@@ -159,7 +199,15 @@ public final class TemplateBuildService {
     return began
         ? now
         : new Status(
-            now.project(), now.state(), now.current(), now.stale(), now.build(), false, true);
+            now.project(),
+            now.state(),
+            now.current(),
+            now.stale(),
+            now.build(),
+            now.editing(),
+            now.saved(),
+            false,
+            true);
   }
 
   /**
@@ -223,7 +271,13 @@ public final class TemplateBuildService {
   }
 
   private Status status(ProjectDefinition config, boolean joined) throws Exception {
-    var now = read(config.name(), lane.peek(config.name()));
+    var inspected = lane.inspect(config.name());
+    var now = read(config.name(), inspected.current());
+    var editing = inspected.instance().flatMap(TemplateEdit::editingOf);
+    var saved =
+        now.current().isPresent()
+            ? inspected.instance().flatMap(TemplateEdit::savedOf)
+            : Optional.<TemplateEdit.Saved>empty();
     return new Status(
         now.project(),
         now.state(),
@@ -232,6 +286,8 @@ public final class TemplateBuildService {
             .map(t -> !t.inputs().equals(ProjectProvisioner.inputs(config, Optional.empty())))
             .orElse(false),
         now.build(),
+        editing,
+        saved,
         joined && now.state() == State.BUILDING,
         false);
   }
@@ -259,7 +315,15 @@ public final class TemplateBuildService {
                         TemplateBuild.RESUMES)
                     : last);
     return new Status(
-        project, stateOf(building, current, told), current, false, told, false, false);
+        project,
+        stateOf(building, current, told),
+        current,
+        false,
+        told,
+        Optional.empty(),
+        Optional.empty(),
+        false,
+        false);
   }
 
   private static State stateOf(

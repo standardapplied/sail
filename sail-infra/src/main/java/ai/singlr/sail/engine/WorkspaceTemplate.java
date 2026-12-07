@@ -224,32 +224,18 @@ public final class WorkspaceTemplate {
     }
     requireUsable(observer, pool);
     var project = config.name();
-    var versions =
-        found.isPresent()
-            ? new SnapshotManager(observer)
-                .list(template).stream()
-                    .map(SnapshotManager.SnapshotInfo::name)
-                    .map(VERSION::matcher)
-                    .filter(Matcher::matches)
-                    .map(matcher -> Integer.parseInt(matcher.group(1)))
-                    .toList()
-            : List.<Integer>of();
+    var versions = found.isPresent() ? versionNumbers(observer, template) : List.<Integer>of();
     var current = found.flatMap(i -> i.key(CURRENT_KEY));
     if (current.isPresent()
         && found.get().key(INPUTS_KEY).equals(Optional.of(source.inputs()))
         && versions.stream().anyMatch(n -> current.get().equals("v" + n))) {
       return new Template(project, template, current.get(), source.inputs(), pool, false);
     }
-    var given = found.flatMap(i -> i.key(LAST_KEY)).map(VERSION::matcher).filter(Matcher::matches);
-    var version =
-        "v"
-            + (Stream.concat(
-                        versions.stream(),
-                        given.map(matcher -> Integer.parseInt(matcher.group(1))).stream())
-                    .mapToInt(Integer::intValue)
-                    .max()
-                    .orElse(0)
-                + 1);
+    var editing = found.flatMap(TemplateEdit::editingOf);
+    if (editing.isPresent()) {
+      throw TemplateEdit.alreadyEditing(project, editing.get(), "it is not built");
+    }
+    var version = nextVersion(versions, found);
     source.recorder().started();
     try {
       var unproven = found.flatMap(i -> i.key(UNPROVEN_KEY)).isPresent();
@@ -262,7 +248,10 @@ public final class WorkspaceTemplate {
                   List.of(
                       CURRENT_KEY + "=" + version,
                       INPUTS_KEY + "=" + source.inputs(),
-                      LAST_KEY + "=" + version));
+                      LAST_KEY + "=" + version,
+                      TemplateEdit.SAVED_BY_KEY + "=",
+                      TemplateEdit.SAVED_AT_KEY + "=",
+                      TemplateEdit.NOTE_KEY + "="));
       if (!recorded.ok()) {
         throw new IOException(
             "Failed to record "
@@ -307,13 +296,27 @@ public final class WorkspaceTemplate {
     }
   }
 
+  /** One read of a project's template: its current version and its Incus instance, when present. */
+  record Inspection(Optional<Template> current, Optional<BoxInstances.Instance> instance) {}
+
   /**
    * {@code project}'s current template as Incus has it now, read without its lock, so a read never
    * waits on a build: empty when it has none, or on a box with no ZFS pool.
    */
   public Optional<Template> peek(String project)
       throws IOException, InterruptedException, TimeoutException {
-    return recorded(project, nameOf(project), zfsPools(observer));
+    return inspect(project).current();
+  }
+
+  /**
+   * {@code project}'s template instance and current version from one Incus read, without its lock.
+   */
+  Inspection inspect(String project) throws IOException, InterruptedException, TimeoutException {
+    var zfs = zfsPools(observer);
+    var named = new BoxInstances(observer).named(nameOf(project));
+    var owned =
+        named.filter(i -> i.kind() instanceof BoxInstances.Template(var of) && of.equals(project));
+    return new Inspection(recorded(project, named, zfs), owned);
   }
 
   /**
@@ -413,6 +416,65 @@ public final class WorkspaceTemplate {
     containers.stop(template);
   }
 
+  /** The version numbers of {@code template}'s {@code vN} snapshots. */
+  static List<Integer> versionNumbers(ShellExec observer, String template)
+      throws IOException, InterruptedException, TimeoutException {
+    return new SnapshotManager(observer)
+        .list(template).stream()
+            .map(SnapshotManager.SnapshotInfo::name)
+            .map(VERSION::matcher)
+            .filter(Matcher::matches)
+            .map(matcher -> Integer.parseInt(matcher.group(1)))
+            .toList();
+  }
+
+  /**
+   * The next version label for a template whose snapshots are {@code versions} and whose instance
+   * is {@code found}: {@code v(max(versions, last) + 1)}, so a version number is never given twice.
+   */
+  static String nextVersion(List<Integer> versions, Optional<BoxInstances.Instance> found) {
+    var given = found.flatMap(i -> i.key(LAST_KEY)).map(VERSION::matcher).filter(Matcher::matches);
+    return "v"
+        + (Stream.concat(
+                    versions.stream(),
+                    given.map(matcher -> Integer.parseInt(matcher.group(1))).stream())
+                .mapToInt(Integer::intValue)
+                .max()
+                .orElse(0)
+            + 1);
+  }
+
+  /**
+   * Stops {@code template} if it is live, restores snapshot {@code v<newest>}, and clears {@link
+   * #UNPROVEN_KEY} and the edit mark in one config write, leaving the template stopped. Answers
+   * {@code v<newest>}.
+   */
+  static String restoreNewest(
+      ShellExec shell, Path locks, String template, BoxInstances.Instance found, int newest)
+      throws IOException, InterruptedException, TimeoutException {
+    if (found.state().live()) {
+      new ContainerManager(shell).stop(template);
+    }
+    var version = "v" + newest;
+    new SnapshotManager(shell, locks).restore(template, version);
+    var cleared =
+        new ContainerConfig(shell, locks)
+            .set(
+                template,
+                Stream.concat(Stream.of(UNPROVEN_KEY + "="), TemplateEdit.CLOSED.stream())
+                    .toList());
+    if (!cleared.ok()) {
+      throw new IOException(
+          "Could not clear "
+              + UNPROVEN_KEY
+              + " and the edit mark on "
+              + template
+              + ": "
+              + cleared.reason());
+    }
+    return version;
+  }
+
   /**
    * {@code found}, a template marked {@link #UNPROVEN_KEY}, set back to what was last shown to hold
    * no one's token: its newest version's snapshot, restored, the mark gone with it; or, with no
@@ -422,12 +484,11 @@ public final class WorkspaceTemplate {
   private Optional<BoxInstances.Instance> rollBack(
       String template, List<Integer> versions, BoxInstances.Instance found)
       throws IOException, InterruptedException, TimeoutException {
-    var containers = new ContainerManager(shell);
-    if (found.state() instanceof ContainerState.Running) {
-      containers.stop(template);
-    }
     var newest = versions.stream().mapToInt(Integer::intValue).max();
     if (newest.isEmpty()) {
+      if (found.state().live()) {
+        new ContainerManager(shell).stop(template);
+      }
       var deleted = shell.exec(List.of("incus", "delete", "--force", template));
       if (!deleted.ok()) {
         throw new IOException(
@@ -435,12 +496,7 @@ public final class WorkspaceTemplate {
       }
       return Optional.empty();
     }
-    new SnapshotManager(shell).restore(template, "v" + newest.getAsInt());
-    var cleared = new ContainerConfig(shell, locks).set(template, List.of(UNPROVEN_KEY + "="));
-    if (!cleared.ok()) {
-      throw new IOException(
-          "Could not clear " + UNPROVEN_KEY + " on " + template + ": " + cleared.reason());
-    }
+    restoreNewest(shell, locks, template, found, newest.getAsInt());
     return new BoxInstances(observer).named(template);
   }
 

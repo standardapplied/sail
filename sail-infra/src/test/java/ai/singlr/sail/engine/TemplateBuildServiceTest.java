@@ -701,7 +701,15 @@ class TemplateBuildServiceTest {
     var read = builds.status(acme());
     assertEquals(
         new TemplateBuildService.Status(
-            read.project(), read.state(), read.current(), read.stale(), read.build(), false, true),
+            read.project(),
+            read.state(),
+            read.current(),
+            read.stale(),
+            read.build(),
+            read.editing(),
+            read.saved(),
+            false,
+            true),
         status,
         "otherwise it is what a read right after says");
     assertEquals(0, provisions.get());

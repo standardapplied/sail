@@ -48,6 +48,7 @@ import ai.singlr.sail.engine.ShellExecutor;
 import ai.singlr.sail.engine.SyncOperations;
 import ai.singlr.sail.engine.TemplateBuild;
 import ai.singlr.sail.engine.TemplateBuildService;
+import ai.singlr.sail.engine.TemplateEdit;
 import ai.singlr.sail.engine.WatcherSpawner;
 import ai.singlr.sail.engine.WorkspaceOwner;
 import ai.singlr.sail.engine.WorkspaceTemplate;
@@ -92,6 +93,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.Callable;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -1529,6 +1531,54 @@ public final class SailOperations implements HostOperations {
                                           started,
                                           false)));
                 }));
+  }
+
+  @Override
+  public Result<TemplateResponse> editTemplate(String project) {
+    return templateEditDoor(project, () -> templateEdit().open(project, Actor.current().handle()));
+  }
+
+  @Override
+  public Result<TemplateResponse> saveTemplate(String project, String note) {
+    return templateEditDoor(
+        project,
+        () ->
+            templateEdit()
+                .save(
+                    project,
+                    Actor.current().handle(),
+                    note,
+                    handle -> gitTokensOf(handle).values()));
+  }
+
+  @Override
+  public Result<TemplateResponse> discardTemplate(String project) {
+    return templateEditDoor(project, () -> templateEdit().discard(project));
+  }
+
+  private Result<TemplateResponse> templateEditDoor(String project, Callable<?> action) {
+    return safe(
+        () ->
+            WorkspaceDoors.answered(
+                () -> {
+                  NameValidator.requireValidProjectName(project);
+                  var box = box();
+                  WorkspaceDoors.requireBuild(
+                      projectCatalog(), project, box.isNode() ? box.handle() : null);
+                  action.call();
+                  return new TemplateResponse(
+                      templateBuildService().status(projects.definition(project)));
+                }));
+  }
+
+  private TemplateEdit templateEdit() {
+    return new TemplateEdit(
+        shell.observer(),
+        shell,
+        SailPaths.locksDir(),
+        projectsDir,
+        DateTimeUtils::now,
+        System::nanoTime);
   }
 
   /**

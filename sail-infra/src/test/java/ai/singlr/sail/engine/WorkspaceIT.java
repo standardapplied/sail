@@ -2270,6 +2270,106 @@ class WorkspaceIT extends AbstractIncusIT {
         List.of());
   }
 
+  /**
+   * Template edit session on a real Incus: workspace A clones v1; an edit writes a marker as uid
+   * 1000 in /home/dev and one as root in /etc, then saves v2 with a note; workspace B clones v2
+   * with both files while A stays on v1 with neither and status reports the saver and note; a
+   * second edit writes a third marker and discards, and workspace C clones v2 with only the first
+   * two markers.
+   */
+  @Test
+  void anEditSessionSavesToTheNextVersionAndDiscardRestoresIt(@TempDir Path projectsDir)
+      throws Exception {
+    var owner =
+        new WorkspaceOwner(
+            "dana",
+            "Dana",
+            "dana@sail.invalid",
+            Map.of("example.invalid", "tok-dana"),
+            List.of(),
+            "fde_dana",
+            Map.of());
+    var edits =
+        new TemplateEdit(
+            shell, shell, SailPaths.locksDir(), projectsDir, DateTimeUtils::now, System::nanoTime);
+    var service =
+        new TemplateBuildService(
+            new TemplateBuild(SailPaths.locksDir(), projectsDir, DateTimeUtils::now),
+            new WorkspaceTemplate(shell, shell, SailPaths.locksDir()),
+            shell,
+            who -> List.of(),
+            e -> {});
+
+    var first = workspaces.create(definition(), FIX, source(), null, owner.handle(), h -> owner);
+    assertEquals("v1", first.template().version());
+
+    edits.open(PROJECT, "dana");
+    assertTrue(service.status(definition()).editing().isPresent());
+    var devWrite =
+        shell.exec(
+            ContainerExec.asDevUser(
+                TEMPLATE, List.of("bash", "-c", "printf 'dev-marker\\n' > /home/dev/edit-marker")));
+    assertTrue(devWrite.ok(), devWrite.stderr());
+    var rootWrite =
+        exec(TEMPLATE, List.of("bash", "-c", "printf 'root-marker\\n' > /etc/sail-edit-marker"));
+    assertTrue(rootWrite.ok(), rootWrite.stderr());
+
+    var saved =
+        edits.save(PROJECT, "dana", "installed custom markers", who -> owner.tokens().values());
+    assertEquals("v2", saved.version());
+
+    var afterSave = service.status(definition());
+    assertEquals(TemplateBuildService.State.READY, afterSave.state());
+    assertEquals("v2", afterSave.current().orElseThrow().version());
+    assertFalse(afterSave.stale());
+    assertEquals(Optional.empty(), afterSave.editing());
+    assertEquals("dana", afterSave.saved().orElseThrow().by());
+    assertEquals("installed custom markers", afterSave.saved().orElseThrow().note());
+
+    var second =
+        workspaces.create(definition(), SECOND, source(), null, owner.handle(), h -> owner);
+    assertEquals("v2", second.template().version());
+    assertEquals("dev-marker\n", pulled(second.instance(), "/home/dev/edit-marker"));
+    assertEquals("root-marker\n", pulled(second.instance(), "/etc/sail-edit-marker"));
+    for (var key :
+        List.of(
+            TemplateEdit.EDITING_BY_KEY,
+            TemplateEdit.EDITING_SINCE_KEY,
+            TemplateEdit.SAVED_BY_KEY,
+            TemplateEdit.SAVED_AT_KEY,
+            TemplateEdit.NOTE_KEY)) {
+      var held = shell.exec(List.of("incus", "config", "get", second.instance(), key));
+      assertTrue(held.ok(), held.reason());
+      assertEquals("", held.stdout().strip(), "a workspace carries no " + key);
+    }
+    assertEquals(null, pulled(first.instance(), "/home/dev/edit-marker"));
+    assertEquals(null, pulled(first.instance(), "/etc/sail-edit-marker"));
+    var listed = workspaces.list(PROJECT, id -> true).workspaces();
+    assertEquals(
+        "v1",
+        listed.stream().filter(r -> r.name().equals(FIX)).findFirst().orElseThrow().template());
+    assertEquals(
+        "v2",
+        listed.stream().filter(r -> r.name().equals(SECOND)).findFirst().orElseThrow().template());
+
+    edits.open(PROJECT, "dana");
+    var thirdWrite =
+        exec(TEMPLATE, List.of("bash", "-c", "printf 'discarded\\n' > /etc/sail-discard-marker"));
+    assertTrue(thirdWrite.ok(), thirdWrite.stderr());
+    assertEquals("v2", edits.discard(PROJECT));
+    assertEquals(Optional.empty(), service.status(definition()).editing());
+    var restored = new BoxInstances(shell).named(TEMPLATE).orElseThrow();
+    assertEquals(Optional.empty(), restored.key(TemplateEdit.EDITING_BY_KEY), "no mark restored");
+    assertEquals(Optional.of("dana"), restored.key(TemplateEdit.SAVED_BY_KEY), "v2's own record");
+
+    var third = workspaces.create(definition(), TREE, source(), null, owner.handle(), h -> owner);
+    assertEquals("v2", third.template().version());
+    assertEquals(null, pulled(third.instance(), "/etc/sail-discard-marker"));
+    assertEquals("dev-marker\n", pulled(third.instance(), "/home/dev/edit-marker"));
+    assertEquals("root-marker\n", pulled(third.instance(), "/etc/sail-edit-marker"));
+    assertEquals("v3", rebuild().version(), "with no edit open a build is accepted");
+  }
+
   /** The project's own container as Incus holds it: its state, snapshots and configuration. */
   private String bystander() throws Exception {
     var state = containers.queryState(PROJECT);

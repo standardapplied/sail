@@ -73,6 +73,11 @@ public final class Workspaces {
           WorkspaceTemplate.CURRENT_KEY,
           WorkspaceTemplate.INPUTS_KEY,
           WorkspaceTemplate.LAST_KEY,
+          TemplateEdit.EDITING_BY_KEY,
+          TemplateEdit.EDITING_SINCE_KEY,
+          TemplateEdit.SAVED_BY_KEY,
+          TemplateEdit.SAVED_AT_KEY,
+          TemplateEdit.NOTE_KEY,
           ProjectProvisioner.INPUTS_KEY);
 
   private static final String STEP = "sail-step ";

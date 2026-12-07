@@ -8,12 +8,19 @@ package ai.singlr.sail.commands;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import ai.singlr.sail.Sail;
+import ai.singlr.sail.engine.OperatorCommand;
+import ai.singlr.sail.engine.SailPaths;
+import ai.singlr.sail.engine.TemplateBuildService;
+import ai.singlr.sail.engine.TemplateEdit;
 import ai.singlr.sail.engine.WorkspaceTemplate;
 import ai.singlr.sail.engine.Workspaces;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import picocli.CommandLine;
 
@@ -124,7 +131,7 @@ class ProjectWorkspaceCommandTest {
         List.of("create", "list", "shell", "start", "stop", "delete"),
         List.copyOf(project.getSubcommands().get("workspace").getSubcommands().keySet()));
     assertEquals(
-        List.of("build"),
+        List.of("build", "edit", "save", "discard", "status"),
         List.copyOf(project.getSubcommands().get("template").getSubcommands().keySet()));
   }
 
@@ -166,5 +173,112 @@ class ProjectWorkspaceCommandTest {
         assertThrows(CliCommand.Refused.class, () -> ProjectWorkspaceCommand.confirm(false, named))
             .getMessage());
     ProjectWorkspaceCommand.confirm(true, named);
+  }
+
+  @Test
+  void templateEditNextLinesNamePasteableSaveAndDiscardCommands() {
+    var sudoLines = ProjectTemplateCommand.nextLines("acme", OperatorCommand.SUDO);
+    assertEquals(
+        List.of(
+            "  Save your changes:    sudo sail project template save acme --note \"<what"
+                + " changed>\"",
+            "  Discard your changes: sudo sail project template discard acme"),
+        sudoLines);
+    var plainLines = ProjectTemplateCommand.nextLines("acme", OperatorCommand.PLAIN);
+    assertEquals(
+        List.of(
+            "  Save your changes:    sail project template save acme --note \"<what changed>\"",
+            "  Discard your changes: sail project template discard acme"),
+        plainLines);
+
+    var saveParsed =
+        new CommandLine(new Sail())
+            .parseArgs("project", "template", "save", "acme", "--note", "<what changed>")
+            .subcommand()
+            .subcommand()
+            .subcommand();
+    assertEquals("save", saveParsed.commandSpec().name());
+    assertEquals("acme", saveParsed.matchedPositionalValue(0, ""));
+    assertEquals("<what changed>", saveParsed.matchedOptionValue("--note", ""));
+
+    var discardParsed =
+        new CommandLine(new Sail())
+            .parseArgs("project", "template", "discard", "acme")
+            .subcommand()
+            .subcommand()
+            .subcommand();
+    assertEquals("discard", discardParsed.commandSpec().name());
+    assertEquals("acme", discardParsed.matchedPositionalValue(0, ""));
+  }
+
+  @Test
+  void templateEditVerbsRefuseNonRootCallersNamingSudoCommand() {
+    assumeFalse(SailPaths.isRoot(), "non-root refusal");
+
+    var edit = SailCli.run("project", "template", "edit", "acme");
+    assertEquals(1, edit.exit());
+    assertTrue(
+        edit.err()
+            .contains("Root privileges required. Run with: sudo sail project template edit acme"),
+        edit.err());
+
+    var save = SailCli.run("project", "template", "save", "acme", "--note", "added jq");
+    assertEquals(1, save.exit());
+    assertTrue(
+        save.err()
+            .contains(
+                "Root privileges required. Run with: sudo sail project template save acme --note"
+                    + " 'added jq'"),
+        save.err());
+
+    var discard = SailCli.run("project", "template", "discard", "acme");
+    assertEquals(1, discard.exit());
+    assertTrue(
+        discard
+            .err()
+            .contains(
+                "Root privileges required. Run with: sudo sail project template discard acme"),
+        discard.err());
+  }
+
+  @Test
+  void templateStatusLinesShowVersionSavedFactsAndOpenEdit() {
+    var at = Instant.parse("2026-11-17T09:00:00Z");
+    var savedAt = Instant.parse("2026-11-17T09:15:00Z");
+    var missing =
+        new TemplateBuildService.Status(
+            "acme",
+            TemplateBuildService.State.MISSING,
+            Optional.empty(),
+            false,
+            Optional.empty(),
+            Optional.empty(),
+            Optional.empty(),
+            false,
+            false);
+    assertEquals(
+        List.of("  Project:  acme", "  State:    missing", "  Version:  none"),
+        ProjectTemplateCommand.statusLines(missing));
+
+    var edited =
+        new TemplateBuildService.Status(
+            "acme",
+            TemplateBuildService.State.READY,
+            Optional.of(V1),
+            true,
+            Optional.empty(),
+            Optional.of(new TemplateEdit.Editing("dana", at)),
+            Optional.of(new TemplateEdit.Saved("uday", savedAt, "installed jq")),
+            false,
+            false);
+    assertEquals(
+        List.of(
+            "  Project:  acme",
+            "  State:    ready (stale)",
+            "  Version:  v1",
+            "  Saved:    by uday at 2026-11-17T09:15:00Z",
+            "  Note:     installed jq",
+            "  Editing:  by dana since 2026-11-17T09:00:00Z"),
+        ProjectTemplateCommand.statusLines(edited));
   }
 }

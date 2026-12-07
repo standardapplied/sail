@@ -101,6 +101,15 @@ public interface Operations extends LocalLaneOperations {
    */
   Result<TemplateResponse> buildTemplate(String project);
 
+  /** Opens a template edit session on project {@code project} as the caller. */
+  Result<TemplateResponse> editTemplate(String project);
+
+  /** Saves an open template edit session on project {@code project} with {@code note}. */
+  Result<TemplateResponse> saveTemplate(String project, String note);
+
+  /** Discards an open template edit session on project {@code project}. */
+  Result<TemplateResponse> discardTemplate(String project);
+
   Result<WorkspaceCreateResponse> createWorkspace(String project, String name);
 
   /** Starts workspace {@code name} of {@code project}, the caller's or, for an admin, anyone's. */

@@ -1362,10 +1362,50 @@ own, about three (2.9 to 4.3 s over 32 creates, median 3.2 s).
     `failed` when none is current and the last build failed or was cut short, else `missing`),
     `version`, `stale`, `steps` (20), `step_names` (`TemplateBuild.STEP_NAMES`: step n is the n-th,
     the `ProjectPhase`s lower-cased in their order, then `template_finished`; the provisioner numbers
-    each step by `ProjectPhase.step()`, the same order) and `build`, the last
+    each step by `ProjectPhase.step()`, the same order), `build`, the last
     build's record, so a rebuild that failed
-    while an older version serves is told beside that version. `GET /v1/projects` gives each
-    project's `template` state, Incus listed once for all.
+    while an older version serves is told beside that version, and when present the hand-saved facts
+    (`saved_by`, `saved_at`, `note`) and an open edit session (`editing: {by, since}`). `GET /v1/projects` gives each
+    project's `template` state, Incus listed once for all. `sail project template status <p>` reads
+    the same status (`--json` prints the exact map the route answers).
+  - **Template edit sessions** (`TemplateEdit`). An admin prepares a template's disk by hand and
+    saves it as the next version:
+    - `sudo sail project template edit <p>` and `POST /v1/projects/{p}/template:edit` (same
+      `BUILD_TEMPLATE` gate as `template:build`) refuse a missing template, a template with no
+      current version, an active or cut-short build record, an unproven template, an edit already
+      open (naming who opened it and when), or a credential that names no person; otherwise they start the template if stopped, without giving anyone's credentials, and
+      record `user.sail.template.editing.by` and `user.sail.template.editing.since` in one
+      `ContainerConfig.set`. The CLI then opens a login shell as the workspace user (`ShellCommand.runShell`)
+      and prints the save and discard commands when it exits.
+    - `sudo sail project template save <p> --note "..."` and `POST /v1/projects/{p}/template:save`
+      validate the note once before anything is read or changed (stripped, 1 to 200 characters, no
+      ISO control characters, at least one letter or digit), then under the template's lock start
+      the template if stopped, run `WorkspaceCredentials.clean` with the stored git tokens of the
+      saver and of whoever opened the edit (the route's; the command line searches for the box's
+      person's, as its build does), stop it, write `user.sail.template.current`, `.last`,
+      `.saved.by`, `.saved.at` and `.note` in one `ContainerConfig.set` (leaving
+      `user.sail.template.inputs` untouched so an unchanged definition stays current) that also
+      clears the two edit keys, and snapshot `v(max(existing vN snapshots, last) + 1)`: a
+      version's snapshot carries its own record and no edit mark. A save cut between that key
+      write and the snapshot (sail-api restarted, the box rebooted) leaves the saved facts with no
+      version current, which `save` and `discard` take for the edit it still is, so either
+      finishes it; until then creates are refused, and `edit` names the two. Every restore clears
+      the mark as well (`WorkspaceTemplate.restoreNewest`). A token
+      found or a clean that fails leaves the edit open without marking the template unproven,
+      stopping a template the save started and leaving one found running running; a failed key
+      write or snapshot puts every changed key but `last` back, the edit mark with them. A later build clears the three
+      saved keys.
+    - `sudo sail project template discard <p>` and `POST /v1/projects/{p}/template:discard` stop
+      the template if live, restore the newest version's snapshot (sharing `WorkspaceTemplate.restoreNewest`
+      with `rollBack`), clear the two edit keys and leave it stopped.
+    - While an edit is open, workspace creates keep cloning the current `vN`, a build of a changed
+      definition is refused in `WorkspaceTemplate.buildIfStale`, and server restarts or host reboots
+      leave the edit open for `save` or `discard` to finish (`endCutShort` leaves open edits alone,
+      and both `save` and `discard` work when the template was stopped meanwhile). The five edit and
+      saved keys are in `Workspaces.TEMPLATE_KEYS` so clones drop them with the ready mark.
+    *`TemplateEditTest`, `TemplateEditRoutesTest`, `RouteGateSweepTest`, `ScopedReadsTest`,
+    `ProjectWorkspaceCommandTest`, `RootRequiredTest`,
+    `WorkspaceIT.anEditSessionSavesToTheNextVersionAndDiscardRestoresIt`.*
   - **The record.** Each build, from either door, keeps `<projects>/<p>/template-build.json`, written
     whole and durably (a temporary file beside it, flushed, renamed over it, the directory flushed)
     at every step: `by`, `started_at`, `step` of `steps`, `step_started_at`, `kept` (steps a
@@ -1415,7 +1455,8 @@ own, about three (2.9 to 4.3 s over 32 creates, median 3.2 s).
     times its fetches asked again.
   - Then come the shared files and the machinery, as `project start` reconciles them, and last one
     write: `user.sail.ready`, clearing `user.sail.creating` and the template's own keys
-    (`user.sail.template.of`, `.current`, `.inputs`, `.last` and `user.sail.inputs`), which the
+    (`user.sail.template.of`, `.current`, `.inputs`, `.last`, `.editing.by`, `.editing.since`,
+    `.saved.by`, `.saved.at`, `.note` and `user.sail.inputs`), which the
     clone carried from the copy: a workspace is no template.
   - It says `Created <name> from v<n> in 3.2 s (clone 0.5 s, start 0.4 s, ready 2.3 s)`, and
     `--json` adds `timings.ready_steps`, the readiness step by step in milliseconds (`identity`,

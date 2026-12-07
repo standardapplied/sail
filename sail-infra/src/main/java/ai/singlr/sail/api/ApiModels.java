@@ -20,7 +20,6 @@ import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.AgentReporter;
 import ai.singlr.sail.engine.AgentSession;
 import ai.singlr.sail.engine.NameValidator;
-import ai.singlr.sail.engine.TemplateBuild;
 import ai.singlr.sail.engine.TemplateBuildService;
 import ai.singlr.sail.engine.Workspaces;
 import ai.singlr.sail.harness.Harness;
@@ -2185,33 +2184,15 @@ record WorkspaceCreateResponse(Workspaces.Created created, String owner, boolean
 /**
  * A project's template: its state, the version workspaces are created from when one is current and
  * whether the definition changed since it was built, the number of steps a build takes and each
- * one's name ({@code step_names}, step n the n-th, as {@code build.step} counts), and its last
- * build, running or ended, whether a request to build found it under way ({@code joined}), and
- * {@code outcome: current} when a request to build found the version built from the definition as
- * it is and built nothing.
+ * one's name ({@code step_names}, step n the n-th, as {@code build.step} counts), its last build
+ * (running or ended, with {@code joined}), {@code outcome: current} when a build built nothing, and
+ * when present the hand-saved facts ({@code saved_by}, {@code saved_at}, {@code note}) and any open
+ * edit session ({@code editing}).
  */
 record TemplateResponse(TemplateBuildService.Status status) implements Mappable {
   @Override
   public Map<String, Object> toMap() {
-    var m = new LinkedHashMap<String, Object>();
-    m.put("project", status.project());
-    m.put("state", status.state().wire());
-    status.current().ifPresent(current -> m.put("version", current.version()));
-    m.put("stale", status.stale());
-    m.put("steps", TemplateBuild.STEPS);
-    m.put("step_names", TemplateBuild.STEP_NAMES);
-    if (status.builtNothing()) {
-      m.put("outcome", "current");
-    }
-    status
-        .build()
-        .ifPresent(
-            build -> {
-              var said = new LinkedHashMap<>(build.toMap());
-              said.put("joined", status.joined());
-              m.put("build", said);
-            });
-    return m;
+    return status.toMap();
   }
 }
 

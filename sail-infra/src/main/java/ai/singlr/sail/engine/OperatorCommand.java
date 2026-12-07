@@ -42,6 +42,9 @@ public record OperatorCommand(boolean sudo, boolean rootLogin) {
           "project rename",
           "project resources set",
           "project template build",
+          "project template discard",
+          "project template edit",
+          "project template save",
           "project workspace create",
           "project workspace delete");
 

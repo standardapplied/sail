@@ -378,6 +378,21 @@ class TestOperations implements Operations {
   }
 
   @Override
+  public Result<TemplateResponse> editTemplate(String project) {
+    return Result.failure(ErrorCode.NOT_FOUND, "no templates here");
+  }
+
+  @Override
+  public Result<TemplateResponse> saveTemplate(String project, String note) {
+    return Result.failure(ErrorCode.NOT_FOUND, "no templates here");
+  }
+
+  @Override
+  public Result<TemplateResponse> discardTemplate(String project) {
+    return Result.failure(ErrorCode.NOT_FOUND, "no templates here");
+  }
+
+  @Override
   public Result<WorkspaceCreateResponse> createWorkspace(String project, String name) {
     return Result.failure(ErrorCode.NOT_FOUND, "no workspaces here");
   }

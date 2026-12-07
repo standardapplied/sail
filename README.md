@@ -336,6 +336,10 @@ sail project workspace stop web fix-login
 sail project workspace start web fix-login           # says how long it took to be ready
 sudo sail project workspace delete web fix-login     # asks once it finds it; --yes to skip
 sudo sail project template build web                 # build the template now; a no-op when it is current
+sudo sail project template edit web                  # start the template with no credentials and open a shell in it
+sudo sail project template save web --note "added jq"  # strip logins, stop, and snapshot as the next version
+sudo sail project template discard web               # stop, restore the newest version, and close the edit
+sail project template status web                     # version, saved by/at, note, and any open edit (--json)
 ```
 
 The template is the container `web--tmpl`, provisioned as `project apply` provisions `web`, kept
@@ -392,6 +396,16 @@ credentials and stopped, and building again picks up at the step that did not fi
 An edited definition is built as the next version at the next `create`. Workspaces created from an
 older version keep running on it. A stale template is converged on its disk, as `apply` converges
 a container, so what the definition dropped stays in it.
+
+To install or adjust something in the template by hand, open an edit session with `sudo sail project
+template edit web` (or `POST /v1/projects/web/template:edit`). The template starts without anyone's
+credentials; when you exit the shell, save with `sudo sail project template save web --note "<what
+changed>"` or throw the changes away with `sudo sail project template discard web`. Saving strips
+every login (git credentials, `gh`, harness sign-ins, git identity and `authorized_keys`) and
+searches the disk for tokens just as a build does before stopping and snapshotting the next version.
+Existing workspaces keep their version; only workspaces created after the save receive the new one,
+and `sail project template status web` shows the current version, who saved it, their note and any
+open edit.
 
 On a box without ZFS, `list` shows `main` alone, and the verbs that create or change a workspace
 name `sudo sail host init --storage zfs` to add a pool. `main` is never touched: `delete main`
