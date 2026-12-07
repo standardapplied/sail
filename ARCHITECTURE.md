@@ -5960,7 +5960,8 @@ one session for the session's life (its streams have one reader); a ⌘ chord no
 nothing; motion with no button held is sent once per cell, and only while a program tracks the
 mouse; a Shift-click or a drag after a double or triple click extends by whole words or lines.
 
-The `SailApp on macOS` job in `clients.yml` proves it on GitHub's standard `macos-15` runner, whose
+The `SailApp on macOS` check in `clients.yml` (which passes only when its parts have: the unit suites in
+three shards, the drive in two parts, and the shipped app, each a job on its own runner) proves it on GitHub's standard `macos-15` runner, whose
 paravirtual Metal device renders offscreen and reads back exactly: the renderer's golden frames
 (every SailKit fixture at scale 2, dark and light; a pixel differs past 8 of 255 on a channel, a
 frame fails past 0.1% of its pixels; emoji cells are left out of that and must hold colour), the

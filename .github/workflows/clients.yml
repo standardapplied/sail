@@ -424,15 +424,277 @@ jobs:
           BASE: ${{ steps.base.outputs.base || github.event.before }}
         run: ci/changes "$EVENT" "$BASE" >> "$GITHUB_OUTPUT"
 
-  # The macOS app: the Metal device first; the renderer's goldens, the view's input tests and the
-  # shell's; the app driven, with a software passkey, against this commit's darwin sail's own local host
-  # and two control planes it starts on this runner, under a graphite system accent; then
-  # the shipped bundle signed with Developer ID, its provisioning profile embedded and its
-  # entitlements claimed, and notarized, when all seven signing secrets exist (ci/signing says so),
-  # and otherwise an unsigned build, signed ad hoc with neither, and named unsigned. The drive build
-  # has the shipped bundle id and is signed the same way; it is never uploaded as the app.
-  app:
-    name: SailApp on macOS
+  # The macOS app, as jobs that run side by side, each building what it uses: the debug build the
+  # unit suites need and the release build the drive and the shipped app need share nothing, so no
+  # job hands a build to another. The suites never run the darwin sail, so they do not wait for
+  # `host`; the drive and the shipped app bundle it, so they do. The suites, in three shards
+  # (ci/test-suites): the Metal device first; the renderer's goldens, the view's input tests and the
+  # shell's. The drive, in two parts (SAIL_DRIVE_RUNS, ci/drive): the app driven, with a software
+  # passkey, against this commit's darwin sail's own local host and two control planes it starts on
+  # its runner, under a graphite system accent. The shipped app: its bundle signed with Developer ID,
+  # its provisioning profile embedded and its entitlements claimed, and notarized, when all seven
+  # signing secrets exist (ci/signing says so), and otherwise an unsigned build, signed ad hoc with
+  # neither, and named unsigned. The drive build has the shipped bundle id and is signed the same
+  # way; it is never uploaded as the app. `app` after them holds the one name that says all passed.
+  tests:
+    name: SailApp suites (shard ${{ matrix.shard }} of 3)
+    needs: changes
+    if: ${{ !cancelled() && (inputs.release || needs.changes.outputs.clients == 'true') }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    # The shard count is in the name above and in the Test step: change all three together.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    defaults:
+      run:
+        working-directory: clients/SailApp
+    env:
+      SAIL_RECORD_GOLDENS: ${{ inputs.record-goldens && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Xcode
+        run: sudo xcode-select --switch /Applications/Xcode_26.3.app
+
+      - name: A Metal device
+        run: |
+          cat > "$RUNNER_TEMP/device.swift" <<'SWIFT'
+          import Metal
+          guard let device = MTLCreateSystemDefaultDevice() else {
+              print("This runner has no Metal device. The app lane needs one: run it on GitHub's larger macOS runner (macos-15-xlarge).")
+              exit(1)
+          }
+          print("Metal device: \(device.name)")
+          SWIFT
+          swift "$RUNNER_TEMP/device.swift"
+          sw_vers -productVersion
+
+      # Before any window of the app's: the windowed suites and the drive need the front.
+      - name: No system alert comes in front of the app
+        run: ci/system-alerts off
+
+      - name: Keep SwiftPM's downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-app-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift', 'clients/SailApp/Package.swift') }}
+
+      - name: Build
+        run: swift build --build-tests
+
+      # Every suite the package lists, each in its own bounded run (ci/test-suites): a suite added
+      # later runs without a list to edit, and one that runs no test fails the step. A shard runs
+      # every third suite of the sorted list from its own number, so each suite runs in one shard.
+      - name: Test
+        timeout-minutes: 15
+        env:
+          SAIL_FRAMES_OUT: ${{ runner.temp }}/frames
+        run: ci/test-suites "$RUNNER_TEMP/test-logs" ${{ matrix.shard }}/3
+
+      - name: What asked the system for an alert, when a step failed
+        if: ${{ failure() }}
+        run: ci/system-alerts asked 50
+
+      - name: Leave the frames and the test suites' logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sailapp-frames-and-test-logs-${{ github.sha }}-${{ matrix.shard }}
+          if-no-files-found: ignore
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/frames
+            ${{ runner.temp }}/test-logs
+
+  # The drive, in two parts that run beside each other, each on a Mac of its own: the workspaces run
+  # alone (544 s of the 825 s the whole drive's runs took on main's run 47928562082) and every other
+  # run (first, second, third, shots, sessions, kit and kit-rtl: 281 s). ci/drive takes the runs it
+  # is told (SAIL_DRIVE_RUNS) in its own order, and starts each from none of the app's settings
+  # but the second's, which stands on the first's and so is in the same part; the workspaces and
+  # sessions runs answer from the goldens and start with no host, so neither stands on another. A
+  # part saves this account's settings and puts them back, as the whole drive did. It bundles this
+  # commit's darwin sail, so it waits for `host`; a release does not drive.
+  drive:
+    name: SailApp drive (${{ matrix.part }})
+    needs: [changes, host]
+    if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.clients == 'true' && needs.host.result == 'success' }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: workspaces
+            runs: workspaces
+            refusal: false
+          - part: other-runs
+            runs: first second third shots sessions kit kit-rtl
+            refusal: true
+    defaults:
+      run:
+        working-directory: clients/SailApp
+    env:
+      SAIL_DRIVE_RUNS: ${{ matrix.runs }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Xcode
+        run: sudo xcode-select --switch /Applications/Xcode_26.3.app
+
+      # A release ships only a signed, notarized app: without the secrets it fails here, before
+      # anything is built, rather than publish an unsigned one.
+      - name: Signing on or off (all seven secrets, or none)
+        env:
+          RELEASE: ${{ inputs.release }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          mode=$(ci/signing)
+          if [[ $RELEASE == true && $mode != on ]]; then
+            echo "::error::A release ships only a signed, notarized app, and this run has none of the seven signing secrets."
+            exit 1
+          fi
+          echo "SIGNING=$mode" | tee -a "$GITHUB_ENV"
+
+      - name: A Metal device
+        run: |
+          cat > "$RUNNER_TEMP/device.swift" <<'SWIFT'
+          import Metal
+          guard let device = MTLCreateSystemDefaultDevice() else {
+              print("This runner has no Metal device. The app lane needs one: run it on GitHub's larger macOS runner (macos-15-xlarge).")
+              exit(1)
+          }
+          print("Metal device: \(device.name)")
+          SWIFT
+          swift "$RUNNER_TEMP/device.swift"
+          sw_vers -productVersion
+
+      # Before any window of the app's: the windowed suites and the drive need the front.
+      - name: No system alert comes in front of the app
+        run: ci/system-alerts off
+
+      - name: Keep SwiftPM's downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-app-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift', 'clients/SailApp/Package.swift') }}
+
+      - name: The darwin sail of this commit
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sail-darwin-arm64
+          path: ${{ runner.temp }}/sail
+
+      - name: For the bundle and this machine's own host
+        run: |
+          chmod +x "$RUNNER_TEMP/sail/sail"
+          echo "SAIL_BINARY=$RUNNER_TEMP/sail/sail" >> "$GITHUB_ENV"
+
+      - name: Release build and the drive build
+        run: |
+          swift build -c release
+          ci/bundle SailDrive "$RUNNER_TEMP/drive/Sail.app" "$SAIL_BINARY"
+
+      - name: Sign the drive build as the shipped app is signed
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+        run: ci/sign "$RUNNER_TEMP/drive/Sail.app"
+
+      - name: The bundled sail runs under the hardened runtime from inside the bundle
+        run: |
+          selftest=$("$RUNNER_TEMP/drive/Sail.app/Contents/Helpers/sail" _pty-selftest)
+          echo "$selftest"
+          grep -qx 'local-selftest: ok' <<< "$selftest"
+
+      # The system accent graphite first, so a view that took the system's accent would show it.
+      # Not in a release: the same commit's Clients run on main drives it, and the drive's first
+      # script judges timings (a flood, a blink, the main thread's waits) on which the next builds,
+      # so a slow runner must not cost a release its app. The bundled sail's own check above runs
+      # in a release too (the `shipped` job).
+      - name: Drive the app against this Mac's own host and two control planes
+        env:
+          SAIL_SIGNING: ${{ env.SIGNING }}
+        # The Dock hides, so every runner leaves windows the screen less its menu bar: AppKit keeps a
+        # window inside the screen's visible frame, and a runner whose Dock stood 2 pt taller cut the
+        # design's 684 pt window to 682. A person's Sail setting stands in this account's settings
+        # before the drive, and after it they must be exactly as they were, and no attach feeder may
+        # be left.
+        run: |
+          defaults write -g AppleAccentColor -int -1
+          defaults write com.apple.dock autohide -bool true
+          killall Dock
+          defaults write sh.standardapplied.sail drive.a-persons-setting -string kept
+          defaults export sh.standardapplied.sail "$RUNNER_TEMP/settings-before.plist"
+          ci/drive "$RUNNER_TEMP/drive/Sail.app" "$RUNNER_TEMP/drive-out"
+          defaults export sh.standardapplied.sail "$RUNNER_TEMP/settings-after.plist"
+          diff "$RUNNER_TEMP/settings-before.plist" "$RUNNER_TEMP/settings-after.plist" \
+            || { echo "the drive did not put this account's Sail settings back as they were" >&2; exit 1; }
+          if pgrep -U "$UID" -fx 'tail -f /dev/null'; then echo "the drive left its attach feeder running" >&2; exit 1; fi
+
+      # A second ci/drive on this account must start: get past its start-up checks (the account's Sail
+      # hosts and settings) to its first mktemp, which a stand-in ends with 3. One part holds this
+      # check, so the whole drive makes it once.
+      - name: A second drive on this account starts
+        if: ${{ matrix.refusal }}
+        run: |
+          stand_in=$(mktemp -d)
+          printf '#!/bin/sh\nexit 3\n' > "$stand_in/mktemp"
+          chmod +x "$stand_in/mktemp"
+          again=0
+          PATH="$stand_in:$PATH" ci/drive "$RUNNER_TEMP/drive/Sail.app" "$RUNNER_TEMP/drive-again" || again=$?
+          [[ $again == 3 ]] || { echo "a second ci/drive on this account did not start (exit $again)" >&2; exit 1; }
+
+      - name: What asked the system for an alert, when a step failed
+        if: ${{ failure() }}
+        run: ci/system-alerts asked 50
+
+      - name: Leave the drive's images and reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sailapp-drive-${{ github.sha }}-${{ matrix.part }}
+          if-no-files-found: ignore
+          retention-days: 14
+          path: ${{ runner.temp }}/drive-out
+
+      # One table a part: `app` joins them into the one the trend reads back.
+      - name: Leave the drive's figures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: drive-figures-${{ github.sha }}-${{ matrix.part }}
+          if-no-files-found: ignore
+          retention-days: 90
+          path: ${{ runner.temp }}/drive-out/figures.tsv
+
+      - name: Leave the window as the screen showed it, in both looks
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sailapp-screenshots-${{ github.sha }}-${{ matrix.part }}
+          if-no-files-found: ignore
+          retention-days: 14
+          path: ${{ runner.temp }}/drive-out/window
+
+  # The shipped app: the release build bundled with the darwin sail, signed, notarized, checked and
+  # left as one zip. A release calls the workflow for this job and the suites alone; it also bundles
+  # and signs the drive build it does not drive, so the bundled sail's own check under the hardened
+  # runtime runs there too.
+  shipped:
+    name: SailApp shipped app
     needs: [changes, host]
     # In a release the host job does not run (the release built its darwin sail), so the app runs
     # on its own condition rather than on the host's success.
@@ -450,7 +712,6 @@ jobs:
       run:
         working-directory: clients/SailApp
     env:
-      SAIL_RECORD_GOLDENS: ${{ inputs.record-goldens && '1' || '0' }}
       # The app's zip, and so its artifact, is named for this attempt of the run: a run's artifacts
       # outlive their attempt, and download-artifact keeps one artifact per name, the one with the
       # highest id, which need not be the newest. A re-run attempt's zip named as the first's was
@@ -559,26 +820,13 @@ jobs:
           chmod +x "$RUNNER_TEMP/sail/sail"
           echo "SAIL_BINARY=$RUNNER_TEMP/sail/sail" >> "$GITHUB_ENV"
 
-      - name: Build
-        run: swift build --build-tests
-
-      # Every suite the package lists, each in its own bounded run (ci/test-suites): a suite added
-      # later runs without a list to edit, and one that runs no test fails the step.
-      - name: Test
-        timeout-minutes: 15
-        env:
-          SAIL_FRAMES_OUT: ${{ runner.temp }}/frames
-        run: ci/test-suites "$RUNNER_TEMP/test-logs"
-
-      - name: Release build, the shipped app and the drive build
-        if: ${{ !cancelled() }}
+      - name: Release build and the shipped app
         run: |
           swift build -c release
           ci/bundle Sail "$RUNNER_TEMP/app/Sail.app" "$SAIL_BINARY"
-          ci/bundle SailDrive "$RUNNER_TEMP/drive/Sail.app" "$SAIL_BINARY"
 
-      - name: Sign the drive build as the shipped app is signed
-        if: ${{ !cancelled() }}
+      - name: The drive build, bundled and signed as the shipped app is signed (a release only)
+        if: ${{ inputs.release }}
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -587,50 +835,12 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
           APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
-        run: ci/sign "$RUNNER_TEMP/drive/Sail.app"
-
-      - name: The bundled sail runs under the hardened runtime from inside the bundle
-        if: ${{ !cancelled() }}
         run: |
+          ci/bundle SailDrive "$RUNNER_TEMP/drive/Sail.app" "$SAIL_BINARY"
+          ci/sign "$RUNNER_TEMP/drive/Sail.app"
           selftest=$("$RUNNER_TEMP/drive/Sail.app/Contents/Helpers/sail" _pty-selftest)
           echo "$selftest"
           grep -qx 'local-selftest: ok' <<< "$selftest"
-
-      # The system accent graphite first, so a view that took the system's accent would show it.
-      # Not in a release: the same commit's Clients run on main drives it, and the drive's first
-      # script judges timings (a flood, a blink, the main thread's waits) on which the next builds,
-      # so a slow runner must not cost a release its app. The bundled sail's own check above runs.
-      - name: Drive the app against this Mac's own host and two control planes
-        if: ${{ !cancelled() && !inputs.release }}
-        env:
-          SAIL_SIGNING: ${{ env.SIGNING }}
-        # The Dock hides, so every runner leaves windows the screen less its menu bar: AppKit keeps a
-        # window inside the screen's visible frame, and a runner whose Dock stood 2 pt taller cut the
-        # design's 684 pt window to 682. A person's Sail setting stands in this account's settings
-        # before the drive, and after it they must be exactly as they were, no attach feeder may be
-        # left, and a second ci/drive on this account must start: get past its start-up checks (the
-        # account's Sail hosts and settings) to its first mktemp, which a stand-in ends with 3.
-        run: |
-          defaults write -g AppleAccentColor -int -1
-          defaults write com.apple.dock autohide -bool true
-          killall Dock
-          defaults write sh.standardapplied.sail drive.a-persons-setting -string kept
-          defaults export sh.standardapplied.sail "$RUNNER_TEMP/settings-before.plist"
-          ci/drive "$RUNNER_TEMP/drive/Sail.app" "$RUNNER_TEMP/drive-out"
-          defaults export sh.standardapplied.sail "$RUNNER_TEMP/settings-after.plist"
-          diff "$RUNNER_TEMP/settings-before.plist" "$RUNNER_TEMP/settings-after.plist" \
-            || { echo "the drive did not put this account's Sail settings back as they were" >&2; exit 1; }
-          if pgrep -U "$UID" -fx 'tail -f /dev/null'; then echo "the drive left its attach feeder running" >&2; exit 1; fi
-          stand_in=$(mktemp -d)
-          printf '#!/bin/sh\nexit 3\n' > "$stand_in/mktemp"
-          chmod +x "$stand_in/mktemp"
-          again=0
-          PATH="$stand_in:$PATH" ci/drive "$RUNNER_TEMP/drive/Sail.app" "$RUNNER_TEMP/drive-again" || again=$?
-          [[ $again == 3 ]] || { echo "a second ci/drive on this account did not start (exit $again)" >&2; exit 1; }
-
-      - name: What asked the system for an alert, when a step failed
-        if: ${{ failure() }}
-        run: ci/system-alerts asked 50
 
       - name: Sign the shipped app with Developer ID
         if: env.SIGNING == 'on'
@@ -858,32 +1068,78 @@ jobs:
           fi
           echo "One unzip of the download gives Sail.app, whole."
 
-      - name: Leave the frames, the drive's images and reports, and the test suites' logs
+      - name: Leave the association file's report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: sailapp-frames-and-drive-${{ github.sha }}
+          name: sailapp-association-${{ github.sha }}
           if-no-files-found: ignore
           retention-days: 14
-          path: |
-            ${{ runner.temp }}/frames
-            ${{ runner.temp }}/drive-out
-            ${{ runner.temp }}/test-logs
+          path: ${{ runner.temp }}/drive-out/aasa.txt
+
+  # The one check named for the app lane: SailApp on macOS says that the suites, the drive and the
+  # shipped app all passed, and hands the release the shipped zip's artifact and digest. A job
+  # that needs another reads as skipped when that one fails, and a skipped check reads as passing,
+  # so this fails unless every part ended as it must: success, or skipped where nothing runs (a
+  # release builds its own darwin sail and drives nothing; a change no client lane reads runs none).
+  app:
+    name: SailApp on macOS
+    needs: [changes, host, tests, drive, shipped]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      artifact: ${{ needs.shipped.outputs.artifact }}
+      digest: ${{ needs.shipped.outputs.digest }}
+    steps:
+      # The drive's two parts each leave a table of figures; the trend reads one a run.
+      - name: The drive's figures, both parts
+        if: ${{ !inputs.release && needs.changes.outputs.clients == 'true' }}
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: drive-figures-${{ github.sha }}-*
+          path: ${{ runner.temp }}/figures
+
+      - name: Join them as one table
+        if: ${{ !inputs.release && needs.changes.outputs.clients == 'true' }}
+        run: |
+          shopt -s nullglob
+          tables=("$RUNNER_TEMP"/figures/*/figures.tsv)
+          (( ${#tables[@]} )) || { echo "No part left a table of figures."; exit 0; }
+          mkdir -p "$RUNNER_TEMP/joined"
+          { head -1 "${tables[0]}"; for table in "${tables[@]}"; do tail -n +2 "$table"; done; } > "$RUNNER_TEMP/joined/figures.tsv"
 
       - name: Leave the drive's figures, a small table the trend reads back
-        if: always()
+        if: ${{ !inputs.release && needs.changes.outputs.clients == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: drive-figures-${{ github.sha }}
           if-no-files-found: ignore
           retention-days: 90
-          path: ${{ runner.temp }}/drive-out/figures.tsv
+          path: ${{ runner.temp }}/joined/figures.tsv
 
-      - name: Leave the window as the screen showed it, in both looks
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: sailapp-screenshots-${{ github.sha }}
-          if-no-files-found: ignore
-          retention-days: 14
-          path: ${{ runner.temp }}/drive-out/window
+      - name: Every part ended as it must
+        env:
+          RELEASE: ${{ inputs.release }}
+          CLIENTS: ${{ needs.changes.outputs.clients }}
+          CHANGES: ${{ needs.changes.result }}
+          HOST: ${{ needs.host.result }}
+          TESTS: ${{ needs.tests.result }}
+          DRIVE: ${{ needs.drive.result }}
+          SHIPPED: ${{ needs.shipped.result }}
+        run: |
+          [[ $CHANGES == success ]] || { echo "::error::What the change touches ended $CHANGES, so the app is not proven."; exit 1; }
+          if [[ $RELEASE != true && $CLIENTS != true ]]; then
+            echo "Nothing the client lanes read changed (ci/changes), so none ran."
+            exit 0
+          fi
+          wanted_host=success wanted_drive=success
+          if [[ $RELEASE == true ]]; then wanted_host=skipped wanted_drive=skipped; fi
+          failed=0
+          for part in "the darwin sail:$HOST:$wanted_host" "the suites:$TESTS:success" "the drive:$DRIVE:$wanted_drive" "the shipped app:$SHIPPED:success"; do
+            IFS=: read -r name result wanted <<< "$part"
+            echo "$name: $result"
+            [[ $result == "$wanted" ]] || { echo "::error::$name ended $result, not $wanted, so the app is not proven."; failed=1; }
+          done
+          exit $failed

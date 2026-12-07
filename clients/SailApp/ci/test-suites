@@ -14,10 +14,22 @@
 # alone): every thread of it is sampled into the logs and it is ended. Then the window server is
 # asked whether it answers a new process (ci/window-server); when it does not, no later suite runs,
 # as each would only wait on it until its own alarm, and this fails at once saying so.
+# With SHARD/SHARDS (2/3) it runs one part of the sorted list of suites: the suite at position P
+# (from 0) belongs to shard P mod SHARDS + 1, so every listed suite is in exactly one shard, one
+# added later too. A shard makes every check above of its own suites, and the checks of the
+# machine and of a test outside any suite of the whole list, which each shard makes alike. Without
+# it, every suite runs.
 set -uo pipefail
 
-[[ $# -eq 1 ]] || { echo "usage: ci/test-suites LOGDIR" >&2; exit 2; }
+[[ $# -ge 1 && $# -le 2 ]] || { echo "usage: ci/test-suites LOGDIR [SHARD/SHARDS]" >&2; exit 2; }
 readonly logs=$1
+shard=1 shards=1
+if [[ $# -eq 2 ]]; then
+  [[ $2 =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] && (( BASH_REMATCH[1] <= BASH_REMATCH[2] )) \
+    || { echo "ci/test-suites: $2 is not SHARD/SHARDS, with SHARD from 1 to SHARDS" >&2; exit 2; }
+  shard=${BASH_REMATCH[1]} shards=${BASH_REMATCH[2]}
+fi
+readonly shard shards
 mkdir -p "$logs"
 "$(dirname "$0")/window-server-check" || exit 1
 "$(dirname "$0")/drive-check" || exit 1
@@ -43,6 +55,13 @@ outlived() {
 tests=$(swift test list --skip-build)
 listed=$(sed -nE 's#^([A-Za-z0-9_]+\.[A-Za-z0-9_]+)/.*#\1#p' <<< "$tests" | sort -u)
 [[ -n $listed ]] || { echo "ci/test-suites: the package lists no test suite" >&2; exit 1; }
+total=$(wc -w <<< "$listed" | tr -d ' ')
+part=
+if (( shards > 1 )); then
+  part=" (shard $shard of $shards, of the $total the package lists)"
+  listed=$(LC_ALL=C sort <<< "$listed" | awk -v shard="$shard" -v shards="$shards" '(NR - 1) % shards == shard - 1')
+  [[ -n $listed ]] || { echo "ci/test-suites: shard $shard of $shards holds no suite of the $total the package lists" >&2; exit 1; }
+fi
 
 failed=0
 ran=()
@@ -105,5 +124,5 @@ for suite in "${ran[@]}"; do
 done
 "$(dirname "$0")/../../SailKit/scripts/ends" "$logs"/*.events || failed=1
 unrun=$(comm -23 <(sort <<< "$listed") <(printf '%s\n' "${ran[@]}" | sort) | paste -sd ' ' -)
-echo "ci/test-suites: ${#ran[@]} of $(wc -w <<< "$listed" | tr -d ' ') suites ran: ${ran[*]}${unrun:+; not run: $unrun}"
+echo "ci/test-suites: ${#ran[@]} of $(wc -w <<< "$listed" | tr -d ' ') suites ran$part: ${ran[*]}${unrun:+; not run: $unrun}"
 exit $failed
