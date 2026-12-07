@@ -312,7 +312,7 @@ class EngagementLifecycleTest {
     var ops = operations(shell());
     seedSpec("auth");
 
-    for (var mode : java.util.Arrays.asList(null, "read-only")) {
+    for (var mode : java.util.Arrays.asList(null, "read_only")) {
       var refused =
           assertThrows(
               ApiException.class,
@@ -368,7 +368,7 @@ class EngagementLifecycleTest {
     var launch =
         Actor.call(
             new Actor(HANDLE, Role.ADMIN, Actor.Lane.CLI),
-            () -> ops.engage("auth", "claude-code", "read-only", null, false, HANDLE));
+            () -> ops.engage("auth", "claude-code", "read_only", null, false, HANDLE));
 
     var engagement = stored("auth");
     assertEquals("read_only", engagement.mode());
@@ -386,7 +386,7 @@ class EngagementLifecycleTest {
             () ->
                 Actor.call(
                     new Actor(HANDLE, Role.ADMIN, Actor.Lane.CLI),
-                    () -> ops.engage("auth", "codex", "read-only", null, false, HANDLE)));
+                    () -> ops.engage("auth", "codex", "read_only", null, false, HANDLE)));
 
     assertEquals(ErrorCode.BAD_REQUEST, refusal.failure().errorCode());
     assertNull(stored("auth"));
@@ -494,7 +494,7 @@ class EngagementLifecycleTest {
               new Actor(HANDLE, Role.ADMIN, Actor.Lane.CLI),
               () ->
                   sailOps.addRoomMember(
-                      "auth", new EngageRequest("codex", "read-only", null, false), HANDLE));
+                      "auth", new EngageRequest("codex", "read_only", null, false), HANDLE));
       assertTrue(refused instanceof Result.Failure<EngageResponse>);
 
       var membersAdd =
@@ -562,7 +562,7 @@ class EngagementLifecycleTest {
     seedSpec("auth");
     Actor.call(
         new Actor(HANDLE, Role.ADMIN, Actor.Lane.CLI),
-        () -> ops.engage("auth", "claude-code", "read-only", null, false, HANDLE));
+        () -> ops.engage("auth", "claude-code", "read_only", null, false, HANDLE));
 
     var dismissed =
         Actor.call(
@@ -738,7 +738,7 @@ class EngagementLifecycleTest {
     var launch =
         Actor.call(
             new Actor(HANDLE, Role.ADMIN, Actor.Lane.CLI),
-            () -> ops.engage("chat-room", "claude-code", "read-only", null, false, HANDLE));
+            () -> ops.engage("chat-room", "claude-code", "read_only", null, false, HANDLE));
     assertEquals("read_only", launch.mode());
     assertNotNull(roomMember("chat-room"), "the collaborator is seated on the room row");
     assertEquals(1, ofType(Event.WellKnownTypes.SPEC_ENGAGED).size());
@@ -790,7 +790,7 @@ class EngagementLifecycleTest {
             () ->
                 Actor.call(
                     new Actor(HANDLE, Role.ADMIN, Actor.Lane.CLI),
-                    () -> ops.engage("picky-room", "codex", "read-only", null, false, HANDLE)));
+                    () -> ops.engage("picky-room", "codex", "read_only", null, false, HANDLE)));
     assertEquals(ErrorCode.BAD_REQUEST, codexReadOnly.failure().errorCode());
     assertNull(roomMember("picky-room"), "no refused engage seats anyone");
   }
@@ -874,7 +874,7 @@ class EngagementLifecycleTest {
     seedSpec("auth");
     Actor.call(
         new Actor(HANDLE, Role.ADMIN, Actor.Lane.CLI),
-        () -> ops.engage("auth", "claude-code", "read-only", null, false, HANDLE));
+        () -> ops.engage("auth", "claude-code", "read_only", null, false, HANDLE));
     assertNotNull(roomMember("auth"));
 
     Actor.call(new Actor(HANDLE, Role.ADMIN, Actor.Lane.CLI), () -> ops.disengage("auth", HANDLE));
@@ -913,7 +913,7 @@ class EngagementLifecycleTest {
 
     Actor.call(
         new Actor(HANDLE, Role.ADMIN, Actor.Lane.CLI),
-        () -> ops.engage("auth", "claude-code", "read-only", null, false, HANDLE));
+        () -> ops.engage("auth", "claude-code", "read_only", null, false, HANDLE));
     var members = ops.roomMembers("auth");
     assertEquals(1, members.size());
     assertEquals("claude-code", members.getFirst().agent());
@@ -969,7 +969,7 @@ class EngagementLifecycleTest {
     seedSpec("auth");
     Actor.call(
         new Actor(HANDLE, Role.ADMIN, Actor.Lane.CLI),
-        () -> ops.engage("auth", "claude-code", "read-only", null, false, HANDLE));
+        () -> ops.engage("auth", "claude-code", "read_only", null, false, HANDLE));
     roomStore.updateRoster("auth", null);
 
     assertNull(

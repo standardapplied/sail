@@ -242,7 +242,7 @@ class LiveMemberDisplacementTest {
 
   @Test
   void aClaimABuildHoldsIsRefusedAndNoMemberIsTouched() {
-    var process = room.prompted(LOUNGE, "read-only", "first");
+    var process = room.prompted(LOUNGE, "read_only", "first");
     room.says(process, Lines.init("sess-1"), Lines.delta("One"), Lines.result("One"));
     var build = build(null);
 
@@ -356,7 +356,7 @@ class LiveMemberDisplacementTest {
    */
   @Test
   void aTerminalInTheSpecsWorkspaceOnTheMembersSessionStartsNoSecondProcessUntilItEnds() {
-    var process = room.prompted(SPEC, "read-only", "first");
+    var process = room.prompted(SPEC, "read_only", "first");
     room.says(process, Lines.init("sess-1"), Lines.delta("One"), Lines.result("One"));
     process.onClose(() -> process.exits(0));
     room.sail.dispatching().endLiveMember(process.runId, "displaced by a terminal");
@@ -387,7 +387,7 @@ class LiveMemberDisplacementTest {
     room.container.holds(SPEC);
     room.container.terminalOpened();
 
-    room.prompted(SPEC, "read-only", "first");
+    room.prompted(SPEC, "read_only", "first");
 
     assertEquals(1, room.processes.starts.size(), "the member's own turn starts");
     assertTrue(room.container.terminalOpen(), "and the terminal is left as it is");
@@ -1045,7 +1045,7 @@ class LiveMemberDisplacementTest {
     room.impatient();
     room.room("second-room");
     var first = idleMember(LOUNGE);
-    var second = room.prompted("second-room", "read-only", "hello");
+    var second = room.prompted("second-room", "read_only", "hello");
     assertNotEquals(first.runId, second.runId, "two members, each with a reader");
     for (var process : List.of(first, second)) {
       process.holdsItsEnd();

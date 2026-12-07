@@ -35,13 +35,13 @@ import org.junit.jupiter.api.Timeout;
 
 /**
  * {@code sail upgrade} as a box takes it. The box is an incus system container — systemd, root,
- * sshd — provisioned by the build under test the real way, then upgraded with {@code sail upgrade
- * --binary} to a second build of the same release (the candidate with one byte appended, so its
- * bytes differ and the install is real): the install, the new binary's migrate, the {@code
- * sail-api} restart and the pty host's live handoff, end to end. Root's control plane under {@code
- * /var/lib/sail} is main; the user {@code mady} is a node syncing through the {@code sail} user's
- * forced command, so the gateway lane crosses the upgrade too. The second build runs from a staged
- * path of its own, so host state that names the binary it ran from shows.
+ * sshd — provisioned the real way by the release {@code .github/released-tag} pins, the oldest an
+ * upgrade starts from, then upgraded with that release's own {@code sail upgrade --binary} to the
+ * build under test: the install, the new binary's migrate walking the release's schema to this one,
+ * the {@code sail-api} restart and the pty host's live handoff, end to end. Root's control plane
+ * under {@code /var/lib/sail} is main; the user {@code mady} is a node syncing through the {@code
+ * sail} user's forced command, so the gateway lane crosses the upgrade too. The build under test
+ * runs from a staged path of its own, so host state that names the binary it ran from shows.
  */
 @Timeout(value = 8, unit = TimeUnit.MINUTES)
 class UpgradeE2EIT extends AbstractIncusIT {
@@ -52,6 +52,7 @@ class UpgradeE2EIT extends AbstractIncusIT {
   private static final String NOT_SAIL = "/root/staged/not-sail";
   private static final String DB = "/var/lib/sail/sail.db";
   private static final String REHEARSAL = "/root/rehearsal";
+  private static final String PROJECT = "harbor";
   private static final String NODE = "mady";
   private static final String NODE_DB = "/home/mady/.sail/sail.db";
   private static final String SERVER = "http://127.0.0.1:7070";
@@ -97,25 +98,27 @@ class UpgradeE2EIT extends AbstractIncusIT {
       set -e
       for n in 1 2 3; do
         printf '# Seed %%s\\n\\nKept across the upgrade.\\n' "$n" > /tmp/seed-$n.md
-        sail spec create --server %s --id seed-$n --title "Seed $n" -p demo \\
+        sail spec create --server %s --id seed-$n --title "Seed $n" -p %s \\
           --body-file /tmp/seed-$n.md
       done
       """
-          .formatted(SERVER);
+          .formatted(SERVER, PROJECT);
 
   @Test
   void aBoxUpgradesToAnotherBuildKeepingItsDataServicesAndSessions() throws Exception {
-    var candidate = NativeBinaries.requireOrSkip("the upgrade end to end").candidate();
+    var binaries = NativeBinaries.requireOrSkip("the upgrade end to end");
     ensureIncusOrSkip();
     try {
       launchPrepared(BOX);
       UserUnitFixture.await(this::booted, "the box's systemd to finish booting");
-      push(candidate, INSTALLED);
-      push(candidate, STAGED);
-      rootOk("printf '\\n' >> " + STAGED);
+      push(binaries.released(), INSTALLED);
+      push(binaries.candidate(), STAGED);
       rootOk(PROVISION_MAIN);
-      assertEquals("0", query("SELECT count(*) FROM projects"), "a new main holds no project");
-      rootOk("sail project create demo --image ubuntu/24.04");
+      assertEquals(
+          Integer.toString(SchemaManager.BASELINE_VERSION),
+          query("SELECT max(version) FROM schema_version"),
+          "the release an upgrade starts from made this database");
+      rootOk("sail project create " + PROJECT + " --image ubuntu/24.04");
       provisionNode();
       seed();
       var socket = ptyProxy();
@@ -252,7 +255,7 @@ class UpgradeE2EIT extends AbstractIncusIT {
       assertEquals(candidate, sha("/proc/" + pid + "/exe"), unit + " runs the candidate");
     }
     awaitListening("sail-api");
-    var listed = ok(List.of("sail", "spec", "list", "--server", SERVER, "-p", "demo"));
+    var listed = ok(List.of("sail", "spec", "list", "--server", SERVER, "-p", PROJECT));
     for (var n = 1; n <= 3; n++) {
       assertTrue(listed.contains("seed-" + n), listed);
     }
@@ -304,13 +307,15 @@ class UpgradeE2EIT extends AbstractIncusIT {
     nodeOk(
         """
         printf 'from the node\\n' > ~/node.txt
-        sail project files add -p demo ~/node.txt --as node.txt
+        sail project files add -p %s ~/node.txt --as node.txt
         sail sync
-        """);
+        """
+            .formatted(PROJECT));
 
     assertEquals(List.of(), NativeFleet.jsonList(nodeOk("sail conflicts --json")));
     assertEquals(List.of(), NativeFleet.jsonList(rootOk("sail conflicts --json")));
-    assertEquals("1", query("SELECT count(*) FROM project_files WHERE id = 'demo/node.txt'"));
+    assertEquals(
+        "1", query("SELECT count(*) FROM project_files WHERE id = '" + PROJECT + "/node.txt'"));
     assertEquals(query(SPECS), nodeQuery(SPECS));
   }
 

@@ -521,12 +521,10 @@ is an earlier offer's when the recorded one never reached it.
 ### The wire: sync protocol 9
 
 A session opens with `hello` (protocol, build, box id) and is `welcome`d or `refuse`d once: a node
-on another protocol is refused: told to upgrade main first when its protocol is newer and, when
-it is older, to upgrade when its hello names a 0.58 release, whose database an upgrade converts,
-and to reinstall itself otherwise (protocol 8's run and spec snapshots carry cost and times,
-protocol 9's runs the login they started with and who dispatched them, and no other database
-before it is converted; protocol 4 spans 0.44.1 to 0.58.0, so the version, not the protocol,
-tells). The `welcome` always names the handle main authenticated the
+on another protocol is refused: told to upgrade main first when its protocol is newer and to
+reinstall itself when it is older (protocol 8's run and spec snapshots carry cost and times,
+protocol 9's runs the login they started with and who dispatched them, and a database from before
+them is not converted). The `welcome` always names the handle main authenticated the
 session as and main's `limits.file_max`, and a welcome missing either is a protocol failure; the
 node enforces the lower of its own limit and main's before a file ever reaches a sync, and a node
 whose configured sync handle is blank or another does nothing that round (`NodeRound.begin`). It

@@ -61,15 +61,6 @@ class RosterTest {
   }
 
   @Test
-  void theLegacySingleEngagementSpellingNormalizesThroughTheMember() {
-    var read =
-        Roster.fromJson(
-            "[{\"agent\":\"claude-code\",\"mode\":\"read-only\",\"engaged_at\":\"t0\"}]");
-
-    assertEquals("read_only", read.standing().mode(), "legacy read-only normalizes on read");
-  }
-
-  @Test
   void aSoloRosterRejectsANullMember() {
     assertThrows(IllegalArgumentException.class, () -> Roster.solo(null));
   }

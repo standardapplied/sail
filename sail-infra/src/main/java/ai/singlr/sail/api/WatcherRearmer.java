@@ -34,8 +34,8 @@ import java.util.function.Supplier;
  * arm guardrails over a session that was never meant to have them. Relaunching is unit-or-nothing
  * ({@link WatcherSpawner#spawnUnitForRun}); where systemd is unavailable the relaunch is empty and
  * the missed-stop sweep still replays the stop when the agent ends. A session whose agent unit is
- * already dead is that sweep's job, not this one's, and a legacy row with no recorded unit has
- * nothing to supervise.
+ * already dead is that sweep's job, not this one's, and a row with no recorded unit has nothing to
+ * supervise.
  */
 public final class WatcherRearmer implements AutoCloseable {
 

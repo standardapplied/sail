@@ -33,13 +33,6 @@ class EngagementTest {
   }
 
   @Test
-  void aLegacyHyphenatedModeNormalizesToTheCanonicalSpelling() {
-    var engagement = Engagement.of("claude-code", "read-only", null, "2026-08-18T00:00:00Z");
-    assertEquals("read_only", engagement.mode());
-    assertEquals("read_only", Engagement.fromJson(engagement.toJson()).mode());
-  }
-
-  @Test
   void validationFailsLoud() {
     assertThrows(
         IllegalArgumentException.class,
@@ -55,7 +48,7 @@ class EngagementTest {
   void jsonRoundTripsIncludingAbsentModel() {
     var full = Engagement.of("codex", "full", null, "2026-08-18T01:02:03Z");
     assertEquals(full, Engagement.fromJson(full.toJson()));
-    var readOnly = Engagement.of("claude-code", "read-only", "opus", "2026-08-18T01:02:03Z");
+    var readOnly = Engagement.of("claude-code", "read_only", "opus", "2026-08-18T01:02:03Z");
     assertEquals(readOnly, Engagement.fromJson(readOnly.toJson()));
   }
 

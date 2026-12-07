@@ -1187,7 +1187,7 @@ class RoomWakeLaunchTest {
                   List.of(),
                   spec.repos()));
         });
-    engage("auth", "claude-code", "read-only");
+    engage("auth", "claude-code", "read_only");
 
     var refused = assertThrows(ApiException.class, () -> ops.startRoomRun("acme", "auth", HANDLE));
 
@@ -1244,7 +1244,7 @@ class RoomWakeLaunchTest {
   void anEngagedReadOnlyTurnKeepsTheRoomContractAndRunsBesideTheBuild() throws Exception {
     var ops = operations(liveAgentShell());
     seedSpec("auth");
-    engage("auth", "claude-code", "read-only");
+    engage("auth", "claude-code", "read_only");
     var live = DateTimeUtils.newId().toString();
     Acting.system(
         () ->

@@ -239,7 +239,7 @@ class WatcherRearmerTest {
   }
 
   @Test
-  void aLegacyRowWithNoRecordedUnitHasNothingToSupervise() {
+  void aRowWithNoRecordedUnitHasNothingToSupervise() {
     session("", "adhoc", null, false);
     var probes = new AtomicInteger();
 

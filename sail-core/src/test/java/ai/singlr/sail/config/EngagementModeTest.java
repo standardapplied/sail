@@ -13,9 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 /**
- * EngagementMode is the one spelling of a room agent's access level. Its {@code wire()} is the
- * canonical snake_case form every surface now emits; {@code of} still accepts the legacy hyphenated
- * {@code read-only} so a stored engagement written before the unification reads back correctly.
+ * EngagementMode is the one spelling of a room agent's access level: its {@code wire()} is the
+ * snake_case form every surface emits and {@code of} reads.
  */
 class EngagementModeTest {
 
@@ -32,15 +31,11 @@ class EngagementModeTest {
   }
 
   @Test
-  void ofStillAcceptsTheLegacyHyphenatedReadOnly() {
-    assertEquals(EngagementMode.READ_ONLY, EngagementMode.of("read-only"));
-  }
-
-  @Test
   void ofRejectsBlankOrUnknown() {
     assertThrows(IllegalArgumentException.class, () -> EngagementMode.of(""));
     assertThrows(IllegalArgumentException.class, () -> EngagementMode.of(null));
     assertThrows(IllegalArgumentException.class, () -> EngagementMode.of("halfway"));
+    assertThrows(IllegalArgumentException.class, () -> EngagementMode.of("read-only"));
   }
 
   @Test

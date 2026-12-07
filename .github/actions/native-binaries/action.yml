@@ -1,7 +1,8 @@
 name: Native binaries
 description: >
-  Fetches the released binary .github/released-tag pins and builds the native image under test,
-  each smoke-tested: the two inputs of every test that upgrades a fleet's release to this build.
+  Fetches the released binary .github/released-tag pins, the oldest release an upgrade starts
+  from, and builds the native image under test, each smoke-tested: the two inputs of every test
+  that upgrades that release to this build.
   The image is kept in the cache under everything it is built from (the main sources and
   resources, the poms, this action, the optimization level and the GraalVM build), so a commit
   that changes none of them, one that changes only tests or CI, takes the image built from the
@@ -33,7 +34,7 @@ runs:
         pin=.github/released-tag
         tag="$(tr -d '[:space:]' < "$pin")"
         if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-          echo "::error file=$pin::$pin holds '$tag', not a release tag. Set it to one line such as v0.46.4."
+          echo "::error file=$pin::$pin holds '$tag', not a release tag. Set it to one line such as v0.82.3."
           exit 1
         fi
         mkdir -p "$RUNNER_TEMP/released"

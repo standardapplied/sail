@@ -94,7 +94,7 @@ class RoomWakePromptTest {
 
   @Test
   void anEngagedReadOnlyTurnIsAContinuingConversationNotAVisit() {
-    var engagement = Engagement.of("claude-code", "read-only", null, "2026-08-18T00:00:00Z");
+    var engagement = Engagement.of("claude-code", "read_only", null, "2026-08-18T00:00:00Z");
 
     var built = RoomWakePrompt.build(spec(), "body", List.of(), false, engagement);
 

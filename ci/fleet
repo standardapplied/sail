@@ -34,7 +34,7 @@ usage() {
   cat >&2 <<'EOF'
 Usage:
   ci/fleet run VERSION [--upgrade-to TARGET] [--group GROUP]...
-                                fresh fleets on release VERSION (e.g. 0.59.0), one per group of scenarios
+                                fresh fleets on release VERSION (e.g. 0.82.3), one per group of scenarios
                                 (access, storage, rebuilt), all at once, every scenario, one report;
                                 a fleet goes down when all its checks pass and is kept when one fails;
                                 --group runs only the groups named; with --upgrade-to, projects (and, in
@@ -173,7 +173,7 @@ Usage:
   ci/fleet upgrade RUN TARGET [FROM]
                                 upgrade main, then every node, to TARGET, and check that the projects
                                 and the conflicts scenario's spec and conversation held; refused from FROM
-                                across a release whose schema no older database opens (0.68.0),
+                                across a release whose schema no older database opens (0.79.0),
                                 where boxes are installed fresh (run passes its VERSION as FROM)
   ci/fleet ssh RUN BOX COMMAND  run COMMAND on BOX as the operator account
   ci/fleet list                 every fleet VM and detached fleet disk in the project, with its age

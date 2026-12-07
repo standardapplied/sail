@@ -47,14 +47,6 @@ class CleanupScriptsTest {
   }
 
   @Test
-  void legacyCronPatternMatchesOldPruneCommand() {
-    var legacy = CleanupScripts.legacyCronPattern();
-    var oldCron = "0 * * * * podman system prune -f --filter \"until=1h\" >/dev/null 2>&1";
-
-    assertTrue(oldCron.contains(legacy));
-  }
-
-  @Test
   void containerCleanupHandlesStoppedContainers() {
     var script = CleanupScripts.containerCleanupScript();
 
@@ -68,23 +60,12 @@ class CleanupScriptsTest {
   }
 
   @Test
-  void buildUpgradedCrontabRemovesLegacyLine() {
-    var oldCron = "0 * * * * podman system prune -f --filter \"until=1h\" >/dev/null 2>&1\n";
-
-    var result = CleanupScripts.buildUpgradedCrontab(oldCron);
-
-    assertFalse(result.contains("podman system prune"));
-    assertTrue(result.contains(CleanupScripts.CONTAINER_CLEANUP_PATH));
-  }
-
-  @Test
   void buildUpgradedCrontabPreservesOtherEntries() {
-    var oldCron = "30 2 * * * /usr/local/bin/backup.sh\n0 * * * * podman system prune -f\n";
+    var oldCron = "30 2 * * * /usr/local/bin/backup.sh\n";
 
     var result = CleanupScripts.buildUpgradedCrontab(oldCron);
 
     assertTrue(result.contains("backup.sh"));
-    assertFalse(result.contains("podman system prune"));
     assertTrue(result.contains(CleanupScripts.CONTAINER_CLEANUP_PATH));
   }
 

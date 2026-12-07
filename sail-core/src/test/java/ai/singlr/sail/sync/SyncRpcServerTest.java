@@ -296,22 +296,11 @@ class SyncRpcServerTest {
         "nothing is served to it");
   }
 
-  /**
-   * Review 2, finding 2: protocol 4 spans 0.44.1 to 0.58.0, and an upgrade converts only 0.58's
-   * database, so the hello's version decides: a 0.58 box is told to upgrade, and every other box on
-   * an older protocol, a 0.57 on protocol 4 as much as a 0.67 on 7, to reinstall.
-   */
   @Test
-  void onlyA058BoxOnAnOlderProtocolIsToldToUpgradeEveryOtherToReinstall() throws Exception {
-    var upgrade =
-        Remedy.of(
-            "this main speaks sync protocol 9, not 4: upgrade to dev: ", Remedy.sail("upgrade"));
-
-    assertEquals(upgrade, refusedAtHello(new SyncWire.Hello(4, "0.58.0", "b")));
-    assertEquals(upgrade, refusedAtHello(new SyncWire.Hello(4, "0.58.3", "b")));
+  void everyBoxOnAnOlderProtocolIsToldToReinstallWhateverItsRelease() throws Exception {
     for (var hello :
         List.of(
-            new SyncWire.Hello(4, "0.57.0", "b"),
+            new SyncWire.Hello(4, "0.58.0", "b"),
             new SyncWire.Hello(4, "0.44.1", "b"),
             new SyncWire.Hello(4, null, "b"),
             new SyncWire.Hello(7, "0.59.0", "b"),

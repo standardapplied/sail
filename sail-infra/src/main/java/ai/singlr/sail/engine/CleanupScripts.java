@@ -58,10 +58,10 @@ public final class CleanupScripts {
   }
 
   /**
-   * Builds an upgraded crontab: drops the legacy {@code podman system prune} line and any prior
-   * cleanup-script line (whatever its cadence), then appends the current {@link #cronLine()}.
-   * Idempotent and cadence-correcting — re-running converges on exactly one current line, so an
-   * older box upgrades from the hourly cadence to the 15-minute one without duplicating entries.
+   * Builds an upgraded crontab: drops any prior cleanup-script line (whatever its cadence), then
+   * appends the current {@link #cronLine()}. Idempotent and cadence-correcting — re-running
+   * converges on exactly one current line, so an older box upgrades from the hourly cadence to the
+   * 15-minute one without duplicating entries.
    *
    * @param existingCron the current crontab content (may be empty)
    * @return the updated crontab content
@@ -70,16 +70,8 @@ public final class CleanupScripts {
     var cleaned =
         existingCron
             .lines()
-            .filter(l -> !l.contains(legacyCronPattern()) && !l.contains(CONTAINER_CLEANUP_PATH))
+            .filter(l -> !l.contains(CONTAINER_CLEANUP_PATH))
             .reduce("", (a, b) -> a.isEmpty() ? b : a + "\n" + b);
     return (cleaned.isEmpty() ? "" : cleaned + "\n") + cronLine();
-  }
-
-  /**
-   * Returns the legacy cron pattern used by older versions, for detection and replacement during
-   * upgrades.
-   */
-  static String legacyCronPattern() {
-    return "podman system prune";
   }
 }

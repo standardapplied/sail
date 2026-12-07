@@ -570,7 +570,7 @@ class LiveMemberTest {
 
   @Test
   void aMemberLeavingItsRoomNoLongerAnswersForIt() {
-    var process = room.prompted(SPEC, "read-only", "first");
+    var process = room.prompted(SPEC, "read_only", "first");
     room.says(process, Lines.init("sess-1"), Lines.delta("One"));
     var asLeaving = new AtomicReference<Map<String, Object>>();
     room.container.beforeGit(() -> asLeaving.set(state()));

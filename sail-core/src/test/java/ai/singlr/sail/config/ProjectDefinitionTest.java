@@ -979,16 +979,6 @@ class ProjectDefinitionTest {
   }
 
   @Test
-  void aMembersLegacyReadOnlySpellingReadsAsTheWireForm() {
-    var config =
-        ProjectDefinition.fromMap(
-            YamlUtil.parseMap(
-                "name: acme\nagent:\n  type: claude-code\n  member:\n    mode: read-only\n"));
-
-    assertEquals("read_only", config.agent().projectMember().mode());
-  }
-
-  @Test
   void aBlankMemberFallsBackToEveryDefault() {
     var config =
         ProjectDefinition.fromMap(

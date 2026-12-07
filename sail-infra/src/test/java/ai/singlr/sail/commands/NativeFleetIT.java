@@ -11,6 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.engine.ClosesWhatItOpens;
+import ai.singlr.sail.store.SchemaManager;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -32,6 +34,7 @@ class NativeFleetIT {
 
   private static final int BODY_BYTES = 48_000;
   private static final int CUT_AFTER_BYTES = 3_000_000;
+  private static final String SCHEMA_VERSION = "SELECT max(version) FROM schema_version";
 
   private Map<String, Object> before;
 
@@ -49,53 +52,69 @@ class NativeFleetIT {
     ClosesWhatItOpens.assertClosed("a closed fleet", before);
   }
 
+  /**
+   * The upgrade every box takes: a main and its node installed from the release {@code
+   * .github/released-tag} pins, the oldest an upgrade starts from, are upgraded to this build, main
+   * first, and each keeps every row it held while its schema is walked to this release's. The node
+   * still on that release syncs with the upgraded main meanwhile.
+   */
   @Test
-  void a058FleetConvertsMainThenItsNodeKeepingProjectsFilesAndOpenWorkOnly() throws Exception {
+  void aFleetOnTheOldestUpgradableReleaseUpgradesMainThenItsNodeKeepingWhatEachHeld()
+      throws Exception {
     try (var fleet = NativeFleet.openOrSkip()) {
       var main = fleet.main("uday", fleet.released());
       var mady = fleet.node("mady", fleet.released());
       main.serving(
           () -> {
-            main.createSpecs("open", 2, BODY_BYTES);
-            main.createSpecs("closed", 1, BODY_BYTES);
-            main.apiOk("spec", "update", "closed-1", "--status", "archived");
-            main.apiOk("spec", "update", "open-1", "--assignee", "mady");
-            main.apiOk("spec", "comment", "open-1", "--body", "kept with its spec");
-            main.apiOk("spec", "comment", "closed-1", "--body", "dropped with its spec");
+            main.createSpecs("seed", 3, BODY_BYTES);
+            main.apiOk("spec", "update", "seed-1", "--assignee", "mady");
+            main.apiOk("spec", "comment", "seed-1", "--body", "kept with its spec");
             main.shOk("printf 'echo up\\n' > /tmp/setup.sh && chmod 755 /tmp/setup.sh");
             main.sailOk(
                 "project", "files", "add", "-p", "demo", "/tmp/setup.sh", "--as", "setup.sh");
           });
       mady.sailOk("sync");
-      assertEquals(
-          "closed-1\nopen-1\nopen-2", mady.query("SELECT id FROM specs ORDER BY id").strip());
+      fleet.assertConverged(mady);
+      var floor = Integer.toString(SchemaManager.BASELINE_VERSION);
+      var current = Integer.toString(SchemaManager.CURRENT_VERSION);
+      assertEquals(floor, main.query(SCHEMA_VERSION).strip(), "main starts on the release");
+      assertEquals(floor, mady.query(SCHEMA_VERSION).strip(), "the node starts on the release");
+      var mainHeld = held(main);
+      assertEquals("3", mainHeld.get("specs.count"));
+      assertTrue(mainHeld.get("messages").contains("kept with its spec"), mainHeld::toString);
 
-      var converted = main.upgrade(fleet.candidate());
+      main.upgrade(fleet.candidate());
 
-      assertTrue(converted.contains("from Sail 0.58. Kept"), converted);
-      assertEquals("open-1\nopen-2", main.query("SELECT id FROM specs ORDER BY id").strip());
-      var notYet = mady.sail("sync");
-      assertNotEquals(0, notYet.exit(), notYet::output);
-      assertTrue(notYet.output().contains("upgrade"), notYet::output);
-
-      var node = mady.upgrade(fleet.candidate());
+      assertEquals(current, main.query(SCHEMA_VERSION).strip());
+      assertEquals(mainHeld, held(main), "main keeps what it held");
       mady.sailOk("sync");
+      fleet.assertConverged(mady);
+      var nodeHeld = held(mady);
+      assertEquals(mainHeld, nodeHeld, "the node on the release holds what main holds");
 
-      assertTrue(node.contains("from Sail 0.58 as a node"), node);
-      assertEquals("open-1\nopen-2", mady.query("SELECT id FROM specs ORDER BY id").strip());
-      assertEquals("kept with its spec", mady.query("SELECT body FROM room_messages").strip());
-      assertEquals(
-          main.query("SELECT id, content_hash, size, mode FROM project_files ORDER BY id"),
-          mady.query("SELECT id, content_hash, size, mode FROM project_files ORDER BY id"));
+      mady.upgrade(fleet.candidate());
+
+      assertEquals(current, mady.query(SCHEMA_VERSION).strip());
+      assertEquals(nodeHeld, held(mady), "the node keeps what it held");
+      mady.sailOk("sync");
       fleet.assertConverged(mady);
       fleet.assertHeadsAgree(mady);
 
-      fleet.offline(mady, () -> mady.retitle("open-1", "edited on the node"));
+      fleet.offline(mady, () -> mady.retitle("seed-1", "edited on the node"));
       mady.sailOk("sync");
 
-      assertEquals("edited on the node", main.title("open-1"));
+      assertEquals("edited on the node", main.title("seed-1"));
       fleet.assertConverged(mady);
     }
+  }
+
+  /** What a box holds that an upgrade must keep: every synced row, message and shared file. */
+  private static Map<String, String> held(NativeFleet.Box box) throws Exception {
+    var held = new LinkedHashMap<>(box.replicated());
+    held.put("messages", box.query("SELECT room_id, body FROM room_messages ORDER BY 1, 2"));
+    held.put(
+        "files", box.query("SELECT id, content_hash, size, mode FROM project_files ORDER BY id"));
+    return held;
   }
 
   @Test

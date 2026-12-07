@@ -57,9 +57,8 @@ public final class SyncWire {
    * here reads a message another protocol wrote. Bump it with any change to what a message carries.
    * Protocol 8 is the first whose run and spec snapshots carry what a change cost and when it was
    * ready and done: a box on an older one holds a database this release does not convert, so it is
-   * told to reinstall, not to upgrade, unless it runs 0.58, whose database an upgrade converts.
-   * Protocol 9 is the first whose run snapshots carry the login a run started with and who
-   * dispatched it.
+   * told to reinstall, not to upgrade. Protocol 9 is the first whose run snapshots carry the login
+   * a run started with and who dispatched it.
    */
   public static final int PROTOCOL = 9;
 

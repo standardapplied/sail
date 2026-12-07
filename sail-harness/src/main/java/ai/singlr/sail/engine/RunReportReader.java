@@ -70,7 +70,7 @@ public final class RunReportReader {
     var path =
         harness.reportFile() == Harness.ReportFile.TRANSCRIPT
             ? run.transcriptPath()
-            : AgentUnit.readableLogPath(run.id(), run.logPath());
+            : AgentUnit.forRun(run.id()).logPath();
     if (Strings.isBlank(path)) {
       return RunReport.NONE;
     }

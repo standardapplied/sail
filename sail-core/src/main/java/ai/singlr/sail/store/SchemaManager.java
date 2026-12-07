@@ -48,7 +48,7 @@ public final class SchemaManager {
   public static final int CURRENT_VERSION = 1009;
 
   /** The version {@link #BASELINE} is: the oldest database this release walks forward. */
-  static final int BASELINE_VERSION = 1008;
+  public static final int BASELINE_VERSION = 1008;
 
   /** What takes a database from the version before {@code version} to it. */
   record Migration(int version, List<String> statements) {}
@@ -833,12 +833,8 @@ public final class SchemaManager {
         });
   }
 
-  /**
-   * Creates this release's schema and stamps it, beside whatever the database holds: the one place
-   * it is made whole, by {@link #migrate} on a fresh database and by {@link LegacyConversion}
-   * beside the 0.58 tables it has set aside.
-   */
-  void createBaseline() {
+  /** Creates this release's schema in a fresh database and stamps it. */
+  private void createBaseline() {
     db.execute(SCHEMA_VERSION_TABLE);
     BASELINE.forEach(db::execute);
     FEED_INDEXES.forEach(db::execute);
@@ -889,11 +885,6 @@ public final class SchemaManager {
               + CURRENT_VERSION
               + ").",
           Remedy.of("Run '", Remedy.sail("upgrade"), "' before opening this database."));
-    }
-    if (version == LegacyConversion.VERSION) {
-      return Remedied.state(
-          "Database " + db.path() + " was made by Sail 0.58.",
-          Remedy.of("Run '", Remedy.sail("migrate"), "' to convert it to this release."));
     }
     return Remedied.state(
         "Database schema v"

@@ -165,8 +165,7 @@ final class ReviewLaneLauncher implements ReviewLanes {
     var log =
         shell.exec(
             ContainerExec.asDevUser(
-                run.place().instance(),
-                List.of("cat", AgentUnit.readableLogPath(run.id(), run.logPath()))));
+                run.place().instance(), List.of("cat", AgentUnit.forRun(run.id()).logPath())));
     return log.ok() ? StreamJsonResult.extract(log.stdout()) : "";
   }
 

@@ -68,7 +68,7 @@ class LiveMemberLanesTest {
 
   @Test
   void aReadOnlyMemberIsGuardedTurnByTurn() {
-    var process = room.prompted(SPEC, "read-only", "what does the api do?");
+    var process = room.prompted(SPEC, "read_only", "what does the api do?");
     var run = room.memberRun();
     var started = room.processes.starts.getFirst();
 
@@ -140,7 +140,7 @@ class LiveMemberLanesTest {
 
   @Test
   void aTurnAQueuedMessageStartsIsGuardedFromItsFirstLine() {
-    var process = room.prompted(SPEC, "read-only", "first");
+    var process = room.prompted(SPEC, "read_only", "first");
     var run = room.memberRun();
     room.says(process, Lines.init("sess-1"), Lines.delta("One"));
     room.says(SPEC, "second, while the first is open");
@@ -157,7 +157,7 @@ class LiveMemberLanesTest {
 
   @Test
   void aReadOnlyMemberThatEndsMidTurnIsStillLookedAt() {
-    var process = room.prompted(SPEC, "read-only", "first");
+    var process = room.prompted(SPEC, "read_only", "first");
     var run = room.memberRun();
     room.says(process, Lines.init("sess-1"), Lines.delta("One"));
     room.container.checkedOut("feat/moved-under-the-member");
@@ -171,7 +171,7 @@ class LiveMemberLanesTest {
 
   @Test
   void aReadOnlyMemberWhoseGuardCannotLookAsItExitsIsStillFinishedAndGone() {
-    var process = room.prompted(SPEC, "read-only", "first");
+    var process = room.prompted(SPEC, "read_only", "first");
     var run = room.memberRun();
     room.says(process, Lines.init("sess-1"), Lines.delta("One"));
     room.shell.unanswered("git");
@@ -261,7 +261,7 @@ class LiveMemberLanesTest {
 
   @Test
   void aMemberInAnotherLaneOrFromAWakeIsNotResumed() {
-    var process = room.prompted(SPEC, "read-only", "first");
+    var process = room.prompted(SPEC, "read_only", "first");
     room.says(process, Lines.init("sess-ro"), Lines.delta("One"), Lines.result(""));
     process.onClose(() -> process.exits(0));
 

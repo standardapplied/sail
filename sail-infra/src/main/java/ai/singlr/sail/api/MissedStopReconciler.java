@@ -72,7 +72,7 @@ import java.util.stream.Stream;
  * stop, unless its stop was recorded already and reached no finisher: then the row alone is
  * finished once its process probes gone. Every session — background or foreground — records its
  * run-scoped identity, and the probe reads the pid file before the systemd unit, so foreground
- * sessions reconcile the same way; only a legacy row with no recorded unit is skipped, because its
+ * sessions reconcile the same way; only a row with no recorded unit is skipped, because its
  * blocking launcher owned its completion.
  *
  * <p>A run's end is its watcher's to report: the watcher alone saw the exit code, or holds the

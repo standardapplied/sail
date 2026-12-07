@@ -19,9 +19,7 @@ public record Engagement(String agent, String mode, String model, String engaged
 
   /**
    * A validated engagement. A blank mode defaults to {@link EngagementMode#FULL}; a blank model
-   * means the agent's default. The mode is normalized to its canonical wire form, so an engagement
-   * stored with the legacy {@code read-only} spelling reads back — and re-serializes — as {@code
-   * read_only}.
+   * means the agent's default.
    */
   public static Engagement of(String agent, String mode, String model, String engagedAt) {
     if (Strings.isBlank(agent)) {

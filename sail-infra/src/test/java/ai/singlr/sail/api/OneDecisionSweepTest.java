@@ -219,7 +219,6 @@ class OneDecisionSweepTest {
     for (var adopts :
         List.of(
             "ai/singlr/sail/engine/SyncOperations#sync",
-            STORES + "LegacyConversion#adopt",
             STORES + "MessageStore#resolveConflict",
             STORES + "RevisionJournal#acknowledge",
             STORES + "RevisionJournal#resolveConflict",

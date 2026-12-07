@@ -379,9 +379,9 @@ public final class ProjectApplier {
   }
 
   /**
-   * Upgrades the container cleanup cron from the legacy {@code podman system prune} to the robust
-   * {@code cleanup-containers.sh} script that identifies stray containers by restart policy. Also
-   * installs the manual agent cleanup helper. Idempotent — skips if already upgraded.
+   * Brings the container cleanup cron to the current {@code cleanup-containers.sh} line, the script
+   * that identifies stray containers by restart policy. Also installs the manual agent cleanup
+   * helper. Idempotent — skips if already upgraded.
    */
   public ApplyResult applyCleanupCron(String name, String sshUser)
       throws IOException, InterruptedException, TimeoutException {

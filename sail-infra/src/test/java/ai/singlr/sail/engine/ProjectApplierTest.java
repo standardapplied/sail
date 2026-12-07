@@ -1339,28 +1339,8 @@ class ProjectApplierTest {
   }
 
   @Test
-  void applyCleanupCronReplacesLegacyCron() throws Exception {
-    var legacyCron = "0 * * * * podman system prune -f --filter \"until=1h\" >/dev/null 2>&1\n";
-    var shell =
-        scripted()
-            .onOk("crontab -l", legacyCron)
-            .onFail("test -f", "not found")
-            .onOk("mkdir")
-            .onOk("incus file push")
-            .onOk("mktemp", "/tmp/sail-crontab.abc123\n")
-            .onOk("crontab -u")
-            .onOk("rm -f");
-    var applier = applier(shell);
-
-    var result = applier.applyCleanupCron(CONTAINER, "dev");
-
-    assertEquals(1, result.added());
-  }
-
-  @Test
   void applyCleanupCronPreservesOtherCronEntries() throws Exception {
-    var existingCron =
-        "30 2 * * * /usr/local/bin/backup.sh\n0 * * * * podman system prune -f --filter \"until=1h\" >/dev/null 2>&1\n";
+    var existingCron = "30 2 * * * /usr/local/bin/backup.sh\n";
     var shell =
         scripted()
             .onOk("crontab -l", existingCron)

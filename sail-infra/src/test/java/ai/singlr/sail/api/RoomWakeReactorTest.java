@@ -687,7 +687,7 @@ class RoomWakeReactorTest {
     assertTrue(launcher.woken.isEmpty(), "the relay owns delivery to a live chat turn");
 
     seed("busy", "in_progress", "uday", null);
-    engage("busy", "claude-code", "read-only");
+    engage("busy", "claude-code", "read_only");
     buildRun("busy", "running");
 
     reactor().onEvent(message("busy", "uday", "how is it going"));

@@ -175,7 +175,10 @@ public final class NativeFleet implements AutoCloseable {
     return candidate;
   }
 
-  /** The release the fleet upgrades from, which {@code .github/released-tag} pins. */
+  /**
+   * The release the fleet upgrades from, which {@code .github/released-tag} pins: the oldest an
+   * upgrade starts from.
+   */
   public Path released() {
     return released;
   }
@@ -261,9 +264,6 @@ public final class NativeFleet implements AutoCloseable {
     box.shOk(PROVISION_NODE);
     box.install(binary);
     box.sailOk("server", "init");
-    if (!binary.equals(candidate)) {
-      box.shOk("ssh-keyscan -H localhost > /root/.ssh/known_hosts 2>/dev/null");
-    }
     var joined =
         json(
             box.sailOk(
@@ -288,7 +288,7 @@ public final class NativeFleet implements AutoCloseable {
                 handle + "@example.dev",
                 "--key",
                 (String) joined.get("public_key")));
-    if (candidate.equals(main.binary) && joined.get("main_host_key") instanceof String pinned) {
+    if (joined.get("main_host_key") instanceof String pinned) {
       add.addAll(List.of("--main-host-key", pinned));
     }
     add.addAll(List.of(fdeFlags));
@@ -510,7 +510,6 @@ public final class NativeFleet implements AutoCloseable {
     private final int port;
     private final boolean isMain;
     private final String db;
-    private Path binary;
 
     private Box(String name, String container, int port, boolean isMain, String db) {
       this.name = name;
@@ -529,7 +528,6 @@ public final class NativeFleet implements AutoCloseable {
               COMMAND_DEADLINE,
               List.of("podman", "cp", binary.toString(), container + ":/usr/local/bin/sail")));
       shOk("chmod 755 /usr/local/bin/sail");
-      this.binary = binary;
       sailOk("migrate");
     }
 
@@ -542,9 +540,7 @@ public final class NativeFleet implements AutoCloseable {
           run(
               COMMAND_DEADLINE,
               List.of("podman", "cp", binary.toString(), container + ":/tmp/sail-upgrade")));
-      var printed = sailOk("upgrade", "--binary", "/tmp/sail-upgrade");
-      this.binary = binary;
-      return printed;
+      return sailOk("upgrade", "--binary", "/tmp/sail-upgrade");
     }
 
     public String version() throws Exception {

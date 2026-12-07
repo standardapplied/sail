@@ -152,7 +152,7 @@ public final class AgentLogStreamer {
       var since = parseSince(exchange.getRequestURI().getQuery());
       String[] tailCommand;
       try {
-        tailCommand = buildTailCommand(run.place().instance(), run.id(), run.logPath(), since);
+        tailCommand = buildTailCommand(run.place().instance(), run.id(), since);
       } catch (IllegalArgumentException e) {
         sendError(exchange, 400, "invalid_request", e.getMessage(), null);
         return;
@@ -322,15 +322,12 @@ public final class AgentLogStreamer {
    *
    * <p>The path is derived from the validated run id, never from the run's persisted {@code
    * log_path}: run rows arrive over sync from writable peers, so a replicated {@code log_path} is
-   * untrusted input that could name an arbitrary file or carry shell metacharacters. {@code
-   * recordedLogPath} only tells a pre-upgrade review's {@code review.log} from an {@code agent.log}
-   * ({@link AgentUnit#readableLogPath}). The derived path is then passed as a positional shell
-   * argument ({@code "$1"}) rather than interpolated into the script, so it can never be
-   * interpreted as shell syntax.
+   * untrusted input that could name an arbitrary file or carry shell metacharacters. The derived
+   * path is then passed as a positional shell argument ({@code "$1"}) rather than interpolated into
+   * the script, so it can never be interpreted as shell syntax.
    */
-  static String[] buildTailCommand(
-      String container, String runId, String recordedLogPath, int since) {
-    var logPath = AgentUnit.readableLogPath(runId, recordedLogPath);
+  static String[] buildTailCommand(String container, String runId, int since) {
+    var logPath = AgentUnit.forRun(runId).logPath();
     var script =
         since > 0
             ? "touch -- \"$1\" 2>/dev/null; exec tail -n \"+$2\" -f -- \"$1\""
