@@ -101,7 +101,7 @@ final class HoldingServer: Sendable {
 
     deinit {
         listener.close()
-        holds.take().forEach { _ = close($0) }
+        holds.take().forEach { HeldListener.release($0, by: "LongPollTests server, a held connection") }
     }
 
     var held: Int {
@@ -154,6 +154,6 @@ final class HoldingServer: Sendable {
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)".utf8
         )
         _ = reply.withUnsafeBytes { write(client, $0.baseAddress, $0.count) }
-        close(client)
+        HeldListener.release(client, by: "LongPollTests server, an answered connection")
     }
 }

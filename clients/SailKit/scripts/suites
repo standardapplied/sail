@@ -4,8 +4,10 @@ set -euo pipefail
 # The exhaustive and seeded suites compute for tens of seconds, so they run on their own after the
 # rest and no other test waits on them for a thread or a core. `rest` skips exactly what
 # `exhaustive` runs, so every suite, one added later included, runs in one of the two; `exhaustive`
-# fails unless each of them printed every case it was meant to run. Both fail when a suite or a
-# test started and never ended, read from the test library's own event stream (scripts/ends).
+# fails unless each of them printed every case it was meant to run. `rest` also fails when the
+# descriptor watch (scripts/descriptor-watch) said a close of a descriptor its closer did not own.
+# Both fail when a suite or a test started and never ended, read from the test library's own event
+# stream (scripts/ends).
 # `names` prints the exhaustive suites one a line, which the iOS lane runs the same way.
 readonly EXHAUSTIVE='SailWorkbenchTests.WholenessTests SailWorkbenchTests.ReviewPropertyTests SailEventsTests.EventStreamParserTests SailTerminalWireTests.FrameReaderTests SailVTTests.FixtureTests SailLocalCopyTests.LocalCopyModelTests'
 FILTER="^($(echo "$EXHAUSTIVE" | tr ' ' '|' | sed 's/\./\\./g'))/"
@@ -21,8 +23,10 @@ case $1 in
   rest)
     [[ $# -eq 2 ]] || usage
     "$(dirname "$0")/ends-check"
-    rm -f "$2"
-    swift test --skip "$FILTER" --event-stream-output-path "$2" --event-stream-version 0
+    "$(dirname "$0")/descriptor-watch-check"
+    rm -f "$2" "$2.log"
+    SAIL_DESCRIPTOR_WATCH=1 swift test --skip "$FILTER" --event-stream-output-path "$2" --event-stream-version 0 2>&1 | tee "$2.log"
+    "$(dirname "$0")/descriptor-watch" "$2.log"
     "$(dirname "$0")/ends" "$2"
     ;;
   exhaustive)

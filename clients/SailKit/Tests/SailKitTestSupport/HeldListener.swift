@@ -30,6 +30,7 @@ public final class HeldListener: Sendable {
     private let closing = Atomic(false)
 
     private init(_ descriptor: Int32, port: UInt16) {
+        DescriptorIssues.failTests()
         held = Mutex(descriptor)
         self.port = port
     }
@@ -91,6 +92,11 @@ public final class HeldListener: Sendable {
         }
     }
 
+    /// A connection `owner` was handed by ``next()``, closed for good.
+    public static func release(_ accepted: Int32, by owner: String) {
+        Descriptors.close(accepted, as: owner)
+    }
+
     /// Stops listening, once any look in progress and any process a test is starting
     /// (``TestSpawn``) have ended: a connect is refused from now on.
     public func close() {
@@ -144,11 +150,7 @@ public enum TestSpawn {
 }
 
 private func closeDescriptor(_ descriptor: Int32) {
-    #if canImport(Glibc)
-    _ = Glibc.close(descriptor)
-    #else
-    _ = Darwin.close(descriptor)
-    #endif
+    Descriptors.close(descriptor, as: "HeldListener")
 }
 
 public struct ListenerError: Error, CustomStringConvertible {

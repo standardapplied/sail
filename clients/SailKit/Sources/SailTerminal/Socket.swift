@@ -37,7 +37,7 @@ final class Socket: Sendable {
     }
 
     deinit {
-        close(descriptor)
+        Descriptors.close(descriptor, as: "Socket.deinit")
     }
 
     /// A socket connected to `address` within `timeout` seconds.

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Fails when a test run's output (LOG..., the standard output and error of `swift test` with
+# SAIL_DESCRIPTOR_WATCH set) holds a line the descriptor watch wrote: a close of a descriptor
+# number the closer no longer owned, with both owners and their stacks. The watch writes each of
+# its lines led by `descriptor-watch: `, which an app that links the kit's test support can do
+# without the testing library; scripts/descriptor-watch-check proves this on hand-made logs.
+set -euo pipefail
+
+[[ $# -ge 1 ]] || { echo "usage: scripts/descriptor-watch LOG..." >&2; exit 2; }
+
+found=$(grep -ah 'descriptor-watch: ' "$@" || true)
+if [[ -n $found ]]; then
+  echo "scripts/descriptor-watch: a descriptor was closed by code that no longer owned it:" >&2
+  sed 's/^.*descriptor-watch: /scripts\/descriptor-watch:   /' <<< "$found" >&2
+  exit 1
+fi
+echo "scripts/descriptor-watch: no close of a descriptor the closer did not own"
