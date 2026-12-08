@@ -268,24 +268,36 @@ extension Drive {
     }
 
     /// The screen as the simulator itself shows it, the system's keyboard and the row over it
-    /// included, which no window of the app draws: `ci/drive` reads the line this prints, takes
+    /// included, which no window of the app draws. Only a person looks at it, so it is asked for
+    /// when a step failed or every frame is wanted: `ci/drive` reads the line this prints, takes
     /// the picture into the frames, and then leaves a file of the picture's name in the app's
     /// Documents, which is how the drive is told the picture was taken before it moves on.
     func pictured(_ name: String) async {
         await settle()
+        guard Self.everyFrame || pictureOwed else {
+            check("no frame of \(name): passing steps save none", true, "")
+            return
+        }
+        pictureOwed = false
         let named = "\(name)-\(window.traitCollection.userInterfaceStyle == .dark ? "dark" : "light")"
         let taken = URL.documentsDirectory.appending(path: "pictured-\(named)").path
         print("drive: the screen \(named)")
         fflush(stdout)
-        var turns = 0
-        while !FileManager.default.fileExists(atPath: taken), turns < Self.pictureTurns {
-            await settle()
-            turns += 1
-        }
-        check("the simulator took its picture of \(name)", FileManager.default.fileExists(atPath: taken), "not told after \(turns) turns of the main queue")
+        let waited = await waitFor(file: taken)
+        check("the simulator took its picture of \(name)", FileManager.default.fileExists(atPath: taken), "not told after \(Int(waited.rounded())) s")
     }
 
-    private static let pictureTurns = 400
+    /// The seconds a file took to appear, polled a turn of the main queue at a time, never more
+    /// than `Self.pictureWait`.
+    private func waitFor(file path: String) async -> Double {
+        let clock = ContinuousClock(), began = clock.now
+        while !FileManager.default.fileExists(atPath: path), clock.now - began < Self.pictureWait { await settle() }
+        return (clock.now - began) / .seconds(1)
+    }
+
+    /// The most the host may take for a picture. The first of a launch took over 29 s on a hosted
+    /// runner (run 47973359145), so this is three times that, and under the 300 s `ci/drive` gives a whole run.
+    private static let pictureWait = Duration.seconds(90)
 
     /// How many of the pixels the window draws where `view` stands differ from the first of them,
     /// which is its padding: none when the window draws it as one flat colour. Read from the PNG

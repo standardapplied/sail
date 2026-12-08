@@ -2,17 +2,20 @@
 # Runs the phone's drive on a booted simulator, once in each look, and brings its frames out: sets
 # the simulator's own appearance, as a person sets their phone's, installs the bundle, launches it
 # with its console attached, so a run returns when the app has ended, and copies what it drew from
-# its Documents. Fails unless each run printed its count with none failed and left its frames.
+# its Documents. Fails unless each run printed its count with none failed. The drive saves a frame
+# only for a step that failed; SAIL_DRIVE_FRAMES=all (off unless set, so off on CI) brings every
+# frame back, and then each run must leave its frames.
 # The drive asks for what only the simulator can do to an app, a line each: at "the app goes behind"
 # Settings is opened over it, and at "the app is behind" the app is opened again; at "the screen
-# NAME" the simulator's own picture of the screen is taken into the frames (the system's keyboard
-# is in no window of the app's), and a file of that name is then left in the app's Documents, which
-# tells the drive to go on. A drive that has not ended after its limit is ended, so its frames and its log
+# NAME", asked for a failed step or every frame, the simulator's own picture of the screen is taken
+# into the frames (the system's keyboard is in no window of the app's), and a file of that name is
+# then left in the app's Documents, which tells the drive to go on. A drive that has not ended after its limit is ended, so its frames and its log
 # still come out.
 set -euo pipefail
 
 [[ $# -eq 3 ]] || { echo "usage: ci/drive SIMULATOR_UDID APP FRAMES" >&2; exit 2; }
 readonly simulator=$1 app=$2 frames=$3 limit=300
+export SIMCTL_CHILD_SAIL_DRIVE_FRAMES=${SAIL_DRIVE_FRAMES:-}
 identifier=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
 readonly identifier
 
@@ -39,9 +42,9 @@ for look in light dark; do
   done || true
   kill "$watchdog" 2> /dev/null || true
   container=$(xcrun simctl get_app_container "$simulator" "$identifier" data)
-  [[ -d $container/Documents/frames ]] && cp "$container/Documents/frames/"*.png "$frames/"
+  [[ -d $container/Documents/frames ]] && cp -R "$container/Documents/frames/." "$frames/"
   grep -E '^drive: [0-9]+ steps, 0 failed' "$log" > /dev/null || { echo "ci/drive: the drive in the $look look did not end with every step passed" >&2; status=1; }
-  [[ -n $(find "$frames" -name "*-$look.png" -print -quit) ]] || { echo "ci/drive: the drive left no frame in the $look look" >&2; status=1; }
+  [[ ${SAIL_DRIVE_FRAMES:-} != all || -n $(find "$frames" -name "*-$look.png" -print -quit) ]] || { echo "ci/drive: the drive left no frame in the $look look" >&2; status=1; }
 done
 xcrun simctl ui "$simulator" appearance light
 echo "ci/drive: $(ls "$frames" | wc -l | tr -d ' ') frames in $frames"
