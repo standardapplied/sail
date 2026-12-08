@@ -1,0 +1,1 @@
+- **The drive's design-size step judges the window against the screen as it is.** On a hosted runner whose Dock still showed, the screen left 681 pt and the window could not be the design's 684; the step now takes all the screen leaves when that is less, and on a failure says the screen's frame, what it leaves and whether that changed since the start.
