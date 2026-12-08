@@ -82,7 +82,10 @@ jobs:
   # sail only macOS uses. Linux builds libghostty-vt from its release tarballs
   # (scripts/libghostty-vt, cached under the script, which holds every pin); macOS takes the pinned
   # xcframework through SwiftPM and runs the terminal tests against this machine's own host, the
-  # darwin sail of this commit. Both run the suites as scripts/suites says.
+  # darwin sail of this commit. Both run the suites as scripts/suites says. Both, as every job here
+  # that builds a Swift package, first resolve its packages in three tries at most
+  # (.github/actions/swift-packages): SwiftPM fetches that xcframework from Ghostty's own host, on
+  # Linux too, whenever its cache is not restored, and one timed-out download must not fail a lane.
   sailkit-linux:
     name: SailKit on Linux
     needs: changes
@@ -114,6 +117,11 @@ jobs:
         with:
           path: ~/.cache/org.swift.swiftpm
           key: swiftpm-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift') }}
+
+      - name: Resolve the packages, in three tries at most
+        uses: ./.github/actions/swift-packages
+        with:
+          package: clients/SailKit
 
       - name: Build
         run: swift build --build-tests
@@ -150,6 +158,11 @@ jobs:
         with:
           path: ~/Library/Caches/org.swift.swiftpm
           key: swiftpm-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift') }}
+
+      - name: Resolve the packages, in three tries at most
+        uses: ./.github/actions/swift-packages
+        with:
+          package: clients/SailKit
 
       - name: The darwin sail of this commit
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -246,17 +259,11 @@ jobs:
           path: ~/Library/Caches/org.swift.swiftpm
           key: swiftpm-ios-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift') }}
 
-      # The xcframework comes from Ghostty's own host when the cache above is not restored: one
-      # timed-out download must not fail the lane.
       - name: Resolve the packages, in three tries at most
-        run: |
-          for try in 1 2 3; do
-            if xcodebuild -resolvePackageDependencies -scheme SailKit-Package \
-              -derivedDataPath "$RUNNER_TEMP/derived"; then
-              exit 0
-            fi
-          done
-          exit 1
+        uses: ./.github/actions/swift-packages
+        with:
+          package: clients/SailKit
+          scheme: SailKit-Package
 
       - name: Build for an iOS device
         run: |
@@ -311,7 +318,7 @@ jobs:
   # simulator runs as it is. The simulator is chosen and booted first, as the kit's iOS lane does
   # and for its reason. It reads the iOS app, the kit, the fonts it bundles and the Mac's terminal
   # goldens, which its own terminal is held to on the simulator, so it runs when
-  # one of them, this workflow or ci/changes changed (the phone output): never for the server alone.
+  # one of them, this workflow, its swift-packages action or ci/changes changed (the phone output): never for the server alone.
   sailphone-ios:
     name: SailPhone on iOS
     needs: changes
@@ -346,6 +353,12 @@ jobs:
         with:
           path: ~/Library/Caches/org.swift.swiftpm
           key: swiftpm-ios-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift') }}
+
+      - name: Resolve the packages, in three tries at most
+        uses: ./.github/actions/swift-packages
+        with:
+          package: clients/SailPhone
+          scheme: SailPhone
 
       - name: Build for an iOS device
         run: |
@@ -397,11 +410,12 @@ jobs:
           path: ${{ runner.temp }}/sailphone.xcresult
 
   # Whether this change can affect the client lanes, as ci/changes decides it for this workflow and
-  # CI: clients/ (SailApp's one dependency is ../SailKit by path), this workflow, that script, and
+  # CI: clients/ (SailApp's one dependency is ../SailKit by path), this workflow, the action that
+  # resolves the packages, that script, and
   # what the darwin sail the macOS lanes test against and bundle is built from (the build files and
-  # the Java modules' main sources); the macOS lanes', as its mac output: the first three
+  # the Java modules' main sources); the macOS lanes', as its mac output: the first four
   # alone in a pull request, which waits for no Mac on the server's account (SailKit on Linux holds
-  # the wire there), and all of it on a push, so a server change is driven against the app on main; the iOS lane's, as its kit output: SailKit, this workflow and
+  # the wire there), and all of it on a push, so a server change is driven against the app on main; the iOS lane's, as its kit output: SailKit, this workflow, that action and
   # that script alone; the iOS app's, as its phone output: those and SailPhone, the fonts and the terminal's goldens. A job skipped by `if:` reports success, unlike a workflow-level path filter,
   # so a required check is not left waiting. An unknown base (a new branch, a forced push), an
   # empty change and a dispatch run the lanes.
@@ -495,6 +509,11 @@ jobs:
         with:
           path: ~/Library/Caches/org.swift.swiftpm
           key: swiftpm-app-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift', 'clients/SailApp/Package.swift') }}
+
+      - name: Resolve the packages, in three tries at most
+        uses: ./.github/actions/swift-packages
+        with:
+          package: clients/SailApp
 
       - name: Build
         run: swift build --build-tests
@@ -600,6 +619,11 @@ jobs:
         with:
           path: ~/Library/Caches/org.swift.swiftpm
           key: swiftpm-app-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift', 'clients/SailApp/Package.swift') }}
+
+      - name: Resolve the packages, in three tries at most
+        uses: ./.github/actions/swift-packages
+        with:
+          package: clients/SailApp
 
       - name: The darwin sail of this commit
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -781,6 +805,11 @@ jobs:
         with:
           path: ~/Library/Caches/org.swift.swiftpm
           key: swiftpm-app-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift', 'clients/SailApp/Package.swift') }}
+
+      - name: Resolve the packages, in three tries at most
+        uses: ./.github/actions/swift-packages
+        with:
+          package: clients/SailApp
 
       - name: The darwin sail of this commit
         if: ${{ !inputs.release }}

@@ -1,0 +1,49 @@
+name: Swift packages
+description: >
+  Resolves a Swift package's dependencies in a step of its own, in three tries at most, before the
+  job's first build: SailKit's pinned xcframework comes from Ghostty's own host whenever the cache
+  of SwiftPM's downloads is not restored, on Linux too, and one timed-out download must not fail a
+  lane. Only the resolve is tried again, never a build or a test. It waits 10 s after the first
+  try and 20 s after the second, and after the third fails naming the hosts that try reached for.
+
+inputs:
+  package:
+    description: The package's folder, e.g. `clients/SailKit`.
+    required: true
+  scheme:
+    description: >
+      The scheme of the xcodebuild build that follows, which must build into `$RUNNER_TEMP/derived`;
+      empty for a job that builds with `swift build`.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve the packages, in three tries at most
+      shell: bash
+      working-directory: ${{ inputs.package }}
+      env:
+        PACKAGE: ${{ inputs.package }}
+        SCHEME: ${{ inputs.scheme }}
+      run: |
+        resolve() {
+          if [[ -n $SCHEME ]]; then
+            xcodebuild -resolvePackageDependencies -scheme "$SCHEME" -derivedDataPath "$RUNNER_TEMP/derived"
+          else
+            swift package resolve
+          fi
+        }
+        said="$RUNNER_TEMP/resolve.log"
+        for try in 1 2 3; do
+          if resolve 2>&1 | tee "$said"; then
+            exit 0
+          fi
+          if [[ $try != 3 ]]; then
+            echo "Resolving the packages of $PACKAGE failed (try $try of 3); the next starts in $((try * 10)) s."
+            sleep $((try * 10))
+          fi
+        done
+        hosts=$(grep -oE 'https?://[^/[:space:]"]+' "$said" | sed -E 's|^https?://||' | sort -u | paste -sd ' ' -) || true
+        echo "::error::The packages of $PACKAGE did not resolve in three tries. The last try reached for ${hosts:-no host its output names}, which did not answer: see that try's output above."
+        exit 1
