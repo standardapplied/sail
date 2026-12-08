@@ -7,6 +7,7 @@ import SailLook
 import SailShell
 import SailTestPasskey
 import SailVT
+import os
 import Security
 
 /// The drive's steps on the account: they act through the welcome's and the Account pane's own
@@ -149,7 +150,7 @@ extension Driver {
             return await titleBar(step.name ?? "title-bar")
         }
         if step.sweep == true {
-            return sweep()
+            return await sweep()
         }
         return nil
     }
@@ -798,15 +799,18 @@ extension Driver {
     /// Scenario 17: the session token, `sess_` and the enrollment ticket searched for in the
     /// process's own memory of what it shows, every file named for the bundle id under the Library
     /// folders, crash reports of Sail, `$TMPDIR`, the drive's output and its printed lines, the user
-    /// defaults as cfprefsd answers them, the last 15 minutes of the system log at every level,
-    /// every process's arguments and the pasteboard; and every login value a step pasted into Store
-    /// a Login, in all of those but the pasteboard, where the drive itself put it (a step checks
+    /// defaults as cfprefsd answers them, the last 15 minutes of the log of Sail's own processes at
+    /// every level (``ownLog()``; a daemon's line is not read), every process's arguments and the
+    /// pasteboard; and every login value a step pasted into Store a Login, in all of those but the pasteboard, where the drive itself put it (a step checks
     /// that the app cleared it). Each place found is reported with which kind of secret was in it
     /// (a session token, the session prefix, the ticket, a login's value), never the secret, nor
     /// the prefix's own letters: an earlier run's report that spelled them was found by a later sweep. An image is
     /// searched as its bytes, which a drawn token would not be; the pasteboard is never written by
     /// the drive but for a login's value, so it shows only that the app did not write there.
-    private func sweep() -> (Bool, String) {
+    private func sweep() async -> (Bool, String) {
+        guard let log = await readableLog() else {
+            return (false, "the log of Sail's processes could not be read: the line the drive wrote to it was not in what log show returned")
+        }
         let ticket = Self.secret("SAIL_DRIVE_TICKET").map { [Data($0.utf8)] } ?? []
         var needles: [(name: String, bytes: Data)] = tokens.map { (name: "a session token", bytes: Data($0.utf8)) }
         needles.append((name: "the session prefix", bytes: Data("sess_".utf8)))
@@ -832,12 +836,37 @@ extension Driver {
             if let data = try? Data(contentsOf: file, options: .mappedIfSafe) { search(data, at: file.path) }
         }
         let files = searched.count
-        search(Self.output(of: "/usr/bin/log", ["show", "--last", "15m", "--info", "--debug", "--style", "compact"]), at: "log show --last 15m --info --debug")
+        search(log, at: "log show --last 15m --info --debug of \(Self.sailProcesses.joined(separator: " and "))")
         search(Self.output(of: "/usr/bin/defaults", ["export", "sh.standardapplied.sail", "-"]), at: "defaults export sh.standardapplied.sail")
         search(Self.output(of: "/bin/ps", ["-axww", "-o", "args"]), at: "ps -axww -o args")
         search(Data((NSPasteboard.general.string(forType: .string) ?? "").utf8), at: "the pasteboard", pasted: false)
-        let scope = "\(tokens.count) token(s), the session prefix, \(ticket.count) ticket and \(logins.count) login value(s) in \(files) files, the log, the defaults, the processes and the pasteboard"
+        let scope = "\(tokens.count) token(s), the session prefix, \(ticket.count) ticket and \(logins.count) login value(s) in \(files) files, the log of Sail's processes, the defaults, the processes and the pasteboard"
         return (places.isEmpty, places.isEmpty ? "found in none of \(scope)" : "found in \(places.joined(separator: ", ")) of \(scope)")
+    }
+
+    /// The executables of Sail's own processes: the drive's app, and `sail`, which is the local
+    /// terminal host and both control planes. Every secret is held and logged by one of them.
+    private static let sailProcesses = ["SailDrive", "sail"]
+
+    private static let driveLog = Logger(subsystem: "sh.standardapplied.sail", category: "drive")
+
+    /// The last 15 minutes of the log of ``sailProcesses`` at every level, which `log show` reads
+    /// by process much faster than it filters the whole system's.
+    private static func ownLog() -> Data {
+        output(of: "/usr/bin/log", ["show", "--last", "15m", "--info", "--debug", "--style", "compact"] + sailProcesses.flatMap { ["--process", $0] })
+    }
+
+    /// ``ownLog()`` once it holds a line the drive just wrote there, nil when it never does: an
+    /// empty answer from a `log show` that failed would otherwise search nothing and pass.
+    private func readableLog() async -> Data? {
+        let marker = "drive sweep marker \(UUID().uuidString)"
+        Self.driveLog.notice("\(marker, privacy: .public)")
+        var log = Data()
+        let written = await waitUntil(10) {
+            log = Self.ownLog()
+            return log.range(of: Data(marker.utf8)) != nil
+        }
+        return written ? log : nil
     }
 
     /// A secret the drive was handed: in its environment as `name`, or in the file `name_FILE`
