@@ -85,8 +85,8 @@ public final class AuthSessionStore {
 
   /** Ends every session the passkey {@code credentialId} was signed in with; how many it ended. */
   public int revokeMintedBy(byte[] credentialId) {
-    db.execute("DELETE FROM sessions WHERE credential_id = ?", ID.encodeToString(credentialId));
-    return db.changes();
+    return StreamLog.credentialsEnded(
+        db, "DELETE FROM sessions WHERE credential_id = ?", ID.encodeToString(credentialId));
   }
 
   /** Resolves a live session, or empty if unknown or expired. Expired rows are pruned on lookup. */
@@ -108,7 +108,7 @@ public final class AuthSessionStore {
       return Optional.empty();
     }
     if (result.get().expiresAt().isBefore(DateTimeUtils.now())) {
-      db.execute("DELETE FROM sessions WHERE token_hash = ?", hash);
+      StreamLog.credentialsEnded(db, "DELETE FROM sessions WHERE token_hash = ?", hash);
       return Optional.empty();
     }
     db.execute(
@@ -117,13 +117,13 @@ public final class AuthSessionStore {
   }
 
   public boolean revoke(String token) {
-    db.execute("DELETE FROM sessions WHERE token_hash = ?", sha256(token));
-    return db.changes() > 0;
+    return StreamLog.credentialsEnded(
+            db, "DELETE FROM sessions WHERE token_hash = ?", sha256(token))
+        > 0;
   }
 
   public int revokeForFde(String fdeId) {
-    db.execute("DELETE FROM sessions WHERE fde_id = ?", fdeId);
-    return db.changes();
+    return StreamLog.credentialsEnded(db, "DELETE FROM sessions WHERE fde_id = ?", fdeId);
   }
 
   private static String generateToken() {

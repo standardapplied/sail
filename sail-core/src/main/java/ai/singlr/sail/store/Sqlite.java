@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
@@ -74,6 +75,7 @@ public final class Sqlite implements AutoCloseable {
   final BlobRetention contentRetention = new BlobRetention(null);
   final ChangeLog.Watchers appended = new ChangeLog.Watchers();
   private final Set<Runnable> afterCommit = new LinkedHashSet<>();
+  private volatile StreamLog.Listener streamListener = StreamLog.Listener.NONE;
 
   private Sqlite(Arena arena, MemorySegment db, SqliteLib lib) {
     this.arena = arena;
@@ -347,6 +349,20 @@ public final class Sqlite implements AutoCloseable {
       lock.unlock();
     }
     work.run();
+  }
+
+  /**
+   * Names who is told, after each commit on this connection, of the people and credentials the
+   * commit ended ({@link StreamLog#personEnded}, {@link StreamLog#credentialsEnded}) and of the
+   * events a store that was handed no {@link StreamLog} appended: the process serving the stream
+   * names its hub, and every other process tells no one.
+   */
+  public void streamListener(StreamLog.Listener listener) {
+    streamListener = Objects.requireNonNull(listener, "listener");
+  }
+
+  StreamLog.Listener streamListener() {
+    return streamListener;
   }
 
   /**

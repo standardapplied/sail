@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.MessagingLimits;
 import com.sun.net.httpserver.HttpExchange;
@@ -84,8 +85,10 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
 
   private void stream(HttpExchange exchange) {
     var personId = admit(exchange);
-    var opened = stores.hub().open(stores.streamLog(), personId, askedCursor(exchange));
+    var credential = Secrets.hash(ApiAuth.credentialOf(exchange));
+    var opened = stores.hub().open(stores.streamLog(), personId, credential, askedCursor(exchange));
     try {
+      requireStill(exchange, personId);
       sendHeaders(exchange);
       deliver(exchange, personId, opened);
     } catch (StreamRecheck.Ended | IOException ended) {
@@ -107,10 +110,7 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
             break;
           }
           recheck.recheck();
-          var batch = next.get();
-          if (!batch.isEmpty()) {
-            writeBatch(out, batch);
-          }
+          writeBatch(out, next.get());
         }
       } catch (RuntimeException e) {
         ApiLog.unexpected(
@@ -162,6 +162,11 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
     }
   }
 
+  /**
+   * Writes {@code batch} as one write and one flush. An empty batch (a replay page that held
+   * nothing for this reader) writes no bytes: the JDK's chunked response stream sends no chunk for
+   * a zero-length write, which a test holds it to.
+   */
   private static void writeBatch(OutputStream out, List<StreamConnection.Delivery> batch)
       throws IOException {
     if (batch.size() == 1) {
@@ -186,15 +191,26 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
 
   private Optional<ApiError> refusal(HttpExchange exchange, String personId) {
     try {
-      auth.require(exchange);
-      var current = personFor(exchange, routes.getFirst().gate());
-      if (!personId.equals(current)) {
-        throw new ApiException(
-            ErrorCode.FORBIDDEN, "This credential no longer acts for the stream's person.");
-      }
+      requireStill(exchange, personId);
       return Optional.empty();
     } catch (ApiException e) {
       return Optional.of(e.error());
+    }
+  }
+
+  /**
+   * Authenticates {@code exchange} again and refuses unless its credential still acts for {@code
+   * personId}. The hub ends a stream the moment its person or credential goes, but only one it
+   * already holds: this is asked once more after the stream is registered and before its first
+   * byte, so a removal that committed between the request's authentication and the registration is
+   * answered as the request it refused, never served until the next recheck.
+   */
+  private void requireStill(HttpExchange exchange, String personId) {
+    auth.require(exchange);
+    var current = personFor(exchange, routes.getFirst().gate());
+    if (!personId.equals(current)) {
+      throw new ApiException(
+          ErrorCode.FORBIDDEN, "This credential no longer acts for the stream's person.");
     }
   }
 

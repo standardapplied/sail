@@ -20,7 +20,8 @@ import java.util.concurrent.atomic.LongAdder;
 /**
  * In-memory fan-out for {@code GET /v1/stream}. Indexes open connections by channel and by person
  * so each committed event is offered only to its audience without touching the database or blocking
- * the writer.
+ * the writer, and by the credential that opened them, so a commit that removes a person or deletes
+ * a credential ends their streams before anything a later commit appends is offered.
  */
 public final class StreamHub implements StreamLog.Listener, AutoCloseable {
 
@@ -48,6 +49,8 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
       new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, Set<StreamConnection>> byPerson =
       new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<String, Set<StreamConnection>> byCredential =
+      new ConcurrentHashMap<>();
   private final Object slotsLock = new Object();
   private final Map<String, Integer> slotsByPerson = new HashMap<>();
   private int totalSlots;
@@ -58,9 +61,14 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
     this.limits = Objects.requireNonNull(limits, "limits");
   }
 
-  /** Opens {@code personId}'s stream atomically against {@code log}'s snapshot and cursor rules. */
-  public Opened open(StreamLog log, String personId, Optional<String> askedCursor) {
+  /**
+   * Opens {@code personId}'s stream atomically against {@code log}'s snapshot and cursor rules.
+   * {@code credential} is the hash of the credential that asked, as its store keys it.
+   */
+  public Opened open(
+      StreamLog log, String personId, String credential, Optional<String> askedCursor) {
     Objects.requireNonNull(log, "log");
+    Objects.requireNonNull(credential, "credential");
     Objects.requireNonNull(askedCursor, "askedCursor");
     return log.open(
         personId,
@@ -75,7 +83,11 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
               start = parsed;
             }
           }
-          var connection = register(log, personId, opening, start);
+          var connection =
+              register(
+                  new StreamConnection(
+                      log, personId, credential, start, opening.position(), limits.queueMax()),
+                  opening.channels());
           return new Opened(connection, start, reset, opening.position());
         });
   }
@@ -84,18 +96,13 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
    * Registers one subscriber inside {@link StreamLog#open}'s snapshot. Refuses with {@link
    * ErrorCode#RATE_LIMITED} once the person or total ceiling is reached.
    */
-  public StreamConnection register(
-      StreamLog log, String personId, StreamLog.Opening opening, long startCursor) {
-    Objects.requireNonNull(log, "log");
-    Objects.requireNonNull(personId, "personId");
-    Objects.requireNonNull(opening, "opening");
+  private StreamConnection register(StreamConnection connection, List<String> channels) {
+    var personId = connection.personId();
     synchronized (slotsLock) {
       if (closed) {
-        var ended =
-            new StreamConnection(log, personId, startCursor, opening.position(), limits.queueMax());
-        ended.close();
-        ended.markReleased();
-        return ended;
+        connection.close();
+        connection.markReleased();
+        return connection;
       }
       var currentPerson = slotsByPerson.getOrDefault(personId, 0);
       if (currentPerson >= limits.maxPerPerson()) {
@@ -112,9 +119,7 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
       }
       slotsByPerson.put(personId, currentPerson + 1);
       totalSlots++;
-      var connection =
-          new StreamConnection(log, personId, startCursor, opening.position(), limits.queueMax());
-      attach(connection, opening.channels());
+      attach(connection, channels);
       return connection;
     }
   }
@@ -166,6 +171,16 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
     offerAll(byChannel.get(audience.channelId()), event, null);
   }
 
+  @Override
+  public void personEnded(String personId) {
+    end(byPerson.get(personId));
+  }
+
+  @Override
+  public void credentialEnded(String credentialHash) {
+    end(byCredential.get(credentialHash));
+  }
+
   /** Asks every open connection to send one comment line without counting toward overflow. */
   public void heartbeat() {
     for (var connections : byPerson.values()) {
@@ -188,6 +203,10 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
     return byPerson.size();
   }
 
+  int credentialIndexSize() {
+    return byCredential.size();
+  }
+
   @Override
   public void close() {
     List<StreamConnection> snapshot;
@@ -199,6 +218,20 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
       }
     }
     for (var connection : snapshot) {
+      connection.close();
+      detach(connection);
+    }
+  }
+
+  /**
+   * Closes {@code held} and takes them out of the indexes, so nothing appended from now on is
+   * offered to them; each one's handler releases its slot as its loop ends.
+   */
+  private void end(Set<StreamConnection> held) {
+    if (held == null) {
+      return;
+    }
+    for (var connection : held) {
       connection.close();
       detach(connection);
     }
@@ -246,6 +279,7 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
   private void attach(StreamConnection connection, List<String> channels) {
     synchronized (connection) {
       addTo(byPerson, connection.personId(), connection);
+      addTo(byCredential, connection.credential(), connection);
       for (var channel : channels) {
         if (connection.trackChannel(channel)) {
           addTo(byChannel, channel, connection);
@@ -277,6 +311,7 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
           .ifPresent(
               channels -> {
                 removeFrom(byPerson, connection.personId(), connection);
+                removeFrom(byCredential, connection.credential(), connection);
                 for (var channel : channels) {
                   removeFrom(byChannel, channel, connection);
                 }

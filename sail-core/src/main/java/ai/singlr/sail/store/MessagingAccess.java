@@ -34,6 +34,22 @@ public final class MessagingAccess {
         .formatted(person);
   }
 
+  /**
+   * Whether the person {@code person} names could see thread {@code t} when the stream stood at
+   * {@code seq}, and still can: a restricted thread only from the position they began to take part
+   * at. A replay delivers by this, so it sends what the open stream would have sent and nothing the
+   * person joined too late for, which they read with the thread instead.
+   */
+  static String visibleSince(String person, String seq) {
+    return """
+        (t.visibility = 'channel'
+         OR EXISTS (
+             SELECT 1
+             FROM thread_participants p
+             WHERE p.thread_id = t.id AND p.member_id = %s AND p.since <= %s))"""
+        .formatted(person, seq);
+  }
+
   /** The seq the person's own row holds for thread {@code t}: 0 with no row. */
   static String ownRead(String person) {
     return """

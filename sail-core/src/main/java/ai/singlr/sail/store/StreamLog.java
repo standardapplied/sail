@@ -91,8 +91,10 @@ public final class StreamLog {
   }
 
   /**
-   * Notified in commit order once a write transaction that appended to {@code stream_events}
-   * commits. Runs inside {@link Sqlite}'s connection lock and must never touch the database.
+   * Notified in commit order once a write transaction commits: of each event it appended to {@code
+   * stream_events}, of each person it removed from the roster or disabled, and of each credential
+   * it deleted. Runs inside {@link Sqlite}'s connection lock, so nothing a later commit appends is
+   * heard before it returns, and must never touch the database.
    */
   @FunctionalInterface
   public interface Listener {
@@ -100,6 +102,12 @@ public final class StreamLog {
     Listener NONE = (event, audience) -> {};
 
     void appended(Event event, Audience audience);
+
+    /** {@code personId} may no longer act: every stream they hold ends. */
+    default void personEnded(String personId) {}
+
+    /** The credential whose hash is {@code credentialHash} is gone: the streams it opened end. */
+    default void credentialEnded(String credentialHash) {}
   }
 
   /**
@@ -154,7 +162,7 @@ public final class StreamLog {
           .formatted(
               EventType.CHANNEL_REMOVED.wire(),
               EventType.THREAD_REMOVED.wire(),
-              MessagingAccess.visible("?3"));
+              MessagingAccess.visibleSince("?3", "e.seq"));
 
   /**
    * Deletes a prefix of the log and never a row above one it keeps: the floor is the lowest seq
@@ -210,8 +218,9 @@ public final class StreamLog {
 
   /**
    * Reads the events in {@code (after, upTo]} visible to {@code personId} as the membership and
-   * thread-participation rows stand now. The span is bounded by {@link MessagingLimits#STREAM_PAGE}
-   * so one call examines at most that many rows of the log.
+   * thread-participation rows stand now, a restricted thread's only from the position the person
+   * began to take part at ({@link MessagingAccess#visibleSince}). The span is bounded by {@link
+   * MessagingLimits#STREAM_PAGE} so one call examines at most that many rows of the log.
    */
   public List<Event> page(String personId, long after, long upTo) {
     MessagingLimits.requirePersonId(personId, "Person id");
@@ -241,6 +250,29 @@ public final class StreamLog {
         () -> {
           db.execute(TRIM_SQL, olderThan);
           return db.changes();
+        });
+  }
+
+  /**
+   * Tells {@code db}'s listener, once the transaction the caller is in commits, that {@code
+   * personId} left the roster or was disabled.
+   */
+  static void personEnded(Sqlite db, String personId) {
+    db.afterCommit(() -> db.streamListener().personEnded(personId));
+  }
+
+  /**
+   * Runs {@code delete}, a {@code DELETE} from a table of credentials keyed by {@code token_hash},
+   * and tells {@code db}'s listener of each one it deleted as its transaction commits, the caller's
+   * or one of its own: the listener hears it under the connection's lock, before any later commit
+   * is published. Returns how many it deleted.
+   */
+  static int credentialsEnded(Sqlite db, String delete, Object... params) {
+    return db.transaction(
+        () -> {
+          var hashes = db.query(delete + " RETURNING token_hash", row -> row.text(0), params);
+          hashes.forEach(hash -> db.afterCommit(() -> db.streamListener().credentialEnded(hash)));
+          return hashes.size();
         });
   }
 

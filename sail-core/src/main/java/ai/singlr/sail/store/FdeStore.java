@@ -39,7 +39,8 @@ public final class FdeStore {
   public static final String DEFAULT_ROLE = "member";
   static final String ADMIN = "admin";
   private static final Set<String> ROLES = Set.of("admin", "member", "viewer");
-  private static final Set<String> STATUSES = Set.of("active", "disabled");
+  private static final String DISABLED = "disabled";
+  private static final Set<String> STATUSES = Set.of("active", DISABLED);
 
   public record Fde(
       String id,
@@ -118,20 +119,31 @@ public final class FdeStore {
       throw new IllegalArgumentException(
           "Invalid status: " + status + ". Must be one of " + STATUSES + ".");
     }
-    db.execute(
-        "INSERT INTO fdes (id, handle, display_name, email, role, status, created_at, main_id)"
-            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-            + " ON CONFLICT(handle) DO UPDATE SET display_name = excluded.display_name,"
-            + " email = excluded.email, role = excluded.role, status = excluded.status,"
-            + " main_id = COALESCE(excluded.main_id, fdes.main_id)",
-        generateId(),
-        handle,
-        displayName,
-        email,
-        role,
-        status,
-        createdAt == null ? DateTimeUtils.now() : createdAt,
-        mainId);
+    db.transaction(
+        () -> {
+          var id =
+              db.queryOne(
+                      "INSERT INTO fdes"
+                          + " (id, handle, display_name, email, role, status, created_at, main_id)"
+                          + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+                          + " ON CONFLICT(handle) DO UPDATE SET display_name = excluded.display_name,"
+                          + " email = excluded.email, role = excluded.role, status = excluded.status,"
+                          + " main_id = COALESCE(excluded.main_id, fdes.main_id)"
+                          + " RETURNING id",
+                      row -> row.text(0),
+                      generateId(),
+                      handle,
+                      displayName,
+                      email,
+                      role,
+                      status,
+                      createdAt == null ? DateTimeUtils.now() : createdAt,
+                      mainId)
+                  .orElseThrow();
+          if (DISABLED.equals(status)) {
+            StreamLog.personEnded(db, id);
+          }
+        });
   }
 
   public Optional<Fde> byHandle(String handle) {
@@ -425,6 +437,7 @@ public final class FdeStore {
                           "UPDATE fdes SET status = 'disabled', display_name = NULL, email = NULL"
                               + " WHERE id = ?",
                           id);
+                      StreamLog.personEnded(db, id);
                     });
           }
           return List.copyOf(withdrawn);
@@ -495,11 +508,13 @@ public final class FdeStore {
           for (var tries = 0; tries < ASIDE_TRIES; tries++) {
             var moved = stem + ".local-" + suffixes.get();
             if (byHandle(moved).isEmpty()) {
-              db.execute(
-                  "UPDATE fdes SET handle = ?, status = 'disabled'"
-                      + " WHERE handle = ? AND main_id IS NULL",
-                  moved,
-                  handle);
+              db.query(
+                      "UPDATE fdes SET handle = ?, status = 'disabled'"
+                          + " WHERE handle = ? AND main_id IS NULL RETURNING id",
+                      row -> row.text(0),
+                      moved,
+                      handle)
+                  .forEach(id -> StreamLog.personEnded(db, id));
               return moved;
             }
           }
@@ -532,7 +547,12 @@ public final class FdeStore {
                   .filter(handle -> !listed.contains(handle) && !handle.equals(own))
                   .toList();
           unlisted.forEach(
-              handle -> db.execute("UPDATE fdes SET status = 'disabled' WHERE handle = ?", handle));
+              handle ->
+                  db.query(
+                          "UPDATE fdes SET status = 'disabled' WHERE handle = ? RETURNING id",
+                          row -> row.text(0),
+                          handle)
+                      .forEach(id -> StreamLog.personEnded(db, id)));
           return unlisted;
         });
   }
@@ -588,9 +608,13 @@ public final class FdeStore {
 
   /**
    * Deletes {@code fde} and raises its change-feed floor: one added later under the same handle may
-   * read otherwise, so a position its clients hold from before is answered afresh.
+   * read otherwise, so a position its clients hold from before is answered afresh. The stream is
+   * told the person ended before it is told what the removal appended, so their own streams are
+   * closed before the other members' {@code member.changed} is offered to anyone.
    */
   private void delete(Fde fde) {
+    StreamLog.personEnded(db, fde.id());
+    ChannelStore.announceLeavingEveryChannel(db, fde.id());
     db.execute("DELETE FROM api_tokens WHERE fde_id = ?", fde.id());
     new FdeBoxes(db).release(fde.handle());
     db.execute("DELETE FROM fdes WHERE id = ?", fde.id());

@@ -99,6 +99,15 @@ public final class ChannelStore {
       WHERE m.channel_id = ?1
       ORDER BY m.member_id ASC""";
 
+  /** The active memberships of the person {@code ?1}, each named as the roster names them now. */
+  static final String ACTIVE_MEMBERSHIPS_SQL =
+      """
+      SELECT m.channel_id, m.kind, COALESCE(NULLIF(f.display_name, ''), f.handle)
+      FROM channel_members m
+      JOIN fdes f ON f.id = m.member_id
+      WHERE m.member_id = ?1 AND m.left_at IS NULL
+      ORDER BY m.channel_id ASC""";
+
   static final String UPDATE_READ_THROUGH_SQL =
       "UPDATE channel_members SET read_through = ?3, unread_above = ?3"
           + " WHERE channel_id = ?1 AND member_id = ?2";
@@ -323,6 +332,34 @@ public final class ChannelStore {
           db.execute(UPDATE_READ_THROUGH_SQL, channelId, personId, eventSeq);
           return channel;
         });
+  }
+
+  /**
+   * Appends, in the transaction that is about to delete {@code personId} from the roster, a {@code
+   * member.changed} saying they left for each channel they are an active member of: the delete's
+   * trigger ({@code fdes_left_channels}) marks those rows and can write no event. One read and one
+   * append a channel, whatever the channels hold.
+   */
+  static void announceLeavingEveryChannel(Sqlite db, String personId) {
+    var log = new StreamLog(db, db.streamListener());
+    var now = DateTimeUtils.now();
+    db.query(
+            ACTIVE_MEMBERSHIPS_SQL,
+            row ->
+                new Member(
+                    row.text(0),
+                    MemberKind.of(row.text(1)).orElseThrow(),
+                    personId,
+                    row.text(2),
+                    true),
+            personId)
+        .forEach(
+            member ->
+                log.append(
+                    StreamLog.Audience.channel(member.channelId()),
+                    StreamLog.EventType.MEMBER_CHANGED,
+                    StreamLog.memberObject(member),
+                    now));
   }
 
   private Optional<ExistingMember> memberRow(String channelId, String memberId) {

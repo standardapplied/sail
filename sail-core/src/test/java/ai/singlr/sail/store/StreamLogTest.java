@@ -13,9 +13,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.common.WireSchema;
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.webauthn.RegisteredCredential;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -509,6 +512,199 @@ class StreamLogTest {
     var trimPlan = explain(StreamLog.TRIM_SQL, at);
     assertFalse(trimPlan.contains("USE TEMP B-TREE"), trimPlan);
     assertTrue(trimPlan.contains("SEARCH stream_events USING INTEGER PRIMARY KEY"), trimPlan);
+  }
+
+  /** What the stream's listener heard, in the order it heard it. */
+  private List<String> listen() {
+    var heard = new ArrayList<String>();
+    db.streamListener(
+        new StreamLog.Listener() {
+          @Override
+          public void appended(StreamLog.Event event, StreamLog.Audience audience) {
+            var member = (Map<?, ?>) YamlUtil.parseMap(event.payload()).get("object");
+            heard.add(locked() + event.type().wire() + " " + audience.channelId() + " " + member);
+          }
+
+          @Override
+          public void personEnded(String personId) {
+            heard.add(locked() + "person " + personId);
+          }
+
+          @Override
+          public void credentialEnded(String credentialHash) {
+            heard.add(locked() + "credential " + credentialHash);
+          }
+        });
+    return heard;
+  }
+
+  /** Empty when the listener is told under the connection's lock, as it must be. */
+  private String locked() {
+    return db.inScope() ? "" : "told outside the connection's lock: ";
+  }
+
+  private static String left(String channelId, String id, String name) {
+    return "member.changed "
+        + channelId
+        + " {channel_id="
+        + channelId
+        + ", kind=person, id="
+        + id
+        + ", name="
+        + name
+        + ", left=true}";
+  }
+
+  @Test
+  void aRemovalTellsTheStreamThePersonEndedAndThenThatTheyLeftEachChannelTheyWereActiveIn() {
+    var nameless = fdes.add("dee", "", null, "member").id();
+    var alpha = channels.createChannel(ada, "c1", "alpha").value().id();
+    var beta = channels.createChannel(ada, "c2", "beta").value().id();
+    var gone = channels.createChannel(ada, "c3", "gone").value().id();
+    for (var channel : List.of(alpha, beta, gone)) {
+      channels.addMember(ada, channel, bob);
+    }
+    channels.addMember(ada, alpha, nameless);
+    channels.removeMember(ada, gone, bob);
+    var heard = listen();
+    var position = log.position();
+
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            db.transaction(
+                () -> {
+                  fdes.remove(bob);
+                  throw new IllegalStateException("rollback");
+                }));
+    assertEquals(List.of(), heard, "a removal that rolled back tells no one");
+    assertEquals(position, log.position());
+
+    fdes.remove(bob);
+
+    var first = Stream.of(alpha, beta).sorted().toList();
+    assertEquals(
+        List.of("person " + bob, left(first.get(0), bob, "Bob"), left(first.get(1), bob, "Bob")),
+        heard,
+        "the person ends first, so their streams are closed before the events are offered");
+    assertEquals(position + 2, log.position());
+    var listed =
+        channels.members(ada, alpha).value().stream()
+            .filter(member -> member.id().equals(bob))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(
+        new ChannelStore.Member(alpha, ChannelStore.MemberKind.PERSON, bob, "Bob", true), listed);
+
+    heard.clear();
+    fdes.remove(nameless);
+    assertEquals(List.of("person " + nameless, left(alpha, nameless, "dee")), heard);
+
+    heard.clear();
+    fdes.remove(carol);
+    assertEquals(List.of("person " + carol), heard, "a member of no channel leaves none");
+  }
+
+  @Test
+  void everyRosterPathThatRemovesOrDisablesAPersonTellsTheStream() {
+    var heard = listen();
+    fdes.replicate("kim", "main-kim", "Kim", null, "member", "active", null);
+    fdes.replicate("lee", "main-lee", "Lee", null, "member", "active", null);
+    assertEquals(List.of(), heard, "a person main lists as active ends no stream");
+    var kim = fdes.byHandle("kim").orElseThrow().id();
+    var lee = fdes.byHandle("lee").orElseThrow().id();
+    var channel = channels.createChannel(ada, "c1", "app").value().id();
+    channels.addMember(ada, channel, lee);
+
+    assertEquals(List.of("kim"), fdes.withdraw(List.of("main-lee"), "ada"));
+    assertEquals(List.of("person " + kim), heard);
+    heard.clear();
+
+    fdes.replicate("kim", "main-kim", "Kim", null, "member", "disabled", null);
+    assertEquals(List.of("person " + kim), heard, "a person main lists as disabled");
+    heard.clear();
+
+    assertEquals(List.of("lee"), fdes.removeUndescribed(List.of("main-kim"), "ada"));
+    assertEquals(List.of("person " + lee, left(channel, lee, "Lee")), heard);
+    heard.clear();
+
+    fdes.moveAside("bob");
+    assertEquals(List.of("person " + bob), heard);
+    heard.clear();
+
+    assertEquals(List.of("carol"), fdes.disableUnlisted(List.of(), "ada"));
+    assertEquals(List.of("person " + carol), heard);
+    heard.clear();
+
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            db.transaction(
+                () -> {
+                  fdes.disableUnlisted(List.of(), "nobody");
+                  throw new IllegalStateException("rollback");
+                }));
+    assertEquals(List.of(), heard, "a disable that rolled back tells no one");
+    assertTrue(fdes.byId(ada).orElseThrow().active());
+  }
+
+  @Test
+  void everyCredentialDeletedThroughItsStoreTellsTheStreamItsHash() {
+    var tokens = new TokenStore(db);
+    var sessions = new AuthSessionStore(db);
+    var heard = listen();
+
+    var token = tokens.create("tok-bob", "member", bob, null).token();
+    tokens.create("tok-ada", "member", ada, null);
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            db.transaction(
+                () -> {
+                  tokens.revoke("tok-bob");
+                  throw new IllegalStateException("rollback");
+                }));
+    assertEquals(List.of(), heard, "a revoke that rolled back tells no one");
+    assertTrue(tokens.revoke("tok-bob"));
+    assertEquals(List.of("credential " + Secrets.hash(token)), heard);
+    assertFalse(tokens.revoke("tok-bob"));
+    assertEquals(1, heard.size(), "a token already gone ends nothing");
+    heard.clear();
+
+    var session = sessions.create(bob, Duration.ofHours(1)).token();
+    assertTrue(sessions.revoke(session));
+    assertFalse(sessions.revoke(session));
+    assertEquals(List.of("credential " + Secrets.hash(session)), heard);
+    heard.clear();
+
+    var one = sessions.create(bob, Duration.ofHours(1)).token();
+    var two = sessions.create(bob, Duration.ofHours(1)).token();
+    sessions.create(ada, Duration.ofHours(1));
+    assertEquals(2, sessions.revokeForFde(bob));
+    assertEquals(
+        Set.of("credential " + Secrets.hash(one), "credential " + Secrets.hash(two)),
+        Set.copyOf(heard));
+    heard.clear();
+
+    var passkey = new byte[] {1, 2, 3};
+    new WebauthnCredentialStore(db)
+        .save(
+            new RegisteredCredential(passkey, new byte[] {9}, -7, 0, null, false, false), bob, "k");
+    var signedIn = sessions.createSignedInWith(bob, passkey, Duration.ofHours(1)).orElseThrow();
+    assertEquals(1, sessions.revokeMintedBy(passkey));
+    assertEquals(List.of("credential " + Secrets.hash(signedIn.token())), heard);
+    heard.clear();
+
+    var shortToken = tokens.create("tok-short", "member", bob, Duration.ofMinutes(1)).token();
+    var shortSession = sessions.create(bob, Duration.ofMinutes(1)).token();
+    DateTimeUtils.clock = Clock.offset(DateTimeUtils.clock, Duration.ofMinutes(2));
+    assertTrue(tokens.validate(shortToken).isEmpty());
+    assertTrue(sessions.validate(shortSession).isEmpty());
+    assertEquals(
+        List.of(
+            "credential " + Secrets.hash(shortToken), "credential " + Secrets.hash(shortSession)),
+        heard,
+        "a credential found expired is deleted, and its streams end with it");
   }
 
   private String explain(String sql, Object... params) {

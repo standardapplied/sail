@@ -88,7 +88,7 @@ public final class TokenStore {
     }
     var expiresAt = result.get().expiresAt();
     if (expiresAt != null && expiresAt.isBefore(DateTimeUtils.now())) {
-      db.execute("DELETE FROM api_tokens WHERE token_hash = ?", hash);
+      StreamLog.credentialsEnded(db, "DELETE FROM api_tokens WHERE token_hash = ?", hash);
       return Optional.empty();
     }
     db.execute(
@@ -110,8 +110,7 @@ public final class TokenStore {
   }
 
   public boolean revoke(String name) {
-    db.execute("DELETE FROM api_tokens WHERE name = ?", name);
-    return db.changes() > 0;
+    return StreamLog.credentialsEnded(db, "DELETE FROM api_tokens WHERE name = ?", name) > 0;
   }
 
   private static String generateToken() {

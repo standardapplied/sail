@@ -6379,10 +6379,11 @@ thread, and a periodic pass sends a `: keepalive` comment line every `STREAM_HEA
 
 #### The hub
 
-`StreamHub` implements `StreamLog.Listener` and indexes open `StreamConnection`s in two concurrent
-maps: `byChannel` (channel id to its active members' connections) and `byPerson` (person id to
-their connections), removing an entry when its last connection leaves so empty sets never
-accumulate. Every store write appends its row inside its transaction with a `StreamLog.Audience`
+`StreamHub` implements `StreamLog.Listener` and indexes open `StreamConnection`s in three
+concurrent maps: `byChannel` (channel id to its active members' connections), `byPerson` (person id
+to their connections) and `byCredential` (the hash of the credential a stream was opened with, as
+its store keys it, to the connections it opened), removing an entry when its last connection leaves
+so empty sets never accumulate. Every store write appends its row inside its transaction with a `StreamLog.Audience`
 (a channel, a thread with optional restricted participants, or one person) and registers
 publication with `Sqlite.afterCommit`: rolled-back writes publish nothing, and committed writes run
 `StreamHub.appended` in commit order while `Sqlite`'s connection lock is still held, without
@@ -6399,12 +6400,20 @@ commit or publication can fall between reading the position and subscribing: cat
 
 On catch-up, `StreamLog.page` delivers a row only when the caller is currently an active member of
 its channel and, when it names a thread, may currently see that thread (`MessagingAccess.visible`);
-a row with a `person_id` reaches only that person's devices. Each call to `StreamConnection.next()`
+a row of a restricted thread only from the position the caller began to take part at
+(`thread_participants.since`, `MessagingAccess.visibleSince`), which is what the open stream sent:
+a replay read after the caller joined would otherwise send the thread's first messages and none
+written between them and the joining, a hole in the middle
+(`StreamHubTest.aReplayReadAfterItsReaderJoinedARestrictedThreadSendsWhatTheOpenStreamDid`); a
+row with a `person_id` reaches only that person's devices. Each call to `StreamConnection.next()`
 reads at most one catch-up page (`StreamLog.PAGE_SQL`, spanning at most `STREAM_PAGE` = 500 seqs,
 reading `stream_events` by its integer primary key range and checking `channel_members`, `threads`
 and `thread_participants` by their keys) and returns even when nothing in that span is the caller's
-(an empty batch, which `StreamHandler` does not write), so `StreamRecheck` runs between pages and
-a replay over other channels' rows is never one uninterruptible loop. On live fan-out, who is
+(an empty batch), so `StreamRecheck` runs between pages and a replay over other channels' rows is
+never one uninterruptible loop. `StreamHandler` writes an empty batch as it writes any other, a
+zero-length write and a flush: the JDK's chunked response stream sends no chunk for one, where a
+zero-length chunk would be the terminating one
+(`StreamHandlerTest.aReplayPageThatHoldsNothingForItsReaderPutsNoChunkOnTheWire` reads the wire). On live fan-out, who is
 offered a row is `StreamHub`'s `byChannel` index — which the targeted `channel.added` and
 `channel.removed` rows keep in step, in commit order — and, for a restricted thread, the
 participants read in the write transaction itself; a person-targeted row reaches only that person's
@@ -6430,14 +6439,40 @@ credential re-check. A removed member or participant is told by the targeted `ch
 `thread.removed` row (which reaches them even though the scope is gone), not by the shared
 `member.changed` or `thread.changed` row, which they are no longer sent. Leaving a channel ends a
 person's participations there and writes no `thread.changed` per thread (`member.changed` says so).
-Before each write (and between catch-up pages), `StreamRecheck` asks the credential and
-`MessagingEndpoints.personId` again whenever at least 1 s has passed since they were last asked,
-refusing when authentication fails, the person is gone from the roster, or the credential no longer
-resolves to the person the stream opened for. Because removing a person from the roster (`DELETE`
-on `fdes`) marks them left by trigger and writes no stream row, catch-up excludes them at once,
-and an open stream whose credential is revoked or whose person is removed stops receiving and ends
-cleanly (with no `event: error` frame) within 1 s of events on a busy stream, or at the next
-heartbeat (15 s) on a quiet one with nothing sent in between.
+
+A person who leaves the roster, or whose credential is deleted, loses their open streams in the
+commit that did it. `StreamLog.Listener` carries two more calls beside `appended`, `personEnded`
+and `credentialEnded`, and the stores make them through the listener the connection names
+(`Sqlite.streamListener`, set to the hub in `MessagingRouter.Stores.open`; every other process
+names none), each registered with `Sqlite.afterCommit`: nothing is told on a rollback, and what is
+told is told under the connection's lock, before any later commit's events are offered. The hub
+closes the connections in `byPerson` or `byCredential`, dropping what they had queued, and takes
+them out of every index; each handler's loop then ends cleanly (no `event: error` frame) and
+releases its slot. `FdeStore` tells `personEnded` wherever it deletes a person (`remove`,
+`removeUndescribed`) or disables one (`withdraw`, `moveAside`, `disableUnlisted`, and `replicate`
+of a person main lists as disabled). `TokenStore` and `AuthSessionStore` delete every credential
+through `StreamLog.credentialsEnded`, which tells the hash of each row deleted: `revoke`,
+`revokeForFde`, `revokeMintedBy`, and a `validate` that finds the credential expired. The hourly
+`ExpiredRowSweeper` works on a connection of its own and tells no one: a stream opened with an
+expired credential has been ended by its recheck long before.
+
+A delete from the roster also appends, in its transaction, a shared `member.changed` (`left: true`)
+for each channel the person was an active member of (`ChannelStore.announceLeavingEveryChannel`):
+the `fdes_left_channels` trigger marks the rows and can write no event. The person is told ended
+before those events are published, so the others receive them and the person does not. A disabled
+person keeps their memberships, so nothing is appended for them.
+
+`StreamHandler` authenticates once more after the stream is registered and before its first byte
+(`requireStill`): a removal that committed between the request's authentication and the
+registration found no connection to close, and is answered as the refused request it is.
+`StreamRecheck` stays as the backstop for what the server's own connection did not commit, which
+the hub is never told: `sail fde rm` and `sail fde token revoke` run in the CLI's process. Before
+each write (and between catch-up pages) it asks the credential and `MessagingEndpoints.personId`
+again whenever at least 1 s has passed since they were last asked, refusing when authentication
+fails, the person is gone from the roster, or the credential no longer resolves to the person the
+stream opened for; such a stream ends cleanly within 1 s of events on a busy stream, or at the
+next heartbeat (15 s) on a quiet one with nothing sent in between. The `member.changed` rows such a
+removal appended are in the log for every catch-up, and no open stream is offered them.
 
 #### Slow and many clients
 
@@ -6482,8 +6517,9 @@ Uncursored `words` frames, agents, tasks and the inbox are not built yet. When `
 fits as a second buffer on `StreamConnection` under the same `ReentrantLock` and `Condition`,
 offered through the same `StreamHub` indexes and drained by the same writer after durable `change`
 events, shed or joined when full so it never costs a client a `change`. Also still open for later:
-removing a person from the roster (`DELETE` on `fdes`) writes no `member.changed` row, so other
-members' open apps are not told of the removal over the stream; and the unread check of
+a write to the roster or to `stream_events` made by another process (the CLI) is not announced to
+the server's hub, so it reaches open streams only through `StreamRecheck` and catch-up; and the
+unread check of
 `GET /v1/me` walks restricted threads a member is not in that are newer than their mark until they
 next read or post (with direct messages that walk will need its own bound).
 
@@ -6506,6 +6542,7 @@ read from the plans of the very SQL the stores run (`MessagingCeilingsTest`, `St
 | `StreamLog.open` | 5 | the same on a log of 10 and of 5,000 rows; reads position, floor and active channels in one read snapshot; no scan (`StreamLogTest`) |
 | `StreamLog.page` | 1 | the same on a log of 10 and of 5,000 rows; searches `stream_events` by integer primary key range (`STREAM_PAGE` span) and checks `channel_members`, `threads` and `thread_participants` by key; no scan, no sort (`StreamLogTest`) |
 | reconnect with a recent cursor (`after = position - 3`) | 7 (`open`, 1 page, the floor asked again) | sends exactly 3 events on a log of thousands (`StreamHubTest`) |
+| remove a person from the roster | 12 + 1 for each channel they are an active member of | 12 in no channel, 15 in 3, 52 in 40; the same 15 with 2,000 members and 2,000 messages in each of the 3; the memberships read by key with no scan (`MessagingCeilingsTest`) |
 | stream fan-out of one post | 9 statements (`postMessage`), `hub.offered()` +3 | with 500 connections in other channels and 3 in this one, for both channel-visible and restricted threads; rolled-back write publishes nothing (`StreamHubTest`) |
 
 `MessagingLoadIT` fills a database (1,000,000 messages in 20,000 threads in CI; 10,000,000 in

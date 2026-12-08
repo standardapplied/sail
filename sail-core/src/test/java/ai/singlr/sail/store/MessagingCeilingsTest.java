@@ -33,6 +33,7 @@ class MessagingCeilingsTest {
   static final long ME_STATEMENTS = 5L;
   static final long READ_THREAD_STATEMENTS = 6L;
   static final long READ_CHANNEL_STATEMENTS = 6L;
+  static final long REMOVE_PERSON_STATEMENTS = 12L;
 
   private Sqlite db;
   private ChannelStore channels;
@@ -419,6 +420,72 @@ class MessagingCeilingsTest {
     assertEquals(List.of(READ_CHANNEL_STATEMENTS, 2L), costOfReadingTheChannel(channel.id()));
     assertFalse(channels.me(bob).value().channels().getFirst().unread());
     assertEquals(0L, rowsOf("thread_reads", bob));
+  }
+
+  @Test
+  void removingAPersonIsOneAppendForEachOfTheirChannelsWhateverTheChannelsHold() {
+    var fdes = new FdeStore(db);
+    assertEquals(REMOVE_PERSON_STATEMENTS, costOfRemoving(fdes.add("none", "", null, "member")));
+
+    assertEquals(REMOVE_PERSON_STATEMENTS + 3, costOfRemoving(memberOfChannels(fdes, "few", 3)));
+
+    var crowded = memberOfChannels(fdes, "crowded", 3);
+    var held =
+        db.query(
+            "SELECT channel_id FROM channel_members WHERE member_id = ?",
+            row -> row.text(0),
+            crowded.id());
+    for (var channel : held) {
+      db.execute(
+          "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)"
+              + " INSERT INTO fdes (id, handle, display_name, email, role, status, created_at)"
+              + " SELECT printf('p-%s-%d', ?1, i), printf('p-%s-%d', ?1, i), '', NULL, 'member',"
+              + " 'active', 1 FROM n",
+          channel);
+      db.execute(
+          "INSERT INTO channel_members"
+              + " (channel_id, member_id, kind, name, joined_at, read_through, unread_above)"
+              + " SELECT ?1, id, 'person', handle, 1, 0, 0 FROM fdes WHERE id LIKE 'p-' || ?1 || '-%'",
+          channel);
+      var thread =
+          threads
+              .createThread(
+                  ada, channel, "t-" + channel, "", "one", ThreadStore.Visibility.RESTRICTED)
+              .value();
+      threads.addParticipant(ada, thread.id(), crowded.id());
+      bulk(thread.id(), 2, 2_000);
+    }
+    assertEquals(
+        REMOVE_PERSON_STATEMENTS + 3,
+        costOfRemoving(crowded),
+        "2,000 members and 2,000 messages a channel add no statement");
+
+    assertEquals(REMOVE_PERSON_STATEMENTS + 40, costOfRemoving(memberOfChannels(fdes, "many", 40)));
+
+    var plan =
+        String.join(
+            "\n",
+            db.query(
+                "EXPLAIN QUERY PLAN " + ChannelStore.ACTIVE_MEMBERSHIPS_SQL,
+                row -> Objects.toString(row.text(3), ""),
+                ada));
+    assertFalse(plan.contains("SCAN"), plan);
+    assertFalse(plan.contains("USE TEMP B-TREE"), plan);
+  }
+
+  private FdeStore.Fde memberOfChannels(FdeStore fdes, String handle, int count) {
+    var person = fdes.add(handle, "", null, "member");
+    for (var i = 0; i < count; i++) {
+      var channel = channels.createChannel(ada, handle + i, handle + i).value();
+      channels.addMember(ada, channel.id(), person.id());
+    }
+    return person;
+  }
+
+  private long costOfRemoving(FdeStore.Fde person) {
+    var statements = db.statements();
+    new FdeStore(db).remove(person.id());
+    return db.statements() - statements;
   }
 
   /** The statements bob's channel-read ran and the rows it wrote: the event and the mark. */

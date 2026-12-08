@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.DateTimeUtils;
@@ -53,6 +54,7 @@ class StreamModelTest {
   private static final int PEOPLE = 3;
   private static final int DEVICES_PER_PERSON = 2;
   private static final int OPS = 30;
+  private static final String CREDENTIAL = "credential";
   private static final List<Long> PINNED = LongStream.rangeClosed(1, 1_000).boxed().toList();
 
   private Sqlite db;
@@ -72,6 +74,7 @@ class StreamModelTest {
     new SchemaManager(db).migrate();
     fdes = new FdeStore(db);
     hub = new StreamHub(StreamHub.Limits.DEFAULT);
+    db.streamListener(hub);
     log = new StreamLog(db, hub);
     channels = new ChannelStore(db, log);
     threads = new ThreadStore(db, log);
@@ -160,6 +163,7 @@ class StreamModelTest {
     private StreamConnection connection;
     private long cursor;
     private boolean initialized;
+    private boolean offTheRoster;
     private final Map<String, LocalChannel> localChannels = new HashMap<>();
     private final Map<String, Long> channelHydratedAt = new HashMap<>();
     private final Map<String, Map<String, LocalMember>> localMembers = new HashMap<>();
@@ -176,7 +180,7 @@ class StreamModelTest {
     }
 
     void connect() {
-      if (connection != null) {
+      if (connection != null || offTheRoster) {
         return;
       }
       if (!initialized) {
@@ -187,7 +191,7 @@ class StreamModelTest {
         }
         initialized = true;
       }
-      var opened = hub.open(log, personId, Optional.of(Long.toString(cursor)));
+      var opened = hub.open(log, personId, CREDENTIAL, Optional.of(Long.toString(cursor)));
       assertEquals(false, opened.reset(), label + " should never reset within the test window");
       connection = opened.connection();
     }
@@ -201,6 +205,14 @@ class StreamModelTest {
 
     void drain(String when) {
       if (connection == null) {
+        return;
+      }
+      if (offTheRoster) {
+        assertFalse(connection.pending(), when + " " + label + ": off the roster, still delivered");
+        assertEquals(
+            Optional.empty(),
+            StreamHubTest.next(connection),
+            when + " " + label + ": off the roster, its stream is ended");
         return;
       }
       while (connection.pending()) {
@@ -453,6 +465,9 @@ class StreamModelTest {
     }
 
     void assertMatchesStores() {
+      if (offTheRoster) {
+        return;
+      }
       var me = channels.me(personId).value();
       var expectedChannels = new TreeMap<String, ChannelStore.Channel>();
       me.channels().forEach(c -> expectedChannels.put(c.id(), c));
@@ -524,6 +539,7 @@ class StreamModelTest {
   private final class World {
     private final List<String> ops;
     private final List<String> people = new ArrayList<>();
+    private final List<String> everyone = new ArrayList<>();
     private final List<Device> devices = new ArrayList<>();
     private final List<String> channelIds = new ArrayList<>();
     private final Map<String, String> creators = new HashMap<>();
@@ -542,6 +558,7 @@ class StreamModelTest {
       for (var p = 0; p < PEOPLE; p++) {
         var id = fdes.add("s" + w + "p" + p, "Person " + p, null, "member").id();
         people.add(id);
+        everyone.add(id);
         for (var d = 0; d < DEVICES_PER_PERSON; d++) {
           var device = new Device("p" + p + "-d" + d, id);
           devices.add(device);
@@ -554,6 +571,10 @@ class StreamModelTest {
     }
 
     void step(Random random) {
+      if (random.nextInt(30) == 0) {
+        removeFromRoster(random);
+        return;
+      }
       switch (random.nextInt(12)) {
         case 0 -> {
           if (channelIds.size() < 3) {
@@ -639,6 +660,28 @@ class StreamModelTest {
         if (threadChannel.get(tid).equals(ch)) {
           participants.get(tid).remove(target);
         }
+      }
+    }
+
+    private void removeFromRoster(Random random) {
+      if (people.size() <= 1) {
+        return;
+      }
+      var target = pick(random, people);
+      ops.add("roster removes " + label(target));
+      fdes.remove(target);
+      people.remove(target);
+      members.values().forEach(active -> active.remove(target));
+      participants.values().forEach(taking -> taking.remove(target));
+      channelIds.removeIf(ch -> members.get(ch).isEmpty());
+      for (var device : devices) {
+        if (device.personId.equals(target)) {
+          device.offTheRoster = true;
+          device.drain("roster removal");
+        }
+      }
+      if (channelIds.isEmpty()) {
+        createChannel(people.getFirst());
       }
     }
 
@@ -777,7 +820,7 @@ class StreamModelTest {
     }
 
     private String label(String person) {
-      return "p" + people.indexOf(person);
+      return "p" + everyone.indexOf(person);
     }
 
     private static <T> T pick(Random random, List<T> from) {

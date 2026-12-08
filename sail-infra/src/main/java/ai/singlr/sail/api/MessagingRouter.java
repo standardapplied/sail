@@ -65,6 +65,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       Objects.requireNonNull(db, "db");
       Objects.requireNonNull(hub, "hub");
       Objects.requireNonNull(clock, "clock");
+      db.streamListener(hub);
       var log = new StreamLog(db, hub);
       return new Stores(
           new FdeStore(db), log, hub, new ChannelStore(db, log), new ThreadStore(db, log), clock);

@@ -19,9 +19,16 @@ import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.ThreadStore;
 import com.sun.net.httpserver.HttpServer;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -30,6 +37,7 @@ import java.time.InstantSource;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -324,8 +332,6 @@ class StreamHandlerTest {
             "Too many open streams on this server (limit 3).", errorMessage(overTotal.body()));
 
         fixture.tokens().revoke("tok-ada-2");
-        clock.advance(Duration.ofSeconds(2));
-        fixture.stores().hub().heartbeat();
         s1.awaitEnd(WAIT);
 
         try (var replacement = fixture.openStream("/v1/stream", ada.token())) {
@@ -354,7 +360,8 @@ class StreamHandlerTest {
 
   @Test
   @Timeout(value = 30, unit = TimeUnit.SECONDS)
-  void revokedTokenAndRosterRemovalEndOpenStreamsAtNextRecheckWithoutErrorFrame() throws Exception {
+  void aRevokeAndARemovalAnotherProcessWroteEndOpenStreamsAtNextRecheckWithoutErrorFrame()
+      throws Exception {
     var clock = new ManualClock(Instant.parse("2026-12-08T10:00:00Z"), Duration.ofMinutes(1));
     try (var fixture =
         MessagingServerFixture.start(
@@ -385,9 +392,9 @@ class StreamHandlerTest {
         assertEquals("hello", daveTokenStream.nextFrame(WAIT).event());
         assertEquals("hello", adaStream.nextFrame(WAIT).event());
 
-        fixture.tokens().revoke("tok-bob");
-        fixture.fdes().remove(carol.id());
-        fixture.fdes().remove(dave.id());
+        fixture.db().execute("DELETE FROM api_tokens WHERE name = 'tok-bob'");
+        removeAsAnotherProcessWould(fixture, carol.id());
+        removeAsAnotherProcessWould(fixture, dave.id());
         clock.advance(Duration.ofSeconds(2));
 
         fixture
@@ -408,7 +415,8 @@ class StreamHandlerTest {
 
   @Test
   @Timeout(value = 30, unit = TimeUnit.SECONDS)
-  void hostTokenOperatorStreamEndsAtNextRecheckWhenPersonRemovedOrReplaced() throws Exception {
+  void hostTokenOperatorStreamEndsWhenItsPersonIsRemovedAndAtNextRecheckWhenReplaced()
+      throws Exception {
     var clock = new ManualClock(Instant.parse("2026-12-08T10:00:00Z"), Duration.ofMinutes(1));
     var box = new SyncConfig(SyncConfig.ROLE_MAIN, null, "ada", "main");
     try (var fixture =
@@ -421,21 +429,244 @@ class StreamHandlerTest {
       try (var s1 = fixture.openStream("/v1/stream", hostToken)) {
         assertEquals("hello", s1.nextFrame(WAIT).event());
         fixture.fdes().remove(ada.id());
-        clock.advance(Duration.ofSeconds(2));
-        fixture.stores().hub().heartbeat();
         s1.awaitEnd(WAIT);
       }
 
       var ada2 = fixture.addPerson("ada", "Ada Two", "admin");
       try (var s2 = fixture.openStream("/v1/stream", hostToken)) {
         assertEquals("hello", s2.nextFrame(WAIT).event());
-        fixture.fdes().remove(ada2.id());
+        removeAsAnotherProcessWould(fixture, ada2.id());
         fixture.addPerson("ada", "Ada Three", "admin");
         clock.advance(Duration.ofSeconds(2));
         fixture.stores().hub().heartbeat();
         s2.awaitEnd(WAIT);
       }
     }
+  }
+
+  /**
+   * A removal the server's own connection did not commit: the hub is told nothing, so the stream's
+   * recheck is what ends it.
+   */
+  private static void removeAsAnotherProcessWould(MessagingServerFixture fixture, String fdeId) {
+    fixture.db().execute("DELETE FROM api_tokens WHERE fde_id = ?", fdeId);
+    fixture.db().execute("DELETE FROM fdes WHERE id = ?", fdeId);
+  }
+
+  @Test
+  @Timeout(value = 30, unit = TimeUnit.SECONDS)
+  void aPersonRemovedMidStreamIsSentNothingCommittedAfterAndTheOthersAreToldTheyLeft()
+      throws Exception {
+    var clock = new ManualClock(Instant.parse("2026-12-08T10:00:00Z"), Duration.ofMinutes(1));
+    try (var fixture =
+        MessagingServerFixture.start(
+            new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
+      var ada = fixture.addPerson("ada", "Ada", "member");
+      var bob = fixture.addPerson("bob", "Bob", "member");
+      var carol = fixture.addPerson("carol", "Carol", "member");
+      var bobSession = fixture.sessions().create(bob.id(), Duration.ofHours(1)).token();
+      var carolSession = fixture.sessions().create(carol.id(), Duration.ofHours(1)).token();
+      var ch = fixture.stores().channels().createChannel(ada.id(), "c1", "app").value();
+      fixture.stores().channels().addMember(ada.id(), ch.id(), bob.id());
+      fixture.stores().channels().addMember(ada.id(), ch.id(), carol.id());
+      var thread =
+          fixture
+              .stores()
+              .threads()
+              .createThread(ada.id(), ch.id(), "t1", "Work", "hi", ThreadStore.Visibility.CHANNEL)
+              .value();
+
+      try (var adaStream = fixture.openStream("/v1/stream", ada.token());
+          var bobByToken = fixture.openStream("/v1/stream", bob.token());
+          var bobBySession = fixture.openStream("/v1/stream", bobSession);
+          var carolByToken = fixture.openStream("/v1/stream", carol.token());
+          var carolBySession = fixture.openStream("/v1/stream", carolSession)) {
+        for (var stream :
+            List.of(adaStream, bobByToken, bobBySession, carolByToken, carolBySession)) {
+          assertEquals("hello", stream.nextFrame(WAIT).event());
+        }
+
+        fixture.fdes().remove(bob.id());
+        for (var i = 0; i < 20; i++) {
+          fixture
+              .stores()
+              .threads()
+              .postMessage(ada.id(), thread.id(), "m" + i, "secret", ThreadStore.ReplyWhen.NOW);
+        }
+
+        bobByToken.awaitEnd(WAIT);
+        bobBySession.awaitEnd(WAIT);
+        for (var stream : List.of(adaStream, carolByToken, carolBySession)) {
+          var left = stream.nextFrame(WAIT);
+          assertEquals("member.changed", left.json().get("type"));
+          assertEquals(
+              Map.of(
+                  "channel_id",
+                  ch.id(),
+                  "kind",
+                  "person",
+                  "id",
+                  bob.id(),
+                  "name",
+                  "Bob",
+                  "left",
+                  true),
+              left.json().get("object"));
+          for (var i = 0; i < 20; i++) {
+            assertEquals("message.added", stream.nextFrame(WAIT).json().get("type"));
+          }
+        }
+
+        fixture.tokens().revoke("tok-carol");
+        fixture
+            .stores()
+            .threads()
+            .postMessage(ada.id(), thread.id(), "last", "for carol", ThreadStore.ReplyWhen.NOW);
+
+        carolByToken.awaitEnd(WAIT);
+        assertEquals("message.added", carolBySession.nextFrame(WAIT).json().get("type"));
+        assertEquals("message.added", adaStream.nextFrame(WAIT).json().get("type"));
+        for (var gone : List.of(carol.token(), bobSession)) {
+          var refused = fixture.send("GET", "/v1/stream", gone, null);
+          assertEquals(403, refused.statusCode());
+          assertEquals("invalid_bearer_token", errorCode(refused.body()));
+        }
+      }
+    }
+  }
+
+  @Test
+  @Timeout(value = 30, unit = TimeUnit.SECONDS)
+  void aCredentialRevokedBetweenAuthenticationAndRegistrationIsRefusedBeforeTheFirstByte()
+      throws Exception {
+    try (var fixture = MessagingServerFixture.start()) {
+      var ada = fixture.addPerson("ada", "Ada", "member");
+      var real = TestAuth.sessions(fixture.db());
+      var asked = new AtomicInteger();
+      ApiAuth revokedAfterTheFirstAsk =
+          exchange -> {
+            if (asked.incrementAndGet() == 2) {
+              fixture.tokens().revoke("tok-ada");
+            }
+            real.require(exchange);
+          };
+      var handler =
+          new StreamHandler(fixture.stores(), revokedAfterTheFirstAsk, new RateLimitGate());
+      var probeServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 8);
+      probeServer.createContext("/v1/stream", handler);
+      try (var pool = Executors.newVirtualThreadPerTaskExecutor();
+          var client = HttpClient.newHttpClient()) {
+        probeServer.setExecutor(pool);
+        probeServer.start();
+        try {
+          var response =
+              client.send(
+                  HttpRequest.newBuilder(
+                          URI.create(
+                              "http://127.0.0.1:"
+                                  + probeServer.getAddress().getPort()
+                                  + "/v1/stream"))
+                      .header("Authorization", "Bearer " + ada.token())
+                      .build(),
+                  HttpResponse.BodyHandlers.ofString());
+
+          assertEquals(403, response.statusCode());
+          assertEquals("invalid_bearer_token", errorCode(response.body()));
+          assertEquals(2, asked.get());
+          assertEquals(0, fixture.stores().hub().personIndexSize(), "its registration is undone");
+        } finally {
+          probeServer.stop(0);
+        }
+      }
+    }
+  }
+
+  /**
+   * A replay page that holds nothing for its reader is an empty batch, and the handler writes it as
+   * it writes any other. The JDK's chunked response stream sends no chunk for a zero-length write;
+   * if it ever sent one, that chunk would be the terminating one and the stream would end
+   * mid-replay.
+   */
+  @Test
+  @Timeout(value = 30, unit = TimeUnit.SECONDS)
+  void aReplayPageThatHoldsNothingForItsReaderPutsNoChunkOnTheWire() throws Exception {
+    try (var fixture = MessagingServerFixture.start()) {
+      var ada = fixture.addPerson("ada", "Ada", "member");
+      var bob = fixture.addPerson("bob", "Bob", "member");
+      var adaCh = fixture.stores().channels().createChannel(ada.id(), "c-ada", "ada-ch").value();
+      var at = DateTimeUtils.now();
+      fixture
+          .db()
+          .transaction(
+              () -> {
+                for (var i = 0; i < MessagingLimits.STREAM_PAGE * 3; i++) {
+                  fixture
+                      .db()
+                      .execute(
+                          "INSERT INTO stream_events"
+                              + " (channel_id, thread_id, person_id, type, payload, at)"
+                              + " VALUES (?, NULL, NULL, ?, '{}', ?)",
+                          adaCh.id(),
+                          StreamLog.EventType.MEMBER_CHANGED.wire(),
+                          at);
+                }
+              });
+
+      try (var socket = new Socket()) {
+        socket.setSoTimeout((int) WAIT.toMillis());
+        socket.connect(new InetSocketAddress("127.0.0.1", fixture.port()), 5_000);
+        var request =
+            "GET /v1/stream?after=0 HTTP/1.1\r\n"
+                + "Host: 127.0.0.1\r\n"
+                + "Connection: close\r\n"
+                + "Authorization: Bearer "
+                + bob.token()
+                + "\r\n\r\n";
+        socket.getOutputStream().write(request.getBytes(StandardCharsets.UTF_8));
+        socket.getOutputStream().flush();
+        var in = new DataInputStream(socket.getInputStream());
+        assertEquals("HTTP/1.1 200 OK", line(in));
+        var headers = new ArrayList<String>();
+        for (var header = line(in); !header.isEmpty(); header = line(in)) {
+          headers.add(header.toLowerCase(Locale.ROOT));
+        }
+        assertTrue(headers.contains("transfer-encoding: chunked"), headers.toString());
+
+        var hello = chunk(in);
+        assertTrue(hello.startsWith("event: hello\n"), hello);
+        var channel =
+            fixture.stores().channels().createChannel(bob.id(), "c-bob", "bob-ch").value();
+        var live = chunk(in);
+        assertTrue(
+            live.startsWith("event: change\nid: " + fixture.stores().streamLog().position() + "\n"),
+            "the three empty pages between hello and the live event put nothing on the wire: "
+                + live);
+        assertTrue(live.contains(channel.id()), live);
+
+        fixture.tokens().revoke("tok-bob");
+        assertEquals("", chunk(in), "the stream ends with the terminating chunk, and only then");
+        assertEquals(-1, in.read());
+      }
+    }
+  }
+
+  /** One CRLF-ended line of an HTTP response, without its ending. */
+  private static String line(DataInputStream in) throws IOException {
+    var bytes = new ByteArrayOutputStream();
+    for (var b = in.readUnsignedByte(); b != '\n'; b = in.readUnsignedByte()) {
+      bytes.write(b);
+    }
+    var text = bytes.toString(StandardCharsets.UTF_8);
+    assertTrue(text.endsWith("\r"), text);
+    return text.substring(0, text.length() - 1);
+  }
+
+  /** The next chunk of a chunked body as the wire carries it; empty for the terminating chunk. */
+  private static String chunk(DataInputStream in) throws IOException {
+    var data = new byte[Integer.parseInt(line(in), 16)];
+    in.readFully(data);
+    assertEquals("", line(in));
+    return new String(data, StandardCharsets.UTF_8);
   }
 
   @Test
@@ -561,7 +792,7 @@ class StreamHandlerTest {
                 }
               });
       fixture.stores().channels().createChannel(bob.id(), "c-bob", "bob-ch");
-      revokeHook.set(() -> fixture.tokens().revoke("tok-bob"));
+      revokeHook.set(() -> fixture.db().execute("DELETE FROM api_tokens WHERE name = 'tok-bob'"));
 
       try (var stream = fixture.openStream("/v1/stream?after=0", bob.token())) {
         assertEquals(200, stream.statusCode());

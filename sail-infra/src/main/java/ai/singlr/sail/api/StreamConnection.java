@@ -67,6 +67,7 @@ public final class StreamConnection {
 
   private final StreamLog log;
   private final String personId;
+  private final String credential;
   private final long startCursor;
   private final long liveAfter;
   private final int queueMax;
@@ -81,9 +82,16 @@ public final class StreamConnection {
   private boolean detached;
   private boolean released;
 
-  StreamConnection(StreamLog log, String personId, long startCursor, long liveAfter, int queueMax) {
+  StreamConnection(
+      StreamLog log,
+      String personId,
+      String credential,
+      long startCursor,
+      long liveAfter,
+      int queueMax) {
     this.log = Objects.requireNonNull(log, "log");
     this.personId = Objects.requireNonNull(personId, "personId");
+    this.credential = Objects.requireNonNull(credential, "credential");
     this.startCursor = startCursor;
     this.catchUpCursor = startCursor;
     this.liveAfter = liveAfter;
@@ -92,6 +100,11 @@ public final class StreamConnection {
 
   String personId() {
     return personId;
+  }
+
+  /** The hash of the credential this stream was opened with, as its store keys it. */
+  String credential() {
+    return credential;
   }
 
   /**
