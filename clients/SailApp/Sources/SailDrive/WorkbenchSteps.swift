@@ -100,9 +100,13 @@ extension Driver {
         }
         if let name = step.shot {
             var joins: [(Bool, String)] = []
-            let (taken, said) = await inBothLooks(name) { file in
+            let looks = step.joined == true ? inBothLooks : framesInBothLooks
+            let (taken, said) = await looks(name) { file in
                 await self.capture(.window(self.shell.window.windowNumber), to: file)
-                if step.joined == true { joins.append(self.joinSeen(in: file)) }
+                guard step.joined == true else { return }
+                let join = self.joinSeen(in: file)
+                joins.append(join)
+                self.discardIfPassed(file, passed: join.0)
             }
             return (taken && joins.allSatisfy(\.0), ([said] + joins.map(\.1)).joined(separator: " | "))
         }
@@ -110,7 +114,7 @@ extension Driver {
             return await tabsMenu(listed, choosing: step.chooseTab, within: step.seconds ?? 5)
         }
         if let name = step.tabsMenuShot {
-            return await inBothLooks(name) { file in await self.captureWithTheCountsMenuOpen(to: file) }
+            return await framesInBothLooks(name) { file in await self.captureWithTheCountsMenuOpen(to: file) }
         }
         if let listed = step.windowMenuTabs {
             let window = NSApp.mainMenu?.items.first { $0.title == "Window" }?.submenu
@@ -124,7 +128,7 @@ extension Driver {
             return (said == leading, "the Sail menu starts " + said.joined(separator: " | "))
         }
         if let name = step.shotMenu {
-            return await inBothLooks(name) { file in await self.captureWithTheMenuOpen(to: file) }
+            return await framesInBothLooks(name) { file in await self.captureWithTheMenuOpen(to: file) }
         }
         if let name = step.fullScreen {
             return await fullScreen(name)
@@ -503,7 +507,7 @@ extension Driver {
             MainActor.assumeIsolated { opened.caught(menu) }
         }
         defer { NotificationCenter.default.removeObserver(watch) }
-        let shot = Shot.begin(.menu, to: file)
+        let shot = Shot.everyFrame ? Shot.begin(.menu, to: file) : nil
         _ = await click(more, at: NSPoint(x: more.bounds.midX, y: more.bounds.midY))
         await shot?.taken()
         guard let menu = opened.menu else { return (false, "the click on ⋯ opened no menu") }
@@ -511,7 +515,7 @@ extension Driver {
         let laid = menu.userInterfaceLayoutDirection == (rightToLeft ? .rightToLeft : .leftToRight)
         let gap = Double(box.minY - frame.maxY), edge = rightToLeft ? Double(box.minX - frame.minX) : Double(frame.maxX - box.maxX)
         let words = String(format: "the %.0f pt wide menu laid out %@, its top %.1f pt under the box, its %@ edge %.1f pt from the box's", Double(frame.width), laid ? "as the bar" : "against the bar", gap, rightToLeft ? "left" : "right", edge)
-        return (shot != nil && laid && abs(gap - Look.Space.xs) <= 0.5 && abs(edge) <= 1, words)
+        return ((shot != nil || !Shot.everyFrame) && laid && abs(gap - Look.Space.xs) <= 0.5 && abs(edge) <= 1, words)
     }
 
     /// The focused terminal told its program the grid its view holds now: the bar and the files
@@ -872,9 +876,27 @@ extension Driver {
         return (said, fires)
     }
 
+    /// What a step that only makes pictures says when none is asked for.
+    static let noFrame = (true, "no frame: passing steps save none")
+
+    /// ``inBothLooks(_:_:)`` when every frame is asked for; otherwise it takes nothing and switches
+    /// no look, for a step that has no use for a look but its picture.
+    func framesInBothLooks(_ name: String, _ take: (URL) async -> Void) async -> (Bool, String) {
+        guard Shot.everyFrame else { return Self.noFrame }
+        return await inBothLooks(name, take)
+    }
+
+    /// Removes the shot `file` once its step judged it well, unless every frame is asked for: a
+    /// shot read for a judgement stays only to show a failure.
+    func discardIfPassed(_ file: URL, passed: Bool) {
+        guard passed, !Shot.everyFrame else { return }
+        try? FileManager.default.removeItem(at: file)
+    }
+
     /// `take` in the light look, then the dark, each switched while the app runs and taken once the
     /// window, every terminal shown among it, has been drawn in it; the look the system gives comes
-    /// back after. Fails when a file is missing or empty, or a terminal shown did not draw a look.
+    /// back after. Fails when a terminal shown did not draw a look, or, with every frame asked for,
+    /// when a file is missing or empty.
     func inBothLooks(_ name: String, _ take: (URL) async -> Void) async -> (Bool, String) {
         let folder = out.deletingLastPathComponent().appending(path: "window")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -890,7 +912,7 @@ extension Driver {
             let file = folder.appending(path: "\(name)\(direction)-\(look).png")
             await take(file)
             let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
-            taken.append("\(file.lastPathComponent) \(size) bytes")
+            taken.append(Shot.everyFrame ? "\(file.lastPathComponent) \(size) bytes" : "\(look) drawn")
         }
         _ = await setLook(nil)
         await drawnAndCommitted()
@@ -1227,6 +1249,13 @@ extension Driver {
         await Shot.begin(kind, to: file)?.taken()
     }
 
+    /// ``capture(_:to:)`` when every frame is asked for: for a step that judges by state and
+    /// shoots only to be looked at.
+    func captureIfAsked(_ kind: Shot.Kind, to file: URL) async {
+        guard Shot.everyFrame else { return }
+        await capture(kind, to: file)
+    }
+
     /// Menu items as one line each: ✓ for the checked one, the title, its key.
     static func said(_ items: [NSMenuItem]) -> [String] {
         items.map { ($0.state == .on ? "✓ " : "") + $0.title + ($0.keyEquivalent.isEmpty ? "" : " ⌘" + $0.keyEquivalent) }
@@ -1349,7 +1378,7 @@ extension Driver {
         }
         let (band, bandSaid) = bandGeometry()
         var taken = true, said = "in full screen " + bandSaid
-        if let name {
+        if let name, Shot.everyFrame {
             let (shot, shots) = await inBothLooks(name) { file in await self.capture(.screen, to: file) }
             taken = shot
             said += "; " + shots
@@ -1601,7 +1630,8 @@ extension Driver {
 }
 
 /// The menu a click opened, caught as it began tracking: its window's frame a second later, closed
-/// at 2.5 s, after the shot begun with the click is taken, as the kit's more-click closes its menu.
+/// then, or at 2.5 s when every frame is asked for, after the shot begun with the click is taken,
+/// as the kit's more-click closes its menu.
 @MainActor
 final class OpenedMenu {
     private(set) var menu: NSMenu?
@@ -1612,7 +1642,8 @@ final class OpenedMenu {
         self.menu = menu
         Timer.onMain(after: 1) { [self] in
             frame = NSApp.windows.first { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }?.frame
+            if !Shot.everyFrame { menu.cancelTracking() }
         }
-        menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 2.5, inModes: [.common])
+        if Shot.everyFrame { menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 2.5, inModes: [.common]) }
     }
 }

@@ -19,6 +19,10 @@ struct Shot {
 
     static let longest = Duration.seconds(20)
 
+    /// Whether every picture is wanted, not only a failed step's: `SAIL_DRIVE_FRAMES=all`, read
+    /// once at launch, for a design change looked at by eye.
+    nonisolated static let everyFrame = ProcessInfo.processInfo.environment["SAIL_DRIVE_FRAMES"] == "all"
+
     let file: URL
     private let process: Process?
     private let errors: Pipe?

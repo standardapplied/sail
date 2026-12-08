@@ -398,7 +398,7 @@ extension Driver {
                 guard await self.waitForState(step.seconds ?? 5, { (view.shownLink?.spans.count ?? 0) > 1 }) else { return }
                 rows.append(view.shownLink?.spans.count ?? 0)
                 await self.drawnAndCommitted()
-                await self.capture(.window(window), to: file)
+                await self.captureIfAsked(.window(window), to: file)
             }
             Self.hover(view, at: view.point(of: cell), modifiers: [])
             let gone = await waitForState(step.seconds ?? 5) { view.shownLink == nil }
@@ -710,19 +710,19 @@ extension Driver {
         }
         if let shown = step.filesMenu, shown.count == 2 {
             guard workbench.filesMenu(shown[0]) != nil else { return (false, "\(shown[0]) offers no menu") }
-            return await inBothLooks(shown[1]) { file in await self.captureFilesMenu(shown[0], to: file) }
+            return await framesInBothLooks(shown[1]) { file in await self.captureFilesMenu(shown[0], to: file) }
         }
         if let shown = step.filesMenuOfAll, shown.count > 2 {
             let names = Array(shown.dropFirst())
             guard workbench.filesChoose(names) else { return (false, "not every row of \(names.joined(separator: ", ")) is shown") }
-            return await inBothLooks(shown[0]) { file in
+            return await framesInBothLooks(shown[0]) { file in
                 _ = self.workbench.filesChoose(names)
                 await self.captureFilesMenu(names[0], to: file)
             }
         }
         if let shot = step.fileMenuShot {
             guard let menu = NSApp.mainMenu?.items.first(where: { $0.title == "File" })?.submenu else { return (false, "the app has no File menu") }
-            return await inBothLooks(shot) { file in await self.capture(menu, at: NSPoint(x: 40, y: 40), in: self.workbench, to: file) }
+            return await framesInBothLooks(shot) { file in await self.capture(menu, at: NSPoint(x: 40, y: 40), in: self.workbench, to: file) }
         }
         if let root = step.filesRoot {
             let said = await waitForState(step.seconds ?? 10) { self.workbench.barShown.folder == root }
@@ -795,6 +795,7 @@ extension Driver {
     /// The window in both looks, then with the workbench and the panel laid out right to left, as a
     /// right-to-left Mac lays them out, in both again.
     private func filesShot(_ name: String, before: @MainActor () -> Void = {}) async -> (Bool, String) {
+        guard Shot.everyFrame else { return Self.noFrame }
         let window = shell.window.windowNumber
         let (ok, said) = await inBothLooks(name) { file in
             before()
