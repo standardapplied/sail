@@ -33,11 +33,13 @@ import java.util.stream.Collectors;
  * person holds with an agent here, and every item of it, the person's: erased with them, their
  * workspace or its project), {@code preferences} (the form each person starts a session in here,
  * erased with them), {@code commit_emails} (the email a person commits with in one project here,
- * erased with them or the project), {@code session_usage} (each harness session's highest running
- * total here and what its runs were given of it, which retention never touches) and {@code
- * uncounted_runs} (the runs main erased before this box saw them finish). A spec's kept sums of its
- * runs ({@code runs_total} through {@code run_cost_usd}) are box-local columns: each box folds the
- * run rows it holds, so they never join a snapshot either.
+ * erased with them or the project), {@code channels}, {@code channel_members}, {@code threads},
+ * {@code thread_participants}, {@code thread_reads}, {@code messages} and {@code stream_events}
+ * (the channels this server keeps, which no box syncs), {@code session_usage} (each harness
+ * session's highest running total here and what its runs were given of it, which retention never
+ * touches) and {@code uncounted_runs} (the runs main erased before this box saw them finish). A
+ * spec's kept sums of its runs ({@code runs_total} through {@code run_cost_usd}) are box-local
+ * columns: each box folds the run rows it holds, so they never join a snapshot either.
  */
 public final class SchemaManager {
 
@@ -45,7 +47,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1009;
+  public static final int CURRENT_VERSION = 1010;
 
   /** The version {@link #BASELINE} is: the oldest database this release walks forward. */
   public static final int BASELINE_VERSION = 1008;
@@ -788,7 +790,98 @@ public final class SchemaManager {
                       project TEXT NOT NULL,
                       email TEXT NOT NULL,
                       PRIMARY KEY (person, project)
-                  ) WITHOUT ROWID""")));
+                  ) WITHOUT ROWID""")),
+          new Migration(
+              1010,
+              List.of(
+                  """
+                  CREATE TABLE channels (
+                      id TEXT PRIMARY KEY,
+                      name TEXT NOT NULL UNIQUE,
+                      created_by TEXT NOT NULL,
+                      client_id TEXT NOT NULL,
+                      created_at INTEGER NOT NULL
+                  )""",
+                  "CREATE UNIQUE INDEX idx_channels_creator_client ON channels(created_by, client_id)",
+                  """
+                  CREATE TABLE channel_members (
+                      channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+                      member_id TEXT NOT NULL,
+                      kind TEXT NOT NULL CHECK (kind IN ('person', 'agent')),
+                      name TEXT NOT NULL,
+                      read_through INTEGER NOT NULL DEFAULT 0,
+                      unread_above INTEGER NOT NULL DEFAULT 0,
+                      joined_at INTEGER NOT NULL,
+                      left_at INTEGER,
+                      PRIMARY KEY (channel_id, member_id)
+                  ) WITHOUT ROWID""",
+                  "CREATE INDEX idx_channel_members_member"
+                      + " ON channel_members(member_id, channel_id)",
+                  """
+                  CREATE TABLE threads (
+                      id TEXT PRIMARY KEY,
+                      channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+                      title TEXT NOT NULL DEFAULT '',
+                      visibility TEXT NOT NULL CHECK (visibility IN ('channel', 'restricted')),
+                      owner_id TEXT NOT NULL,
+                      client_id TEXT,
+                      last_seq INTEGER NOT NULL,
+                      last_author_id TEXT NOT NULL,
+                      last_text TEXT NOT NULL,
+                      last_at INTEGER NOT NULL,
+                      activity INTEGER NOT NULL,
+                      created_at INTEGER NOT NULL
+                  )""",
+                  "CREATE UNIQUE INDEX idx_threads_channel_activity ON threads(channel_id, activity)",
+                  "CREATE UNIQUE INDEX idx_threads_channel_client"
+                      + " ON threads(channel_id, owner_id, client_id) WHERE client_id IS NOT NULL",
+                  """
+                  CREATE TABLE thread_participants (
+                      thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+                      member_id TEXT NOT NULL,
+                      since INTEGER NOT NULL,
+                      PRIMARY KEY (thread_id, member_id)
+                  ) WITHOUT ROWID""",
+                  "CREATE INDEX idx_thread_participants_member"
+                      + " ON thread_participants(member_id, thread_id)",
+                  """
+                  CREATE TABLE thread_reads (
+                      thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+                      person_id TEXT NOT NULL,
+                      seq INTEGER NOT NULL,
+                      PRIMARY KEY (thread_id, person_id)
+                  ) WITHOUT ROWID""",
+                  """
+                  CREATE TABLE messages (
+                      thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+                      seq INTEGER NOT NULL,
+                      author_id TEXT NOT NULL,
+                      kind TEXT NOT NULL CHECK (kind IN ('text', 'steps', 'ask', 'answer', 'note')),
+                      text TEXT,
+                      client_id TEXT,
+                      reply_when TEXT CHECK (reply_when IN ('now', 'after_this_step')),
+                      at INTEGER NOT NULL,
+                      event INTEGER NOT NULL,
+                      PRIMARY KEY (thread_id, seq)
+                  ) WITHOUT ROWID""",
+                  "CREATE UNIQUE INDEX idx_messages_thread_client"
+                      + " ON messages(thread_id, author_id, client_id) WHERE client_id IS NOT NULL",
+                  """
+                  CREATE TABLE stream_events (
+                      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                      channel_id TEXT NOT NULL,
+                      thread_id TEXT,
+                      person_id TEXT,
+                      type TEXT NOT NULL,
+                      payload TEXT NOT NULL,
+                      at INTEGER NOT NULL
+                  )""",
+                  "CREATE TRIGGER fdes_left_channels AFTER DELETE ON fdes BEGIN"
+                      + " UPDATE channel_members SET name = COALESCE(NULLIF(OLD.display_name, ''),"
+                      + " OLD.handle), left_at = COALESCE(left_at, "
+                      + NOW
+                      + ") WHERE member_id = OLD.id;"
+                      + " DELETE FROM thread_participants WHERE member_id = OLD.id; END")));
 
   private final Sqlite db;
 

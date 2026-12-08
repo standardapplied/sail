@@ -1,0 +1,29 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.store;
+
+/**
+ * Raised when a channel, thread or person does not exist or is not visible to the caller, using one
+ * message per kind so an unauthorised caller cannot distinguish refusal from absence.
+ */
+public final class MessagingNotFoundException extends RuntimeException {
+
+  private MessagingNotFoundException(String message) {
+    super(message);
+  }
+
+  public static MessagingNotFoundException channel() {
+    return new MessagingNotFoundException("Channel not found.");
+  }
+
+  public static MessagingNotFoundException thread() {
+    return new MessagingNotFoundException("Thread not found.");
+  }
+
+  public static MessagingNotFoundException person() {
+    return new MessagingNotFoundException("Person not found.");
+  }
+}

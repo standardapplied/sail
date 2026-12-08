@@ -1,0 +1,130 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.store;
+
+import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.common.Strings;
+import java.util.regex.Pattern;
+
+/** Bounds and edge validators for channels, threads, members and messages. */
+public final class MessagingLimits {
+
+  public static final int PAGE_DEFAULT = 50;
+  public static final int PAGE_MAX = 100;
+  public static final Pattern CHANNEL_NAME = Pattern.compile("[a-z0-9][a-z0-9-]{0,63}");
+  public static final int TITLE_MAX = 200;
+  public static final int TEXT_MAX = 16_000;
+  public static final int THREAD_PREVIEW_MAX = 280;
+  public static final Pattern CLIENT_ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
+  public static final int MEMBERS_MAX = 1_000;
+
+  /** Matches {@code fdes.id} ({@code fde_<hex>} or canonical UUIDs for future agent members). */
+  public static final Pattern PERSON_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}");
+
+  private MessagingLimits() {}
+
+  public static String requireChannelId(String channelId) {
+    return requireUuid(channelId, "Channel id");
+  }
+
+  public static String requireThreadId(String threadId) {
+    return requireUuid(threadId, "Thread id");
+  }
+
+  public static String requirePersonId(String personId, String field) {
+    if (personId == null || !PERSON_ID.matcher(personId).matches()) {
+      throw new IllegalArgumentException(
+          field
+              + " must be 1 to 64 letters, digits, underscores or hyphens starting with a letter or"
+              + " digit.");
+    }
+    return personId;
+  }
+
+  public static String requireChannelName(String name) {
+    if (name == null || !CHANNEL_NAME.matcher(name).matches()) {
+      throw new IllegalArgumentException(
+          "Channel name must be 1 to 64 lowercase letters, digits or hyphens starting with a letter"
+              + " or digit.");
+    }
+    return name;
+  }
+
+  public static String requireTitle(String title) {
+    if (title == null) {
+      return "";
+    }
+    requireNoNul(title, "Thread title");
+    if (title.length() > TITLE_MAX) {
+      throw new IllegalArgumentException(
+          "Thread title must be at most " + TITLE_MAX + " characters.");
+    }
+    return title;
+  }
+
+  public static String requireText(String text) {
+    if (Strings.isBlank(text)) {
+      throw new IllegalArgumentException("Message text must not be blank.");
+    }
+    requireNoNul(text, "Message text");
+    if (text.length() > TEXT_MAX) {
+      throw new IllegalArgumentException(
+          "Message text must be at most " + TEXT_MAX + " characters.");
+    }
+    return text;
+  }
+
+  public static String requireClientId(String clientId) {
+    if (clientId == null || !CLIENT_ID.matcher(clientId).matches()) {
+      throw new IllegalArgumentException(
+          "Client id must be 1 to 64 letters, digits, dots, underscores or hyphens.");
+    }
+    return clientId;
+  }
+
+  public static int requirePageLimit(Integer limit) {
+    if (limit == null) {
+      return PAGE_DEFAULT;
+    }
+    if (limit < 1 || limit > PAGE_MAX) {
+      throw new IllegalArgumentException("Page limit must be between 1 and " + PAGE_MAX + ".");
+    }
+    return limit;
+  }
+
+  public static long requirePositiveSeq(long seq, String field) {
+    if (seq < 1) {
+      throw new IllegalArgumentException(field + " must be at least 1.");
+    }
+    return seq;
+  }
+
+  public static void requireMemberCapacity(long activeCount) {
+    if (activeCount >= MEMBERS_MAX) {
+      throw new IllegalArgumentException(
+          "Channel members must not exceed " + MEMBERS_MAX + " active members.");
+    }
+  }
+
+  public static String preview(String text) {
+    return Strings.clip(text, THREAD_PREVIEW_MAX);
+  }
+
+  /** SQLite hands text back as a C string: what follows a NUL would be stored and never read. */
+  private static void requireNoNul(String text, String field) {
+    if (text.indexOf('\0') >= 0) {
+      throw new IllegalArgumentException(field + " must not hold a NUL character.");
+    }
+  }
+
+  private static String requireUuid(String id, String field) {
+    try {
+      return Ids.requireUuid(id);
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException(field + " must be a canonical UUID.", e);
+    }
+  }
+}

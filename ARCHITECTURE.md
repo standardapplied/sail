@@ -134,7 +134,7 @@ normally runs as the `sail-api` systemd service rather than by hand.
 
 ### The store layer (`ai.singlr.sail.store`)
 
-Eighteen `*Store` classes plus the sync and journal machinery, all over `Sqlite`:
+The `*Store` classes plus the sync, journal and messaging machinery, all over `Sqlite`:
 
 | Store | Owns | Synced across boxes? |
 |---|---|---|
@@ -157,6 +157,9 @@ Eighteen `*Store` classes plus the sync and journal machinery, all over `Sqlite`
 | `PendingChallengeStore` | `webauthn_challenges`, single-use ceremony challenges | Local |
 | `EnrollmentTicketStore` | `enrollment_tickets`, one-time passkey enrollment | Local |
 | `SlackThreadStore` | the Slack thread each spec's narration continues in | Local, main only |
+| `ChannelStore` | `channels` and `channel_members`, channel membership and `read_through` watermarks | Local |
+| `ThreadStore` | `threads`, `thread_participants`, `thread_reads` and `messages`, thread history and per-thread read state | Local |
+| `StreamLog` | `stream_events`, the strictly monotonic per-box messaging change log and `sqlite_sequence` position | Local |
 
 The sync and journal support classes live in the same package: `ChangeLog` (the append-only
 revision journal that is the durability spine of sync), `Revisions` (content-addressed
@@ -6157,6 +6160,94 @@ it and never moves the window, and the strip's empty part is a plain view, so th
 dragging and double-click action stay the system's. A hidden view draws nothing and draws its screen
 as it is at the next refresh when shown. Shader library and pipelines are made once per Metal device
 and shared; each view keeps its own command queue, atlases and display link.
+
+## Channels, threads and messages
+
+The server side of the model Sail is becoming (channels, threads, a board, an inbox), built beside
+rooms and specs and sharing nothing with them: no `ChangeLog`, no `EventBus`, no sync. This is its
+first part: the tables, the stores and the access rule. No route serves it yet, nothing streams,
+and no screen uses it.
+
+### Tables (migration 1010)
+
+| Table | Holds | Key and indexes, and what each is for |
+|---|---|---|
+| `channels` | a channel: its unique `name`, who created it and the `client_id` they named it by | `id`; unique `(created_by, client_id)`, which makes a retried create answer the same channel |
+| `channel_members` | everyone who is or was a member: `kind` (`person`; `agent` comes later), the `name` they were last known by, `left_at`, and the read marks `read_through` and `unread_above` (below) | `(channel_id, member_id)`, no rowid; `(member_id, channel_id)`, which lists a person's channels |
+| `threads` | a thread: title, `visibility` (`channel` or `restricted`), owner, `client_id`, and its newest message's `last_seq`, author, preview (280 code points) and time; `activity` | `id`; unique `(channel_id, activity)`, which a channel's page, the unread check and the read mark walk; unique `(channel_id, owner_id, client_id)` for a retried create: a client id is its own person's, so another's is no clash and tells nothing |
+| `thread_participants` | who takes part in a thread, and `since` which position | `(thread_id, member_id)`, no rowid; `(member_id, thread_id)`, by which one who leaves a channel or the roster is taken out of its threads |
+| `thread_reads` | how far a person has read a thread | `(thread_id, person_id)`, no rowid |
+| `messages` | a message: author, `kind`, text, `client_id`, `reply_when`, and `event`, the position of its own row in the log | `(thread_id, seq)`, no rowid: the table is stored in that order, so a page of a thread is one short range read; unique `(thread_id, author_id, client_id)` where there is one, for a retried post: a client id is its own author's. No id column and no other index |
+| `stream_events` | the log the stream will read: one row for every stored change | `seq`, `AUTOINCREMENT`: one sequence for the whole server. No other index until the stream's own query needs one |
+
+A message's id is `<thread id>.<seq>` (`MessageId`, the one place that writes and reads it). `seq`
+is dense in a thread: 1, 2, 3, with no holes, the same for everyone who sees the thread. A thread's
+`activity` is the `stream_events.seq` of its newest message, so it rises with every message and
+never ties; it is the order of a channel's page and what the page's token holds (`PageToken`).
+
+No table points at `fdes` with a foreign key: one without a cascade would refuse `sail fde remove`,
+and one with it would delete the member row that names the author of an old message. A trigger
+marks a removed person's memberships left, keeps the name they had and takes them out of every
+thread's participants; their messages, threads and read rows stay.
+
+### Access
+
+`MessagingAccess` is the one rule, and it reads only membership and participant rows: a person
+reads and writes a channel as a member who has not left, and a thread as such a member of its
+channel who, when the thread is restricted, also takes part in it. No role is read anywhere, so an
+admin has no way into a restricted thread, or into a channel they are not in. Every store method
+checks inside the snapshot or the write transaction it guards (the rule refuses to be asked
+outside one), so a removal that races a post cannot lose. What the caller may not see answers as
+absent: one exception (`MessagingNotFoundException`), with one message, whether the id is unknown,
+the caller was never a member, has left, or is not a participant.
+
+A create names what it makes (`client_id`): sent again with the same body it answers the same
+object and writes nothing; with another body it is refused (`MessagingConflictException`); and
+once its creator no longer sees what it made, it is never handed back. Every read answers with the
+position its snapshot was read at (`Positioned`): the newest `stream_events.seq`, from
+`sqlite_sequence` rather than the table, so a log trimmed to nothing does not go back to 0. The
+bounds are named once, in `MessagingLimits`: pages of 50, at most 100; a title of 200 characters;
+a text of 16,000; 1,000 members a channel.
+
+### The log
+
+Every write appends its rows to `stream_events` in its own transaction: the type, the channel, the
+thread, and the whole object after the change as the JSON the stream will send. A row with no
+`person_id` is for whoever may see its channel, and its thread when it names one, at the moment it
+is sent: the stream decides that from the rows as they are then, never from the log. A row with a
+`person_id` is for that person's devices alone: the ones that carry what only they see (a
+channel's `unread`, a thread's `last_read_seq`) or that tell them they gained or lost a channel or
+a restricted thread. `StreamLog` holds the one encoding of each object.
+
+### Read state
+
+`thread_reads.seq` is how far a person has read a thread, 0 with no row; a thread is unread when
+its `last_seq` is greater. Posting reads the thread for its author. `channel_members.read_through`
+is a mark, not a state: no thread the member sees with `activity` at or below it is unread. It
+moves up, to just below the oldest unread thread, whenever the member reads a thread, reads the
+channel or posts, each time walking only what it has not passed before; so a channel's `unread` in
+a person's list of channels starts its look where nothing below can be unread. Being added to a restricted thread
+moves the mark back below that thread. A new member has read nothing. `unread_above` is written
+with it and not yet read, as are `messages.event` and `thread_participants.since`: the calls that
+serve this state keep the two marks apart.
+
+### Counted ceilings
+
+Counted in statements on the connection (`Sqlite.statements()`, `BEGIN` and `COMMIT` included) and
+read from the plans of the very SQL the stores run (`MessagingCeilingsTest`):
+
+| Call | Statements | Held to |
+|---|---|---|
+| post a message | 9 | one write transaction; the same on a thread of 2 and of 5,001 messages; no scan; `messages` read only through the `client_id` index; the event row gone with a rolled-back post |
+| a page of threads | 5 | the same for 1 row and 100; one query for the page, by `(channel_id, activity)`, with no scan and no sort |
+| a page of messages | 5 | the same for 1 row and 100; one range read of the table's key |
+| a person's channels, each with `unread` | 5 | the same for 1 channel and 200 |
+| read a thread | 6 | no scan, no sort |
+| read a channel | 6 | no scan |
+
+`MessagingLoadIT` fills a database (1,000,000 messages in 20,000 threads in CI; 10,000,000 in
+200,000 by hand, the command in its Javadoc) and holds the same counts and plans on it, reporting
+what each call took in `sail-core/target/messaging-load.txt`. Times are reported, never asserted.
 
 ## Continuous integration
 

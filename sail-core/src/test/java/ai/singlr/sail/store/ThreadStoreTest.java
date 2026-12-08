@@ -1,0 +1,614 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.store;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.config.YamlUtil;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class ThreadStoreTest {
+
+  private Sqlite db;
+  private ChannelStore channels;
+  private ThreadStore threads;
+  private String ada;
+  private String bob;
+  private String admin;
+  private String channelId;
+  private Clock savedClock;
+
+  @BeforeEach
+  void setUp() {
+    savedClock = DateTimeUtils.clock;
+    DateTimeUtils.clock = Clock.fixed(Instant.parse("2026-12-08T12:00:00.000Z"), ZoneOffset.UTC);
+    db = Sqlite.openMemory();
+    new SchemaManager(db).migrate();
+    var fdes = new FdeStore(db);
+    channels = new ChannelStore(db);
+    threads = new ThreadStore(db);
+    ada = fdes.add("ada", "Ada", "ada@example.com", "member").id();
+    bob = fdes.add("bob", "Bob", "bob@example.com", "member").id();
+    admin = fdes.add("boss", "Boss", "boss@example.com", "admin").id();
+    channelId = channels.createChannel(ada, "ch-1", "app").value().id();
+    channels.addMember(ada, channelId, bob);
+    channels.addMember(ada, channelId, admin);
+  }
+
+  @AfterEach
+  void tearDown() {
+    DateTimeUtils.clock = savedClock;
+    db.close();
+  }
+
+  @Test
+  void createThreadCreatesThreadFirstMessageReadMarkAndBothEventsInOrder() {
+    var longText = "a".repeat(279) + "\uD83D\uDE00" + "trailing";
+    var createdResult = threads.createThread(ada, channelId, "tc-1", null, longText, null);
+    assertTrue(createdResult.created());
+    var created = createdResult.value();
+
+    assertEquals("", created.title());
+    assertEquals(ThreadStore.Visibility.CHANNEL, created.visibility());
+    assertEquals(ada, created.ownerId());
+    assertEquals(List.of(ada), created.participants());
+    assertEquals(1L, created.last().seq());
+    assertEquals(ada, created.last().authorId());
+    assertEquals("a".repeat(279) + "\uD83D\uDE00", created.last().text());
+    assertEquals(1L, created.lastReadSeq());
+
+    var events = readEvents();
+    var threadAdded = events.get(events.size() - 2);
+    var messageAdded = events.getLast();
+    assertEquals("thread.added", threadAdded.get("type"));
+    assertNull(threadAdded.get("person_id"));
+    assertEquals(created.id(), threadAdded.get("thread_id"));
+    assertEquals("message.added", messageAdded.get("type"));
+    assertNull(messageAdded.get("person_id"));
+    assertEquals(created.id(), messageAdded.get("thread_id"));
+    assertEquals(messageAdded.get("seq"), created.activity());
+
+    var threadPayload = YamlUtil.parseMap((String) threadAdded.get("payload"));
+    @SuppressWarnings("unchecked")
+    var threadObj = (Map<String, Object>) threadPayload.get("object");
+    assertFalse(
+        threadObj.containsKey("last_read_seq"), "broadcast thread carries no last_read_seq");
+    assertEquals(Map.of("kind", "none", "state", "none"), threadObj.get("computer"));
+
+    var msgPayload = YamlUtil.parseMap((String) messageAdded.get("payload"));
+    @SuppressWarnings("unchecked")
+    var msgObj = (Map<String, Object>) msgPayload.get("object");
+    assertEquals(created.id() + ".1", msgObj.get("id"));
+    assertEquals(longText, msgObj.get("text"));
+    assertEquals("tc-1", msgObj.get("client_id"));
+
+    var eventsBeforeReplay = eventCount();
+    var replayed =
+        threads.createThread(ada, channelId, "tc-1", "", longText, ThreadStore.Visibility.CHANNEL);
+    assertFalse(replayed.created());
+    assertEquals(created, replayed.value());
+    assertEquals(eventsBeforeReplay, eventCount());
+
+    assertEquals(
+        "Client id 'tc-1' was already used for another thread.",
+        assertThrows(
+                MessagingConflictException.class,
+                () ->
+                    threads.createThread(
+                        ada, channelId, "tc-1", "other", longText, ThreadStore.Visibility.CHANNEL))
+            .getMessage());
+    assertEquals(
+        "Client id 'tc-1' was already used for another thread.",
+        assertThrows(
+                MessagingConflictException.class,
+                () ->
+                    threads.createThread(
+                        ada,
+                        channelId,
+                        "tc-1",
+                        "",
+                        "a".repeat(279) + "\uD83D\uDE00" + "DIFFERENT",
+                        ThreadStore.Visibility.CHANNEL))
+            .getMessage());
+    assertEquals(
+        "Client id 'tc-1' was already used for another thread.",
+        assertThrows(
+                MessagingConflictException.class,
+                () ->
+                    threads.createThread(
+                        ada, channelId, "tc-1", "", longText, ThreadStore.Visibility.RESTRICTED))
+            .getMessage());
+    var bobs =
+        threads.createThread(bob, channelId, "tc-1", "", longText, ThreadStore.Visibility.CHANNEL);
+    assertTrue(
+        bobs.created(), "a client id is its own person's: another's is no clash, and no hint");
+    assertNotEquals(created.id(), bobs.value().id());
+  }
+
+  @Test
+  void restrictedThreadIsInvisibleToAdminNonParticipantAndIndistinguishableFromUnknown() {
+    var secret =
+        threads
+            .createThread(
+                ada, channelId, "ts-1", "Private", "top secret", ThreadStore.Visibility.RESTRICTED)
+            .value();
+    var unknown = Ids.newId().toString();
+
+    assertEquals(List.of(), threads.threads(admin, channelId, null, null).value().threads());
+    assertFalse(channels.me(admin).value().channels().getFirst().unread());
+
+    var unknownMsg =
+        assertThrows(
+                MessagingNotFoundException.class,
+                () -> threads.messages(admin, unknown, null, null))
+            .getMessage();
+    assertEquals("Thread not found.", unknownMsg);
+    assertEquals(
+        unknownMsg,
+        assertThrows(
+                MessagingNotFoundException.class,
+                () -> threads.messages(admin, secret.id(), null, null))
+            .getMessage());
+    assertEquals(
+        unknownMsg,
+        assertThrows(
+                MessagingNotFoundException.class,
+                () ->
+                    threads.postMessage(
+                        admin, secret.id(), "m1", "peek", ThreadStore.ReplyWhen.NOW))
+            .getMessage());
+    assertEquals(
+        unknownMsg,
+        assertThrows(
+                MessagingNotFoundException.class,
+                () -> threads.addParticipant(admin, secret.id(), admin))
+            .getMessage());
+    assertEquals(
+        unknownMsg,
+        assertThrows(
+                MessagingNotFoundException.class,
+                () -> threads.removeParticipant(admin, secret.id(), ada))
+            .getMessage());
+    assertEquals(
+        unknownMsg,
+        assertThrows(
+                MessagingNotFoundException.class, () -> threads.readThread(admin, secret.id(), 1L))
+            .getMessage());
+    assertEquals(
+        unknownMsg,
+        assertThrows(
+                MessagingNotFoundException.class, () -> threads.readThread(admin, secret.id(), 99L))
+            .getMessage());
+  }
+
+  @Test
+  void participantsCanBeAddedAndRemovedWithEventsOwnerGuardAndNonMemberRefusal() {
+    var outsider = new FdeStore(db).add("outsider", "Out", null, "member").id();
+    var secret =
+        threads
+            .createThread(
+                ada, channelId, "ts-1", "Private", "secret", ThreadStore.Visibility.RESTRICTED)
+            .value();
+
+    assertEquals(
+        "Person '" + outsider + "' is not a current member of the channel.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> threads.addParticipant(ada, secret.id(), outsider))
+            .getMessage());
+
+    var eventsBeforeAdd = eventCount();
+    var withBob = threads.addParticipant(ada, secret.id(), bob);
+    var expectedParticipants = Stream.of(ada, bob).sorted().toList();
+    assertEquals(expectedParticipants, withBob.participants());
+    assertEquals(eventsBeforeAdd + 2, eventCount());
+
+    var eventsAfterAdd = readEvents();
+    var threadChanged = eventsAfterAdd.get(eventsAfterAdd.size() - 2);
+    var threadAddedForBob = eventsAfterAdd.getLast();
+    assertEquals("thread.changed", threadChanged.get("type"));
+    assertNull(threadChanged.get("person_id"));
+    assertEquals("thread.added", threadAddedForBob.get("type"));
+    assertEquals(bob, threadAddedForBob.get("person_id"));
+
+    threads.addParticipant(ada, secret.id(), bob);
+    assertEquals(
+        eventsBeforeAdd + 2, eventCount(), "adding an existing participant writes nothing");
+
+    assertEquals(
+        "Cannot remove the owner of a thread.",
+        assertThrows(
+                MessagingConflictException.class,
+                () -> threads.removeParticipant(bob, secret.id(), ada))
+            .getMessage());
+
+    var eventsBeforeRemove = eventCount();
+    var withoutBob = threads.removeParticipant(ada, secret.id(), bob);
+    assertEquals(List.of(ada), withoutBob.participants());
+    assertEquals(eventsBeforeRemove + 2, eventCount());
+
+    var eventsAfterRemove = readEvents();
+    assertEquals("thread.changed", eventsAfterRemove.get(eventsAfterRemove.size() - 2).get("type"));
+    assertEquals("thread.removed", eventsAfterRemove.getLast().get("type"));
+    assertEquals(bob, eventsAfterRemove.getLast().get("person_id"));
+
+    threads.removeParticipant(ada, secret.id(), bob);
+    assertEquals(
+        eventsBeforeRemove + 2, eventCount(), "removing absent participant writes nothing");
+
+    assertEquals(
+        "Thread not found.",
+        assertThrows(
+                MessagingNotFoundException.class,
+                () -> threads.messages(bob, secret.id(), null, null))
+            .getMessage());
+
+    threads.addParticipant(ada, secret.id(), bob);
+    threads.readThread(bob, secret.id(), 1L);
+    threads.removeParticipant(ada, secret.id(), bob);
+    threads.addParticipant(ada, secret.id(), bob);
+    @SuppressWarnings("unchecked")
+    var reAddedObj =
+        (Map<String, Object>)
+            YamlUtil.parseMap((String) readEvents().getLast().get("payload")).get("object");
+    assertEquals(1, reAddedObj.get("last_read_seq"));
+
+    var open =
+        threads
+            .createThread(ada, channelId, "to-1", "Open", "hi", ThreadStore.Visibility.CHANNEL)
+            .value();
+    var eventsOpen = eventCount();
+    threads.addParticipant(ada, open.id(), bob);
+    assertEquals(eventsOpen + 1, eventCount(), "open thread emits thread.changed only");
+    threads.removeParticipant(ada, open.id(), bob);
+    assertEquals(eventsOpen + 2, eventCount(), "open thread removal emits thread.changed only");
+  }
+
+  @Test
+  void postMessageIsDenseIdempotentConflictsOnMismatchAndSupportsBothReplyWhenModes() {
+    var thread =
+        threads
+            .createThread(ada, channelId, "t1", "Work", "opening", ThreadStore.Visibility.CHANNEL)
+            .value();
+
+    var m2Result =
+        threads.postMessage(bob, thread.id(), "m-2", "second", ThreadStore.ReplyWhen.NOW);
+    assertTrue(m2Result.created());
+    var m2 = m2Result.value();
+    assertEquals(new MessageId(thread.id(), 2L), m2.id());
+    assertEquals(2L, m2.seq());
+    assertEquals(ThreadStore.ReplyWhen.NOW, m2.replyWhen());
+
+    var m3Result =
+        threads.postMessage(
+            ada, thread.id(), "m-3", "third", ThreadStore.ReplyWhen.AFTER_THIS_STEP);
+    assertTrue(m3Result.created());
+    var m3 = m3Result.value();
+    assertEquals(new MessageId(thread.id(), 3L), m3.id());
+    assertEquals(3L, m3.seq());
+    assertEquals(ThreadStore.ReplyWhen.AFTER_THIS_STEP, m3.replyWhen());
+
+    var eventsBeforeReplay = eventCount();
+    var m3Replay =
+        threads.postMessage(
+            ada, thread.id(), "m-3", "third", ThreadStore.ReplyWhen.AFTER_THIS_STEP);
+    assertFalse(m3Replay.created());
+    assertEquals(m3, m3Replay.value());
+    assertEquals(eventsBeforeReplay, eventCount());
+
+    var conflict = "Client id 'm-3' was already used for another message.";
+    assertEquals(
+        conflict,
+        assertThrows(
+                MessagingConflictException.class,
+                () ->
+                    threads.postMessage(
+                        ada, thread.id(), "m-3", "edited", ThreadStore.ReplyWhen.AFTER_THIS_STEP))
+            .getMessage());
+    assertEquals(
+        conflict,
+        assertThrows(
+                MessagingConflictException.class,
+                () ->
+                    threads.postMessage(
+                        ada, thread.id(), "m-3", "third", ThreadStore.ReplyWhen.NOW))
+            .getMessage());
+    var bobs =
+        threads.postMessage(
+            bob, thread.id(), "m-3", "third", ThreadStore.ReplyWhen.AFTER_THIS_STEP);
+    assertTrue(bobs.created(), "a client id is its own author's: another's is no clash");
+    assertEquals(4L, bobs.value().seq());
+    assertEquals(
+        "Reply when is required.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> threads.postMessage(ada, thread.id(), "m-4", "x", null))
+            .getMessage());
+  }
+
+  @Test
+  void threadsAndMessagesPaginateNewestFirstWithExactTokens() {
+    var t1 =
+        threads
+            .createThread(ada, channelId, "t1", "One", "one", ThreadStore.Visibility.CHANNEL)
+            .value();
+    var t2 =
+        threads
+            .createThread(ada, channelId, "t2", "Two", "two", ThreadStore.Visibility.CHANNEL)
+            .value();
+    var t3 =
+        threads
+            .createThread(ada, channelId, "t3", "Three", "three", ThreadStore.Visibility.CHANNEL)
+            .value();
+    threads.postMessage(bob, t1.id(), "bump", "bumped to top", ThreadStore.ReplyWhen.NOW);
+
+    var p1 = threads.threads(ada, channelId, null, 2);
+    assertEquals(
+        List.of(t1.id(), t3.id()),
+        p1.value().threads().stream().map(ThreadStore.Thread::id).toList());
+    assertTrue(p1.value().nextToken().isPresent());
+
+    var p2 = threads.threads(ada, channelId, p1.value().nextToken().orElseThrow(), 2);
+    assertEquals(
+        List.of(t2.id()), p2.value().threads().stream().map(ThreadStore.Thread::id).toList());
+    assertEquals(Optional.empty(), p2.value().nextToken());
+
+    var exactFit = threads.threads(ada, channelId, null, 3);
+    assertEquals(3, exactFit.value().threads().size());
+    assertEquals(Optional.empty(), exactFit.value().nextToken());
+
+    threads.postMessage(ada, t1.id(), "m3", "three", ThreadStore.ReplyWhen.NOW);
+    threads.postMessage(ada, t1.id(), "m4", "four", ThreadStore.ReplyWhen.NOW);
+
+    var mp1 = threads.messages(ada, t1.id(), null, 2);
+    assertEquals(List.of(4L, 3L), mp1.value().stream().map(ThreadStore.Message::seq).toList());
+
+    var mp2 = threads.messages(ada, t1.id(), 3L, 2);
+    assertEquals(List.of(2L, 1L), mp2.value().stream().map(ThreadStore.Message::seq).toList());
+
+    assertEquals(List.of(), threads.messages(ada, t1.id(), 1L, 10).value());
+    assertEquals(
+        "Page token must be a valid opaque cursor.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> threads.threads(ada, channelId, "not-valid-token", 10))
+            .getMessage());
+    assertEquals(
+        "before_seq must be at least 1.",
+        assertThrows(IllegalArgumentException.class, () -> threads.messages(ada, t1.id(), 0L, 10))
+            .getMessage());
+  }
+
+  @Test
+  void unreadDerivationCoversOwnPostOtherPostThreadReadChannelReadAndRestrictedAdd() {
+    var t1 =
+        threads
+            .createThread(ada, channelId, "t1", "One", "from ada", ThreadStore.Visibility.CHANNEL)
+            .value();
+    assertFalse(unreadFor(ada), "creator's own thread is already read");
+    assertTrue(unreadFor(bob), "another member sees the new thread as unread");
+
+    threads.postMessage(ada, t1.id(), "m2", "second from ada", ThreadStore.ReplyWhen.NOW);
+    assertFalse(unreadFor(ada), "own post does not mark channel unread for author");
+    assertTrue(unreadFor(bob));
+
+    var t2 =
+        threads
+            .createThread(ada, channelId, "t2", "Two", "another", ThreadStore.Visibility.CHANNEL)
+            .value();
+    assertEquals(
+        "Read seq must be between 1 and 2.",
+        assertThrows(IllegalArgumentException.class, () -> threads.readThread(bob, t1.id(), 3L))
+            .getMessage());
+
+    var partial = threads.readThread(bob, t1.id(), 1L);
+    assertEquals(1L, partial.lastReadSeq());
+    assertTrue(unreadFor(bob), "partial read keeps channel unread");
+
+    var eventsBeforeBackwards = eventCount();
+    var same = threads.readThread(bob, t1.id(), 1L);
+    assertEquals(1L, same.lastReadSeq());
+    assertEquals(eventsBeforeBackwards, eventCount(), "re-reading same seq writes nothing");
+
+    var fullT1 = threads.readThread(bob, t1.id(), 2L);
+    assertEquals(2L, fullT1.lastReadSeq());
+    assertTrue(unreadFor(bob), "t2 is still unread");
+
+    var lastEvent = readEvents().getLast();
+    assertEquals("thread.read", lastEvent.get("type"));
+    assertEquals(bob, lastEvent.get("person_id"));
+    @SuppressWarnings("unchecked")
+    var readObj =
+        (Map<String, Object>) YamlUtil.parseMap((String) lastEvent.get("payload")).get("object");
+    assertEquals(2, readObj.get("last_read_seq"));
+
+    var eventsBeforeLower = eventCount();
+    assertEquals(2L, threads.readThread(bob, t1.id(), 1L).lastReadSeq());
+    assertEquals(eventsBeforeLower, eventCount(), "readThread never moves backwards");
+
+    threads.readThread(bob, t2.id(), 1L);
+    assertFalse(unreadFor(bob), "reading the last unread thread clears channel unread");
+
+    var secret =
+        threads
+            .createThread(
+                ada, channelId, "t3", "Secret", "hidden", ThreadStore.Visibility.RESTRICTED)
+            .value();
+    assertFalse(unreadFor(bob), "restricted thread bob cannot see does not mark channel unread");
+
+    threads.addParticipant(ada, secret.id(), bob);
+    assertTrue(
+        unreadFor(bob),
+        "adding bob to a restricted thread lowers read_through so it counts as unread");
+
+    channels.readChannel(bob, channelId);
+    assertFalse(unreadFor(bob), "readChannel clears unread including the restricted thread");
+  }
+
+  @Test
+  void anOwnerWhoNoLongerSeesTheirRestrictedThreadIsNotHandedItByARetry() {
+    var secret =
+        threads
+            .createThread(ada, channelId, "s1", "Plan", "open", ThreadStore.Visibility.RESTRICTED)
+            .value();
+    threads.addParticipant(ada, secret.id(), bob);
+    channels.removeMember(bob, channelId, ada);
+    threads.postMessage(bob, secret.id(), "m2", "after ada left", ThreadStore.ReplyWhen.NOW);
+    channels.addMember(bob, channelId, ada);
+
+    assertEquals(
+        "Client id 's1' was already used for another thread.",
+        assertThrows(
+                MessagingConflictException.class,
+                () ->
+                    threads.createThread(
+                        ada, channelId, "s1", "Plan", "open", ThreadStore.Visibility.RESTRICTED))
+            .getMessage());
+  }
+
+  @Test
+  void aTextOrTitleWithANulIsRefusedBeforeItIsStoredCut() {
+    assertEquals(
+        "Message text must not hold a NUL character.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                    threads.createThread(
+                        ada, channelId, "n1", "", "hi\0there", ThreadStore.Visibility.CHANNEL))
+            .getMessage());
+    assertEquals(
+        "Thread title must not hold a NUL character.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                    threads.createThread(
+                        ada, channelId, "n2", "a\0b", "hi", ThreadStore.Visibility.CHANNEL))
+            .getMessage());
+  }
+
+  @Test
+  void aMemberWhoLeftNoLongerReadsOrWritesTheChannelsThreads() {
+    var open =
+        threads
+            .createThread(ada, channelId, "t1", "Open", "hello", ThreadStore.Visibility.CHANNEL)
+            .value();
+    threads.messages(bob, open.id(), null, null);
+    channels.removeMember(ada, channelId, bob);
+
+    assertEquals(
+        "Thread not found.",
+        assertThrows(
+                MessagingNotFoundException.class,
+                () -> threads.messages(bob, open.id(), null, null))
+            .getMessage());
+    assertEquals(
+        "Thread not found.",
+        assertThrows(
+                MessagingNotFoundException.class,
+                () ->
+                    threads.postMessage(
+                        bob, open.id(), "m", "still here", ThreadStore.ReplyWhen.NOW))
+            .getMessage());
+    assertEquals(
+        "Thread not found.",
+        assertThrows(MessagingNotFoundException.class, () -> threads.readThread(bob, open.id(), 1))
+            .getMessage());
+  }
+
+  @Test
+  void aRestrictedThreadSomeoneIsAddedToIsUnreadForThemWhateverTheyReadBefore() {
+    var secret =
+        threads
+            .createThread(
+                ada, channelId, "t1", "Secret", "hidden", ThreadStore.Visibility.RESTRICTED)
+            .value();
+    var open =
+        threads
+            .createThread(ada, channelId, "t2", "Open", "hello", ThreadStore.Visibility.CHANNEL)
+            .value();
+    channels.readChannel(bob, channelId);
+    threads.readThread(bob, open.id(), 1);
+    assertFalse(unreadFor(bob));
+
+    threads.addParticipant(ada, secret.id(), bob);
+
+    assertTrue(unreadFor(bob), "the thread is older than everything bob has read, and unread");
+    var seen =
+        threads.threads(bob, channelId, null, null).value().threads().stream()
+            .filter(thread -> thread.id().equals(secret.id()))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(0L, seen.lastReadSeq(), "reading the channel never marked what bob could not see");
+  }
+
+  @Test
+  void someoneWhoOnlyPostsLeavesNothingForTheUnreadCheckToWalk() {
+    for (var number = 1; number <= 3; number++) {
+      threads.createThread(
+          ada, channelId, "t" + number, "", "post " + number, ThreadStore.Visibility.CHANNEL);
+    }
+    var newest =
+        db.queryOne("SELECT MAX(activity) FROM threads", row -> row.integer(0)).orElseThrow();
+
+    assertEquals(
+        newest,
+        db.queryOne(
+                "SELECT read_through FROM channel_members WHERE member_id = ?",
+                row -> row.integer(0),
+                ada)
+            .orElseThrow());
+    assertEquals(
+        0L,
+        db.queryOne(
+                "SELECT read_through FROM channel_members WHERE member_id = ?",
+                row -> row.integer(0),
+                bob)
+            .orElseThrow(),
+        "bob has read none of them");
+  }
+
+  @Test
+  void thePositionStaysWhereItWasWhenTheLogIsEmptied() {
+    threads.createThread(ada, channelId, "t1", "", "hello", ThreadStore.Visibility.CHANNEL);
+    var before = channels.me(ada).seq();
+
+    db.execute("DELETE FROM stream_events");
+
+    assertEquals(before, channels.me(ada).seq());
+  }
+
+  private boolean unreadFor(String personId) {
+    return channels.me(personId).value().channels().stream()
+        .filter(ch -> ch.id().equals(channelId))
+        .findFirst()
+        .orElseThrow()
+        .unread();
+  }
+
+  private long eventCount() {
+    return ChannelStoreTest.eventCount(db);
+  }
+
+  private List<Map<String, Object>> readEvents() {
+    return ChannelStoreTest.readEvents(db);
+  }
+}

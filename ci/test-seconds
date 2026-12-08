@@ -76,6 +76,7 @@
 13 MainRebuiltRoundTest
 2 MainTest
 12 MessageFleetIT
+9 MessagingLoadIT
 9 MissedStopReconcilerTest
 3 NoProjectResurrectionIT
 5 NodeSyncOnWriteIT

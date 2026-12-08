@@ -1,0 +1,353 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.store;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.config.YamlUtil;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class MessagingLimitsTest {
+
+  private Sqlite db;
+
+  @BeforeEach
+  void setUp() {
+    db = Sqlite.openMemory();
+    new SchemaManager(db).migrate();
+  }
+
+  @AfterEach
+  void tearDown() {
+    db.close();
+  }
+
+  @Test
+  void channelNameEnforcesPatternAndBounds() {
+    assertEquals("a", MessagingLimits.requireChannelName("a"));
+    assertEquals("0", MessagingLimits.requireChannelName("0"));
+    var max = "a" + "b-".repeat(31) + "c";
+    assertEquals(64, max.length());
+    assertEquals(max, MessagingLimits.requireChannelName(max));
+
+    var expected =
+        "Channel name must be 1 to 64 lowercase letters, digits or hyphens starting with a letter"
+            + " or digit.";
+    for (var bad : List.of("", "-abc", "Abc", "a_b", "a b", "abc\n", "a".repeat(65))) {
+      assertEquals(
+          expected,
+          assertThrows(
+                  IllegalArgumentException.class, () -> MessagingLimits.requireChannelName(bad))
+              .getMessage());
+    }
+    assertEquals(
+        expected,
+        assertThrows(IllegalArgumentException.class, () -> MessagingLimits.requireChannelName(null))
+            .getMessage());
+  }
+
+  @Test
+  void titleTextClientIdAndPageLimitEnforceBounds() {
+    assertEquals("", MessagingLimits.requireTitle(null));
+    assertEquals("", MessagingLimits.requireTitle(""));
+    assertEquals("t".repeat(200), MessagingLimits.requireTitle("t".repeat(200)));
+    assertEquals(
+        "Thread title must be at most 200 characters.",
+        assertThrows(
+                IllegalArgumentException.class, () -> MessagingLimits.requireTitle("t".repeat(201)))
+            .getMessage());
+
+    assertEquals("x".repeat(16_000), MessagingLimits.requireText("x".repeat(16_000)));
+    assertEquals(
+        "Message text must not be blank.",
+        assertThrows(IllegalArgumentException.class, () -> MessagingLimits.requireText(null))
+            .getMessage());
+    assertEquals(
+        "Message text must not be blank.",
+        assertThrows(IllegalArgumentException.class, () -> MessagingLimits.requireText(" \t\n "))
+            .getMessage());
+    assertEquals(
+        "Message text must be at most 16000 characters.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> MessagingLimits.requireText("x".repeat(16_001)))
+            .getMessage());
+
+    var maxClient = "A".repeat(64);
+    assertEquals(maxClient, MessagingLimits.requireClientId(maxClient));
+    assertEquals("a.b_c-1", MessagingLimits.requireClientId("a.b_c-1"));
+    var badClient = "Client id must be 1 to 64 letters, digits, dots, underscores or hyphens.";
+    for (var bad : List.of("", "a b", "a/b", "a\n", "a".repeat(65))) {
+      assertEquals(
+          badClient,
+          assertThrows(IllegalArgumentException.class, () -> MessagingLimits.requireClientId(bad))
+              .getMessage());
+    }
+    assertEquals(
+        badClient,
+        assertThrows(IllegalArgumentException.class, () -> MessagingLimits.requireClientId(null))
+            .getMessage());
+
+    assertEquals(50, MessagingLimits.requirePageLimit(null));
+    assertEquals(1, MessagingLimits.requirePageLimit(1));
+    assertEquals(100, MessagingLimits.requirePageLimit(100));
+    var badLimit = "Page limit must be between 1 and 100.";
+    for (var bad : List.of(0, -1, 101)) {
+      assertEquals(
+          badLimit,
+          assertThrows(IllegalArgumentException.class, () -> MessagingLimits.requirePageLimit(bad))
+              .getMessage());
+    }
+  }
+
+  @Test
+  void idsSeqsAndCapacitiesEnforceBounds() {
+    var uuid = Ids.newId().toString();
+    assertEquals(uuid, MessagingLimits.requireChannelId(uuid));
+    assertEquals(uuid, MessagingLimits.requireThreadId(uuid));
+    assertEquals(
+        "Channel id must be a canonical UUID.",
+        assertThrows(IllegalArgumentException.class, () -> MessagingLimits.requireChannelId("bad"))
+            .getMessage());
+    assertEquals(
+        "Thread id must be a canonical UUID.",
+        assertThrows(IllegalArgumentException.class, () -> MessagingLimits.requireThreadId(null))
+            .getMessage());
+
+    assertEquals("fde_abc123", MessagingLimits.requirePersonId("fde_abc123", "Person id"));
+    assertEquals(uuid, MessagingLimits.requirePersonId(uuid, "Person id"));
+    var badPerson =
+        "Person id must be 1 to 64 letters, digits, underscores or hyphens starting with a letter"
+            + " or digit.";
+    for (var bad : List.of("", "_a", "-a", "a/b", "a".repeat(65))) {
+      assertEquals(
+          badPerson,
+          assertThrows(
+                  IllegalArgumentException.class,
+                  () -> MessagingLimits.requirePersonId(bad, "Person id"))
+              .getMessage());
+    }
+    assertEquals(
+        badPerson,
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> MessagingLimits.requirePersonId(null, "Person id"))
+            .getMessage());
+
+    assertEquals(1L, MessagingLimits.requirePositiveSeq(1L, "seq"));
+    assertEquals(
+        "seq must be at least 1.",
+        assertThrows(
+                IllegalArgumentException.class, () -> MessagingLimits.requirePositiveSeq(0L, "seq"))
+            .getMessage());
+
+    MessagingLimits.requireMemberCapacity(999);
+    assertEquals(
+        "Channel members must not exceed 1000 active members.",
+        assertThrows(
+                IllegalArgumentException.class, () -> MessagingLimits.requireMemberCapacity(1_000))
+            .getMessage());
+  }
+
+  @Test
+  void previewClipsAt280CodePointsWithoutSplittingSurrogatePairs() {
+    var emoji = "\uD83D\uDE00";
+    var exact = "a".repeat(279) + emoji;
+    assertEquals(exact, MessagingLimits.preview(exact));
+    assertEquals(exact, MessagingLimits.preview(exact + "tail"));
+    assertEquals(280, MessagingLimits.preview(emoji.repeat(300)).codePointCount(0, 560));
+    assertEquals(emoji.repeat(280), MessagingLimits.preview(emoji.repeat(300)));
+  }
+
+  @Test
+  void messageIdRoundTripsAndRefusesAnythingNotCanonical() {
+    var threadId = Ids.newId().toString();
+    var id = new MessageId(threadId, 42L);
+    var formatted = threadId + ".42";
+    assertEquals(formatted, id.format());
+    assertEquals(id, MessageId.parse(formatted));
+
+    var invalid =
+        "Message id must have the form <thread-id>.<seq> with a canonical UUID and positive"
+            + " sequence number.";
+    for (var bad :
+        List.of(
+            "",
+            threadId,
+            threadId + ".",
+            threadId + ".0",
+            threadId + ".01",
+            threadId + ".-1",
+            threadId + ".+1",
+            threadId + ".1.2",
+            threadId + ".9999999999999999999999999999",
+            threadId.toUpperCase() + ".1",
+            "not-a-uuid.1",
+            "." + threadId)) {
+      assertEquals(
+          invalid,
+          assertThrows(IllegalArgumentException.class, () -> MessageId.parse(bad)).getMessage());
+    }
+    assertEquals(
+        invalid,
+        assertThrows(IllegalArgumentException.class, () -> MessageId.parse(null)).getMessage());
+    assertEquals(
+        "Message seq must be at least 1.",
+        assertThrows(IllegalArgumentException.class, () -> new MessageId(threadId, 0L))
+            .getMessage());
+    assertEquals(
+        "Thread id must be a canonical UUID.",
+        assertThrows(IllegalArgumentException.class, () -> new MessageId("bad", 1L)).getMessage());
+  }
+
+  @Test
+  void pageTokenRoundTripsAndRefusesGarbageAndNonCanonicalEncoding() {
+    for (var activity : List.of(1L, 42L, 9_876_543_210L, Long.MAX_VALUE)) {
+      var token = PageToken.encode(activity);
+      assertEquals(activity, PageToken.decode(token));
+    }
+    assertEquals(
+        "Page token activity must be at least 1.",
+        assertThrows(IllegalArgumentException.class, () -> PageToken.encode(0L)).getMessage());
+
+    var padded = Base64.getUrlEncoder().encodeToString("1".getBytes(StandardCharsets.US_ASCII));
+    var leadingZero =
+        Base64.getUrlEncoder()
+            .withoutPadding()
+            .encodeToString("01".getBytes(StandardCharsets.US_ASCII));
+    var overflow =
+        Base64.getUrlEncoder()
+            .withoutPadding()
+            .encodeToString("999999999999999999999999999".getBytes(StandardCharsets.US_ASCII));
+    var nonNumeric =
+        Base64.getUrlEncoder()
+            .withoutPadding()
+            .encodeToString("abc".getBytes(StandardCharsets.US_ASCII));
+    var invalid = "Page token must be a valid opaque cursor.";
+    for (var bad : List.of("", "!!!", padded, leadingZero, overflow, nonNumeric)) {
+      assertEquals(
+          invalid,
+          assertThrows(IllegalArgumentException.class, () -> PageToken.decode(bad)).getMessage());
+    }
+    assertEquals(
+        invalid,
+        assertThrows(IllegalArgumentException.class, () -> PageToken.decode(null)).getMessage());
+  }
+
+  @Test
+  void streamLogPositionSurvivesLogTrimAndEnumsParseWireValues() {
+    var log = new StreamLog(db);
+    assertEquals(0L, log.position());
+
+    var at = Instant.parse("2026-12-08T01:02:03.456Z");
+    var channelId = Ids.newId().toString();
+    var first =
+        log.append(
+            channelId,
+            null,
+            "fde_a",
+            StreamLog.EventType.CHANNEL_ADDED,
+            StreamLog.channelObject(new ChannelStore.Channel(channelId, "app", false, false)),
+            at);
+    var second =
+        log.append(
+            channelId,
+            null,
+            "fde_a",
+            StreamLog.EventType.CHANNEL_CHANGED,
+            StreamLog.channelObject(new ChannelStore.Channel(channelId, "app", false, true)),
+            at);
+    assertEquals(1L, first);
+    assertEquals(2L, second);
+    assertEquals(2L, log.position());
+
+    db.execute("DELETE FROM stream_events");
+    assertEquals(2L, log.position(), "pruning stream_events never moves position backwards");
+
+    var event =
+        new StreamLog.Event(
+            1L, channelId, null, "fde_a", StreamLog.EventType.CHANNEL_ADDED, "{}", at);
+    assertEquals(StreamLog.EventType.CHANNEL_ADDED, event.type());
+    assertEquals(
+        Optional.of(StreamLog.EventType.MESSAGE_ADDED), StreamLog.EventType.of("message.added"));
+    assertEquals(Optional.empty(), StreamLog.EventType.of("bogus"));
+    assertEquals(Optional.of(ChannelStore.MemberKind.AGENT), ChannelStore.MemberKind.of("agent"));
+    assertEquals(
+        Optional.of(ThreadStore.Visibility.RESTRICTED), ThreadStore.Visibility.of("restricted"));
+    assertEquals(Optional.of(ThreadStore.MessageKind.ASK), ThreadStore.MessageKind.of("ask"));
+    assertEquals(
+        Optional.of(ThreadStore.ReplyWhen.AFTER_THIS_STEP),
+        ThreadStore.ReplyWhen.of("after_this_step"));
+    var msgNoText =
+        new ThreadStore.Message(
+            new MessageId(Ids.newId().toString(), 1L),
+            null,
+            Ids.newId().toString(),
+            1L,
+            "fde_a",
+            DateTimeUtils.ofMillis(1_000L),
+            ThreadStore.MessageKind.NOTE,
+            null,
+            null);
+    var encoded = YamlUtil.parseMap(YamlUtil.dumpJson(StreamLog.messageObject(msgNoText)));
+    assertEquals(false, encoded.containsKey("client_id"));
+    assertEquals(false, encoded.containsKey("text"));
+    var threadNoClient =
+        new ThreadStore.Thread(
+            Ids.newId().toString(),
+            null,
+            channelId,
+            "",
+            ThreadStore.Visibility.CHANNEL,
+            "fde_a",
+            List.of("fde_a"),
+            new ThreadStore.LastMessage(1L, "fde_a", "hi", at),
+            0L,
+            1L,
+            at);
+    var encodedThread =
+        YamlUtil.parseMap(YamlUtil.dumpJson(StreamLog.threadObject(threadNoClient, false)));
+    assertEquals(false, encodedThread.containsKey("client_id"));
+    assertEquals(false, encodedThread.containsKey("last_read_seq"));
+    assertEquals(Map.of("kind", "none", "state", "none"), encodedThread.get("computer"));
+  }
+
+  @Test
+  void messagingAccessRequiresAnActiveTransactionOrReadSnapshot() {
+    var access = new MessagingAccess(db);
+    var expected =
+        "Messaging access must be checked inside the read snapshot or write transaction it guards.";
+    assertEquals(
+        expected,
+        assertThrows(
+                IllegalStateException.class,
+                () -> access.requireChannelMember("fde_a", Ids.newId().toString()))
+            .getMessage());
+    assertEquals(
+        expected,
+        assertThrows(
+                IllegalStateException.class,
+                () -> access.requireThreadAccess("fde_a", Ids.newId().toString()))
+            .getMessage());
+    assertEquals(
+        expected,
+        assertThrows(
+                IllegalStateException.class,
+                () -> access.requireThread("fde_a", Ids.newId().toString()))
+            .getMessage());
+  }
+}

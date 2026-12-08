@@ -1,0 +1,401 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.store;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.LongStream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+class MessagingCeilingsTest {
+
+  static final long POST_MESSAGE_STATEMENTS = 9L;
+  static final long THREADS_PAGE_STATEMENTS = 5L;
+  static final long MESSAGES_PAGE_STATEMENTS = 5L;
+  static final long ME_STATEMENTS = 5L;
+  static final long READ_THREAD_STATEMENTS = 6L;
+  static final long READ_CHANNEL_STATEMENTS = 6L;
+
+  private Sqlite db;
+  private ChannelStore channels;
+  private ThreadStore threads;
+  private String ada;
+  private String bob;
+
+  @BeforeEach
+  void setUp() {
+    db = Sqlite.openMemory();
+    new SchemaManager(db).migrate();
+    var fdes = new FdeStore(db);
+    channels = new ChannelStore(db);
+    threads = new ThreadStore(db);
+    ada = fdes.add("ada", "Ada", null, "member").id();
+    bob = fdes.add("bob", "Bob", null, "member").id();
+  }
+
+  @AfterEach
+  void tearDown() {
+    db.close();
+  }
+
+  @Test
+  void postMessageTakesAFixedNumberOfStatementsRegardlessOfHistoryAndNeverScans() {
+    var channel = channels.createChannel(ada, "c1", "app").value();
+    var thread =
+        threads
+            .createThread(ada, channel.id(), "t1", "Load", "first", ThreadStore.Visibility.CHANNEL)
+            .value();
+
+    var eventsBeforeSmall = eventCount();
+    var beforeSmall = db.statements();
+    threads.postMessage(ada, thread.id(), "m-small", "hello", ThreadStore.ReplyWhen.NOW);
+    assertEquals(POST_MESSAGE_STATEMENTS, db.statements() - beforeSmall);
+    assertEquals(eventsBeforeSmall + 1, eventCount());
+    assertFalse(db.inScope());
+
+    db.transaction(
+        () -> {
+          for (var seq = 3L; seq <= 5_000L; seq++) {
+            db.execute(
+                ThreadStore.INSERT_MESSAGE_SQL,
+                thread.id(),
+                seq,
+                ada,
+                ThreadStore.MessageKind.TEXT.wire(),
+                "bulk " + seq,
+                null,
+                null,
+                Instant.ofEpochMilli(seq),
+                seq);
+          }
+          db.execute(
+              ThreadStore.UPDATE_THREAD_LAST_SQL,
+              5_000L,
+              ada,
+              "bulk 5000",
+              Instant.ofEpochMilli(5_000L),
+              5_000L,
+              thread.id());
+        });
+
+    var eventsBeforeLarge = eventCount();
+    var beforeLarge = db.statements();
+    var posted =
+        threads
+            .postMessage(ada, thread.id(), "m-large", "after 5000", ThreadStore.ReplyWhen.NOW)
+            .value();
+    assertEquals(POST_MESSAGE_STATEMENTS, db.statements() - beforeLarge);
+    assertEquals(5_001L, posted.seq());
+    assertEquals(eventsBeforeLarge + 1, eventCount());
+
+    var accessPlan = explain(MessagingAccess.THREAD_ACCESS_SQL, thread.id(), ada);
+    assertFalse(accessPlan.contains("SCAN"), accessPlan);
+
+    var probePlan = explain(ThreadStore.FIND_MESSAGE_BY_CLIENT_ID_SQL, thread.id(), ada, "m-large");
+    assertFalse(probePlan.contains("SCAN"), probePlan);
+    assertTrue(probePlan.contains("idx_messages_thread_client"), probePlan);
+
+    var updateThreadPlan =
+        explain(
+            ThreadStore.UPDATE_THREAD_LAST_SQL,
+            5_002L,
+            ada,
+            "p",
+            Instant.ofEpochMilli(1L),
+            5_002L,
+            thread.id());
+    assertFalse(updateThreadPlan.contains("SCAN"), updateThreadPlan);
+
+    var advancePlan = explain(ThreadStore.ADVANCE_READ_THROUGH_SQL, channel.id(), ada, 5_002L);
+    assertFalse(advancePlan.contains("SCAN"), advancePlan);
+    assertFalse(advancePlan.contains("USE TEMP B-TREE"), advancePlan);
+  }
+
+  @Test
+  void postMessageRollsBackStreamEventAndThreadUpdateWhenMessageInsertFails() {
+    var channel = channels.createChannel(ada, "c1", "app").value();
+    var thread =
+        threads
+            .createThread(
+                ada, channel.id(), "t1", "Atomic", "opening", ThreadStore.Visibility.CHANNEL)
+            .value();
+    var eventsBefore = eventCount();
+    var messagesBefore = messageCount(thread.id());
+    var beforeRow = threadSnapshot(thread.id());
+
+    db.execute(
+        "CREATE TRIGGER fail_message_insert BEFORE INSERT ON messages"
+            + " BEGIN SELECT RAISE(ABORT, 'forced insert failure'); END");
+
+    assertThrows(
+        SqliteException.class,
+        () ->
+            threads.postMessage(
+                ada, thread.id(), "m-fail", "must roll back", ThreadStore.ReplyWhen.NOW));
+
+    assertEquals(eventsBefore, eventCount(), "rolled-back post leaves no stream_events row");
+    assertEquals(messagesBefore, messageCount(thread.id()));
+    assertEquals(beforeRow, threadSnapshot(thread.id()), "rolled-back post leaves thread intact");
+  }
+
+  @Test
+  void threadsPageAndMessagesPageHaveFixedCountsAndIndexedNoSortPlans() {
+    var channel = channels.createChannel(ada, "c1", "app").value();
+    var firstThread =
+        threads
+            .createThread(
+                ada, channel.id(), "t-1", "Thread 1", "body 1", ThreadStore.Visibility.CHANNEL)
+            .value();
+
+    var beforeOneThread = db.statements();
+    var oneThreadPage = threads.threads(ada, channel.id(), null, 100);
+    assertEquals(THREADS_PAGE_STATEMENTS, db.statements() - beforeOneThread);
+    assertEquals(1, oneThreadPage.value().threads().size());
+
+    var beforeOneMsg = db.statements();
+    var oneMsgPage = threads.messages(ada, firstThread.id(), null, 100);
+    assertEquals(MESSAGES_PAGE_STATEMENTS, db.statements() - beforeOneMsg);
+    assertEquals(1, oneMsgPage.value().size());
+
+    for (var i = 2; i <= 105; i++) {
+      threads.createThread(
+          ada, channel.id(), "t-" + i, "Thread " + i, "body " + i, ThreadStore.Visibility.CHANNEL);
+    }
+    for (var i = 2; i <= 105; i++) {
+      threads.postMessage(ada, firstThread.id(), "m-" + i, "msg " + i, ThreadStore.ReplyWhen.NOW);
+    }
+
+    var before100Threads = db.statements();
+    var hundredThreads = threads.threads(ada, channel.id(), null, 100);
+    assertEquals(THREADS_PAGE_STATEMENTS, db.statements() - before100Threads);
+    assertEquals(100, hundredThreads.value().threads().size());
+
+    var nextToken = hundredThreads.value().nextToken().orElseThrow();
+    var beforeNextThreads = db.statements();
+    var tailThreads = threads.threads(ada, channel.id(), nextToken, 100);
+    assertEquals(THREADS_PAGE_STATEMENTS, db.statements() - beforeNextThreads);
+    assertEquals(5, tailThreads.value().threads().size());
+
+    var before100Msgs = db.statements();
+    var hundredMsgs = threads.messages(ada, firstThread.id(), null, 100);
+    assertEquals(MESSAGES_PAGE_STATEMENTS, db.statements() - before100Msgs);
+    assertEquals(100, hundredMsgs.value().size());
+
+    var nextSeq = hundredMsgs.value().getLast().seq();
+    var beforeNextMsgs = db.statements();
+    var tailMsgs = threads.messages(ada, firstThread.id(), nextSeq, 100);
+    assertEquals(MESSAGES_PAGE_STATEMENTS, db.statements() - beforeNextMsgs);
+    assertEquals(5, tailMsgs.value().size());
+
+    var threadsFirstPlan = explain(ThreadStore.THREADS_FIRST_PAGE_SQL, channel.id(), ada, 101);
+    assertTrue(threadsFirstPlan.contains("idx_threads_channel_activity"), threadsFirstPlan);
+    assertFalse(threadsFirstPlan.contains("SCAN"), threadsFirstPlan);
+    assertFalse(threadsFirstPlan.contains("USE TEMP B-TREE"), threadsFirstPlan);
+
+    var threadsBeforePlan =
+        explain(ThreadStore.THREADS_BEFORE_PAGE_SQL, channel.id(), ada, 50L, 101);
+    assertTrue(threadsBeforePlan.contains("idx_threads_channel_activity"), threadsBeforePlan);
+    assertFalse(threadsBeforePlan.contains("SCAN"), threadsBeforePlan);
+    assertFalse(threadsBeforePlan.contains("USE TEMP B-TREE"), threadsBeforePlan);
+
+    var msgsFirstPlan = explain(ThreadStore.MESSAGES_FIRST_PAGE_SQL, firstThread.id(), 101);
+    assertTrue(msgsFirstPlan.contains("PRIMARY KEY"), msgsFirstPlan);
+    assertFalse(msgsFirstPlan.contains("SCAN"), msgsFirstPlan);
+    assertFalse(msgsFirstPlan.contains("USE TEMP B-TREE"), msgsFirstPlan);
+
+    var msgsBeforePlan = explain(ThreadStore.MESSAGES_BEFORE_PAGE_SQL, firstThread.id(), 50L, 101);
+    assertTrue(msgsBeforePlan.contains("PRIMARY KEY"), msgsBeforePlan);
+    assertFalse(msgsBeforePlan.contains("SCAN"), msgsBeforePlan);
+    assertFalse(msgsBeforePlan.contains("USE TEMP B-TREE"), msgsBeforePlan);
+  }
+
+  @Test
+  void meHasFixedStatementCountAcross200ChannelsAndNeverScansThreadTables() {
+    channels.createChannel(ada, "ch-0", "ch-0");
+    var beforeOne = db.statements();
+    var oneChannel = channels.me(ada);
+    assertEquals(ME_STATEMENTS, db.statements() - beforeOne);
+    assertEquals(1, oneChannel.value().channels().size());
+
+    for (var i = 1; i < 200; i++) {
+      channels.createChannel(ada, "ch-" + i, "ch-" + i);
+    }
+    var before200 = db.statements();
+    var twoHundred = channels.me(ada);
+    assertEquals(ME_STATEMENTS, db.statements() - before200);
+    assertEquals(200, twoHundred.value().channels().size());
+
+    var mePlan = explain(ChannelStore.ME_CHANNELS_SQL, ada);
+    assertFalse(mePlan.contains("SCAN"), mePlan);
+    assertTrue(mePlan.contains("idx_threads_channel_activity"), mePlan);
+
+    var membersPlan =
+        explain(ChannelStore.LIST_MEMBERS_SQL, oneChannel.value().channels().getFirst().id());
+    assertFalse(membersPlan.contains("SCAN"), membersPlan);
+    assertFalse(membersPlan.contains("USE TEMP B-TREE"), membersPlan);
+  }
+
+  @Test
+  void readThreadAndReadChannelHaveFixedCountsAndNoScanPlans() {
+    var channel = channels.createChannel(ada, "c1", "app").value();
+    channels.addMember(ada, channel.id(), bob);
+    var t1 =
+        threads
+            .createThread(ada, channel.id(), "t1", "One", "one", ThreadStore.Visibility.CHANNEL)
+            .value();
+    var t2 =
+        threads
+            .createThread(ada, channel.id(), "t2", "Two", "two", ThreadStore.Visibility.CHANNEL)
+            .value();
+
+    var beforeReadThread = db.statements();
+    threads.readThread(bob, t1.id(), 1L);
+    assertEquals(READ_THREAD_STATEMENTS, db.statements() - beforeReadThread);
+
+    var beforeReadChannel = db.statements();
+    channels.readChannel(bob, channel.id());
+    assertEquals(READ_CHANNEL_STATEMENTS, db.statements() - beforeReadChannel);
+
+    for (var i = 3; i <= 202; i++) {
+      threads.createThread(
+          ada, channel.id(), "t-" + i, "Thread " + i, "body " + i, ThreadStore.Visibility.CHANNEL);
+    }
+
+    var beforeReadThreadLarge = db.statements();
+    threads.readThread(bob, t2.id(), 1L);
+    assertEquals(
+        3L,
+        db.statements() - beforeReadThreadLarge,
+        "already read: the check, and nothing written");
+
+    var t3 =
+        threads
+            .createThread(
+                ada,
+                channel.id(),
+                "t-203",
+                "Thread 203",
+                "body 203",
+                ThreadStore.Visibility.CHANNEL)
+            .value();
+    var beforeReadThreadAdvance = db.statements();
+    threads.readThread(bob, t3.id(), 1L);
+    assertEquals(READ_THREAD_STATEMENTS, db.statements() - beforeReadThreadAdvance);
+
+    var beforeReadChannelLarge = db.statements();
+    channels.readChannel(bob, channel.id());
+    assertEquals(READ_CHANNEL_STATEMENTS, db.statements() - beforeReadChannelLarge);
+
+    assertFalse(explain(MessagingAccess.THREAD_DETAIL_SQL, t1.id(), bob).contains("SCAN"));
+    var firstUnreadPlan = explain(ThreadStore.ADVANCE_READ_THROUGH_SQL, channel.id(), bob, 10L);
+    assertTrue(firstUnreadPlan.contains("idx_threads_channel_activity"), firstUnreadPlan);
+    assertFalse(firstUnreadPlan.contains("SCAN"), firstUnreadPlan);
+    assertFalse(firstUnreadPlan.contains("USE TEMP B-TREE"), firstUnreadPlan);
+
+    assertFalse(explain(MessagingAccess.CHANNEL_ACCESS_SQL, channel.id(), bob).contains("SCAN"));
+    assertFalse(
+        explain(ChannelStore.MARK_CHANNEL_READ_SQL, channel.id(), bob, 0L).contains("SCAN"));
+    assertFalse(
+        explain(ChannelStore.UPDATE_READ_THROUGH_SQL, channel.id(), bob, 10L).contains("SCAN"));
+  }
+
+  @Test
+  @Timeout(value = 1, unit = TimeUnit.MINUTES)
+  void concurrentPostsToTheSameThreadProduceDenseSeqsWithNoHoles() throws Exception {
+    var channel = channels.createChannel(ada, "c1", "app").value();
+    channels.addMember(ada, channel.id(), bob);
+    var thread =
+        threads
+            .createThread(
+                ada, channel.id(), "t1", "Race", "opening", ThreadStore.Visibility.CHANNEL)
+            .value();
+
+    var perWriter = 25;
+    var ready = new CountDownLatch(2);
+    var start = new CountDownLatch(1);
+    var writers = List.of(ada, bob);
+
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var futures = new ArrayList<Future<?>>();
+      for (var w = 0; w < writers.size(); w++) {
+        var author = writers.get(w);
+        var prefix = "w" + w + "-";
+        futures.add(
+            executor.submit(
+                () -> {
+                  ready.countDown();
+                  start.await();
+                  for (var i = 0; i < perWriter; i++) {
+                    threads.postMessage(
+                        author, thread.id(), prefix + i, "msg " + i, ThreadStore.ReplyWhen.NOW);
+                  }
+                  return null;
+                }));
+      }
+      assertTrue(ready.await(10, TimeUnit.SECONDS));
+      start.countDown();
+      for (var future : futures) {
+        future.get(30, TimeUnit.SECONDS);
+      }
+    }
+
+    var expectedTotal = 1L + (long) writers.size() * perWriter;
+    var seqs =
+        db.query(
+            "SELECT seq FROM messages WHERE thread_id = ? ORDER BY seq ASC",
+            row -> row.integer(0),
+            thread.id());
+    assertEquals(LongStream.rangeClosed(1L, expectedTotal).boxed().toList(), seqs);
+    assertEquals(
+        expectedTotal,
+        db.queryOne("SELECT last_seq FROM threads WHERE id = ?", row -> row.integer(0), thread.id())
+            .orElseThrow());
+  }
+
+  /** The plan of {@code sql}: never empty, so a check that it holds no scan is of a plan. */
+  private String explain(String sql, Object... params) {
+    var plan =
+        String.join(
+            "\n",
+            db.query(
+                "EXPLAIN QUERY PLAN " + sql, row -> Objects.toString(row.text(3), ""), params));
+    assertFalse(plan.isEmpty(), sql);
+    return plan;
+  }
+
+  private long eventCount() {
+    return db.queryOne("SELECT COUNT(*) FROM stream_events", row -> row.integer(0)).orElseThrow();
+  }
+
+  private long messageCount(String threadId) {
+    return db.queryOne(
+            "SELECT COUNT(*) FROM messages WHERE thread_id = ?", row -> row.integer(0), threadId)
+        .orElseThrow();
+  }
+
+  private String threadSnapshot(String threadId) {
+    return db.queryOne(
+            "SELECT last_seq || '|' || last_author_id || '|' || last_text || '|' || activity"
+                + " FROM threads WHERE id = ?",
+            row -> row.text(0),
+            threadId)
+        .orElseThrow();
+  }
+}

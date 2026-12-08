@@ -66,6 +66,8 @@ class SchemaManagerTest {
             "catalog",
             "change_heads",
             "change_log",
+            "channel_members",
+            "channels",
             "chat_items",
             "chat_sessions",
             "chunks",
@@ -81,6 +83,7 @@ class SchemaManagerTest {
             "fdes",
             "main_limits",
             "materialized_files",
+            "messages",
             "preferences",
             "project_files",
             "project_grants",
@@ -104,11 +107,15 @@ class SchemaManagerTest {
             "spec_repos",
             "specs",
             "sqlite_sequence",
+            "stream_events",
             "sync_conflicts",
             "sync_health",
             "sync_offers",
             "sync_scope",
             "sync_state",
+            "thread_participants",
+            "thread_reads",
+            "threads",
             "uncounted_runs",
             "webauthn_challenges",
             "webauthn_credentials"),
@@ -200,7 +207,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1008L, 1009L),
+        List.of(1008L, 1009L, 1010L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     assertEquals(
@@ -216,6 +223,90 @@ class SchemaManagerTest {
       new SchemaManager(fresh).migrate();
       assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
     }
+  }
+
+  @Test
+  void aV1009DatabaseIsWalkedToThisOneKeepingWhatItHolds() {
+    stageReleaseThrough(1009);
+    db.execute(
+        "INSERT INTO fdes (id, handle, email, created_at)"
+            + " VALUES ('fde_maya', 'maya', 'maya@example.com', 1)");
+    db.execute(
+        "INSERT INTO commit_emails (person, project, email)"
+            + " VALUES ('fde_maya', 'acme', 'maya@client.example')");
+    var schema = new SchemaManager(db);
+
+    schema.migrate();
+    schema.migrate();
+
+    assertEquals(
+        List.of(1009L, 1010L),
+        db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
+    assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
+    assertEquals(
+        List.of("maya|maya@example.com|acme|maya@client.example"),
+        db.query(
+            "SELECT f.handle, f.email, c.project, c.email FROM fdes f"
+                + " JOIN commit_emails c ON c.person = f.id",
+            row -> row.text(0) + "|" + row.text(1) + "|" + row.text(2) + "|" + row.text(3)));
+    try (var fresh = Sqlite.open(tempDir.resolve("fresh-1009.db"))) {
+      new SchemaManager(fresh).migrate();
+      assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
+    }
+  }
+
+  @Test
+  void deletingAnFdeMarksActiveChannelMembershipsLeftAndKeepsAuthoredThreadsAndMessages() {
+    new SchemaManager(db).migrate();
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, created_at)"
+            + " VALUES ('fde_ada', 'ada', 'Ada', 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
+            + " VALUES ('c1', 'app', 'fde_ada', 'cl1', 10)");
+    db.execute(
+        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
+            + " VALUES ('c2', 'ops', 'fde_ada', 'cl2', 10)");
+    db.execute(
+        "INSERT INTO channel_members"
+            + " (channel_id, member_id, kind, name, read_through, joined_at, left_at)"
+            + " VALUES ('c1', 'fde_ada', 'person', 'Ada', 0, 10, NULL)");
+    db.execute(
+        "INSERT INTO channel_members"
+            + " (channel_id, member_id, kind, name, read_through, joined_at, left_at)"
+            + " VALUES ('c2', 'fde_ada', 'person', 'Ada', 0, 10, 55)");
+    db.execute(
+        "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
+            + " last_seq, last_author_id, last_text, last_at, activity, created_at)"
+            + " VALUES ('t1', 'c1', 'T', 'channel', 'fde_ada', 'tc1', 1, 'fde_ada', 'hi', 10, 1, 10)");
+    db.execute(
+        "INSERT INTO messages"
+            + " (thread_id, seq, author_id, kind, text, client_id, reply_when, at, event)"
+            + " VALUES ('t1', 1, 'fde_ada', 'text', 'hi', NULL, NULL, 10, 1)");
+
+    db.execute("DELETE FROM fdes WHERE id = 'fde_ada'");
+
+    var c1LeftAt =
+        db.queryOne(
+                "SELECT left_at FROM channel_members WHERE channel_id = 'c1' AND member_id = 'fde_ada'",
+                row -> row.isNull(0) ? null : row.integer(0))
+            .orElseThrow();
+    assertTrue(c1LeftAt != null && c1LeftAt > 0, "active membership is marked left with now ms");
+    assertEquals(
+        55L,
+        db.queryOne(
+                "SELECT left_at FROM channel_members WHERE channel_id = 'c2' AND member_id = 'fde_ada'",
+                row -> row.integer(0))
+            .orElseThrow(),
+        "already-left membership keeps its original left_at");
+    assertEquals(
+        List.of("fde_ada|hi"),
+        db.query(
+            "SELECT author_id, text FROM messages WHERE thread_id = 't1'",
+            row -> row.text(0) + "|" + row.text(1)));
+    assertEquals(
+        List.of("fde_ada"),
+        db.query("SELECT owner_id FROM threads WHERE id = 't1'", row -> row.text(0)));
   }
 
   /** A migration that fails leaves the database as the release before made it, stamp and all. */
@@ -245,7 +336,9 @@ class SchemaManagerTest {
         digest(SchemaManager.BASELINE),
         "the baseline is frozen: append a migration");
     assertEquals(
-        Map.of(1009, "a6e1fa38bcefd09563da49a9304be14512ed43c7e7605309bfbf93cfa14fe807"),
+        Map.of(
+            1009, "a6e1fa38bcefd09563da49a9304be14512ed43c7e7605309bfbf93cfa14fe807",
+            1010, "b56efeeca1274d6198b839da2b7be363e4538f5ef00313e40ec5cdee23baa742"),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -648,6 +741,19 @@ class SchemaManagerTest {
     db.execute(SchemaManager.SCHEMA_VERSION_TABLE);
     SchemaManager.BASELINE.forEach(db::execute);
     SchemaManager.FEED_INDEXES.forEach(db::execute);
+    db.execute("INSERT INTO schema_version (version, applied_at) VALUES (?, 1)", version);
+  }
+
+  /** The database a release made: the baseline plus migrations through {@code version}, stamped. */
+  private void stageReleaseThrough(int version) {
+    db.execute(SchemaManager.SCHEMA_VERSION_TABLE);
+    SchemaManager.BASELINE.forEach(db::execute);
+    SchemaManager.FEED_INDEXES.forEach(db::execute);
+    for (var migration : SchemaManager.MIGRATIONS) {
+      if (migration.version() <= version) {
+        migration.statements().forEach(db::execute);
+      }
+    }
     db.execute("INSERT INTO schema_version (version, applied_at) VALUES (?, 1)", version);
   }
 
