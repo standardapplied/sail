@@ -1,0 +1,1 @@
+- **A test of the app update told its own folder by name.** On Linux the name of a removed staging folder is handed to the next one, so a parallel test could make a dropped release look kept; it now tells a folder by what only its own release put in it.
