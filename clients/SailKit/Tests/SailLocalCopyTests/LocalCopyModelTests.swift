@@ -841,6 +841,7 @@ private final class Run {
             for _ in 0 ..< steps { try play(run) }
             try converge(run, seed: seed)
         }
+        print("LocalCopyModelTests ran \(modelSeeds.count) seeds")
         print("MODEL reach: \(reach.ties.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))")
         for (what, least) in [
             ("tie: the read first", 2000), ("tie: the event first", 10000), ("a second page", 80), ("a copy that began in memory", 100),

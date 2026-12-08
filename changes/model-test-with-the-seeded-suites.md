@@ -1,0 +1,1 @@
+- **The kit's other tests no longer wait behind the local copy's model test.** No change a person sees. That test plays 500 seeded runs on the main actor, which on a hosted runner took over a minute and timed out every test waiting beside it; it now runs with the other seeded suites, after the rest, and the run fails unless it says it ran all 500.
