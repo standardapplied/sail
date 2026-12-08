@@ -1372,11 +1372,20 @@ own, about three (2.9 to 4.3 s over 32 creates, median 3.2 s).
     saves it as the next version:
     - `sudo sail project template edit <p>` and `POST /v1/projects/{p}/template:edit` (same
       `BUILD_TEMPLATE` gate as `template:build`) refuse a missing template, a template with no
-      current version, an active or cut-short build record, an unproven template, an edit already
-      open (naming who opened it and when), or a credential that names no person; otherwise they start the template if stopped, without giving anyone's credentials, and
+      current version, an active or cut-short build record, an unproven template, or a credential
+      that names no person; otherwise they start the template if stopped, without giving anyone's credentials, and
       record `user.sail.template.editing.by` and `user.sail.template.editing.since` in one
       `ContainerConfig.set`. The CLI then opens a login shell as the workspace user (`ShellCommand.runShell`)
       and prints the save and discard commands when it exits.
+    - `edit` on a template whose edit is already open (a dropped shell, a reboot, a save refused
+      for a token found) puts the caller back in that edit, whoever opened it, since the gate is
+      who may build the template: under the template's lock it starts the template if stopped,
+      gives nobody's credentials and writes no key, so the recorded opener and time stay. The CLI
+      says whose edit it is and since when before the shell opens (`enteredLine`); the route
+      answers 200 with the same map and `already_open: true` (`TemplateEditResponse`; `false`
+      when this call opened it, and `--json` prints the same). No lock is held across a shell, so
+      several can be in one edit at once (Incus runs each `exec` on its own); a save or discard
+      stops the container, which ends every shell still in it.
     - `sudo sail project template save <p> --note "..."` and `POST /v1/projects/{p}/template:save`
       validate the note once before anything is read or changed (stripped, 1 to 200 characters, no
       ISO control characters, at least one letter or digit), then under the template's lock start
@@ -1389,7 +1398,7 @@ own, about three (2.9 to 4.3 s over 32 creates, median 3.2 s).
       version's snapshot carries its own record and no edit mark. A save cut between that key
       write and the snapshot (sail-api restarted, the box rebooted) leaves the saved facts with no
       version current, which `save` and `discard` take for the edit it still is, so either
-      finishes it; until then creates are refused, and `edit` names the two. Every restore clears
+      finishes it; until then creates are refused, and `edit` enters nothing and names the two. Every restore clears
       the mark as well (`WorkspaceTemplate.restoreNewest`). A token
       found or a clean that fails leaves the edit open without marking the template unproven,
       stopping a template the save started and leaving one found running running; a failed key

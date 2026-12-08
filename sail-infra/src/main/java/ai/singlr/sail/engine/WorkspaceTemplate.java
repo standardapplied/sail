@@ -233,7 +233,7 @@ public final class WorkspaceTemplate {
     }
     var editing = found.flatMap(TemplateEdit::editingOf);
     if (editing.isPresent()) {
-      throw TemplateEdit.alreadyEditing(project, editing.get(), "it is not built");
+      throw TemplateEdit.notBuiltWhileEditing(project, editing.get());
     }
     var version = nextVersion(versions, found);
     source.recorder().started();

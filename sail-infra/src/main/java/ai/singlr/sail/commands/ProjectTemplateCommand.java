@@ -16,6 +16,7 @@ import ai.singlr.sail.engine.TemplateBuildService;
 import ai.singlr.sail.engine.TemplateEdit;
 import ai.singlr.sail.engine.WorkspaceTemplate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
@@ -54,6 +55,21 @@ public final class ProjectTemplateCommand implements Runnable {
         "  Save your changes:    "
             + operator.sail("project template save " + project + " --note \"<what changed>\""),
         "  Discard your changes: " + operator.sail("project template discard " + project));
+  }
+
+  /**
+   * The line printed before an edit shell opens, for {@code who}: an edit just opened, or the one
+   * already open they are put back in, naming whose it is and since when.
+   */
+  static String enteredLine(String project, String who, TemplateEdit.Opened opened) {
+    var where =
+        " edit session on " + project + "'s template (" + WorkspaceTemplate.nameOf(project) + ")";
+    if (!opened.alreadyOpen()) {
+      return "Opened" + where + ".";
+    }
+    var editing = opened.editing();
+    var whose = editing.by().equals(who) ? "your" : editing.by() + "'s";
+    return "Back in " + whose + where + ", open since " + editing.since() + ".";
   }
 
   /** Human-readable lines for {@code status}: version, saved facts, and any open edit session. */
@@ -156,8 +172,8 @@ public final class ProjectTemplateCommand implements Runnable {
   @Command(
       name = "edit",
       description =
-          "Open an edit session on the project's template and start a shell inside it without"
-              + " credentials.",
+          "Open an edit session on the project's template, or go back into the one already open,"
+              + " and start a shell inside it without credentials.",
       mixinStandardHelpOptions = true)
   public static final class Edit implements Runnable {
 
@@ -187,21 +203,17 @@ public final class ProjectTemplateCommand implements Runnable {
         Banner.printBranding(System.out, Ansi.AUTO);
         System.out.println();
       }
-      edits(dryRun).open(project, who);
+      var opened = edits(dryRun).open(project, who);
       if (json) {
-        System.out.println(CliJson.stringify(readStatus(config).toMap()));
+        var answer = new LinkedHashMap<>(readStatus(config).toMap());
+        answer.put("already_open", opened.alreadyOpen());
+        System.out.println(CliJson.stringify(answer));
         return;
       }
-      var instance = WorkspaceTemplate.nameOf(project);
       System.out.println(
-          Ansi.AUTO.string(
-              "  @|bold,green ✓|@ Opened edit session on "
-                  + project
-                  + "'s template ("
-                  + instance
-                  + ")."));
+          Ansi.AUTO.string("  @|bold,green ✓|@ ") + enteredLine(project, who, opened));
       if (!dryRun) {
-        ShellCommand.runShell(instance);
+        ShellCommand.runShell(WorkspaceTemplate.nameOf(project));
         System.out.println();
       }
       nextLines(project, operator).forEach(System.out::println);

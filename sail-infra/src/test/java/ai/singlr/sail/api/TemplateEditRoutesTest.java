@@ -44,7 +44,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * The three template-edit routes through the real HTTP router and production operations:
  * authorization on main and on a node, the save body's note parser, and {@link TemplateResponse}
- * with and without the edit and saved fields.
+ * with and without the edit and saved fields, and the edit route's {@code already_open}.
  */
 class TemplateEditRoutesTest {
 
@@ -172,6 +172,7 @@ class TemplateEditRoutesTest {
         var opened = ask(server, ada, "/v1/projects/acme/template:edit", "");
         assertEquals(200, opened.status(), opened.toString());
         assertEquals("ready", opened.body().get("state"));
+        assertEquals(false, opened.body().get("already_open"));
         assertTrue(
             incus.invocations().stream()
                 .anyMatch(c -> c.contains("user.sail.template.editing.by=ada")));
@@ -195,6 +196,24 @@ class TemplateEditRoutesTest {
       var saveServer =
           serve(db, saveIncus, new SyncConfig(SyncConfig.ROLE_MAIN, null, "ada", "main"));
       try {
+        var entered = ask(saveServer, ada, "/v1/projects/acme/template:edit", "");
+        assertEquals(200, entered.status(), entered.toString());
+        assertEquals(true, entered.body().get("already_open"));
+        assertEquals("ready", entered.body().get("state"));
+        assertEquals(
+            Map.of("by", "uday", "since", "2026-11-17T09:00:00Z"), entered.body().get("editing"));
+        assertEquals(
+            List.of(),
+            saveIncus.arguments().stream()
+                .filter(a -> a.getFirst().equals("incus"))
+                .filter(a -> List.of("start", "stop", "exec", "config").contains(a.get(1)))
+                .toList(),
+            "ada is put back in uday's edit: nothing started, marked or run in the template");
+        assertEquals(
+            "forbidden_admin_only",
+            ask(saveServer, sam, "/v1/projects/acme/template:edit", "").code(),
+            "an open edit is entered through the gate that opens one");
+
         var saved =
             ask(saveServer, ada, "/v1/projects/acme/template:save", "{\"note\": \"added jq\"}");
         assertEquals(200, saved.status(), saved.toString());

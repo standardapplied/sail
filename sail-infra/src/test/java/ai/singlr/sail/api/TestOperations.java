@@ -378,7 +378,7 @@ class TestOperations implements Operations {
   }
 
   @Override
-  public Result<TemplateResponse> editTemplate(String project) {
+  public Result<TemplateEditResponse> editTemplate(String project) {
     return Result.failure(ErrorCode.NOT_FOUND, "no templates here");
   }
 

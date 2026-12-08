@@ -94,6 +94,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.Callable;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -1534,8 +1535,11 @@ public final class SailOperations implements HostOperations {
   }
 
   @Override
-  public Result<TemplateResponse> editTemplate(String project) {
-    return templateEditDoor(project, () -> templateEdit().open(project, Actor.current().handle()));
+  public Result<TemplateEditResponse> editTemplate(String project) {
+    return templateEditDoor(
+        project,
+        () -> templateEdit().open(project, Actor.current().handle()),
+        (opened, status) -> new TemplateEditResponse(status, opened.alreadyOpen()));
   }
 
   @Override
@@ -1548,15 +1552,20 @@ public final class SailOperations implements HostOperations {
                     project,
                     Actor.current().handle(),
                     note,
-                    handle -> gitTokensOf(handle).values()));
+                    handle -> gitTokensOf(handle).values()),
+        (saved, status) -> new TemplateResponse(status));
   }
 
   @Override
   public Result<TemplateResponse> discardTemplate(String project) {
-    return templateEditDoor(project, () -> templateEdit().discard(project));
+    return templateEditDoor(
+        project,
+        () -> templateEdit().discard(project),
+        (restored, status) -> new TemplateResponse(status));
   }
 
-  private Result<TemplateResponse> templateEditDoor(String project, Callable<?> action) {
+  private <T, R> Result<R> templateEditDoor(
+      String project, Callable<T> action, BiFunction<T, TemplateBuildService.Status, R> answer) {
     return safe(
         () ->
             WorkspaceDoors.answered(
@@ -1565,9 +1574,9 @@ public final class SailOperations implements HostOperations {
                   var box = box();
                   WorkspaceDoors.requireBuild(
                       projectCatalog(), project, box.isNode() ? box.handle() : null);
-                  action.call();
-                  return new TemplateResponse(
-                      templateBuildService().status(projects.definition(project)));
+                  var done = action.call();
+                  return answer.apply(
+                      done, templateBuildService().status(projects.definition(project)));
                 }));
   }
 

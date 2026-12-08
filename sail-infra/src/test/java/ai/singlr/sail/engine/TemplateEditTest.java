@@ -171,19 +171,38 @@ class TemplateEditTest {
     assertFalse(shell.invocations().stream().anyMatch(c -> c.startsWith("incus config set")));
   }
 
-  @Test
-  void openIsRefusedWhenAnEditIsAlreadyOpenNamingWhoWhenAndBothWaysOut() {
+  @ParameterizedTest
+  @ValueSource(strings = {"uday", "dana"})
+  void openOnAnEditAlreadyOpenAnswersThatEditForItsOpenerOrAnotherAndLeavesItsMarkAlone(
+      String caller) throws Exception {
     var shell = incus(current("Running", "v1", editingConfig("uday", AT, "")), snapshots("v1"));
 
-    var refused =
-        assertThrows(IllegalStateException.class, () -> edit(shell, SAVED_AT).open("acme", "dana"));
+    var entered = edit(shell, SAVED_AT).open("acme", caller);
 
+    assertEquals(new TemplateEdit.Opened(new TemplateEdit.Editing("uday", AT), true), entered);
     assertEquals(
-        "acme's template is being edited by uday since 2026-11-17T09:00:00Z, so no other edit is"
-            + " opened. Save it (sail project template save acme --note \"<what changed>\")"
-            + " or discard it (sail project template discard acme).",
-        refused.getMessage());
-    assertFalse(shell.invocations().stream().anyMatch(c -> c.startsWith("incus config set")));
+        List.of(),
+        shell.arguments().stream()
+            .filter(a -> a.getFirst().equals("incus"))
+            .filter(a -> List.of("start", "stop", "exec", "config").contains(a.get(1)))
+            .toList(),
+        "a running template is entered as it is, its mark unwritten and nothing run in it");
+  }
+
+  @Test
+  void openOnAnEditAlreadyOpenStartsATemplateThatStoppedWithNoCredentialsAndNoNewMark()
+      throws Exception {
+    var shell = incus(current("Stopped", "v1", editingConfig("uday", AT, "")), snapshots("v1"));
+
+    var entered = edit(shell, SAVED_AT).open("acme", "dana");
+
+    assertEquals(new TemplateEdit.Opened(new TemplateEdit.Editing("uday", AT), true), entered);
+    assertEquals(
+        List.of(List.of("incus", "start", "acme--tmpl")),
+        shell.arguments().stream()
+            .filter(a -> a.getFirst().equals("incus"))
+            .filter(a -> List.of("start", "stop", "exec", "config").contains(a.get(1)))
+            .toList());
   }
 
   @Test
@@ -193,7 +212,7 @@ class TemplateEditTest {
 
     var opened = edit(shell, AT).open("acme", "dana");
 
-    assertEquals(new TemplateEdit.Editing("dana", AT), opened);
+    assertEquals(new TemplateEdit.Opened(new TemplateEdit.Editing("dana", AT), false), opened);
     var calls = shell.invocations();
     var start = calls.indexOf("incus start acme--tmpl");
     var mark =
@@ -212,7 +231,7 @@ class TemplateEditTest {
 
     var opened = edit(shell, AT).open("acme", "dana");
 
-    assertEquals(new TemplateEdit.Editing("dana", AT), opened);
+    assertEquals(new TemplateEdit.Opened(new TemplateEdit.Editing("dana", AT), false), opened);
     assertFalse(shell.invocations().contains("incus start acme--tmpl"));
     assertTrue(
         shell
@@ -234,9 +253,14 @@ class TemplateEditTest {
     assertTrue(shell.invocations().contains("incus stop acme--tmpl"));
   }
 
-  @Test
-  void openRefusesBusyWhenABuildHoldsTheTemplateLockPastCreateWait() throws Exception {
-    var shell = incus(current("Stopped", "v1", ""), snapshots("v1"));
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void openRefusesBusyWhenTheTemplateLockIsHeldPastCreateWaitWhetherOrNotAnEditIsOpen(
+      boolean editing) throws Exception {
+    var shell =
+        incus(
+            current("Stopped", "v1", editing ? editingConfig("uday", AT, "") : ""),
+            snapshots("v1"));
     var step = new AtomicInteger();
     long[] clock = {0L, Workspaces.CREATE_WAIT.toNanos()};
     LongSupplier ticks = () -> clock[Math.min(step.getAndIncrement(), clock.length - 1)];
@@ -701,12 +725,12 @@ class TemplateEditTest {
 
     try (var held = ContainerConfig.hold(locks(), "acme--tmpl")) {
       var opened = edit(observer, dryRun, AT, () -> Long.MAX_VALUE).open("acme", "dana");
-      assertEquals(new TemplateEdit.Editing("dana", AT), opened);
+      assertEquals(new TemplateEdit.Opened(new TemplateEdit.Editing("dana", AT), false), opened);
     }
   }
 
   @Test
-  void aFaultedMirrorRefusesOpenSaveAndDiscardAndChangesNothing() {
+  void aFaultedMirrorRefusesOpenReentrySaveAndDiscardAndChangesNothing() {
     var mirror =
         """
         [{"name": "tank", "driver": "zfs", "config": {"source": "tank", "zfs.pool_name": "tank",
@@ -723,6 +747,10 @@ class TemplateEditTest {
         incus(current("Running", "v1", editingConfig("dana", AT, "")), snapshots("v1"))
             .onOk("incus storage list --format json", mirror)
             .onOk("zpool status -P tank", faulted);
+    var stopped =
+        incus(current("Stopped", "v1", editingConfig("dana", AT, "")), snapshots("v1"))
+            .onOk("incus storage list --format json", mirror)
+            .onOk("zpool status -P tank", faulted);
     var refusal =
         "Pool tank is FAULTED (/dev/disk/by-id/wwn-0x5000c500a1b2c3d4-part5 is UNAVAIL,"
             + " /dev/disk/by-id/wwn-0x5000c500e5f6a7b8-part5 is UNAVAIL), as zpool status says, so"
@@ -731,11 +759,12 @@ class TemplateEditTest {
     for (Executable verb :
         List.<Executable>of(
             () -> edit(closed, AT).open("acme", "dana"),
+            () -> edit(stopped, SAVED_AT).open("acme", "dana"),
             () -> edit(open, SAVED_AT).save("acme", "dana", "added tool", who -> List.of()),
             () -> edit(open, SAVED_AT).discard("acme"))) {
       assertEquals(refusal, assertThrows(IllegalStateException.class, verb).getMessage());
     }
-    for (var shell : List.of(closed, open)) {
+    for (var shell : List.of(closed, open, stopped)) {
       assertEquals(
           List.of(),
           shell.arguments().stream()

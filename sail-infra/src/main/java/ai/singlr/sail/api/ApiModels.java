@@ -2197,6 +2197,21 @@ record TemplateResponse(TemplateBuildService.Status status) implements Mappable 
 }
 
 /**
+ * The answer to {@code POST /v1/projects/{project}/template:edit}: the template as {@link
+ * TemplateResponse} says it, and {@code already_open}, whether the edit the caller is now in was
+ * open before they asked.
+ */
+record TemplateEditResponse(TemplateBuildService.Status status, boolean alreadyOpen)
+    implements Mappable {
+  @Override
+  public Map<String, Object> toMap() {
+    var m = new LinkedHashMap<>(status.toMap());
+    m.put("already_open", alreadyOpen);
+    return m;
+  }
+}
+
+/**
  * What can start in a workspace for the person asking ({@code GET
  * .../workspaces/{workspace}/agents}): whose it is and whether it runs, whether this runner opens a
  * terminal at all ({@code terminal}, its door), and either why no agent starts in it ({@code

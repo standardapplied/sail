@@ -23,7 +23,8 @@ import java.util.stream.Stream;
 
 /**
  * Hand-editing a project's template: opening an edit session starts the template without anyone's
- * credentials and marks it being edited; saving strips and searches it as a build does, stops it,
+ * credentials and marks it being edited, and opening one already open starts the template if it
+ * stopped and leaves the mark as it is; saving strips and searches it as a build does, stops it,
  * records who saved it with their note and snapshots the next version; discarding stops it,
  * restores the newest version's snapshot and clears the edit mark. The template's lock is held only
  * for the duration of each verb, never across the edit session.
@@ -46,6 +47,13 @@ public final class TemplateEdit {
     public Editing {
       Objects.requireNonNull(by, "by");
       Objects.requireNonNull(since, "since");
+    }
+  }
+
+  /** The edit session a caller is now in, and whether it was open before they asked. */
+  public record Opened(Editing editing, boolean alreadyOpen) {
+    public Opened {
+      Objects.requireNonNull(editing, "editing");
     }
   }
 
@@ -158,8 +166,10 @@ public final class TemplateEdit {
   /**
    * Opens an edit session on {@code project}'s template for {@code by}: starts the template if it
    * is not running and records the edit mark in one config write, without giving any credentials.
+   * When an edit is already open, whoever opened it, the caller is put back in that one: the
+   * template is started if it stopped and the recorded opener and time stay as they are.
    */
-  public Editing open(String project, String by) throws Exception {
+  public Opened open(String project, String by) throws Exception {
     NameValidator.requireValidProjectName(project);
     requirePerson(by);
     var template = WorkspaceTemplate.nameOf(project);
@@ -186,7 +196,10 @@ public final class TemplateEdit {
           var inspected = new WorkspaceTemplate(observer, shell, locks).inspect(project);
           var existing = inspected.instance().flatMap(TemplateEdit::editingOf);
           if (existing.isPresent()) {
-            throw alreadyEditing(project, existing.get(), "no other edit is opened");
+            var edited = inspected.instance().orElseThrow();
+            WorkspaceTemplate.requireUsable(observer, edited.pool());
+            startIfStopped(edited, template);
+            return new Opened(existing.get(), true);
           }
           if (cut(inspected)) {
             throw Remedied.state(
@@ -208,10 +221,7 @@ public final class TemplateEdit {
                     "Build it again first: ", Remedy.sail("project template build", project), "."));
           }
           WorkspaceTemplate.requireUsable(observer, instance.pool());
-          var startedHere = !(instance.state() instanceof ContainerState.Running);
-          if (startedHere) {
-            new ContainerManager(shell).start(template);
-          }
+          var startedHere = startIfStopped(instance, template);
           try {
             var since = clock.get();
             var marked =
@@ -223,7 +233,7 @@ public final class TemplateEdit {
               throw new IOException(
                   "Could not mark " + template + " as being edited: " + marked.reason());
             }
-            return new Editing(by, since);
+            return new Opened(new Editing(by, since), false);
           } catch (Exception failure) {
             if (startedHere) {
               stopQuietly(template, failure);
@@ -265,11 +275,7 @@ public final class TemplateEdit {
                   .flatMap(handle -> tokensOf.apply(handle).stream())
                   .distinct()
                   .toList();
-          var startedHere = !(instance.state() instanceof ContainerState.Running);
-          var containers = new ContainerManager(shell);
-          if (startedHere) {
-            containers.start(template);
-          }
+          var startedHere = startIfStopped(instance, template);
           try {
             WorkspaceCredentials.clean(shell, template, tokens);
           } catch (Exception failure) {
@@ -290,7 +296,7 @@ public final class TemplateEdit {
             }
             throw thrown;
           }
-          containers.stop(template);
+          new ContainerManager(shell).stop(template);
           var version = WorkspaceTemplate.nextVersion(versions, Optional.of(instance));
           var at = clock.get();
           var config = new ContainerConfig(shell, locks);
@@ -350,17 +356,15 @@ public final class TemplateEdit {
         });
   }
 
-  /** The refusal shared by opening a second edit and building while an edit is open. */
-  static IllegalStateException alreadyEditing(String project, Editing editing, String consequence) {
+  /** The refusal of a build while an edit is open. */
+  static IllegalStateException notBuiltWhileEditing(String project, Editing editing) {
     return Remedied.state(
         project
             + "'s template is being edited by "
             + editing.by()
             + " since "
             + editing.since()
-            + ", so "
-            + consequence
-            + ".",
+            + ", so it is not built.",
         waysOut(project));
   }
 
@@ -413,6 +417,15 @@ public final class TemplateEdit {
           Remedy.of("Open one first: ", Remedy.sail("project template edit", project), "."));
     }
     return inspected.instance().orElseThrow();
+  }
+
+  private boolean startIfStopped(BoxInstances.Instance instance, String template)
+      throws IOException, InterruptedException, TimeoutException {
+    if (instance.state() instanceof ContainerState.Running) {
+      return false;
+    }
+    new ContainerManager(shell).start(template);
+    return true;
   }
 
   private void stopQuietly(String template, Exception failure) throws InterruptedException {

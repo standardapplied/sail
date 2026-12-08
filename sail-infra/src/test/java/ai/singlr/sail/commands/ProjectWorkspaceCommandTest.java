@@ -176,6 +176,23 @@ class ProjectWorkspaceCommandTest {
   }
 
   @Test
+  void templateEditSaysBeforeTheShellWhetherItOpenedAnEditOrWhoseOpenEditItIsBackInAndSinceWhen() {
+    var mark = new TemplateEdit.Editing("uday", Instant.parse("2026-11-17T09:00:00Z"));
+
+    assertEquals(
+        "Opened edit session on acme's template (acme--tmpl).",
+        ProjectTemplateCommand.enteredLine("acme", "uday", new TemplateEdit.Opened(mark, false)));
+    assertEquals(
+        "Back in your edit session on acme's template (acme--tmpl), open since"
+            + " 2026-11-17T09:00:00Z.",
+        ProjectTemplateCommand.enteredLine("acme", "uday", new TemplateEdit.Opened(mark, true)));
+    assertEquals(
+        "Back in uday's edit session on acme's template (acme--tmpl), open since"
+            + " 2026-11-17T09:00:00Z.",
+        ProjectTemplateCommand.enteredLine("acme", "dana", new TemplateEdit.Opened(mark, true)));
+  }
+
+  @Test
   void templateEditNextLinesNamePasteableSaveAndDiscardCommands() {
     var sudoLines = ProjectTemplateCommand.nextLines("acme", OperatorCommand.SUDO);
     assertEquals(

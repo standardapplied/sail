@@ -2272,10 +2272,11 @@ class WorkspaceIT extends AbstractIncusIT {
 
   /**
    * Template edit session on a real Incus: workspace A clones v1; an edit writes a marker as uid
-   * 1000 in /home/dev and one as root in /etc, then saves v2 with a note; workspace B clones v2
-   * with both files while A stays on v1 with neither and status reports the saver and note; a
-   * second edit writes a third marker and discards, and workspace C clones v2 with only the first
-   * two markers.
+   * 1000 in /home/dev, the template stops and a second admin's edit starts it again inside the same
+   * edit with the marker there, writes one as root in /etc, then saves v2 with a note; workspace B
+   * clones v2 with both files while A stays on v1 with neither and status reports the saver and
+   * note; a second edit writes a third marker and discards, and workspace C clones v2 with only the
+   * first two markers.
    */
   @Test
   void anEditSessionSavesToTheNextVersionAndDiscardRestoresIt(@TempDir Path projectsDir)
@@ -2310,6 +2311,16 @@ class WorkspaceIT extends AbstractIncusIT {
             ContainerExec.asDevUser(
                 TEMPLATE, List.of("bash", "-c", "printf 'dev-marker\\n' > /home/dev/edit-marker")));
     assertTrue(devWrite.ok(), devWrite.stderr());
+
+    containers.stop(TEMPLATE);
+    var entered = edits.open(PROJECT, "uday");
+    assertTrue(entered.alreadyOpen());
+    assertEquals("dana", entered.editing().by());
+    assertEquals(service.status(definition()).editing(), Optional.of(entered.editing()));
+    var kept =
+        shell.exec(ContainerExec.asDevUser(TEMPLATE, List.of("cat", "/home/dev/edit-marker")));
+    assertEquals("dev-marker\n", kept.stdout(), kept.stderr());
+
     var rootWrite =
         exec(TEMPLATE, List.of("bash", "-c", "printf 'root-marker\\n' > /etc/sail-edit-marker"));
     assertTrue(rootWrite.ok(), rootWrite.stderr());
