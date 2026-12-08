@@ -102,6 +102,19 @@ class MessagingLimitsTest {
         assertThrows(IllegalArgumentException.class, () -> MessagingLimits.requireClientId(null))
             .getMessage());
 
+    assertEquals("turn-1.a_b", MessagingLimits.requireTurnId("turn-1.a_b"));
+    var badTurn = "Turn id must be 1 to 64 letters, digits, dots, underscores or hyphens.";
+    for (var bad : List.of("", "a b", "a/b", "a\n", "a".repeat(65))) {
+      assertEquals(
+          badTurn,
+          assertThrows(IllegalArgumentException.class, () -> MessagingLimits.requireTurnId(bad))
+              .getMessage());
+    }
+    assertEquals(
+        badTurn,
+        assertThrows(IllegalArgumentException.class, () -> MessagingLimits.requireTurnId(null))
+            .getMessage());
+
     assertEquals(50, MessagingLimits.requirePageLimit(null));
     assertEquals(1, MessagingLimits.requirePageLimit(1));
     assertEquals(100, MessagingLimits.requirePageLimit(100));
@@ -284,6 +297,10 @@ class MessagingLimitsTest {
     assertEquals(Optional.of(ChannelStore.MemberKind.AGENT), ChannelStore.MemberKind.of("agent"));
     assertEquals(
         Optional.of(ThreadStore.Visibility.RESTRICTED), ThreadStore.Visibility.of("restricted"));
+    assertEquals(Optional.of(ThreadStore.Direct.OWNER), ThreadStore.Direct.of("owner"));
+    assertEquals(
+        Optional.of(ThreadStore.Direct.PARTICIPANTS), ThreadStore.Direct.of("participants"));
+    assertEquals(Optional.empty(), ThreadStore.Direct.of("bogus"));
     assertEquals(Optional.of(ThreadStore.MessageKind.ASK), ThreadStore.MessageKind.of("ask"));
     assertEquals(
         Optional.of(ThreadStore.ReplyWhen.AFTER_THIS_STEP),
@@ -298,10 +315,27 @@ class MessagingLimitsTest {
             DateTimeUtils.ofMillis(1_000L),
             ThreadStore.MessageKind.NOTE,
             null,
+            null,
             null);
     var encoded = YamlUtil.parseMap(YamlUtil.dumpJson(StreamLog.messageObject(msgNoText)));
     assertEquals(false, encoded.containsKey("client_id"));
     assertEquals(false, encoded.containsKey("text"));
+    assertEquals(false, encoded.containsKey("mentions"));
+    var msgWithMentions =
+        new ThreadStore.Message(
+            new MessageId(Ids.newId().toString(), 2L),
+            "c-1",
+            Ids.newId().toString(),
+            2L,
+            "fde_a",
+            DateTimeUtils.ofMillis(1_000L),
+            ThreadStore.MessageKind.TEXT,
+            "hi",
+            List.of("fde_b", "claude-code"),
+            ThreadStore.ReplyWhen.NOW);
+    var encodedWithMentions =
+        YamlUtil.parseMap(YamlUtil.dumpJson(StreamLog.messageObject(msgWithMentions)));
+    assertEquals(List.of("fde_b", "claude-code"), encodedWithMentions.get("mentions"));
     var threadNoClient =
         new ThreadStore.Thread(
             Ids.newId().toString(),
@@ -311,6 +345,8 @@ class MessagingLimitsTest {
             ThreadStore.Visibility.CHANNEL,
             "fde_a",
             List.of("fde_a"),
+            null,
+            ThreadStore.Direct.PARTICIPANTS,
             new ThreadStore.LastMessage(1L, "fde_a", "hi", at),
             0L,
             1L,
@@ -319,7 +355,46 @@ class MessagingLimitsTest {
         YamlUtil.parseMap(YamlUtil.dumpJson(StreamLog.threadObject(threadNoClient, false)));
     assertEquals(false, encodedThread.containsKey("client_id"));
     assertEquals(false, encodedThread.containsKey("last_read_seq"));
+    assertEquals(false, encodedThread.containsKey("agent"));
     assertEquals(Map.of("kind", "none", "state", "none"), encodedThread.get("computer"));
+    var threadWithCodex =
+        new ThreadStore.Thread(
+            Ids.newId().toString(),
+            "tc-1",
+            channelId,
+            "Work",
+            ThreadStore.Visibility.CHANNEL,
+            "fde_a",
+            List.of("fde_a"),
+            "codex",
+            ThreadStore.Direct.PARTICIPANTS,
+            new ThreadStore.LastMessage(1L, "fde_a", "hi", at),
+            0L,
+            1L,
+            at);
+    var encodedCodexThread =
+        YamlUtil.parseMap(YamlUtil.dumpJson(StreamLog.threadObject(threadWithCodex, false)));
+    assertEquals(
+        Map.of(
+            "id",
+            "codex",
+            "for_person",
+            "fde_a",
+            "direct",
+            "participants",
+            "direct_effective",
+            "owner"),
+        encodedCodexThread.get("agent"));
+    var personMember =
+        StreamLog.memberObject(
+            new ChannelStore.Member(
+                channelId, ChannelStore.MemberKind.PERSON, "fde_a", "Ada", false));
+    assertEquals(false, personMember.containsKey("harness"));
+    var agentMember =
+        StreamLog.memberObject(
+            new ChannelStore.Member(
+                channelId, ChannelStore.MemberKind.AGENT, "claude-code", "Claude Code", false));
+    assertEquals("claude-code", agentMember.get("harness"));
   }
 
   @Test
@@ -344,6 +419,12 @@ class MessagingLimitsTest {
         assertThrows(
                 IllegalStateException.class,
                 () -> access.requireThread("fde_a", Ids.newId().toString()))
+            .getMessage());
+    assertEquals(
+        expected,
+        assertThrows(
+                IllegalStateException.class,
+                () -> access.threadDirect("fde_a", Ids.newId().toString()))
             .getMessage());
   }
 }

@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -217,6 +218,32 @@ public final class StreamLog {
   }
 
   /**
+   * Reads who currently reads {@code threadId} in one snapshot and invokes {@code tell} before
+   * releasing the connection lock, so no commit that changes membership or participation can fall
+   * between the read and the hub offer (the same lock discipline as {@link #open}). Does nothing
+   * when the thread does not exist.
+   */
+  public void whoReads(String threadId, Consumer<Audience> tell) {
+    MessagingLimits.requireThreadId(threadId);
+    Objects.requireNonNull(tell, "tell");
+    db.read(
+        () -> {
+          db.queryOne(
+                  MessagingAccess.THREAD_AUDIENCE_SQL,
+                  row -> {
+                    var channelId = row.text(0);
+                    var restricted = ThreadStore.Visibility.RESTRICTED.wire().equals(row.text(1));
+                    var participants =
+                        restricted ? MessagingAccess.parseParticipants(row.text(2)) : null;
+                    return Audience.thread(channelId, threadId, participants);
+                  },
+                  threadId)
+              .ifPresent(tell);
+          return null;
+        });
+  }
+
+  /**
    * Reads the events in {@code (after, upTo]} visible to {@code personId} as the membership and
    * thread-participation rows stand now, a restricted thread's only from the position the person
    * began to take part at ({@link MessagingAccess#visibleSince}). The span is bounded by {@link
@@ -339,6 +366,9 @@ public final class StreamLog {
     map.put("kind", member.kind().wire());
     map.put("id", member.id());
     map.put("name", member.name());
+    if (member.kind() == ChannelStore.MemberKind.AGENT) {
+      map.put("harness", member.id());
+    }
     map.put("left", member.left());
     return map;
   }
@@ -355,6 +385,14 @@ public final class StreamLog {
     map.put("visibility", thread.visibility().wire());
     map.put("owner", thread.ownerId());
     map.put("participants", thread.participants());
+    if (thread.agent() != null) {
+      var agent = new LinkedHashMap<String, Object>();
+      agent.put("id", thread.agent());
+      agent.put("for_person", thread.ownerId());
+      agent.put("direct", thread.direct().wire());
+      agent.put("direct_effective", thread.direct().effective(thread.agent()).wire());
+      map.put("agent", agent);
+    }
     var last = new LinkedHashMap<String, Object>();
     last.put("seq", thread.last().seq());
     last.put("author", thread.last().authorId());
@@ -385,6 +423,9 @@ public final class StreamLog {
     map.put("kind", message.kind().wire());
     if (message.text() != null) {
       map.put("text", message.text());
+    }
+    if (!message.mentions().isEmpty()) {
+      map.put("mentions", message.mentions());
     }
     return map;
   }

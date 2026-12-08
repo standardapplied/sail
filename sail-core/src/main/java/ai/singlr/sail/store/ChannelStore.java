@@ -8,11 +8,13 @@ package ai.singlr.sail.store;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Strings;
+import ai.singlr.sail.harness.Harnesses;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 /**
  * Channels, channel membership, the caller's {@code /me} snapshot and channel-wide read marks over
@@ -201,7 +203,7 @@ public final class ChannelStore {
         () -> {
           access.requireChannelMember(personId, channelId);
           var position = streamLog.position();
-          var list =
+          var people =
               db.query(
                   LIST_MEMBERS_SQL,
                   row ->
@@ -212,7 +214,17 @@ public final class ChannelStore {
                           row.text(3),
                           !row.isNull(4)),
                   channelId);
-          return new Positioned<>(list, position);
+          var agents =
+              ChannelAgents.offered(db, channelId).stream()
+                  .map(
+                      agent ->
+                          new Member(
+                              channelId,
+                              MemberKind.AGENT,
+                              agent,
+                              Harnesses.displayName(agent),
+                              false));
+          return new Positioned<>(Stream.concat(people.stream(), agents).toList(), position);
         });
   }
 

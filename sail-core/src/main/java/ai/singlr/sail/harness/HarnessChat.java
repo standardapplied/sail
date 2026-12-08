@@ -215,6 +215,12 @@ public interface HarnessChat {
   List<Harness.Mode> modes();
 
   /**
+   * Whether the harness asks a person before a call it was not allowed. One that never asks does
+   * whatever it is told with its owner's sign-in, so in a thread it is directed by its owner alone.
+   */
+  boolean asks();
+
+  /**
    * Whether a chat may use the sign-in a person made inside their workspace ({@link
    * Harness#signIn}), which Sail never holds, copies or relays; a stored key is always taken.
    */

@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000005/members"
+  },
+  "response": {
+    "body": {
+      "members": [
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000005",
+          "id": "fde_00000000000000000000000000000001",
+          "kind": "person",
+          "left": false,
+          "name": "Ada Lovelace"
+        },
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000005",
+          "id": "fde_00000000000000000000000000000002",
+          "kind": "person",
+          "left": false,
+          "name": "Bob"
+        },
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000005",
+          "harness": "claude-code",
+          "id": "claude-code",
+          "kind": "agent",
+          "left": false,
+          "name": "Claude Code"
+        },
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000005",
+          "harness": "codex",
+          "id": "codex",
+          "kind": "agent",
+          "left": false,
+          "name": "Codex CLI"
+        },
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000005",
+          "harness": "antigravity",
+          "id": "antigravity",
+          "kind": "agent",
+          "left": false,
+          "name": "Antigravity CLI"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "28"
+    },
+    "status": 200
+  }
+}

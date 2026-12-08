@@ -1,0 +1,30 @@
+{
+  "request": {
+    "body": {
+      "client_id": "msg-bad-mention",
+      "mentions": [
+        "fde_unknown"
+      ],
+      "text": "Hello nobody.",
+      "when": "now"
+    },
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000007/messages"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "field_errors": [
+          {
+            "field": "mentions",
+            "message": "unknown"
+          }
+        ],
+        "message": "Mention 'fde_unknown' is unknown."
+      },
+      "schema_version": 1
+    },
+    "status": 422
+  }
+}

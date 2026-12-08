@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.common.WireSchema;
 import ai.singlr.sail.config.YamlUtil;
@@ -201,18 +202,28 @@ class StreamLogTest {
     channels.addMember(ada, ch.id(), bob);
     var openThread =
         threads
-            .createThread(ada, ch.id(), "t-open", "Open", "hi", ThreadStore.Visibility.CHANNEL)
+            .createThread(
+                ada, ch.id(), "t-open", "Open", "hi", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
     var secret =
         threads
             .createThread(
-                ada, ch.id(), "t-secret", "Secret", "shh", ThreadStore.Visibility.RESTRICTED)
+                ada,
+                ch.id(),
+                "t-secret",
+                "Secret",
+                "shh",
+                ThreadStore.Visibility.RESTRICTED,
+                List.of())
             .value();
-    threads.postMessage(ada, secret.id(), "m-s2", "still secret", ThreadStore.ReplyWhen.NOW);
+    threads.postMessage(
+        ada, secret.id(), "m-s2", "still secret", ThreadStore.ReplyWhen.NOW, List.of());
     threads.addParticipant(ada, secret.id(), bob);
-    threads.postMessage(bob, secret.id(), "m-s3", "bob replies", ThreadStore.ReplyWhen.NOW);
+    threads.postMessage(
+        bob, secret.id(), "m-s3", "bob replies", ThreadStore.ReplyWhen.NOW, List.of());
     threads.readThread(bob, openThread.id(), 1L);
-    threads.postMessage(ada, openThread.id(), "m-o2", "more open", ThreadStore.ReplyWhen.NOW);
+    threads.postMessage(
+        ada, openThread.id(), "m-o2", "more open", ThreadStore.ReplyWhen.NOW, List.of());
     channels.readChannel(bob, ch.id());
     threads.removeParticipant(ada, secret.id(), bob);
 
@@ -305,7 +316,8 @@ class StreamLogTest {
     published.clear();
     var secret =
         threads
-            .createThread(ada, ch.id(), "s1", "Secret", "hi", ThreadStore.Visibility.RESTRICTED)
+            .createThread(
+                ada, ch.id(), "s1", "Secret", "hi", ThreadStore.Visibility.RESTRICTED, List.of())
             .value();
     assertEquals(
         List.of(StreamLog.EventType.THREAD_ADDED, StreamLog.EventType.MESSAGE_ADDED),
@@ -326,7 +338,8 @@ class StreamLogTest {
     assertEquals(StreamLog.Audience.person(ch.id(), secret.id(), bob), published.get(1).audience());
 
     published.clear();
-    threads.postMessage(bob, secret.id(), "m2", "secret reply", ThreadStore.ReplyWhen.NOW);
+    threads.postMessage(
+        bob, secret.id(), "m2", "secret reply", ThreadStore.ReplyWhen.NOW, List.of());
     assertEquals(1, published.size());
     assertEquals(
         StreamLog.Audience.thread(ch.id(), secret.id(), both), published.getFirst().audience());
@@ -355,7 +368,12 @@ class StreamLogTest {
             db.transaction(
                 () -> {
                   threads.postMessage(
-                      ada, secret.id(), "m-rollback", "never committed", ThreadStore.ReplyWhen.NOW);
+                      ada,
+                      secret.id(),
+                      "m-rollback",
+                      "never committed",
+                      ThreadStore.ReplyWhen.NOW,
+                      List.of());
                   throw new IllegalStateException("abort");
                 }));
     assertEquals(List.of(), published, "rolled-back transaction publishes nothing");
@@ -367,14 +385,16 @@ class StreamLogTest {
     channels.addMember(ada, ch.id(), bob);
     var open =
         threads
-            .createThread(ada, ch.id(), "t1", "Open", "hi", ThreadStore.Visibility.CHANNEL)
+            .createThread(
+                ada, ch.id(), "t1", "Open", "hi", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
     var secret =
         threads
-            .createThread(ada, ch.id(), "t2", "Secret", "shh", ThreadStore.Visibility.RESTRICTED)
+            .createThread(
+                ada, ch.id(), "t2", "Secret", "shh", ThreadStore.Visibility.RESTRICTED, List.of())
             .value();
     threads.addParticipant(ada, secret.id(), bob);
-    threads.postMessage(ada, open.id(), "m2", "reply", ThreadStore.ReplyWhen.NOW);
+    threads.postMessage(ada, open.id(), "m2", "reply", ThreadStore.ReplyWhen.NOW, List.of());
     threads.readThread(bob, open.id(), 2L);
     channels.readChannel(bob, ch.id());
     threads.removeParticipant(ada, secret.id(), bob);
@@ -450,10 +470,12 @@ class StreamLogTest {
     var ch = channels.createChannel(ada, "c1", "app").value();
     var thread =
         threads
-            .createThread(ada, ch.id(), "t1", "Work", "one", ThreadStore.Visibility.CHANNEL)
+            .createThread(
+                ada, ch.id(), "t1", "Work", "one", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
     for (var i = 0; i < 8; i++) {
-      threads.postMessage(ada, thread.id(), "m-small-" + i, "msg " + i, ThreadStore.ReplyWhen.NOW);
+      threads.postMessage(
+          ada, thread.id(), "m-small-" + i, "msg " + i, ThreadStore.ReplyWhen.NOW, List.of());
     }
 
     var smallPos = log.position();
@@ -705,6 +727,61 @@ class StreamLogTest {
             "credential " + Secrets.hash(shortToken), "credential " + Secrets.hash(shortSession)),
         heard,
         "a credential found expired is deleted, and its streams end with it");
+  }
+
+  @Test
+  void whoReadsResolvesChannelAndRestrictedAudiencesUnderSnapshotLock() {
+    var ch = channels.createChannel(ada, "c1", "app").value();
+    channels.addMember(ada, ch.id(), bob);
+    var open =
+        threads
+            .createThread(
+                ada, ch.id(), "t-open", "Open", "hi", ThreadStore.Visibility.CHANNEL, List.of())
+            .value();
+    var secret =
+        threads
+            .createThread(
+                ada,
+                ch.id(),
+                "t-secret",
+                "Secret",
+                "shh",
+                ThreadStore.Visibility.RESTRICTED,
+                List.of())
+            .value();
+    threads.addParticipant(ada, secret.id(), bob);
+
+    var openAudience = new ArrayList<StreamLog.Audience>();
+    var inScope = new AtomicBoolean();
+    log.whoReads(
+        open.id(),
+        audience -> {
+          inScope.set(db.inScope());
+          openAudience.add(audience);
+        });
+    assertTrue(inScope.get(), "whoReads invokes tell under the read snapshot lock");
+    assertFalse(db.inScope());
+    assertEquals(List.of(StreamLog.Audience.thread(ch.id(), open.id(), null)), openAudience);
+
+    var secretAudience = new ArrayList<StreamLog.Audience>();
+    log.whoReads(secret.id(), secretAudience::add);
+    assertEquals(
+        List.of(
+            StreamLog.Audience.thread(ch.id(), secret.id(), Stream.of(ada, bob).sorted().toList())),
+        secretAudience);
+
+    threads.removeParticipant(ada, secret.id(), bob);
+    fdes.remove(ada);
+    var emptied = new ArrayList<StreamLog.Audience>();
+    log.whoReads(secret.id(), emptied::add);
+    assertEquals(
+        List.of(StreamLog.Audience.thread(ch.id(), secret.id(), List.of())),
+        emptied,
+        "a restricted thread with no participants left never widens to the whole channel");
+
+    var missing = new ArrayList<StreamLog.Audience>();
+    log.whoReads(Ids.newId().toString(), missing::add);
+    assertEquals(List.of(), missing);
   }
 
   private String explain(String sql, Object... params) {

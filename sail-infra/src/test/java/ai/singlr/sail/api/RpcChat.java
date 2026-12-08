@@ -47,6 +47,11 @@ final class RpcChat implements HarnessChat {
   }
 
   @Override
+  public boolean asks() {
+    return true;
+  }
+
+  @Override
   public boolean signsInInside() {
     return false;
   }

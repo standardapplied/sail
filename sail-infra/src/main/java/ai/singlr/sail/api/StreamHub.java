@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.Consumer;
 
 /**
  * In-memory fan-out for {@code GET /v1/stream}. Indexes open connections by channel and by person
@@ -26,16 +27,17 @@ import java.util.concurrent.atomic.LongAdder;
 public final class StreamHub implements StreamLog.Listener, AutoCloseable {
 
   /** Connection and per-connection buffer ceilings enforced by {@link StreamHub}. */
-  public record Limits(int maxPerPerson, int maxTotal, int queueMax) {
+  public record Limits(int maxPerPerson, int maxTotal, int queueMax, int wordsMax) {
 
     public static final Limits DEFAULT =
         new Limits(
             MessagingLimits.STREAMS_PER_PERSON_MAX,
             MessagingLimits.STREAMS_MAX,
-            MessagingLimits.STREAM_QUEUE_MAX);
+            MessagingLimits.STREAM_QUEUE_MAX,
+            MessagingLimits.STREAM_WORDS_MAX);
 
     public Limits {
-      if (maxPerPerson < 1 || maxTotal < 1 || queueMax < 1) {
+      if (maxPerPerson < 1 || maxTotal < 1 || queueMax < 1 || wordsMax < 1) {
         throw new IllegalArgumentException("Stream limits must be positive.");
       }
     }
@@ -56,6 +58,7 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
   private int totalSlots;
   private boolean closed;
   private final LongAdder offered = new LongAdder();
+  private final LongAdder wordsOffered = new LongAdder();
 
   public StreamHub(Limits limits) {
     this.limits = Objects.requireNonNull(limits, "limits");
@@ -86,7 +89,13 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
           var connection =
               register(
                   new StreamConnection(
-                      log, personId, credential, start, opening.position(), limits.queueMax()),
+                      log,
+                      personId,
+                      credential,
+                      start,
+                      opening.position(),
+                      limits.queueMax(),
+                      limits.wordsMax()),
                   opening.channels());
           return new Opened(connection, start, reset, opening.position());
         });
@@ -149,26 +158,34 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
 
   @Override
   public void appended(StreamLog.Event event, StreamLog.Audience audience) {
+    var delivery = new StreamConnection.Delivery[1];
     if (audience.personId() != null) {
-      var targets = byPerson.get(audience.personId());
-      if (targets == null) {
-        return;
-      }
-      StreamConnection.Delivery delivery = null;
-      for (var connection : targets) {
-        applyAccessChange(connection, event, audience);
-        delivery = offerEncoded(connection, event, delivery);
-      }
+      forEachIn(
+          byPerson.get(audience.personId()),
+          connection -> {
+            applyAccessChange(connection, event, audience);
+            offerEncoded(connection, event, delivery);
+          });
       return;
     }
-    if (audience.participants() != null) {
-      StreamConnection.Delivery delivery = null;
-      for (var participant : audience.participants()) {
-        delivery = offerAll(byPerson.get(participant), event, delivery);
-      }
-      return;
-    }
-    offerAll(byChannel.get(audience.channelId()), event, null);
+    forEachSharedTarget(audience, connection -> offerEncoded(connection, event, delivery));
+  }
+
+  /**
+   * Offers one transient {@code words} frame to the connections currently reading {@code audience},
+   * using the same indexes as {@link #appended} and touching no database.
+   */
+  void words(StreamLog.Audience audience, StreamConnection.Delivery frame) {
+    Objects.requireNonNull(audience, "audience");
+    Objects.requireNonNull(frame, "frame");
+    var channelId = audience.channelId();
+    var threadId = Objects.requireNonNull(audience.threadId(), "threadId");
+    forEachSharedTarget(
+        audience,
+        connection -> {
+          wordsOffered.increment();
+          connection.offerWords(channelId, threadId, frame);
+        });
   }
 
   @Override
@@ -190,9 +207,14 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
     }
   }
 
-  /** Total event offers attempted across all connections since this hub was created. */
+  /** Total durable change offers attempted across all connections since this hub was created. */
   public long offered() {
     return offered.sum();
+  }
+
+  /** Total transient words offers attempted across all connections since this hub was created. */
+  public long wordsOffered() {
+    return wordsOffered.sum();
   }
 
   int channelIndexSize() {
@@ -240,9 +262,19 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
   private void applyAccessChange(
       StreamConnection connection, StreamLog.Event event, StreamLog.Audience audience) {
     switch (event.type()) {
-      case CHANNEL_ADDED -> addChannel(connection, audience.channelId());
+      case CHANNEL_ADDED -> {
+        synchronized (connection) {
+          if (connection.trackChannel(audience.channelId())) {
+            addTo(byChannel, audience.channelId(), connection);
+          }
+        }
+      }
       case CHANNEL_REMOVED -> {
-        removeChannel(connection, audience.channelId());
+        synchronized (connection) {
+          if (connection.untrackChannel(audience.channelId())) {
+            removeFrom(byChannel, audience.channelId(), connection);
+          }
+        }
         connection.purgeChannel(audience.channelId());
       }
       case THREAD_REMOVED -> connection.purgeThread(audience.threadId());
@@ -250,28 +282,32 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
     }
   }
 
-  private StreamConnection.Delivery offerAll(
-      Set<StreamConnection> targets, StreamLog.Event event, StreamConnection.Delivery delivery) {
-    if (targets == null) {
-      return delivery;
+  private void forEachSharedTarget(
+      StreamLog.Audience audience, Consumer<StreamConnection> deliver) {
+    if (audience.participants() != null) {
+      for (var participant : audience.participants()) {
+        forEachIn(byPerson.get(participant), deliver);
+      }
+      return;
     }
-    var encoded = delivery;
-    for (var connection : targets) {
-      encoded = offerEncoded(connection, event, encoded);
-    }
-    return encoded;
+    forEachIn(byChannel.get(audience.channelId()), deliver);
   }
 
-  private StreamConnection.Delivery offerEncoded(
-      StreamConnection connection, StreamLog.Event event, StreamConnection.Delivery delivery) {
-    var encoded = delivery == null ? StreamConnection.Delivery.change(event) : delivery;
-    offer(connection, encoded);
-    return encoded;
+  private static void forEachIn(Set<StreamConnection> targets, Consumer<StreamConnection> deliver) {
+    if (targets != null) {
+      for (var connection : targets) {
+        deliver.accept(connection);
+      }
+    }
   }
 
-  private void offer(StreamConnection connection, StreamConnection.Delivery delivery) {
+  private void offerEncoded(
+      StreamConnection connection, StreamLog.Event event, StreamConnection.Delivery[] encoded) {
+    if (encoded[0] == null) {
+      encoded[0] = StreamConnection.Delivery.change(event);
+    }
     offered.increment();
-    if (!connection.offer(delivery)) {
+    if (!connection.offer(encoded[0])) {
       detach(connection);
     }
   }
@@ -284,22 +320,6 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
         if (connection.trackChannel(channel)) {
           addTo(byChannel, channel, connection);
         }
-      }
-    }
-  }
-
-  private void addChannel(StreamConnection connection, String channelId) {
-    synchronized (connection) {
-      if (connection.trackChannel(channelId)) {
-        addTo(byChannel, channelId, connection);
-      }
-    }
-  }
-
-  private void removeChannel(StreamConnection connection, String channelId) {
-    synchronized (connection) {
-      if (connection.untrackChannel(channelId)) {
-        removeFrom(byChannel, channelId, connection);
       }
     }
   }

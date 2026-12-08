@@ -1,0 +1,38 @@
+{
+  "data": {
+    "channel_id": "00000000-0000-7000-8000-000000000005",
+    "object": {
+      "agent": {
+        "direct": "participants",
+        "direct_effective": "owner",
+        "for_person": "fde_00000000000000000000000000000001",
+        "id": "codex"
+      },
+      "channel_id": "00000000-0000-7000-8000-000000000005",
+      "client_id": "th-agent-2",
+      "computer": {
+        "kind": "none",
+        "state": "none"
+      },
+      "created_at": "2026-11-11T09:00:00.656Z",
+      "id": "00000000-0000-7000-8000-000000000007",
+      "last": {
+        "at": "2026-11-11T09:00:00.656Z",
+        "author": "fde_00000000000000000000000000000001",
+        "seq": 2,
+        "text": "Check the build with Bob."
+      },
+      "owner": "fde_00000000000000000000000000000001",
+      "participants": [
+        "fde_00000000000000000000000000000001"
+      ],
+      "title": "Release check",
+      "visibility": "channel"
+    },
+    "schema_version": 1,
+    "thread_id": "00000000-0000-7000-8000-000000000007",
+    "type": "thread.changed"
+  },
+  "event": "change",
+  "id": 34
+}

@@ -12,7 +12,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.identity.Acting;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -139,7 +141,8 @@ class ChannelStoreTest {
   void aRetriedCreateAnswersTheChannelAsItsCreatorSeesItNowAndNotOnceTheyLeft() {
     var channel = channels.createChannel(ada, "cid-1", "app").value();
     channels.addMember(ada, channel.id(), bob);
-    threads.createThread(bob, channel.id(), "t1", "", "news", ThreadStore.Visibility.CHANNEL);
+    threads.createThread(
+        bob, channel.id(), "t1", "", "news", ThreadStore.Visibility.CHANNEL, List.of());
 
     var again = channels.createChannel(ada, "cid-1", "app");
     assertFalse(again.created());
@@ -190,7 +193,13 @@ class ChannelStoreTest {
     var restricted =
         threads
             .createThread(
-                ada, channel.id(), "t1", "Secret", "hello", ThreadStore.Visibility.RESTRICTED)
+                ada,
+                channel.id(),
+                "t1",
+                "Secret",
+                "hello",
+                ThreadStore.Visibility.RESTRICTED,
+                List.of())
             .value();
     threads.addParticipant(ada, restricted.id(), bob);
     assertEquals(1, threads.threads(bob, channel.id(), null, null).value().threads().size());
@@ -228,7 +237,8 @@ class ChannelStoreTest {
         "t-while-away",
         "News",
         "posted while bob left",
-        ThreadStore.Visibility.CHANNEL);
+        ThreadStore.Visibility.CHANNEL,
+        List.of());
 
     var eventsBeforeReAdd = eventCount();
     var reAddedResult = channels.addMember(ada, channel.id(), bob);
@@ -325,9 +335,17 @@ class ChannelStoreTest {
     var channel = channels.createChannel(ada, "c1", "app").value();
     var thread =
         threads
-            .createThread(ada, channel.id(), "t1", "", "before bob", ThreadStore.Visibility.CHANNEL)
+            .createThread(
+                ada,
+                channel.id(),
+                "t1",
+                "",
+                "before bob",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
             .value();
-    threads.postMessage(ada, thread.id(), "m2", "still before", ThreadStore.ReplyWhen.NOW);
+    threads.postMessage(
+        ada, thread.id(), "m2", "still before", ThreadStore.ReplyWhen.NOW, List.of());
 
     channels.addMember(ada, channel.id(), bob);
 
@@ -336,7 +354,8 @@ class ChannelStoreTest {
         2L,
         threads.threads(bob, channel.id(), null, null).value().threads().getFirst().lastReadSeq());
 
-    threads.postMessage(ada, thread.id(), "m3", "after bob joined", ThreadStore.ReplyWhen.NOW);
+    threads.postMessage(
+        ada, thread.id(), "m3", "after bob joined", ThreadStore.ReplyWhen.NOW, List.of());
     assertTrue(channels.me(bob).value().channels().getFirst().unread());
     assertEquals(
         2L,
@@ -424,15 +443,17 @@ class ChannelStoreTest {
     channels.addMember(ada, channel.id(), bob);
     var t1 =
         threads
-            .createThread(ada, channel.id(), "t1", "One", "first", ThreadStore.Visibility.CHANNEL)
+            .createThread(
+                ada, channel.id(), "t1", "One", "first", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
     var t2 =
         threads
-            .createThread(ada, channel.id(), "t2", "Two", "second", ThreadStore.Visibility.CHANNEL)
+            .createThread(
+                ada, channel.id(), "t2", "Two", "second", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
-    threads.postMessage(ada, t2.id(), "m2", "reply", ThreadStore.ReplyWhen.NOW);
+    threads.postMessage(ada, t2.id(), "m2", "reply", ThreadStore.ReplyWhen.NOW, List.of());
     threads.createThread(
-        ada, channel.id(), "t3", "Secret", "hidden", ThreadStore.Visibility.RESTRICTED);
+        ada, channel.id(), "t3", "Secret", "hidden", ThreadStore.Visibility.RESTRICTED, List.of());
 
     assertTrue(channels.me(bob).value().channels().getFirst().unread());
     var eventsBefore = eventCount();
@@ -480,7 +501,8 @@ class ChannelStoreTest {
                 "t1",
                 "Bob's thread",
                 "hello from bob",
-                ThreadStore.Visibility.CHANNEL)
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
             .value();
 
     fdes.update("ada", "Countess Ada", "ada@example.com", "member");
@@ -508,6 +530,56 @@ class ChannelStoreTest {
         assertThrows(MessagingNotFoundException.class, () -> channels.members(bob, channel.id()))
             .getMessage());
     assertEquals(1, threads.messages(ada, thread.id(), null, null).value().size());
+  }
+
+  @Test
+  void membersAppendsOfferedAgentsInInstallOrderAndIgnoresMissingOrBrokenProjects() {
+    var projects = new ProjectStore(db);
+    Acting.as(
+        "ada",
+        () -> {
+          projects.upsert(
+              TestDefinitions.yaml(
+                  """
+                  name: app
+                  agent:
+                    type: codex
+                    install: [codex, claude-code, antigravity]
+                  """));
+          projects.upsert(TestDefinitions.named("plain"));
+        });
+    var app = channels.createChannel(ada, "c-app", "app").value();
+    var plain = channels.createChannel(ada, "c-plain", "plain").value();
+    var broken = channels.createChannel(ada, "c-broken", "broken").value();
+    db.execute(
+        "INSERT INTO projects (name, definition, created_by, created_at, updated_by, updated_at)"
+            + " VALUES ('broken', '{not valid json', 'ada', 1, 'ada', 1)");
+    var eventsBefore = eventCount();
+
+    var appMembers = channels.members(ada, app.id()).value();
+    assertEquals(
+        List.of(
+            new ChannelStore.Member(
+                app.id(), ChannelStore.MemberKind.PERSON, ada, "Ada Lovelace", false),
+            new ChannelStore.Member(
+                app.id(), ChannelStore.MemberKind.AGENT, "codex", "Codex CLI", false),
+            new ChannelStore.Member(
+                app.id(), ChannelStore.MemberKind.AGENT, "claude-code", "Claude Code", false),
+            new ChannelStore.Member(
+                app.id(), ChannelStore.MemberKind.AGENT, "antigravity", "Antigravity CLI", false)),
+        appMembers);
+    assertEquals(
+        List.of(
+            new ChannelStore.Member(
+                plain.id(), ChannelStore.MemberKind.PERSON, ada, "Ada Lovelace", false)),
+        channels.members(ada, plain.id()).value());
+    assertEquals(
+        List.of(
+            new ChannelStore.Member(
+                broken.id(), ChannelStore.MemberKind.PERSON, ada, "Ada Lovelace", false)),
+        channels.members(ada, broken.id()).value());
+    assertEquals(
+        eventsBefore, eventCount(), "listing offered agents stores nothing and emits none");
   }
 
   private long eventCount() {

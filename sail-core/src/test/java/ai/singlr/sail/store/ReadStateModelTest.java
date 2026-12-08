@@ -7,6 +7,8 @@ package ai.singlr.sail.store;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import ai.singlr.sail.config.TestDefinitions;
+import ai.singlr.sail.identity.Acting;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -39,10 +41,12 @@ class ReadStateModelTest {
 
   private static final int PEOPLE = 3;
   private static final int CALLS = 18;
+  private static final List<String> AGENTS = List.of("claude-code", "codex");
   private static final List<Long> PINNED = LongStream.rangeClosed(1, 1_000).boxed().toList();
 
   private Sqlite db;
   private FdeStore fdes;
+  private ProjectStore projects;
   private ChannelStore channels;
   private ThreadStore threads;
   private int world;
@@ -52,6 +56,7 @@ class ReadStateModelTest {
     db = Sqlite.openMemory();
     new SchemaManager(db).migrate();
     fdes = new FdeStore(db);
+    projects = new ProjectStore(db);
     var log = new StreamLog(db, StreamLog.Listener.NONE);
     channels = new ChannelStore(db, log);
     threads = new ThreadStore(db, log);
@@ -122,6 +127,8 @@ class ReadStateModelTest {
     private final Map<String, Boolean> restricted = new HashMap<>();
     private final Map<String, String> owners = new HashMap<>();
     private final Map<String, Set<String>> participants = new HashMap<>();
+    private final Map<String, String> agents = new HashMap<>();
+    private final Map<String, ThreadStore.Direct> directs = new HashMap<>();
     private final Map<String, Long> lengths = new HashMap<>();
     private final Map<String, Map<String, Long>> read = new HashMap<>();
     private int names;
@@ -135,14 +142,23 @@ class ReadStateModelTest {
         read.put(id, new HashMap<>());
       }
       creator = people.getFirst();
-      channel = channels.createChannel(creator, "c", "w" + number).value().id();
+      var channelName = "w" + number;
+      Acting.as(
+          "ada",
+          () ->
+              projects.upsert(
+                  TestDefinitions.yaml(
+                      "name: "
+                          + channelName
+                          + "\nagent:\n  type: claude-code\n  install: [claude-code, codex]\n")));
+      channel = channels.createChannel(creator, "c", channelName).value().id();
       members.add(creator);
     }
 
     void call(Random random) {
       var actor = pick(random, people.stream().filter(members::contains).toList());
       var visible = order.stream().filter(thread -> sees(actor, thread)).toList();
-      switch (random.nextInt(visible.isEmpty() ? 3 : 10)) {
+      switch (random.nextInt(visible.isEmpty() ? 3 : 15)) {
         case 0 ->
             createThread(
                 actor,
@@ -161,7 +177,7 @@ class ReadStateModelTest {
             removeMember(actor, target);
           }
         }
-        case 3, 4 -> post(actor, pick(random, visible));
+        case 3, 4 -> post(actor, pick(random, visible), List.of());
         case 5, 6 -> {
           var thread = pick(random, visible);
           readThread(actor, thread, 1 + random.nextLong(lengths.get(thread)));
@@ -174,7 +190,7 @@ class ReadStateModelTest {
             addParticipant(actor, thread, pick(random, absent));
           }
         }
-        default -> {
+        case 9 -> {
           var thread = pick(random, visible);
           var others =
               participants.get(thread).stream()
@@ -184,27 +200,88 @@ class ReadStateModelTest {
             removeParticipant(actor, thread, pick(random, others));
           }
         }
+        case 10 -> post(actor, pick(random, visible), List.of(pick(random, List.copyOf(members))));
+        case 11 -> {
+          var thread = pick(random, visible);
+          var agent = agents.get(thread) != null ? agents.get(thread) : pick(random, AGENTS);
+          post(actor, thread, List.of(agent));
+          agents.putIfAbsent(thread, agent);
+        }
+        case 12 -> {
+          var thread = pick(random, visible);
+          if (agents.get(thread) == null) {
+            addAgent(actor, thread, pick(random, AGENTS));
+          }
+        }
+        case 13 -> {
+          var owned = visible.stream().filter(t -> actor.equals(owners.get(t))).toList();
+          if (!owned.isEmpty()) {
+            var thread = pick(random, owned);
+            if (agents.get(thread) != null) {
+              removeAgent(actor, thread, agents.get(thread));
+            }
+          }
+        }
+        default -> {
+          var owned = visible.stream().filter(t -> actor.equals(owners.get(t))).toList();
+          if (!owned.isEmpty()) {
+            setDirect(
+                actor,
+                pick(random, owned),
+                random.nextBoolean() ? ThreadStore.Direct.OWNER : ThreadStore.Direct.PARTICIPANTS);
+          }
+        }
       }
     }
 
     String createThread(String actor, ThreadStore.Visibility visibility) {
-      said.add(name(actor) + " starts a " + visibility.wire() + " thread");
+      var mentions = names % 4 == 0 ? List.of(AGENTS.get(names % 8 / 4)) : List.<String>of();
+      said.add(name(actor) + " starts a " + visibility.wire() + " thread mentioning " + mentions);
       var thread =
-          threads.createThread(actor, channel, "t" + names++, "", "first", visibility).value().id();
+          threads
+              .createThread(actor, channel, "t" + names++, "", "first", visibility, mentions)
+              .value()
+              .id();
+      mentions.forEach(agent -> agents.put(thread, agent));
       order.add(thread);
       restricted.put(thread, visibility == ThreadStore.Visibility.RESTRICTED);
       owners.put(thread, actor);
       participants.put(thread, new HashSet<>(Set.of(actor)));
+      directs.put(thread, ThreadStore.Direct.PARTICIPANTS);
       lengths.put(thread, 1L);
       read.get(actor).put(thread, 1L);
       return thread;
     }
 
     void post(String actor, String thread) {
-      said.add(name(actor) + " posts in thread " + order.indexOf(thread));
-      threads.postMessage(actor, thread, "m" + names++, "more", ThreadStore.ReplyWhen.NOW);
+      post(actor, thread, List.of());
+    }
+
+    void post(String actor, String thread, List<String> mentions) {
+      said.add(name(actor) + " posts in thread " + order.indexOf(thread) + " mentions " + mentions);
+      threads.postMessage(
+          actor, thread, "m" + names++, "more", ThreadStore.ReplyWhen.NOW, mentions);
       lengths.merge(thread, 1L, Long::sum);
       read.get(actor).put(thread, lengths.get(thread));
+    }
+
+    void addAgent(String actor, String thread, String agent) {
+      said.add(name(actor) + " adds agent " + agent + " to thread " + order.indexOf(thread));
+      threads.addAgent(actor, thread, agent);
+      agents.put(thread, agent);
+    }
+
+    void removeAgent(String actor, String thread, String agent) {
+      said.add(name(actor) + " removes agent " + agent + " from thread " + order.indexOf(thread));
+      threads.removeAgent(actor, thread, agent);
+      agents.remove(thread);
+    }
+
+    void setDirect(String actor, String thread, ThreadStore.Direct direct) {
+      said.add(
+          name(actor) + " sets direct " + direct.wire() + " on thread " + order.indexOf(thread));
+      threads.setDirect(actor, thread, direct);
+      directs.put(thread, direct);
     }
 
     void readThread(String actor, String thread, long seq) {
@@ -273,6 +350,23 @@ class ReadStateModelTest {
             unread,
             channels.me(person).value().channels().getFirst().unread(),
             when + ": whether the channel is unread for " + name(person));
+      }
+      for (var person : people) {
+        for (var thread : order) {
+          var agent = agents.get(thread);
+          var owner = owners.get(thread);
+          var expectedDirect =
+              sees(person, thread)
+                  && agent != null
+                  && sees(owner, thread)
+                  && (person.equals(owner)
+                      || (!"codex".equals(agent)
+                          && directs.get(thread) == ThreadStore.Direct.PARTICIPANTS));
+          assertEquals(
+              expectedDirect,
+              threads.mayDirect(person, thread),
+              when + ": mayDirect for " + name(person) + " on thread " + order.indexOf(thread));
+        }
       }
     }
 

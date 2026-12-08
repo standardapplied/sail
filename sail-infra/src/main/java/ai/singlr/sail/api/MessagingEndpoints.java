@@ -10,6 +10,7 @@ import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingConflictException;
+import ai.singlr.sail.store.MessagingMentionException;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.ThreadStore;
@@ -52,6 +53,9 @@ final class MessagingEndpoints {
       throw new ApiException(ErrorCode.FORBIDDEN, e.getMessage());
     } catch (MessagingConflictException e) {
       throw new ApiException(ErrorCode.CONFLICT, e.getMessage());
+    } catch (MessagingMentionException e) {
+      throw ApiException.field(
+          ErrorCode.INVALID_REQUEST, e.getMessage(), "mentions", e.why().wire(), e);
     }
   }
 
@@ -110,7 +114,8 @@ final class MessagingEndpoints {
             body.clientId(),
             body.title(),
             body.text(),
-            body.visibility()));
+            body.visibility(),
+            body.mentions()));
   }
 
   ApiResponse addParticipant(String personId, HttpExchange exchange, Map<String, String> params)
@@ -123,6 +128,23 @@ final class MessagingEndpoints {
       String personId, HttpExchange exchange, Map<String, String> params) {
     return MessagingViews.thread(
         threads.removeParticipant(personId, params.get("thread"), params.get("id")));
+  }
+
+  ApiResponse addAgent(String personId, HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    var body = MessagingRequest.memberId(JsonBody.readMap(exchange));
+    return MessagingViews.thread(threads.addAgent(personId, params.get("thread"), body.id()));
+  }
+
+  ApiResponse removeAgent(String personId, HttpExchange exchange, Map<String, String> params) {
+    return MessagingViews.thread(
+        threads.removeAgent(personId, params.get("thread"), params.get("id")));
+  }
+
+  ApiResponse setDirect(String personId, HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    var direct = MessagingRequest.direct(JsonBody.readMap(exchange));
+    return MessagingViews.thread(threads.setDirect(personId, params.get("thread"), direct));
   }
 
   ApiResponse readThread(String personId, HttpExchange exchange, Map<String, String> params)
@@ -146,7 +168,12 @@ final class MessagingEndpoints {
     var body = MessagingRequest.postMessage(JsonBody.readMap(exchange));
     return MessagingViews.message(
         threads.postMessage(
-            personId, params.get("thread"), body.clientId(), body.text(), body.when()));
+            personId,
+            params.get("thread"),
+            body.clientId(),
+            body.text(),
+            body.when(),
+            body.mentions()));
   }
 
   static String personId(FdeStore fdes) {

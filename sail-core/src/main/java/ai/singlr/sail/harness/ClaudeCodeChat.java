@@ -135,6 +135,11 @@ final class ClaudeCodeChat implements HarnessChat {
   }
 
   @Override
+  public boolean asks() {
+    return true;
+  }
+
+  @Override
   public List<Harness.Mode> modes() {
     return List.of(
         new Harness.Mode(

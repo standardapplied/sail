@@ -10,6 +10,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.config.TestDefinitions;
+import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.identity.Acting;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,6 +30,14 @@ import org.junit.jupiter.api.Timeout;
 class MessagingCeilingsTest {
 
   static final long POST_MESSAGE_STATEMENTS = 9L;
+  static final long POST_MENTION_MEMBERS_STATEMENTS = 10L;
+  static final long POST_AGENT_JOIN_STATEMENTS = 15L;
+  static final long POST_AGENT_PRESENT_STATEMENTS = 12L;
+  static final long ADD_AGENT_STATEMENTS = 8L;
+  static final long REMOVE_AGENT_STATEMENTS = 6L;
+  static final long SET_DIRECT_STATEMENTS = 6L;
+  static final long MAY_DIRECT_STATEMENTS = 3L;
+  static final long WHO_READS_STATEMENTS = 3L;
   static final long THREAD_STATEMENTS = 4L;
   static final long THREADS_PAGE_STATEMENTS = 5L;
   static final long MESSAGES_PAGE_STATEMENTS = 5L;
@@ -36,21 +47,24 @@ class MessagingCeilingsTest {
   static final long REMOVE_PERSON_STATEMENTS = 12L;
 
   private Sqlite db;
+  private StreamLog log;
   private ChannelStore channels;
   private ThreadStore threads;
   private String ada;
   private String bob;
+  private String carol;
 
   @BeforeEach
   void setUp() {
     db = Sqlite.openMemory();
     new SchemaManager(db).migrate();
     var fdes = new FdeStore(db);
-    var log = new StreamLog(db, StreamLog.Listener.NONE);
+    log = new StreamLog(db, StreamLog.Listener.NONE);
     channels = new ChannelStore(db, log);
     threads = new ThreadStore(db, log);
     ada = fdes.add("ada", "Ada", null, "member").id();
     bob = fdes.add("bob", "Bob", null, "member").id();
+    carol = fdes.add("carol", "Carol", null, "member").id();
   }
 
   @AfterEach
@@ -63,12 +77,13 @@ class MessagingCeilingsTest {
     var channel = channels.createChannel(ada, "c1", "app").value();
     var thread =
         threads
-            .createThread(ada, channel.id(), "t1", "Load", "first", ThreadStore.Visibility.CHANNEL)
+            .createThread(
+                ada, channel.id(), "t1", "Load", "first", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
 
     var eventsBeforeSmall = eventCount();
     var beforeSmall = db.statements();
-    threads.postMessage(ada, thread.id(), "m-small", "hello", ThreadStore.ReplyWhen.NOW);
+    threads.postMessage(ada, thread.id(), "m-small", "hello", ThreadStore.ReplyWhen.NOW, List.of());
     assertEquals(POST_MESSAGE_STATEMENTS, db.statements() - beforeSmall);
     assertEquals(eventsBeforeSmall + 1, eventCount());
     assertFalse(db.inScope());
@@ -86,7 +101,8 @@ class MessagingCeilingsTest {
                 null,
                 null,
                 Instant.ofEpochMilli(seq),
-                seq);
+                seq,
+                null);
           }
           db.execute(
               ThreadStore.UPDATE_THREAD_LAST_SQL,
@@ -102,7 +118,8 @@ class MessagingCeilingsTest {
     var beforeLarge = db.statements();
     var posted =
         threads
-            .postMessage(ada, thread.id(), "m-large", "after 5000", ThreadStore.ReplyWhen.NOW)
+            .postMessage(
+                ada, thread.id(), "m-large", "after 5000", ThreadStore.ReplyWhen.NOW, List.of())
             .value();
     assertEquals(POST_MESSAGE_STATEMENTS, db.statements() - beforeLarge);
     assertEquals(5_001L, posted.seq());
@@ -116,10 +133,12 @@ class MessagingCeilingsTest {
                 "t-restricted",
                 "Secret",
                 "first",
-                ThreadStore.Visibility.RESTRICTED)
+                ThreadStore.Visibility.RESTRICTED,
+                List.of())
             .value();
     var beforeRestricted = db.statements();
-    threads.postMessage(ada, restricted.id(), "m-r", "second", ThreadStore.ReplyWhen.NOW);
+    threads.postMessage(
+        ada, restricted.id(), "m-r", "second", ThreadStore.ReplyWhen.NOW, List.of());
     assertEquals(
         POST_MESSAGE_STATEMENTS,
         db.statements() - beforeRestricted,
@@ -154,7 +173,13 @@ class MessagingCeilingsTest {
     var thread =
         threads
             .createThread(
-                ada, channel.id(), "t1", "Atomic", "opening", ThreadStore.Visibility.CHANNEL)
+                ada,
+                channel.id(),
+                "t1",
+                "Atomic",
+                "opening",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
             .value();
     var eventsBefore = eventCount();
     var messagesBefore = messageCount(thread.id());
@@ -168,7 +193,12 @@ class MessagingCeilingsTest {
         SqliteException.class,
         () ->
             threads.postMessage(
-                ada, thread.id(), "m-fail", "must roll back", ThreadStore.ReplyWhen.NOW));
+                ada,
+                thread.id(),
+                "m-fail",
+                "must roll back",
+                ThreadStore.ReplyWhen.NOW,
+                List.of()));
 
     assertEquals(eventsBefore, eventCount(), "rolled-back post leaves no stream_events row");
     assertEquals(messagesBefore, messageCount(thread.id()));
@@ -181,7 +211,13 @@ class MessagingCeilingsTest {
     var firstThread =
         threads
             .createThread(
-                ada, channel.id(), "t-1", "Thread 1", "body 1", ThreadStore.Visibility.CHANNEL)
+                ada,
+                channel.id(),
+                "t-1",
+                "Thread 1",
+                "body 1",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
             .value();
 
     var beforeOneThread = db.statements();
@@ -196,10 +232,17 @@ class MessagingCeilingsTest {
 
     for (var i = 2; i <= 105; i++) {
       threads.createThread(
-          ada, channel.id(), "t-" + i, "Thread " + i, "body " + i, ThreadStore.Visibility.CHANNEL);
+          ada,
+          channel.id(),
+          "t-" + i,
+          "Thread " + i,
+          "body " + i,
+          ThreadStore.Visibility.CHANNEL,
+          List.of());
     }
     for (var i = 2; i <= 105; i++) {
-      threads.postMessage(ada, firstThread.id(), "m-" + i, "msg " + i, ThreadStore.ReplyWhen.NOW);
+      threads.postMessage(
+          ada, firstThread.id(), "m-" + i, "msg " + i, ThreadStore.ReplyWhen.NOW, List.of());
     }
 
     var before100Threads = db.statements();
@@ -252,9 +295,15 @@ class MessagingCeilingsTest {
     var thread =
         threads
             .createThread(
-                ada, channel.id(), "t1", "Detail", "first", ThreadStore.Visibility.CHANNEL)
+                ada,
+                channel.id(),
+                "t1",
+                "Detail",
+                "first",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
             .value();
-    threads.postMessage(ada, thread.id(), "m2", "second", ThreadStore.ReplyWhen.NOW);
+    threads.postMessage(ada, thread.id(), "m2", "second", ThreadStore.ReplyWhen.NOW, List.of());
 
     var beforeSmall = db.statements();
     var small = threads.thread(ada, thread.id());
@@ -263,7 +312,7 @@ class MessagingCeilingsTest {
     assertEquals(2L, small.value().lastReadSeq());
 
     bulk(thread.id(), 3L, 5_000L);
-    threads.postMessage(ada, thread.id(), "m-5001", "latest", ThreadStore.ReplyWhen.NOW);
+    threads.postMessage(ada, thread.id(), "m-5001", "latest", ThreadStore.ReplyWhen.NOW, List.of());
 
     var beforeLarge = db.statements();
     var large = threads.thread(ada, thread.id());
@@ -308,11 +357,13 @@ class MessagingCeilingsTest {
     channels.addMember(ada, channel.id(), bob);
     var t1 =
         threads
-            .createThread(ada, channel.id(), "t1", "One", "one", ThreadStore.Visibility.CHANNEL)
+            .createThread(
+                ada, channel.id(), "t1", "One", "one", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
     var t2 =
         threads
-            .createThread(ada, channel.id(), "t2", "Two", "two", ThreadStore.Visibility.CHANNEL)
+            .createThread(
+                ada, channel.id(), "t2", "Two", "two", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
 
     var beforeReadThread = db.statements();
@@ -325,7 +376,13 @@ class MessagingCeilingsTest {
 
     for (var i = 3; i <= 202; i++) {
       threads.createThread(
-          ada, channel.id(), "t-" + i, "Thread " + i, "body " + i, ThreadStore.Visibility.CHANNEL);
+          ada,
+          channel.id(),
+          "t-" + i,
+          "Thread " + i,
+          "body " + i,
+          ThreadStore.Visibility.CHANNEL,
+          List.of());
     }
 
     var beforeReadThreadLarge = db.statements();
@@ -343,7 +400,8 @@ class MessagingCeilingsTest {
                 "t-203",
                 "Thread 203",
                 "body 203",
-                ThreadStore.Visibility.CHANNEL)
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
             .value();
     var beforeReadThreadAdvance = db.statements();
     threads.readThread(bob, t3.id(), 1L);
@@ -370,7 +428,8 @@ class MessagingCeilingsTest {
     channels.addMember(ada, channel.id(), bob);
     var thread =
         threads
-            .createThread(ada, channel.id(), "t1", "Long", "first", ThreadStore.Visibility.CHANNEL)
+            .createThread(
+                ada, channel.id(), "t1", "Long", "first", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
     bulk(thread.id(), 2, 4_997);
     channels.readChannel(bob, channel.id());
@@ -378,7 +437,8 @@ class MessagingCeilingsTest {
     assertEquals(0L, rowsOf("thread_reads", bob), "reading the channel stores a mark and no row");
 
     for (var number = 1; number <= 3; number++) {
-      threads.postMessage(ada, thread.id(), "new-" + number, "new", ThreadStore.ReplyWhen.NOW);
+      threads.postMessage(
+          ada, thread.id(), "new-" + number, "new", ThreadStore.ReplyWhen.NOW, List.of());
     }
 
     var before = db.statements();
@@ -398,7 +458,8 @@ class MessagingCeilingsTest {
   void readingAChannelIsOneMarkAndOneEventForOneUnreadThreadOrAHundredThousand() {
     var channel = channels.createChannel(ada, "c1", "app").value();
     channels.addMember(ada, channel.id(), bob);
-    threads.createThread(ada, channel.id(), "t1", "", "one", ThreadStore.Visibility.CHANNEL);
+    threads.createThread(
+        ada, channel.id(), "t1", "", "one", ThreadStore.Visibility.CHANNEL, List.of());
 
     assertEquals(List.of(READ_CHANNEL_STATEMENTS, 2L), costOfReadingTheChannel(channel.id()));
 
@@ -450,7 +511,13 @@ class MessagingCeilingsTest {
       var thread =
           threads
               .createThread(
-                  ada, channel, "t-" + channel, "", "one", ThreadStore.Visibility.RESTRICTED)
+                  ada,
+                  channel,
+                  "t-" + channel,
+                  "",
+                  "one",
+                  ThreadStore.Visibility.RESTRICTED,
+                  List.of())
               .value();
       threads.addParticipant(ada, thread.id(), crowded.id());
       bulk(thread.id(), 2, 2_000);
@@ -526,7 +593,8 @@ class MessagingCeilingsTest {
                 null,
                 null,
                 Instant.ofEpochMilli(seq),
-                position + seq);
+                position + seq,
+                null);
           }
           db.execute(
               ThreadStore.UPDATE_THREAD_LAST_SQL,
@@ -552,7 +620,13 @@ class MessagingCeilingsTest {
     var thread =
         threads
             .createThread(
-                ada, channel.id(), "t1", "Race", "opening", ThreadStore.Visibility.CHANNEL)
+                ada,
+                channel.id(),
+                "t1",
+                "Race",
+                "opening",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
             .value();
 
     var perWriter = 25;
@@ -572,7 +646,12 @@ class MessagingCeilingsTest {
                   start.await();
                   for (var i = 0; i < perWriter; i++) {
                     threads.postMessage(
-                        author, thread.id(), prefix + i, "msg " + i, ThreadStore.ReplyWhen.NOW);
+                        author,
+                        thread.id(),
+                        prefix + i,
+                        "msg " + i,
+                        ThreadStore.ReplyWhen.NOW,
+                        List.of());
                   }
                   return null;
                 }));
@@ -595,6 +674,111 @@ class MessagingCeilingsTest {
         expectedTotal,
         db.queryOne("SELECT last_seq FROM threads WHERE id = ?", row -> row.integer(0), thread.id())
             .orElseThrow());
+  }
+
+  @Test
+  void mentionsAgentChangesMayDirectAndWhoReadsHaveFixedCountsAndNoScanPlans() {
+    Acting.as(
+        "ada",
+        () ->
+            new ProjectStore(db)
+                .upsert(
+                    TestDefinitions.yaml(
+                        """
+                        name: app
+                        agent:
+                          type: claude-code
+                          install: [claude-code, codex]
+                        """)));
+    var channel = channels.createChannel(ada, "c-agent", "app").value();
+    channels.addMember(ada, channel.id(), bob);
+    channels.addMember(ada, channel.id(), carol);
+    var open =
+        threads
+            .createThread(
+                ada,
+                channel.id(),
+                "t-open",
+                "Open",
+                "first",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
+            .value();
+    var secret =
+        threads
+            .createThread(
+                ada,
+                channel.id(),
+                "t-sec",
+                "Secret",
+                "first",
+                ThreadStore.Visibility.RESTRICTED,
+                List.of())
+            .value();
+    threads.addParticipant(ada, secret.id(), bob);
+
+    assertAgentCeilings(open.id(), secret.id(), "small");
+
+    bulk(open.id(), threads.thread(ada, open.id()).value().last().seq() + 1L, 5_001L);
+    bulk(secret.id(), threads.thread(ada, secret.id()).value().last().seq() + 1L, 5_001L);
+    assertAgentCeilings(open.id(), secret.id(), "large");
+
+    var activeMembersPlan =
+        explain(
+            Mentions.ACTIVE_MENTIONED_MEMBERS_SQL,
+            channel.id(),
+            YamlUtil.dumpJson(List.of(bob, carol)));
+    assertFalse(activeMembersPlan.contains("SCAN channel_members"), activeMembersPlan);
+
+    var directPlan = explain(MessagingAccess.THREAD_DIRECT_SQL, open.id(), bob);
+    assertFalse(directPlan.contains("SCAN"), directPlan);
+
+    var audiencePlan = explain(MessagingAccess.THREAD_AUDIENCE_SQL, secret.id());
+    assertFalse(audiencePlan.contains("SCAN"), audiencePlan);
+  }
+
+  private void assertAgentCeilings(String openId, String secretId, String tag) {
+    var beforeMembers = db.statements();
+    threads.postMessage(
+        ada, openId, "m-mem-" + tag, "hi", ThreadStore.ReplyWhen.NOW, List.of(bob, carol));
+    assertEquals(POST_MENTION_MEMBERS_STATEMENTS, db.statements() - beforeMembers, tag);
+
+    var beforeJoin = db.statements();
+    threads.postMessage(
+        ada, openId, "m-join-" + tag, "hi", ThreadStore.ReplyWhen.NOW, List.of("claude-code"));
+    assertEquals(POST_AGENT_JOIN_STATEMENTS, db.statements() - beforeJoin, tag);
+
+    var beforePresent = db.statements();
+    threads.postMessage(
+        ada, openId, "m-same-" + tag, "hi", ThreadStore.ReplyWhen.NOW, List.of("claude-code"));
+    assertEquals(POST_AGENT_PRESENT_STATEMENTS, db.statements() - beforePresent, tag);
+
+    var beforeSetDirect = db.statements();
+    threads.setDirect(ada, openId, ThreadStore.Direct.OWNER);
+    assertEquals(SET_DIRECT_STATEMENTS, db.statements() - beforeSetDirect, tag);
+
+    var beforeMayDirect = db.statements();
+    assertFalse(threads.mayDirect(bob, openId));
+    assertEquals(MAY_DIRECT_STATEMENTS, db.statements() - beforeMayDirect, tag);
+
+    var beforeRemove = db.statements();
+    threads.removeAgent(ada, openId, "claude-code");
+    assertEquals(REMOVE_AGENT_STATEMENTS, db.statements() - beforeRemove, tag);
+
+    var beforeAdd = db.statements();
+    threads.addAgent(ada, openId, "claude-code");
+    assertEquals(ADD_AGENT_STATEMENTS, db.statements() - beforeAdd, tag);
+
+    threads.removeAgent(ada, openId, "claude-code");
+    threads.setDirect(ada, openId, ThreadStore.Direct.PARTICIPANTS);
+
+    var beforeWhoOpen = db.statements();
+    log.whoReads(openId, audience -> {});
+    assertEquals(WHO_READS_STATEMENTS, db.statements() - beforeWhoOpen, tag);
+
+    var beforeWhoSecret = db.statements();
+    log.whoReads(secretId, audience -> {});
+    assertEquals(WHO_READS_STATEMENTS, db.statements() - beforeWhoSecret, tag);
   }
 
   /** The plan of {@code sql}: never empty, so a check that it holds no scan is of a plan. */

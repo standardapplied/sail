@@ -219,14 +219,157 @@ class WireGoldensTest {
           bob.token(),
           null);
 
+      recordAgentExamples(fixture, recorder, ada, bob);
+
       var known = new TreeMap<String, String>();
       var next = new TreeMap<String, String>();
       recorder.goldens.forEach(
           (name, text) -> (KIT_KNOWS.contains(name) ? known : next).put(name, text));
       assertEquals(KIT_KNOWS, known.keySet());
-      assertEquals(16, next.size());
+      assertEquals(27, next.size());
       GoldenFiles.check(DIRECTORY, known);
       GoldenFiles.check(NEXT, next);
+    }
+  }
+
+  private static void recordAgentExamples(
+      MessagingServerFixture fixture,
+      Recorder recorder,
+      MessagingServerFixture.Caller ada,
+      MessagingServerFixture.Caller bob)
+      throws Exception {
+    var wait = Duration.ofSeconds(10);
+    fixture.addProject("studio", List.of("claude-code", "codex", "antigravity"));
+    var studio =
+        YamlUtil.parseMap(
+            fixture
+                .send(
+                    "POST",
+                    "/v1/channels",
+                    ada.token(),
+                    Map.of("client_id", "ch-studio", "name", "studio"))
+                .body());
+    var studioId = studio.get("id").toString();
+    fixture.send(
+        "POST", "/v1/channels/" + studioId + "/members", ada.token(), Map.of("id", bob.id()));
+    recorder.record(
+        "channel-members-agents",
+        "GET",
+        "/v1/channels/" + studioId + "/members",
+        ada.token(),
+        null);
+
+    recorder.record(
+        "thread-created-agent",
+        "POST",
+        "/v1/channels/" + studioId + "/threads",
+        ada.token(),
+        Map.of(
+            "client_id",
+            "th-agent-1",
+            "title",
+            "Review build",
+            "text",
+            "Take a look at the failing test.",
+            "visibility",
+            "channel",
+            "mentions",
+            List.of("claude-code")));
+
+    var plain =
+        YamlUtil.parseMap(
+            fixture
+                .send(
+                    "POST",
+                    "/v1/channels/" + studioId + "/threads",
+                    ada.token(),
+                    Map.of(
+                        "client_id",
+                        "th-agent-2",
+                        "title",
+                        "Release check",
+                        "text",
+                        "Starting checks.",
+                        "visibility",
+                        "channel"))
+                .body());
+    var plainId = plain.get("id").toString();
+
+    try (var live = fixture.openStream("/v1/stream", ada.token())) {
+      live.nextFrame(wait);
+
+      recorder.record(
+          "message-posted-mentions",
+          "POST",
+          "/v1/threads/" + plainId + "/messages",
+          ada.token(),
+          Map.of(
+              "client_id",
+              "msg-mentions",
+              "text",
+              "Check the build with Bob.",
+              "when",
+              "now",
+              "mentions",
+              List.of(bob.id(), "codex")));
+      var messageAddedFrame = live.nextFrame(wait);
+      var threadChangedFrame = live.nextFrame(wait);
+      assertEquals("message.added", messageAddedFrame.json().get("type"));
+      assertEquals("thread.changed", threadChangedFrame.json().get("type"));
+      recorder.recordFrame("stream-message-added-mentions", messageAddedFrame);
+      recorder.recordFrame("stream-thread-changed-agent", threadChangedFrame);
+
+      recorder.record(
+          "thread-messages-mentions",
+          "GET",
+          "/v1/threads/" + plainId + "/messages?limit=50",
+          bob.token(),
+          null);
+      recorder.record(
+          "thread-agent-removed",
+          "DELETE",
+          "/v1/threads/" + plainId + "/agents/codex",
+          ada.token(),
+          null);
+      live.nextFrame(wait);
+
+      recorder.record(
+          "thread-agent-added",
+          "POST",
+          "/v1/threads/" + plainId + "/agents",
+          ada.token(),
+          Map.of("id", "claude-code"));
+      live.nextFrame(wait);
+
+      recorder.record(
+          "thread-direct-set",
+          "PUT",
+          "/v1/threads/" + plainId + "/direct",
+          ada.token(),
+          Map.of("direct", "owner"));
+      live.nextFrame(wait);
+
+      recorder.record(
+          "refusal-mention",
+          "POST",
+          "/v1/threads/" + plainId + "/messages",
+          ada.token(),
+          Map.of(
+              "client_id",
+              "msg-bad-mention",
+              "text",
+              "Hello nobody.",
+              "when",
+              "now",
+              "mentions",
+              List.of("fde_unknown")));
+
+      var words = TurnWordsTest.unwindowed(fixture.stores(), plainId, "turn-1");
+      words.say("Checking the build.");
+      words.flush();
+      var wordsFrame = live.nextFrame(wait);
+      assertEquals("words", wordsFrame.event());
+      recorder.recordFrame("stream-words", wordsFrame);
     }
   }
 

@@ -76,6 +76,11 @@ final class AntigravityChat implements HarnessChat {
     return Antigravity.SKIPS_PERMISSIONS.name().equals(mode);
   }
 
+  @Override
+  public boolean asks() {
+    return true;
+  }
+
   /** As its launch was told ({@link #TAKES_WORKSPACE_SIGN_IN}). */
   @Override
   public boolean signsInInside() {

@@ -47,7 +47,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1010;
+  public static final int CURRENT_VERSION = 1011;
 
   /** The version {@link #BASELINE} is: the oldest database this release walks forward. */
   public static final int BASELINE_VERSION = 1008;
@@ -881,7 +881,14 @@ public final class SchemaManager {
                       + " OLD.handle), left_at = COALESCE(left_at, "
                       + NOW
                       + ") WHERE member_id = OLD.id;"
-                      + " DELETE FROM thread_participants WHERE member_id = OLD.id; END")));
+                      + " DELETE FROM thread_participants WHERE member_id = OLD.id; END")),
+          new Migration(
+              1011,
+              List.of(
+                  "ALTER TABLE threads ADD COLUMN agent TEXT",
+                  "ALTER TABLE threads ADD COLUMN direct TEXT NOT NULL DEFAULT 'participants'"
+                      + " CHECK (direct IN ('owner', 'participants'))",
+                  "ALTER TABLE messages ADD COLUMN mentions TEXT")));
 
   private final Sqlite db;
 

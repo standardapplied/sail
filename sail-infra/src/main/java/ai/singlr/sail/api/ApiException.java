@@ -8,6 +8,7 @@ package ai.singlr.sail.api;
 import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
+import java.util.List;
 
 public final class ApiException extends RuntimeException implements Remedied {
 
@@ -71,6 +72,14 @@ public final class ApiException extends RuntimeException implements Remedied {
    */
   public static ApiException of(Result.Failure<?> failure) {
     return new ApiException(failure);
+  }
+
+  /** A refusal carrying one field error beside its error code and message. */
+  public static ApiException field(
+      ErrorCode errorCode, String message, String field, String detail, Throwable cause) {
+    return new ApiException(
+        new Result.Failure<>(
+            errorCode, message, Remedy.NONE, List.of(FieldError.of(field, detail)), cause));
   }
 
   public int status() {

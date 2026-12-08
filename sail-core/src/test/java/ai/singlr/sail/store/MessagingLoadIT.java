@@ -89,7 +89,9 @@ class MessagingLoadIT {
             counted(
                 db,
                 MessagingCeilingsTest.POST_MESSAGE_STATEMENTS,
-                () -> threads.postMessage(ada, thread, client, TEXT, ThreadStore.ReplyWhen.NOW)));
+                () ->
+                    threads.postMessage(
+                        ada, thread, client, TEXT, ThreadStore.ReplyWhen.NOW, List.of())));
       }
       say(
           "POST messages: %d statements each, one transaction; %s",

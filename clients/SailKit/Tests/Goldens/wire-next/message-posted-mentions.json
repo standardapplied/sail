@@ -1,0 +1,33 @@
+{
+  "request": {
+    "body": {
+      "client_id": "msg-mentions",
+      "mentions": [
+        "fde_00000000000000000000000000000002",
+        "codex"
+      ],
+      "text": "Check the build with Bob.",
+      "when": "now"
+    },
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000007/messages"
+  },
+  "response": {
+    "body": {
+      "at": "2026-11-11T09:00:00.656Z",
+      "author": "fde_00000000000000000000000000000001",
+      "client_id": "msg-mentions",
+      "id": "00000000-0000-7000-8000-000000000007.2",
+      "kind": "text",
+      "mentions": [
+        "fde_00000000000000000000000000000002",
+        "codex"
+      ],
+      "schema_version": 1,
+      "seq": 2,
+      "text": "Check the build with Bob.",
+      "thread_id": "00000000-0000-7000-8000-000000000007"
+    },
+    "status": 201
+  }
+}

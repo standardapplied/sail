@@ -70,6 +70,11 @@ final class CodexChat implements HarnessChat {
     return modes;
   }
 
+  @Override
+  public boolean asks() {
+    return false;
+  }
+
   /** As its launch was told ({@link #TAKES_WORKSPACE_SIGN_IN}). */
   @Override
   public boolean signsInInside() {

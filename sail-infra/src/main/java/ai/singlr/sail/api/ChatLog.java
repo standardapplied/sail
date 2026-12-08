@@ -72,8 +72,7 @@ final class ChatLog {
   private final String session;
   private final ChatTiming timing;
   private final Runnable arrived;
-  private ChatItem.Text pending;
-  private Instant pendingSince = Instant.MIN;
+  private final Gathering<ChatItem.Text> gathered;
 
   /** Chat {@code session}'s log in {@code store}; {@code arrived} wakes a reader waiting. */
   ChatLog(ChatStore store, String session, ChatTiming timing, Runnable arrived) {
@@ -81,6 +80,14 @@ final class ChatLog {
     this.session = Objects.requireNonNull(session, "session");
     this.timing = Objects.requireNonNull(timing, "timing");
     this.arrived = Objects.requireNonNull(arrived, "arrived");
+    this.gathered =
+        new Gathering<>(
+            this,
+            "sail-chat-text-" + session,
+            timing.clock(),
+            timing.delay(),
+            ChatLog::joinText,
+            this::append);
   }
 
   /** {@code item} as a reader is given it: its seq, when, its type and its fields. */
@@ -109,47 +116,29 @@ final class ChatLog {
       return 0;
     }
     modelsAsked.heard(entry);
-    var now = timing.clock().get();
-    if (entry instanceof ChatItem.Text text
-        && pending != null
-        && !text.newParagraph()
-        && Objects.equals(text.under(), pending.under())
-        && now.isBefore(pendingSince.plus(LiveMembers.DELTA_WINDOW))) {
-      pending =
-          new ChatItem.Text(
-              pending.under(),
-              pending.text() + text.text(),
-              pending.newParagraph(),
-              pending.clipped() || text.clipped());
+    if (entry instanceof ChatItem.Text text) {
+      gathered.take(text);
       return 0;
     }
     flush();
-    if (entry instanceof ChatItem.Text text) {
-      pending = text;
-      pendingSince = now;
-      Thread.ofVirtual().name("sail-chat-text-" + session).start(this::flushLater);
-      return 0;
-    }
     return append(entry);
   }
 
   /** Logs the text being gathered, if any, now. */
   synchronized void flush() {
-    if (pending != null) {
-      var text = pending;
-      pending = null;
-      append(text);
-    }
+    gathered.flush();
   }
 
-  private void flushLater() {
-    try {
-      timing.delay().pause(LiveMembers.DELTA_WINDOW);
-    } catch (InterruptedException stopping) {
-      Thread.currentThread().interrupt();
-      return;
+  private static Optional<ChatItem.Text> joinText(ChatItem.Text pending, ChatItem.Text next) {
+    if (next.newParagraph() || !Objects.equals(next.under(), pending.under())) {
+      return Optional.empty();
     }
-    flush();
+    return Optional.of(
+        new ChatItem.Text(
+            pending.under(),
+            pending.text() + next.text(),
+            pending.newParagraph(),
+            pending.clipped() || next.clipped()));
   }
 
   private long append(Record entry) {

@@ -10,10 +10,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingLimits;
+import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
@@ -55,6 +58,7 @@ class StreamModelTest {
   private static final int DEVICES_PER_PERSON = 2;
   private static final int OPS = 30;
   private static final String CREDENTIAL = "credential";
+  private static final List<String> AGENTS = List.of("claude-code", "codex");
   private static final List<Long> PINNED = LongStream.rangeClosed(1, 1_000).boxed().toList();
 
   private Sqlite db;
@@ -125,6 +129,10 @@ class StreamModelTest {
 
   private record LocalLast(long seq, String author, String text, String at) {}
 
+  private record LocalAgent(String id, String forPerson, String direct, String directEffective) {}
+
+  private record WordsKey(String threadId, long index) {}
+
   private record LocalThread(
       String id,
       String channelId,
@@ -132,28 +140,38 @@ class StreamModelTest {
       String visibility,
       String owner,
       List<String> participants,
+      LocalAgent agent,
       LocalLast last,
       long lastReadSeq,
       long activity) {
 
     LocalThread withParticipants(List<String> updated) {
       return new LocalThread(
-          id, channelId, title, visibility, owner, updated, last, lastReadSeq, activity);
+          id, channelId, title, visibility, owner, updated, agent, last, lastReadSeq, activity);
     }
 
     LocalThread withLast(LocalLast updated) {
       return new LocalThread(
-          id, channelId, title, visibility, owner, participants, updated, lastReadSeq, activity);
+          id,
+          channelId,
+          title,
+          visibility,
+          owner,
+          participants,
+          agent,
+          updated,
+          lastReadSeq,
+          activity);
     }
 
     LocalThread withLastReadSeq(long updated) {
       return new LocalThread(
-          id, channelId, title, visibility, owner, participants, last, updated, activity);
+          id, channelId, title, visibility, owner, participants, agent, last, updated, activity);
     }
 
     LocalThread withActivity(long updated) {
       return new LocalThread(
-          id, channelId, title, visibility, owner, participants, last, lastReadSeq, updated);
+          id, channelId, title, visibility, owner, participants, agent, last, lastReadSeq, updated);
     }
   }
 
@@ -169,6 +187,7 @@ class StreamModelTest {
     private final Map<String, Map<String, LocalMember>> localMembers = new HashMap<>();
     private final Map<String, LocalThread> localThreads = new HashMap<>();
     private final Map<String, List<Long>> localMessages = new HashMap<>();
+    private final List<WordsKey> expectedWords = new ArrayList<>();
 
     Device(String label, String personId) {
       this.label = label;
@@ -201,6 +220,7 @@ class StreamModelTest {
         hub.unregister(connection);
         connection = null;
       }
+      expectedWords.clear();
     }
 
     void drain(String when) {
@@ -208,6 +228,7 @@ class StreamModelTest {
         return;
       }
       if (offTheRoster) {
+        expectedWords.clear();
         assertFalse(connection.pending(), when + " " + label + ": off the roster, still delivered");
         assertEquals(
             Optional.empty(),
@@ -215,11 +236,17 @@ class StreamModelTest {
             when + " " + label + ": off the roster, its stream is ended");
         return;
       }
+      var receivedWords = new ArrayList<WordsKey>();
       while (connection.pending()) {
         var batch = connection.next().orElseThrow();
         for (var delivery : batch) {
           var event = delivery.event();
           if (event == null) {
+            var parsed = TurnWordsTest.parseWords(delivery);
+            receivedWords.add(
+                new WordsKey(
+                    parsed.get("thread_id").toString(),
+                    ((Number) parsed.get("index")).longValue()));
             continue;
           }
           assertTrue(
@@ -231,6 +258,8 @@ class StreamModelTest {
           assertGaplessMessages(when);
         }
       }
+      assertEquals(expectedWords, receivedWords, when + " " + label + ": words delivered");
+      expectedWords.clear();
     }
 
     private void checkAccessInvariant(String when, StreamLog.Event event) {
@@ -318,23 +347,34 @@ class StreamModelTest {
       }
       localMembers.put(chId, map);
       for (var t : loadedThreads) {
-        localThreads.put(
-            t.id(),
-            new LocalThread(
-                t.id(),
-                t.channelId(),
-                t.title(),
-                t.visibility().wire(),
-                t.ownerId(),
-                List.copyOf(t.participants()),
-                new LocalLast(
-                    t.last().seq(),
-                    t.last().authorId(),
-                    t.last().text(),
-                    DateTimeUtils.format(t.last().at())),
-                t.lastReadSeq(),
-                t.activity()));
+        localThreads.put(t.id(), localThreadOf(t));
       }
+    }
+
+    private static LocalThread localThreadOf(ThreadStore.Thread t) {
+      var agent =
+          t.agent() == null
+              ? null
+              : new LocalAgent(
+                  t.agent(),
+                  t.ownerId(),
+                  t.direct().wire(),
+                  "codex".equals(t.agent()) ? "owner" : t.direct().wire());
+      return new LocalThread(
+          t.id(),
+          t.channelId(),
+          t.title(),
+          t.visibility().wire(),
+          t.ownerId(),
+          List.copyOf(t.participants()),
+          agent,
+          new LocalLast(
+              t.last().seq(),
+              t.last().authorId(),
+              t.last().text(),
+              DateTimeUtils.format(t.last().at())),
+          t.lastReadSeq(),
+          t.activity());
     }
 
     private void dropChannel(String chId) {
@@ -390,6 +430,15 @@ class StreamModelTest {
       if (requireReadSeq) {
         assertTrue(obj.containsKey("last_read_seq"), "thread.read must carry last_read_seq");
       }
+      var agentMap = (Map<String, Object>) obj.get("agent");
+      var agent =
+          agentMap == null
+              ? null
+              : new LocalAgent(
+                  agentMap.get("id").toString(),
+                  agentMap.get("for_person").toString(),
+                  agentMap.get("direct").toString(),
+                  agentMap.get("direct_effective").toString());
       var activity = threadActivity(event, visibility, participants, existing);
       localThreads.put(
           id,
@@ -400,6 +449,7 @@ class StreamModelTest {
               visibility,
               obj.get("owner").toString(),
               participants,
+              agent,
               last,
               readSeq,
               activity));
@@ -497,22 +547,7 @@ class StreamModelTest {
 
         var expectedThreads = new TreeMap<String, LocalThread>();
         for (var t : allThreads(personId, chId)) {
-          expectedThreads.put(
-              t.id(),
-              new LocalThread(
-                  t.id(),
-                  t.channelId(),
-                  t.title(),
-                  t.visibility().wire(),
-                  t.ownerId(),
-                  List.copyOf(t.participants()),
-                  new LocalLast(
-                      t.last().seq(),
-                      t.last().authorId(),
-                      t.last().text(),
-                      DateTimeUtils.format(t.last().at())),
-                  t.lastReadSeq(),
-                  t.activity()));
+          expectedThreads.put(t.id(), localThreadOf(t));
         }
         var actualThreads = new TreeMap<String, LocalThread>();
         localThreads.values().stream()
@@ -549,7 +584,9 @@ class StreamModelTest {
     private final Map<String, Boolean> restricted = new HashMap<>();
     private final Map<String, String> owners = new HashMap<>();
     private final Map<String, Set<String>> participants = new HashMap<>();
+    private final Map<String, String> agents = new HashMap<>();
     private final Map<String, Long> lengths = new HashMap<>();
+    private final Map<String, Long> wordsIndices = new HashMap<>();
     private int seq;
 
     World(List<String> ops) {
@@ -575,7 +612,7 @@ class StreamModelTest {
         removeFromRoster(random);
         return;
       }
-      switch (random.nextInt(12)) {
+      switch (random.nextInt(17)) {
         case 0 -> {
           if (channelIds.size() < 3) {
             createChannel(pick(random, people));
@@ -586,13 +623,18 @@ class StreamModelTest {
         case 1 -> addMember(random);
         case 2 -> removeMember(random);
         case 3 -> createThread(random);
-        case 4, 5 -> postMessage(random);
+        case 4 -> postMessage(random, false);
+        case 5 -> postMessage(random, true);
         case 6 -> addParticipant(random);
         case 7 -> removeParticipant(random);
         case 8 -> readThread(random);
         case 9 -> readChannel(random);
         case 10 -> toggleDevice(random);
-        default -> reconnectDevice(random);
+        case 11 -> reconnectDevice(random);
+        case 12 -> addAgent(random);
+        case 13 -> removeAgent(random);
+        case 14 -> setDirect(random);
+        default -> sayWords(random);
       }
     }
 
@@ -624,6 +666,15 @@ class StreamModelTest {
     private void createChannel(String actor) {
       var name = "w" + world + "c" + seq++;
       ops.add(label(actor) + " createChannel " + name);
+      Acting.as(
+          "ada",
+          () ->
+              new ProjectStore(db)
+                  .upsert(
+                      TestDefinitions.yaml(
+                          "name: "
+                              + name
+                              + "\nagent:\n  type: claude-code\n  install: [claude-code, codex]\n")));
       var ch = channels.createChannel(actor, name, name).value();
       channelIds.add(ch.id());
       creators.put(ch.id(), actor);
@@ -661,6 +712,11 @@ class StreamModelTest {
           participants.get(tid).remove(target);
         }
       }
+      for (var device : devices) {
+        if (device.personId.equals(target) && device.connected()) {
+          device.expectedWords.removeIf(w -> ch.equals(threadChannel.get(w.threadId())));
+        }
+      }
     }
 
     private void removeFromRoster(Random random) {
@@ -691,8 +747,20 @@ class StreamModelTest {
       var vis =
           random.nextBoolean() ? ThreadStore.Visibility.RESTRICTED : ThreadStore.Visibility.CHANNEL;
       var cid = "t" + seq++;
-      ops.add(label(actor) + " createThread " + vis.wire() + " in ch " + channelIds.indexOf(ch));
-      var t = threads.createThread(actor, ch, cid, "Title " + cid, "Body " + cid, vis).value();
+      var mentions = random.nextInt(4) == 0 ? List.of(pick(random, AGENTS)) : List.<String>of();
+      ops.add(
+          label(actor)
+              + " createThread "
+              + vis.wire()
+              + " in ch "
+              + channelIds.indexOf(ch)
+              + " mentions "
+              + mentions);
+      var t =
+          threads
+              .createThread(actor, ch, cid, "Title " + cid, "Body " + cid, vis, mentions)
+              .value();
+      mentions.forEach(agent -> agents.put(t.id(), agent));
       threadIds.add(t.id());
       threadChannel.put(t.id(), ch);
       restricted.put(t.id(), vis == ThreadStore.Visibility.RESTRICTED);
@@ -701,17 +769,123 @@ class StreamModelTest {
       lengths.put(t.id(), 1L);
     }
 
-    private void postMessage(Random random) {
+    private void postMessage(Random random, boolean withMention) {
       var pairs = visiblePairs();
       if (pairs.isEmpty()) {
         return;
       }
       var pair = pick(random, pairs);
       var cid = "m" + seq++;
-      ops.add(label(pair.person()) + " post in th " + threadIds.indexOf(pair.thread()));
+      var mentions = List.<String>of();
+      if (withMention) {
+        if (random.nextBoolean()) {
+          var current = agents.get(pair.thread());
+          var agent = current != null ? current : pick(random, AGENTS);
+          mentions = List.of(agent);
+          agents.putIfAbsent(pair.thread(), agent);
+        } else {
+          var ch = threadChannel.get(pair.thread());
+          mentions = List.of(pick(random, List.copyOf(members.get(ch))));
+        }
+      }
+      ops.add(
+          label(pair.person())
+              + " post in th "
+              + threadIds.indexOf(pair.thread())
+              + " mentions "
+              + mentions);
       threads.postMessage(
-          pair.person(), pair.thread(), cid, "Msg " + cid, ThreadStore.ReplyWhen.NOW);
+          pair.person(), pair.thread(), cid, "Msg " + cid, ThreadStore.ReplyWhen.NOW, mentions);
       lengths.merge(pair.thread(), 1L, Long::sum);
+    }
+
+    private void addAgent(Random random) {
+      var pairs = visiblePairs();
+      if (pairs.isEmpty()) {
+        return;
+      }
+      var pair = pick(random, pairs);
+      if (agents.get(pair.thread()) != null) {
+        return;
+      }
+      var agent = pick(random, AGENTS);
+      ops.add(
+          label(pair.person())
+              + " addAgent "
+              + agent
+              + " to th "
+              + threadIds.indexOf(pair.thread()));
+      threads.addAgent(pair.person(), pair.thread(), agent);
+      agents.put(pair.thread(), agent);
+    }
+
+    private void removeAgent(Random random) {
+      var ownedWithAgent =
+          visiblePairs().stream()
+              .filter(
+                  pair ->
+                      pair.person().equals(owners.get(pair.thread()))
+                          && agents.get(pair.thread()) != null)
+              .toList();
+      if (ownedWithAgent.isEmpty()) {
+        return;
+      }
+      var pair = pick(random, ownedWithAgent);
+      var agent = agents.get(pair.thread());
+      ops.add(
+          label(pair.person())
+              + " removeAgent "
+              + agent
+              + " from th "
+              + threadIds.indexOf(pair.thread()));
+      threads.removeAgent(pair.person(), pair.thread(), agent);
+      agents.remove(pair.thread());
+    }
+
+    private void setDirect(Random random) {
+      var owned =
+          visiblePairs().stream()
+              .filter(pair -> pair.person().equals(owners.get(pair.thread())))
+              .toList();
+      if (owned.isEmpty()) {
+        return;
+      }
+      var pair = pick(random, owned);
+      var direct =
+          random.nextBoolean() ? ThreadStore.Direct.OWNER : ThreadStore.Direct.PARTICIPANTS;
+      ops.add(
+          label(pair.person())
+              + " setDirect "
+              + direct.wire()
+              + " on th "
+              + threadIds.indexOf(pair.thread()));
+      threads.setDirect(pair.person(), pair.thread(), direct);
+    }
+
+    private void sayWords(Random random) {
+      if (threadIds.isEmpty()) {
+        return;
+      }
+      var tid = pick(random, threadIds);
+      var idx = wordsIndices.getOrDefault(tid, 0L);
+      wordsIndices.put(tid, idx + 1L);
+      var agent = agents.getOrDefault(tid, "claude-code");
+      ops.add("words th " + threadIds.indexOf(tid) + " idx " + idx);
+      log.whoReads(
+          tid,
+          audience ->
+              hub.words(
+                  audience,
+                  StreamConnection.Delivery.words(tid, agent, "turn-" + tid, idx, "w" + idx)));
+      var ch = threadChannel.get(tid);
+      for (var device : devices) {
+        if (device.connected()
+            && !device.offTheRoster
+            && members.get(ch).contains(device.personId)
+            && (!restricted.get(tid) || participants.get(tid).contains(device.personId))) {
+          device.expectedWords.add(new WordsKey(tid, idx));
+        }
+      }
     }
 
     private void addParticipant(Random random) {
@@ -761,6 +935,13 @@ class StreamModelTest {
               + threadIds.indexOf(pair.thread()));
       threads.removeParticipant(pair.person(), pair.thread(), target);
       participants.get(pair.thread()).remove(target);
+      if (restricted.get(pair.thread())) {
+        for (var device : devices) {
+          if (device.personId.equals(target) && device.connected()) {
+            device.expectedWords.removeIf(w -> pair.thread().equals(w.threadId()));
+          }
+        }
+      }
     }
 
     private void readThread(Random random) {

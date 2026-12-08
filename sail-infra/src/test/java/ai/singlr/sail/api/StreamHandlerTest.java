@@ -188,7 +188,8 @@ class StreamHandlerTest {
       fixture
           .stores()
           .threads()
-          .createThread(ada.id(), ch.id(), "t1", "Hi", "first", ThreadStore.Visibility.CHANNEL);
+          .createThread(
+              ada.id(), ch.id(), "t1", "Hi", "first", ThreadStore.Visibility.CHANNEL, List.of());
       var latestPos = fixture.stores().streamLog().position();
 
       var malformedPaths =
@@ -303,7 +304,10 @@ class StreamHandlerTest {
   @Test
   @Timeout(value = 30, unit = TimeUnit.SECONDS)
   void connectionLimitsReturn429AndReleaseSlotsOnDisconnect() throws Exception {
-    var hub = new StreamHub(new StreamHub.Limits(2, 3, MessagingLimits.STREAM_QUEUE_MAX));
+    var hub =
+        new StreamHub(
+            new StreamHub.Limits(
+                2, 3, MessagingLimits.STREAM_QUEUE_MAX, MessagingLimits.STREAM_WORDS_MAX));
     var clock = new ManualClock(Instant.parse("2026-12-08T10:00:00Z"), Duration.ofMinutes(1));
     try (var fixture = MessagingServerFixture.start(new RateLimitGate(), hub, clock)) {
       var ada = fixture.addPerson("ada", "Ada", "member");
@@ -380,7 +384,8 @@ class StreamHandlerTest {
           fixture
               .stores()
               .threads()
-              .createThread(ada.id(), ch.id(), "t1", "Work", "hi", ThreadStore.Visibility.CHANNEL)
+              .createThread(
+                  ada.id(), ch.id(), "t1", "Work", "hi", ThreadStore.Visibility.CHANNEL, List.of())
               .value();
 
       try (var bobTokenStream = fixture.openStream("/v1/stream", bob.token());
@@ -401,7 +406,12 @@ class StreamHandlerTest {
             .stores()
             .threads()
             .postMessage(
-                ada.id(), thread.id(), "m-secret", "after revoke", ThreadStore.ReplyWhen.NOW);
+                ada.id(),
+                thread.id(),
+                "m-secret",
+                "after revoke",
+                ThreadStore.ReplyWhen.NOW,
+                List.of());
 
         bobTokenStream.awaitEnd(WAIT);
         carolSessionStream.awaitEnd(WAIT);
@@ -473,7 +483,8 @@ class StreamHandlerTest {
           fixture
               .stores()
               .threads()
-              .createThread(ada.id(), ch.id(), "t1", "Work", "hi", ThreadStore.Visibility.CHANNEL)
+              .createThread(
+                  ada.id(), ch.id(), "t1", "Work", "hi", ThreadStore.Visibility.CHANNEL, List.of())
               .value();
 
       try (var adaStream = fixture.openStream("/v1/stream", ada.token());
@@ -491,7 +502,8 @@ class StreamHandlerTest {
           fixture
               .stores()
               .threads()
-              .postMessage(ada.id(), thread.id(), "m" + i, "secret", ThreadStore.ReplyWhen.NOW);
+              .postMessage(
+                  ada.id(), thread.id(), "m" + i, "secret", ThreadStore.ReplyWhen.NOW, List.of());
         }
 
         bobByToken.awaitEnd(WAIT);
@@ -521,7 +533,8 @@ class StreamHandlerTest {
         fixture
             .stores()
             .threads()
-            .postMessage(ada.id(), thread.id(), "last", "for carol", ThreadStore.ReplyWhen.NOW);
+            .postMessage(
+                ada.id(), thread.id(), "last", "for carol", ThreadStore.ReplyWhen.NOW, List.of());
 
         carolByToken.awaitEnd(WAIT);
         assertEquals("message.added", carolBySession.nextFrame(WAIT).json().get("type"));
@@ -672,7 +685,7 @@ class StreamHandlerTest {
   @Test
   @Timeout(value = 30, unit = TimeUnit.SECONDS)
   void runtimeExceptionAfterHeadersLogsClosesCleanlyAndReleasesSlot() throws Exception {
-    var hub = new StreamHub(new StreamHub.Limits(1, 1, 16));
+    var hub = new StreamHub(new StreamHub.Limits(1, 1, 16, 16));
     var clock = new ManualClock(Instant.parse("2026-12-08T10:00:00Z"), Duration.ofMinutes(1));
     try (var fixture = MessagingServerFixture.start(new RateLimitGate(), hub, clock)) {
       var ada = fixture.addPerson("ada", "Ada", "member");
@@ -808,7 +821,10 @@ class StreamHandlerTest {
     var hub =
         new StreamHub(
             new StreamHub.Limits(
-                MessagingLimits.STREAMS_PER_PERSON_MAX, MessagingLimits.STREAMS_MAX, 4));
+                MessagingLimits.STREAMS_PER_PERSON_MAX,
+                MessagingLimits.STREAMS_MAX,
+                4,
+                MessagingLimits.STREAM_WORDS_MAX));
     var clock = new ManualClock(Instant.parse("2026-12-08T10:00:00Z"), Duration.ofMinutes(1));
     try (var fixture = MessagingServerFixture.start(new RateLimitGate(), hub, clock)) {
       var ada = fixture.addPerson("ada", "Ada", "member");
@@ -820,7 +836,13 @@ class StreamHandlerTest {
               .stores()
               .threads()
               .createThread(
-                  ada.id(), ch.id(), "t1", "Flood", "start", ThreadStore.Visibility.CHANNEL)
+                  ada.id(),
+                  ch.id(),
+                  "t1",
+                  "Flood",
+                  "start",
+                  ThreadStore.Visibility.CHANNEL,
+                  List.of())
               .value();
 
       try (var slowSocket = new Socket();
@@ -858,7 +880,8 @@ class StreamHandlerTest {
           fixture
               .stores()
               .threads()
-              .postMessage(ada.id(), thread.id(), "f-" + i, bigText, ThreadStore.ReplyWhen.NOW);
+              .postMessage(
+                  ada.id(), thread.id(), "f-" + i, bigText, ThreadStore.ReplyWhen.NOW, List.of());
           var frame = fast.nextFrame(WAIT);
           assertEquals("change", frame.event());
           fastSeqs.add(Long.parseLong(frame.id()));
@@ -902,7 +925,13 @@ class StreamHandlerTest {
               .stores()
               .threads()
               .createThread(
-                  ada.id(), ch.id(), "t1", "Burst", "init", ThreadStore.Visibility.CHANNEL)
+                  ada.id(),
+                  ch.id(),
+                  "t1",
+                  "Burst",
+                  "init",
+                  ThreadStore.Visibility.CHANNEL,
+                  List.of())
               .value();
 
       var startCursor = fixture.stores().streamLog().position();
@@ -922,7 +951,12 @@ class StreamHandlerTest {
                         .stores()
                         .threads()
                         .postMessage(
-                            ada.id(), thread.id(), "b-" + i, "msg " + i, ThreadStore.ReplyWhen.NOW);
+                            ada.id(),
+                            thread.id(),
+                            "b-" + i,
+                            "msg " + i,
+                            ThreadStore.ReplyWhen.NOW,
+                            List.of());
                   }
                   return null;
                 });
@@ -956,6 +990,63 @@ class StreamHandlerTest {
         for (var reader : readers) {
           assertEquals(expected, reader.get(30, TimeUnit.SECONDS));
         }
+      }
+    }
+  }
+
+  @Test
+  @Timeout(value = 30, unit = TimeUnit.SECONDS)
+  void wordsFrameReachesHttpStreamWithoutIdAfterEarlierChange() throws Exception {
+    try (var fixture = MessagingServerFixture.start()) {
+      var ada = fixture.addPerson("ada", "Ada", "member");
+      var ch = fixture.stores().channels().createChannel(ada.id(), "c1", "app").value();
+      var thread =
+          fixture
+              .stores()
+              .threads()
+              .createThread(
+                  ada.id(),
+                  ch.id(),
+                  "t1",
+                  "Live",
+                  "hello",
+                  ThreadStore.Visibility.CHANNEL,
+                  List.of())
+              .value();
+      try (var stream = fixture.openStream("/v1/stream", ada.token())) {
+        assertEquals("hello", stream.nextFrame(WAIT).event());
+
+        fixture
+            .stores()
+            .threads()
+            .postMessage(
+                ada.id(), thread.id(), "m2", "prompt", ThreadStore.ReplyWhen.NOW, List.of());
+        var words = TurnWordsTest.unwindowed(fixture.stores(), thread.id(), "turn-1");
+        words.say("thinking...");
+        words.flush();
+
+        var change = stream.nextFrame(WAIT);
+        assertEquals("change", change.event());
+        assertEquals("message.added", change.json().get("type"));
+
+        var wordsFrame = stream.nextFrame(WAIT);
+        assertEquals("words", wordsFrame.event());
+        assertNull(wordsFrame.id(), "words frames carry no id line");
+        assertEquals(
+            Map.of(
+                "schema_version",
+                1,
+                "thread_id",
+                thread.id(),
+                "agent",
+                "claude-code",
+                "turn_id",
+                "turn-1",
+                "index",
+                0,
+                "text",
+                "thinking..."),
+            wordsFrame.json());
       }
     }
   }

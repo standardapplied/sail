@@ -24,14 +24,17 @@ import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * One subscriber to {@link StreamHub}. Holds the catch-up cursor up to the snapshot position read
- * at open and a bounded {@link ArrayDeque} of live {@code change} deliveries guarded by a {@link
- * ReentrantLock} and {@link Condition} rather than a blocking queue: a later uncursored, sheddable
- * {@code words} lane will be a second buffer under the same lock and condition, drained by the same
- * writer after the durable changes.
+ * at open, a bounded {@link ArrayDeque} of live {@code change} deliveries and a second bounded,
+ * sheddable {@link ArrayDeque} of transient uncursored {@code words} frames guarded by the same
+ * {@link ReentrantLock} and {@link Condition} and drained by the same writer after the durable
+ * changes.
  */
 public final class StreamConnection {
 
-  /** One SSE frame ready to write: a durable change, a control frame, or a heartbeat comment. */
+  /**
+   * One SSE frame ready to write: a durable change, transient words, a control frame, or a
+   * heartbeat comment.
+   */
   public record Delivery(StreamLog.Event event, byte[] frame) {
 
     static final Delivery HEARTBEAT =
@@ -40,6 +43,17 @@ public final class StreamConnection {
     static Delivery change(StreamLog.Event event) {
       var sse = "event: change\nid: " + event.seq() + "\ndata: " + event.payload() + "\n\n";
       return new Delivery(event, sse.getBytes(StandardCharsets.UTF_8));
+    }
+
+    static Delivery words(String threadId, String agent, String turnId, long index, String text) {
+      var data = new LinkedHashMap<String, Object>();
+      data.put(WireSchema.FIELD, WireSchema.VERSION);
+      data.put("thread_id", threadId);
+      data.put("agent", agent);
+      data.put("turn_id", turnId);
+      data.put("index", index);
+      data.put("text", text);
+      return control("words", data);
     }
 
     static Delivery hello(String serverId, long cursor) {
@@ -65,16 +79,20 @@ public final class StreamConnection {
     }
   }
 
+  private record QueuedWords(String channelId, String threadId, Delivery frame) {}
+
   private final StreamLog log;
   private final String personId;
   private final String credential;
   private final long startCursor;
   private final long liveAfter;
   private final int queueMax;
+  private final int wordsMax;
   private long catchUpCursor;
   private final ReentrantLock lock = new ReentrantLock();
   private final Condition available = lock.newCondition();
   private final ArrayDeque<Delivery> changes = new ArrayDeque<>();
+  private final ArrayDeque<QueuedWords> words = new ArrayDeque<>();
   private boolean heartbeatPending;
   private boolean overflowed;
   private boolean closed;
@@ -88,7 +106,8 @@ public final class StreamConnection {
       String credential,
       long startCursor,
       long liveAfter,
-      int queueMax) {
+      int queueMax,
+      int wordsMax) {
     this.log = Objects.requireNonNull(log, "log");
     this.personId = Objects.requireNonNull(personId, "personId");
     this.credential = Objects.requireNonNull(credential, "credential");
@@ -96,6 +115,7 @@ public final class StreamConnection {
     this.catchUpCursor = startCursor;
     this.liveAfter = liveAfter;
     this.queueMax = queueMax;
+    this.wordsMax = wordsMax;
   }
 
   String personId() {
@@ -117,7 +137,10 @@ public final class StreamConnection {
       if (overflowed || closed) {
         return false;
       }
-      return catchUpCursor < liveAfter || !changes.isEmpty() || heartbeatPending;
+      return catchUpCursor < liveAfter
+          || !changes.isEmpty()
+          || !words.isEmpty()
+          || heartbeatPending;
     } finally {
       lock.unlock();
     }
@@ -139,15 +162,19 @@ public final class StreamConnection {
     }
     lock.lock();
     try {
-      while (!overflowed && !closed && changes.isEmpty() && !heartbeatPending) {
+      while (!overflowed && !closed && changes.isEmpty() && words.isEmpty() && !heartbeatPending) {
         available.await();
       }
       if (overflowed || closed) {
         return Optional.empty();
       }
-      var batch = new ArrayList<Delivery>(changes.size() + (heartbeatPending ? 1 : 0));
+      var batch =
+          new ArrayList<Delivery>(changes.size() + words.size() + (heartbeatPending ? 1 : 0));
       while (!changes.isEmpty()) {
         batch.add(changes.pollFirst());
+      }
+      while (!words.isEmpty()) {
+        batch.add(words.pollFirst().frame());
       }
       if (heartbeatPending) {
         heartbeatPending = false;
@@ -171,6 +198,7 @@ public final class StreamConnection {
       if (changes.size() >= queueMax) {
         overflowed = true;
         changes.clear();
+        words.clear();
         heartbeatPending = false;
         available.signalAll();
         return false;
@@ -178,6 +206,19 @@ public final class StreamConnection {
       changes.addLast(delivery);
       available.signalAll();
       return true;
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  void offerWords(String channelId, String threadId, Delivery frame) {
+    lock.lock();
+    try {
+      if (overflowed || closed || words.size() >= wordsMax) {
+        return;
+      }
+      words.addLast(new QueuedWords(channelId, threadId, frame));
+      available.signalAll();
     } finally {
       lock.unlock();
     }
@@ -199,6 +240,7 @@ public final class StreamConnection {
     lock.lock();
     try {
       changes.removeIf(delivery -> channelId.equals(delivery.event().channelId()));
+      words.removeIf(queued -> channelId.equals(queued.channelId()));
     } finally {
       lock.unlock();
     }
@@ -208,6 +250,7 @@ public final class StreamConnection {
     lock.lock();
     try {
       changes.removeIf(delivery -> threadId.equals(delivery.event().threadId()));
+      words.removeIf(queued -> threadId.equals(queued.threadId()));
     } finally {
       lock.unlock();
     }
@@ -218,6 +261,7 @@ public final class StreamConnection {
     try {
       closed = true;
       changes.clear();
+      words.clear();
       heartbeatPending = false;
       available.signalAll();
     } finally {
@@ -251,13 +295,6 @@ public final class StreamConnection {
     return true;
   }
 
-  /**
-   * Reads one replay page of up to {@link MessagingLimits#STREAM_PAGE} seqs. The cursor was at or
-   * above the floor when the stream opened, but a trim may run between two pages and take rows this
-   * replay had yet to read: after the last page the floor is asked once more, and a replay it
-   * passed ends in a {@code reset}, so the client reads afresh instead of going on without rows it
-   * was never sent.
-   */
   /**
    * One page of the replay. The cursor was at or above the floor when the stream opened, but a trim
    * may run between two pages and take rows this replay had yet to read: after the last page the

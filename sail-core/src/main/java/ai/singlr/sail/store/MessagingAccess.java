@@ -8,6 +8,7 @@ package ai.singlr.sail.store;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * The single messaging visibility rule: a person accesses a channel only as an active member
@@ -18,7 +19,10 @@ public final class MessagingAccess {
 
   record ChannelAccess(String channelId, String channelName, long readThrough, String createdBy) {}
 
-  record ThreadAccess(String channelId, long lastSeq, List<String> restrictedTo) {}
+  record ThreadAccess(String channelId, long lastSeq, List<String> restrictedTo, String agent) {}
+
+  record DirectAccess(
+      String agent, ThreadStore.Direct direct, boolean callerIsOwner, boolean ownerActs) {}
 
   /**
    * Whether the person the SQL expression {@code person} names may see thread {@code t}: every
@@ -104,7 +108,8 @@ public final class MessagingAccess {
                              WHERE x.thread_id = s.id AND x.event <= s.covers
                              ORDER BY x.seq DESC
                              LIMIT 1), 0)
-                   END) AS last_read_seq
+                   END) AS last_read_seq,
+               s.agent, s.direct
         FROM (SELECT t.id, t.client_id, t.channel_id, t.title, t.visibility, t.owner_id,
                      t.last_seq, t.last_author_id, t.last_text, t.last_at, t.activity,
                      t.created_at,
@@ -118,7 +123,8 @@ public final class MessagingAccess {
                                            THEN m.read_through ELSE 0 END
                                FROM thread_participants p
                                WHERE p.thread_id = t.id AND p.member_id = ?2), 0)
-                     END AS covers
+                     END AS covers,
+                     t.agent, t.direct
               FROM threads t
               JOIN channel_members m
                 ON m.channel_id = t.channel_id AND m.member_id = ?2 AND m.left_at IS NULL
@@ -157,11 +163,36 @@ public final class MessagingAccess {
       JOIN channels c ON c.id = m.channel_id
       WHERE m.channel_id = ?1 AND m.member_id = ?2 AND m.left_at IS NULL""";
 
-  static final String THREAD_ACCESS_SQL =
-      "SELECT t.channel_id, t.last_seq,"
-          + " CASE WHEN t.visibility = 'restricted'"
+  private static final String RESTRICTED_PARTICIPANTS_SQL =
+      "CASE WHEN t.visibility = 'restricted'"
           + " THEN (SELECT group_concat(p.member_id)"
-          + " FROM thread_participants p WHERE p.thread_id = t.id) END "
+          + " FROM thread_participants p WHERE p.thread_id = t.id) END";
+
+  static final String THREAD_ACCESS_SQL =
+      "SELECT t.channel_id, t.last_seq, "
+          + RESTRICTED_PARTICIPANTS_SQL
+          + ", t.agent "
+          + MEMBER_OF_THREADS_CHANNEL;
+
+  static final String THREAD_AUDIENCE_SQL =
+      "SELECT t.channel_id, t.visibility, "
+          + RESTRICTED_PARTICIPANTS_SQL
+          + " FROM threads t WHERE t.id = ?1";
+
+  /**
+   * What deciding who directs thread {@code ?1}'s agent needs, for the person {@code ?2} names when
+   * they may post in it: the agent, the setting, whether they own the thread, and whether its owner
+   * still acts in it, as an active person who has not left the channel and still sees the thread
+   * (an owner who left the channel and came back is no participant of a restricted thread).
+   */
+  static final String THREAD_DIRECT_SQL =
+      "SELECT t.agent, t.direct, t.owner_id = ?2,"
+          + " EXISTS (SELECT 1 FROM channel_members om"
+          + " JOIN fdes f ON f.id = om.member_id"
+          + " WHERE om.channel_id = t.channel_id AND om.member_id = t.owner_id"
+          + " AND om.left_at IS NULL AND f.status = 'active' AND "
+          + visible("t.owner_id")
+          + ") "
           + MEMBER_OF_THREADS_CHANNEL;
 
   static final String THREAD_DETAIL_SQL = threadsSeen("t.id = ?1", "");
@@ -186,14 +217,36 @@ public final class MessagingAccess {
     requireInScope();
     return db.queryOne(
             THREAD_ACCESS_SQL,
-            row -> new ThreadAccess(row.text(0), row.integer(1), parseRestrictedTo(row.text(2))),
+            row ->
+                new ThreadAccess(
+                    row.text(0), row.integer(1), parseRestrictedTo(row.text(2)), row.text(3)),
             threadId,
             personId)
         .orElseThrow(MessagingNotFoundException::thread);
   }
 
+  Optional<DirectAccess> threadDirect(String personId, String threadId) {
+    requireInScope();
+    return db.queryOne(
+        THREAD_DIRECT_SQL,
+        row ->
+            new DirectAccess(
+                row.text(0),
+                ThreadStore.Direct.of(row.text(1)).orElseThrow(),
+                row.integer(2) != 0,
+                row.integer(3) != 0),
+        threadId,
+        personId);
+  }
+
+  static List<String> parseParticipants(String raw) {
+    return raw == null || raw.isEmpty()
+        ? List.of()
+        : Arrays.stream(raw.split(",")).sorted().toList();
+  }
+
   private static List<String> parseRestrictedTo(String raw) {
-    return raw == null ? null : Arrays.stream(raw.split(",")).sorted().toList();
+    return raw == null ? null : parseParticipants(raw);
   }
 
   ThreadStore.Thread requireThread(String personId, String threadId) {

@@ -7,6 +7,8 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.ThreadStore;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -16,20 +18,27 @@ final class MessagingRequest {
   private static final Set<String> CREATE_CHANNEL_FIELDS = Set.of("client_id", "name");
   private static final Set<String> ID_FIELDS = Set.of("id");
   private static final Set<String> CREATE_THREAD_FIELDS =
-      Set.of("client_id", "title", "text", "visibility");
+      Set.of("client_id", "title", "text", "visibility", "mentions");
   private static final Set<String> READ_THREAD_FIELDS = Set.of("seq");
-  private static final Set<String> POST_MESSAGE_FIELDS = Set.of("client_id", "text", "when");
+  private static final Set<String> POST_MESSAGE_FIELDS =
+      Set.of("client_id", "text", "when", "mentions");
+  private static final Set<String> DIRECT_FIELDS = Set.of("direct");
 
   record CreateChannel(String clientId, String name) {}
 
   record MemberId(String id) {}
 
   record CreateThread(
-      String clientId, String title, String text, ThreadStore.Visibility visibility) {}
+      String clientId,
+      String title,
+      String text,
+      ThreadStore.Visibility visibility,
+      List<String> mentions) {}
 
   record ReadThread(long seq) {}
 
-  record PostMessage(String clientId, String text, ThreadStore.ReplyWhen when) {}
+  record PostMessage(
+      String clientId, String text, ThreadStore.ReplyWhen when, List<String> mentions) {}
 
   private MessagingRequest() {}
 
@@ -62,7 +71,8 @@ final class MessagingRequest {
         requireString(body, "client_id"),
         optionalString(body, "title"),
         requireString(body, "text"),
-        visibility);
+        visibility,
+        optionalStringList(body, "mentions"));
   }
 
   static ReadThread readThread(Map<String, Object> body) {
@@ -79,7 +89,16 @@ final class MessagingRequest {
       throw invalidWhen();
     }
     var when = ThreadStore.ReplyWhen.of(word).orElseThrow(MessagingRequest::invalidWhen);
-    return new PostMessage(clientId, text, when);
+    return new PostMessage(clientId, text, when, optionalStringList(body, "mentions"));
+  }
+
+  static ThreadStore.Direct direct(Map<String, Object> body) {
+    rejectUnknown(body, DIRECT_FIELDS);
+    var raw = body.get("direct");
+    if (!(raw instanceof String word)) {
+      throw invalidDirect();
+    }
+    return ThreadStore.Direct.of(word).orElseThrow(MessagingRequest::invalidDirect);
   }
 
   static Integer limit(Map<String, String> query) {
@@ -140,6 +159,24 @@ final class MessagingRequest {
     return value;
   }
 
+  private static List<String> optionalStringList(Map<String, Object> body, String field) {
+    var raw = body.get(field);
+    if (raw == null) {
+      return List.of();
+    }
+    if (!(raw instanceof List<?> list)) {
+      throw new IllegalArgumentException(field + " must be a list of ids.");
+    }
+    var ids = new ArrayList<String>(list.size());
+    for (var item : list) {
+      if (!(item instanceof String value)) {
+        throw new IllegalArgumentException(field + " must be a list of ids.");
+      }
+      ids.add(value);
+    }
+    return List.copyOf(ids);
+  }
+
   private static long requireLong(Map<String, Object> body, String field) {
     var raw = body.get(field);
     if (raw instanceof Integer || raw instanceof Long) {
@@ -150,5 +187,9 @@ final class MessagingRequest {
 
   private static IllegalArgumentException invalidWhen() {
     return new IllegalArgumentException("when must be \"now\" or \"after_this_step\".");
+  }
+
+  private static IllegalArgumentException invalidDirect() {
+    return new IllegalArgumentException("direct must be \"owner\" or \"participants\".");
   }
 }

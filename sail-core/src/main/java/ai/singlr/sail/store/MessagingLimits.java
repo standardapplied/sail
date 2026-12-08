@@ -21,8 +21,11 @@ public final class MessagingLimits {
   public static final int THREAD_PREVIEW_MAX = 280;
   public static final Pattern CLIENT_ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
   public static final int MEMBERS_MAX = 1_000;
+  public static final int MENTIONS_MAX = 20;
   public static final int STREAM_PAGE = 500;
   public static final int STREAM_QUEUE_MAX = 1_024;
+  public static final int STREAM_WORDS_MAX = 64;
+  public static final int WORDS_TEXT_MAX = 16_000;
   public static final int STREAMS_PER_PERSON_MAX = 32;
   public static final int STREAMS_MAX = 10_000;
   public static final Duration STREAM_HEARTBEAT = Duration.ofSeconds(15);
@@ -91,6 +94,14 @@ public final class MessagingLimits {
           "Client id must be 1 to 64 letters, digits, dots, underscores or hyphens.");
     }
     return clientId;
+  }
+
+  public static String requireTurnId(String turnId) {
+    if (turnId == null || !CLIENT_ID.matcher(turnId).matches()) {
+      throw new IllegalArgumentException(
+          "Turn id must be 1 to 64 letters, digits, dots, underscores or hyphens.");
+    }
+    return turnId;
   }
 
   public static int requirePageLimit(Integer limit) {

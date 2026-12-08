@@ -6233,17 +6233,20 @@ rooms and specs and sharing nothing with them: no `ChangeLog`, no `EventBus`, no
 first slice: the tables, the stores, the access rule, the HTTP calls and the change stream
 (`GET /v1/stream`). No screen uses it yet.
 
-### Tables (migration 1010)
+### Tables (migrations 1010 and 1011)
 
 | Table | Holds | Key and indexes, and what each is for |
 |---|---|---|
 | `channels` | a channel: its unique `name`, who created it and the `client_id` they named it by | `id`; unique `(created_by, client_id)`, which makes a retried create answer the same channel |
-| `channel_members` | everyone who is or was a member: `kind` (`person`; `agent` comes later), the `name` they were last known by, `left_at`, and the read marks `read_through` and `unread_above` (below) | `(channel_id, member_id)`, no rowid; `(member_id, channel_id)`, which lists a person's channels |
-| `threads` | a thread: title, `visibility` (`channel` or `restricted`), owner, `client_id`, and its newest message's `last_seq`, author, preview (280 code points) and time; `activity` | `id`; unique `(channel_id, activity)`, which a channel's page, the unread check and the read mark walk; unique `(channel_id, owner_id, client_id)` for a retried create: a client id is its own person's, so another's is no clash and tells nothing |
+| `channel_members` | everyone who is or was a member: `kind` (`person`; offered agents are never stored here), the `name` they were last known by, `left_at`, and the read marks `read_through` and `unread_above` (below) | `(channel_id, member_id)`, no rowid; `(member_id, channel_id)`, which lists a person's channels |
+| `threads` | a thread: title, `visibility` (`channel` or `restricted`), owner, `client_id`, its newest message's `last_seq`, author, preview (280 code points) and time, `activity`, `agent` (nullable harness name of the one agent taking part), and `direct` (`owner` or `participants`, default `participants`) | `id`; unique `(channel_id, activity)`, which a channel's page, the unread check and the read mark walk; unique `(channel_id, owner_id, client_id)` for a retried create: a client id is its own person's, so another's is no clash and tells nothing |
 | `thread_participants` | who takes part in a thread, and `since` which position | `(thread_id, member_id)`, no rowid; `(member_id, thread_id)`, by which one who leaves a channel or the roster is taken out of its threads |
 | `thread_reads` | how far a person has read a thread | `(thread_id, person_id)`, no rowid |
-| `messages` | a message: author, `kind`, text, `client_id`, `reply_when`, and `event`, the position of its own row in the log | `(thread_id, seq)`, no rowid: the table is stored in that order, so a page of a thread is one short range read; unique `(thread_id, author_id, client_id)` where there is one, for a retried post: a client id is its own author's. No id column and no other index |
+| `messages` | a message: author, `kind`, text, `client_id`, `reply_when`, `event` (the position of its own row in the log), and `mentions` (comma-joined ids in the order sent, nullable) | `(thread_id, seq)`, no rowid: the table is stored in that order, so a page of a thread is one short range read; unique `(thread_id, author_id, client_id)` where there is one, for a retried post: a client id is its own author's. No id column and no other index |
 | `stream_events` | the log the stream reads: one row for every stored change | `seq`, `AUTOINCREMENT`: one sequence for the whole server. Catch-up pages range-read this key (`STREAM_PAGE` seqs at a time) and check each row against current membership and thread visibility |
+
+An agent is never a row of `channel_members`, `thread_participants` or `thread_reads`, so it never
+counts in read state, unread or any participants list.
 
 A message's id is `<thread id>.<seq>` (`MessageId`, the one place that writes and reads it). `seq`
 is dense in a thread: 1, 2, 3, with no holes, the same for everyone who sees the thread. A thread's
@@ -6282,7 +6285,8 @@ The JDK's server picks the context with the longest matching prefix, so `ApiRout
 refusal ladder and the response writer). The shapes are WIRE.md's, and each call has a recorded
 example (`WireGoldensTest`): in `clients/SailKit/Tests/Goldens/wire/` when the apps' kit makes or
 decodes it, which the kit's own test holds that folder to, and in `wire-next/` until then (every
-stream frame, `GET /v1/threads/{t}` and the two-page `channel-threads` today). The pull request that
+stream frame, `GET /v1/threads/{t}`, the two-page `channel-threads`, and the agent and mention
+examples today). The pull request that
 teaches the kit an example moves its file.
 
 | Call | Answers |
@@ -6290,23 +6294,71 @@ teaches the kit an example moves its file.
 | `GET /v1/me` | the person, the server's id (the database's catalog id), their channels each with `unread`, `inbox_open` 0 |
 | `POST /v1/channels` `{client_id, name}` | `201` the channel; the creator is its first member |
 | `POST /v1/channels/{c}:read` | the channel; every thread the caller sees in it is read, stored as one mark |
-| `GET` · `POST {id}` · `DELETE …/{id}` `/v1/channels/{c}/members` | the members, those who left included (`left`); `201` the member; `204`. Any member adds a person; a person removes themself and only the channel's creator removes someone else (`403`), until channels have admins. A removal marks, never deletes; the last member cannot leave (`409`) |
+| `GET` · `POST {id}` · `DELETE …/{id}` `/v1/channels/{c}/members` | the members, those who left included (`left`), followed by one `kind: "agent"` member (`harness: <id>`, `left: false`) for each agent the channel offers; `201` the member; `204`. Any member adds a person; a person removes themself and only the channel's creator removes someone else (`403`), until channels have admins. A removal marks, never deletes; the last member cannot leave (`409`) |
 | `GET /v1/channels/{c}/threads?before=&limit=` | a page, newest activity first, and `next` when there is more |
-| `POST /v1/channels/{c}/threads` `{client_id, title?, text, visibility?}` | `201` the thread; it and its first message are one transaction |
+| `POST /v1/channels/{c}/threads` `{client_id, title?, text, visibility?, mentions?}` | `201` the thread; it, its first message and any agent joined by a mention are one transaction |
 | `POST {id}` · `DELETE …/{id}` `/v1/threads/{t}/participants` | the thread; its owner cannot be removed (`409`) |
+| `POST {id}` · `DELETE …/{id}` `/v1/threads/{t}/agents` | the thread; anyone who may post adds an offered agent (`409` if another is already taking part), and only the thread's owner removes its agent (`403`); neither moves `activity` |
+| `PUT /v1/threads/{t}/direct` `{direct}` | the thread; only the thread's owner sets `direct` (`owner` or `participants`, `403` otherwise); does not move `activity` |
 | `POST /v1/threads/{t}:read` `{seq}` | the thread; the mark never moves back |
 | `GET /v1/threads/{t}` | one thread as the caller sees it, with their `last_read_seq` and `Seq` header |
 | `GET /v1/threads/{t}/messages?before_seq=&limit=` | a page, newest first |
-| `POST /v1/threads/{t}/messages` `{client_id, text, when}` | `201` the message |
+| `POST /v1/threads/{t}/messages` `{client_id, text, when, mentions?}` | `201` the message; any agent joined by a mention joins in the same transaction |
 
 Every `GET` answers with the header `Seq`: the newest `stream_events.seq`, read in the same
 snapshot as the data, from `sqlite_sequence` rather than the table, so a log trimmed to nothing
 does not go back to 0. A create sent again with the same `client_id` and the same body answers
 `200` with the same object and writes nothing; with another body, `409`; and once its creator no longer sees what it made, it is
-never handed back. A
-body field no call reads is refused (`422`), `mentions` included until something acts on one.
+never handed back. A body field no call reads is refused (`422`).
 The bounds are named once, in `MessagingLimits`: pages of 50, at most 100; a title of 200
-characters; a text of 16,000; 1,000 members a channel.
+characters; a text of 16,000; 20 mentions a message; 1,000 members a channel.
+
+### Agents in a thread
+
+At most one agent takes part in a thread (`threads.agent`, a harness name, or `NULL` for none). It
+always acts for the thread's owner (`for_person` on the wire, derived from `threads.owner_id`,
+never stored). `StreamLog.threadObject` adds `"agent": {"id", "for_person", "direct",
+"direct_effective"}` after `"participants"` only when `threads.agent` is non-null.
+
+`ChannelAgents.offered` decides which agents a channel offers by reading the catalog project of
+the channel's own name (`ProjectStore.findByName`), taking its definition's `agent().installs()`
+in order and keeping only harnesses Sail knows that have a chat form (`Harness.chat().isPresent()`).
+A missing project, missing agent section or unreadable project definition offers none, so a
+channel's people and posts never fail on a broken definition. `ChannelStore.members` appends those
+offered agents after the people (`kind: "agent"`, `name` from `Harnesses.displayName`,
+`harness: <id>`, `left: false`); nothing is stored and no event is sent for them.
+
+`Mentions` holds the mention rule for both `createThread` and `postMessage`: at most
+`MENTIONS_MAX` (20) ids, each matching `MessagingLimits.PERSON_ID` with no duplicates; inside the
+write transaction, after the access and retried-`client_id` checks, one `json_each` query checks
+which ids are active channel members, and only when any remain does it read
+`ChannelAgents.offered`. A remaining id that is offered is an agent mention (at most one agent a
+message, else `too_many`); any other remaining id is refused with `not_in_channel` when it is an
+active person on the roster or a known harness name (`Harnesses.names()`), else `unknown`. Refusals
+throw `MessagingMentionException`, answered as `422 invalid_request` with
+`field_errors: [{"field": "mentions", "message": <why>}]`, and write nothing. Mentioning a person
+only stores the id and never adds anyone to a restricted thread. Mentioning an offered agent joins
+it in the same transaction when the thread has none (`message.added` then a shared
+`thread.changed` that does not move `activity`), does nothing more when that agent is already
+taking part, and refuses with `409` when a different agent is taking part. Retried `client_id`
+creates and posts compare `mentions` alongside the rest of the body and write nothing (never
+re-adding an agent the owner removed since). `StreamLog.messageObject` adds `"mentions"` after
+`"text"` only when non-empty.
+
+Anyone who may post in a thread may add an offered agent (`POST /v1/threads/{t}/agents`,
+`Gate.MEMBERSHIP_WRITES`); only the thread's owner may remove its agent
+(`DELETE /v1/threads/{t}/agents/{id}`) or change `direct` (`PUT /v1/threads/{t}/direct`), with
+`403` for another person who sees the thread and `404` for anyone who does not. Each mutation
+appends a shared `thread.changed` without moving `activity`. `ThreadStore.Direct.effective(agent)`
+returns `owner` whenever `!HarnessChat.asks()` (`ChannelAgents.ownerDirectsAlone`: `true` for
+Codex, `false` for Claude Code and Antigravity) and otherwise returns the stored `direct`.
+`ThreadStore.mayDirect(personId, threadId)` answers in one read snapshot
+(`MessagingAccess.THREAD_DIRECT_SQL`) whether a person may direct the thread's agent: they must be
+able to post in the thread, the thread must have an agent, the thread's owner must still act in it
+(active on the roster, a member of the channel who has not left, and still seeing the thread: the
+agent runs on the owner's sign-in, and an owner who left the channel and came back is no
+participant of a restricted thread), and either the caller is the owner or
+`direct.effective(agent)` is `participants`.
 
 ### The log
 
@@ -6511,15 +6563,86 @@ resuming below the floor receives `event: reset` (`scope: "all"`) and continues 
 after the last catch-up page, `StreamConnection` asks `StreamLog.floor()` once more so a replay
 that a concurrent trim passed ends in `event: reset` instead of continuing past deleted rows.
 
+#### Words
+
+An agent's words as they come are `event: words` frames on the same stream, with no `id:` line:
+`{"schema_version": 1, "thread_id", "agent", "turn_id", "index", "text"}`. They are never written
+to `stream_events`, have no cursor and are never replayed: a stream that connects in the middle of
+a turn is sent the words from then on, and the whole text arrives with the turn's message.
+
+`TurnWords` is what a turn's host calls, one for a turn (`TurnWords.of(stores, thread, agent,
+turn)`, then `say(text)` for each fragment and `flush()` when the turn ends). Nothing calls it yet:
+no turn starts in this slice. It gathers fragments for `LiveMembers.DELTA_WINDOW` (50 ms) through
+`Gathering`, the window the chat host's `ChatLog` gathers a block's text with, lifted out of it and
+used by both. No gathered text passes `WORDS_TEXT_MAX` (16,000 characters): a fragment that would
+take it past begins another, and a longer fragment is cut into pieces of that length, never inside
+a surrogate pair, so a turn holds at most that much and no frame is longer. Each gathered
+text is one frame, numbered by `index` from 0 in the order sent, so an app that was shed some sees
+the hole.
+
+Who is sent a frame is asked when it is sent, of the rows as they stand, by the rule every thread
+event follows: `StreamLog.whoReads` reads the thread's channel and, when it is restricted, its
+participants (`MessagingAccess.THREAD_AUDIENCE_SQL`, one keyed query in one read snapshot) and
+hands that audience to `StreamHub.words` before the snapshot ends, while `Sqlite`'s connection lock
+is held. A commit that takes a person out of the thread or the channel therefore falls wholly
+before the offer or wholly after it: after it, their connections are no longer in the indexes
+`words` offers through (the same `byChannel` and `byPerson` a shared thread event uses), and what
+they had queued of the thread went with the `thread.removed` or `channel.removed` that told them.
+A restricted thread left with no participant is offered to no one, never to its channel. A thread
+that is gone sends nothing.
+
+Each `StreamConnection` holds words in a second deque of at most `STREAM_WORDS_MAX` (64) frames,
+under the same lock and condition as its changes. A frame offered to a full deque is dropped, and
+nothing else happens: the connection is not marked overflowed, its changes are untouched and the
+offer never blocks. `next()` returns every queued change first, then the queued words, then the
+heartbeat; during a replay words wait in the deque. An encoded frame is shared by every connection
+it is offered to, so what a slow reader costs is 64 references.
+
+#### The window
+
+An hourly `PeriodicPass` on `StreamHandler` trims rows older than `STREAM_WINDOW` (7 days) by
+calling `StreamLog.trim` in bounded transactions of `STREAM_TRIM_BATCH` (1,000) rows while a batch
+comes back full. `StreamLog.TRIM_SQL` always deletes a strict prefix of `stream_events` up to the
+highest `seq` among the oldest batch whose timestamp is earlier than the cutoff — never leaving a
+lower-seq row above a deleted gap, because `StreamLog.floor()` is
+`COALESCE((SELECT MIN(seq) FROM stream_events) - 1, position, 0)` (equal to `position` when the log
+is trimmed empty) and a hole above the floor would hide rows a cursor was never told it missed. A
+row stamped later than one after it (if the wall clock stepped back) is trimmed with the older rows
+above it. Trimming never moves `StreamLog.position()`, which reads `sqlite_sequence`. Any client
+resuming below the floor receives `event: reset` (`scope: "all"`) and continues from `position`;
+after the last catch-up page, `StreamConnection` asks `StreamLog.floor()` once more so a replay
+that a concurrent trim passed ends in `event: reset` instead of continuing past deleted rows.
+
+#### Words
+
+Uncursored live token deltas flow on the same stream as `event: words` frames with no `id:` line
+(`{"schema_version": 1, "thread_id", "turn_id", "agent", "text"}`). They are never written to
+`stream_events` and never replayed on catch-up.
+
+`TurnWords` is the entry point (`emit`, `end`, `close`): it holds one `Gathering<String>` per
+active `(threadId, turnId)` (the same coalescing gatherer `ChatLog` uses), validates ids and text
+(`MessagingLimits.requireTurnId`, `WORDS_TEXT_MAX` = 16,000), joins burst deltas on `ChatTiming`
+and flushes on a virtual thread. Each flush calls `StreamLog.whoReads(threadId, audience ->
+hub.words(audience, frame))`, which reads the thread's channel, visibility and restricted
+participants in one `db.read` snapshot and invokes `hub.words` while `Sqlite`'s connection lock is
+still held so a concurrent `channel.removed` or `thread.removed` cannot pass it. `StreamHub.words`
+encodes the frame once, offers it to the same target connections as `appended` (`byPerson` for a
+restricted thread's participants, `byChannel` for a channel-visible thread) and counts each offer
+in `wordsOffered()`.
+
+Each `StreamConnection` holds a second bounded deque of at most `STREAM_WORDS_MAX` (64) words
+frames under the same `ReentrantLock` and `Condition` as its `changes` deque. When full,
+`offerWords` drops the oldest words frame so the newest wins and a slow client is never
+disconnected or cost a durable `change` event. `next()` drains durable `changes` before `words`,
+`purgeChannel` and `purgeThread` clear queued `words` for that scope alongside `changes`, and
+`close()` clears both.
+
 #### Not built
 
-Uncursored `words` frames, agents, tasks and the inbox are not built yet. When `words` arrives, it
-fits as a second buffer on `StreamConnection` under the same `ReentrantLock` and `Condition`,
-offered through the same `StreamHub` indexes and drained by the same writer after durable `change`
-events, shed or joined when full so it never costs a client a `change`. Also still open for later:
-a write to the roster or to `stream_events` made by another process (the CLI) is not announced to
-the server's hub, so it reaches open streams only through `StreamRecheck` and catch-up; and the
-unread check of
+Running an agent turn from a mention, tasks and the inbox are not built yet. Also still open for
+later: a write to the roster or to `stream_events` made by another process (the CLI) is not
+announced to the server's hub, so it reaches open streams only through `StreamRecheck` and
+catch-up; and the unread check of
 `GET /v1/me` walks restricted threads a member is not in that are newer than their mark until they
 next read or post (with direct messages that walk will need its own bound).
 
@@ -6532,6 +6655,14 @@ read from the plans of the very SQL the stores run (`MessagingCeilingsTest`, `St
 | Call | Statements | Held to |
 |---|---|---|
 | post a message | 9 | one write transaction; the same on a thread of 2 and of 5,001 messages, for channel-visible and restricted threads, with a hub listening and connections open; no scan; `messages` read only through the `client_id` index; the event row and publication gone with a rolled-back post |
+| post a message mentioning 2 active members | 10 | one extra `json_each` membership query; the same on a thread of 2 and of 5,001 messages; no scan |
+| post a message mentioning an agent that joins | 15 | adds the offered-agent lookup, `threads` update and `thread.changed` event in the same transaction; the same on 2 and 5,001 messages; no scan |
+| post a message mentioning the agent already taking part | 12 | the same on 2 and 5,001 messages; no scan |
+| `addAgent` | 8 | the same on 2 and 5,001 messages; no scan |
+| `removeAgent` | 6 | the same on 2 and 5,001 messages; no scan |
+| `setDirect` | 6 | the same on 2 and 5,001 messages; no scan |
+| `mayDirect` | 3 | one read snapshot, one query (`MessagingAccess.THREAD_DIRECT_SQL`); the same on 2 and 5,001 messages; no scan |
+| `StreamLog.whoReads` | 3 | one read snapshot, one query (`MessagingAccess.THREAD_AUDIENCE_SQL`); the same for channel-visible and restricted threads on 2 and 5,001 messages; no scan |
 | a page of threads | 5 | the same for 1 row and 100; one query for the page, by `(channel_id, activity)`, with no scan and no sort |
 | `GET /v1/threads/{t}` | 4 | the same on a thread of 2 and of 5,001 messages; one query (`MessagingAccess.THREAD_DETAIL_SQL`) plus position in one read snapshot; no scan, no sort |
 | a page of messages | 5 | the same for 1 row and 100; one range read of the table's key |

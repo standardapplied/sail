@@ -64,7 +64,34 @@ public final class ThreadStore {
     }
 
     public static Optional<Visibility> of(String wire) {
-      return Arrays.stream(values()).filter(v -> v.wire.equals(wire)).findFirst();
+      return Arrays.stream(values()).filter(value -> value.wire.equals(wire)).findFirst();
+    }
+  }
+
+  public enum Direct {
+    OWNER("owner"),
+    PARTICIPANTS("participants");
+
+    private final String wire;
+
+    Direct(String wire) {
+      this.wire = wire;
+    }
+
+    public String wire() {
+      return wire;
+    }
+
+    public static Optional<Direct> of(String wire) {
+      return Arrays.stream(values()).filter(value -> value.wire.equals(wire)).findFirst();
+    }
+
+    /**
+     * Who may direct {@code agent} in effect: always the owner alone for a harness that never asks
+     * a person before it acts, independent of who else is in the channel.
+     */
+    public Direct effective(String agent) {
+      return ChannelAgents.ownerDirectsAlone(agent) ? OWNER : this;
     }
   }
 
@@ -86,7 +113,7 @@ public final class ThreadStore {
     }
 
     public static Optional<MessageKind> of(String wire) {
-      return Arrays.stream(values()).filter(k -> k.wire.equals(wire)).findFirst();
+      return Arrays.stream(values()).filter(value -> value.wire.equals(wire)).findFirst();
     }
   }
 
@@ -105,7 +132,7 @@ public final class ThreadStore {
     }
 
     public static Optional<ReplyWhen> of(String wire) {
-      return Arrays.stream(values()).filter(w -> w.wire.equals(wire)).findFirst();
+      return Arrays.stream(values()).filter(value -> value.wire.equals(wire)).findFirst();
     }
   }
 
@@ -119,6 +146,8 @@ public final class ThreadStore {
       Visibility visibility,
       String ownerId,
       List<String> participants,
+      String agent,
+      Direct direct,
       LastMessage last,
       long lastReadSeq,
       long activity,
@@ -133,6 +162,8 @@ public final class ThreadStore {
           visibility,
           ownerId,
           updated,
+          agent,
+          direct,
           last,
           lastReadSeq,
           activity,
@@ -148,6 +179,8 @@ public final class ThreadStore {
           visibility,
           ownerId,
           participants,
+          agent,
+          direct,
           last,
           updated,
           activity,
@@ -166,9 +199,20 @@ public final class ThreadStore {
       Instant at,
       MessageKind kind,
       String text,
-      ReplyWhen replyWhen) {}
+      List<String> mentions,
+      ReplyWhen replyWhen) {
 
-  private record ExistingThread(String id, String title, Visibility visibility, String firstText) {}
+    public Message {
+      mentions = mentions == null ? List.of() : List.copyOf(mentions);
+    }
+  }
+
+  private record ExistingThread(
+      String id,
+      String title,
+      Visibility visibility,
+      String firstText,
+      List<String> firstMentions) {}
 
   static final String THREADS_FIRST_PAGE_SQL =
       MessagingAccess.threadsSeen("t.channel_id = ?1", "ORDER BY t.activity DESC LIMIT ?3");
@@ -179,7 +223,7 @@ public final class ThreadStore {
 
   static final String MESSAGES_FIRST_PAGE_SQL =
       """
-      SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at
+      SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions
       FROM messages
       WHERE thread_id = ?1
       ORDER BY seq DESC
@@ -187,7 +231,7 @@ public final class ThreadStore {
 
   static final String MESSAGES_BEFORE_PAGE_SQL =
       """
-      SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at
+      SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions
       FROM messages
       WHERE thread_id = ?1 AND seq < ?2
       ORDER BY seq DESC
@@ -195,7 +239,7 @@ public final class ThreadStore {
 
   static final String FIND_MESSAGE_BY_CLIENT_ID_SQL =
       """
-      SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at
+      SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions
       FROM messages
       WHERE thread_id = ?1 AND author_id = ?2 AND client_id = ?3""";
 
@@ -205,11 +249,13 @@ public final class ThreadStore {
       SET last_seq = ?1, last_author_id = ?2, last_text = ?3, last_at = ?4, activity = ?5
       WHERE id = ?6""";
 
+  private static final String SET_AGENT_SQL = "UPDATE threads SET agent = ?1 WHERE id = ?2";
+
   static final String INSERT_MESSAGE_SQL =
       """
       INSERT INTO messages
-          (thread_id, seq, author_id, kind, text, client_id, reply_when, at, event)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)""";
+          (thread_id, seq, author_id, kind, text, client_id, reply_when, at, event, mentions)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)""";
 
   /** {@code since} is the position at which the person began to take part in the thread. */
   private static final String INSERT_PARTICIPANT_SQL =
@@ -239,7 +285,7 @@ public final class ThreadStore {
 
   private static final String FIND_THREAD_BY_CLIENT_ID_SQL =
       """
-      SELECT t.id, t.title, t.visibility, first.text
+      SELECT t.id, t.title, t.visibility, first.text, first.mentions
       FROM threads t
       JOIN messages first ON first.thread_id = t.id AND first.seq = 1
       WHERE t.channel_id = ?1 AND t.owner_id = ?2 AND t.client_id = ?3""";
@@ -305,13 +351,15 @@ public final class ThreadStore {
       String clientId,
       String title,
       String text,
-      Visibility visibility) {
+      Visibility visibility,
+      List<String> mentions) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireChannelId(channelId);
     MessagingLimits.requireClientId(clientId);
     var cleanTitle = MessagingLimits.requireTitle(title);
     MessagingLimits.requireText(text);
     var vis = visibility == null ? Visibility.CHANNEL : visibility;
+    var cleanMentions = Mentions.clean(mentions);
     return db.transaction(
         () -> {
           access.requireChannelMember(personId, channelId);
@@ -323,7 +371,8 @@ public final class ThreadStore {
                           row.text(0),
                           row.text(1),
                           Visibility.of(row.text(2)).orElseThrow(),
-                          row.text(3)),
+                          row.text(3),
+                          Mentions.decode(row.text(4))),
                   channelId,
                   personId,
                   clientId);
@@ -332,7 +381,8 @@ public final class ThreadStore {
             var same =
                 prior.title().equals(cleanTitle)
                     && prior.firstText().equals(text)
-                    && prior.visibility() == vis;
+                    && prior.visibility() == vis
+                    && prior.firstMentions().equals(cleanMentions);
             return (same
                     ? db.queryOne(
                         MessagingAccess.THREAD_DETAIL_SQL,
@@ -346,6 +396,7 @@ public final class ThreadStore {
                         new MessagingConflictException(
                             "Client id '" + clientId + "' was already used for another thread."));
           }
+          var agent = Mentions.resolveAgent(db, channelId, cleanMentions);
           var threadId = Ids.newId().toString();
           var now = DateTimeUtils.now();
           var preview = MessagingLimits.preview(text);
@@ -360,6 +411,8 @@ public final class ThreadStore {
                   vis,
                   personId,
                   participants,
+                  agent,
+                  Direct.PARTICIPANTS,
                   last,
                   1L,
                   0L,
@@ -383,6 +436,7 @@ public final class ThreadStore {
                   now,
                   MessageKind.TEXT,
                   text,
+                  cleanMentions,
                   null);
           var activity =
               streamLog.append(
@@ -392,8 +446,9 @@ public final class ThreadStore {
                   now);
           db.execute(
               "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
-                  + " last_seq, last_author_id, last_text, last_at, activity, created_at)"
-                  + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?9, ?10, ?11)",
+                  + " last_seq, last_author_id, last_text, last_at, activity, created_at,"
+                  + " agent, direct)"
+                  + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
               threadId,
               channelId,
               cleanTitle,
@@ -404,7 +459,9 @@ public final class ThreadStore {
               preview,
               now,
               activity,
-              now);
+              now,
+              agent,
+              Direct.PARTICIPANTS.wire());
           db.execute(INSERT_PARTICIPANT_SQL, threadId, personId, added);
           db.execute(
               INSERT_MESSAGE_SQL,
@@ -416,7 +473,8 @@ public final class ThreadStore {
               clientId,
               null,
               now,
-              activity);
+              activity,
+              Mentions.encode(cleanMentions));
           db.execute(
               "INSERT INTO thread_reads (thread_id, person_id, seq) VALUES (?1, ?2, 1)",
               threadId,
@@ -431,6 +489,8 @@ public final class ThreadStore {
                   vis,
                   personId,
                   participants,
+                  agent,
+                  Direct.PARTICIPANTS,
                   last,
                   1L,
                   activity,
@@ -552,8 +612,96 @@ public final class ThreadStore {
         });
   }
 
+  public Thread addAgent(String personId, String threadId, String agent) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireThreadId(threadId);
+    MessagingLimits.requirePersonId(agent, "Agent id");
+    return db.transaction(
+        () -> {
+          var thread = access.requireThread(personId, threadId);
+          if (agent.equals(thread.agent())) {
+            return thread;
+          }
+          if (!ChannelAgents.offered(db, thread.channelId()).contains(agent)) {
+            throw new IllegalArgumentException(
+                "Agent '" + agent + "' is not offered in this channel.");
+          }
+          if (thread.agent() != null) {
+            throw ChannelAgents.alreadyHas(thread.agent());
+          }
+          db.execute(SET_AGENT_SQL, agent, threadId);
+          return announceThreadChanged(personId, threadId);
+        });
+  }
+
+  public Thread removeAgent(String personId, String threadId, String agent) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireThreadId(threadId);
+    MessagingLimits.requirePersonId(agent, "Agent id");
+    return db.transaction(
+        () -> {
+          var thread = access.requireThread(personId, threadId);
+          if (!thread.ownerId().equals(personId)) {
+            throw new MessagingRefusedException("Only the thread's owner takes its agent out.");
+          }
+          if (!agent.equals(thread.agent())) {
+            return thread;
+          }
+          db.execute(SET_AGENT_SQL, null, threadId);
+          return announceThreadChanged(personId, threadId);
+        });
+  }
+
+  public Thread setDirect(String personId, String threadId, Direct direct) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireThreadId(threadId);
+    if (direct == null) {
+      throw new IllegalArgumentException("Direct setting is required.");
+    }
+    return db.transaction(
+        () -> {
+          var thread = access.requireThread(personId, threadId);
+          if (!thread.ownerId().equals(personId)) {
+            throw new MessagingRefusedException(
+                "Only the thread's owner says who directs its agent.");
+          }
+          if (thread.direct() == direct) {
+            return thread;
+          }
+          db.execute("UPDATE threads SET direct = ?1 WHERE id = ?2", direct.wire(), threadId);
+          return announceThreadChanged(personId, threadId);
+        });
+  }
+
+  /**
+   * Whether {@code personId} may direct the agent taking part in {@code threadId}. The agent runs
+   * on the thread owner's sign-in, so once the owner leaves the channel or is no longer active on
+   * the roster nobody directs it.
+   */
+  public boolean mayDirect(String personId, String threadId) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireThreadId(threadId);
+    return db.read(
+        () ->
+            access
+                .threadDirect(personId, threadId)
+                .map(
+                    direct ->
+                        direct.agent() != null
+                            && direct.ownerActs()
+                            && (direct.callerIsOwner()
+                                || direct.direct().effective(direct.agent())
+                                    == Direct.PARTICIPANTS))
+                .orElse(false));
+  }
+
   public Created<Message> postMessage(
-      String personId, String threadId, String clientId, String text, ReplyWhen when) {
+      String personId,
+      String threadId,
+      String clientId,
+      String text,
+      ReplyWhen when,
+      List<String> mentions) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);
     MessagingLimits.requireClientId(clientId);
@@ -561,6 +709,7 @@ public final class ThreadStore {
     if (when == null) {
       throw new IllegalArgumentException("Reply when is required.");
     }
+    var cleanMentions = Mentions.clean(mentions);
     return db.transaction(
         () -> {
           var threadAccess = access.requireThreadAccess(personId, threadId);
@@ -573,12 +722,21 @@ public final class ThreadStore {
                   clientId);
           if (existing.isPresent()) {
             var prior = existing.get();
-            if (Objects.equals(prior.text(), text) && prior.replyWhen() == when) {
+            if (Objects.equals(prior.text(), text)
+                && prior.replyWhen() == when
+                && prior.mentions().equals(cleanMentions)) {
               return new Created<>(prior, false);
             }
             throw new MessagingConflictException(
                 "Client id '" + clientId + "' was already used for another message.");
           }
+          var mentionedAgent = Mentions.resolveAgent(db, threadAccess.channelId(), cleanMentions);
+          if (mentionedAgent != null
+              && threadAccess.agent() != null
+              && !threadAccess.agent().equals(mentionedAgent)) {
+            throw ChannelAgents.alreadyHas(threadAccess.agent());
+          }
+          var joining = mentionedAgent != null && threadAccess.agent() == null;
           var nextSeq = threadAccess.lastSeq() + 1;
           var now = DateTimeUtils.now();
           var preview = MessagingLimits.preview(text);
@@ -592,11 +750,14 @@ public final class ThreadStore {
                   now,
                   MessageKind.TEXT,
                   text,
+                  cleanMentions,
                   when);
+          var audience =
+              StreamLog.Audience.thread(
+                  threadAccess.channelId(), threadId, threadAccess.restrictedTo());
           var activity =
               streamLog.append(
-                  StreamLog.Audience.thread(
-                      threadAccess.channelId(), threadId, threadAccess.restrictedTo()),
+                  audience,
                   StreamLog.EventType.MESSAGE_ADDED,
                   StreamLog.messageObject(message),
                   now);
@@ -611,9 +772,19 @@ public final class ThreadStore {
               clientId,
               when.wire(),
               now,
-              activity);
+              activity,
+              Mentions.encode(cleanMentions));
           db.execute(UPSERT_THREAD_READ_SQL, threadId, personId, nextSeq);
           db.execute(ADVANCE_UNREAD_ABOVE_SQL, threadAccess.channelId(), personId, activity);
+          if (joining) {
+            db.execute(SET_AGENT_SQL, mentionedAgent, threadId);
+            var updated = access.requireThread(personId, threadId);
+            streamLog.append(
+                audience,
+                StreamLog.EventType.THREAD_CHANGED,
+                StreamLog.threadObject(updated, false),
+                now);
+          }
           return new Created<>(message, true);
         });
   }
@@ -645,6 +816,18 @@ public final class ThreadStore {
         });
   }
 
+  private Thread announceThreadChanged(String personId, String threadId) {
+    var updated = access.requireThread(personId, threadId);
+    var restrictedTo =
+        updated.visibility() == Visibility.RESTRICTED ? updated.participants() : null;
+    streamLog.append(
+        StreamLog.Audience.thread(updated.channelId(), threadId, restrictedTo),
+        StreamLog.EventType.THREAD_CHANGED,
+        StreamLog.threadObject(updated, false),
+        DateTimeUtils.now());
+    return updated;
+  }
+
   private List<String> participantsOf(String threadId) {
     return db.query(
         "SELECT member_id FROM thread_participants WHERE thread_id = ?1 ORDER BY member_id ASC",
@@ -662,7 +845,6 @@ public final class ThreadStore {
   }
 
   static Thread mapThread(Sqlite.Row row) {
-    var participants = row.text(12);
     return new Thread(
         row.text(0),
         row.text(1),
@@ -670,7 +852,9 @@ public final class ThreadStore {
         row.text(3),
         Visibility.of(row.text(4)).orElseThrow(),
         row.text(5),
-        participants == null ? List.of() : Arrays.stream(participants.split(",")).sorted().toList(),
+        MessagingAccess.parseParticipants(row.text(12)),
+        row.text(14),
+        Direct.of(row.text(15)).orElseThrow(),
         new LastMessage(row.integer(6), row.text(7), row.text(8), row.instant(9)),
         row.integer(13),
         row.integer(10),
@@ -691,6 +875,7 @@ public final class ThreadStore {
         row.instant(7),
         MessageKind.of(row.text(3)).orElseThrow(),
         row.text(4),
+        Mentions.decode(row.text(8)),
         replyWhen);
   }
 }

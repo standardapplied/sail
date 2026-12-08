@@ -6,9 +6,12 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.config.SyncConfig;
+import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.store.AuthSessionStore;
 import ai.singlr.sail.store.FdeStore;
+import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.TokenStore;
@@ -23,6 +26,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.InstantSource;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
@@ -273,6 +277,18 @@ final class MessagingServerFixture implements AutoCloseable {
 
   String machineToken(String name, String role) {
     return tokens.create(name, role).token();
+  }
+
+  void addProject(String name, List<String> installs) {
+    var yaml =
+        "name: "
+            + name
+            + "\nagent:\n  type: "
+            + installs.getFirst()
+            + "\n  install: ["
+            + String.join(", ", installs)
+            + "]\n";
+    Acting.as("ada", () -> new ProjectStore(db).upsert(TestDefinitions.yaml(yaml)));
   }
 
   SseStream openStream(String path, String token) throws Exception {

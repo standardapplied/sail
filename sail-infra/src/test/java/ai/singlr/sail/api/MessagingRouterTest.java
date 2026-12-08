@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.config.YamlUtil;
 import java.net.http.HttpResponse;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -366,19 +367,37 @@ class MessagingRouterTest {
             ada.token(),
             Map.of("client_id", "c2", "name", "ops", "computer", Map.of())));
     assert422(
-        "Unknown field 'mentions'.",
+        "mentions must be a list of ids.",
         fixture.send(
             "POST",
             "/v1/channels/" + chId + "/threads",
             ada.token(),
-            Map.of("client_id", "t2", "text", "hi", "mentions", List.of(bob.id()))));
+            Map.of("client_id", "t2", "text", "hi", "mentions", bob.id())));
     assert422(
-        "Unknown field 'mentions'.",
+        "mentions must be a list of ids.",
         fixture.send(
             "POST",
             "/v1/threads/" + threadId + "/messages",
             ada.token(),
-            Map.of("client_id", "m2", "text", "hi", "when", "now", "mentions", List.of(bob.id()))));
+            Map.of("client_id", "m2", "text", "hi", "when", "now", "mentions", List.of(123))));
+    assert422(
+        "direct must be \"owner\" or \"participants\".",
+        fixture.send("PUT", "/v1/threads/" + threadId + "/direct", ada.token(), Map.of()));
+    assert422(
+        "direct must be \"owner\" or \"participants\".",
+        fixture.send(
+            "PUT", "/v1/threads/" + threadId + "/direct", ada.token(), Map.of("direct", 123)));
+    assert422(
+        "direct must be \"owner\" or \"participants\".",
+        fixture.send(
+            "PUT", "/v1/threads/" + threadId + "/direct", ada.token(), Map.of("direct", "all")));
+    assert422(
+        "Unknown field 'extra'.",
+        fixture.send(
+            "PUT",
+            "/v1/threads/" + threadId + "/direct",
+            ada.token(),
+            Map.of("direct", "owner", "extra", 1)));
     assert422(
         "Unknown field 'extra'.",
         fixture.send("POST", "/v1/channels/" + chId + ":read", ada.token(), Map.of("extra", 1)));
@@ -569,6 +588,18 @@ class MessagingRouterTest {
                 null),
             fixture.send(
                 "POST",
+                "/v1/threads/" + thread + "/agents",
+                viewer.token(),
+                Map.of("id", "claude-code")),
+            fixture.send(
+                "DELETE", "/v1/threads/" + thread + "/agents/claude-code", viewer.token(), null),
+            fixture.send(
+                "PUT",
+                "/v1/threads/" + thread + "/direct",
+                viewer.token(),
+                Map.of("direct", "owner")),
+            fixture.send(
+                "POST",
                 "/v1/threads/" + thread + "/messages",
                 viewer.token(),
                 Map.of("client_id", "v", "text", "hi", "when", "now")));
@@ -651,6 +682,265 @@ class MessagingRouterTest {
     }
   }
 
+  @Test
+  void agentsMentionsAndDirectRoutesWorkEndToEndWithExactRefusals() throws Exception {
+    fixture.addProject("app", List.of("claude-code", "codex"));
+    var chId =
+        YamlUtil.parseMap(
+                fixture
+                    .send(
+                        "POST",
+                        "/v1/channels",
+                        ada.token(),
+                        Map.of("client_id", "c1", "name", "app"))
+                    .body())
+            .get("id")
+            .toString();
+    fixture.send("POST", "/v1/channels/" + chId + "/members", ada.token(), Map.of("id", bob.id()));
+
+    var membersRes = fixture.send("GET", "/v1/channels/" + chId + "/members", ada.token(), null);
+    assertEquals(200, membersRes.statusCode());
+    @SuppressWarnings("unchecked")
+    var members = (List<Map<String, Object>>) YamlUtil.parseMap(membersRes.body()).get("members");
+    var agentMembers = members.stream().filter(m -> "agent".equals(m.get("kind"))).toList();
+    assertEquals(
+        List.of(
+            Map.of(
+                "channel_id",
+                chId,
+                "kind",
+                "agent",
+                "id",
+                "claude-code",
+                "name",
+                "Claude Code",
+                "harness",
+                "claude-code",
+                "left",
+                false),
+            Map.of(
+                "channel_id",
+                chId,
+                "kind",
+                "agent",
+                "id",
+                "codex",
+                "name",
+                "Codex CLI",
+                "harness",
+                "codex",
+                "left",
+                false)),
+        agentMembers);
+    assertTrue(
+        members.stream()
+            .filter(m -> "person".equals(m.get("kind")))
+            .noneMatch(m -> m.containsKey("harness")));
+
+    var created =
+        fixture.send(
+            "POST",
+            "/v1/channels/" + chId + "/threads",
+            ada.token(),
+            Map.of(
+                "client_id",
+                "t-agent",
+                "title",
+                "With Agent",
+                "text",
+                "start",
+                "mentions",
+                List.of(bob.id(), "claude-code")));
+    assertEquals(201, created.statusCode());
+    var threadBody = YamlUtil.parseMap(created.body());
+    var threadId = threadBody.get("id").toString();
+    assertEquals(
+        Map.of(
+            "id",
+            "claude-code",
+            "for_person",
+            ada.id(),
+            "direct",
+            "participants",
+            "direct_effective",
+            "participants"),
+        threadBody.get("agent"));
+
+    var posted =
+        fixture.send(
+            "POST",
+            "/v1/threads/" + threadId + "/messages",
+            bob.token(),
+            Map.of(
+                "client_id",
+                "m2",
+                "text",
+                "hey ada",
+                "when",
+                "now",
+                "mentions",
+                List.of(ada.id())));
+    assertEquals(201, posted.statusCode());
+    assertEquals(List.of(ada.id()), YamlUtil.parseMap(posted.body()).get("mentions"));
+
+    var listed = fixture.send("GET", "/v1/threads/" + threadId + "/messages", ada.token(), null);
+    assertEquals(200, listed.statusCode());
+    @SuppressWarnings("unchecked")
+    var msgs = (List<Map<String, Object>>) YamlUtil.parseMap(listed.body()).get("messages");
+    assertEquals(List.of(ada.id()), msgs.get(0).get("mentions"));
+    assertEquals(List.of(bob.id(), "claude-code"), msgs.get(1).get("mentions"));
+
+    assertMentionFieldError(
+        "unknown",
+        fixture.send(
+            "POST",
+            "/v1/threads/" + threadId + "/messages",
+            ada.token(),
+            Map.of(
+                "client_id",
+                "m-unk",
+                "text",
+                "hi",
+                "when",
+                "now",
+                "mentions",
+                List.of("fde_ghost"))));
+    assertMentionFieldError(
+        "duplicate",
+        fixture.send(
+            "POST",
+            "/v1/threads/" + threadId + "/messages",
+            ada.token(),
+            Map.of(
+                "client_id",
+                "m-dup",
+                "text",
+                "hi",
+                "when",
+                "now",
+                "mentions",
+                List.of(bob.id(), bob.id()))));
+    assertMentionFieldError(
+        "not_in_channel",
+        fixture.send(
+            "POST",
+            "/v1/threads/" + threadId + "/messages",
+            ada.token(),
+            Map.of(
+                "client_id",
+                "m-not",
+                "text",
+                "hi",
+                "when",
+                "now",
+                "mentions",
+                List.of(admin.id()))));
+    assertMentionFieldError(
+        "too_many",
+        fixture.send(
+            "POST",
+            "/v1/threads/" + threadId + "/messages",
+            ada.token(),
+            Map.of(
+                "client_id",
+                "m-two",
+                "text",
+                "hi",
+                "when",
+                "now",
+                "mentions",
+                List.of("claude-code", "codex"))));
+
+    var addConflict =
+        fixture.send(
+            "POST", "/v1/threads/" + threadId + "/agents", bob.token(), Map.of("id", "codex"));
+    assertEquals(409, addConflict.statusCode());
+    assertEquals("conflict", errorCode(addConflict));
+
+    var addNotOffered =
+        fixture.send(
+            "POST",
+            "/v1/threads/" + threadId + "/agents",
+            bob.token(),
+            Map.of("id", "antigravity"));
+    assert422("Agent 'antigravity' is not offered in this channel.", addNotOffered);
+
+    var bobRemove =
+        fixture.send(
+            "DELETE", "/v1/threads/" + threadId + "/agents/claude-code", bob.token(), null);
+    assertEquals(403, bobRemove.statusCode());
+    assertEquals("forbidden", errorCode(bobRemove));
+    assertEquals("Only the thread's owner takes its agent out.", errorMessage(bobRemove));
+
+    var bobDirect =
+        fixture.send(
+            "PUT", "/v1/threads/" + threadId + "/direct", bob.token(), Map.of("direct", "owner"));
+    assertEquals(403, bobDirect.statusCode());
+    assertEquals("forbidden", errorCode(bobDirect));
+    assertEquals("Only the thread's owner says who directs its agent.", errorMessage(bobDirect));
+
+    var adaDirect =
+        fixture.send(
+            "PUT", "/v1/threads/" + threadId + "/direct", ada.token(), Map.of("direct", "owner"));
+    assertEquals(200, adaDirect.statusCode());
+    assertEquals(
+        Map.of(
+            "id",
+            "claude-code",
+            "for_person",
+            ada.id(),
+            "direct",
+            "owner",
+            "direct_effective",
+            "owner"),
+        YamlUtil.parseMap(adaDirect.body()).get("agent"));
+
+    var adaRemove =
+        fixture.send(
+            "DELETE", "/v1/threads/" + threadId + "/agents/claude-code", ada.token(), null);
+    assertEquals(200, adaRemove.statusCode());
+    assertFalse(YamlUtil.parseMap(adaRemove.body()).containsKey("agent"));
+
+    var backParticipants =
+        fixture.send(
+            "PUT",
+            "/v1/threads/" + threadId + "/direct",
+            ada.token(),
+            Map.of("direct", "participants"));
+    assertEquals(200, backParticipants.statusCode());
+    assertFalse(YamlUtil.parseMap(backParticipants.body()).containsKey("agent"));
+
+    var addCodex =
+        fixture.send(
+            "POST", "/v1/threads/" + threadId + "/agents", bob.token(), Map.of("id", "codex"));
+    assertEquals(200, addCodex.statusCode());
+    assertEquals(
+        Map.of(
+            "id",
+            "codex",
+            "for_person",
+            ada.id(),
+            "direct",
+            "participants",
+            "direct_effective",
+            "owner"),
+        YamlUtil.parseMap(addCodex.body()).get("agent"));
+
+    var none = new HashMap<String, Object>();
+    none.put("client_id", "m-none");
+    none.put("text", "nobody");
+    none.put("when", "now");
+    none.put("mentions", null);
+    var noMentions =
+        fixture.send("POST", "/v1/threads/" + threadId + "/messages", ada.token(), none);
+    assertEquals(201, noMentions.statusCode());
+    assertFalse(YamlUtil.parseMap(noMentions.body()).containsKey("mentions"));
+    none.put("mentions", List.of());
+    var again = fixture.send("POST", "/v1/threads/" + threadId + "/messages", ada.token(), none);
+    assertEquals(200, again.statusCode(), "no mentions and an empty list are the same post");
+    assertEquals(noMentions.body(), again.body());
+  }
+
   private void assertChannel404(String expectedBody, String channelId, String token)
       throws Exception {
     for (var call :
@@ -681,6 +971,11 @@ class MessagingRouterTest {
                 "POST", "/v1/threads/" + threadId + "/participants", token, Map.of("id", bob.id())),
             fixture.send(
                 "DELETE", "/v1/threads/" + threadId + "/participants/" + ada.id(), token, null),
+            fixture.send(
+                "POST", "/v1/threads/" + threadId + "/agents", token, Map.of("id", "claude-code")),
+            fixture.send("DELETE", "/v1/threads/" + threadId + "/agents/claude-code", token, null),
+            fixture.send(
+                "PUT", "/v1/threads/" + threadId + "/direct", token, Map.of("direct", "owner")),
             fixture.send("POST", "/v1/threads/" + threadId + ":read", token, Map.of("seq", 1)),
             fixture.send("GET", "/v1/threads/" + threadId + "/messages", token, null),
             fixture.send(
@@ -697,6 +992,14 @@ class MessagingRouterTest {
     assertEquals(422, response.statusCode(), response.body());
     assertEquals("invalid_request", errorCode(response));
     assertEquals(expectedMessage, errorMessage(response));
+  }
+
+  private static void assertMentionFieldError(String why, HttpResponse<String> response) {
+    assertEquals(422, response.statusCode(), response.body());
+    assertEquals("invalid_request", errorCode(response));
+    assertEquals(
+        List.of(Map.of("field", "mentions", "message", why)),
+        errorMap(response).get("field_errors"));
   }
 
   private static String seq(HttpResponse<String> response) {
