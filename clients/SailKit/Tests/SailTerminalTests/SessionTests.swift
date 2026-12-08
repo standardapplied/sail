@@ -559,10 +559,11 @@ import Testing
         let made = socketpair(AF_UNIX, SOCK_STREAM, 0, &ends)
         #endif
         try #require(made == 0)
+        ends.forEach { Descriptors.adopt($0, as: "socketpair") }
         let connection = Connection(socket: Socket(descriptor: ends[0]))
         let wrote = Array("SAILPTY3".utf8).withUnsafeBytes { write(ends[1], $0.baseAddress, $0.count) }
         try #require(wrote == 8)
-        close(ends[1])
+        Descriptors.close(ends[1], as: "the peer that left")
         #expect(throws: TerminalError.otherProtocol) { try connection.admit(token: "") }
     }
 

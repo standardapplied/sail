@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Proves scripts/descriptor-watch on hand-made logs: a log with no watch line passes; one with a
+# watch line fails, also when the line follows the end of another line a buffer cut.
+set -euo pipefail
+
+watch="$(dirname "$0")/descriptor-watch"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+expect() {
+  local want=$1 name=$2 log=$3
+  if "$watch" "$log" > /dev/null 2>&1; then got=pass; else got=fail; fi
+  [[ $got == "$want" ]] || { echo "scripts/descriptor-watch-check: $name: $got, not $want" >&2; exit 1; }
+}
+
+printf '✔ Test one() passed after 0.1 seconds.\n' > "$work/clean"
+expect pass "a log with no watch line" "$work/clean"
+
+printf '✔ Test one() passed\ndescriptor-watch: descriptor 7 was closed by A and the kit never made it\n' > "$work/said"
+expect fail "a log with a watch line" "$work/said"
+
+printf '✔ Test one() pasdescriptor-watch: descriptor 7 was closed twice\nsed after 0.1 seconds.\n' > "$work/cut"
+expect fail "a watch line inside a line a buffer cut" "$work/cut"
+
+echo "scripts/descriptor-watch-check: scripts/descriptor-watch passed and failed the 3 hand-made logs as it must"

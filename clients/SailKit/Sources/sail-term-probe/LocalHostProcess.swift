@@ -45,12 +45,12 @@ final class LocalHostProcess: OwnedHost {
     func start() async throws {
         guard let ends = Descriptors.pipe() else { throw ProbeError("no pipe for the host's output: \(errno)") }
         let spawned = Result { () throws(SpawnRefused) in try spawn(binary, ["_pty-host", "--local"], .descriptor(ends.write)) }
-        close(ends.write)
+        Descriptors.close(ends.write, as: "LocalHostProcess, the host's end")
         let pid: pid_t
         do {
             pid = try spawned.get()
         } catch {
-            close(ends.read)
+            Descriptors.close(ends.read, as: "LocalHostProcess, a host not started")
             throw ProbeError("\(binary) could not be run: \(error)")
         }
         child.withLock { $0 = pid }
@@ -104,7 +104,7 @@ final class LocalHostProcess: OwnedHost {
             let count = read(descriptor, &buffer, buffer.count)
             if count < 0, errno == EINTR { continue }
             guard count > 0 else {
-                close(descriptor)
+                Descriptors.close(descriptor, as: "LocalHostProcess.readUntilServing")
                 return false
             }
             said = (said + buffer[..<count]).suffix(64 * 1024)
@@ -118,7 +118,7 @@ final class LocalHostProcess: OwnedHost {
     private static func drain(_ descriptor: Int32) {
         var buffer = [UInt8](repeating: 0, count: 4096)
         while read(descriptor, &buffer, buffer.count) > 0 {}
-        close(descriptor)
+        Descriptors.close(descriptor, as: "LocalHostProcess.drain")
     }
 }
 #endif

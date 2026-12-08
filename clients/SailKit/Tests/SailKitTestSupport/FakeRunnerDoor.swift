@@ -992,7 +992,7 @@ public final class FakeRunnerDoor: Sendable {
     /// Cuts every connection attached to `session`, as a network that went away does: the session
     /// lives on and can be attached again.
     public func cut(_ session: String) {
-        state.withLock { $0.attached[session] ?? [] }.forEach { shutdown($0, Int32(SHUT_RDWR)) }
+        state.withLock { state in (state.attached[session] ?? []).forEach { shutdown($0, Int32(SHUT_RDWR)) } }
     }
 
     /// The live sessions made to run a harness's own sign-in, oldest first.
@@ -1088,8 +1088,8 @@ public final class FakeRunnerDoor: Sendable {
                 for session in state.attached.keys {
                     state.attached[session]?.removeAll { $0 == connection }
                 }
+                Descriptors.close(connection, as: "FakeRunnerDoor.converse")
             }
-            close(connection)
         }
         guard receive(8, on: connection) == Handshake.magic else { return }
         transmit(Handshake.magic, on: connection)

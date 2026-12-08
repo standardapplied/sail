@@ -56,7 +56,7 @@ final class HTTPListener: Sendable {
                 heads.list.withLock { $0.append(head) }
                 let reply = Array(answer(head.split(separator: "\r\n").first.map(String.init) ?? "").utf8)
                 _ = reply.withUnsafeBytes { write(client, $0.baseAddress, $0.count) }
-                close(client)
+                HeldListener.release(client, by: "RedirectTests server")
             }
         }.start()
     }

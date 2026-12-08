@@ -20,7 +20,7 @@ import Testing
         let peer = try await host.accept()
         let unix = Descriptors.socket(AF_UNIX), inet = Descriptors.socket(AF_INET)
         let pipe = try #require(Descriptors.pipe())
-        defer { [unix, inet, pipe.read, pipe.write].forEach { close($0) } }
+        defer { [unix, inet, pipe.read, pipe.write].forEach { Descriptors.close($0, as: "the descriptors test") } }
         let made = [
             ("a connection", connection.descriptor), ("an accepted connection", peer.descriptor), ("a unix socket", unix), ("a TCP socket", inet),
             ("a pipe's reading end", pipe.read), ("a pipe's writing end", pipe.write),
@@ -264,9 +264,9 @@ import Testing
             let spawned = Result { () throws(SpawnRefused) in
                 try TestSpawn.process("/bin/sh", ["-c", "echo runs; read line"], input: .descriptor(input.read), output: .descriptor(output.write))
             }
-            [input.read, output.write].forEach { close($0) }
+            [input.read, output.write].forEach { Descriptors.close($0, as: "Child.init, the child's ends") }
             guard case let .success(pid) = spawned else {
-                [input.write, output.read].forEach { close($0) }
+                [input.write, output.read].forEach { Descriptors.close($0, as: "Child.init, a child not started") }
                 throw HostError("the child was not started: \(spawned)")
             }
             self.pid = pid
@@ -294,8 +294,8 @@ import Testing
                 var status: Int32 = 0
                 while waitpid(pid, &status, 0) < 0, errno == EINTR {}
             }
-            close(input)
-            close(output)
+            Descriptors.close(input, as: "Child.end, its input")
+            Descriptors.close(output, as: "Child.end, its output")
         }
     }
 
