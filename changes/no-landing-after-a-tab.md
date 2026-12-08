@@ -1,0 +1,1 @@
+- **A Home shell no longer opens by itself after you close your only tab.** Opening Sessions, then opening and closing a tab before This Mac's terminals had been listed, used to end with a new Home shell appearing a moment later; now Sessions stays empty, and New Tab opens one when you want it.
