@@ -77,9 +77,15 @@ package enum SailJSON {
         return try decode(Response.self, from: response.body, route: route)
     }
 
+    /// The version of the wire's shapes this client reads. A body of a greater one is refused
+    /// before any of it is read.
+    package static let schemaVersion = 1
+
     package static func decode<Value: Decodable>(_ type: Value.Type, from data: Data, route: String) throws(SailError) -> Value {
         do {
-            return try decoder().decode(type, from: data)
+            return try decoder().decode(Checked<Value>.self, from: data).value
+        } catch let newer as NewerWire {
+            throw .newerThanThisApp(route: route, version: newer.version)
         } catch {
             throw .undecodable(undecodable(error, route: route))
         }
@@ -105,6 +111,26 @@ package enum SailJSON {
             return .unexpected(route: route, status: response.status)
         }
         return .refused(envelope.error)
+    }
+
+    private struct NewerWire: Error {
+        let version: Int
+    }
+
+    /// A body read once: its `schema_version` is looked at before any of the rest, so a newer wire
+    /// is refused whatever shape it has and no second parse is made.
+    private struct Checked<Value: Decodable>: Decodable {
+        let value: Value
+
+        init(from decoder: any Decoder) throws {
+            let version = try? decoder.container(keyedBy: Key.self).decodeIfPresent(Int.self, forKey: .schemaVersion)
+            if let version, version > SailJSON.schemaVersion { throw NewerWire(version: version) }
+            value = try Value(from: decoder)
+        }
+
+        private enum Key: String, CodingKey {
+            case schemaVersion = "schema_version"
+        }
     }
 
     private struct Envelope: Decodable {

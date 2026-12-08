@@ -11,13 +11,17 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
     public let owner: String
     public let participants: [String]
     public let last: Last
+    /// The server's position of the thread's newest activity: greater is more recent, the same for
+    /// everyone who sees the thread, and it never goes back. It orders a channel's threads. Absent
+    /// until the server sends it.
+    public let activity: Int?
     public let lastReadSeq: Int
     public let computer: Computer
     public let createdAt: Date
 
     public init(
         id: String, clientID: ClientID? = nil, channelID: String, title: String, visibility: Open<Visibility>, owner: String,
-        participants: [String], last: Last, lastReadSeq: Int, computer: Computer, createdAt: Date
+        participants: [String], last: Last, activity: Int? = nil, lastReadSeq: Int, computer: Computer, createdAt: Date
     ) {
         self.id = id
         self.clientID = clientID
@@ -27,6 +31,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         self.owner = owner
         self.participants = participants
         self.last = last
+        self.activity = activity
         self.lastReadSeq = lastReadSeq
         self.computer = computer
         self.createdAt = createdAt
@@ -83,7 +88,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, visibility, owner, participants, last, computer
+        case id, title, visibility, owner, participants, last, activity, computer
         case clientID = "client_id"
         case channelID = "channel_id"
         case lastReadSeq = "last_read_seq"
