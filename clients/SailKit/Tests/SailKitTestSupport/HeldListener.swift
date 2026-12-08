@@ -130,10 +130,16 @@ public enum TestSpawn {
     }
     #endif
 
-    fileprivate static func close(_ descriptor: Int32) {
-        guard lock.withLockIfAvailable({ _ in closeDescriptor(descriptor) }) == nil else { return }
+    /// `work` while no process is being started: a descriptor it lets go of is closed for good, no
+    /// start holding a copy of it. Waits for a start in progress, and counts the wait.
+    public static func exclusively(_ work: () -> Void) {
+        guard lock.withLockIfAvailable({ _ in work() }) == nil else { return }
         waited.add(1, ordering: .releasing)
-        lock.withLock { _ in closeDescriptor(descriptor) }
+        lock.withLock { _ in work() }
+    }
+
+    fileprivate static func close(_ descriptor: Int32) {
+        exclusively { closeDescriptor(descriptor) }
     }
 }
 

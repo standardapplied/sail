@@ -148,16 +148,14 @@ final class FakeHost: Sendable {
             try socket.send(bytes)
         }
 
-        /// Ends the connection as the host does: shut down, then closed with the last reference to
-        /// its socket, which the peer's reader gives up before this returns. A shutdown alone would
-        /// leave the socket open, and on macOS it does not always wake a client blocked reading a
-        /// unix socket.
+        /// Ends the connection as the host does: shut down, then closed, which the peer's reader
+        /// gives up before this returns. A shutdown alone would leave the socket open, and on macOS
+        /// it does not always wake a client blocked reading a unix socket. The close waits for a
+        /// process being started, which holds a copy of the descriptor until its exec: the client
+        /// sees the connection ended for good only once every copy is closed.
         func close() {
-            let socket = open.withLock { open in
-                defer { open = nil }
-                return open
-            }
-            inbox.stop("the peer was closed") { socket?.shutdown() }
+            inbox.stop("the peer was closed") { open.withLock { $0 }?.shutdown() }
+            TestSpawn.exclusively { open.withLock { $0 = nil } }
         }
     }
 

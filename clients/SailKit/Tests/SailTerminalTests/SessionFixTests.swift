@@ -61,34 +61,22 @@ import Testing
     }
 
     /// Pacing a unix socket whose peer has closed it fails loudly, as macOS refuses any option on
-    /// it: never a write timeout silently left in place.
+    /// it: never a write timeout silently left in place. It is also what shows the fake host's
+    /// close is a close: macOS refuses the option only once the peer's socket is closed, never
+    /// after a shutdown alone, and a descriptor's number or inode says nothing of it while other
+    /// threads open and close descriptors.
     #if canImport(Darwin)
     @Test func pacingAUnixSocketItsPeerClosedFails() async throws {
         let host = try FakeHost()
         let client = try Connection.connect(to: host.address, timeout: Patience.answer)
-        try await host.accept().close()
-        #expect(throws: TerminalError.self) { try client.paced() }
+        let peer = try await host.accept()
+        peer.close()
+        withExtendedLifetime(peer) {
+            #expect(throws: TerminalError.self) { try client.paced() }
+        }
         client.close()
     }
     #endif
-
-    /// The fake host ends a connection as the host does: it closes it, not only shuts it down. On
-    /// macOS a unix socket's shutdown does not always wake a client already blocked reading it
-    /// (measured: up to 26 of 2000 such shutdowns), and the parking test above then waited 5 s on a
-    /// session still blocked in its read with the end of the stream waiting; a close always wakes it.
-    @Test func aPeerTheFakeHostClosesIsClosedNotOnlyShutDown() async throws {
-        let host = try FakeHost()
-        let client = try Connection.connect(to: host.address, timeout: Patience.answer)
-        let peer = try await host.accept()
-        let accepted = peer.descriptor
-        let before = Self.inode(accepted)
-
-        peer.close()
-
-        #expect(before >= 0)
-        #expect(Self.inode(accepted) != before, "the peer's socket is still open after its close")
-        _ = client
-    }
 
     /// The fake host takes what a client writes while the test reads none of it: the paste is
     /// written on the test's own thread, which waits for its host to read, and a write that waits
@@ -109,11 +97,6 @@ import Testing
         #expect(received == text.utf8.count)
         session.close()
         _ = host
-    }
-
-    private static func inode(_ descriptor: Int32) -> Int64 {
-        var status = stat()
-        return fstat(descriptor, &status) == 0 ? Int64(truncatingIfNeeded: UInt64(status.st_ino)) : -1
     }
 
     /// A runner's door goes on at the 8 s cap until a minute of waits is spent: the open, then 11
