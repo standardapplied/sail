@@ -552,9 +552,14 @@ projects_on() {
 # Every project main holds: acme, beta and gamma, and demo too where main was installed at a
 # release that seeded one by itself.
 every_project() {
-  local run=$1 listed
+  local run=$1 listed name
   listed=$(projects_on "$run" main)
-  [[ " $listed " == *" acme "*" beta "*" gamma "* ]] || listed="main holds '$listed', not acme, beta and gamma"
+  for name in acme beta gamma; do
+    [[ " $listed " == *" $name "* ]] || {
+      echo "main holds '$listed', not acme, beta and gamma"
+      return
+    }
+  done
   echo "$listed"
 }
 

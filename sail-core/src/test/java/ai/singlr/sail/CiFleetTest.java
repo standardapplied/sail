@@ -218,6 +218,33 @@ class CiFleetTest {
   }
 
   @Test
+  void everyProjectIsWhatMainListsWhenItHoldsTheThree() throws Exception {
+    for (var listed : List.of("acme beta gamma", "acme beta demo gamma")) {
+      assertEquals(listed, everyProjectOf(listed), listed);
+    }
+  }
+
+  @Test
+  void everyProjectSaysWhatMainHoldsWhenOneOfTheThreeIsMissing() throws Exception {
+    for (var listed : List.of("acme beta", "acme gamma", "beta gamma", "acmes beta gamma", "")) {
+      assertEquals(
+          "main holds '" + listed + "', not acme, beta and gamma", everyProjectOf(listed), listed);
+    }
+  }
+
+  private String everyProjectOf(String listed) throws Exception {
+    var ended =
+        Child.run(
+            shell(
+                SOURCED
+                    + "projects_on() { echo \"$LISTED\"; } && LISTED=$1 && every_project sourced",
+                SCRIPT.toString(),
+                listed));
+    assertEquals(0, ended.exit(), ended.stdout() + ended.stderr());
+    return ended.stdout().strip();
+  }
+
+  @Test
   void aSpecWrittenFromItsBodyHoldsIt() throws Exception {
     remote(storesTheSpecsBody("cat"));
 
