@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
@@ -25,8 +26,9 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * {@code ci/check}'s split of the tests over CI's shards, in a repository holding the script, a few
  * test classes and their recorded seconds, with {@code mvn} and {@code gh} replaced by scripts that
- * say what they were asked; and over this repository itself, whose every IT class and every test of
- * a split one is in exactly one shard.
+ * say what they were asked; the tests it picks for what a clone changed against its main; and over
+ * this repository itself, whose every IT class and every test of a split one is in exactly one
+ * shard.
  */
 class CiCheckTest {
 
@@ -318,6 +320,76 @@ class CiCheckTest {
     assertEquals("4 LightIT\n", Files.readString(repo.resolve("ci/test-seconds")));
   }
 
+  @Test
+  void aChangedTestThatSortsLastAndIsNoUnitTestLeavesTheChangedClassesTestsToRun()
+      throws Exception {
+    aCloneWhoseMainIsItsOnlyCommit();
+    write("sail-core/src/main/java/a/Foo.java", "class Foo {}\n");
+    write("sail-core/src/test/java/a/BarTest.java", "class BarTest {}\n");
+    write("sail-infra/src/test/java/a/WorkspaceIT.java", "class WorkspaceIT {}\n");
+    executable("bin/mvn", SAID);
+    executable("ci/rules", SAID);
+
+    assertEquals(new Ran(0, "Testing: BarTest,Foo*Test\n", ""), check());
+    assertEquals(
+        "rules check\n"
+            + "mvn -B -q spotless:apply\n"
+            + "mvn -B test -Dtest=BarTest,Foo*Test -Dsurefire.failIfNoSpecifiedTests=false"
+            + " -Djacoco.skip=true\n",
+        Files.readString(repo.resolve("said")));
+  }
+
+  @Test
+  void aChangeOfOnlyTestsThatAreNoUnitTestsHasNothingToTest() throws Exception {
+    aCloneWhoseMainIsItsOnlyCommit();
+    write("sail-infra/src/test/java/a/WorkspaceIT.java", "class WorkspaceIT {}\n");
+    executable("bin/mvn", SAID);
+    executable("ci/rules", SAID);
+
+    assertEquals(
+        new Ran(0, "ci/check: no Java class changed against origin/main; nothing to test.\n", ""),
+        check());
+  }
+
+  @Test
+  void theForksAPersonNamesReachEveryMavenRun() throws Exception {
+    write("sail-infra/target/classes/A.class", "");
+    write("sail-infra/target/jacoco-shard-1.exec", "one");
+    executable("bin/mvn", SAID);
+
+    assertEquals(
+        new Ran(0, "", ""), run(repo, Map.of("SAIL_TEST_FORKS", "4"), "coverage", "sail-infra"));
+    assertEquals(
+        "mvn -Dsail.test.forks=4 -B -pl sail-infra jacoco:report@report"
+            + " jacoco:check@coverage-check\n",
+        Files.readString(repo.resolve("said")));
+  }
+
+  private void aCloneWhoseMainIsItsOnlyCommit() throws Exception {
+    git("init", "-q");
+    git(
+        "-c",
+        "user.name=CI",
+        "-c",
+        "user.email=ci@example.com",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "main");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+  }
+
+  private void git(String... arguments) throws Exception {
+    var command = new ArrayList<>(List.of("git"));
+    command.addAll(List.of(arguments));
+    var builder = new ProcessBuilder(command).directory(repo.toFile());
+    builder.environment().put("GIT_CONFIG_GLOBAL", "/dev/null");
+    builder.environment().put("GIT_CONFIG_NOSYSTEM", "1");
+    var ran = Child.run(builder);
+    assertEquals(0, ran.exit(), String.join(" ", command) + " failed: " + ran.stderr());
+  }
+
   private static TreeMap<String, String> itSources() throws IOException {
     var sources = new TreeMap<String, String>();
     try (var modules = Files.newDirectoryStream(ROOT, "sail-*")) {
@@ -376,9 +448,16 @@ class CiCheckTest {
   }
 
   private static Ran run(Path in, String... arguments) throws IOException, InterruptedException {
+    return run(in, Map.of(), arguments);
+  }
+
+  private static Ran run(Path in, Map<String, String> environment, String... arguments)
+      throws IOException, InterruptedException {
     var command = new ArrayList<>(List.of("bash", in.resolve("ci/check").toString()));
     command.addAll(List.of(arguments));
     var builder = new ProcessBuilder(command);
+    builder.environment().remove("SAIL_TEST_FORKS");
+    builder.environment().putAll(environment);
     builder
         .environment()
         .merge("PATH", in.resolve("bin").toString(), (path, bin) -> bin + ":" + path);

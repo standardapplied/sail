@@ -44,7 +44,7 @@ jobs:
   host:
     name: The darwin sail of this commit
     needs: changes
-    if: needs.changes.outputs.clients == 'true' && !inputs.release
+    if: needs.changes.outputs.mac == 'true' && !inputs.release
     runs-on: blacksmith-6vcpu-macos-15
     timeout-minutes: 30
     steps:
@@ -127,7 +127,7 @@ jobs:
   sailkit-macos:
     name: SailKit on macOS
     needs: [changes, host]
-    if: needs.changes.outputs.clients == 'true' && !inputs.release
+    if: needs.changes.outputs.mac == 'true' && !inputs.release
     runs-on: macos-15
     timeout-minutes: 20
     defaults:
@@ -245,6 +245,18 @@ jobs:
         with:
           path: ~/Library/Caches/org.swift.swiftpm
           key: swiftpm-ios-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift') }}
+
+      # The xcframework comes from Ghostty's own host when the cache above is not restored: one
+      # timed-out download must not fail the lane.
+      - name: Resolve the packages, in three tries at most
+        run: |
+          for try in 1 2 3; do
+            if xcodebuild -resolvePackageDependencies -scheme SailKit-Package \
+              -derivedDataPath "$RUNNER_TEMP/derived"; then
+              exit 0
+            fi
+          done
+          exit 1
 
       - name: Build for an iOS device
         run: |
@@ -387,7 +399,9 @@ jobs:
   # Whether this change can affect the client lanes, as ci/changes decides it for this workflow and
   # CI: clients/ (SailApp's one dependency is ../SailKit by path), this workflow, that script, and
   # what the darwin sail the macOS lanes test against and bundle is built from (the build files and
-  # the Java modules' main sources); the iOS lane's, as its kit output: SailKit, this workflow and
+  # the Java modules' main sources); the macOS lanes', as its mac output: the first three
+  # alone in a pull request, which waits for no Mac on the server's account (SailKit on Linux holds
+  # the wire there), and all of it on a push, so a server change is driven against the app on main; the iOS lane's, as its kit output: SailKit, this workflow and
   # that script alone; the iOS app's, as its phone output: those and SailPhone, the fonts and the terminal's goldens. A job skipped by `if:` reports success, unlike a workflow-level path filter,
   # so a required check is not left waiting. An unknown base (a new branch, a forced push), an
   # empty change and a dispatch run the lanes.
@@ -397,6 +411,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       clients: ${{ steps.diff.outputs.clients }}
+      mac: ${{ steps.diff.outputs.mac }}
       kit: ${{ steps.diff.outputs.kit }}
       phone: ${{ steps.diff.outputs.phone }}
     steps:
@@ -439,7 +454,7 @@ jobs:
   tests:
     name: SailApp suites (shard ${{ matrix.shard }} of 3)
     needs: changes
-    if: ${{ !cancelled() && (inputs.release || needs.changes.outputs.clients == 'true') }}
+    if: ${{ !cancelled() && (inputs.release || needs.changes.outputs.mac == 'true') }}
     runs-on: macos-15
     timeout-minutes: 30
     # The shard count is in the name above and in the Test step: change all three together.
@@ -519,7 +534,7 @@ jobs:
   drive:
     name: SailApp drive (${{ matrix.part }})
     needs: [changes, host]
-    if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.clients == 'true' && needs.host.result == 'success' }}
+    if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.mac == 'true' && needs.host.result == 'success' }}
     runs-on: macos-15
     timeout-minutes: 30
     strategy:
@@ -698,7 +713,7 @@ jobs:
     needs: [changes, host]
     # In a release the host job does not run (the release built its darwin sail), so the app runs
     # on its own condition rather than on the host's success.
-    if: ${{ !cancelled() && (inputs.release || (needs.changes.outputs.clients == 'true' && needs.host.result == 'success')) }}
+    if: ${{ !cancelled() && (inputs.release || (needs.changes.outputs.mac == 'true' && needs.host.result == 'success')) }}
     runs-on: macos-15
     timeout-minutes: 45
     # actions: read, to download the app's zip from the artifact service by its id.
@@ -1081,7 +1096,8 @@ jobs:
   # shipped app all passed, and hands the release the shipped zip's artifact and digest. A job
   # that needs another reads as skipped when that one fails, and a skipped check reads as passing,
   # so this fails unless every part ended as it must: success, or skipped where nothing runs (a
-  # release builds its own darwin sail and drives nothing; a change no client lane reads runs none).
+  # release builds its own darwin sail and drives nothing; a change no macOS lane reads on its event, ci/changes'
+  # mac, runs none: nothing under clients/ on a pull request, whose server is driven on main).
   app:
     name: SailApp on macOS
     needs: [changes, host, tests, drive, shipped]
@@ -1094,7 +1110,7 @@ jobs:
     steps:
       # The drive's two parts each leave a table of figures; the trend reads one a run.
       - name: The drive's figures, both parts
-        if: ${{ !inputs.release && needs.changes.outputs.clients == 'true' }}
+        if: ${{ !inputs.release && needs.changes.outputs.mac == 'true' }}
         continue-on-error: true
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -1102,7 +1118,7 @@ jobs:
           path: ${{ runner.temp }}/figures
 
       - name: Join them as one table
-        if: ${{ !inputs.release && needs.changes.outputs.clients == 'true' }}
+        if: ${{ !inputs.release && needs.changes.outputs.mac == 'true' }}
         run: |
           shopt -s nullglob
           tables=("$RUNNER_TEMP"/figures/*/figures.tsv)
@@ -1111,7 +1127,7 @@ jobs:
           { head -1 "${tables[0]}"; for table in "${tables[@]}"; do tail -n +2 "$table"; done; } > "$RUNNER_TEMP/joined/figures.tsv"
 
       - name: Leave the drive's figures, a small table the trend reads back
-        if: ${{ !inputs.release && needs.changes.outputs.clients == 'true' }}
+        if: ${{ !inputs.release && needs.changes.outputs.mac == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: drive-figures-${{ github.sha }}
@@ -1123,6 +1139,7 @@ jobs:
         env:
           RELEASE: ${{ inputs.release }}
           CLIENTS: ${{ needs.changes.outputs.clients }}
+          MAC: ${{ needs.changes.outputs.mac }}
           CHANGES: ${{ needs.changes.result }}
           HOST: ${{ needs.host.result }}
           TESTS: ${{ needs.tests.result }}
@@ -1130,14 +1147,19 @@ jobs:
           SHIPPED: ${{ needs.shipped.result }}
         run: |
           [[ $CHANGES == success ]] || { echo "::error::What the change touches ended $CHANGES, so the app is not proven."; exit 1; }
-          if [[ $RELEASE != true && $CLIENTS != true ]]; then
-            echo "Nothing the client lanes read changed (ci/changes), so none ran."
-            exit 0
+          wanted_host=success wanted_tests=success wanted_drive=success wanted_shipped=success
+          if [[ $RELEASE == true ]]; then
+            wanted_host=skipped wanted_drive=skipped
+          elif [[ $MAC != true ]]; then
+            wanted_host=skipped wanted_tests=skipped wanted_drive=skipped wanted_shipped=skipped
+            if [[ $CLIENTS == true ]]; then
+              echo "No macOS lane runs for this change on a pull request (ci/changes): it changes the server alone, and the app is driven against this server build on main, after the merge."
+            else
+              echo "Nothing the client lanes read changed (ci/changes), so none is to run."
+            fi
           fi
-          wanted_host=success wanted_drive=success
-          if [[ $RELEASE == true ]]; then wanted_host=skipped wanted_drive=skipped; fi
           failed=0
-          for part in "the darwin sail:$HOST:$wanted_host" "the suites:$TESTS:success" "the drive:$DRIVE:$wanted_drive" "the shipped app:$SHIPPED:success"; do
+          for part in "the darwin sail:$HOST:$wanted_host" "the suites:$TESTS:$wanted_tests" "the drive:$DRIVE:$wanted_drive" "the shipped app:$SHIPPED:$wanted_shipped"; do
             IFS=: read -r name result wanted <<< "$part"
             echo "$name: $result"
             [[ $result == "$wanted" ]] || { echo "::error::$name ended $result, not $wanted, so the app is not proven."; failed=1; }

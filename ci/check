@@ -52,8 +52,16 @@ Usage:
   ci/check base                 print base=<commit> for GITHUB_OUTPUT: where the pull request whose
                                 merge is checked out left main, which every check of what it
                                 changed measures from
+
+SAIL_TEST_FORKS=N runs the tests in N forks, not one per core (surefire's forkCount, sail.test.forks).
 EOF
   exit 2
+}
+
+# Surefire runs one fork per core; SAIL_TEST_FORKS names fewer for a box whose memory cannot hold
+# that many.
+mvn() {
+  command mvn ${SAIL_TEST_FORKS:+"-Dsail.test.forks=$SAIL_TEST_FORKS"} "$@"
 }
 
 upstream_of() {
@@ -454,10 +462,10 @@ changed_tests() {
         [[ -f $path ]] || continue
         local name
         name=$(basename "$path" .java)
-        if [[ $path == */src/test/* ]]; then
-          [[ $name == *Test ]] && echo "$name"
-        else
+        if [[ $path != */src/test/* ]]; then
           echo "${name}*Test"
+        elif [[ $name == *Test ]]; then
+          echo "$name"
         fi
       done \
     | sort -u \

@@ -31,6 +31,7 @@
         <maven-pmd-plugin-version>3.28.0</maven-pmd-plugin-version>
         <pmd-version>7.28.0</pmd-version>
         <archunit-version>1.5.1</archunit-version>
+        <sail.test.forks>1C</sail.test.forks>
 
         <maven.compiler.source>25</maven.compiler.source>
         <maven.compiler.target>25</maven.compiler.target>
@@ -265,8 +266,8 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.4</version>
                 <configuration>
-                    <!-- one fork per core: each class runs in some fork, so classes share no state -->
-                    <forkCount>1C</forkCount>
+                    <!-- one fork per core (sail.test.forks): each class runs in some fork, so classes share no state -->
+                    <forkCount>${sail.test.forks}</forkCount>
                     <reuseForks>true</reuseForks>
                     <properties>
                         <configurationParameters>junit.jupiter.execution.parallel.enabled = true</configurationParameters>

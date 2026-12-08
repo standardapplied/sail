@@ -6030,7 +6030,13 @@ is skipped. Goldens are recorded only by the workflow's `record-goldens`
 input, never by a pull request's run. This job and the SailKit jobs run only when `clients/`, the
 workflow, or what the darwin `sail` is built from (the build files and the Java modules' main
 sources) changed (`ci/changes`; a job skipped by `if:` reports success, so no required check waits
-on it).
+on it). A pull request waits for no Mac on the server's account: its macOS jobs (`host`, SailKit on
+macOS, the suites, the drive, the shipped app) run only when it touches `clients/`, the workflow
+or `ci/changes` (`ci/changes`' `mac`), so one that changes the server alone runs SailKit on
+Linux, which holds the wire to the recorded goldens, and `SailApp on macOS` passes saying that
+the app is driven against that server on main; it passes so only when every part was skipped and
+`mac` is false. A push to main runs the macOS jobs on a server change too, so every server change
+is driven against the app once, after the merge: main's Clients run is the verdict to read.
 A release calls the workflow for this job alone (`release.yml`'s `app`): its app bundles the
 `sail-darwin-arm64` the release built and signed in the same run, used only once its sha256 is the
 published one and its cosign signature is `release.yml`'s at that tag, so the app and the release
@@ -6180,7 +6186,8 @@ jobs:
   took 14 s over the tree where mawk takes 2.
 - **The unit verdict is one job per module.** The reactor's modules ran in series; as a matrix,
   the slowest module bounds the verdict, not their sum. Surefire runs one fork per core
-  (`forkCount=1C` in the root pom), so a test that cannot share a runner with another class
+  (`sail.test.forks`, `1C` in the root pom; `SAIL_TEST_FORKS` hands `ci/check` another for a
+  box with less memory), so a test that cannot share a runner with another class
   belongs to a fork of its own, not to a slower suite. Every failsafe job passes
   `-Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true
   -Dspotless.check.skip=true -Dpmd.skip=true -Dcpd.skip=true`, and every other build that is not
