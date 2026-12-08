@@ -95,28 +95,48 @@ import Testing
         let listener = try HeldListener.loopback()
         let start = try HeldStart()
         defer { start.release() }
-        let answer = try await start.closing(listener)
+        let answer = try await start.closing {
+            listener.close()
+            return Result { () throws(TerminalError) in
+                _ = try Socket.connect(to: .tcp(host: "127.0.0.1", port: listener.port), timeout: Patience.answer)
+            }
+        }
         #expect(throws: TerminalError.self, "the listener took a connection after its close") { try answer.get() }
     }
 
-    /// `listener` closed, then connected to, on a thread of its own.
+    #if canImport(Darwin)
+    /// The same for a fake's end of a connection: macOS refuses an option on a unix socket whose
+    /// peer has closed it, and not while a copy of the peer's descriptor is open in a process being
+    /// started, so the fake's close waits for the start.
+    @Test func aPeerClosedWhileAProcessStartsIsEndedForItsClient() async throws {
+        let host = try FakeHost()
+        let client = try Connection.connect(to: host.address, timeout: Patience.answer)
+        let peer = try await host.accept()
+        let start = try HeldStart()
+        defer { start.release() }
+        let answer = try await start.closing {
+            peer.close()
+            return Result { () throws(TerminalError) in try client.paced() }
+        }
+        #expect(throws: TerminalError.self, "the client was not told its peer closed") { try answer.get() }
+    }
+    #endif
+
+    /// `work` run on a thread of its own, its answer kept.
     final class Closing: Sendable {
-        private let answered = Mutex<Result<Socket, TerminalError>?>(nil)
+        private let answered = Mutex<Result<Void, TerminalError>?>(nil)
         private let ended = DispatchSemaphore(value: 0)
 
-        init(_ listener: HeldListener) {
+        init(_ work: @escaping @Sendable () -> Result<Void, TerminalError>) {
             Thread { [self] in
-                listener.close()
-                let answer = Result { () throws(TerminalError) in
-                    try Socket.connect(to: .tcp(host: "127.0.0.1", port: listener.port), timeout: Patience.answer)
-                }
+                let answer = work()
                 answered.withLock { $0 = answer }
                 ended.signal()
             }.start()
         }
 
-        /// The connect's answer, waited for at most a glance.
-        var answer: Result<Socket, TerminalError>? {
+        /// The answer, waited for at most a glance.
+        var answer: Result<Void, TerminalError>? {
             if let answer = answered.withLock({ $0 }) { return answer }
             _ = ended.wait(timeout: .now() + .milliseconds(Int(glance)))
             return answered.withLock { $0 }
@@ -135,9 +155,8 @@ import Testing
         private let released = Mutex(false)
         private let step = Mutex(Step.unstarted)
 
-        /// Before the start; until it has opened its standard output; then while `listener` is
-        /// closed and connected to, as long as the close has not ended or waited; then after `held`
-        /// was opened.
+        /// Before the start; until it has opened its standard output; then while the work runs, as
+        /// long as it has not ended or waited for the start; then after `held` was opened.
         private enum Step {
             case unstarted
             case holding
@@ -158,13 +177,13 @@ import Testing
             }
         }
 
-        /// `listener` closed while the start holds this process's descriptors, then connected to:
-        /// the connect's answer. `held` is opened once the close has ended or waits for the start.
+        /// `work` run while the start holds this process's descriptors: its answer. `held` is opened
+        /// once the work has ended or waits for the start.
         /// Every step, the start first, runs on one thread of its own, never on the shared pool:
         /// tests there that close a listener or start a process wait for the start meanwhile, and a
         /// step that waited for a pool thread could wait for them for ever.
-        func closing(_ listener: HeldListener) async throws -> Result<Socket, TerminalError> {
-            try await untilCancelled("the start, its close or the connect after never ended") { [self] () -> Result<Socket, TerminalError>? in
+        func closing(_ work: @escaping @Sendable () -> Result<Void, TerminalError>) async throws -> Result<Void, TerminalError> {
+            try await untilCancelled("the start, its close or the connect after never ended") { [self] () -> Result<Void, TerminalError>? in
                 switch step.withLock({ $0 }) {
                 case .unstarted:
                     step.withLock { $0 = .holding }
@@ -173,7 +192,7 @@ import Testing
                     var byte: UInt8 = 0
                     if read(through, &byte, 1) < 0, errno == EAGAIN {
                         let waits = TestSpawn.waits
-                        let closing = Closing(listener)
+                        let closing = Closing(work)
                         step.withLock { $0 = .closing(closing, waits: waits) }
                     } else if ended.wait(timeout: .now() + .milliseconds(Int(glance))) == .success {
                         throw HostError("the start ended before it opened its output: \(String(describing: spawned.withLock { $0 }))")
