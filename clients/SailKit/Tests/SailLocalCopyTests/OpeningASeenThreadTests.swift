@@ -24,6 +24,7 @@ import Testing
                 for row in rows { try writer.put(page(1 ... Self.messages, in: row.id), in: row.id, at: Cursor(3)) }
             }
         }
+        print("OpeningASeenThreadTests filled \(Self.channels * Self.threads * Self.messages) messages")
         return disk
     }
 
