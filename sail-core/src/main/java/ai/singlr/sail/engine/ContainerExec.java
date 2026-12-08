@@ -131,8 +131,19 @@ public final class ContainerExec {
    * @return an unmodifiable command list ready for {@link ShellExec#exec}
    */
   public static List<String> asRoot(String containerName, List<String> args) {
+    return asRoot(containerName, Map.of(), args);
+  }
+
+  /**
+   * As {@link #asRoot(String, List)}, additionally exporting {@code env} into the container process
+   * via {@code --env}.
+   */
+  public static List<String> asRoot(
+      String containerName, Map<String, String> env, List<String> args) {
     NameValidator.requireValidProjectName(containerName);
-    var prefix = List.of("incus", "exec", containerName, "--");
+    var prefix = new ArrayList<String>(List.of("incus", "exec", containerName));
+    env.forEach((key, value) -> prefix.addAll(List.of("--env", key + "=" + value)));
+    prefix.add("--");
     return Stream.concat(prefix.stream(), args.stream()).toList();
   }
 

@@ -353,14 +353,8 @@ public final class Banner {
       w = Math.max(w, rowWidth("Disk:", config.resources().disk()));
     }
     if (config.runtimes() != null) {
-      if (config.runtimes().jdk() > 0) {
-        w = Math.max(w, rowWidth("JDK:", String.valueOf(config.runtimes().jdk())));
-      }
-      if (config.runtimes().node() != null) {
-        w = Math.max(w, rowWidth("Node:", config.runtimes().node()));
-      }
-      if (config.runtimes().maven() != null) {
-        w = Math.max(w, rowWidth("Maven:", config.runtimes().maven()));
+      for (var entry : config.runtimes().entries().entrySet()) {
+        w = Math.max(w, rowWidth(entry.getKey() + ":", runtimeValue(entry.getValue())));
       }
     }
     if (config.repos() != null) {
@@ -403,18 +397,9 @@ public final class Banner {
     labelRow(out, ansi, w, "Status:", statusText, null, null);
     emptyRow(out, ansi, w);
 
-    if (config.runtimes() != null
-        && (config.runtimes().jdk() > 0
-            || config.runtimes().node() != null
-            || config.runtimes().maven() != null)) {
-      if (config.runtimes().jdk() > 0) {
-        labelRow(out, ansi, w, "JDK:", String.valueOf(config.runtimes().jdk()), null, null);
-      }
-      if (config.runtimes().node() != null) {
-        labelRow(out, ansi, w, "Node:", config.runtimes().node(), null, null);
-      }
-      if (config.runtimes().maven() != null) {
-        labelRow(out, ansi, w, "Maven:", config.runtimes().maven(), null, null);
+    if (config.runtimes() != null && !config.runtimes().isEmpty()) {
+      for (var entry : config.runtimes().entries().entrySet()) {
+        labelRow(out, ansi, w, entry.getKey() + ":", runtimeValue(entry.getValue()), null, null);
       }
       emptyRow(out, ansi, w);
     }
@@ -1338,6 +1323,13 @@ public final class Banner {
     var gap = LABEL_COL - label.length();
     if (gap < 1) gap = 1;
     return 2 + label.length() + gap + Strings.columns(value);
+  }
+
+  private static String runtimeValue(ProjectDefinition.Runtime runtime) {
+    if (runtime.version() != null) {
+      return runtime.version();
+    }
+    return runtime.isApt() ? "apt" : "script";
   }
 
   private static String serviceValue(Map.Entry<String, ProjectDefinition.Service> entry) {

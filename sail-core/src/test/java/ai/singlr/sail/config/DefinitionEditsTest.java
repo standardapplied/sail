@@ -275,4 +275,36 @@ class DefinitionEditsTest {
             () -> DefinitionEdits.mergeResources(current, null, null, " "));
     assertTrue(diskEx.getMessage().contains("disk"));
   }
+
+  @Test
+  void addAndRemoveRuntimeKeepOrderAndValidatePresence() {
+    var bun = RuntimeCatalog.recipe("bun", "1.3.3");
+    var jdk = RuntimeCatalog.recipe("jdk", "26");
+    var base = parse(MINIMAL_YAML);
+
+    var withBun = DefinitionEdits.addRuntime(base, "bun", bun);
+    assertNull(base.runtimes(), "original definition is untouched");
+    assertEquals(List.of("bun"), List.copyOf(withBun.runtimes().entries().keySet()));
+
+    var withBoth = DefinitionEdits.addRuntime(withBun, "jdk", jdk);
+    assertEquals(List.of("bun", "jdk"), List.copyOf(withBoth.runtimes().entries().keySet()));
+
+    assertEquals(
+        "Runtime 'bun' already exists.",
+        assertThrows(
+                IllegalStateException.class, () -> DefinitionEdits.addRuntime(withBoth, "bun", bun))
+            .getMessage());
+
+    var onlyJdk = DefinitionEdits.removeRuntime(withBoth, "bun");
+    assertEquals(List.of("jdk"), List.copyOf(onlyJdk.runtimes().entries().keySet()));
+
+    var cleared = DefinitionEdits.removeRuntime(onlyJdk, "jdk");
+    assertNull(cleared.runtimes(), "removing the last runtime unsets the section");
+
+    assertEquals(
+        "Runtime 'bun' not found.",
+        assertThrows(
+                IllegalStateException.class, () -> DefinitionEdits.removeRuntime(cleared, "bun"))
+            .getMessage());
+  }
 }

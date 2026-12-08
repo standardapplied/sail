@@ -51,6 +51,37 @@ public final class DefinitionEdits {
   }
 
   /**
+   * Returns a copy of {@code config} with {@code runtime} added after those it holds, in their
+   * order. Throws if the name already exists.
+   */
+  public static ProjectDefinition addRuntime(
+      ProjectDefinition config, String runtimeName, ProjectDefinition.Runtime runtime) {
+    var runtimes =
+        config.runtimes() != null
+            ? new LinkedHashMap<>(config.runtimes().entries())
+            : new LinkedHashMap<String, ProjectDefinition.Runtime>();
+    if (runtimes.containsKey(runtimeName)) {
+      throw new IllegalStateException("Runtime '" + runtimeName + "' already exists.");
+    }
+    runtimes.put(runtimeName, runtime);
+    return config.withRuntimes(new ProjectDefinition.Runtimes(runtimes));
+  }
+
+  /** Returns a copy of {@code config} with the runtime removed. Throws if it does not exist. */
+  public static ProjectDefinition removeRuntime(ProjectDefinition config, String runtimeName) {
+    var runtimes =
+        config.runtimes() != null
+            ? new LinkedHashMap<>(config.runtimes().entries())
+            : new LinkedHashMap<String, ProjectDefinition.Runtime>();
+    if (!runtimes.containsKey(runtimeName)) {
+      throw new IllegalStateException("Runtime '" + runtimeName + "' not found.");
+    }
+    runtimes.remove(runtimeName);
+    return config.withRuntimes(
+        runtimes.isEmpty() ? null : new ProjectDefinition.Runtimes(runtimes));
+  }
+
+  /**
    * Returns a copy of {@code config} with the repo added after those it holds; one at a path held
    * already is refused when the edit is checked whole.
    */

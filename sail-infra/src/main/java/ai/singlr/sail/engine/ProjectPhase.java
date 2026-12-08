@@ -28,14 +28,14 @@ public enum ProjectPhase {
   PODMAN_INSTALLED,
   /** Testcontainers environment variables configured for the dev user. */
   TESTCONTAINERS_CONFIGURED,
-  /** JDK installed at the version the definition's runtimes name. */
-  JDK_INSTALLED,
-  /** Node.js installed at the version the definition's runtimes name. */
-  NODE_INSTALLED,
   /** Git configured with this box's identity and the forge credentials. */
   GIT_CONFIGURED,
-  /** Maven installed at the version the definition's runtimes name. */
-  MAVEN_INSTALLED,
+  /**
+   * Runtimes installed (apt packages and install scripts) in the definition's order. Runs after
+   * packages and before {@link #REPOS_CLONED} writes any builder git tokens into the container, so
+   * install scripts run with network access and with nobody's credentials on disk.
+   */
+  RUNTIMES_INSTALLED,
   /** Source repositories cloned into ~/workspace/. */
   REPOS_CLONED,
   /** The project's shared files, from the catalog's file store, pushed into ~/workspace/. */

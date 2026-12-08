@@ -8,6 +8,7 @@ package ai.singlr.sail.config;
 import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.engine.NameValidator;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -342,35 +343,193 @@ public record ProjectDefinition(
     }
   }
 
-  public record Runtimes(int jdk, String node, String maven) {
-    static Runtimes fromMap(Map<String, Object> map) {
-      Fields.only(map, "runtimes", List.of("jdk", "node", "maven"));
-      var jdk = Fields.integer(map, "jdk", "runtimes.jdk");
-      if (jdk != null && jdk < 1) {
+  /**
+   * One runtime declared under {@code runtimes.<name>}: either an Ubuntu package ({@code apt}) or
+   * an install script ({@code install}, optionally pinned by {@code version} and probed by {@code
+   * check}).
+   */
+  public record Runtime(String apt, String version, String install, String check) {
+
+    /** An apt-managed runtime installing the Debian/Ubuntu package {@code pkg}. */
+    public static Runtime apt(String pkg) {
+      return new Runtime(pkg, null, null, null);
+    }
+
+    /** A scripted runtime with optional {@code version} and {@code check} command. */
+    public static Runtime script(String version, String install, String check) {
+      return new Runtime(null, version, install, check);
+    }
+
+    /** Whether this runtime installs an Ubuntu package via apt rather than running a script. */
+    public boolean isApt() {
+      return apt != null;
+    }
+
+    static Runtime fromMap(String field, Map<String, Object> block) {
+      Fields.only(block, field, List.of("apt", "install", "version", "check"));
+      var apt = Fields.text(block, "apt", field + ".apt");
+      var install = Fields.text(block, "install", field + ".install");
+      if (apt != null && install != null) {
+        throw new IllegalArgumentException(field + " cannot set both apt and install: choose one.");
+      }
+      if (apt == null && install == null) {
+        throw new IllegalArgumentException(field + " must set apt or install.");
+      }
+      if (apt != null) {
+        return parseApt(field, block, apt);
+      }
+      return parseScript(field, block, install);
+    }
+
+    private static Runtime parseApt(String field, Map<String, Object> block, String apt) {
+      NameValidator.requireValidAptPackage(apt, field + ".apt");
+      if (block.get("version") != null) {
         throw new IllegalArgumentException(
-            "runtimes.jdk must be a JDK major version such as 25, got: " + jdk);
+            field
+                + ".version cannot be set with apt: Ubuntu's repository supplies the package"
+                + " version.");
       }
-      var node = toVersionString(map.get("node"), "runtimes.node");
-      var maven = toVersionString(map.get("maven"), "runtimes.maven");
-      if (node != null) {
-        NameValidator.requireValidVersion(node, "runtimes.node");
+      if (block.get("check") != null) {
+        throw new IllegalArgumentException(
+            field + ".check cannot be set with apt: dpkg checks whether the package is installed.");
       }
-      if (maven != null) {
-        NameValidator.requireValidVersion(maven, "runtimes.maven");
+      return Runtime.apt(apt);
+    }
+
+    private static Runtime parseScript(String field, Map<String, Object> block, String install) {
+      if (install.isBlank()) {
+        throw new IllegalArgumentException(field + ".install must not be blank.");
       }
-      return new Runtimes(jdk == null ? 0 : jdk, node, maven);
+      var bytes = install.getBytes(StandardCharsets.UTF_8).length;
+      if (bytes > Runtimes.MAX_INSTALL_SCRIPT_BYTES) {
+        throw new IllegalArgumentException(
+            field
+                + ".install is "
+                + bytes
+                + " bytes; the limit is "
+                + Runtimes.MAX_INSTALL_SCRIPT_BYTES
+                + " bytes.");
+      }
+      var version = Runtimes.toVersionString(block.get("version"), field + ".version");
+      if (version != null) {
+        NameValidator.requireValidVersion(version, field + ".version");
+      }
+      var check = Fields.text(block, "check", field + ".check");
+      if (check != null) {
+        validateCheck(field + ".check", check);
+      }
+      return Runtime.script(version, install, check);
+    }
+
+    private static void validateCheck(String field, String check) {
+      if (check.isBlank()) {
+        throw new IllegalArgumentException(field + " must not be blank.");
+      }
+      if (check.length() > Runtimes.MAX_CHECK_LENGTH) {
+        throw new IllegalArgumentException(
+            field
+                + " is "
+                + check.length()
+                + " characters; the limit is "
+                + Runtimes.MAX_CHECK_LENGTH
+                + ".");
+      }
+      if (check
+          .codePoints()
+          .anyMatch(cp -> Character.isISOControl(cp) || cp == '\u2028' || cp == '\u2029')) {
+        throw new IllegalArgumentException(
+            field + " must be one command line with no line breaks or control characters.");
+      }
     }
 
     public Map<String, Object> toMap() {
       var map = new LinkedHashMap<String, Object>();
-      if (jdk > 0) map.put("jdk", jdk);
-      if (node != null) map.put("node", node);
-      if (maven != null) map.put("maven", maven);
+      if (apt != null) map.put("apt", apt);
+      if (version != null) map.put("version", version);
+      if (install != null) map.put("install", install);
+      if (check != null) map.put("check", check);
+      return map;
+    }
+  }
+
+  /**
+   * The runtimes declared for a project, in the order they run during provisioning. Every runtime
+   * is an entry of {@link #entries}; reading an older stored definition whose {@code jdk}, {@code
+   * node}, or {@code maven} key holds a scalar expands it via {@link RuntimeCatalog}.
+   */
+  public record Runtimes(Map<String, Runtime> entries) {
+
+    /** The most runtimes a single project definition may declare. */
+    public static final int MAX_RUNTIMES = 32;
+
+    /** The largest UTF-8 byte length allowed for a runtime's {@code install} script. */
+    public static final int MAX_INSTALL_SCRIPT_BYTES = 16 * 1024;
+
+    /** The longest {@code check} command line allowed for a runtime. */
+    public static final int MAX_CHECK_LENGTH = 1024;
+
+    private static final List<String> LEGACY_SCALAR_KEYS = List.of("jdk", "node", "maven");
+
+    public Runtimes {
+      entries =
+          entries == null || entries.isEmpty()
+              ? Map.of()
+              : Collections.unmodifiableMap(new LinkedHashMap<>(entries));
+    }
+
+    /** Whether no runtimes are declared. */
+    public boolean isEmpty() {
+      return entries.isEmpty();
+    }
+
+    static Runtimes fromMap(Map<String, Object> map) {
+      if (map.size() > MAX_RUNTIMES) {
+        throw new IllegalArgumentException(
+            "runtimes has " + map.size() + " runtimes; the limit is " + MAX_RUNTIMES + ".");
+      }
+      var entries = new LinkedHashMap<String, Runtime>();
+      for (var entry : map.entrySet()) {
+        var key = entry.getKey();
+        NameValidator.requireValidRuntimeName(key);
+        var field = "runtimes." + key;
+        var value = entry.getValue();
+        if (value instanceof Map<?, ?>) {
+          entries.put(key, Runtime.fromMap(field, Fields.asMap(value, field)));
+        } else if (LEGACY_SCALAR_KEYS.contains(key)) {
+          if (value == null) {
+            continue;
+          }
+          entries.put(key, expandLegacyScalar(map, key, field, value));
+        } else {
+          throw new IllegalArgumentException(field + " takes apt or install.");
+        }
+      }
+      return new Runtimes(entries);
+    }
+
+    private static Runtime expandLegacyScalar(
+        Map<String, Object> map, String key, String field, Object value) {
+      if ("jdk".equals(key)) {
+        var jdk = Fields.integer(map, "jdk", "runtimes.jdk");
+        if (jdk < 1) {
+          throw new IllegalArgumentException(
+              "runtimes.jdk must be a JDK major version such as 25, got: " + jdk);
+        }
+        return RuntimeCatalog.recipe(key, String.valueOf(jdk));
+      }
+      var version = toVersionString(value, field);
+      NameValidator.requireValidVersion(version, field);
+      return RuntimeCatalog.recipe(key, version);
+    }
+
+    public Map<String, Object> toMap() {
+      var map = new LinkedHashMap<String, Object>();
+      entries.forEach((name, runtime) -> map.put(name, runtime.toMap()));
       return map;
     }
 
     /** A version written as a number or as text, as text; null when unset. */
-    private static String toVersionString(Object val, String field) {
+    static String toVersionString(Object val, String field) {
       return switch (val) {
         case null -> null;
         case Integer n -> String.valueOf(n);
@@ -868,6 +1027,22 @@ public record ProjectDefinition(
   public Duration lifetimeFor(Lane lane) {
     var bounded = agent != null && agent.guardrails() != null || lane == Lane.REVIEW;
     return bounded ? Guardrails.parseDuration(guardrailsFor(lane).maxDuration()) : null;
+  }
+
+  /** This definition with {@code runtimes} as its runtimes section. */
+  public ProjectDefinition withRuntimes(Runtimes runtimes) {
+    return new ProjectDefinition(
+        name,
+        description,
+        resources,
+        image,
+        packages,
+        runtimes,
+        repos,
+        services,
+        processes,
+        agent,
+        pipeline);
   }
 
   /** This definition with {@code services} as its services section. */

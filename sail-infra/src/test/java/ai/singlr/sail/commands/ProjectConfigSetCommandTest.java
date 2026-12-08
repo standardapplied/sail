@@ -131,6 +131,29 @@ class ProjectConfigSetCommandTest {
         run.err());
   }
 
+  @Test
+  void runtimesSectionAcceptsAptAndScriptedRuntimesAndRefusesInvalidEntries() {
+    var json =
+        """
+        {
+          "ripgrep": {"apt": "ripgrep"},
+          "bun": {"version": "1.3.3", "install": "install-bun", "check": "bun --version"}
+        }
+        """;
+    var ok = set("", "acme", "runtimes", json);
+
+    assertEquals(0, ok.exit(), ok.err());
+    assertEquals(
+        ProjectDefinition.Runtime.apt("ripgrep"), acme().runtimes().entries().get("ripgrep"));
+    assertEquals(
+        ProjectDefinition.Runtime.script("1.3.3", "install-bun", "bun --version"),
+        acme().runtimes().entries().get("bun"));
+
+    var bad = set("", "acme", "runtimes", "{\"bun\": \"1.3.3\"}");
+    assertEquals(1, bad.exit());
+    assertEquals("  ✗ runtimes.bun takes apt or install.\n", bad.err());
+  }
+
   private CommandRun set(String stdin, String... args) {
     return CommandRun.of(
         new ProjectConfigSetCommand(

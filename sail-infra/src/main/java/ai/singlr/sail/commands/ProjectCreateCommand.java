@@ -8,6 +8,7 @@ package ai.singlr.sail.commands;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.config.ProjectDefinitionJson;
+import ai.singlr.sail.config.RuntimeCatalog;
 import ai.singlr.sail.engine.Banner;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.NameValidator;
@@ -67,14 +68,10 @@ public final class ProjectCreateCommand implements Runnable {
   @Option(names = "--disk", description = "Disk (default 50GB).")
   private String disk;
 
-  @Option(names = "--jdk", description = "JDK major version.")
-  private Integer jdk;
-
-  @Option(names = "--node", description = "Node.js version.")
-  private String node;
-
-  @Option(names = "--maven", description = "Maven version.")
-  private String maven;
+  @Option(
+      names = "--runtime",
+      description = "A starter runtime from the catalog as <name>=<version>. Repeatable.")
+  private List<String> runtimes;
 
   @Option(
       names = "--repo",
@@ -203,9 +200,7 @@ public final class ProjectCreateCommand implements Runnable {
         || cpu != null
         || memory != null
         || disk != null
-        || jdk != null
-        || node != null
-        || maven != null
+        || runtimes != null
         || repos != null
         || services != null
         || agent != null;
@@ -217,10 +212,7 @@ public final class ProjectCreateCommand implements Runnable {
           "Name the project to create, or pass its definition with --definition -.");
     }
     NameValidator.requireNewProjectName(name);
-    var runtimes =
-        jdk != null || node != null || maven != null
-            ? new ProjectDefinition.Runtimes(jdk == null ? 0 : jdk, node, maven)
-            : null;
+    var parsedRuntimes = runtimes == null || runtimes.isEmpty() ? null : parseRuntimes(runtimes);
     return new ProjectDefinition(
         name,
         description,
@@ -230,7 +222,7 @@ public final class ProjectCreateCommand implements Runnable {
             disk == null ? "50GB" : ProjectDefinition.normalizeSize(disk)),
         image == null ? DEFAULT_IMAGE : image,
         null,
-        runtimes,
+        parsedRuntimes,
         repos == null
             ? null
             : repos.stream()
@@ -242,6 +234,19 @@ public final class ProjectCreateCommand implements Runnable {
         null,
         agentNamed(agent == null ? Harnesses.DEFAULT.yamlName() : agent),
         null);
+  }
+
+  private static ProjectDefinition.Runtimes parseRuntimes(List<String> specs) {
+    var chosen = new LinkedHashMap<String, ProjectDefinition.Runtime>();
+    for (var spec : specs) {
+      var parsed = RuntimeCatalog.parse(spec);
+      if (chosen.containsKey(parsed.name())) {
+        throw new IllegalArgumentException(
+            "Runtime '" + parsed.name() + "' was given more than once.");
+      }
+      chosen.put(parsed.name(), parsed.runtime());
+    }
+    return new ProjectDefinition.Runtimes(chosen);
   }
 
   /** The services {@code named} presets give, each at its version when one is named. */
@@ -338,25 +343,6 @@ public final class ProjectCreateCommand implements Runnable {
     var resources = new ProjectDefinition.Resources(cpu, memory, disk);
 
     out.println();
-    out.println(ansi.string("  @|bold Runtimes|@"));
-    var jdkStr =
-        ConsoleHelper.promptWithDefault(out, ansi, "JDK major version (blank to skip)", "25");
-    int jdk;
-    try {
-      jdk = jdkStr.isEmpty() ? 0 : Integer.parseInt(jdkStr);
-    } catch (NumberFormatException e) {
-      jdk = 25;
-    }
-    var nodeStr = ConsoleHelper.promptWithDefault(out, ansi, "Node.js version (blank to skip)", "");
-    var maven =
-        ConsoleHelper.promptWithDefault(out, ansi, "Maven version (blank to skip)", "3.9.14");
-    ProjectDefinition.Runtimes runtimes = null;
-    var nodeVersion = nodeStr.isEmpty() ? null : nodeStr;
-    if (jdk > 0 || nodeVersion != null || !maven.isEmpty()) {
-      runtimes = new ProjectDefinition.Runtimes(jdk, nodeVersion, maven.isEmpty() ? null : maven);
-    }
-
-    out.println();
     List<ProjectDefinition.Repo> repos = null;
     if (ConsoleHelper.confirmNo("Add repositories to clone?")) {
       repos = new ArrayList<>();
@@ -394,7 +380,7 @@ public final class ProjectCreateCommand implements Runnable {
       services = null;
     }
 
-    var processes = promptApp(out, ansi, runtimes, repos);
+    var processes = promptApp(out, ansi, repos);
 
     out.println();
     var agent = promptAgent(out, ansi);
@@ -405,7 +391,7 @@ public final class ProjectCreateCommand implements Runnable {
         resources,
         DEFAULT_IMAGE,
         null,
-        runtimes,
+        null,
         repos,
         services,
         processes,
@@ -414,18 +400,12 @@ public final class ProjectCreateCommand implements Runnable {
   }
 
   /**
-   * Asks for the app the project runs, when a runtime implies one: the command that starts it and
-   * the port it listens on, which the portal forwards and opens. It runs from the first repo's
-   * folder. Null when no runtime implies an app or the command is left blank.
+   * Asks for the app the project runs: the command that starts it and the port it listens on, which
+   * the portal forwards and opens. It runs from the first repo's folder. Null when the command is
+   * left blank.
    */
   static Map<String, ProjectDefinition.Process> promptApp(
-      PrintStream out,
-      Ansi ansi,
-      ProjectDefinition.Runtimes runtimes,
-      List<ProjectDefinition.Repo> repos) {
-    if (runtimes == null || (runtimes.node() == null && runtimes.jdk() == 0)) {
-      return null;
-    }
+      PrintStream out, Ansi ansi, List<ProjectDefinition.Repo> repos) {
     out.println();
     out.println(ansi.string("  @|bold App|@ @|faint (the portal brings it up and opens it)|@"));
     var command =
@@ -433,8 +413,7 @@ public final class ProjectCreateCommand implements Runnable {
     if (command.isBlank()) {
       return null;
     }
-    var conventional = runtimes.node() != null ? 3000 : 8080;
-    var port = promptInt(out, ansi, "Port it listens on", conventional);
+    var port = promptInt(out, ansi, "Port it listens on", 8080);
     var workdir = repos == null || repos.isEmpty() ? null : repos.getFirst().path();
     return Map.of("app", new ProjectDefinition.Process(command, workdir, port, Map.of()));
   }

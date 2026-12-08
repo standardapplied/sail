@@ -866,9 +866,9 @@ class WorkspaceIT extends AbstractIncusIT {
 
   /**
    * The chain the GCP proof could not reach, on a real Incus with a repo server that refuses
-   * anonymous reads: the real provisioner, resumed at the clone, fails at step 13 with no token;
-   * with a token stored, Build Again resumes there with twelve kept, clones with it, and the
-   * template is built holding none of it.
+   * anonymous reads: the real provisioner, resumed at the clone, fails at step 11 with no token;
+   * with a token stored, Build Again resumes there with ten kept, clones with it, and the template
+   * is built holding none of it.
    */
   @Test
   void aRefusedCloneThenAStoredTokenResumesAtTheCloneAndEndsBuilt(@TempDir Path dir)
@@ -919,7 +919,7 @@ class WorkspaceIT extends AbstractIncusIT {
     var earlier =
         new ProvisionTracker<>(ProjectPhase.class, progress, false)
             .load(ProjectProvisioner.inputs(config, Optional.empty()));
-    earlier.advance(ProjectPhase.MAVEN_INSTALLED);
+    earlier.advance(ProjectPhase.RUNTIMES_INSTALLED);
     var hostYaml =
         new HostYaml(
             "dir", BASE_POOL, null, "incusbr0", "default", "ubuntu/24.04", "6.0", null, null);
@@ -961,10 +961,10 @@ class WorkspaceIT extends AbstractIncusIT {
     var built = builds.status(config);
 
     assertEquals(TemplateRecord.Outcome.FAILED, refused.outcome(), String.valueOf(refused));
-    assertEquals(13, refused.step());
+    assertEquals(11, refused.step());
     assertEquals(
         TemplateRecord.Outcome.BUILT, built.build().orElseThrow().outcome(), String.valueOf(built));
-    assertEquals(12, built.build().orElseThrow().kept());
+    assertEquals(10, built.build().orElseThrow().kept());
     assertTrue(pulled(PROJECT, "/srv/seen").contains("tok-private"), "cloned with the token");
     var version = built.current().orElseThrow().version();
     assertEquals(null, inSnapshot(version, "/home/dev/.git-credentials"));
@@ -2483,6 +2483,122 @@ class WorkspaceIT extends AbstractIncusIT {
     assertEquals("dev-marker\n", pulled(third.instance(), "/home/dev/edit-marker"));
     assertEquals("root-marker\n", pulled(third.instance(), "/etc/sail-edit-marker"));
     assertEquals("v3", rebuild().version(), "with no edit open a build is accepted");
+  }
+
+  /**
+   * A scripted runtime installs into the template through the real provisioner and {@code
+   * RuntimeInstaller}, reaches a workspace cloned from the new snapshot, and on a rebuild with a
+   * changed definition its {@code check} skips re-running the script so the marker still has one
+   * line.
+   */
+  @Test
+  void aScriptedRuntimeInstallsIntoTheTemplateAndItsCheckSkipsItOnRebuild(@TempDir Path dir)
+      throws Exception {
+    var runtime =
+        ProjectDefinition.Runtime.script(
+            "1.0",
+            "mkdir -p /usr/local/share && printf '%s=%s\\n' \"$RUNTIME\" \"$VERSION\" >>"
+                + " /usr/local/share/sail-it-marker",
+            "cat /usr/local/share/sail-it-marker");
+    var firstConfig =
+        new ProjectDefinition(
+            PROJECT,
+            "Scripted runtime v1",
+            new ProjectDefinition.Resources(2, "2GB", "10GB"),
+            null,
+            null,
+            new ProjectDefinition.Runtimes(Map.of("marker", runtime)),
+            null,
+            null,
+            null,
+            null,
+            null);
+    var hostYaml =
+        new HostYaml(
+            "dir", BASE_POOL, null, "incusbr0", "default", "ubuntu/24.04", "6.0", null, null);
+    var progress = dir.resolve("template-provision-state.yaml");
+    new ProvisionTracker<>(ProjectPhase.class, progress, false)
+        .load(ProjectProvisioner.inputs(firstConfig, Optional.empty()))
+        .advance(ProjectPhase.GIT_CONFIGURED);
+    var logged = new ArrayList<Exception>();
+    var builds = service(dir, logged);
+    var none = CheckedTokens.of(firstConfig, Optional.of("ada"), Map.of(), u -> false, Map.of());
+
+    asAda(
+        () ->
+            builds.start(
+                firstConfig,
+                started ->
+                    recorded(
+                        dir,
+                        firstConfig,
+                        none.values(),
+                        started,
+                        TemplateBuild.provision(
+                            shell, hostYaml, firstConfig, none, ProjectSkills.none()))));
+    awaitTheBuild();
+
+    var firstBuild = builds.status(firstConfig);
+    assertEquals(TemplateRecord.Outcome.BUILT, firstBuild.build().orElseThrow().outcome());
+    assertEquals("v2", firstBuild.current().orElseThrow().version());
+    assertEquals("marker=1.0\n", inSnapshot("v2", "/usr/local/share/sail-it-marker"));
+
+    var workspace =
+        workspaces.create(
+            firstConfig,
+            FIX,
+            new WorkspaceTemplate.Source(
+                BASE_POOL,
+                ProjectProvisioner.inputs(firstConfig, Optional.empty()),
+                name -> name.equals(PROJECT),
+                (into, fresh) -> {
+                  throw new AssertionError("v2 is current, so nothing is rebuilt");
+                },
+                List.of()),
+            null,
+            "ada",
+            TestOwners::of);
+    assertEquals("v2", workspace.template().version());
+    assertEquals("marker=1.0\n", pulled(workspace.instance(), "/usr/local/share/sail-it-marker"));
+
+    var secondConfig =
+        new ProjectDefinition(
+            PROJECT,
+            "Scripted runtime v2",
+            new ProjectDefinition.Resources(2, "2GB", "10GB"),
+            null,
+            null,
+            new ProjectDefinition.Runtimes(Map.of("marker", runtime)),
+            null,
+            null,
+            null,
+            null,
+            null);
+    new ProvisionTracker<>(ProjectPhase.class, progress, false)
+        .load(ProjectProvisioner.inputs(secondConfig, Optional.empty()))
+        .advance(ProjectPhase.GIT_CONFIGURED);
+    asAda(
+        () ->
+            builds.start(
+                secondConfig,
+                started ->
+                    recorded(
+                        dir,
+                        secondConfig,
+                        none.values(),
+                        started,
+                        TemplateBuild.provision(
+                            shell, hostYaml, secondConfig, none, ProjectSkills.none()))));
+    awaitTheBuild();
+
+    var secondBuild = builds.status(secondConfig);
+    assertEquals(TemplateRecord.Outcome.BUILT, secondBuild.build().orElseThrow().outcome());
+    assertEquals("v3", secondBuild.current().orElseThrow().version());
+    assertEquals(
+        "marker=1.0\n",
+        inSnapshot("v3", "/usr/local/share/sail-it-marker"),
+        "check matched on rebuild so the install script did not append a second line");
+    assertEquals(List.of(), logged);
   }
 
   /** The project's own container as Incus holds it: its state, snapshots and configuration. */

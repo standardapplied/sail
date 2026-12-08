@@ -18,10 +18,8 @@
         "ssh_configured",
         "podman_installed",
         "testcontainers_configured",
-        "jdk_installed",
-        "node_installed",
         "git_configured",
-        "maven_installed",
+        "runtimes_installed",
         "repos_cloned",
         "workspace_files_pushed",
         "services_provisioned",
@@ -31,7 +29,7 @@
         "complete",
         "template_finished"
       ],
-      "steps": 20
+      "steps": 18
     },
     "status": 200
   }

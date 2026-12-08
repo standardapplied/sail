@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.config.ProjectDefinitionJson;
+import ai.singlr.sail.config.RuntimeCatalog;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.engine.ProjectCatalog;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
@@ -100,24 +101,19 @@ class ProjectCreateCommandTest {
   }
 
   private Map<String, ProjectDefinition.Process> app(
-      String answers, ProjectDefinition.Runtimes runtimes, List<ProjectDefinition.Repo> repos) {
+      String answers, List<ProjectDefinition.Repo> repos) {
     ConsoleStub.answering(answers, true);
     return ProjectCreateCommand.promptApp(
-        new PrintStream(asked, true, StandardCharsets.UTF_8), Ansi.OFF, runtimes, repos);
+        new PrintStream(asked, true, StandardCharsets.UTF_8), Ansi.OFF, repos);
   }
 
   @Test
-  void anAppIsAskedForOnlyWhenARuntimeImpliesOneAndRunsFromTheFirstRepo() {
-    var node = new ProjectDefinition.Runtimes(0, "22", null);
-    var java = new ProjectDefinition.Runtimes(25, null, "3.9.14");
+  void anAppIsAskedForAndRunsFromTheFirstRepo() {
     var repo = List.of(new ProjectDefinition.Repo("https://github.com/acme/web.git", "web", null));
 
-    assertNull(app("", null, repo));
-    assertNull(app("", new ProjectDefinition.Runtimes(0, null, "3.9.14"), repo));
-    assertEquals("", asked.toString(StandardCharsets.UTF_8), "nothing was asked");
     assertEquals(
-        Map.of("app", new ProjectDefinition.Process("npm run dev", "web", 3000, Map.of())),
-        app("npm run dev\n\n", node, repo));
+        Map.of("app", new ProjectDefinition.Process("npm run dev", "web", 8080, Map.of())),
+        app("npm run dev\n\n", repo));
     assertTrue(
         asked
             .toString(StandardCharsets.UTF_8)
@@ -125,8 +121,8 @@ class ProjectCreateCommandTest {
         asked.toString(StandardCharsets.UTF_8));
     assertEquals(
         Map.of("app", new ProjectDefinition.Process("mvn spring-boot:run", null, 9090, Map.of())),
-        app("mvn spring-boot:run\n9090\n", java, null));
-    assertNull(app("\n", node, repo), "a blank command skips the app");
+        app("mvn spring-boot:run\n9090\n", null));
+    assertNull(app("\n", repo), "a blank command skips the app");
   }
 
   private ProjectDefinition created(String stdin, String... args) throws Exception {
@@ -182,12 +178,12 @@ class ProjectCreateCommandTest {
             "100GB",
             "--image",
             "debian/12",
-            "--jdk",
-            "26",
-            "--node",
-            "24",
-            "--maven",
-            "3.9.14",
+            "--runtime",
+            "jdk=26",
+            "--runtime",
+            "node=24",
+            "--runtime",
+            "maven=3.9.14",
             "--repo",
             "https://github.com/acme/web.git",
             "--service",
@@ -196,6 +192,33 @@ class ProjectCreateCommandTest {
             "redis",
             "--agent",
             "none"));
+  }
+
+  @Test
+  void runtimeFlagsKeepOrderAndRefuseUnknownMissingVersionOrDuplicate() throws Exception {
+    var withRuntimes = created("", "acme", "--runtime", "bun=1.3.3", "--runtime", "jdk=26");
+
+    assertEquals(List.of("bun", "jdk"), List.copyOf(withRuntimes.runtimes().entries().keySet()));
+    assertEquals(
+        RuntimeCatalog.recipe("bun", "1.3.3"), withRuntimes.runtimes().entries().get("bun"));
+    assertEquals(RuntimeCatalog.recipe("jdk", "26"), withRuntimes.runtimes().entries().get("jdk"));
+    assertNull(created("", "acme").runtimes(), "no --runtime means no runtimes section");
+
+    assertEquals(
+        "'rust' is not in the runtime catalog. Available: jdk, maven, node, bun.",
+        assertThrows(
+                IllegalArgumentException.class, () -> created("", "acme", "--runtime", "rust=1.80"))
+            .getMessage());
+    assertEquals(
+        "jdk needs a version: pass jdk=<version>.",
+        assertThrows(IllegalArgumentException.class, () -> created("", "acme", "--runtime", "jdk"))
+            .getMessage());
+    assertEquals(
+        "Runtime 'jdk' was given more than once.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> created("", "acme", "--runtime", "jdk=25", "--runtime", "jdk=26"))
+            .getMessage());
   }
 
   @Test

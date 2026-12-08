@@ -19,7 +19,7 @@
         "started_at": "2026-11-11T08:55:50.656Z",
         "step": 9,
         "step_started_at": "2026-11-11T08:59:20.656Z",
-        "steps": 20
+        "steps": 18
       },
       "project": "lighthouse",
       "schema_version": 1,
@@ -34,10 +34,8 @@
         "ssh_configured",
         "podman_installed",
         "testcontainers_configured",
-        "jdk_installed",
-        "node_installed",
         "git_configured",
-        "maven_installed",
+        "runtimes_installed",
         "repos_cloned",
         "workspace_files_pushed",
         "services_provisioned",
@@ -47,7 +45,7 @@
         "complete",
         "template_finished"
       ],
-      "steps": 20
+      "steps": 18
     },
     "status": 200
   }

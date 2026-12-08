@@ -52,7 +52,11 @@ class ProjectDefinitionJsonTest {
               "description": "Storefront",
               "image": "ubuntu/24.04",
               "resources": {"cpu": 4, "memory": "8GB", "disk": "50GB"},
-              "runtimes": {"jdk": 25, "node": "24", "maven": "3.9.14"},
+              "runtimes": {
+                "ripgrep": {"apt": "ripgrep"},
+                "bun": {"version": "1.3.3", "install": "install-bun\\n", "check": "bun --version"},
+                "tool": {"install": "install-tool"}
+              },
               "repos": [
                 {"url": "https://github.com/acme/web.git", "path": "web", "branch": "main"},
                 {"url": "https://git.acme.dev/api.git", "path": "api", "forge": "github"}
@@ -116,12 +120,15 @@ class ProjectDefinitionJsonTest {
   void anEmptyListOrBlockIsWrittenBackAsItWasRead() {
     var empty =
         ProjectDefinitionJson.read(
-            "{\"name\": \"acme\", \"packages\": [], \"services\": {}, \"repos\": []}");
+            "{\"name\": \"acme\", \"packages\": [], \"runtimes\": {}, \"services\": {},"
+                + " \"repos\": []}");
 
     var written = ProjectDefinitionJson.write(empty);
 
     assertEquals(
-        "{\"name\": \"acme\", \"packages\": [], \"repos\": [], \"services\": {}}", written);
+        "{\"name\": \"acme\", \"packages\": [], \"runtimes\": {}, \"repos\": [],"
+            + " \"services\": {}}",
+        written);
     assertEquals(empty, ProjectDefinitionJson.read(written));
     assertEquals("[]", ProjectDefinitionJson.section(empty, Section.PACKAGES));
     assertNull(ProjectDefinitionJson.section(empty, Section.PROCESSES));

@@ -1245,6 +1245,10 @@ class BannerTest {
         "meilisearch",
         new ProjectDefinition.Service(
             "getmeili/meilisearch:latest", List.of(7700), null, null, null));
+    var runtimes = new LinkedHashMap<String, ProjectDefinition.Runtime>();
+    runtimes.put("jdk", ProjectDefinition.Runtime.script("25", "install-jdk", "java -version"));
+    runtimes.put("ripgrep", ProjectDefinition.Runtime.apt("ripgrep"));
+    runtimes.put("tool", ProjectDefinition.Runtime.script(null, "install-tool", null));
     var config =
         new ProjectDefinition(
             "acme-health",
@@ -1252,7 +1256,7 @@ class BannerTest {
             new ProjectDefinition.Resources(4, "12GB", "150GB"),
             "ubuntu/24.04",
             List.of("postgresql-client-16"),
-            new ProjectDefinition.Runtimes(25, "22", null),
+            new ProjectDefinition.Runtimes(runtimes),
             null,
             services,
             null,
@@ -1270,8 +1274,9 @@ class BannerTest {
     assertTrue(output.contains("150GB"));
     assertTrue(output.contains("Running"));
     assertTrue(output.contains("10.0.0.42"));
-    assertTrue(output.contains("25"));
-    assertTrue(output.contains("22"));
+    assertTrue(output.contains("jdk:         25"), output);
+    assertTrue(output.contains("ripgrep:     apt"), output);
+    assertTrue(output.contains("tool:        script"), output);
     assertTrue(output.contains("postgres (5432)"));
     assertTrue(output.contains("meilisearch (7700)"));
     assertTrue(output.contains("claude-code"));
@@ -1373,7 +1378,9 @@ class BannerTest {
             new ProjectDefinition.Resources(2, "4GB", "50GB"),
             "ubuntu/24.04",
             null,
-            new ProjectDefinition.Runtimes(25, null, null),
+            new ProjectDefinition.Runtimes(
+                Map.of(
+                    "bun", ProjectDefinition.Runtime.script("1.3.3", "install", "bun --version"))),
             null,
             null,
             null,

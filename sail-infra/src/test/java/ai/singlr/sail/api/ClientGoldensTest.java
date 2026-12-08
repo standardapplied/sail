@@ -1837,7 +1837,7 @@ class ClientGoldensTest {
               return null;
             });
         TemplateRecord.started("dana", started, TemplateBuild.STEPS)
-            .at(13, AT.minusSeconds(90))
+            .at(11, AT.minusSeconds(90))
             .ended(
                 TemplateRecord.Outcome.FAILED,
                 AT.minusSeconds(60),

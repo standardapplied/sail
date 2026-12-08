@@ -267,11 +267,14 @@ absent container is provisioned, a stopped one started, a running one converged 
 it again any time.
 
 ```bash
-sail project create web --cpu 4 --memory 12GB --repo https://github.com/acme/web.git
-sail project apply web           # make it real: create, start or converge, one verb
-sail project edit web            # the definition in $EDITOR, each changed section saved
+sail project create web --cpu 4 --memory 12GB --runtime jdk=26 --runtime maven=3.9.14 \
+  --repo https://github.com/acme/web.git
+sail project runtime add web bun=1.3.3     # copy a starter recipe (jdk, maven, node, bun) into the definition
+sail project runtime remove web bun        # drop a runtime from the definition (uninstalls nothing)
+sail project apply web                     # make it real: create, start or converge, one verb
+sail project edit web                      # the definition in $EDITOR, each changed section saved
 sail project config get web agent
-sail project connect web         # print SSH config for your editor
+sail project connect web                   # print SSH config for your editor
 ```
 
 `create` with no flags asks for each field; `--definition -` reads a whole definition from
@@ -282,10 +285,20 @@ stdin. A definition is JSON, one section per key, and only `name` is required:
   "name": "web",
   "resources": {"cpu": 4, "memory": "12GB", "disk": "150GB"},
   "image": "ubuntu/24.04",
-  "runtimes": {"jdk": 25, "node": "22"},
+  "runtimes": {
+    "ripgrep": {"apt": "ripgrep"},
+    "jdk": {"version": "26", "install": "…", "check": "…"},
+    "maven": {"version": "3.9.14", "install": "…", "check": "…"},
+    "bun": {"version": "1.3.3", "install": "…", "check": "bun --version"},
+    "just": {
+      "version": "1.36.0",
+      "install": "curl -fsSL \"https://github.com/casey/just/releases/download/$VERSION/just-$VERSION-x86_64-unknown-linux-musl.tar.gz\" | tar xz -C /usr/local/bin just",
+      "check": "just --version"
+    }
+  },
   "repos": [{"url": "https://github.com/acme/web.git", "path": "web"}],
   "services": {"postgres": {"image": "postgres:16", "ports": [5432]}},
-  "processes": {"web": {"command": "npm run dev", "workdir": "web", "port": 3000}},
+  "processes": {"web": {"command": "bun run dev", "workdir": "web", "port": 3000}},
   "agent": {
     "type": "claude-code",
     "guardrails": {"max_duration": "4h", "max_idle": "20m", "action": "snapshot-and-stop"}
@@ -293,6 +306,20 @@ stdin. A definition is JSON, one section per key, and only `name` is required:
   "pipeline": {"guardrails": {"max_duration": "45m", "max_idle": "20m", "action": "stop"}}
 }
 ```
+
+Every runtime in `runtimes` is either an Ubuntu package (`apt`) or a script of your own
+(`install`, with optional `version` and `check`); they are installed in the order written when the
+template is built. The script runs as root with bash (`-euo pipefail`), with the network, and with
+`VERSION` and `RUNTIME` (its name) in the environment. `check` is one command line, run as `dev` in
+a login shell before the script: when it exits 0 and, if `version` is set, its output names that
+version by whole components (`26` matches `26.0.2`; `3.9.1` does not match `3.9.14`), the runtime
+is installed already and the script is skipped. A script with no `check` runs on every build, so it
+must be safe to repeat. Removing a runtime from the definition uninstalls nothing.
+
+`jdk`, `maven`, `node` and `bun` are starter recipes: `--runtime jdk=26` on create, or `sail
+project runtime add web bun=1.3.3`, copies the recipe's script and check into the definition (the
+`…` above), where it is yours to edit; a build runs only what the definition holds. Anything else
+is added by editing the section: `sail project config set web runtimes` or `sail project edit web`.
 
 Each section is written on its own, over the version it was read from: a section someone else
 changed meanwhile is refused, never overwritten unseen. A wrong value is refused naming the
@@ -388,7 +415,7 @@ different names build a missing or stale template once and both clone it. `delet
 finds the workspace, before it removes it and its uncommitted work.
 
 A `create` that meets another build of the template, from the command line or the app, waits up
-to a minute and is then refused as busy, naming the build's step of 20 and how long it has run.
+to a minute and is then refused as busy, naming the build's step of 18 and how long it has run.
 An admin can build the template from the app as well (`POST /v1/projects/web/template:build`, with
 the admin's own stored git tokens); either build is seen by the other, and a second request joins
 the one under way. A build cut short by a restart of sail-api is stripped of its builder's

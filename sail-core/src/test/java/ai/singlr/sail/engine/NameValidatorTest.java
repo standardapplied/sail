@@ -453,4 +453,62 @@ class NameValidatorTest {
             .getMessage());
     assertThrows(IllegalArgumentException.class, () -> NameValidator.requireNewProjectName("A"));
   }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"bun", "jdk", "ripgrep", "my-tool-2", "a", "0"})
+  void validRuntimeNames(String name) {
+    assertDoesNotThrow(() -> NameValidator.requireValidRuntimeName(name));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "-bad", "Bad", "has space", "has.dot", "has_under", "a/b"})
+  void invalidRuntimeNames(String name) {
+    var ex =
+        assertThrows(
+            IllegalArgumentException.class, () -> NameValidator.requireValidRuntimeName(name));
+    assertEquals(
+        "Invalid runtime name: '" + name + "'. Must match [a-z0-9][a-z0-9-]*, max 40 characters.",
+        ex.getMessage());
+  }
+
+  @Test
+  void runtimeNameLengthBoundsAndNull() {
+    assertDoesNotThrow(() -> NameValidator.requireValidRuntimeName("a".repeat(40)));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> NameValidator.requireValidRuntimeName("a".repeat(41)));
+    assertThrows(IllegalArgumentException.class, () -> NameValidator.requireValidRuntimeName(null));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"ripgrep", "g++", "python3.12", "postgresql-client-16", "a1"})
+  void validAptPackages(String pkg) {
+    assertDoesNotThrow(() -> NameValidator.requireValidAptPackage(pkg, "runtimes.tool.apt"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "a", "-bad", ".bad", "+bad", "Bad", "has space", "pkg;rm", "a_b"})
+  void invalidAptPackages(String pkg) {
+    var ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> NameValidator.requireValidAptPackage(pkg, "runtimes.tool.apt"));
+    assertEquals(
+        "Invalid runtimes.tool.apt: '"
+            + pkg
+            + "'. Must match [a-z0-9][a-z0-9+.-]+, max 128 characters.",
+        ex.getMessage());
+  }
+
+  @Test
+  void aptPackageLengthBoundsAndNull() {
+    assertDoesNotThrow(
+        () -> NameValidator.requireValidAptPackage("a".repeat(128), "runtimes.tool.apt"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> NameValidator.requireValidAptPackage("a".repeat(129), "runtimes.tool.apt"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> NameValidator.requireValidAptPackage(null, "runtimes.tool.apt"));
+  }
 }

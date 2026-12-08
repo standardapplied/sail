@@ -862,6 +862,32 @@ projects new to the box with the `sail project apply` that provisions each
 (`SyncOperations.announceNewProjects`); no definition is written to disk, only the
 project's shared files the materializer writes under `files/`.
 
+**Runtimes (`ProjectDefinition.Runtimes`, `RuntimeCatalog`, `RuntimeInstaller`).** There are no
+hard-coded per-tool installers. `runtimes` is an ordered map of up to 32 named entries, each
+either an Ubuntu package (`apt`, checked with `dpkg -s` and installed with `apt-get install -y
+-qq -- <pkg>`) or a root install script (`install`, up to 16 KiB UTF-8, with optional `version`
+and single-line `check`). A small catalog of starter recipes (`jdk`, `maven`, `node`, `bun`) ships
+as classpath resources under `runtimes/` in `sail-core` (`RuntimeCatalog`); `sail project create
+--runtime <name>=<version>` and `sail project runtime add <p> <name>=<version>` copy a recipe into
+the definition, and provisioning never reads the catalog. Existing definitions stored with scalar
+`jdk`, `node` or `maven` values are expanded through `RuntimeCatalog` on read, and the expanded form
+is what the definition's next write stores. Nothing rewrites a stored definition at `sail migrate`:
+a rewrite is a revision main would hand every node, and a node still on the release before this
+one refuses the new shape, so its sync would fail until it is upgraded (`NativeFleetIT`, the node
+on the release syncing with the upgraded main). Until a definition is next written, the form it
+expands to is this release's recipe for that name. A
+scripted runtime runs inside the template or project container as `root`, pushed byte-identically
+as a `0700` temp file (removed in `finally`, never interpolated into argv) with `RUNTIME` and
+`VERSION` in the environment; its `check` runs as `dev` through `bash -lc` with the same
+environment and matches `version` by whole components (`RuntimeInstaller.matchesVersion`) across
+stdout and stderr together. That carries the same root-in-template trust as `template edit` (only
+definition writers can set `runtimes`), and runs in `RUNTIMES_INSTALLED` after `GIT_CONFIGURED`
+and before `REPOS_CLONED`, so no builder forge tokens are on disk while runtime scripts run in a
+template (a template is stripped at the end of every build, so a later build starts clean too; the
+project's own container, converged by `project apply`, holds the box's git credentials from its
+first apply on). A failed install is a `Remedied` failure: the build's record names the runtime,
+the exit code and the last 20 lines its script wrote, never its environment.
+
 ### Identity isolation in synced projects
 
 A project definition is shared infrastructure only. It has no field for the two things that
@@ -1073,7 +1099,7 @@ fetched, and a checksum that is not a SHA-256 is refused, so nothing is installe
 `ShellExecutor`, and every command maps to calls the operator could run by hand.
 
 **Container provisioning** (`ProjectProvisioner`) is an idempotent, resumable pipeline of
-nineteen steps, one per `ProjectPhase`, and a `ProvisionTracker` lets a failed run pick up where
+seventeen steps, one per `ProjectPhase`, and a `ProvisionTracker` lets a failed run pick up where
 it stopped. The network wait (step 4) is never taken as done while a later step will run: the
 container may have been started again since, and its address is waited for anew. A run that
 resumes then finishes what dpkg was left doing (`dpkg --configure -a`), since a run cut short while
@@ -1104,8 +1130,8 @@ Unix socket in, installs the in-container `spec` CLI and event hooks, applies th
 **Storage**) and the cpu and memory limits (with
 `security.nesting` and unconfined AppArmor so rootless Podman runs inside), installs
 packages, the SSH user and the workstation key it trusts, Podman (with linger and a restart
-service), Testcontainers wiring, and the JDK, Node, and Maven runtimes, configures the box's git
-identity and forge credentials and clones the source repos over https, pushes the project's
+service), Testcontainers wiring, configures the box's git identity, installs the definition's
+runtimes (`RuntimeInstaller`), writes forge credentials and clones the source repos over https, pushes the project's
 shared files as the catalog's file store materialized them (`SailPaths.projectFilesDir`), starts
 the Podman services under `--restart=always`, installs the agent CLIs, and installs the
 project's skills and sail's.
@@ -1462,7 +1488,7 @@ own, about three (2.9 to 4.3 s over 32 creates, median 3.2 s).
     whole and durably (a temporary file beside it, flushed, renamed over it, the directory flushed)
     at every step: `by`, `started_at`, `step` of `steps`, `step_started_at`, `kept` (steps a
     resumed build found done), and once it ends `outcome` (`built`, `failed` or `interrupted`),
-    `ended_at`, `reason` and `remedy`. Steps 1 to 19 are the provisioner's; step 20 is the lane's
+    `ended_at`, `reason` and `remedy`. Steps 1 to 17 are the provisioner's; step 18 is the lane's
     finish (strip, check, stop, record, snapshot). A failure's reason is its words when written for
     a person (`Remedied`); any other, a tool's output, goes to the log, and the record says the
     runner could not finish. A template is building while its lock is held and its record has no
@@ -1631,7 +1657,7 @@ Each row with the tests that prove it:
   - The template's lock is held while it builds, and the template is read inside it, so a create
     that waited for another's build clones what it built. A create, from either door, waits for
     another's build no longer than `CREATE_WAIT` (60 s), then is refused `runner_busy` naming the
-    build's step of 20 and how long it has run, by its record.
+    build's step of 18 and how long it has run, by its record.
   - Whatever deletes a template holds that lock: a project's destroy, and a node's round that takes
     a project main no longer grants it off the box (`Workspaces.holdIfFree(Instance)`), which
     leaves a template whose build holds it to the round after.

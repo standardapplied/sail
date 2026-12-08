@@ -30,7 +30,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.TimeoutException;
-import java.util.regex.Pattern;
 
 /**
  * Provisions a project container: launches via Incus, sets resource limits, installs packages,
@@ -51,11 +50,6 @@ public final class ProjectProvisioner {
 
   /** Beside a repo's directory, where its clone is made before it is renamed into place. */
   static final String PARTIAL = ".sail-partial";
-
-  private static final Pattern VERSION_PATTERN = Pattern.compile("[0-9][0-9.]*");
-  private static final String MAVEN_PRIMARY_BASE_URL = "https://dlcdn.apache.org/maven/maven-3/";
-  private static final String MAVEN_ARCHIVE_BASE_URL =
-      "https://archive.apache.org/dist/maven/maven-3/";
 
   static final String INPUTS_KEY = "user.sail.inputs";
 
@@ -186,10 +180,8 @@ public final class ProjectProvisioner {
       installSailMachinery(config, name);
       installPodman(name);
       configureTestcontainers(config, name);
-      installJdk(config, name);
-      installNode(config, name);
       configureGit(name, git);
-      installMaven(config, name);
+      installRuntimes(config, name);
       cloneRepos(config, name, gitTokens);
       pushWorkspaceFiles(name, filesDir);
       provisionServices(config, name);
@@ -827,173 +819,6 @@ public final class ProjectProvisioner {
     stepDone("Testcontainers configured");
   }
 
-  private void installJdk(ProjectDefinition config, String name) throws Exception {
-    currentPhase = ProjectPhase.JDK_INSTALLED;
-    if (tracker.isCompleted(currentPhase)) {
-      stepSkipped("JDK already installed");
-      return;
-    }
-
-    if (config.runtimes() == null || config.runtimes().jdk() == 0) {
-      tracker.advance(currentPhase);
-      stepSkipped("no JDK requested");
-      return;
-    }
-
-    var version = config.runtimes().jdk();
-    step("Installing JDK " + version + "...");
-
-    var pkg = "temurin-" + version + "-jdk";
-
-    var check = execInContainer(name, List.of("dpkg", "-s", pkg));
-    if (check.ok()) {
-      tracker.advance(currentPhase);
-      stepDone("JDK " + version + " (Temurin, already installed)");
-      return;
-    }
-
-    var gpgPrereqs =
-        execInContainer(
-            name,
-            List.of("apt-get", "install", "-y", "-qq", "gpg", "apt-transport-https"),
-            INSTALL_TIMEOUT);
-    if (!gpgPrereqs.ok()) {
-      throw new IOException("Failed to install GPG prerequisites: " + gpgPrereqs.stderr());
-    }
-    var gpgKey =
-        execInContainer(
-            name,
-            List.of(
-                "bash",
-                "-c",
-                "curl -fsSL https://packages.adoptium.net/artifactory/api/gpg/key/public"
-                    + " | gpg --batch --yes --dearmor -o /usr/share/keyrings/adoptium.gpg"),
-            INSTALL_TIMEOUT);
-    if (!gpgKey.ok()) {
-      throw new IOException("Failed to import Adoptium GPG key: " + gpgKey.stderr());
-    }
-
-    var distCodename =
-        execInContainer(name, List.of("bash", "-c", ". /etc/os-release && echo $VERSION_CODENAME"));
-    if (!distCodename.ok()) {
-      throw new IOException("Failed to detect OS codename: " + distCodename.stderr());
-    }
-    var codename = distCodename.stdout().strip();
-    var aptLine =
-        "deb [signed-by=/usr/share/keyrings/adoptium.gpg]"
-            + " https://packages.adoptium.net/artifactory/deb "
-            + codename
-            + " main\n";
-    pushFileToContainer(name, "/etc/apt/sources.list.d/adoptium.list", aptLine);
-
-    var jdkUpdate = execInContainer(name, List.of("apt-get", "update", "-qq"), INSTALL_TIMEOUT);
-    if (!jdkUpdate.ok()) {
-      throw new IOException(
-          "Failed to update package lists after adding Adoptium repository: " + jdkUpdate.stderr());
-    }
-    var result =
-        execInContainer(name, List.of("apt-get", "install", "-y", "-qq", pkg), INSTALL_TIMEOUT);
-    if (!result.ok()) {
-      throw new IOException(
-          "Failed to install "
-              + pkg
-              + ": "
-              + result.stderr()
-              + "\n  Check that JDK "
-              + version
-              + " is available in the Adoptium repository.");
-    }
-
-    var archResult = execInContainer(name, List.of("dpkg", "--print-architecture"));
-    var arch = archResult.ok() ? archResult.stdout().strip() : "amd64";
-    var javaHome = "/usr/lib/jvm/" + pkg + "-" + arch;
-    var profileScript =
-        """
-            export JAVA_HOME=%s
-            export PATH=$JAVA_HOME/bin:$PATH
-            """
-            .formatted(javaHome);
-    pushFileToContainer(name, "/etc/profile.d/jdk-env.sh", profileScript);
-
-    tracker.advance(currentPhase);
-    stepDone("JDK " + version + " (Temurin)");
-  }
-
-  private void installNode(ProjectDefinition config, String name) throws Exception {
-    currentPhase = ProjectPhase.NODE_INSTALLED;
-    if (tracker.isCompleted(currentPhase)) {
-      stepSkipped("Node already installed");
-      return;
-    }
-
-    if (config.runtimes() == null || config.runtimes().node() == null) {
-      tracker.advance(currentPhase);
-      stepSkipped("no Node requested");
-      return;
-    }
-
-    var version = config.runtimes().node();
-    if (!VERSION_PATTERN.matcher(version).matches()) {
-      throw new IOException(
-          "Invalid Node.js version '"
-              + version
-              + "': must contain only digits and dots."
-              + "\n  Example: runtimes.node: 22.4.0");
-    }
-    var majorVersion = version.contains(".") ? version.substring(0, version.indexOf('.')) : version;
-    step("Installing Node.js " + version + "...");
-
-    var check = execInContainer(name, List.of("node", "--version"));
-    if (check.ok()) {
-      var installed = check.stdout().strip();
-      if (installed.startsWith("v" + version)) {
-        tracker.advance(currentPhase);
-        stepDone("Node.js " + installed.substring(1) + " (already installed)");
-        return;
-      }
-    }
-
-    var nodePrereqs =
-        execInContainer(
-            name,
-            List.of("apt-get", "install", "-y", "-qq", "ca-certificates", "curl", "gnupg"),
-            INSTALL_TIMEOUT);
-    if (!nodePrereqs.ok()) {
-      throw new IOException("Failed to install Node.js prerequisites: " + nodePrereqs.stderr());
-    }
-    var nodeSetup =
-        execInContainer(
-            name,
-            List.of(
-                "bash",
-                "-c",
-                "curl -fsSL https://deb.nodesource.com/setup_" + majorVersion + ".x | bash -"),
-            INSTALL_TIMEOUT);
-    if (!nodeSetup.ok()) {
-      throw new IOException(
-          "Failed to configure NodeSource repository for Node "
-              + majorVersion
-              + ": "
-              + nodeSetup.stderr());
-    }
-    var result =
-        execInContainer(
-            name, List.of("apt-get", "install", "-y", "-qq", "nodejs"), INSTALL_TIMEOUT);
-    if (!result.ok()) {
-      throw new IOException(
-          "Failed to install Node.js "
-              + version
-              + ": "
-              + result.stderr()
-              + "\n  Check that Node "
-              + majorVersion
-              + " is available from NodeSource.");
-    }
-
-    tracker.advance(currentPhase);
-    stepDone("Node.js " + version);
-  }
-
   private void configureGit(String name, LocalIdentity.GitIdentity git) throws Exception {
     currentPhase = ProjectPhase.GIT_CONFIGURED;
     if (tracker.isCompleted(currentPhase)) {
@@ -1020,84 +845,24 @@ public final class ProjectProvisioner {
     stepDone(git == null ? "No git identity: the instance is no one's" : "Git identity configured");
   }
 
-  private void installMaven(ProjectDefinition config, String name) throws Exception {
-    currentPhase = ProjectPhase.MAVEN_INSTALLED;
+  private void installRuntimes(ProjectDefinition config, String name) throws Exception {
+    currentPhase = ProjectPhase.RUNTIMES_INSTALLED;
     if (tracker.isCompleted(currentPhase)) {
-      stepSkipped("Maven already installed");
+      stepSkipped("runtimes already installed");
       return;
     }
 
-    if (config.runtimes() == null || config.runtimes().maven() == null) {
+    if (config.runtimes() == null || config.runtimes().isEmpty()) {
       tracker.advance(currentPhase);
-      stepSkipped("no Maven requested");
+      stepSkipped("no runtimes requested");
       return;
     }
 
-    var version = config.runtimes().maven();
-    if (!VERSION_PATTERN.matcher(version).matches()) {
-      throw new IOException(
-          "Invalid Maven version '"
-              + version
-              + "': must contain only digits and dots."
-              + "\n  Example: runtimes.maven: 3.9.9");
-    }
-    step("Installing Maven " + version + "...");
-
-    var check = execInContainer(name, List.of("/opt/maven/bin/mvn", "--version"));
-    if (check.ok() && check.stdout().contains(version)) {
-      tracker.advance(currentPhase);
-      stepDone("Maven " + version + " (already installed)");
-      return;
-    }
-
-    var urls =
-        List.of(
-            mavenBinaryUrl(version, MAVEN_PRIMARY_BASE_URL),
-            mavenBinaryUrl(version, MAVEN_ARCHIVE_BASE_URL));
-    ShellExec.Result result = null;
-    for (var url : urls) {
-      result =
-          execInContainer(
-              name,
-              List.of("bash", "-c", "curl -fsSL '" + url + "' | tar xz -C /opt"),
-              INSTALL_TIMEOUT);
-      if (result.ok()) {
-        break;
-      }
-    }
-    if (!result.ok()) {
-      throw new IOException(
-          "Failed to install Maven "
-              + version
-              + ": "
-              + result.stderr()
-              + "\n  Checked:"
-              + "\n  - "
-              + urls.getFirst()
-              + "\n  - "
-              + urls.get(1)
-              + "\n  If this is unexpected, re-run with --dry-run to see what would execute.");
-    }
-
-    var linkResult =
-        execInContainer(name, List.of("ln", "-sfn", "/opt/apache-maven-" + version, "/opt/maven"));
-    if (!linkResult.ok()) {
-      throw new IOException("Failed to create Maven symlink: " + linkResult.stderr());
-    }
-
-    var envScript =
-        """
-            export M2_HOME=/opt/maven
-            export PATH=$M2_HOME/bin:$PATH
-            """;
-    pushFileToContainer(name, "/etc/profile.d/maven-env.sh", envScript);
-
+    var runtimes = config.runtimes().entries();
+    step("Installing " + runtimes.size() + " runtime(s)...");
+    var summary = new RuntimeInstaller(shell, INSTALL_TIMEOUT).installAll(name, runtimes);
     tracker.advance(currentPhase);
-    stepDone("Maven " + version);
-  }
-
-  private static String mavenBinaryUrl(String version, String baseUrl) {
-    return baseUrl + version + "/binaries/apache-maven-" + version + "-bin.tar.gz";
+    stepDone(summary);
   }
 
   private void cloneRepos(ProjectDefinition config, String name, CheckedTokens gitTokens)

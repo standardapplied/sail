@@ -1,7 +1,8 @@
 {
   "resources": {
     "includes": [
-      {"pattern": "version\\.properties"}
+      {"pattern": "version\\.properties"},
+      {"pattern": "runtimes/.*"}
     ]
   }
 }

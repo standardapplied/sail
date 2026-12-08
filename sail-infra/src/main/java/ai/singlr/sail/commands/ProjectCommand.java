@@ -29,6 +29,7 @@ import picocli.CommandLine.Command;
       ConnectCommand.class,
       ProjectSnapshotCommand.class,
       ProjectServiceCommand.class,
+      ProjectRuntimeCommand.class,
       ProjectRepoCommand.class,
       ProjectResourcesCommand.class,
       ProjectDestroyCommand.class,

@@ -37,6 +37,10 @@ public final class NameValidator {
   private static final int MAX_EMAIL_LENGTH = 254;
   private static final int MAX_DISPLAY_NAME_LENGTH = 128;
   private static final int MAX_USERNAME_LENGTH = 32;
+  public static final int MAX_RUNTIME_NAME_LENGTH = 40;
+  public static final int MAX_APT_PACKAGE_LENGTH = 128;
+  private static final Pattern RUNTIME_NAME = Pattern.compile("^[a-z0-9][a-z0-9-]*$");
+  private static final Pattern APT_PACKAGE = Pattern.compile("^[a-z0-9][a-z0-9+.-]+$");
   private static final Pattern VERSION = Pattern.compile("^\\d+(\\.\\d+)*$");
   private static final Pattern SAFE_PATH = Pattern.compile("^[a-zA-Z0-9][a-zA-Z0-9._/-]*$");
   private static final Pattern GIT_REF = Pattern.compile("^[a-zA-Z0-9][a-zA-Z0-9._/-]*$");
@@ -265,6 +269,39 @@ public final class NameValidator {
               + ": '"
               + version
               + "'. Must be a dotted numeric version (e.g. 3.9.9).");
+    }
+  }
+
+  /** Validates a runtime key ({@code runtimes.<name>}). Throws if invalid. */
+  public static void requireValidRuntimeName(String runtime) {
+    if (runtime == null
+        || runtime.length() > MAX_RUNTIME_NAME_LENGTH
+        || !RUNTIME_NAME.matcher(runtime).matches()) {
+      throw new IllegalArgumentException(
+          "Invalid runtime name: '"
+              + runtime
+              + "'. Must match [a-z0-9][a-z0-9-]*, max "
+              + MAX_RUNTIME_NAME_LENGTH
+              + " characters.");
+    }
+  }
+
+  /**
+   * Validates a Debian/Ubuntu apt package name per Debian policy: at least two characters, starting
+   * with a lowercase letter or digit, containing only {@code [a-z0-9+.-]}, at most 128 characters.
+   */
+  public static void requireValidAptPackage(String pkg, String field) {
+    if (pkg == null
+        || pkg.length() > MAX_APT_PACKAGE_LENGTH
+        || !APT_PACKAGE.matcher(pkg).matches()) {
+      throw new IllegalArgumentException(
+          "Invalid "
+              + field
+              + ": '"
+              + pkg
+              + "'. Must match [a-z0-9][a-z0-9+.-]+, max "
+              + MAX_APT_PACKAGE_LENGTH
+              + " characters.");
     }
   }
 

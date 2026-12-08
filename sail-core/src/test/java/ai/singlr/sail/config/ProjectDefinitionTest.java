@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.engine.KnownHosts;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -95,9 +96,10 @@ class ProjectDefinitionTest {
     assertEquals(1, config.packages().size());
     assertEquals("postgresql-client-16", config.packages().getFirst());
 
-    assertEquals(25, config.runtimes().jdk());
-    assertEquals("22", config.runtimes().node());
-    assertEquals("3.9.9", config.runtimes().maven());
+    assertEquals(3, config.runtimes().entries().size());
+    assertEquals("25", config.runtimes().entries().get("jdk").version());
+    assertEquals("22", config.runtimes().entries().get("node").version());
+    assertEquals("3.9.9", config.runtimes().entries().get("maven").version());
 
     assertEquals(2, config.repos().size());
     assertEquals("acme-backend", config.repos().getFirst().path());
@@ -196,26 +198,24 @@ class ProjectDefinitionTest {
   }
 
   @Test
-  void runtimesDefaultsToZeroWhenMissing() {
+  void runtimesDefaultsToEmptyWhenMissing() {
     var runtimes = ProjectDefinition.Runtimes.fromMap(java.util.Map.of());
-    assertEquals(0, runtimes.jdk());
-    assertNull(runtimes.node());
-    assertNull(runtimes.maven());
+    assertTrue(runtimes.isEmpty());
+    assertEquals(Map.of(), runtimes.entries());
   }
 
   @Test
-  void runtimesFromMapParsesPartialConfig() {
+  void runtimesFromMapExpandsLegacyScalarEntries() {
     var runtimes = ProjectDefinition.Runtimes.fromMap(java.util.Map.of("jdk", 25));
-    assertEquals(25, runtimes.jdk());
-    assertNull(runtimes.node());
-    assertNull(runtimes.maven());
+    assertEquals(List.of("jdk"), List.copyOf(runtimes.entries().keySet()));
+    assertEquals(RuntimeCatalog.recipe("jdk", "25"), runtimes.entries().get("jdk"));
   }
 
   @Test
-  void runtimesFromMapParsesMaven() {
+  void runtimesFromMapExpandsLegacyMaven() {
     var runtimes =
         ProjectDefinition.Runtimes.fromMap(java.util.Map.of("jdk", 25, "maven", "3.9.9"));
-    assertEquals("3.9.9", runtimes.maven());
+    assertEquals(RuntimeCatalog.recipe("maven", "3.9.9"), runtimes.entries().get("maven"));
   }
 
   @Test
@@ -303,7 +303,7 @@ class ProjectDefinitionTest {
 
   @Test
   void serviceEnvironmentConvertsBooleanAndNumberValues() {
-    var envMap = new java.util.LinkedHashMap<String, Object>();
+    var envMap = new LinkedHashMap<String, Object>();
     envMap.put("MEILI_ENV", "development");
     envMap.put("MEILI_NO_ANALYTICS", true);
     envMap.put("POOL_SIZE", 10);
@@ -320,20 +320,20 @@ class ProjectDefinitionTest {
   @Test
   void runtimesNodePreservesDoubleVersion() {
     var runtimes = ProjectDefinition.Runtimes.fromMap(java.util.Map.of("jdk", 25, "node", 22.4));
-    assertEquals("22.4", runtimes.node());
+    assertEquals("22.4", runtimes.entries().get("node").version());
   }
 
   @Test
   void runtimesNodeWholeDoubleBecomesInteger() {
     var runtimes = ProjectDefinition.Runtimes.fromMap(java.util.Map.of("jdk", 25, "node", 22.0));
-    assertEquals("22", runtimes.node());
+    assertEquals("22", runtimes.entries().get("node").version());
   }
 
   @Test
   void runtimesNodeStringVersionWithMultipleDots() {
     var runtimes =
         ProjectDefinition.Runtimes.fromMap(java.util.Map.of("jdk", 25, "node", "24.13.1"));
-    assertEquals("24.13.1", runtimes.node());
+    assertEquals("24.13.1", runtimes.entries().get("node").version());
   }
 
   @Test
@@ -462,9 +462,7 @@ class ProjectDefinitionTest {
     assertEquals(original.resources().disk(), roundTripped.resources().disk());
     assertEquals(original.image(), roundTripped.image());
     assertEquals(original.packages(), roundTripped.packages());
-    assertEquals(original.runtimes().jdk(), roundTripped.runtimes().jdk());
-    assertEquals(original.runtimes().node(), roundTripped.runtimes().node());
-    assertEquals(original.runtimes().maven(), roundTripped.runtimes().maven());
+    assertEquals(original.runtimes(), roundTripped.runtimes());
     assertEquals(original.repos().size(), roundTripped.repos().size());
     assertEquals(original.repos().getFirst().url(), roundTripped.repos().getFirst().url());
     assertEquals(original.repos().getFirst().branch(), roundTripped.repos().getFirst().branch());
@@ -594,7 +592,7 @@ class ProjectDefinitionTest {
   /** A definition named acme with {@code agent} and {@code pipeline} as its sections. */
   private static ProjectDefinition definition(
       Map<String, Object> agent, Map<String, Object> pipeline) {
-    var map = new java.util.LinkedHashMap<String, Object>();
+    var map = new LinkedHashMap<String, Object>();
     map.put("name", "acme");
     map.put("agent", agent);
     if (pipeline != null) {
@@ -1230,5 +1228,166 @@ class ProjectDefinitionTest {
     assertEquals(
         List.of("/home/dev/workspace/acme-backend", "/home/dev/workspace/acme-webapp"),
         ProjectDefinition.fromMap(YamlUtil.parseMap(EXAMPLE_YAML)).repoPaths());
+  }
+
+  @Test
+  void openRuntimesPreserveOrderKeyOrderAndRoundTrip() {
+    var yaml =
+        """
+        name: acme
+        runtimes:
+          bun:
+            check: bun --version
+            install: |
+              echo install bun
+            version: 1.3.3
+          ripgrep:
+            apt: ripgrep
+          jdk:
+            apt: openjdk-21-jdk
+          plain:
+            install: echo hi
+        """;
+
+    var config = ProjectDefinition.fromMap(YamlUtil.parseMap(yaml));
+    var entries = config.runtimes().entries();
+
+    assertEquals(List.of("bun", "ripgrep", "jdk", "plain"), List.copyOf(entries.keySet()));
+    assertEquals(
+        ProjectDefinition.Runtime.script("1.3.3", "echo install bun\n", "bun --version"),
+        entries.get("bun"));
+    assertEquals(ProjectDefinition.Runtime.apt("ripgrep"), entries.get("ripgrep"));
+    assertEquals(ProjectDefinition.Runtime.apt("openjdk-21-jdk"), entries.get("jdk"));
+    assertEquals(ProjectDefinition.Runtime.script(null, "echo hi", null), entries.get("plain"));
+    assertThrows(
+        UnsupportedOperationException.class,
+        () -> entries.put("extra", ProjectDefinition.Runtime.apt("jq")));
+
+    @SuppressWarnings("unchecked")
+    var runtimesMap = (Map<String, Object>) config.toMap().get("runtimes");
+    assertEquals(List.of("bun", "ripgrep", "jdk", "plain"), List.copyOf(runtimesMap.keySet()));
+    @SuppressWarnings("unchecked")
+    var bunMap = (Map<String, Object>) runtimesMap.get("bun");
+    assertEquals(List.of("version", "install", "check"), List.copyOf(bunMap.keySet()));
+    @SuppressWarnings("unchecked")
+    var rgMap = (Map<String, Object>) runtimesMap.get("ripgrep");
+    assertEquals(List.of("apt"), List.copyOf(rgMap.keySet()));
+    @SuppressWarnings("unchecked")
+    var plainMap = (Map<String, Object>) runtimesMap.get("plain");
+    assertEquals(List.of("install"), List.copyOf(plainMap.keySet()));
+    assertEquals(config, ProjectDefinition.fromMap(config.toMap()));
+  }
+
+  @Test
+  void openRuntimesAcceptExactBoundsForCountScriptBytesAndCheckLength() {
+    var runtimes = new LinkedHashMap<String, Object>();
+    for (var i = 0; i < ProjectDefinition.Runtimes.MAX_RUNTIMES; i++) {
+      runtimes.put("tool-" + i, Map.of("apt", "pkg-" + i));
+    }
+    var thirtyTwo = ProjectDefinition.Runtimes.fromMap(runtimes);
+    assertEquals(32, thirtyTwo.entries().size());
+
+    var exactScript = "a".repeat(ProjectDefinition.Runtimes.MAX_INSTALL_SCRIPT_BYTES);
+    var exactCheck = "c".repeat(ProjectDefinition.Runtimes.MAX_CHECK_LENGTH);
+    var bounded =
+        ProjectDefinition.Runtimes.fromMap(
+            Map.of("bun", Map.of("install", exactScript, "check", exactCheck)));
+    assertEquals(exactScript, bounded.entries().get("bun").install());
+    assertEquals(exactCheck, bounded.entries().get("bun").check());
+  }
+
+  @Test
+  void openRuntimesRefusesEveryInvalidShapeWithExactMessages() {
+    assertEquals(
+        "Invalid runtime name: 'BadName'. Must match [a-z0-9][a-z0-9-]*, max 40 characters.",
+        refusal("name: acme\nruntimes:\n  BadName:\n    apt: ripgrep\n"));
+    assertEquals(
+        "Invalid runtime name: '"
+            + "a".repeat(41)
+            + "'. Must match [a-z0-9][a-z0-9-]*, max 40 characters.",
+        refusal("name: acme\nruntimes:\n  " + "a".repeat(41) + ":\n    apt: ripgrep\n"));
+    assertEquals(
+        "runtimes.bun takes apt or install.", refusal("name: acme\nruntimes:\n  bun: 1.3.3\n"));
+    assertEquals(
+        "runtimes.bun takes apt or install.", refusal("name: acme\nruntimes:\n  bun: null\n"));
+    assertEquals(
+        "runtimes.bun.extra is not a key of runtimes.bun. Its keys are: apt, install, version,"
+            + " check.",
+        refusal("name: acme\nruntimes:\n  bun:\n    apt: ripgrep\n    extra: 1\n"));
+    assertEquals(
+        "runtimes.bun cannot set both apt and install: choose one.",
+        refusal("name: acme\nruntimes:\n  bun:\n    apt: ripgrep\n    install: echo hi\n"));
+    assertEquals(
+        "runtimes.bun must set apt or install.", refusal("name: acme\nruntimes:\n  bun: {}\n"));
+    assertEquals(
+        "runtimes.bun must set apt or install.",
+        refusal("name: acme\nruntimes:\n  bun:\n    version: 1.3.3\n"));
+    assertEquals(
+        "Invalid runtimes.rg.apt: '-bad'. Must match [a-z0-9][a-z0-9+.-]+, max 128 characters.",
+        refusal("name: acme\nruntimes:\n  rg:\n    apt: -bad\n"));
+    assertEquals(
+        "runtimes.rg.version cannot be set with apt: Ubuntu's repository supplies the package"
+            + " version.",
+        refusal("name: acme\nruntimes:\n  rg:\n    apt: ripgrep\n    version: 14.1.0\n"));
+    assertEquals(
+        "runtimes.rg.check cannot be set with apt: dpkg checks whether the package is installed.",
+        refusal("name: acme\nruntimes:\n  rg:\n    apt: ripgrep\n    check: rg --version\n"));
+    assertEquals(
+        "runtimes.bun.install must not be blank.",
+        refusal("name: acme\nruntimes:\n  bun:\n    install: \"  \\n  \"\n"));
+    assertEquals(
+        "runtimes.bun.install must be text.",
+        refusal("name: acme\nruntimes:\n  bun:\n    install: [echo]\n"));
+    assertEquals(
+        "runtimes.bun.apt must be text.", refusal("name: acme\nruntimes:\n  bun:\n    apt: 42\n"));
+    var overUtf8 = "é".repeat(8193);
+    assertEquals(
+        "runtimes.bun.install is 16386 bytes; the limit is 16384 bytes.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                    ProjectDefinition.Runtimes.fromMap(Map.of("bun", Map.of("install", overUtf8))))
+            .getMessage());
+    assertEquals(
+        "Invalid runtimes.bun.version: '1.3.3-beta'. Must be a dotted numeric version (e.g."
+            + " 3.9.9).",
+        refusal("name: acme\nruntimes:\n  bun:\n    install: echo hi\n    version: 1.3.3-beta\n"));
+    assertEquals(
+        "runtimes.bun.version must be a version such as 24.",
+        refusal("name: acme\nruntimes:\n  bun:\n    install: echo hi\n    version: ''\n"));
+    assertEquals(
+        "runtimes.bun.check must not be blank.",
+        refusal("name: acme\nruntimes:\n  bun:\n    install: echo hi\n    check: '   '\n"));
+    assertEquals(
+        "runtimes.bun.check must be text.",
+        refusal("name: acme\nruntimes:\n  bun:\n    install: echo hi\n    check: 123\n"));
+    assertEquals(
+        "runtimes.bun.check is 1025 characters; the limit is 1024.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                    ProjectDefinition.Runtimes.fromMap(
+                        Map.of("bun", Map.of("install", "echo hi", "check", "x".repeat(1025)))))
+            .getMessage());
+    for (var badCheck : List.of("bun --version\nid", "bun\r--version", "bun\u0007", "bun\t-v")) {
+      assertEquals(
+          "runtimes.bun.check must be one command line with no line breaks or control characters.",
+          assertThrows(
+                  IllegalArgumentException.class,
+                  () ->
+                      ProjectDefinition.Runtimes.fromMap(
+                          Map.of("bun", Map.of("install", "echo hi", "check", badCheck))))
+              .getMessage());
+    }
+    var thirtyThree = new LinkedHashMap<String, Object>();
+    for (var i = 0; i < 33; i++) {
+      thirtyThree.put("tool-" + i, Map.of("apt", "pkg-" + i));
+    }
+    assertEquals(
+        "runtimes has 33 runtimes; the limit is 32.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> ProjectDefinition.Runtimes.fromMap(thirtyThree))
+            .getMessage());
   }
 }

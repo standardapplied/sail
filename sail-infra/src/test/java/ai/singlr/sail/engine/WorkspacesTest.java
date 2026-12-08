@@ -2365,7 +2365,7 @@ class WorkspacesTest {
 
     var busy = assertInstanceOf(Workspaces.Busy.class, refused.get());
     assertEquals(
-        "acme's template is being built (step 9 of 20, 2 min 5 s in), and no workspace is created"
+        "acme's template is being built (step 9 of 18, 2 min 5 s in), and no workspace is created"
             + " from it until it is. Try again once it is built: a build takes a few minutes.",
         busy.getMessage());
     assertEquals(List.of(), builtInto);
