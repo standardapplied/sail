@@ -11,8 +11,9 @@ import UIKit
 /// The phone's drive: the app's own shell in the simulator, against the kit's recorded control
 /// plane and a scripted passkey. Each step acts as a person does (a tap is the window's own hit
 /// test at the control's centre, then the control's action; typing is the field's own edit), checks
-/// what the screen says, and leaves the frame in the look the simulator is in. It prints a line a
-/// step and the count.
+/// what the screen says, and leaves a frame in the look the simulator is in only for a step that
+/// failed, or every step when `SAIL_DRIVE_FRAMES=all` asks for them. It prints a line a step and
+/// the count.
 @MainActor
 final class Drive {
     static let passkey = ScriptedPasskey()
@@ -21,6 +22,8 @@ final class Drive {
     let window: UIWindow
     private(set) var shell: PhoneShell
     private var steps = 0, failed = 0
+    /// Whether a step failed since the simulator last took its picture, which that picture is then for.
+    var pictureOwed = false
     /// What a hand would have felt, in order.
     private var felt: [UINotificationFeedbackGenerator.FeedbackType] = []
     private let frames: URL
@@ -981,7 +984,11 @@ final class Drive {
 
     func check(_ what: String, _ passed: Bool, _ found: String) {
         steps += 1
-        if !passed { failed += 1 }
+        if !passed {
+            failed += 1
+            pictureOwed = true
+            try? save("failed-\(steps)")
+        }
         print("drive: \(passed ? "ok" : "FAILED") \(what)\(passed ? "" : ": \(found)")")
     }
 
@@ -1002,6 +1009,16 @@ final class Drive {
         }
         let unsure = Self.all(UIView.self, in: window).filter { ours($0) && $0.hasAmbiguousLayout }
         check("\(name) is laid out one way", unsure.isEmpty, unsure.map { "\(Swift.type(of: $0)) \($0.frame.integral)" }.joined(separator: ", "))
+        if Self.everyFrame { try save(name) }
+    }
+
+    /// Whether every picture is wanted, not only a failed step's: `SAIL_DRIVE_FRAMES=all`, read
+    /// once at launch, for a design change looked at by eye.
+    static let everyFrame = ProcessInfo.processInfo.environment["SAIL_DRIVE_FRAMES"] == "all"
+
+    /// The window as it stands, saved as a frame of `name` in the look the simulator is in.
+    private func save(_ name: String) throws {
+        let word = window.traitCollection.userInterfaceStyle == .dark ? "dark" : "light"
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
         guard let png = image.pngData() else { throw LookError.missing("no frame of \(name)") }
         try png.write(to: frames.appending(path: String(format: "%02d-%@-%@.png", shots, name, word)))
