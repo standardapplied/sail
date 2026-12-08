@@ -33,6 +33,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -392,7 +393,8 @@ class RateLimitGateTest {
         gate,
         project -> null,
         SseHandler.RoomTurns.NONE,
-        SailApiServer.PrivateNetwork.NONE);
+        SailApiServer.PrivateNetwork.NONE,
+        Optional.empty());
   }
 
   private static HttpRequest.Builder streamRequest(SailApiServer server) {

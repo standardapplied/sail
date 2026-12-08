@@ -222,6 +222,19 @@ class RouteGateSweepTest {
               "PUT /v1/projects/{project}/commit-email decides KEEP_PREFERENCES",
               "DELETE /v1/projects/{project}/commit-email decides KEEP_PREFERENCES",
               "* /v1/projects/{project}/{rest...} serves nothing",
+              "GET /v1/me the caller's own membership decides",
+              "POST /v1/channels membership decides, of a credential that may write",
+              "POST /v1/channels/{channel}:read the caller's own membership decides",
+              "GET /v1/channels/{channel}/members the caller's own membership decides",
+              "POST /v1/channels/{channel}/members membership decides, of a credential that may write",
+              "DELETE /v1/channels/{channel}/members/{id} membership decides, of a credential that may write",
+              "GET /v1/channels/{channel}/threads the caller's own membership decides",
+              "POST /v1/channels/{channel}/threads membership decides, of a credential that may write",
+              "POST /v1/threads/{thread}/participants membership decides, of a credential that may write",
+              "DELETE /v1/threads/{thread}/participants/{id} membership decides, of a credential that may write",
+              "POST /v1/threads/{thread}:read the caller's own membership decides",
+              "GET /v1/threads/{thread}/messages the caller's own membership decides",
+              "POST /v1/threads/{thread}/messages membership decides, of a credential that may write",
               "POST /v1/auth/register/ticket manages people",
               "POST /v1/auth/register/start unauthenticated: an enrollment ticket authorizes it; without one, the people gate does",
               "POST /v1/auth/register/finish unauthenticated: an enrollment ticket authorizes it; without one, the people gate does",
@@ -352,7 +365,14 @@ class RouteGateSweepTest {
             new EventBus(),
             null,
             null,
-            new WebauthnAuthHandler(null, null, TestAuth.sessions(db), null));
+            new WebauthnAuthHandler(null, null, TestAuth.sessions(db), null),
+            null,
+            null,
+            new RateLimitGate(),
+            project -> null,
+            SseHandler.RoomTurns.NONE,
+            SailApiServer.PrivateNetwork.NONE,
+            Optional.of(MessagingRouter.Stores.open(db)));
     server.start();
     return server;
   }
@@ -572,6 +592,8 @@ class RouteGateSweepTest {
           case Gate.Wakes wakes -> "wakes the change feed";
           case Gate.RunsOwn own -> "acts on its own run";
           case Gate.Attends attends -> "records the caller's own attention";
+          case Gate.Membership membership -> "the caller's own membership decides";
+          case Gate.MembershipWrites writes -> "membership decides, of a credential that may write";
           case Gate.Decides(var action) -> "decides " + action.name();
           case Gate.Unauthenticated(var reason) -> "unauthenticated: " + reason;
         };

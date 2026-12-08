@@ -1,0 +1,115 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.api;
+
+import ai.singlr.sail.api.RouteTable.Served;
+import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.store.ChannelStore;
+import ai.singlr.sail.store.FdeStore;
+import ai.singlr.sail.store.Sqlite;
+import ai.singlr.sail.store.ThreadStore;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+import java.io.IOException;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * HTTP router for channels, members, threads, participants, messages and {@code GET /v1/me}.
+ * Mounted beside {@link ApiRouter} on {@code /v1/me}, {@code /v1/channels} and {@code /v1/threads};
+ * shares {@link ApiExchange}'s error ladder and response writer and declares {@link
+ * Gate#MEMBERSHIP} on every route.
+ */
+public final class MessagingRouter implements HttpHandler, RouteTable {
+
+  private static final String GET = "GET";
+  private static final String POST = "POST";
+  private static final String DELETE = "DELETE";
+
+  private static final String CHANNEL = "/v1/channels/{channel}";
+  private static final String THREAD = "/v1/threads/{thread}";
+
+  /** The stores a {@link MessagingRouter} reads and writes, built once from the box's database. */
+  public record Stores(FdeStore fdes, ChannelStore channels, ThreadStore threads) {
+
+    public Stores {
+      Objects.requireNonNull(fdes, "fdes");
+      Objects.requireNonNull(channels, "channels");
+      Objects.requireNonNull(threads, "threads");
+    }
+
+    public static Stores open(Sqlite db) {
+      Objects.requireNonNull(db, "db");
+      return new Stores(new FdeStore(db), new ChannelStore(db), new ThreadStore(db));
+    }
+  }
+
+  private final MessagingEndpoints endpoints;
+  private final ApiAuth auth;
+  private final RateLimitGate rateLimits;
+  private final List<Route<MessagingEndpoints.Endpoint>> routes;
+
+  public MessagingRouter(Stores stores, ApiAuth auth, RateLimitGate rateLimits) {
+    this.endpoints = new MessagingEndpoints(stores);
+    this.auth = Objects.requireNonNull(auth, "auth");
+    this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
+    this.routes = table();
+  }
+
+  @Override
+  public List<Route<?>> routes() {
+    return List.copyOf(routes);
+  }
+
+  @Override
+  public void handle(HttpExchange exchange) throws IOException {
+    ApiExchange.handle(exchange, () -> route(exchange));
+  }
+
+  private ApiResponse route(HttpExchange exchange) throws Exception {
+    auth.require(exchange);
+    rateLimits.require(exchange);
+    var path = ApiRouter.canonical(exchange.getRequestURI());
+    return switch (RouteTable.serve(routes, exchange.getRequestMethod(), path)) {
+      case Served.NotFound<MessagingEndpoints.Endpoint> none -> throw ApiRouter.notFound();
+      case Served.MethodNotAllowed<MessagingEndpoints.Endpoint> wrong ->
+          throw ApiRouter.methodNotAllowed();
+      case Served.Match<MessagingEndpoints.Endpoint>(var route, var params) -> {
+        var actor = ApiAuth.actorOf(exchange);
+        yield Actor.call(
+            actor,
+            () -> {
+              route.gate().admit(actor);
+              return endpoints.invoke(route.handler(), exchange, params);
+            });
+      }
+    };
+  }
+
+  private List<Route<MessagingEndpoints.Endpoint>> table() {
+    var membership = Gate.MEMBERSHIP;
+    var writes = Gate.MEMBERSHIP_WRITES;
+    return List.of(
+        route(GET, "/v1/me", membership, endpoints::me),
+        route(POST, "/v1/channels", writes, endpoints::createChannel),
+        route(POST, CHANNEL + ":read", membership, endpoints::readChannel),
+        route(GET, CHANNEL + "/members", membership, endpoints::members),
+        route(POST, CHANNEL + "/members", writes, endpoints::addMember),
+        route(DELETE, CHANNEL + "/members/{id}", writes, endpoints::removeMember),
+        route(GET, CHANNEL + "/threads", membership, endpoints::threads),
+        route(POST, CHANNEL + "/threads", writes, endpoints::createThread),
+        route(POST, THREAD + "/participants", writes, endpoints::addParticipant),
+        route(DELETE, THREAD + "/participants/{id}", writes, endpoints::removeParticipant),
+        route(POST, THREAD + ":read", membership, endpoints::readThread),
+        route(GET, THREAD + "/messages", membership, endpoints::messages),
+        route(POST, THREAD + "/messages", writes, endpoints::postMessage));
+  }
+
+  private static Route<MessagingEndpoints.Endpoint> route(
+      String method, String pattern, Gate gate, MessagingEndpoints.Endpoint handler) {
+    return new Route<>(method, pattern, gate, handler);
+  }
+}

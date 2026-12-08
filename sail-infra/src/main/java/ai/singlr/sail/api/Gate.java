@@ -65,6 +65,12 @@ sealed interface Gate {
   Gate ATTENDS = new Attends();
 
   /**
+   * The caller's own membership decides: the store decides inside the transaction from the caller's
+   * channel membership and restricted-thread participant rows, for a person only.
+   */
+  Gate MEMBERSHIP = new Membership();
+
+  /**
    * Operating the box whose FDE {@code boxFde} names when asked: its sync health, bus stats, sync
    * rounds and main.
    */
@@ -106,6 +112,25 @@ sealed interface Gate {
 
   /** The route records the caller's own attention, about what it reads in scope. */
   record Attends() implements Gate {}
+
+  /** As {@link #MEMBERSHIP}, for a write: a credential whose role writes nothing is refused. */
+  Gate MEMBERSHIP_WRITES = new MembershipWrites();
+
+  /** The caller's own membership and restricted-thread participation decide, in the transaction. */
+  record Membership() implements Gate {}
+
+  /** Membership decides a write, once the credential may write at all. */
+  record MembershipWrites() implements Gate {
+    @Override
+    public void admit(Actor actor) {
+      if (!Access.mayWrite(actor)) {
+        throw new ApiException(
+            ErrorCode.READ_ONLY_CREDENTIAL,
+            "This credential is read-only.",
+            "Use a credential of a role that may write.");
+      }
+    }
+  }
 
   /** The terminal host decides the route's open or attach, as it decides one presented to it. */
   record Terminal() implements Gate {}

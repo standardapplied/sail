@@ -9,11 +9,7 @@ import ai.singlr.sail.SailVersion;
 import ai.singlr.sail.access.Action;
 import ai.singlr.sail.access.Whoami;
 import ai.singlr.sail.api.RouteTable.Served;
-import ai.singlr.sail.authority.WriteRefused;
-import ai.singlr.sail.common.Remedied;
-import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.common.Strings;
-import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.FilePicker;
 import ai.singlr.sail.engine.NameValidator;
 import ai.singlr.sail.engine.TemplateBuildService;
@@ -24,11 +20,8 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import java.io.IOException;
 import java.net.URI;
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -427,35 +420,11 @@ public final class ApiRouter implements HttpHandler, RouteTable {
 
   @Override
   public void handle(HttpExchange exchange) throws IOException {
-    try {
-      var response =
-          ScopedValue.where(SyncControl.NO_SYNC, noSyncRequested(exchange))
-              .call(() -> route(exchange));
-      if (response != null) {
-        write(exchange, response);
-      }
-    } catch (ApiException e) {
-      write(exchange, ApiResponse.error(e.failure()));
-    } catch (WriteRefused e) {
-      write(exchange, ApiResponse.error(Refusals.exception(e.refusal()).failure()));
-    } catch (IllegalArgumentException e) {
-      write(exchange, ApiResponse.error(ApiException.of(ErrorCode.INVALID_REQUEST, e).failure()));
-    } catch (Exception e) {
-      ApiLog.unexpected(exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath(), e);
-      write(
-          exchange,
-          ApiResponse.error(
-              e instanceof Remedied
-                  ? ApiException.of(ErrorCode.INTERNAL, e).failure()
-                  : new Result.Failure<>(
-                      ErrorCode.INTERNAL,
-                      "sail API request failed.",
-                      Remedy.of("Check sail API logs."),
-                      null,
-                      e)));
-    } finally {
-      exchange.close();
-    }
+    ApiExchange.handle(
+        exchange,
+        () ->
+            ScopedValue.where(SyncControl.NO_SYNC, noSyncRequested(exchange))
+                .call(() -> route(exchange)));
   }
 
   /**
@@ -1299,7 +1268,7 @@ public final class ApiRouter implements HttpHandler, RouteTable {
     }
   }
 
-  private static ApiException methodNotAllowed() {
+  static ApiException methodNotAllowed() {
     return new ApiException(
         ErrorCode.METHOD_NOT_ALLOWED, "HTTP method is not allowed for this endpoint.");
   }
@@ -1372,48 +1341,9 @@ public final class ApiRouter implements HttpHandler, RouteTable {
     return "\"" + updatedAt + "\"";
   }
 
-  private static void write(HttpExchange exchange, ApiResponse response) throws IOException {
-    var headers = exchange.getResponseHeaders();
-    headers.set("Content-Type", "application/json; charset=utf-8");
-    for (var entry : response.headers().entrySet()) {
-      headers.set(entry.getKey(), entry.getValue());
-    }
-    if (response.status() == 304 || response.status() == 204) {
-      exchange.sendResponseHeaders(response.status(), -1);
-      return;
-    }
-    if (response.content() != null) {
-      try (var input = response.content()) {
-        var size = Long.parseLong(response.headers().get("Content-Length"));
-        exchange.sendResponseHeaders(response.status(), size == 0 ? -1 : size);
-        try (var output = exchange.getResponseBody()) {
-          input.transferTo(output);
-        }
-      }
-      return;
-    }
-    var body =
-        YamlUtil.dumpJson(new LinkedHashMap<>(response.body())).getBytes(StandardCharsets.UTF_8);
-    exchange.sendResponseHeaders(response.status(), body.length == 0 ? -1 : body.length);
-    try (var output = exchange.getResponseBody()) {
-      output.write(body);
-    }
-  }
-
   private record QueryParameters(Map<String, String> values) {
     static QueryParameters from(URI uri) {
-      var query = uri.getRawQuery();
-      if (Strings.isBlank(query)) {
-        return new QueryParameters(Map.of());
-      }
-      var values = new LinkedHashMap<String, String>();
-      for (var part : query.split("&")) {
-        var separator = part.indexOf('=');
-        var name = separator >= 0 ? part.substring(0, separator) : part;
-        var value = separator >= 0 ? part.substring(separator + 1) : "";
-        values.put(decode(name), decode(value));
-      }
-      return new QueryParameters(values);
+      return new QueryParameters(ApiExchange.query(uri));
     }
 
     int tail() {
@@ -1429,10 +1359,6 @@ public final class ApiRouter implements HttpHandler, RouteTable {
       } catch (NumberFormatException ignored) {
       }
       throw new ApiException(ErrorCode.INVALID_TAIL, "tail must be between 1 and 5000.");
-    }
-
-    private static String decode(String value) {
-      return URLDecoder.decode(value, StandardCharsets.UTF_8);
     }
   }
 }

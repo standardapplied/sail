@@ -17,6 +17,35 @@ import java.util.stream.Stream;
 /**
  * Threads, thread participants, messages and per-thread read marks over SQLite. Every write runs in
  * one {@code BEGIN IMMEDIATE} transaction and appends its {@link StreamLog} rows atomically.
+ *
+ * <p>Read state is four stored things, each meaning one thing:
+ *
+ * <ul>
+ *   <li>{@code channel_members.read_through}: a position. Every message at or below it, in a thread
+ *       of the channel the member sees, is read. Only joining the channel and reading the channel
+ *       set it, to the position then.
+ *   <li>{@code thread_participants.since}: the position at which a person began to take part in a
+ *       thread. Of a restricted thread, {@code read_through} covers nothing while it is below
+ *       {@code since}: what a person was added to after their mark is theirs to read.
+ *   <li>A {@code thread_reads} row: the person has read that thread up to its {@code seq}. Reading
+ *       the thread and posting in it write it; so does the end of a restricted participation, for
+ *       what the mark covered through its {@code since}. It only rises and is never deleted.
+ *   <li>{@code channel_members.unread_above}: a bound for searching, never a statement about what
+ *       is read. No thread the member sees with {@code activity} at or below it is unread, so the
+ *       unread check starts above it. It moves up when the member reads or posts.
+ * </ul>
+ *
+ * <p>A person's {@code last_read_seq} of a thread is the greater of their row and what {@code
+ * read_through} covers of it. Three things are always true, and {@code ReadStateModelTest} holds
+ * the stores to them against a model of one bit a person and a message:
+ *
+ * <ol>
+ *   <li>{@code last_read_seq} never decreases.
+ *   <li>It never exceeds what the person read, posted, or had covered by reading the channel or by
+ *       joining it: no message is read that none of those reached.
+ *   <li>A channel's {@code unread} is true exactly when a thread the person sees in it has {@code
+ *       last_seq} greater than their {@code last_read_seq}.
+ * </ol>
  */
 public final class ThreadStore {
 
@@ -139,19 +168,14 @@ public final class ThreadStore {
       String text,
       ReplyWhen replyWhen) {}
 
-  private record ExistingThread(Thread thread, String firstText, boolean visible) {}
-
-  private static final String THREADS_OF_CHANNEL =
-      "SELECT " + MessagingAccess.THREAD_COLUMNS + " FROM threads t WHERE t.channel_id = ?1 AND ";
+  private record ExistingThread(String id, String title, Visibility visibility, String firstText) {}
 
   static final String THREADS_FIRST_PAGE_SQL =
-      THREADS_OF_CHANNEL + MessagingAccess.VISIBLE + " ORDER BY t.activity DESC LIMIT ?3";
+      MessagingAccess.threadsSeen("t.channel_id = ?1", "ORDER BY t.activity DESC LIMIT ?3");
 
   static final String THREADS_BEFORE_PAGE_SQL =
-      THREADS_OF_CHANNEL
-          + "t.activity < ?3 AND "
-          + MessagingAccess.VISIBLE
-          + " ORDER BY t.activity DESC LIMIT ?4";
+      MessagingAccess.threadsSeen(
+          "t.channel_id = ?1 AND t.activity < ?3", "ORDER BY t.activity DESC LIMIT ?4");
 
   static final String MESSAGES_FIRST_PAGE_SQL =
       """
@@ -198,32 +222,27 @@ public final class ThreadStore {
       ON CONFLICT (thread_id, person_id) DO UPDATE SET seq = excluded.seq""";
 
   /**
-   * Moves the member's mark up to just below the oldest thread they have yet to read, or to {@code
-   * ?3} when they have read them all, walking the channel's threads upward from the mark and
-   * stopping at the first unread: what it passes it never walks again, so the unread check of
-   * {@code GET /v1/me} starts where nothing below is unread.
+   * Moves the member's search bound up to just below the oldest thread they have yet to read, or to
+   * {@code ?3} when they have read them all, walking the channel's threads upward from the bound
+   * and stopping at the first unread: what it passes it never walks again, so the unread check of
+   * {@code GET /v1/me} starts where nothing below is unread. It never touches what is read: that is
+   * {@code read_through} and the person's own rows.
    */
-  private static final String JUST_BELOW_THE_OLDEST_UNREAD =
-      "COALESCE((SELECT t.activity - 1 FROM threads t"
-          + " WHERE t.channel_id = ?1 AND t.activity > channel_members.read_through AND "
-          + MessagingAccess.unread("?2")
-          + " ORDER BY t.activity ASC LIMIT 1), ?3)";
+  static final String ADVANCE_UNREAD_ABOVE_SQL =
+      "UPDATE channel_members SET unread_above = COALESCE((SELECT t.activity - 1 FROM threads t"
+          + " WHERE t.channel_id = ?1 AND t.activity > channel_members.unread_above AND "
+          + MessagingAccess.unread("?2", "channel_members.read_through")
+          + " ORDER BY t.activity ASC LIMIT 1), ?3) WHERE channel_id = ?1 AND member_id = ?2";
 
-  static final String ADVANCE_READ_THROUGH_SQL =
-      "UPDATE channel_members SET read_through = "
-          + JUST_BELOW_THE_OLDEST_UNREAD
-          + ", unread_above = "
-          + JUST_BELOW_THE_OLDEST_UNREAD
-          + " WHERE channel_id = ?1 AND member_id = ?2";
+  private static final String KEEP_READ_OF_RESTRICTED_SQL =
+      MessagingAccess.keepReads("t.id = ?1 AND t.visibility = 'restricted'");
 
   private static final String FIND_THREAD_BY_CLIENT_ID_SQL =
-      "SELECT "
-          + MessagingAccess.THREAD_COLUMNS
-          + ", first.text, "
-          + MessagingAccess.VISIBLE
-          + " FROM threads t"
-          + " JOIN messages first ON first.thread_id = t.id AND first.seq = 1"
-          + " WHERE t.channel_id = ?1 AND t.owner_id = ?2 AND t.client_id = ?3";
+      """
+      SELECT t.id, t.title, t.visibility, first.text
+      FROM threads t
+      JOIN messages first ON first.thread_id = t.id AND first.seq = 1
+      WHERE t.channel_id = ?1 AND t.owner_id = ?2 AND t.client_id = ?3""";
 
   private final Sqlite db;
   private final StreamLog streamLog;
@@ -289,20 +308,33 @@ public final class ThreadStore {
           var existing =
               db.queryOne(
                   FIND_THREAD_BY_CLIENT_ID_SQL,
-                  row -> new ExistingThread(mapThread(row), row.text(14), row.integer(15) != 0),
+                  row ->
+                      new ExistingThread(
+                          row.text(0),
+                          row.text(1),
+                          Visibility.of(row.text(2)).orElseThrow(),
+                          row.text(3)),
                   channelId,
                   personId,
                   clientId);
           if (existing.isPresent()) {
             var prior = existing.get();
-            if (prior.visible()
-                && prior.thread().title().equals(cleanTitle)
-                && prior.firstText().equals(text)
-                && prior.thread().visibility() == vis) {
-              return new Created<>(prior.thread(), false);
-            }
-            throw new MessagingConflictException(
-                "Client id '" + clientId + "' was already used for another thread.");
+            var same =
+                prior.title().equals(cleanTitle)
+                    && prior.firstText().equals(text)
+                    && prior.visibility() == vis;
+            return (same
+                    ? db.queryOne(
+                        MessagingAccess.THREAD_DETAIL_SQL,
+                        ThreadStore::mapThread,
+                        prior.id(),
+                        personId)
+                    : Optional.<Thread>empty())
+                .map(seen -> new Created<>(seen, false))
+                .orElseThrow(
+                    () ->
+                        new MessagingConflictException(
+                            "Client id '" + clientId + "' was already used for another thread."));
           }
           var threadId = Ids.newId().toString();
           var now = DateTimeUtils.now();
@@ -380,7 +412,7 @@ public final class ThreadStore {
               "INSERT INTO thread_reads (thread_id, person_id, seq) VALUES (?1, ?2, 1)",
               threadId,
               personId);
-          db.execute(ADVANCE_READ_THROUGH_SQL, channelId, personId, activity);
+          db.execute(ADVANCE_UNREAD_ABOVE_SQL, channelId, personId, activity);
           return new Created<>(
               new Thread(
                   threadId,
@@ -420,15 +452,6 @@ public final class ThreadStore {
           if (thread.participants().contains(memberToAddId)) {
             return thread;
           }
-          if (thread.visibility() == Visibility.RESTRICTED) {
-            var lowered = thread.activity() - 1;
-            db.execute(
-                "UPDATE channel_members SET read_through = ?1, unread_above = ?1"
-                    + " WHERE channel_id = ?2 AND member_id = ?3 AND read_through > ?1",
-                lowered,
-                thread.channelId(),
-                memberToAddId);
-          }
           var updated =
               thread.withParticipants(
                   Stream.concat(thread.participants().stream(), Stream.of(memberToAddId))
@@ -445,6 +468,7 @@ public final class ThreadStore {
                   now);
           db.execute(INSERT_PARTICIPANT_SQL, threadId, memberToAddId, since);
           if (thread.visibility() == Visibility.RESTRICTED) {
+            db.execute("UPDATE threads SET activity = ?1 WHERE id = ?2", since, threadId);
             var targetRead = lastReadSeqOf(threadId, memberToAddId);
             streamLog.append(
                 thread.channelId(),
@@ -468,6 +492,7 @@ public final class ThreadStore {
           if (thread.ownerId().equals(memberToRemoveId)) {
             throw new MessagingConflictException("Cannot remove the owner of a thread.");
           }
+          db.execute(KEEP_READ_OF_RESTRICTED_SQL, threadId, memberToRemoveId);
           db.execute(
               "DELETE FROM thread_participants WHERE thread_id = ?1 AND member_id = ?2",
               threadId,
@@ -584,7 +609,7 @@ public final class ThreadStore {
               now,
               activity);
           db.execute(UPSERT_THREAD_READ_SQL, threadId, personId, nextSeq);
-          db.execute(ADVANCE_READ_THROUGH_SQL, threadAccess.channelId(), personId, activity);
+          db.execute(ADVANCE_UNREAD_ABOVE_SQL, threadAccess.channelId(), personId, activity);
           return new Created<>(message, true);
         });
   }
@@ -613,7 +638,7 @@ public final class ThreadStore {
                   StreamLog.EventType.THREAD_READ,
                   StreamLog.threadObject(updated, true),
                   DateTimeUtils.now());
-          db.execute(ADVANCE_READ_THROUGH_SQL, thread.channelId(), personId, eventSeq);
+          db.execute(ADVANCE_UNREAD_ABOVE_SQL, thread.channelId(), personId, eventSeq);
           return updated;
         });
   }

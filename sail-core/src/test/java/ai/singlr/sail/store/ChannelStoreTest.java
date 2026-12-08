@@ -142,7 +142,7 @@ class ChannelStoreTest {
     assertFalse(again.created());
     assertTrue(again.value().unread());
 
-    channels.removeMember(bob, channel.id(), ada);
+    channels.removeMember(ada, channel.id(), ada);
     assertEquals(
         "Channel not found.",
         assertThrows(
@@ -232,6 +232,9 @@ class ChannelStoreTest {
     assertTrue(reAddedResult.created());
     var reAdded = reAddedResult.value();
     assertFalse(reAdded.left());
+    assertFalse(
+        channels.me(bob).value().channels().getFirst().unread(),
+        "what was posted while bob was away is read for him, as for anyone who joins");
     assertEquals(eventsBeforeReAdd + 2, eventCount());
     assertEquals(
         1,
@@ -252,7 +255,7 @@ class ChannelStoreTest {
             "channel_id",
             channel.id(),
             "object",
-            Map.of("id", channel.id(), "name", "app", "agents_paused", false, "unread", true)),
+            Map.of("id", channel.id(), "name", "app", "agents_paused", false, "unread", false)),
         YamlUtil.parseMap((String) channelAdded.get("payload")));
 
     channels.removeMember(bob, channel.id(), bob);
@@ -275,6 +278,62 @@ class ChannelStoreTest {
             "object",
             Map.of("id", channel.id(), "name", "app", "agents_paused", false, "unread", false)),
         YamlUtil.parseMap((String) readEvents().getLast().get("payload")));
+  }
+
+  @Test
+  void aMemberRemovesThemselfAndOnlyTheCreatorRemovesSomeoneElse() {
+    var channel = channels.createChannel(ada, "c1", "app").value();
+    channels.addMember(ada, channel.id(), bob);
+    channels.addMember(bob, channel.id(), admin);
+    var events = eventCount();
+
+    assertEquals(
+        "Only the channel's creator removes someone else: a member removes themself.",
+        assertThrows(
+                MessagingRefusedException.class,
+                () -> channels.removeMember(bob, channel.id(), admin))
+            .getMessage());
+    assertEquals(
+        "Only the channel's creator removes someone else: a member removes themself.",
+        assertThrows(
+                MessagingRefusedException.class,
+                () -> channels.removeMember(admin, channel.id(), ada))
+            .getMessage(),
+        "an admin of the org is no creator of the channel");
+    assertEquals(events, eventCount());
+
+    channels.removeMember(ada, channel.id(), admin);
+    channels.removeMember(bob, channel.id(), bob);
+    assertEquals(
+        List.of(true, true),
+        channels.members(ada, channel.id()).value().stream()
+            .filter(member -> !member.id().equals(ada))
+            .map(ChannelStore.Member::left)
+            .toList());
+  }
+
+  @Test
+  void joiningCountsWhatTheChannelAlreadyHoldsAsRead() {
+    var channel = channels.createChannel(ada, "c1", "app").value();
+    var thread =
+        threads
+            .createThread(ada, channel.id(), "t1", "", "before bob", ThreadStore.Visibility.CHANNEL)
+            .value();
+    threads.postMessage(ada, thread.id(), "m2", "still before", ThreadStore.ReplyWhen.NOW);
+
+    channels.addMember(ada, channel.id(), bob);
+
+    assertFalse(channels.me(bob).value().channels().getFirst().unread());
+    assertEquals(
+        2L,
+        threads.threads(bob, channel.id(), null, null).value().threads().getFirst().lastReadSeq());
+
+    threads.postMessage(ada, thread.id(), "m3", "after bob joined", ThreadStore.ReplyWhen.NOW);
+    assertTrue(channels.me(bob).value().channels().getFirst().unread());
+    assertEquals(
+        2L,
+        threads.threads(bob, channel.id(), null, null).value().threads().getFirst().lastReadSeq(),
+        "what was there when bob joined stays read");
   }
 
   @Test

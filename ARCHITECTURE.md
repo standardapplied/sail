@@ -6191,8 +6191,8 @@ and shared; each view keeps its own command queue, atlases and display link.
 
 The server side of the model Sail is becoming (channels, threads, a board, an inbox), built beside
 rooms and specs and sharing nothing with them: no `ChangeLog`, no `EventBus`, no sync. This is its
-first part: the tables, the stores and the access rule. No route serves it yet, nothing streams,
-and no screen uses it.
+first slice: the tables, the stores, the access rule and the HTTP calls. Nothing streams yet, and
+no screen uses it.
 
 ### Tables (migration 1010)
 
@@ -6224,16 +6224,44 @@ channel who, when the thread is restricted, also takes part in it. No role is re
 admin has no way into a restricted thread, or into a channel they are not in. Every store method
 checks inside the snapshot or the write transaction it guards (the rule refuses to be asked
 outside one), so a removal that races a post cannot lose. What the caller may not see answers as
-absent: one exception (`MessagingNotFoundException`), with one message, whether the id is unknown,
+absent: one exception (`MessagingNotFoundException`), one `404` body, whether the id is unknown,
 the caller was never a member, has left, or is not a participant.
 
-A create names what it makes (`client_id`): sent again with the same body it answers the same
-object and writes nothing; with another body it is refused (`MessagingConflictException`); and
-once its creator no longer sees what it made, it is never handed back. Every read answers with the
-position its snapshot was read at (`Positioned`): the newest `stream_events.seq`, from
-`sqlite_sequence` rather than the table, so a log trimmed to nothing does not go back to 0. The
-bounds are named once, in `MessagingLimits`: pages of 50, at most 100; a title of 200 characters;
-a text of 16,000; 1,000 members a channel.
+Every route declares a gate (`RouteGateSweepTest`): `Gate.MEMBERSHIP` for a read and for marking
+read, which is the caller's own state; `Gate.MEMBERSHIP_WRITES` for everything else, which first
+refuses a credential whose role writes nothing (`403 read_only_credential`), as every other door
+does. The router finds the person the credential acts for as the preferences do
+(`Access.attendee`); a credential that acts for no person is refused with `403`.
+
+### The calls
+
+`MessagingRouter` is mounted on `SailApiServer` at `/v1/me`, `/v1/channels` and `/v1/threads`.
+The JDK's server picks the context with the longest matching prefix, so `ApiRouter` is mounted at
+`/v1/me/` as well and keeps `/v1/me/preferences`. Both routers answer through `ApiExchange` (the
+refusal ladder and the response writer). The shapes are WIRE.md's, and each call has a recorded
+example in `clients/SailKit/Tests/Goldens/wire/` (`WireGoldensTest`).
+
+| Call | Answers |
+|---|---|
+| `GET /v1/me` | the person, the server's id (the database's catalog id), their channels each with `unread`, `inbox_open` 0 |
+| `POST /v1/channels` `{client_id, name}` | `201` the channel; the creator is its first member |
+| `POST /v1/channels/{c}:read` | the channel; every thread the caller sees in it is read, stored as one mark |
+| `GET` · `POST {id}` · `DELETE …/{id}` `/v1/channels/{c}/members` | the members, those who left included (`left`); `201` the member; `204`. Any member adds a person; a person removes themself and only the channel's creator removes someone else (`403`), until channels have admins. A removal marks, never deletes; the last member cannot leave (`409`) |
+| `GET /v1/channels/{c}/threads?before=&limit=` | a page, newest activity first, and `next` when there is more |
+| `POST /v1/channels/{c}/threads` `{client_id, title?, text, visibility?}` | `201` the thread; it and its first message are one transaction |
+| `POST {id}` · `DELETE …/{id}` `/v1/threads/{t}/participants` | the thread; its owner cannot be removed (`409`) |
+| `POST /v1/threads/{t}:read` `{seq}` | the thread; the mark never moves back |
+| `GET /v1/threads/{t}/messages?before_seq=&limit=` | a page, newest first |
+| `POST /v1/threads/{t}/messages` `{client_id, text, when}` | `201` the message |
+
+Every `GET` answers with the header `Seq`: the newest `stream_events.seq`, read in the same
+snapshot as the data, from `sqlite_sequence` rather than the table, so a log trimmed to nothing
+does not go back to 0. A create sent again with the same `client_id` and the same body answers
+`200` with the same object and writes nothing; with another body, `409`; and once its creator no longer sees what it made, it is
+never handed back. A
+body field no call reads is refused (`422`), `mentions` included until something acts on one.
+The bounds are named once, in `MessagingLimits`: pages of 50, at most 100; a title of 200
+characters; a text of 16,000; 1,000 members a channel.
 
 ### The log
 
@@ -6243,19 +6271,62 @@ thread, and the whole object after the change as the JSON the stream will send. 
 is sent: the stream decides that from the rows as they are then, never from the log. A row with a
 `person_id` is for that person's devices alone: the ones that carry what only they see (a
 channel's `unread`, a thread's `last_read_seq`) or that tell them they gained or lost a channel or
-a restricted thread. `StreamLog` holds the one encoding of each object.
+a restricted thread. `StreamLog` holds the one encoding of each object, which the HTTP answers use
+too.
 
 ### Read state
 
-`thread_reads.seq` is how far a person has read a thread, 0 with no row; a thread is unread when
-its `last_seq` is greater. Posting reads the thread for its author. `channel_members.read_through`
-is a mark, not a state: no thread the member sees with `activity` at or below it is unread. It
-moves up, to just below the oldest unread thread, whenever the member reads a thread, reads the
-channel or posts, each time walking only what it has not passed before; so a channel's `unread` in
-a person's list of channels starts its look where nothing below can be unread. Being added to a restricted thread
-moves the mark back below that thread. A new member has read nothing. `unread_above` is written
-with it and not yet read, as are `messages.event` and `thread_participants.since`: the calls that
-serve this state keep the two marks apart.
+Four stored things, each meaning one thing:
+
+- **`channel_members.read_through`** is a position: every message at or below it, in a thread of
+  the channel the member sees, is read. Only joining the channel and reading the channel set it, to
+  the position then. So joining counts what is already there as read, and reading a channel is one
+  `UPDATE` and one event row, whatever the number of unread threads.
+- **`thread_participants.since`** is the position at which a person began to take part in a
+  thread. Of a restricted thread, `read_through` covers nothing while it is below `since`: a
+  thread a person was added to after their mark is theirs to read. Adding a participant to a
+  restricted thread also moves the thread's `activity` to that position, which puts it above every
+  bound; for those already in it nothing becomes unread, since its newest message is still at or
+  below their marks.
+- **A `thread_reads` row** says the person has read that thread up to its `seq`. Reading the
+  thread and posting in it write it; so does the end of a restricted participation (being taken
+  out, or leaving the channel), for what the mark covered through its `since`. A row only rises
+  and is never deleted.
+- **`channel_members.unread_above`** is a bound for searching and says nothing about what is read:
+  no thread the member sees with `activity` at or below it is unread. It moves up, to just below
+  the oldest unread thread, when the member reads or posts, walking only what it has not passed
+  before; so a channel's `unread` in `GET /v1/me` starts its look where nothing below can be
+  unread. (One number cannot be both this and `read_through`: moved as a bound, it would mark
+  messages read that nobody read.)
+
+`last_read_seq` of a thread is the greater of the person's row and what `read_through` covers of
+it: the whole thread when it has not been active since, and otherwise its messages up to the mark,
+found by walking back from the newest by `messages.event`, so past no more than the unread ones.
+
+Three things are always true:
+
+1. A person's `last_read_seq` of a thread never decreases.
+2. It never exceeds what they read, posted, or had covered by reading the channel or joining it:
+   no message is read that none of those reached.
+3. A channel's `unread` is true exactly when a thread the person sees in it has `last.seq` greater
+   than their `last_read_seq`.
+
+`ReadStateModelTest` holds the stores to them: a model of one bit a person and a message, random
+sequences of every call that touches the state (a thousand pinned seeds and a hundred from a seed
+it logs), and after every call the store's answers for every person and thread against the
+model's. A failure prints its seed and the calls made.
+
+### What the stream must decide (the next slice)
+
+- A row of the log with no `person_id` is not addressed to a list: a restricted thread's rows are
+  such rows, and the stream sends each only to those who take part in the thread when it is sent.
+- Removing a person from the roster marks them left by a trigger and writes no row to the log: the
+  stream learns of it some other way (the credential re-check that ends their stream).
+- The unread check of `GET /v1/me` walks the restricted threads a member is not in that are newer
+  than their mark, until they next read or post and the mark passes them. With direct messages
+  that walk needs its own bound.
+- Leaving a channel ends a person's participations there; the `member.changed` says so, and no
+  `thread.changed` is written a thread.
 
 ### Counted ceilings
 
@@ -6267,9 +6338,10 @@ read from the plans of the very SQL the stores run (`MessagingCeilingsTest`):
 | post a message | 9 | one write transaction; the same on a thread of 2 and of 5,001 messages; no scan; `messages` read only through the `client_id` index; the event row gone with a rolled-back post |
 | a page of threads | 5 | the same for 1 row and 100; one query for the page, by `(channel_id, activity)`, with no scan and no sort |
 | a page of messages | 5 | the same for 1 row and 100; one range read of the table's key |
-| a person's channels, each with `unread` | 5 | the same for 1 channel and 200 |
+| `GET /v1/me` | 5 | the same for 1 channel and 200; over HTTP, where the credential and the person are read first, the same count for 1 and 200 too (`MessagingRouterTest`) |
 | read a thread | 6 | no scan, no sort |
-| read a channel | 6 | no scan |
+| read a channel | 6, and 2 rows written (the mark, the event) | the same for 1 unread thread and 100,000 |
+| `last_read_seq` of a thread active above the mark | inside the page's one query | on a thread of 5,000 messages with 3 unread: a walk of the thread's own key from its newest message; no scan, no sort |
 
 `MessagingLoadIT` fills a database (1,000,000 messages in 20,000 threads in CI; 10,000,000 in
 200,000 by hand, the command in its Javadoc) and holds the same counts and plans on it, reporting

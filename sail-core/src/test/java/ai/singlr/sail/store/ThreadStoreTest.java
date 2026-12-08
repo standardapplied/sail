@@ -456,9 +456,7 @@ class ThreadStoreTest {
     assertFalse(unreadFor(bob), "restricted thread bob cannot see does not mark channel unread");
 
     threads.addParticipant(ada, secret.id(), bob);
-    assertTrue(
-        unreadFor(bob),
-        "adding bob to a restricted thread lowers read_through so it counts as unread");
+    assertTrue(unreadFor(bob), "a restricted thread bob is added to is unread for him");
 
     channels.readChannel(bob, channelId);
     assertFalse(unreadFor(bob), "readChannel clears unread including the restricted thread");
@@ -471,7 +469,7 @@ class ThreadStoreTest {
             .createThread(ada, channelId, "s1", "Plan", "open", ThreadStore.Visibility.RESTRICTED)
             .value();
     threads.addParticipant(ada, secret.id(), bob);
-    channels.removeMember(bob, channelId, ada);
+    channels.removeMember(ada, channelId, ada);
     threads.postMessage(bob, secret.id(), "m2", "after ada left", ThreadStore.ReplyWhen.NOW);
     channels.addMember(bob, channelId, ada);
 
@@ -552,12 +550,58 @@ class ThreadStoreTest {
     threads.addParticipant(ada, secret.id(), bob);
 
     assertTrue(unreadFor(bob), "the thread is older than everything bob has read, and unread");
+    assertFalse(unreadFor(ada), "nothing became unread for one who was already in it");
     var seen =
         threads.threads(bob, channelId, null, null).value().threads().stream()
             .filter(thread -> thread.id().equals(secret.id()))
             .findFirst()
             .orElseThrow();
     assertEquals(0L, seen.lastReadSeq(), "reading the channel never marked what bob could not see");
+  }
+
+  @Test
+  void whatAMarkCoveredOfARestrictedThreadIsKeptWhenTheParticipationEnds() {
+    var secret =
+        threads
+            .createThread(ada, channelId, "t1", "Secret", "one", ThreadStore.Visibility.RESTRICTED)
+            .value();
+    threads.postMessage(ada, secret.id(), "m2", "two", ThreadStore.ReplyWhen.NOW);
+    threads.addParticipant(ada, secret.id(), bob);
+    threads.addParticipant(ada, secret.id(), admin);
+    channels.readChannel(bob, channelId);
+    channels.readChannel(admin, channelId);
+
+    threads.removeParticipant(ada, secret.id(), bob);
+    channels.removeMember(admin, channelId, admin);
+    threads.postMessage(ada, secret.id(), "m3", "three", ThreadStore.ReplyWhen.NOW);
+    channels.addMember(ada, channelId, admin);
+    threads.addParticipant(ada, secret.id(), bob);
+    threads.addParticipant(ada, secret.id(), admin);
+
+    for (var person : List.of(bob, admin)) {
+      var seen =
+          threads.threads(person, channelId, null, null).value().threads().stream()
+              .filter(thread -> thread.id().equals(secret.id()))
+              .findFirst()
+              .orElseThrow();
+      assertEquals(2L, seen.lastReadSeq(), "the two they had read stay read; the third is new");
+    }
+  }
+
+  @Test
+  void addingSomeoneToARestrictedThreadLeavesItReadForOneWhoReadItThroughTheirMark() {
+    var secret =
+        threads
+            .createThread(ada, channelId, "t1", "Secret", "one", ThreadStore.Visibility.RESTRICTED)
+            .value();
+    threads.addParticipant(ada, secret.id(), bob);
+    channels.readChannel(bob, channelId);
+    assertFalse(unreadFor(bob));
+
+    threads.addParticipant(ada, secret.id(), admin);
+
+    assertFalse(unreadFor(bob), "the thread rose in the list and holds nothing new for bob");
+    assertTrue(unreadFor(admin));
   }
 
   @Test
@@ -572,18 +616,18 @@ class ThreadStoreTest {
     assertEquals(
         newest,
         db.queryOne(
-                "SELECT read_through FROM channel_members WHERE member_id = ?",
+                "SELECT unread_above FROM channel_members WHERE member_id = ?",
                 row -> row.integer(0),
                 ada)
             .orElseThrow());
-    assertEquals(
-        0L,
+    assertTrue(
         db.queryOne(
-                "SELECT read_through FROM channel_members WHERE member_id = ?",
-                row -> row.integer(0),
-                bob)
-            .orElseThrow(),
-        "bob has read none of them");
+                    "SELECT unread_above FROM channel_members WHERE member_id = ?",
+                    row -> row.integer(0),
+                    bob)
+                .orElseThrow()
+            < newest,
+        "bob has read none of them: his mark is where he joined");
   }
 
   @Test

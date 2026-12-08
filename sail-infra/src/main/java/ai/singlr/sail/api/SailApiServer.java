@@ -134,14 +134,16 @@ public final class SailApiServer implements AutoCloseable {
         new RateLimitGate(),
         project -> null,
         SseHandler.RoomTurns.NONE,
-        PrivateNetwork.NONE);
+        PrivateNetwork.NONE,
+        Optional.empty());
   }
 
   /**
    * The constructor the server runs: {@code rateLimits} gates every context served over TCP (a test
    * pins a tiny budget), {@code notifications} says what each project wants sent by webhook, {@code
-   * turns} is what a room's stream is first told, and {@code network} where else the API listens
-   * and how a terminal ticket is issued. Every context is served on loopback and, when {@code
+   * turns} is what a room's stream is first told, {@code network} where else the API listens and
+   * how a terminal ticket is issued, and {@code messaging} the stores for channels, threads and
+   * messages, mounted when there are any. Every context is served on loopback and, when {@code
    * network} names one, on the private address, which is bound once it can be ({@link #tick}):
    * loopback and the socket never wait on it.
    */
@@ -159,7 +161,8 @@ public final class SailApiServer implements AutoCloseable {
       RateLimitGate rateLimits,
       ProjectNotificationsResolver notifications,
       SseHandler.RoomTurns turns,
-      PrivateNetwork network)
+      PrivateNetwork network,
+      Optional<MessagingRouter.Stores> messaging)
       throws IOException {
     this.eventBus = eventBus;
     this.persisterSubscription =
@@ -189,10 +192,11 @@ public final class SailApiServer implements AutoCloseable {
                         said -> System.err.println("  [api-listen] " + said)));
     rebinding = privateListener.map(listener -> new PeriodicPass("api-listen", this::rebind));
     executor = Executors.newVirtualThreadPerTaskExecutor();
-    serve(
-        "/",
-        new ApiRouter(operations, auth, rateLimits, new AgentLogStreamer(auth), network.terminal()),
-        UnaryOperator.identity());
+    var apiRouter =
+        new ApiRouter(operations, auth, rateLimits, new AgentLogStreamer(auth), network.terminal());
+    serve("/", apiRouter, UnaryOperator.identity());
+    messaging.ifPresent(
+        stores -> serveMessaging(new MessagingRouter(stores, auth, rateLimits), apiRouter));
     if (passkeyHandler != null) {
       serve("/v1/auth", passkeyHandler, rateLimits::wrap);
       var pages = new WebauthnPageHandler();
@@ -208,6 +212,18 @@ public final class SailApiServer implements AutoCloseable {
       socketListener = null;
     }
     server.setExecutor(executor);
+  }
+
+  /**
+   * Serves the messaging routes beside the API's. The JDK's server picks the context with the
+   * longest matching prefix, so {@code /v1/me} alone would take {@code /v1/me/preferences} from the
+   * API router: it keeps everything under {@code /v1/me/}.
+   */
+  private void serveMessaging(MessagingRouter messaging, ApiRouter api) {
+    serve("/v1/me/", api, UnaryOperator.identity());
+    serve("/v1/me", messaging, UnaryOperator.identity());
+    serve("/v1/channels", messaging, UnaryOperator.identity());
+    serve("/v1/threads", messaging, UnaryOperator.identity());
   }
 
   /**

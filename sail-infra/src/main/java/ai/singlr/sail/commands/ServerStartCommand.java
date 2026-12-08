@@ -10,6 +10,7 @@ import ai.singlr.sail.api.Event;
 import ai.singlr.sail.api.EventBus;
 import ai.singlr.sail.api.EventRetentionSweeper;
 import ai.singlr.sail.api.EventSubscriber;
+import ai.singlr.sail.api.MessagingRouter;
 import ai.singlr.sail.api.MissedStopReconciler;
 import ai.singlr.sail.api.OperationsFactory;
 import ai.singlr.sail.api.ProjectReader;
@@ -79,6 +80,7 @@ import java.nio.file.Files;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.BooleanSupplier;
@@ -283,7 +285,8 @@ public final class ServerStartCommand implements Runnable {
             operations.liveMembers()::turnState,
             new SailApiServer.PrivateNetwork(
                 privateApi,
-                terminal.map(address -> new TerminalTickets(new PtyHostDoor(), address))));
+                terminal.map(address -> new TerminalTickets(new PtyHostDoor(), address))),
+            Optional.of(MessagingRouter.Stores.open(db)));
     var sweeper = new ExpiredRowSweeper(dbPath);
     var eventSweeper = new EventRetentionSweeper(eventStore);
     var retentionSweeper = operations.retentionSweeper();

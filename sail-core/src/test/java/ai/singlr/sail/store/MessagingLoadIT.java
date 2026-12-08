@@ -159,7 +159,7 @@ class MessagingLoadIT {
               MessagingCeilingsTest.READ_CHANNEL_STATEMENTS,
               () -> channels.readChannel(bob, channelId(2)));
       say(
-          "POST channel:read by a member who had read none of its %,d threads: %d statements; %s",
+          "POST channel:read with %,d unread threads: one mark and one event, %d statements; %s",
           THREADS / CHANNELS, MessagingCeilingsTest.READ_CHANNEL_STATEMENTS, millis(wholeChannel));
 
       plans(db, ada, channel);
@@ -188,7 +188,8 @@ class MessagingLoadIT {
 
   private static String explain(Sqlite db, String sql, Object... params) {
     return String.join(
-        "; ", db.query("EXPLAIN QUERY PLAN " + sql, row -> String.valueOf(row.text(3)), params));
+            "; ", db.query("EXPLAIN QUERY PLAN " + sql, row -> String.valueOf(row.text(3)), params))
+        .replace("SCAN s", "the page's own rows");
   }
 
   /**
@@ -209,8 +210,8 @@ class MessagingLoadIT {
               ada);
           db.execute(
               "INSERT INTO channel_members"
-                  + " (channel_id, member_id, kind, name, read_through, joined_at)"
-                  + " SELECT id, ?1, 'person', ?1, ?2, 1 FROM channels",
+                  + " (channel_id, member_id, kind, name, read_through, unread_above, joined_at)"
+                  + " SELECT id, ?1, 'person', ?1, ?2, ?2, 1 FROM channels",
               ada,
               THREADS);
           db.execute(

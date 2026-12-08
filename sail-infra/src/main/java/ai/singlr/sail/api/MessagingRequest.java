@@ -1,0 +1,154 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.api;
+
+import ai.singlr.sail.store.MessagingLimits;
+import ai.singlr.sail.store.ThreadStore;
+import java.util.Map;
+import java.util.Set;
+
+/** Strict request-body and query parsers for {@link MessagingRouter}. */
+final class MessagingRequest {
+
+  private static final Set<String> CREATE_CHANNEL_FIELDS = Set.of("client_id", "name");
+  private static final Set<String> ID_FIELDS = Set.of("id");
+  private static final Set<String> CREATE_THREAD_FIELDS =
+      Set.of("client_id", "title", "text", "visibility");
+  private static final Set<String> READ_THREAD_FIELDS = Set.of("seq");
+  private static final Set<String> POST_MESSAGE_FIELDS = Set.of("client_id", "text", "when");
+
+  record CreateChannel(String clientId, String name) {}
+
+  record MemberId(String id) {}
+
+  record CreateThread(
+      String clientId, String title, String text, ThreadStore.Visibility visibility) {}
+
+  record ReadThread(long seq) {}
+
+  record PostMessage(String clientId, String text, ThreadStore.ReplyWhen when) {}
+
+  private MessagingRequest() {}
+
+  static CreateChannel createChannel(Map<String, Object> body) {
+    rejectUnknown(body, CREATE_CHANNEL_FIELDS);
+    return new CreateChannel(requireString(body, "client_id"), requireString(body, "name"));
+  }
+
+  static void requireEmpty(Map<String, Object> body) {
+    rejectUnknown(body, Set.of());
+  }
+
+  static MemberId memberId(Map<String, Object> body) {
+    rejectUnknown(body, ID_FIELDS);
+    return new MemberId(requireString(body, "id"));
+  }
+
+  static CreateThread createThread(Map<String, Object> body) {
+    rejectUnknown(body, CREATE_THREAD_FIELDS);
+    var visibilityRaw = optionalString(body, "visibility");
+    var visibility =
+        visibilityRaw == null
+            ? null
+            : ThreadStore.Visibility.of(visibilityRaw)
+                .orElseThrow(
+                    () ->
+                        new IllegalArgumentException(
+                            "visibility must be \"channel\" or \"restricted\"."));
+    return new CreateThread(
+        requireString(body, "client_id"),
+        optionalString(body, "title"),
+        requireString(body, "text"),
+        visibility);
+  }
+
+  static ReadThread readThread(Map<String, Object> body) {
+    rejectUnknown(body, READ_THREAD_FIELDS);
+    return new ReadThread(requireLong(body, "seq"));
+  }
+
+  static PostMessage postMessage(Map<String, Object> body) {
+    rejectUnknown(body, POST_MESSAGE_FIELDS);
+    var clientId = requireString(body, "client_id");
+    var text = requireString(body, "text");
+    var whenRaw = body.get("when");
+    if (!(whenRaw instanceof String word)) {
+      throw invalidWhen();
+    }
+    var when = ThreadStore.ReplyWhen.of(word).orElseThrow(MessagingRequest::invalidWhen);
+    return new PostMessage(clientId, text, when);
+  }
+
+  static Integer limit(Map<String, String> query) {
+    if (!query.containsKey("limit")) {
+      return null;
+    }
+    try {
+      return MessagingLimits.requirePageLimit(Integer.parseInt(query.get("limit")));
+    } catch (NumberFormatException e) {
+      throw new IllegalArgumentException(
+          "limit must be an integer between 1 and " + MessagingLimits.PAGE_MAX + ".", e);
+    }
+  }
+
+  static Long beforeSeq(Map<String, String> query) {
+    if (!query.containsKey("before_seq")) {
+      return null;
+    }
+    try {
+      return MessagingLimits.requirePositiveSeq(
+          Long.parseLong(query.get("before_seq")), "before_seq");
+    } catch (NumberFormatException e) {
+      throw new IllegalArgumentException("before_seq must be a positive integer.", e);
+    }
+  }
+
+  static String before(Map<String, String> query) {
+    return query.get("before");
+  }
+
+  private static void rejectUnknown(Map<String, Object> body, Set<String> allowed) {
+    for (Object key : body.keySet()) {
+      if (!(key instanceof String) || !allowed.contains(key)) {
+        throw new IllegalArgumentException("Unknown field '" + key + "'.");
+      }
+    }
+  }
+
+  private static String requireString(Map<String, Object> body, String field) {
+    var raw = body.get(field);
+    if (raw == null) {
+      throw new IllegalArgumentException(field + " is required.");
+    }
+    if (!(raw instanceof String value)) {
+      throw new IllegalArgumentException(field + " must be a string.");
+    }
+    return value;
+  }
+
+  private static String optionalString(Map<String, Object> body, String field) {
+    var raw = body.get(field);
+    if (raw == null) {
+      return null;
+    }
+    if (!(raw instanceof String value)) {
+      throw new IllegalArgumentException(field + " must be a string.");
+    }
+    return value;
+  }
+
+  private static long requireLong(Map<String, Object> body, String field) {
+    var raw = body.get(field);
+    if (raw instanceof Integer || raw instanceof Long) {
+      return ((Number) raw).longValue();
+    }
+    throw new IllegalArgumentException(field + " must be an integer.");
+  }
+
+  private static IllegalArgumentException invalidWhen() {
+    return new IllegalArgumentException("when must be \"now\" or \"after_this_step\".");
+  }
+}

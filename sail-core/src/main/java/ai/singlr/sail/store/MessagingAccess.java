@@ -14,7 +14,7 @@ import java.util.Objects;
  */
 public final class MessagingAccess {
 
-  record ChannelAccess(String channelId, String channelName, long readThrough) {}
+  record ChannelAccess(String channelId, String channelName, long readThrough, String createdBy) {}
 
   record ThreadAccess(String channelId, long lastSeq) {}
 
@@ -32,8 +32,8 @@ public final class MessagingAccess {
         .formatted(person);
   }
 
-  /** How far {@code person} has read thread {@code t}: 0 when they read nothing. */
-  static String lastRead(String person) {
+  /** The seq the person's own row holds for thread {@code t}: 0 with no row. */
+  static String ownRead(String person) {
     return """
         COALESCE(
             (SELECT r.seq
@@ -42,24 +42,86 @@ public final class MessagingAccess {
         .formatted(person);
   }
 
-  /** Whether thread {@code t} holds a message {@code person} may see and has not read. */
-  static String unread(String person) {
-    return visible(person) + " AND t.last_seq > " + lastRead(person);
+  /**
+   * Whether thread {@code t}, active above {@code mark}, holds a message {@code person} sees and
+   * has not read. The mark covers every message at or below it, but nothing of a restricted thread
+   * the person began to take part in after it; a restricted thread's activity also rises when
+   * someone is added to it, so its newest message is asked for its own place.
+   */
+  static String unread(String person, String mark) {
+    return """
+        t.last_seq > %1$s
+        AND (t.visibility = 'channel'
+             OR EXISTS (
+                 SELECT 1
+                 FROM thread_participants p
+                 WHERE p.thread_id = t.id AND p.member_id = %2$s
+                   AND (p.since > %3$s
+                        OR (SELECT x.event
+                            FROM messages x
+                            WHERE x.thread_id = t.id AND x.seq = t.last_seq) > %3$s)))"""
+        .formatted(ownRead(person), person, mark);
   }
 
   static final String VISIBLE = visible("?2");
 
-  /** A thread's row as the person {@code ?2} names sees it ({@code ThreadStore#mapThread}). */
-  static final String THREAD_COLUMNS =
-      """
-      t.id, t.client_id, t.channel_id, t.title, t.visibility, t.owner_id,
-      t.last_seq, t.last_author_id, t.last_text, t.last_at, t.activity, t.created_at,
-      (SELECT group_concat(p.member_id)
-       FROM thread_participants p
-       WHERE p.thread_id = t.id) AS participants,
-      """
-          + lastRead("?2")
-          + " AS last_read_seq";
+  /**
+   * The threads the person {@code ?2} names sees among those {@code where} picks, each as {@code
+   * ThreadStore#mapThread} reads it. How far they have read one is the greater of their own row and
+   * what their channel mark covers: the whole thread when it has not been active since, and
+   * otherwise its messages up to the mark, found walking back from the newest, so past no more than
+   * the unread ones. {@code tail} orders and limits them.
+   */
+  static String threadsSeen(String where, String tail) {
+    return """
+        SELECT s.id, s.client_id, s.channel_id, s.title, s.visibility, s.owner_id,
+               s.last_seq, s.last_author_id, s.last_text, s.last_at, s.activity, s.created_at,
+               s.participants,
+               MAX(s.own,
+                   CASE WHEN s.activity <= s.covers THEN s.last_seq
+                        WHEN s.covers = 0 OR s.own = s.last_seq THEN s.own
+                        ELSE COALESCE(
+                            (SELECT x.seq
+                             FROM messages x
+                             WHERE x.thread_id = s.id AND x.event <= s.covers
+                             ORDER BY x.seq DESC
+                             LIMIT 1), 0)
+                   END) AS last_read_seq
+        FROM (SELECT t.id, t.client_id, t.channel_id, t.title, t.visibility, t.owner_id,
+                     t.last_seq, t.last_author_id, t.last_text, t.last_at, t.activity,
+                     t.created_at,
+                     (SELECT group_concat(p.member_id)
+                      FROM thread_participants p
+                      WHERE p.thread_id = t.id) AS participants,
+                     %s AS own,
+                     CASE WHEN t.visibility = 'channel' THEN m.read_through
+                          ELSE COALESCE(
+                              (SELECT CASE WHEN m.read_through >= p.since
+                                           THEN m.read_through ELSE 0 END
+                               FROM thread_participants p
+                               WHERE p.thread_id = t.id AND p.member_id = ?2), 0)
+                     END AS covers
+              FROM threads t
+              JOIN channel_members m
+                ON m.channel_id = t.channel_id AND m.member_id = ?2 AND m.left_at IS NULL
+              WHERE %s AND %s
+              %s) s"""
+        .formatted(ownRead("?2"), where, VISIBLE, tail);
+  }
+
+  /**
+   * Writes the person {@code ?2} names a row of their own for each thread {@code where} picks that
+   * they have read further than their row says: what a mark covered, kept when the mark will no
+   * longer cover it.
+   */
+  static String keepReads(String where) {
+    return "INSERT INTO thread_reads (thread_id, person_id, seq)"
+        + " SELECT id, ?2, last_read_seq FROM ("
+        + threadsSeen(where, "")
+        + ") WHERE last_read_seq > 0"
+        + " ON CONFLICT (thread_id, person_id) DO UPDATE SET seq = excluded.seq"
+        + " WHERE excluded.seq > thread_reads.seq";
+  }
 
   private static final String MEMBER_OF_THREADS_CHANNEL =
       """
@@ -72,7 +134,7 @@ public final class MessagingAccess {
 
   static final String CHANNEL_ACCESS_SQL =
       """
-      SELECT c.id, c.name, m.read_through
+      SELECT c.id, c.name, m.read_through, c.created_by
       FROM channel_members m
       JOIN channels c ON c.id = m.channel_id
       WHERE m.channel_id = ?1 AND m.member_id = ?2 AND m.left_at IS NULL""";
@@ -80,8 +142,7 @@ public final class MessagingAccess {
   static final String THREAD_ACCESS_SQL =
       "SELECT t.channel_id, t.last_seq " + MEMBER_OF_THREADS_CHANNEL;
 
-  static final String THREAD_DETAIL_SQL =
-      "SELECT " + THREAD_COLUMNS + " " + MEMBER_OF_THREADS_CHANNEL;
+  static final String THREAD_DETAIL_SQL = threadsSeen("t.id = ?1", "");
 
   private final Sqlite db;
 
@@ -93,7 +154,7 @@ public final class MessagingAccess {
     requireInScope();
     return db.queryOne(
             CHANNEL_ACCESS_SQL,
-            row -> new ChannelAccess(row.text(0), row.text(1), row.integer(2)),
+            row -> new ChannelAccess(row.text(0), row.text(1), row.integer(2), row.text(3)),
             channelId,
             personId)
         .orElseThrow(MessagingNotFoundException::channel);

@@ -1,0 +1,695 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.api;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.config.YamlUtil;
+import java.net.http.HttpResponse;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class MessagingRouterTest {
+
+  private MessagingServerFixture fixture;
+  private MessagingServerFixture.Caller ada;
+  private MessagingServerFixture.Caller bob;
+  private MessagingServerFixture.Caller admin;
+
+  @BeforeEach
+  void setUp() throws Exception {
+    fixture = MessagingServerFixture.start();
+    ada = fixture.addPerson("ada", "Ada Lovelace", "member");
+    bob = fixture.addPerson("bob", null, "member");
+    admin = fixture.addPerson("boss", "Boss Admin", "admin");
+  }
+
+  @AfterEach
+  void tearDown() {
+    fixture.close();
+  }
+
+  @Test
+  void mountServesMePreferencesAndUnknownPathsWithoutBreakingApiRouter() throws Exception {
+    var me = fixture.send("GET", "/v1/me", ada.token(), null);
+    assertEquals(200, me.statusCode());
+    assertEquals(Optional.of("0"), me.headers().firstValue(ChangeFeed.SEQ_HEADER));
+    var meBody = YamlUtil.parseMap(me.body());
+    assertEquals(1, meBody.get("schema_version"));
+    assertEquals(Map.of("id", ada.id(), "name", "Ada Lovelace"), meBody.get("person"));
+    assertEquals(0, meBody.get("inbox_open"));
+    assertEquals(List.of(), meBody.get("channels"));
+
+    var getPref = fixture.send("GET", "/v1/me/preferences", ada.token(), null);
+    assertEquals(200, getPref.statusCode());
+    assertEquals(
+        Map.of("schema_version", 1, "session_form", "chat"), YamlUtil.parseMap(getPref.body()));
+
+    var putPref =
+        fixture.send("PUT", "/v1/me/preferences", ada.token(), Map.of("session_form", "both"));
+    assertEquals(200, putPref.statusCode());
+    assertEquals(
+        Map.of("schema_version", 1, "session_form", "both"), YamlUtil.parseMap(putPref.body()));
+
+    var apiNotFound = fixture.send("GET", "/v1/nowhere", ada.token(), null);
+    var mexico = fixture.send("GET", "/v1/mexico", ada.token(), null);
+    var badChannelPath = fixture.send("GET", "/v1/channels/a/b/c", ada.token(), null);
+    var badThreadPath = fixture.send("GET", "/v1/threads/a/b/c", ada.token(), null);
+    assertEquals(404, apiNotFound.statusCode());
+    assertEquals(404, mexico.statusCode());
+    assertEquals(apiNotFound.body(), mexico.body());
+    assertEquals(apiNotFound.body(), badChannelPath.body());
+    assertEquals(apiNotFound.body(), badThreadPath.body());
+
+    var wrongMethod = fixture.send("GET", "/v1/channels", ada.token(), null);
+    assertEquals(405, wrongMethod.statusCode());
+    assertEquals("method_not_allowed", errorCode(wrongMethod));
+
+    var unauth = fixture.send("GET", "/v1/mexico", null, null);
+    assertEquals(401, unauth.statusCode());
+    assertEquals(401, fixture.send("GET", "/v1/me", null, null).statusCode());
+  }
+
+  @Test
+  void happyPathsReplaysConflictsAndSeqHeadersWorkEndToEnd() throws Exception {
+    var createdCh =
+        fixture.send("POST", "/v1/channels", ada.token(), Map.of("client_id", "c1", "name", "app"));
+    assertEquals(201, createdCh.statusCode());
+    var chBody = YamlUtil.parseMap(createdCh.body());
+    assertEquals(1, chBody.get("schema_version"));
+    var channelId = chBody.get("id").toString();
+    assertEquals("app", chBody.get("name"));
+    assertEquals(false, chBody.get("agents_paused"));
+    assertEquals(false, chBody.get("unread"));
+
+    var replayCh =
+        fixture.send("POST", "/v1/channels", ada.token(), Map.of("client_id", "c1", "name", "app"));
+    assertEquals(200, replayCh.statusCode());
+    assertEquals(createdCh.body(), replayCh.body());
+
+    var conflictChClient =
+        fixture.send("POST", "/v1/channels", ada.token(), Map.of("client_id", "c1", "name", "ops"));
+    assertEquals(409, conflictChClient.statusCode());
+    assertEquals("conflict", errorCode(conflictChClient));
+
+    var conflictChName =
+        fixture.send("POST", "/v1/channels", bob.token(), Map.of("client_id", "c2", "name", "app"));
+    assertEquals(409, conflictChName.statusCode());
+    assertEquals("conflict", errorCode(conflictChName));
+
+    var addBob =
+        fixture.send(
+            "POST", "/v1/channels/" + channelId + "/members", ada.token(), Map.of("id", bob.id()));
+    assertEquals(201, addBob.statusCode());
+    var addBobAgain =
+        fixture.send(
+            "POST", "/v1/channels/" + channelId + "/members", ada.token(), Map.of("id", bob.id()));
+    assertEquals(200, addBobAgain.statusCode());
+    assertEquals(addBob.body(), addBobAgain.body());
+
+    var members1 = fixture.send("GET", "/v1/channels/" + channelId + "/members", ada.token(), null);
+    var members2 = fixture.send("GET", "/v1/channels/" + channelId + "/members", ada.token(), null);
+    assertEquals(200, members1.statusCode());
+    assertEquals("3", seq(members1));
+    assertEquals(seq(members1), seq(members2), "GET never advances Seq");
+
+    var t1 =
+        fixture.send(
+            "POST",
+            "/v1/channels/" + channelId + "/threads",
+            ada.token(),
+            Map.of("client_id", "t1", "title", "First", "text", "hello", "visibility", "channel"));
+    assertEquals(201, t1.statusCode());
+    var t1Id = YamlUtil.parseMap(t1.body()).get("id").toString();
+
+    var t1Replay =
+        fixture.send(
+            "POST",
+            "/v1/channels/" + channelId + "/threads",
+            ada.token(),
+            Map.of("client_id", "t1", "title", "First", "text", "hello", "visibility", "channel"));
+    assertEquals(200, t1Replay.statusCode());
+    assertEquals(t1.body(), t1Replay.body());
+
+    var t1Conflict =
+        fixture.send(
+            "POST",
+            "/v1/channels/" + channelId + "/threads",
+            ada.token(),
+            Map.of("client_id", "t1", "title", "Other", "text", "hello"));
+    assertEquals(409, t1Conflict.statusCode());
+    assertEquals("conflict", errorCode(t1Conflict));
+
+    var addPart =
+        fixture.send(
+            "POST", "/v1/threads/" + t1Id + "/participants", ada.token(), Map.of("id", bob.id()));
+    assertEquals(200, addPart.statusCode());
+
+    var ownerConflict =
+        fixture.send(
+            "DELETE", "/v1/threads/" + t1Id + "/participants/" + ada.id(), bob.token(), null);
+    assertEquals(409, ownerConflict.statusCode());
+
+    var rmPart =
+        fixture.send(
+            "DELETE", "/v1/threads/" + t1Id + "/participants/" + bob.id(), ada.token(), null);
+    assertEquals(200, rmPart.statusCode());
+
+    var msg2 =
+        fixture.send(
+            "POST",
+            "/v1/threads/" + t1Id + "/messages",
+            ada.token(),
+            Map.of("client_id", "m2", "text", "reply", "when", "after_this_step"));
+    assertEquals(201, msg2.statusCode());
+    var msg2Replay =
+        fixture.send(
+            "POST",
+            "/v1/threads/" + t1Id + "/messages",
+            ada.token(),
+            Map.of("client_id", "m2", "text", "reply", "when", "after_this_step"));
+    assertEquals(200, msg2Replay.statusCode());
+    assertEquals(msg2.body(), msg2Replay.body());
+
+    var msg2Conflict =
+        fixture.send(
+            "POST",
+            "/v1/threads/" + t1Id + "/messages",
+            ada.token(),
+            Map.of("client_id", "m2", "text", "reply", "when", "now"));
+    assertEquals(409, msg2Conflict.statusCode());
+
+    var t2 =
+        fixture.send(
+            "POST",
+            "/v1/channels/" + channelId + "/threads",
+            ada.token(),
+            Map.of("client_id", "t2", "text", "second thread"));
+    assertEquals(201, t2.statusCode());
+
+    var page1 =
+        fixture.send("GET", "/v1/channels/" + channelId + "/threads?limit=1", bob.token(), null);
+    assertEquals(200, page1.statusCode());
+    var page1Body = YamlUtil.parseMap(page1.body());
+    var nextToken = page1Body.get("next").toString();
+    var page2 =
+        fixture.send(
+            "GET",
+            "/v1/channels/" + channelId + "/threads?before=" + nextToken + "&limit=1",
+            bob.token(),
+            null);
+    assertEquals(200, page2.statusCode());
+    assertFalse(YamlUtil.parseMap(page2.body()).containsKey("next"));
+    assertEquals(seq(page1), seq(page2));
+
+    var msgs1 = fixture.send("GET", "/v1/threads/" + t1Id + "/messages?limit=1", bob.token(), null);
+    assertEquals(200, msgs1.statusCode());
+    assertEquals(seq(page1), seq(msgs1));
+    var msgs2 =
+        fixture.send(
+            "GET", "/v1/threads/" + t1Id + "/messages?before_seq=2&limit=5", bob.token(), null);
+    assertEquals(200, msgs2.statusCode());
+    @SuppressWarnings("unchecked")
+    var msgList = (List<Map<String, Object>>) YamlUtil.parseMap(msgs2.body()).get("messages");
+    assertEquals(1, msgList.size());
+    assertEquals(1, msgList.getFirst().get("seq"));
+
+    var readThread =
+        fixture.send("POST", "/v1/threads/" + t1Id + ":read", bob.token(), Map.of("seq", 1));
+    assertEquals(200, readThread.statusCode());
+    assertEquals(1, YamlUtil.parseMap(readThread.body()).get("last_read_seq"));
+
+    var readChannel =
+        fixture.send("POST", "/v1/channels/" + channelId + ":read", bob.token(), null);
+    assertEquals(200, readChannel.statusCode());
+    assertEquals(false, YamlUtil.parseMap(readChannel.body()).get("unread"));
+
+    var meAfter = fixture.send("GET", "/v1/me", bob.token(), null);
+    assertEquals(200, meAfter.statusCode());
+    assertEquals("12", seq(meAfter));
+
+    var rmBob =
+        fixture.send(
+            "DELETE", "/v1/channels/" + channelId + "/members/" + bob.id(), ada.token(), null);
+    assertEquals(204, rmBob.statusCode());
+    assertEquals("", rmBob.body());
+
+    var rmLast =
+        fixture.send(
+            "DELETE", "/v1/channels/" + channelId + "/members/" + ada.id(), ada.token(), null);
+    assertEquals(409, rmLast.statusCode());
+  }
+
+  @Test
+  void nonMemberLeftMemberAdminAndRestrictedNonParticipantGetIdenticalNotFound() throws Exception {
+    var chId =
+        YamlUtil.parseMap(
+                fixture
+                    .send(
+                        "POST",
+                        "/v1/channels",
+                        ada.token(),
+                        Map.of("client_id", "c1", "name", "app"))
+                    .body())
+            .get("id")
+            .toString();
+    fixture.send("POST", "/v1/channels/" + chId + "/members", ada.token(), Map.of("id", bob.id()));
+    fixture.send("DELETE", "/v1/channels/" + chId + "/members/" + bob.id(), ada.token(), null);
+    var outsider = fixture.addPerson("outsider", "Out", "member");
+    var unknownChannel = Ids.newId().toString();
+    var unknownThread = Ids.newId().toString();
+
+    var refChannel404 =
+        fixture.send("GET", "/v1/channels/" + unknownChannel + "/members", ada.token(), null);
+    assertEquals(404, refChannel404.statusCode());
+    for (var caller : List.of(outsider, bob, admin)) {
+      assertChannel404(refChannel404.body(), chId, caller.token());
+    }
+
+    fixture.send(
+        "POST", "/v1/channels/" + chId + "/members", ada.token(), Map.of("id", admin.id()));
+    var secretId =
+        YamlUtil.parseMap(
+                fixture
+                    .send(
+                        "POST",
+                        "/v1/channels/" + chId + "/threads",
+                        ada.token(),
+                        Map.of("client_id", "s1", "text", "secret", "visibility", "restricted"))
+                    .body())
+            .get("id")
+            .toString();
+
+    var refThread404 =
+        fixture.send("GET", "/v1/threads/" + unknownThread + "/messages", ada.token(), null);
+    assertEquals(404, refThread404.statusCode());
+    for (var caller : List.of(outsider, bob, admin)) {
+      assertThread404(refThread404.body(), secretId, caller.token());
+    }
+  }
+
+  @Test
+  void machineTokenWithoutPersonGets403AndBadInputsGetExact422Or400Refusals() throws Exception {
+    var machine = fixture.machineToken("ci-bot", "admin");
+    var forbidden = fixture.send("GET", "/v1/me", machine, null);
+    assertEquals(403, forbidden.statusCode());
+    assertEquals("forbidden", errorCode(forbidden));
+    assertEquals("This credential acts for no person.", errorMessage(forbidden));
+
+    var chId =
+        YamlUtil.parseMap(
+                fixture
+                    .send(
+                        "POST",
+                        "/v1/channels",
+                        ada.token(),
+                        Map.of("client_id", "c1", "name", "app"))
+                    .body())
+            .get("id")
+            .toString();
+    var threadId =
+        YamlUtil.parseMap(
+                fixture
+                    .send(
+                        "POST",
+                        "/v1/channels/" + chId + "/threads",
+                        ada.token(),
+                        Map.of("client_id", "t1", "text", "hi"))
+                    .body())
+            .get("id")
+            .toString();
+
+    assert422(
+        "Unknown field 'repositories'.",
+        fixture.send(
+            "POST",
+            "/v1/channels",
+            ada.token(),
+            Map.of("client_id", "c2", "name", "ops", "repositories", List.of())));
+    assert422(
+        "Unknown field 'computer'.",
+        fixture.send(
+            "POST",
+            "/v1/channels",
+            ada.token(),
+            Map.of("client_id", "c2", "name", "ops", "computer", Map.of())));
+    assert422(
+        "Unknown field 'mentions'.",
+        fixture.send(
+            "POST",
+            "/v1/channels/" + chId + "/threads",
+            ada.token(),
+            Map.of("client_id", "t2", "text", "hi", "mentions", List.of(bob.id()))));
+    assert422(
+        "Unknown field 'mentions'.",
+        fixture.send(
+            "POST",
+            "/v1/threads/" + threadId + "/messages",
+            ada.token(),
+            Map.of("client_id", "m2", "text", "hi", "when", "now", "mentions", List.of(bob.id()))));
+    assert422(
+        "Unknown field 'extra'.",
+        fixture.send("POST", "/v1/channels/" + chId + ":read", ada.token(), Map.of("extra", 1)));
+
+    assert422(
+        "name must be a string.",
+        fixture.send("POST", "/v1/channels", ada.token(), Map.of("client_id", "c2", "name", 123)));
+    assert422(
+        "client_id is required.",
+        fixture.send("POST", "/v1/channels", ada.token(), Map.of("name", "ops")));
+    assert422(
+        "title must be a string.",
+        fixture.send(
+            "POST",
+            "/v1/channels/" + chId + "/threads",
+            ada.token(),
+            Map.of("client_id", "t2", "title", 99, "text", "hi")));
+    assert422(
+        "visibility must be \"channel\" or \"restricted\".",
+        fixture.send(
+            "POST",
+            "/v1/channels/" + chId + "/threads",
+            ada.token(),
+            Map.of("client_id", "t2", "text", "hi", "visibility", "public")));
+    assert422(
+        "when must be \"now\" or \"after_this_step\".",
+        fixture.send(
+            "POST",
+            "/v1/threads/" + threadId + "/messages",
+            ada.token(),
+            Map.of("client_id", "m2", "text", "hi")));
+    assert422(
+        "when must be \"now\" or \"after_this_step\".",
+        fixture.send(
+            "POST",
+            "/v1/threads/" + threadId + "/messages",
+            ada.token(),
+            Map.of("client_id", "m2", "text", "hi", "when", 123)));
+    assert422(
+        "when must be \"now\" or \"after_this_step\".",
+        fixture.send(
+            "POST",
+            "/v1/threads/" + threadId + "/messages",
+            ada.token(),
+            Map.of("client_id", "m2", "text", "hi", "when", "later")));
+
+    assert422(
+        "seq must be an integer.",
+        fixture.send("POST", "/v1/threads/" + threadId + ":read", ada.token(), Map.of()));
+    assert422(
+        "seq must be an integer.",
+        fixture.send("POST", "/v1/threads/" + threadId + ":read", ada.token(), Map.of("seq", "1")));
+    assert422(
+        "seq must be an integer.",
+        fixture.send("POST", "/v1/threads/" + threadId + ":read", ada.token(), Map.of("seq", 1.5)));
+    assert422(
+        "Read seq must be between 1 and 1.",
+        fixture.send(
+            "POST",
+            "/v1/threads/" + threadId + ":read",
+            ada.token(),
+            Map.of("seq", 3_000_000_000L)));
+
+    assert422(
+        "limit must be an integer between 1 and 100.",
+        fixture.send("GET", "/v1/channels/" + chId + "/threads?limit=abc", ada.token(), null));
+    assert422(
+        "Page limit must be between 1 and 100.",
+        fixture.send("GET", "/v1/channels/" + chId + "/threads?limit=101", ada.token(), null));
+    assert422(
+        "Page token must be a valid opaque cursor.",
+        fixture.send("GET", "/v1/channels/" + chId + "/threads?before=!!!", ada.token(), null));
+    assert422(
+        "before_seq must be a positive integer.",
+        fixture.send(
+            "GET", "/v1/threads/" + threadId + "/messages?before_seq=x", ada.token(), null));
+    assert422(
+        "before_seq must be at least 1.",
+        fixture.send(
+            "GET", "/v1/threads/" + threadId + "/messages?before_seq=0", ada.token(), null));
+
+    assertEquals(
+        400,
+        fixture
+            .sendRaw("POST", "/v1/channels", ada.token(), "application/json", "{bad")
+            .statusCode());
+    assertEquals(
+        415, fixture.sendRaw("POST", "/v1/channels", ada.token(), "text/plain", "{}").statusCode());
+    assertEquals(
+        413,
+        fixture
+            .sendRaw(
+                "POST",
+                "/v1/channels",
+                ada.token(),
+                "application/json",
+                "{\"client_id\":\"c\",\"name\":\"" + "a".repeat(70_000) + "\"}")
+            .statusCode());
+  }
+
+  @Test
+  void getMeStatementCountOverHttpIsFixedFrom1To200Channels() throws Exception {
+    fixture.send("POST", "/v1/channels", ada.token(), Map.of("client_id", "ch-0", "name", "ch-0"));
+    var beforeOne = fixture.db().statements();
+    var one = fixture.send("GET", "/v1/me", ada.token(), null);
+    var statementsForOne = fixture.db().statements() - beforeOne;
+    assertEquals(200, one.statusCode());
+
+    for (var i = 1; i < 200; i++) {
+      var res =
+          fixture.send(
+              "POST",
+              "/v1/channels",
+              ada.token(),
+              Map.of("client_id", "ch-" + i, "name", "ch-" + i));
+      assertEquals(201, res.statusCode());
+    }
+
+    var before200 = fixture.db().statements();
+    var twoHundred = fixture.send("GET", "/v1/me", ada.token(), null);
+    var statementsFor200 = fixture.db().statements() - before200;
+    assertEquals(200, twoHundred.statusCode());
+    assertEquals(statementsForOne, statementsFor200);
+    assertTrue(statementsForOne > 0);
+  }
+
+  @Test
+  void aReadOnlyCredentialReadsAndMarksReadButWritesNothing() throws Exception {
+    var channel =
+        YamlUtil.parseMap(
+                fixture
+                    .send(
+                        "POST", "/v1/channels", ada.token(), Map.of("client_id", "c", "name", "ro"))
+                    .body())
+            .get("id")
+            .toString();
+    var viewer = fixture.addPerson("vera", "Vera", "viewer");
+    fixture.send(
+        "POST", "/v1/channels/" + channel + "/members", ada.token(), Map.of("id", viewer.id()));
+    var thread =
+        YamlUtil.parseMap(
+                fixture
+                    .send(
+                        "POST",
+                        "/v1/channels/" + channel + "/threads",
+                        ada.token(),
+                        Map.of("client_id", "t", "text", "hello"))
+                    .body())
+            .get("id")
+            .toString();
+
+    assertEquals(200, fixture.send("GET", "/v1/me", viewer.token(), null).statusCode());
+    assertEquals(
+        200,
+        fixture
+            .send("POST", "/v1/threads/" + thread + ":read", viewer.token(), Map.of("seq", 1))
+            .statusCode());
+    assertEquals(
+        200,
+        fixture
+            .send("POST", "/v1/channels/" + channel + ":read", viewer.token(), null)
+            .statusCode());
+    var writes =
+        List.of(
+            fixture.send(
+                "POST", "/v1/channels", viewer.token(), Map.of("client_id", "v", "name", "mine")),
+            fixture.send(
+                "POST",
+                "/v1/channels/" + channel + "/members",
+                viewer.token(),
+                Map.of("id", ada.id())),
+            fixture.send(
+                "DELETE", "/v1/channels/" + channel + "/members/" + ada.id(), viewer.token(), null),
+            fixture.send(
+                "POST",
+                "/v1/channels/" + channel + "/threads",
+                viewer.token(),
+                Map.of("client_id", "v", "text", "hi")),
+            fixture.send(
+                "POST",
+                "/v1/threads/" + thread + "/participants",
+                viewer.token(),
+                Map.of("id", viewer.id())),
+            fixture.send(
+                "DELETE",
+                "/v1/threads/" + thread + "/participants/" + viewer.id(),
+                viewer.token(),
+                null),
+            fixture.send(
+                "POST",
+                "/v1/threads/" + thread + "/messages",
+                viewer.token(),
+                Map.of("client_id", "v", "text", "hi", "when", "now")));
+    for (var refused : writes) {
+      assertEquals(403, refused.statusCode(), refused.body());
+      assertEquals("read_only_credential", errorCode(refused));
+    }
+  }
+
+  @Test
+  void aBodyWhoseKeysAreNotNamesIsRefusedAsAnyUnknownField() throws Exception {
+    for (var body : List.of("{1: \"x\"}", "{null: 1}")) {
+      var refused = fixture.sendRaw("POST", "/v1/channels", ada.token(), "application/json", body);
+      assertEquals(422, refused.statusCode(), body + " " + refused.body());
+    }
+  }
+
+  @Test
+  void onlyAChannelsCreatorRemovesSomeoneElse() throws Exception {
+    var channel =
+        YamlUtil.parseMap(
+                fixture
+                    .send(
+                        "POST",
+                        "/v1/channels",
+                        ada.token(),
+                        Map.of("client_id", "c", "name", "own"))
+                    .body())
+            .get("id")
+            .toString();
+    var bob = fixture.addPerson("bobby", "Bobby", "member");
+    var carol = fixture.addPerson("carol", "Carol", "admin");
+    for (var added : List.of(bob, carol)) {
+      fixture.send(
+          "POST", "/v1/channels/" + channel + "/members", ada.token(), Map.of("id", added.id()));
+    }
+
+    var refused =
+        fixture.send(
+            "DELETE", "/v1/channels/" + channel + "/members/" + bob.id(), carol.token(), null);
+    assertEquals(403, refused.statusCode());
+    assertEquals("forbidden", errorCode(refused));
+    assertEquals(
+        "Only the channel's creator removes someone else: a member removes themself.",
+        errorMessage(refused));
+
+    assertEquals(
+        204,
+        fixture
+            .send("DELETE", "/v1/channels/" + channel + "/members/" + bob.id(), ada.token(), null)
+            .statusCode());
+    assertEquals(
+        204,
+        fixture
+            .send(
+                "DELETE", "/v1/channels/" + channel + "/members/" + carol.id(), carol.token(), null)
+            .statusCode());
+  }
+
+  @Test
+  void aCallerWithNoCredentialLearnsNothingOfTheTable() throws Exception {
+    for (var path : List.of("/v1/me", "/v1/channels", "/v1/channels/nothing/here", "/v1/threads")) {
+      var refused = fixture.send("GET", path, null, null);
+      assertEquals(401, refused.statusCode(), path);
+      assertEquals("missing_bearer_token", errorCode(refused), path);
+    }
+  }
+
+  @Test
+  void theMessagingRoutesAreHeldToTheCallersRate() throws Exception {
+    try (var limited =
+        MessagingServerFixture.start(new RateLimitGate(new RateLimiter(1, 0d, () -> 0L)))) {
+      var grace = limited.addPerson("grace", "Grace", "member");
+
+      assertEquals(200, limited.send("GET", "/v1/me", grace.token(), null).statusCode());
+      var second = limited.send("GET", "/v1/me", grace.token(), null);
+
+      assertEquals(429, second.statusCode());
+      assertEquals("rate_limited", errorCode(second));
+    }
+  }
+
+  private void assertChannel404(String expectedBody, String channelId, String token)
+      throws Exception {
+    for (var call :
+        List.of(
+            fixture.send("POST", "/v1/channels/" + channelId + ":read", token, null),
+            fixture.send("GET", "/v1/channels/" + channelId + "/members", token, null),
+            fixture.send(
+                "POST", "/v1/channels/" + channelId + "/members", token, Map.of("id", ada.id())),
+            fixture.send(
+                "DELETE", "/v1/channels/" + channelId + "/members/" + ada.id(), token, null),
+            fixture.send("GET", "/v1/channels/" + channelId + "/threads", token, null),
+            fixture.send(
+                "POST",
+                "/v1/channels/" + channelId + "/threads",
+                token,
+                Map.of("client_id", "x1", "text", "hi")))) {
+      assertEquals(404, call.statusCode());
+      assertEquals(expectedBody, call.body());
+    }
+  }
+
+  private void assertThread404(String expectedBody, String threadId, String token)
+      throws Exception {
+    for (var call :
+        List.of(
+            fixture.send(
+                "POST", "/v1/threads/" + threadId + "/participants", token, Map.of("id", bob.id())),
+            fixture.send(
+                "DELETE", "/v1/threads/" + threadId + "/participants/" + ada.id(), token, null),
+            fixture.send("POST", "/v1/threads/" + threadId + ":read", token, Map.of("seq", 1)),
+            fixture.send("GET", "/v1/threads/" + threadId + "/messages", token, null),
+            fixture.send(
+                "POST",
+                "/v1/threads/" + threadId + "/messages",
+                token,
+                Map.of("client_id", "m1", "text", "hi", "when", "now")))) {
+      assertEquals(404, call.statusCode());
+      assertEquals(expectedBody, call.body());
+    }
+  }
+
+  private static void assert422(String expectedMessage, HttpResponse<String> response) {
+    assertEquals(422, response.statusCode(), response.body());
+    assertEquals("invalid_request", errorCode(response));
+    assertEquals(expectedMessage, errorMessage(response));
+  }
+
+  private static String seq(HttpResponse<String> response) {
+    return response.headers().firstValue(ChangeFeed.SEQ_HEADER).orElseThrow();
+  }
+
+  private static String errorCode(HttpResponse<String> response) {
+    return errorMap(response).get("code").toString();
+  }
+
+  private static String errorMessage(HttpResponse<String> response) {
+    return errorMap(response).get("message").toString();
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> errorMap(HttpResponse<String> response) {
+    return (Map<String, Object>) YamlUtil.parseMap(response.body()).get("error");
+  }
+}

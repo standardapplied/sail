@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000001/members"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "not_found",
+        "field_errors": [],
+        "message": "Channel not found."
+      },
+      "schema_version": 1
+    },
+    "status": 404
+  }
+}

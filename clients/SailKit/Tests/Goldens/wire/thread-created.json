@@ -1,0 +1,39 @@
+{
+  "request": {
+    "body": {
+      "client_id": "th-1",
+      "text": "Ready to ship.",
+      "title": "Launch checklist",
+      "visibility": "channel"
+    },
+    "method": "POST",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000001/threads"
+  },
+  "response": {
+    "body": {
+      "channel_id": "00000000-0000-7000-8000-000000000001",
+      "client_id": "th-1",
+      "computer": {
+        "kind": "none",
+        "state": "none"
+      },
+      "created_at": "2026-11-11T09:00:00.656Z",
+      "id": "00000000-0000-7000-8000-000000000002",
+      "last": {
+        "at": "2026-11-11T09:00:00.656Z",
+        "author": "fde_00000000000000000000000000000001",
+        "seq": 1,
+        "text": "Ready to ship."
+      },
+      "last_read_seq": 1,
+      "owner": "fde_00000000000000000000000000000001",
+      "participants": [
+        "fde_00000000000000000000000000000001"
+      ],
+      "schema_version": 1,
+      "title": "Launch checklist",
+      "visibility": "channel"
+    },
+    "status": 201
+  }
+}

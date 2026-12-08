@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/me"
+  },
+  "response": {
+    "body": {
+      "channels": [
+        {
+          "agents_paused": false,
+          "id": "00000000-0000-7000-8000-000000000001",
+          "name": "app",
+          "unread": true
+        }
+      ],
+      "inbox_open": 0,
+      "person": {
+        "id": "fde_00000000000000000000000000000002",
+        "name": "Bob"
+      },
+      "schema_version": 1,
+      "server": {
+        "id": "00000000000000000000000000000001"
+      }
+    },
+    "headers": {
+      "seq": "7"
+    },
+    "status": 200
+  }
+}

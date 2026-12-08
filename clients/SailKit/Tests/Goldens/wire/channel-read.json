@@ -1,0 +1,16 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000001:read"
+  },
+  "response": {
+    "body": {
+      "agents_paused": false,
+      "id": "00000000-0000-7000-8000-000000000001",
+      "name": "app",
+      "schema_version": 1,
+      "unread": false
+    },
+    "status": 200
+  }
+}

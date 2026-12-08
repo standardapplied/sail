@@ -1,0 +1,9 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000001/members/fde_00000000000000000000000000000002"
+  },
+  "response": {
+    "status": 204
+  }
+}

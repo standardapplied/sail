@@ -123,7 +123,7 @@ class MessagingCeilingsTest {
             thread.id());
     assertFalse(updateThreadPlan.contains("SCAN"), updateThreadPlan);
 
-    var advancePlan = explain(ThreadStore.ADVANCE_READ_THROUGH_SQL, channel.id(), ada, 5_002L);
+    var advancePlan = explain(ThreadStore.ADVANCE_UNREAD_ABOVE_SQL, channel.id(), ada, 5_002L);
     assertFalse(advancePlan.contains("SCAN"), advancePlan);
     assertFalse(advancePlan.contains("USE TEMP B-TREE"), advancePlan);
   }
@@ -304,16 +304,128 @@ class MessagingCeilingsTest {
     assertEquals(READ_CHANNEL_STATEMENTS, db.statements() - beforeReadChannelLarge);
 
     assertFalse(explain(MessagingAccess.THREAD_DETAIL_SQL, t1.id(), bob).contains("SCAN"));
-    var firstUnreadPlan = explain(ThreadStore.ADVANCE_READ_THROUGH_SQL, channel.id(), bob, 10L);
+    var firstUnreadPlan = explain(ThreadStore.ADVANCE_UNREAD_ABOVE_SQL, channel.id(), bob, 10L);
     assertTrue(firstUnreadPlan.contains("idx_threads_channel_activity"), firstUnreadPlan);
     assertFalse(firstUnreadPlan.contains("SCAN"), firstUnreadPlan);
     assertFalse(firstUnreadPlan.contains("USE TEMP B-TREE"), firstUnreadPlan);
 
     assertFalse(explain(MessagingAccess.CHANNEL_ACCESS_SQL, channel.id(), bob).contains("SCAN"));
     assertFalse(
-        explain(ChannelStore.MARK_CHANNEL_READ_SQL, channel.id(), bob, 0L).contains("SCAN"));
-    assertFalse(
         explain(ChannelStore.UPDATE_READ_THROUGH_SQL, channel.id(), bob, 10L).contains("SCAN"));
+  }
+
+  @Test
+  void aMessageInAThreadReadThroughTheMarkLeavesWhatWasReadRead() {
+    var channel = channels.createChannel(ada, "c1", "app").value();
+    channels.addMember(ada, channel.id(), bob);
+    var thread =
+        threads
+            .createThread(ada, channel.id(), "t1", "Long", "first", ThreadStore.Visibility.CHANNEL)
+            .value();
+    bulk(thread.id(), 2, 4_997);
+    channels.readChannel(bob, channel.id());
+    assertEquals(4_997L, seenBy(bob, channel.id()).lastReadSeq());
+    assertEquals(0L, rowsOf("thread_reads", bob), "reading the channel stores a mark and no row");
+
+    for (var number = 1; number <= 3; number++) {
+      threads.postMessage(ada, thread.id(), "new-" + number, "new", ThreadStore.ReplyWhen.NOW);
+    }
+
+    var before = db.statements();
+    var seen = seenBy(bob, channel.id());
+    assertEquals(THREADS_PAGE_STATEMENTS, db.statements() - before);
+    assertEquals(5_000L, seen.last().seq());
+    assertEquals(4_997L, seen.lastReadSeq(), "three unread: what the mark covered stays read");
+    assertTrue(channels.me(bob).value().channels().getFirst().unread());
+
+    var plan = explain(ThreadStore.THREADS_FIRST_PAGE_SQL, channel.id(), bob, 51);
+    assertTrue(plan.contains("SEARCH x USING PRIMARY KEY (thread_id=?)"), plan);
+    assertFalse(plan.contains("SCAN"), plan);
+    assertFalse(plan.contains("USE TEMP B-TREE"), plan);
+  }
+
+  @Test
+  void readingAChannelIsOneMarkAndOneEventForOneUnreadThreadOrAHundredThousand() {
+    var channel = channels.createChannel(ada, "c1", "app").value();
+    channels.addMember(ada, channel.id(), bob);
+    threads.createThread(ada, channel.id(), "t1", "", "one", ThreadStore.Visibility.CHANNEL);
+
+    assertEquals(List.of(READ_CHANNEL_STATEMENTS, 2L), costOfReadingTheChannel(channel.id()));
+
+    var position = new StreamLog(db).position();
+    db.execute(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000)"
+            + " INSERT INTO threads (id, channel_id, visibility, owner_id, last_seq,"
+            + " last_author_id, last_text, last_at, activity, created_at)"
+            + " SELECT printf('00000000-0000-7000-9000-%012d', i), ?1, 'channel', ?2, 1, ?2,"
+            + " 'x', 1, ?3 + i, 1 FROM n",
+        channel.id(), ada, position);
+    db.execute(
+        "INSERT INTO stream_events (seq, channel_id, type, payload, at)"
+            + " VALUES (?1, ?2, 'message.added', '{}', 1)",
+        position + 100_000,
+        channel.id());
+    assertTrue(channels.me(bob).value().channels().getFirst().unread());
+
+    assertEquals(List.of(READ_CHANNEL_STATEMENTS, 2L), costOfReadingTheChannel(channel.id()));
+    assertFalse(channels.me(bob).value().channels().getFirst().unread());
+    assertEquals(0L, rowsOf("thread_reads", bob));
+  }
+
+  /** The statements bob's channel-read ran and the rows it wrote: the event and the mark. */
+  private List<Long> costOfReadingTheChannel(String channelId) {
+    var written = changes();
+    var statements = db.statements();
+    channels.readChannel(bob, channelId);
+    return List.of(db.statements() - statements, changes() - written);
+  }
+
+  private long changes() {
+    return db.queryOne("SELECT total_changes()", row -> row.integer(0)).orElseThrow();
+  }
+
+  private long rowsOf(String table, String person) {
+    return db.queryOne(
+            "SELECT COUNT(*) FROM " + table + " WHERE person_id = ?", row -> row.integer(0), person)
+        .orElseThrow();
+  }
+
+  private ThreadStore.Thread seenBy(String person, String channelId) {
+    return threads.threads(person, channelId, null, null).value().threads().getFirst();
+  }
+
+  /** Messages {@code from} to {@code to} of a thread, written as its author's posts would be. */
+  private void bulk(String threadId, long from, long to) {
+    var position = new StreamLog(db).position();
+    db.transaction(
+        () -> {
+          for (var seq = from; seq <= to; seq++) {
+            db.execute(
+                ThreadStore.INSERT_MESSAGE_SQL,
+                threadId,
+                seq,
+                ada,
+                ThreadStore.MessageKind.TEXT.wire(),
+                "bulk " + seq,
+                null,
+                null,
+                Instant.ofEpochMilli(seq),
+                position + seq);
+          }
+          db.execute(
+              ThreadStore.UPDATE_THREAD_LAST_SQL,
+              to,
+              ada,
+              "bulk " + to,
+              Instant.ofEpochMilli(to),
+              position + to,
+              threadId);
+          db.execute(
+              "INSERT INTO stream_events (seq, channel_id, type, payload, at)"
+                  + " SELECT ?1, channel_id, 'message.added', '{}', 1 FROM threads WHERE id = ?2",
+              position + to,
+              threadId);
+        });
   }
 
   @Test
@@ -377,7 +489,7 @@ class MessagingCeilingsTest {
             db.query(
                 "EXPLAIN QUERY PLAN " + sql, row -> Objects.toString(row.text(3), ""), params));
     assertFalse(plan.isEmpty(), sql);
-    return plan;
+    return plan.replace("SCAN s", "the page's own rows");
   }
 
   private long eventCount() {

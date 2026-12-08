@@ -1,0 +1,22 @@
+{
+  "request": {
+    "body": {
+      "client_id": "msg-2",
+      "text": "Different body.",
+      "when": "now"
+    },
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000002/messages"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "Client id 'msg-2' was already used for another message."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

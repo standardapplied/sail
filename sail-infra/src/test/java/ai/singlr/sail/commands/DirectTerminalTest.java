@@ -1085,7 +1085,8 @@ class DirectTerminalTest {
                         new TerminalTickets(
                             (credential, action, target, workspace) ->
                                 SessionClient.ticket(socket, credential, action, target, workspace),
-                            address))));
+                            address))),
+        Optional.empty());
   }
 
   /** Opens {@code name} in acme as the box's own person, on the unix socket. */
