@@ -87,6 +87,8 @@ final class Driver {
     /// Where the Workspaces section stood just before the last window step resized the window, and
     /// when the New session panel last opened (`workspacesLayout`).
     var layoutBeforeResize = "", layoutAtOpen = ""
+    /// What the window's screen left windows when the drive began.
+    var visibleAtStart = NSRect.zero
     /// Where each Workspaces page's head stood in the window, at each window width it was measured.
     var heads: [Head: NSPoint] = [:]
     /// Whether each project of the left panel was open when a `panelDisclose` step last opened or
@@ -211,6 +213,7 @@ final class Driver {
 
     private func run() async {
         _ = await waitUntil(10) { self.shell.window.isVisible && self.shell.rail.selected != nil }
+        visibleAtStart = shell.window.screen?.visibleFrame ?? .zero
         if local { sizeAsCI() }
         for offset in plan {
             let step = steps[offset]

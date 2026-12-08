@@ -569,15 +569,17 @@ extension Driver {
             layoutBeforeResize = workspacesLayout
             shell.window.setFrame(NSRect(x: frame.minX, y: frame.maxY - size[1], width: size[0], height: size[1]), display: true)
             pane.layoutSubtreeIfNeeded()
-            let now = shell.window.frame.size, reached = abs(Double(now.width) - size[0]) < 0.5 && abs(Double(now.height) - size[1]) < 0.5
+            let now = shell.window.frame.size
+            let wanted = Self.asked(size, of: shell.window.screen?.visibleFrame.size ?? .zero)
+            let reached = abs(Double(now.width) - wanted[0]) < 0.5 && abs(Double(now.height) - wanted[1]) < 0.5
             let sections: [(String, NSView)] = [
                 ("the rail", shell.rail as NSView), ("Sessions", shell.thisMac as NSView), ("Workspaces", pane as NSView), ("the welcome", shell.welcome as NSView),
                 ("Account", shell.account as NSView),
             ]
             let least = sections.map { "\($0.0) \($0.1.fittingSize.width) × \($0.1.fittingSize.height)" }.joined(separator: ", ")
-            let room = shell.window.screen?.visibleFrame.size ?? .zero
-            return (reached, "the window is \(now.width) × \(now.height)"
-                + (reached ? "" : "; the screen leaves windows \(room.width) × \(room.height); the least each section asks: " + least))
+            let short = wanted == size ? "" : "; the screen leaves \(wanted[1]) of the \(size[1]) high, so the window takes all it leaves"
+            return (reached, "the window is \(now.width) × \(now.height)" + short
+                + (reached ? "" : "; the least each section asks: " + least + "; " + screenNow))
         }
         if let gone = step.notSaid {
             let went = await waitUntil(step.seconds ?? 10) { !pane.busy && !pane.text.contains(gone) }
@@ -841,6 +843,20 @@ extension Driver {
             + (pane.panel.isHidden ? "hidden" : frame(pane.panel)) + ", the page \(frame(project)), what shows of it \(shows), "
             + (project.userInterfaceLayoutDirection == .rightToLeft ? "right to left" : "left to right") + ", scale \(window.backingScaleFactor), the box "
             + (pane.newSession.isOpen ? "\(pane.newSession.popover.frame)" : "closed")
+    }
+
+    /// The size a window step can reach: `size`, its height held to what `room` leaves, as AppKit
+    /// holds a window under the menu bar and above a Dock that shows. Its width it keeps.
+    static func asked(_ size: [Double], of room: CGSize) -> [Double] {
+        [size[0], min(size[1], Double(room.height))]
+    }
+
+    /// The window's screen as it is: its frame, what it leaves windows, and whether that changed
+    /// since the drive began.
+    var screenNow: String {
+        guard let screen = shell.window.screen else { return "the window has no screen" }
+        return "the screen \(screen.frame), leaving \(screen.visibleFrame), "
+            + (screen.visibleFrame == visibleAtStart ? "the same as at the start" : "changed since the start, when it left \(visibleAtStart)")
     }
 
     /// A1's steps: a row's + and ⋯, the New Session panel and what its Start asks of the runner.
