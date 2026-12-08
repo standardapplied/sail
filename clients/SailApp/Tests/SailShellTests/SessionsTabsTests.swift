@@ -562,6 +562,88 @@ import Testing
         }
     }
 
+    /// A Terminal person's Sessions, this Mac's listing held: with nothing opened, the listing's end lands
+    /// them in a shell of this Mac's.
+    @Test func aListingThatEndsOverNothingOpenedLandsInAShell() async throws {
+        let (bench, window, local, runner) = try Self.unshown(try ChatDesk(), .terminal, listing: ["dock"])
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        local.holdSessionListings()
+        bench.shown()
+        try #require(await RunnerTabTests.until { bench.arranged }, "nothing was restored")
+        #expect(bench.model.tabs.isEmpty && !bench.thisMacListed)
+        local.releaseSessionListings()
+        #expect(await RunnerTabTests.until { bench.model.tabs.count == 1 }, "no shell: the card says \(bench.emptyCard?.words ?? "nothing")")
+        #expect(bench.thisMacListed && bench.model.focusedPane?.place.onRunner == false)
+    }
+
+    /// A tab open when the listing ends: closing it afterwards leaves the empty card, no shell.
+    @Test func aTabClosedAfterTheListingEndedLeavesNoTab() async throws {
+        let (bench, window, local, runner) = try Self.unshown(try ChatDesk(), .terminal, listing: ["dock"])
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        local.holdSessionListings()
+        bench.shown()
+        try #require(await RunnerTabTests.until { bench.arranged }, "nothing was restored")
+        bench.openTab(in: Self.dock)
+        try #require(bench.model.tabs.count == 1)
+        local.releaseSessionListings()
+        try #require(await RunnerTabTests.until { bench.thisMacListed }, "this Mac's shells were not listed")
+        try await Self.closeFront(bench)
+        #expect(bench.model.tabs.isEmpty && bench.emptyCard != nil, "\(bench.model.tabs.count) tabs, the card says \(bench.emptyCard?.words ?? "nothing")")
+    }
+
+    /// The only tab opened and closed before the listing ends: its end lands no one in a shell by
+    /// itself, whether or not the listing had finished.
+    @Test func aTabClosedBeforeTheListingEndedIsNotFollowedByAShell() async throws {
+        let (bench, window, local, runner) = try Self.unshown(try ChatDesk(), .terminal, listing: ["dock"])
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        local.holdSessionListings()
+        bench.shown()
+        try #require(await RunnerTabTests.until { bench.arranged }, "nothing was restored")
+        bench.openTab(in: Self.dock)
+        try #require(bench.model.tabs.count == 1)
+        try await Self.closeFront(bench)
+        local.releaseSessionListings()
+        try #require(await RunnerTabTests.until { bench.thisMacListed }, "this Mac's shells were not listed")
+        #expect(bench.model.tabs.isEmpty && bench.emptyCard != nil, "\(bench.model.tabs.count) tabs, the card says \(bench.emptyCard?.words ?? "nothing")")
+    }
+
+    /// The same, and ⌘T after it still opens a tab: only an unasked landing is held back.
+    @Test func commandTAfterAClosedTabStillLands() async throws {
+        let (bench, window, local, runner) = try Self.unshown(try ChatDesk(), .terminal, listing: ["dock"])
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        local.holdSessionListings()
+        bench.shown()
+        try #require(await RunnerTabTests.until { bench.arranged }, "nothing was restored")
+        bench.openTab(in: Self.dock)
+        try await Self.closeFront(bench)
+        local.releaseSessionListings()
+        try #require(await RunnerTabTests.until { bench.thisMacListed }, "this Mac's shells were not listed")
+        bench.newTab(nil)
+        #expect(await RunnerTabTests.until { bench.model.tabs.count == 1 }, "⌘T opened no tab")
+    }
+
+    /// This Mac's kept shell the listing does not find live, with nothing else opened: the person lands
+    /// in a shell, as a first showing does.
+    @Test func aKeptShellTheListingDoesNotFindLandsInAShell() async throws {
+        var quit = Workbench()
+        _ = quit.newTab(session: "mac-a", place: .thisMac(folder: "/"))
+        let (bench, window, local, runner) = try Self.unshown(try ChatDesk(), .terminal, listing: ["dock"], kept: quit.arrangement(runner: "uday", holding: []))
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.shown()
+        #expect(await RunnerTabTests.until { bench.thisMacListed && bench.model.tabs.count == 1 }, "\(bench.model.tabs.count) tabs, the card says \(bench.emptyCard?.words ?? "nothing")")
+        #expect(bench.model.focusedPane?.session != "mac-a")
+    }
+
+    /// Closes the tab in front once its shell is attached, answering Close, and waits for the strip to be empty.
+    static func closeFront(_ bench: WorkbenchView) async throws {
+        try #require(await ReattachTests.attached(bench), "the shell never attached")
+        bench.closeTab(nil)
+        let window = try #require(bench.window)
+        try #require(await RunnerTabTests.until { window.attachedSheet != nil }, "closing asked nothing")
+        window.endSheet(try #require(window.attachedSheet), returnCode: .alertFirstButtonReturn)
+        try #require(await RunnerTabTests.until { bench.model.tabs.isEmpty }, "the tab did not close: \(bench.model.tabs.count) tabs")
+    }
+
     /// Ruling 2: a Chat person's ⌘T with a terminal in front opens a new chat in their workspace.
     @Test func aChatPersonsCommandTOnATerminalOpensAChat() async throws {
         let desk = try ChatDesk()

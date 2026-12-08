@@ -125,6 +125,10 @@ public final class WorkbenchView: NSView {
     /// The terminals were shown, or asked to show for a tab about to open in them: a restore that
     /// leaves no tab then opens one, and a later first showing opens none.
     private var shownOnce = false
+    /// A tab was drawn in this window, restored or opened: the person has opened something, so the
+    /// end of a listing that comes later lands no one unasked, whether or not they have closed it
+    /// since (``bringThisMac(landing:)``).
+    private var drewATab = false
     /// Terminals asked to show for a tab not selected yet: shown once it is (``showAsked()``), so no
     /// frame shows the tab that was in front before, however long the tab waits on a listing.
     private var showWhenSelected = false
@@ -420,7 +424,8 @@ public final class WorkbenchView: NSView {
     /// This Mac's terminals listed and what the listing names live of its kept tabs brought back at
     /// their places, the kept front tab coming to the front unless the person chose another since
     /// the rest was restored, with each live shell no tab holds; with no tab open, Sessions once
-    /// shown, the person lands as a restore lands them, after a failed listing too when `landing`.
+    /// shown and none ever drawn (``drewATab``), the person lands as a restore lands them, after a
+    /// failed listing too when `landing`.
     /// The shells asked for meanwhile open after it, answered or not.
     private func bringThisMac(landing: Bool) async {
         let live = await listThisMac()
@@ -434,7 +439,7 @@ public final class WorkbenchView: NSView {
             }
         }
         if live != nil || landing {
-            if shownOnce, model.tabs.isEmpty, held.isEmpty, shellsAsked.isEmpty { land(asked: false) } else { apply() }
+            if shownOnce, !drewATab, model.tabs.isEmpty, held.isEmpty, shellsAsked.isEmpty { land(asked: false) } else { apply() }
             onSessions()
         }
         let waiting = live == nil ? [] : listedThen
@@ -631,7 +636,10 @@ public final class WorkbenchView: NSView {
         }
         showDrops()
         panes.values.forEach { $0.begin() }
-        if !model.tabs.isEmpty { empty = nil }
+        if !model.tabs.isEmpty {
+            empty = nil
+            drewATab = true
+        }
         let noTabs = model.tabs.isEmpty && arranged && !awaitingThisMac
         if noTabs, emptyLabel.isHidden { emptyLabel.textColor = NSColor(look.textSecondary) }
         emptyLabel.isHidden = !noTabs
