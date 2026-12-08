@@ -500,6 +500,14 @@ public enum NewSessionWords {
         return (way == .key ? key(offer) ?? account : account ?? key(offer)) ?? ""
     }
 
+    /// The ways in Sign in lists for `offer`, each by its name: its own sign-in, then the person's
+    /// default key where they have one.
+    public static func ways(_ offer: AgentOffer) -> [(way: Way, name: String)] {
+        [(Way.signIn, offer.signIn?.name), (.key, key(offer))].compactMap { way, name in
+            name.flatMap { $0.isEmpty ? nil : (way, $0) }
+        }
+    }
+
     /// The line under Sign in: on the sign-in, that the workspace holds it already, else what
     /// happens in `form`: a terminal's own sentence, or how a chat signs the person in; nothing on
     /// the key, whose menu offers the sign-in.

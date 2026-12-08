@@ -73,21 +73,11 @@ public final class PickerSheet: UIViewController, PartingSheet {
     override public func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         guard let sheet = sheetPresentationController, view.bounds.width > 0 else { return }
-        let width = Double(view.bounds.width), words = CGSize(width: width - 2 * Look.Space.l, height: 0)
-        let title = Double(heading.systemLayoutSizeFitting(words, withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height)
-        let measured = Look.Space.xxl + title + Look.Space.s + list.height(in: width)
+        let measured = TouchSheet.height(of: heading, over: list, in: Double(view.bounds.width))
         guard measured != height else { return }
         height = measured
-        let fitted = UISheetPresentationController.Detent.custom(identifier: Self.fitted) { [weak self] context in
-            self.map { min($0.height, context.maximumDetentValue) }
-        }
-        sheet.animateChanges {
-            sheet.detents = [fitted, .large()]
-            sheet.invalidateDetents()
-        }
+        TouchSheet.fit(sheet, to: measured)
     }
-
-    private static let fitted = UISheetPresentationController.Detent.Identifier("fitted")
 
     override public func viewDidLoad() {
         super.viewDidLoad()
