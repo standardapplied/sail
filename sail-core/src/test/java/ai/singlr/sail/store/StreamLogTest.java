@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -782,6 +783,73 @@ class StreamLogTest {
     var missing = new ArrayList<StreamLog.Audience>();
     log.whoReads(Ids.newId().toString(), missing::add);
     assertEquals(List.of(), missing);
+  }
+
+  @Test
+  void appendMovingGivesTheObjectItsOwnPositionBeforeAndAfterTrimToEmpty() {
+    var ch = channels.createChannel(ada, "c1", "app").value();
+    var at = DateTimeUtils.now();
+    var given = new AtomicLong();
+
+    var firstSeq =
+        db.transaction(
+            () ->
+                log.appendMoving(
+                    StreamLog.Audience.channel(ch.id()),
+                    StreamLog.EventType.THREAD_ADDED,
+                    seq -> {
+                      given.set(seq);
+                      return Map.of("activity", seq);
+                    },
+                    at));
+    assertEquals(firstSeq, given.get());
+    assertEquals(
+        firstSeq,
+        ((Number)
+                ((Map<?, ?>) YamlUtil.parseMap(published.getLast().event().payload()).get("object"))
+                    .get("activity"))
+            .longValue());
+
+    assertEquals(firstSeq, log.trim(at.plusSeconds(1)));
+    assertEquals(firstSeq, log.position());
+    assertEquals(firstSeq, log.floor());
+
+    var afterTrimGiven = new AtomicLong();
+    var afterTrimSeq =
+        db.transaction(
+            () ->
+                log.appendMoving(
+                    StreamLog.Audience.channel(ch.id()),
+                    StreamLog.EventType.THREAD_CHANGED,
+                    seq -> {
+                      afterTrimGiven.set(seq);
+                      return Map.of("activity", seq);
+                    },
+                    at.plusSeconds(2)));
+    assertEquals(firstSeq + 1L, afterTrimSeq);
+    assertEquals(afterTrimSeq, afterTrimGiven.get());
+    assertEquals(
+        afterTrimSeq,
+        ((Number)
+                ((Map<?, ?>) YamlUtil.parseMap(published.getLast().event().payload()).get("object"))
+                    .get("activity"))
+            .longValue());
+
+    db.execute("UPDATE sqlite_sequence SET seq = 0 WHERE name = 'stream_events'");
+    var mismatch =
+        assertThrows(
+            IllegalStateException.class,
+            () ->
+                db.transaction(
+                    () ->
+                        log.appendMoving(
+                            StreamLog.Audience.channel(ch.id()),
+                            StreamLog.EventType.THREAD_CHANGED,
+                            seq -> Map.of("activity", seq),
+                            at.plusSeconds(3))));
+    assertEquals(
+        "The stream's next position was " + (afterTrimSeq + 1L) + ", not 1.",
+        mismatch.getMessage());
   }
 
   private String explain(String sql, Object... params) {

@@ -131,7 +131,9 @@ class MessagingRouterTest {
             ada.token(),
             Map.of("client_id", "t1", "title", "First", "text", "hello", "visibility", "channel"));
     assertEquals(201, t1.statusCode());
-    var t1Id = YamlUtil.parseMap(t1.body()).get("id").toString();
+    var t1Body = YamlUtil.parseMap(t1.body());
+    var t1Id = t1Body.get("id").toString();
+    assertEquals(5, t1Body.get("activity"));
 
     var t1Replay =
         fixture.send(
@@ -237,12 +239,14 @@ class MessagingRouterTest {
     assertEquals(1, getThreadBobBody.get("schema_version"));
     assertEquals(t1Id, getThreadBobBody.get("id"));
     assertEquals(1, getThreadBobBody.get("last_read_seq"));
-    assertFalse(getThreadBobBody.containsKey("activity"));
+    assertEquals(8, getThreadBobBody.get("activity"));
 
     var getThreadAda = fixture.send("GET", "/v1/threads/" + t1Id, ada.token(), null);
     assertEquals(200, getThreadAda.statusCode());
     assertEquals("11", seq(getThreadAda));
-    assertEquals(2, YamlUtil.parseMap(getThreadAda.body()).get("last_read_seq"));
+    var getThreadAdaBody = YamlUtil.parseMap(getThreadAda.body());
+    assertEquals(2, getThreadAdaBody.get("last_read_seq"));
+    assertEquals(8, getThreadAdaBody.get("activity"));
 
     var postThread = fixture.send("POST", "/v1/threads/" + t1Id, ada.token(), Map.of());
     assertEquals(405, postThread.statusCode());

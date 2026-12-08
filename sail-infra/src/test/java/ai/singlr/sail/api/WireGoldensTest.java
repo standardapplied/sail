@@ -47,6 +47,11 @@ class WireGoldensTest {
    */
   private static final Path NEXT = GOLDENS.resolve("wire-next");
 
+  /**
+   * Examples the kit reads from {@code wire/}. {@code wire/} holds these as the kit reads them
+   * until the kit's test reads {@code activity}; the pull request that teaches the kit moves the
+   * {@code wire-next/} copy over the {@code wire/} one and deletes this stripping.
+   */
   private static final Set<String> KIT_KNOWS =
       Set.of(
           "channel-created.json",
@@ -65,6 +70,7 @@ class WireGoldensTest {
           "thread-participant-added.json",
           "thread-participant-removed.json",
           "thread-read.json");
+
   private static final Instant AT = Instant.parse("2026-11-11T09:00:00.656Z");
   private static final Pattern UUID =
       Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
@@ -224,12 +230,41 @@ class WireGoldensTest {
       var known = new TreeMap<String, String>();
       var next = new TreeMap<String, String>();
       recorder.goldens.forEach(
-          (name, text) -> (KIT_KNOWS.contains(name) ? known : next).put(name, text));
+          (name, text) -> {
+            if (KIT_KNOWS.contains(name)) {
+              var stripped = withoutThreadActivity(text);
+              known.put(name, stripped);
+              if (!stripped.equals(text)) {
+                next.put(name, text);
+              }
+            } else {
+              next.put(name, text);
+            }
+          });
       assertEquals(KIT_KNOWS, known.keySet());
-      assertEquals(27, next.size());
+      assertEquals(32, next.size());
       GoldenFiles.check(DIRECTORY, known);
       GoldenFiles.check(NEXT, next);
     }
+  }
+
+  @SuppressWarnings("unchecked")
+  private static String withoutThreadActivity(String json) {
+    var exchange = YamlUtil.parseMap(json);
+    var response = (Map<String, Object>) exchange.get("response");
+    if (response == null || !(response.get("body") instanceof Map<?, ?> rawBody)) {
+      return json;
+    }
+    var body = (Map<String, Object>) rawBody;
+    var removed = body.remove("activity") != null;
+    if (body.get("threads") instanceof List<?> threads) {
+      for (var item : threads) {
+        if (item instanceof Map<?, ?> thread && thread.remove("activity") != null) {
+          removed = true;
+        }
+      }
+    }
+    return removed ? YamlUtil.dumpJsonPretty(exchange) + "\n" : json;
   }
 
   private static void recordAgentExamples(

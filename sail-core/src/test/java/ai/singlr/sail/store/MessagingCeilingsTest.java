@@ -30,6 +30,9 @@ import org.junit.jupiter.api.Timeout;
 class MessagingCeilingsTest {
 
   static final long POST_MESSAGE_STATEMENTS = 9L;
+  static final long CREATE_THREAD_STATEMENTS = 12L;
+  static final long ADD_RESTRICTED_PARTICIPANT_STATEMENTS = 10L;
+  static final long ADD_PARTICIPANT_STATEMENTS = 6L;
   static final long POST_MENTION_MEMBERS_STATEMENTS = 10L;
   static final long POST_AGENT_JOIN_STATEMENTS = 15L;
   static final long POST_AGENT_PRESENT_STATEMENTS = 12L;
@@ -779,6 +782,53 @@ class MessagingCeilingsTest {
     var beforeWhoSecret = db.statements();
     log.whoReads(secretId, audience -> {});
     assertEquals(WHO_READS_STATEMENTS, db.statements() - beforeWhoSecret, tag);
+  }
+
+  @Test
+  void anEventThatMovesAThreadCostsOneReadOfThePositionWhateverTheLogHolds() {
+    var channel = channels.createChannel(ada, "c1", "app").value();
+    channels.addMember(ada, channel.id(), bob);
+    channels.addMember(ada, channel.id(), carol);
+    for (var history : List.of(0, 40)) {
+      var tag = "after " + history + " earlier threads";
+      for (var i = 0; i < history; i++) {
+        threads.createThread(
+            ada, channel.id(), "h" + i, "T", "text", ThreadStore.Visibility.CHANNEL, List.of());
+      }
+
+      var beforeCreate = db.statements();
+      var secret =
+          threads
+              .createThread(
+                  ada,
+                  channel.id(),
+                  "s" + history,
+                  "Secret",
+                  "first",
+                  ThreadStore.Visibility.RESTRICTED,
+                  List.of())
+              .value();
+      assertEquals(CREATE_THREAD_STATEMENTS, db.statements() - beforeCreate, tag);
+
+      var beforeRestricted = db.statements();
+      threads.addParticipant(ada, secret.id(), bob);
+      assertEquals(ADD_RESTRICTED_PARTICIPANT_STATEMENTS, db.statements() - beforeRestricted, tag);
+
+      var open =
+          threads
+              .createThread(
+                  ada,
+                  channel.id(),
+                  "o" + history,
+                  "Open",
+                  "first",
+                  ThreadStore.Visibility.CHANNEL,
+                  List.of())
+              .value();
+      var beforeOpen = db.statements();
+      threads.addParticipant(ada, open.id(), carol);
+      assertEquals(ADD_PARTICIPANT_STATEMENTS, db.statements() - beforeOpen, tag);
+    }
   }
 
   /** The plan of {@code sql}: never empty, so a check that it holds no scan is of a plan. */

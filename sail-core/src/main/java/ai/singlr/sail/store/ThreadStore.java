@@ -186,6 +186,23 @@ public final class ThreadStore {
           activity,
           createdAt);
     }
+
+    Thread withActivity(long updated) {
+      return new Thread(
+          id,
+          clientId,
+          channelId,
+          title,
+          visibility,
+          ownerId,
+          participants,
+          agent,
+          direct,
+          last,
+          lastReadSeq,
+          updated,
+          createdAt);
+    }
   }
 
   public record ThreadPage(List<Thread> threads, Optional<String> nextToken) {}
@@ -421,10 +438,10 @@ public final class ThreadStore {
               StreamLog.Audience.thread(
                   channelId, threadId, vis == Visibility.RESTRICTED ? participants : null);
           var added =
-              streamLog.append(
+              streamLog.appendMoving(
                   audience,
                   StreamLog.EventType.THREAD_ADDED,
-                  StreamLog.threadObject(draft, false),
+                  seq -> StreamLog.threadObject(draft.withActivity(seq), false),
                   now);
           var firstMessage =
               new Message(
@@ -480,22 +497,7 @@ public final class ThreadStore {
               threadId,
               personId);
           db.execute(ADVANCE_UNREAD_ABOVE_SQL, channelId, personId, activity);
-          return new Created<>(
-              new Thread(
-                  threadId,
-                  clientId,
-                  channelId,
-                  cleanTitle,
-                  vis,
-                  personId,
-                  participants,
-                  agent,
-                  Direct.PARTICIPANTS,
-                  last,
-                  1L,
-                  activity,
-                  now),
-              true);
+          return new Created<>(draft.withActivity(activity), true);
         });
   }
 
@@ -527,26 +529,37 @@ public final class ThreadStore {
                       .sorted()
                       .toList());
           var now = DateTimeUtils.now();
-          var restrictedTo =
-              thread.visibility() == Visibility.RESTRICTED ? updated.participants() : null;
+          if (thread.visibility() == Visibility.RESTRICTED) {
+            return addRestrictedParticipant(updated, memberToAddId, now);
+          }
           var since =
               streamLog.append(
-                  StreamLog.Audience.thread(thread.channelId(), threadId, restrictedTo),
+                  StreamLog.Audience.thread(thread.channelId(), threadId, null),
                   StreamLog.EventType.THREAD_CHANGED,
                   StreamLog.threadObject(updated, false),
                   now);
           db.execute(INSERT_PARTICIPANT_SQL, threadId, memberToAddId, since);
-          if (thread.visibility() == Visibility.RESTRICTED) {
-            db.execute("UPDATE threads SET activity = ?1 WHERE id = ?2", since, threadId);
-            var targetRead = lastReadSeqOf(threadId, memberToAddId);
-            streamLog.append(
-                StreamLog.Audience.person(thread.channelId(), threadId, memberToAddId),
-                StreamLog.EventType.THREAD_ADDED,
-                StreamLog.threadObject(updated.withLastReadSeq(targetRead), true),
-                now);
-          }
           return updated;
         });
+  }
+
+  private Thread addRestrictedParticipant(Thread updated, String memberToAddId, Instant now) {
+    var since =
+        streamLog.appendMoving(
+            StreamLog.Audience.thread(updated.channelId(), updated.id(), updated.participants()),
+            StreamLog.EventType.THREAD_CHANGED,
+            seq -> StreamLog.threadObject(updated.withActivity(seq), false),
+            now);
+    var moved = updated.withActivity(since);
+    db.execute(INSERT_PARTICIPANT_SQL, updated.id(), memberToAddId, since);
+    db.execute("UPDATE threads SET activity = ?1 WHERE id = ?2", since, updated.id());
+    var targetRead = lastReadSeqOf(updated.id(), memberToAddId);
+    streamLog.append(
+        StreamLog.Audience.person(updated.channelId(), updated.id(), memberToAddId),
+        StreamLog.EventType.THREAD_ADDED,
+        StreamLog.threadObject(moved.withLastReadSeq(targetRead), true),
+        now);
+    return moved;
   }
 
   public Thread removeParticipant(String personId, String threadId, String memberToRemoveId) {

@@ -8,6 +8,7 @@
   },
   "response": {
     "body": {
+      "activity": 33,
       "agent": {
         "direct": "owner",
         "direct_effective": "owner",

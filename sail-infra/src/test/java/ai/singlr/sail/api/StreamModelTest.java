@@ -46,11 +46,8 @@ import org.junit.jupiter.api.Test;
  * no HTTP. Every failure prints its seed and the operations performed ({@code
  * -Dsail.stream-model.seed=<seed>}).
  *
- * <p>Each device holds every visible thread's {@code activity} and never orders by {@code last.at}.
- * Because the wire thread object does not carry {@code activity} yet, {@code applyThread} infers an
- * {@code activity} bump on a restricted thread's {@code thread.changed} when the device did not
- * hold the thread or its participants gained someone; that inference goes once the wire object
- * carries {@code activity}.
+ * <p>Each device holds every visible thread's {@code activity} read from the wire thread object and
+ * never orders by {@code last.at}.
  */
 class StreamModelTest {
 
@@ -314,8 +311,8 @@ class StreamModelTest {
           }
         }
         case MEMBER_ADDED, MEMBER_CHANGED -> applyMember(chId, obj);
-        case THREAD_ADDED, THREAD_CHANGED -> applyThread(event, obj, false);
-        case THREAD_READ -> applyThread(event, obj, true);
+        case THREAD_ADDED, THREAD_CHANGED -> applyThread(obj, false);
+        case THREAD_READ -> applyThread(obj, true);
         case THREAD_REMOVED -> {
           localThreads.remove(event.threadId());
           localMessages.remove(event.threadId());
@@ -409,8 +406,7 @@ class StreamModelTest {
     }
 
     @SuppressWarnings("unchecked")
-    private void applyThread(
-        StreamLog.Event event, Map<String, Object> obj, boolean requireReadSeq) {
+    private void applyThread(Map<String, Object> obj, boolean requireReadSeq) {
       var id = obj.get("id").toString();
       var existing = localThreads.get(id);
       var lastMap = (Map<String, Object>) obj.get("last");
@@ -439,7 +435,8 @@ class StreamModelTest {
                   agentMap.get("for_person").toString(),
                   agentMap.get("direct").toString(),
                   agentMap.get("direct_effective").toString());
-      var activity = threadActivity(event, visibility, participants, existing);
+      var activity = ((Number) obj.get("activity")).longValue();
+      assertTrue(activity > 0L, "thread object must carry positive activity");
       localThreads.put(
           id,
           new LocalThread(
@@ -453,23 +450,6 @@ class StreamModelTest {
               last,
               readSeq,
               activity));
-    }
-
-    private long threadActivity(
-        StreamLog.Event event, String visibility, List<String> participants, LocalThread existing) {
-      var current = existing == null ? 0L : existing.activity();
-      return switch (event.type()) {
-        case THREAD_ADDED -> event.personId() == null ? Math.max(current, event.seq()) : current;
-        case THREAD_CHANGED -> {
-          var gained =
-              existing == null
-                  || participants.stream().anyMatch(p -> !existing.participants().contains(p));
-          yield "restricted".equals(visibility) && gained
-              ? Math.max(current, event.seq())
-              : current;
-        }
-        default -> current;
-      };
     }
 
     private void applyMessage(StreamLog.Event event, Map<String, Object> obj) {

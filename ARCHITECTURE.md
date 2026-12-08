@@ -6252,8 +6252,9 @@ A message's id is `<thread id>.<seq>` (`MessageId`, the one place that writes an
 is dense in a thread: 1, 2, 3, with no holes, the same for everyone who sees the thread. A thread's
 `activity` is the `stream_events.seq` of the event that last moved it — its newest `message.added`,
 or the `thread.changed` that added someone to a restricted thread — so it rises with every such
-event and never ties; it is the order of a channel's page and what the page's token holds
-(`PageToken`).
+event and never ties; it is the order of a channel's page, what the page's token holds
+(`PageToken`), and is carried on the wire in every thread object (HTTP answers and shared and
+personal events alike).
 
 No table points at `fdes` with a foreign key: one without a cascade would refuse `sail fde remove`,
 and one with it would delete the member row that names the author of an old message. A trigger
@@ -6287,7 +6288,11 @@ example (`WireGoldensTest`): in `clients/SailKit/Tests/Goldens/wire/` when the a
 decodes it, which the kit's own test holds that folder to, and in `wire-next/` until then (every
 stream frame, `GET /v1/threads/{t}`, the two-page `channel-threads`, and the agent and mention
 examples today). The pull request that
-teaches the kit an example moves its file.
+teaches the kit an example moves its file. Five examples are in both today (`channel-threads`,
+`thread-created`, `thread-participant-added`, `thread-participant-removed`, `thread-read`): the kit's
+test still holds `wire/` to a thread with no `activity`, so `WireGoldensTest` checks `wire/` against
+the answer with that one key taken out and `wire-next/` against the answer as it is sent, until the
+kit's test reads `activity`.
 
 | Call | Answers |
 |---|---|
@@ -6480,7 +6485,10 @@ thread (carrying their `last_read_seq`), and the `thread.removed` sent to a pers
 one. A thread's `activity` is the `stream_events.seq` (event id) of the event that last moved it —
 its newest `message.added`, or the shared `thread.changed` that added someone to a restricted
 thread (`ThreadStoreTest.activityEqualsEventIdThatLastMovedTheThread`); `addParticipant` on a
-channel-visible thread and `removeParticipant` never move it.
+channel-visible thread and `removeParticipant` never move it. Every thread object carries `activity`
+on the wire in both HTTP answers and stream events (`StreamLog.threadObject`), and an event that
+itself moves the thread carries its own event id (`StreamLog.appendMoving`: `thread.added` for a new
+thread, and the shared `thread.changed` for adding someone to a restricted thread).
 
 On live connections, `ChannelStore.addMember` and
 `removeMember` append `channel.added` or `channel.removed` before the shared `member.*` row:
@@ -6658,6 +6666,8 @@ read from the plans of the very SQL the stores run (`MessagingCeilingsTest`, `St
 | post a message mentioning 2 active members | 10 | one extra `json_each` membership query; the same on a thread of 2 and of 5,001 messages; no scan |
 | post a message mentioning an agent that joins | 15 | adds the offered-agent lookup, `threads` update and `thread.changed` event in the same transaction; the same on 2 and 5,001 messages; no scan |
 | post a message mentioning the agent already taking part | 12 | the same on 2 and 5,001 messages; no scan |
+| start a thread | 12 | one of them reads the position its `thread.added` carries as `activity` (`StreamLog.appendMoving`); the same after 0 and 40 earlier threads |
+| add someone to a restricted thread | 10 | one of them reads the position its `thread.changed` carries; a channel-visible thread's takes 6 and reads none |
 | `addAgent` | 8 | the same on 2 and 5,001 messages; no scan |
 | `removeAgent` | 6 | the same on 2 and 5,001 messages; no scan |
 | `setDirect` | 6 | the same on 2 and 5,001 messages; no scan |

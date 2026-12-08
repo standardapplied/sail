@@ -9,6 +9,7 @@
       "schema_version": 1,
       "threads": [
         {
+          "activity": 25,
           "channel_id": "00000000-0000-7000-8000-000000000001",
           "client_id": "th-2",
           "computer": {

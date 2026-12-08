@@ -17,6 +17,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.LongFunction;
 
 /**
  * Append-only durable stream log ({@code stream_events}). Every messaging write appends its
@@ -303,6 +304,23 @@ public final class StreamLog {
         });
   }
 
+  /**
+   * Appends an event that itself moves its thread and therefore carries its own position as the
+   * thread's {@code activity}. Inside the caller's write transaction, {@link #position()} plus one
+   * is the {@code AUTOINCREMENT} position the insert allocates.
+   */
+  long appendMoving(
+      Audience audience, EventType type, LongFunction<Map<String, Object>> objectAt, Instant at) {
+    Objects.requireNonNull(objectAt, "objectAt");
+    var next = position() + 1L;
+    var seq = append(audience, type, objectAt.apply(next), at);
+    if (seq != next) {
+      throw new IllegalStateException(
+          "The stream's next position was " + seq + ", not " + next + ".");
+    }
+    return seq;
+  }
+
   long append(Audience audience, EventType type, Map<String, Object> object, Instant at) {
     Objects.requireNonNull(audience, "audience");
     Objects.requireNonNull(type, "type");
@@ -399,6 +417,7 @@ public final class StreamLog {
     last.put("text", thread.last().text());
     last.put("at", DateTimeUtils.format(thread.last().at()));
     map.put("last", last);
+    map.put("activity", thread.activity());
     if (includeLastReadSeq) {
       map.put("last_read_seq", thread.lastReadSeq());
     }

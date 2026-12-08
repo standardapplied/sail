@@ -14,7 +14,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.identity.Acting;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -790,6 +792,18 @@ class ThreadStoreTest {
 
   @Test
   void activityEqualsEventIdThatLastMovedTheThread() {
+    Acting.as(
+        "ada",
+        () ->
+            new ProjectStore(db)
+                .upsert(
+                    TestDefinitions.yaml(
+                        """
+                        name: app
+                        agent:
+                          type: claude-code
+                          install: [claude-code]
+                        """)));
     var published = new ArrayList<StreamLog.Event>();
     var listeningLog = new StreamLog(db, (event, audience) -> published.add(event));
     var listeningThreads = new ThreadStore(db, listeningLog);
@@ -807,9 +821,14 @@ class ThreadStoreTest {
                 List.of())
             .value();
     assertEquals(2, published.size());
-    assertEquals(StreamLog.EventType.THREAD_ADDED, published.get(0).type());
-    assertEquals(StreamLog.EventType.MESSAGE_ADDED, published.get(1).type());
-    var openCreateMsgSeq = published.get(1).seq();
+    var openAdded = published.get(0);
+    var openFirstMsg = published.get(1);
+    assertEquals(StreamLog.EventType.THREAD_ADDED, openAdded.type());
+    assertEquals(StreamLog.EventType.MESSAGE_ADDED, openFirstMsg.type());
+    assertEquals(openAdded.seq(), objectActivity(openAdded));
+    assertTrue(openFirstMsg.seq() > openAdded.seq());
+    var openCreateMsgSeq = openFirstMsg.seq();
+    assertEquals(openCreateMsgSeq, open.activity());
     assertEquals(openCreateMsgSeq, listeningThreads.thread(ada, open.id()).value().activity());
     assertEquals(
         openCreateMsgSeq,
@@ -829,22 +848,58 @@ class ThreadStoreTest {
     assertEquals(openPostSeq, listeningThreads.thread(ada, open.id()).value().activity());
 
     published.clear();
-    listeningThreads.addParticipant(ada, open.id(), bob);
+    var openWithBob = listeningThreads.addParticipant(ada, open.id(), bob);
     assertEquals(1, published.size());
     assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
+    assertEquals(openPostSeq, openWithBob.activity());
+    assertEquals(openPostSeq, objectActivity(published.getFirst()));
     assertEquals(
         openPostSeq,
         listeningThreads.thread(ada, open.id()).value().activity(),
         "addParticipant on a channel-visible thread does not move activity");
 
     published.clear();
-    listeningThreads.removeParticipant(ada, open.id(), bob);
+    var openWithoutBob = listeningThreads.removeParticipant(ada, open.id(), bob);
     assertEquals(1, published.size());
     assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
+    assertEquals(openPostSeq, openWithoutBob.activity());
+    assertEquals(openPostSeq, objectActivity(published.getFirst()));
     assertEquals(
         openPostSeq,
         listeningThreads.thread(ada, open.id()).value().activity(),
         "removeParticipant on a channel-visible thread does not move activity");
+
+    published.clear();
+    var openWithAgent = listeningThreads.addAgent(ada, open.id(), "claude-code");
+    assertEquals(1, published.size());
+    assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
+    assertEquals(openPostSeq, openWithAgent.activity());
+    assertEquals(openPostSeq, objectActivity(published.getFirst()));
+    assertEquals(openPostSeq, listeningThreads.thread(ada, open.id()).value().activity());
+
+    published.clear();
+    var openDirect = listeningThreads.setDirect(ada, open.id(), ThreadStore.Direct.OWNER);
+    assertEquals(1, published.size());
+    assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
+    assertEquals(openPostSeq, openDirect.activity());
+    assertEquals(openPostSeq, objectActivity(published.getFirst()));
+    assertEquals(openPostSeq, listeningThreads.thread(ada, open.id()).value().activity());
+
+    published.clear();
+    var openWithoutAgent = listeningThreads.removeAgent(ada, open.id(), "claude-code");
+    assertEquals(1, published.size());
+    assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
+    assertEquals(openPostSeq, openWithoutAgent.activity());
+    assertEquals(openPostSeq, objectActivity(published.getFirst()));
+    assertEquals(openPostSeq, listeningThreads.thread(ada, open.id()).value().activity());
+
+    published.clear();
+    var openRead = listeningThreads.readThread(bob, open.id(), 2L);
+    assertEquals(1, published.size());
+    assertEquals(StreamLog.EventType.THREAD_READ, published.getFirst().type());
+    assertEquals(openPostSeq, openRead.activity());
+    assertEquals(openPostSeq, objectActivity(published.getFirst()));
+    assertEquals(openPostSeq, listeningThreads.thread(bob, open.id()).value().activity());
 
     published.clear();
     var secret =
@@ -861,11 +916,14 @@ class ThreadStoreTest {
     assertEquals(2, published.size());
     assertEquals(StreamLog.EventType.THREAD_ADDED, published.get(0).type());
     assertEquals(StreamLog.EventType.MESSAGE_ADDED, published.get(1).type());
+    assertEquals(published.get(0).seq(), objectActivity(published.get(0)));
+    assertTrue(published.get(1).seq() > published.get(0).seq());
+    assertEquals(published.get(1).seq(), secret.activity());
     assertEquals(
         published.get(1).seq(), listeningThreads.thread(ada, secret.id()).value().activity());
 
     published.clear();
-    listeningThreads.addParticipant(ada, secret.id(), bob);
+    var secretWithBob = listeningThreads.addParticipant(ada, secret.id(), bob);
     assertEquals(2, published.size());
     var sharedChanged = published.get(0);
     var personalAdded = published.get(1);
@@ -874,6 +932,9 @@ class ThreadStoreTest {
     assertEquals(StreamLog.EventType.THREAD_ADDED, personalAdded.type());
     assertEquals(bob, personalAdded.personId());
     assertEquals(sharedChanged.seq() + 1L, personalAdded.seq());
+    assertEquals(sharedChanged.seq(), objectActivity(sharedChanged));
+    assertEquals(sharedChanged.seq(), objectActivity(personalAdded));
+    assertEquals(sharedChanged.seq(), secretWithBob.activity());
     assertEquals(sharedChanged.seq(), listeningThreads.thread(ada, secret.id()).value().activity());
     assertEquals(sharedChanged.seq(), listeningThreads.thread(bob, secret.id()).value().activity());
     assertEquals(
@@ -886,10 +947,13 @@ class ThreadStoreTest {
             .activity());
 
     published.clear();
-    listeningThreads.removeParticipant(ada, secret.id(), bob);
+    var secretWithoutBob = listeningThreads.removeParticipant(ada, secret.id(), bob);
     assertEquals(2, published.size());
     assertEquals(StreamLog.EventType.THREAD_CHANGED, published.get(0).type());
     assertEquals(StreamLog.EventType.THREAD_REMOVED, published.get(1).type());
+    assertEquals(sharedChanged.seq(), secretWithoutBob.activity());
+    assertEquals(sharedChanged.seq(), objectActivity(published.get(0)));
+    assertEquals(sharedChanged.seq(), objectActivity(published.get(1)));
     assertEquals(
         sharedChanged.seq(),
         listeningThreads.thread(ada, secret.id()).value().activity(),
@@ -897,11 +961,35 @@ class ThreadStoreTest {
 
     published.clear();
     listeningThreads.postMessage(
-        ada, secret.id(), "a-sm2", "reply", ThreadStore.ReplyWhen.NOW, List.of());
-    assertEquals(1, published.size());
-    assertEquals(StreamLog.EventType.MESSAGE_ADDED, published.getFirst().type());
+        ada, secret.id(), "a-sm2", "reply", ThreadStore.ReplyWhen.NOW, List.of("claude-code"));
+    assertEquals(2, published.size());
+    assertEquals(StreamLog.EventType.MESSAGE_ADDED, published.get(0).type());
+    assertEquals(StreamLog.EventType.THREAD_CHANGED, published.get(1).type());
+    assertEquals(published.get(0).seq(), objectActivity(published.get(1)));
     assertEquals(
-        published.getFirst().seq(), listeningThreads.thread(ada, secret.id()).value().activity());
+        published.get(0).seq(), listeningThreads.thread(ada, secret.id()).value().activity());
+
+    var threadEvents = List.of("thread.added", "thread.changed", "thread.removed", "thread.read");
+    var checked = 0;
+    for (var event : readEvents()) {
+      if (threadEvents.contains(event.get("type"))) {
+        checked++;
+        @SuppressWarnings("unchecked")
+        var object =
+            (Map<String, Object>) YamlUtil.parseMap((String) event.get("payload")).get("object");
+        assertTrue(object.containsKey("activity"), "missing activity on " + event.get("type"));
+        assertTrue(
+            ((Number) object.get("activity")).longValue() > 0L,
+            "activity must be positive on " + event.get("type"));
+      }
+    }
+    assertTrue(checked > 0);
+  }
+
+  private static long objectActivity(StreamLog.Event event) {
+    @SuppressWarnings("unchecked")
+    var object = (Map<String, Object>) YamlUtil.parseMap(event.payload()).get("object");
+    return ((Number) object.get("activity")).longValue();
   }
 
   private boolean unreadFor(String personId) {
