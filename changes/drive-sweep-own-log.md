@@ -1,1 +1,0 @@
-- **The drive's secret sweep reads the log of Sail's own processes** and first checks that the log can be read at all, so it runs faster and cannot pass on an empty answer.
