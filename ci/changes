@@ -20,15 +20,17 @@ set -euo pipefail
 # Linux, which holds the wire to the recorded goldens, and no other client lane. A push runs the
 # macOS lanes on any of them, so every server change is driven against the app once, on main,
 # after the merge. No CI lane reads either app, the changelog or its changes/,
-# ARCHITECTURE.md, the Clients workflow or its swift-packages action (README.md and install.sh are read by unit tests). Of
+# ARCHITECTURE.md or the Clients workflow (README.md and install.sh are read by unit tests). Of
 # SailKit, the terminal lane builds all of it and the unit lanes read only its goldens
-# (ClientGoldensTest). A rename counts as both of its paths. CI narrows only a pull request; a
+# (ClientGoldensTest); it resolves SailKit's packages through the swift-packages action too, so a
+# change to that action runs the terminal lane and no other of CI's. A rename counts as both of its
+# paths. CI narrows only a pull request; a
 # push, a dispatch, an empty change or one that cannot be computed runs every lane.
 
 readonly SAIL='^(pom\.xml$|sail-[^/]+/(pom\.xml$|src/main/)|\.github/actions/maven-cache/)'
 readonly MAC='^(clients/|\.github/workflows/clients\.yml$|\.github/actions/swift-packages/|ci/changes$)'
-readonly NO_CI_LANE='^(clients/SailApp/|clients/SailPhone/|CHANGELOG\.md$|changes/|ARCHITECTURE\.md$|\.github/workflows/clients\.yml$|\.github/actions/swift-packages/)'
-readonly SAILKIT='^clients/SailKit/'
+readonly NO_CI_LANE='^(clients/SailApp/|clients/SailPhone/|CHANGELOG\.md$|changes/|ARCHITECTURE\.md$|\.github/workflows/clients\.yml$)'
+readonly TERMINAL_ALONE='^(clients/SailKit/|\.github/actions/swift-packages/)'
 readonly KIT='^(clients/SailKit/|\.github/workflows/clients\.yml$|\.github/actions/swift-packages/|ci/changes$)'
 readonly PHONE='^(clients/SailPhone/|clients/SailKit/|clients/SailApp/Fonts/|clients/SailApp/Tests/Goldens/|\.github/workflows/clients\.yml$|\.github/actions/swift-packages/|ci/changes$)'
 readonly GOLDENS='^clients/SailKit/Tests/Goldens/'
@@ -80,7 +82,7 @@ while IFS= read -r path; do
     terminal=true
   elif [[ ! $path =~ $NO_CI_LANE ]]; then
     terminal=true
-    if [[ ! $path =~ $SAILKIT || $path =~ $GOLDENS ]]; then
+    if [[ ! $path =~ $TERMINAL_ALONE || $path =~ $GOLDENS ]]; then
       ci=true
     fi
   fi

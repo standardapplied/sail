@@ -6403,7 +6403,7 @@ jobs:
 | `Native fleet sync tests (part i of 3)` | `ci/check methods NativeFleetIT i 3`: every third test of `NativeFleetIT`, sync end to end on native binaries in Podman boxes | `native-binaries` |
 | `Multi-node control-plane integration tests` | every `*IT` that runs without incus | the runner's systemd user manager |
 | `Native upgrade tests` | `UpgradeE2EIT`: the pinned release upgraded to this commit's binary on a real incus | incus and `native-binaries` |
-| `Terminal end to end` | SailKit's terminal tests and `sail-term-probe`'s scripts against this commit's `sail _pty-host --local` and a box's ticketed TCP door (Incus, a project, the API and terminal door on loopback); its reports are the artifact `terminal-e2e-reports` | `native-binaries` and incus |
+| `Terminal end to end` | SailKit's terminal tests and `sail-term-probe`'s scripts against this commit's `sail _pty-host --local` and a box's ticketed TCP door (Incus, a project, the API and terminal door on loopback); its reports are the artifact `terminal-e2e-reports`. It resolves SailKit's packages first, in three tries at most (`.github/actions/swift-packages`, the Clients lanes' own step), so a pull request that changes that action runs this lane and the native build, and no other lane of CI | `native-binaries` and incus |
 | `Incus-backed integration tests (shard i of 16)` | `ci/check its i 16 NativeFleetIT UpgradeE2EIT`: that shard's `*IT` classes on a real incus, then `ci/check shard-time`, which warns of a shard whose tests ran over 210 s | incus |
 | `CI passed` | nothing: it fails unless every job above succeeded | every job |
 

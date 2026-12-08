@@ -26,8 +26,9 @@ jobs:
   # Which lanes here this change can affect, as ci/changes decides it for this workflow and
   # Clients: a pull request that touches only what no lane reads (the app, the changelog, the
   # architecture, the Clients workflow) skips every lane; one that adds SailKit outside its goldens
-  # runs only the native build and the terminal lane; CI passed says which it skipped. A push, a
-  # dispatch and a change it cannot compute run every lane.
+  # or changes the action that resolves its packages (swift-packages) runs only the native build and
+  # the terminal lane; CI passed says which it skipped. A push, a dispatch and a change it cannot
+  # compute run every lane.
   changes:
     name: What the change touches
     runs-on: ubuntu-24.04
@@ -338,6 +339,15 @@ jobs:
         with:
           path: clients/SailKit/.build
           key: sailkit-build-${{ steps.image.outputs.image }}-${{ runner.arch }}-${{ hashFiles('clients/SailKit/**') }}
+
+      # As every lane of the Clients workflow that builds a Swift package does: SwiftPM fetches
+      # SailKit's pinned xcframework from Ghostty's own host whenever its downloads are not
+      # restored, and one timed-out download must not fail this lane. ci/changes runs this lane
+      # when the action changes.
+      - name: Resolve the packages, in three tries at most
+        uses: ./.github/actions/swift-packages
+        with:
+          package: clients/SailKit
 
       # SwiftPM compiles again whatever is newer than its last build, and a checkout makes every
       # file new: each takes one fixed time, as it had when the kept build was made. That spares
