@@ -111,7 +111,8 @@ public enum Goldens {
 }
 
 /// One request the server's test sent and the answer its router gave, as `http/<name>.json` holds:
-/// an answer that sent no bytes (a 204) records no body, and is read as an empty one.
+/// an answer that sent no bytes (a 204) records no body, and is read as an empty one. The wire's
+/// are in `wire`.
 public struct Exchange: Sendable {
     public let method: String
     public let path: String
@@ -121,15 +122,15 @@ public struct Exchange: Sendable {
     public let headers: [String: String]
     public let body: Data
 
-    public init(_ name: String) throws {
-        let golden = try Goldens.object("http/\(name).json")
+    public init(_ name: String, in folder: String = "http") throws {
+        let golden = try Goldens.object("\(folder)/\(name).json")
         guard let request = golden["request"] as? [String: Any],
               let response = golden["response"] as? [String: Any],
               let method = request["method"] as? String,
               let path = request["path"] as? String,
               let status = response["status"] as? Int
         else {
-            throw GoldenError(reason: "http/\(name).json is not a request and its response")
+            throw GoldenError(reason: "\(folder)/\(name).json is not a request and its response")
         }
         self.method = method
         self.path = path
