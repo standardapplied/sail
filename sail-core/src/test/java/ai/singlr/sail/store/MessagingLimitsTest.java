@@ -250,24 +250,20 @@ class MessagingLimitsTest {
 
   @Test
   void streamLogPositionSurvivesLogTrimAndEnumsParseWireValues() {
-    var log = new StreamLog(db);
+    var log = new StreamLog(db, StreamLog.Listener.NONE);
     assertEquals(0L, log.position());
 
     var at = Instant.parse("2026-12-08T01:02:03.456Z");
     var channelId = Ids.newId().toString();
     var first =
         log.append(
-            channelId,
-            null,
-            "fde_a",
+            StreamLog.Audience.person(channelId, null, "fde_a"),
             StreamLog.EventType.CHANNEL_ADDED,
             StreamLog.channelObject(new ChannelStore.Channel(channelId, "app", false, false)),
             at);
     var second =
         log.append(
-            channelId,
-            null,
-            "fde_a",
+            StreamLog.Audience.person(channelId, null, "fde_a"),
             StreamLog.EventType.CHANNEL_CHANGED,
             StreamLog.channelObject(new ChannelStore.Channel(channelId, "app", false, true)),
             at);

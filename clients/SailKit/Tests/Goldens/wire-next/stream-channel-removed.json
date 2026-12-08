@@ -1,0 +1,15 @@
+{
+  "data": {
+    "channel_id": "00000000-0000-7000-8000-000000000001",
+    "object": {
+      "agents_paused": false,
+      "id": "00000000-0000-7000-8000-000000000001",
+      "name": "app",
+      "unread": false
+    },
+    "schema_version": 1,
+    "type": "channel.removed"
+  },
+  "event": "change",
+  "id": 11
+}

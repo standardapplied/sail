@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.common.WireSchema;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,7 +16,7 @@ final class ApiJson {
 
   static Map<String, Object> withSchema(Object value) {
     var map = new LinkedHashMap<String, Object>();
-    map.put("schema_version", 1);
+    map.put(WireSchema.FIELD, WireSchema.VERSION);
     var encoded = encode(value);
     if (encoded instanceof Map<?, ?> encodedMap) {
       for (var entry : encodedMap.entrySet()) {

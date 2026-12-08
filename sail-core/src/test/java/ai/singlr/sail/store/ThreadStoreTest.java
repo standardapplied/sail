@@ -18,6 +18,7 @@ import ai.singlr.sail.config.YamlUtil;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -44,8 +45,9 @@ class ThreadStoreTest {
     db = Sqlite.openMemory();
     new SchemaManager(db).migrate();
     var fdes = new FdeStore(db);
-    channels = new ChannelStore(db);
-    threads = new ThreadStore(db);
+    var log = new StreamLog(db, StreamLog.Listener.NONE);
+    channels = new ChannelStore(db, log);
+    threads = new ThreadStore(db, log);
     ada = fdes.add("ada", "Ada", "ada@example.com", "member").id();
     bob = fdes.add("bob", "Bob", "bob@example.com", "member").id();
     admin = fdes.add("boss", "Boss", "boss@example.com", "admin").id();
@@ -638,6 +640,155 @@ class ThreadStoreTest {
     db.execute("DELETE FROM stream_events");
 
     assertEquals(before, channels.me(ada).seq());
+  }
+
+  @Test
+  void threadReadsSingleVisibleThreadWithCallerReadStateAndRefusesInaccessible() {
+    var outsider = new FdeStore(db).add("outsider", "Outsider", null, "member").id();
+    var open =
+        threads
+            .createThread(ada, channelId, "t-open", "Open", "first", ThreadStore.Visibility.CHANNEL)
+            .value();
+    threads.postMessage(ada, open.id(), "m2", "second", ThreadStore.ReplyWhen.NOW);
+    threads.readThread(bob, open.id(), 1L);
+
+    var pos = channels.me(ada).seq();
+    var adaView = threads.thread(ada, open.id());
+    assertEquals(pos, adaView.seq());
+    assertEquals(open.id(), adaView.value().id());
+    assertEquals(2L, adaView.value().last().seq());
+    assertEquals(2L, adaView.value().lastReadSeq());
+
+    var bobView = threads.thread(bob, open.id());
+    assertEquals(pos, bobView.seq());
+    assertEquals(open.id(), bobView.value().id());
+    assertEquals(1L, bobView.value().lastReadSeq());
+
+    var secret =
+        threads
+            .createThread(
+                ada, channelId, "t-secret", "Secret", "shh", ThreadStore.Visibility.RESTRICTED)
+            .value();
+    var unknown = Ids.newId().toString();
+    assertEquals(
+        "Thread not found.",
+        assertThrows(MessagingNotFoundException.class, () -> threads.thread(ada, unknown))
+            .getMessage());
+    assertEquals(
+        "Thread not found.",
+        assertThrows(MessagingNotFoundException.class, () -> threads.thread(outsider, open.id()))
+            .getMessage());
+    assertEquals(
+        "Thread not found.",
+        assertThrows(MessagingNotFoundException.class, () -> threads.thread(admin, secret.id()))
+            .getMessage());
+
+    channels.removeMember(ada, channelId, bob);
+    assertEquals(
+        "Thread not found.",
+        assertThrows(MessagingNotFoundException.class, () -> threads.thread(bob, open.id()))
+            .getMessage());
+  }
+
+  @Test
+  void activityEqualsEventIdThatLastMovedTheThread() {
+    var published = new ArrayList<StreamLog.Event>();
+    var listeningLog = new StreamLog(db, (event, audience) -> published.add(event));
+    var listeningThreads = new ThreadStore(db, listeningLog);
+
+    published.clear();
+    var open =
+        listeningThreads
+            .createThread(ada, channelId, "a-open", "Open", "first", ThreadStore.Visibility.CHANNEL)
+            .value();
+    assertEquals(2, published.size());
+    assertEquals(StreamLog.EventType.THREAD_ADDED, published.get(0).type());
+    assertEquals(StreamLog.EventType.MESSAGE_ADDED, published.get(1).type());
+    var openCreateMsgSeq = published.get(1).seq();
+    assertEquals(openCreateMsgSeq, listeningThreads.thread(ada, open.id()).value().activity());
+    assertEquals(
+        openCreateMsgSeq,
+        listeningThreads
+            .threads(ada, channelId, null, null)
+            .value()
+            .threads()
+            .getFirst()
+            .activity());
+
+    published.clear();
+    listeningThreads.postMessage(ada, open.id(), "a-m2", "second", ThreadStore.ReplyWhen.NOW);
+    assertEquals(1, published.size());
+    assertEquals(StreamLog.EventType.MESSAGE_ADDED, published.getFirst().type());
+    var openPostSeq = published.getFirst().seq();
+    assertEquals(openPostSeq, listeningThreads.thread(ada, open.id()).value().activity());
+
+    published.clear();
+    listeningThreads.addParticipant(ada, open.id(), bob);
+    assertEquals(1, published.size());
+    assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
+    assertEquals(
+        openPostSeq,
+        listeningThreads.thread(ada, open.id()).value().activity(),
+        "addParticipant on a channel-visible thread does not move activity");
+
+    published.clear();
+    listeningThreads.removeParticipant(ada, open.id(), bob);
+    assertEquals(1, published.size());
+    assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
+    assertEquals(
+        openPostSeq,
+        listeningThreads.thread(ada, open.id()).value().activity(),
+        "removeParticipant on a channel-visible thread does not move activity");
+
+    published.clear();
+    var secret =
+        listeningThreads
+            .createThread(
+                ada, channelId, "a-sec", "Secret", "shh", ThreadStore.Visibility.RESTRICTED)
+            .value();
+    assertEquals(2, published.size());
+    assertEquals(StreamLog.EventType.THREAD_ADDED, published.get(0).type());
+    assertEquals(StreamLog.EventType.MESSAGE_ADDED, published.get(1).type());
+    assertEquals(
+        published.get(1).seq(), listeningThreads.thread(ada, secret.id()).value().activity());
+
+    published.clear();
+    listeningThreads.addParticipant(ada, secret.id(), bob);
+    assertEquals(2, published.size());
+    var sharedChanged = published.get(0);
+    var personalAdded = published.get(1);
+    assertEquals(StreamLog.EventType.THREAD_CHANGED, sharedChanged.type());
+    assertNull(sharedChanged.personId());
+    assertEquals(StreamLog.EventType.THREAD_ADDED, personalAdded.type());
+    assertEquals(bob, personalAdded.personId());
+    assertEquals(sharedChanged.seq() + 1L, personalAdded.seq());
+    assertEquals(sharedChanged.seq(), listeningThreads.thread(ada, secret.id()).value().activity());
+    assertEquals(sharedChanged.seq(), listeningThreads.thread(bob, secret.id()).value().activity());
+    assertEquals(
+        sharedChanged.seq(),
+        listeningThreads
+            .threads(bob, channelId, null, null)
+            .value()
+            .threads()
+            .getFirst()
+            .activity());
+
+    published.clear();
+    listeningThreads.removeParticipant(ada, secret.id(), bob);
+    assertEquals(2, published.size());
+    assertEquals(StreamLog.EventType.THREAD_CHANGED, published.get(0).type());
+    assertEquals(StreamLog.EventType.THREAD_REMOVED, published.get(1).type());
+    assertEquals(
+        sharedChanged.seq(),
+        listeningThreads.thread(ada, secret.id()).value().activity(),
+        "removeParticipant on a restricted thread does not move activity");
+
+    published.clear();
+    listeningThreads.postMessage(ada, secret.id(), "a-sm2", "reply", ThreadStore.ReplyWhen.NOW);
+    assertEquals(1, published.size());
+    assertEquals(StreamLog.EventType.MESSAGE_ADDED, published.getFirst().type());
+    assertEquals(
+        published.getFirst().seq(), listeningThreads.thread(ada, secret.id()).value().activity());
   }
 
   private boolean unreadFor(String personId) {

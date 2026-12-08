@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Timeout;
 class MessagingCeilingsTest {
 
   static final long POST_MESSAGE_STATEMENTS = 9L;
+  static final long THREAD_STATEMENTS = 4L;
   static final long THREADS_PAGE_STATEMENTS = 5L;
   static final long MESSAGES_PAGE_STATEMENTS = 5L;
   static final long ME_STATEMENTS = 5L;
@@ -44,8 +45,9 @@ class MessagingCeilingsTest {
     db = Sqlite.openMemory();
     new SchemaManager(db).migrate();
     var fdes = new FdeStore(db);
-    channels = new ChannelStore(db);
-    threads = new ThreadStore(db);
+    var log = new StreamLog(db, StreamLog.Listener.NONE);
+    channels = new ChannelStore(db, log);
+    threads = new ThreadStore(db, log);
     ada = fdes.add("ada", "Ada", null, "member").id();
     bob = fdes.add("bob", "Bob", null, "member").id();
   }
@@ -104,6 +106,23 @@ class MessagingCeilingsTest {
     assertEquals(POST_MESSAGE_STATEMENTS, db.statements() - beforeLarge);
     assertEquals(5_001L, posted.seq());
     assertEquals(eventsBeforeLarge + 1, eventCount());
+
+    var restricted =
+        threads
+            .createThread(
+                ada,
+                channel.id(),
+                "t-restricted",
+                "Secret",
+                "first",
+                ThreadStore.Visibility.RESTRICTED)
+            .value();
+    var beforeRestricted = db.statements();
+    threads.postMessage(ada, restricted.id(), "m-r", "second", ThreadStore.ReplyWhen.NOW);
+    assertEquals(
+        POST_MESSAGE_STATEMENTS,
+        db.statements() - beforeRestricted,
+        "posting to a restricted thread reads its participants in the same statement");
 
     var accessPlan = explain(MessagingAccess.THREAD_ACCESS_SQL, thread.id(), ada);
     assertFalse(accessPlan.contains("SCAN"), accessPlan);
@@ -224,6 +243,36 @@ class MessagingCeilingsTest {
     assertTrue(msgsBeforePlan.contains("PRIMARY KEY"), msgsBeforePlan);
     assertFalse(msgsBeforePlan.contains("SCAN"), msgsBeforePlan);
     assertFalse(msgsBeforePlan.contains("USE TEMP B-TREE"), msgsBeforePlan);
+  }
+
+  @Test
+  void singleThreadReadTakesAFixedNumberOfStatementsRegardlessOfHistoryAndNeverScans() {
+    var channel = channels.createChannel(ada, "c1", "app").value();
+    var thread =
+        threads
+            .createThread(
+                ada, channel.id(), "t1", "Detail", "first", ThreadStore.Visibility.CHANNEL)
+            .value();
+    threads.postMessage(ada, thread.id(), "m2", "second", ThreadStore.ReplyWhen.NOW);
+
+    var beforeSmall = db.statements();
+    var small = threads.thread(ada, thread.id());
+    assertEquals(THREAD_STATEMENTS, db.statements() - beforeSmall);
+    assertEquals(2L, small.value().last().seq());
+    assertEquals(2L, small.value().lastReadSeq());
+
+    bulk(thread.id(), 3L, 5_000L);
+    threads.postMessage(ada, thread.id(), "m-5001", "latest", ThreadStore.ReplyWhen.NOW);
+
+    var beforeLarge = db.statements();
+    var large = threads.thread(ada, thread.id());
+    assertEquals(THREAD_STATEMENTS, db.statements() - beforeLarge);
+    assertEquals(5_001L, large.value().last().seq());
+    assertEquals(5_001L, large.value().lastReadSeq());
+
+    var plan = explain(MessagingAccess.THREAD_DETAIL_SQL, thread.id(), ada);
+    assertFalse(plan.contains("SCAN"), plan);
+    assertFalse(plan.contains("USE TEMP B-TREE"), plan);
   }
 
   @Test
@@ -352,7 +401,7 @@ class MessagingCeilingsTest {
 
     assertEquals(List.of(READ_CHANNEL_STATEMENTS, 2L), costOfReadingTheChannel(channel.id()));
 
-    var position = new StreamLog(db).position();
+    var position = new StreamLog(db, StreamLog.Listener.NONE).position();
     db.execute(
         "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000)"
             + " INSERT INTO threads (id, channel_id, visibility, owner_id, last_seq,"
@@ -396,7 +445,7 @@ class MessagingCeilingsTest {
 
   /** Messages {@code from} to {@code to} of a thread, written as its author's posts would be. */
   private void bulk(String threadId, long from, long to) {
-    var position = new StreamLog(db).position();
+    var position = new StreamLog(db, StreamLog.Listener.NONE).position();
     db.transaction(
         () -> {
           for (var seq = from; seq <= to; seq++) {

@@ -63,6 +63,10 @@ final class MessagingViews {
     return positioned(body, positioned.seq());
   }
 
+  static ApiResponse thread(Positioned<ThreadStore.Thread> positioned) {
+    return positioned(StreamLog.threadObject(positioned.value(), true), positioned.seq());
+  }
+
   static ApiResponse thread(ThreadStore.Thread thread) {
     return ApiResponse.ok(StreamLog.threadObject(thread, true));
   }

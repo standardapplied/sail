@@ -76,8 +76,9 @@ class MessagingLoadIT {
           Files.size(file) >> 20,
           Files.size(file) / (perThread * THREADS));
 
-      var channels = new ChannelStore(db);
-      var threads = new ThreadStore(db);
+      var log = new StreamLog(db, StreamLog.Listener.NONE);
+      var channels = new ChannelStore(db, log);
+      var threads = new ThreadStore(db, log);
       var channel = channelId(1);
 
       var posts = new ArrayList<Long>();

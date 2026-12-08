@@ -48,6 +48,7 @@ public final class SailApiServer implements AutoCloseable {
   private final EventBus.Subscription specLifecycleSubscription;
   private final EventBus.Subscription reviewSubscription;
   private final SseHandler sseHandler;
+  private final StreamHandler streamHandler;
   private final LocalApiSocket socketListener;
   private final List<RouteTable> tables = new ArrayList<>();
 
@@ -195,8 +196,13 @@ public final class SailApiServer implements AutoCloseable {
     var apiRouter =
         new ApiRouter(operations, auth, rateLimits, new AgentLogStreamer(auth), network.terminal());
     serve("/", apiRouter, UnaryOperator.identity());
-    messaging.ifPresent(
-        stores -> serveMessaging(new MessagingRouter(stores, auth, rateLimits), apiRouter));
+    if (messaging.isPresent()) {
+      var stores = messaging.get();
+      streamHandler = new StreamHandler(stores, auth, rateLimits);
+      serveMessaging(new MessagingRouter(stores, auth, rateLimits), streamHandler, apiRouter);
+    } else {
+      streamHandler = null;
+    }
     if (passkeyHandler != null) {
       serve("/v1/auth", passkeyHandler, rateLimits::wrap);
       var pages = new WebauthnPageHandler();
@@ -219,11 +225,12 @@ public final class SailApiServer implements AutoCloseable {
    * longest matching prefix, so {@code /v1/me} alone would take {@code /v1/me/preferences} from the
    * API router: it keeps everything under {@code /v1/me/}.
    */
-  private void serveMessaging(MessagingRouter messaging, ApiRouter api) {
+  private void serveMessaging(MessagingRouter messaging, StreamHandler stream, ApiRouter api) {
     serve("/v1/me/", api, UnaryOperator.identity());
     serve("/v1/me", messaging, UnaryOperator.identity());
     serve("/v1/channels", messaging, UnaryOperator.identity());
     serve("/v1/threads", messaging, UnaryOperator.identity());
+    serve("/v1/stream", stream, UnaryOperator.identity());
   }
 
   /**
@@ -299,6 +306,9 @@ public final class SailApiServer implements AutoCloseable {
     server.start();
     rebind();
     rebinding.ifPresent(pass -> pass.start(Duration.ofSeconds(1)));
+    if (streamHandler != null) {
+      streamHandler.start();
+    }
     if (socketListener != null) {
       socketListener.start();
     }
@@ -347,6 +357,9 @@ public final class SailApiServer implements AutoCloseable {
     }
     if (eventBus != null) {
       eventBus.close();
+    }
+    if (streamHandler != null) {
+      streamHandler.close();
     }
     rebinding.ifPresent(PeriodicPass::close);
     server.stop(0);

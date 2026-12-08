@@ -43,8 +43,9 @@ class ChannelStoreTest {
     db = Sqlite.openMemory();
     new SchemaManager(db).migrate();
     fdes = new FdeStore(db);
-    channels = new ChannelStore(db);
-    threads = new ThreadStore(db);
+    var log = new StreamLog(db, StreamLog.Listener.NONE);
+    channels = new ChannelStore(db, log);
+    threads = new ThreadStore(db, log);
     ada = fdes.add("ada", "Ada Lovelace", "ada@example.com", "member").id();
     bob = fdes.add("bob", null, "bob@example.com", "member").id();
     admin = fdes.add("boss", "Boss Admin", "boss@example.com", "admin").id();
@@ -123,6 +124,8 @@ class ChannelStoreTest {
     assertEquals(ada, events.getFirst().get("person_id"));
     assertEquals(
         Map.of(
+            "schema_version",
+            1,
             "type",
             "channel.added",
             "channel_id",
@@ -242,14 +245,16 @@ class ChannelStoreTest {
         "re-adding a member does not restore restricted thread participation");
 
     var latest = readEvents();
-    var memberChanged = latest.get(latest.size() - 2);
-    var channelAdded = latest.getLast();
-    assertEquals("member.changed", memberChanged.get("type"));
-    assertEquals(null, memberChanged.get("person_id"));
+    var channelAdded = latest.get(latest.size() - 2);
+    var memberChanged = latest.getLast();
     assertEquals("channel.added", channelAdded.get("type"));
     assertEquals(bob, channelAdded.get("person_id"));
+    assertEquals("member.changed", memberChanged.get("type"));
+    assertEquals(null, memberChanged.get("person_id"));
     assertEquals(
         Map.of(
+            "schema_version",
+            1,
             "type",
             "channel.added",
             "channel_id",
@@ -269,15 +274,18 @@ class ChannelStoreTest {
     channels.readChannel(bob, channel.id());
     channels.removeMember(bob, channel.id(), bob);
     channels.addMember(ada, channel.id(), bob);
+    var afterReAdd = readEvents();
     assertEquals(
         Map.of(
+            "schema_version",
+            1,
             "type",
             "channel.added",
             "channel_id",
             channel.id(),
             "object",
             Map.of("id", channel.id(), "name", "app", "agents_paused", false, "unread", false)),
-        YamlUtil.parseMap((String) readEvents().getLast().get("payload")));
+        YamlUtil.parseMap((String) afterReAdd.get(afterReAdd.size() - 2).get("payload")));
   }
 
   @Test
@@ -445,6 +453,8 @@ class ChannelStoreTest {
     assertEquals(bob, lastEvent.get("person_id"));
     assertEquals(
         Map.of(
+            "schema_version",
+            1,
             "type",
             "channel.changed",
             "channel_id",

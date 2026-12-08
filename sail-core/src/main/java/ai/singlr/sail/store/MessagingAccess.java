@@ -5,6 +5,8 @@
 
 package ai.singlr.sail.store;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -16,7 +18,7 @@ public final class MessagingAccess {
 
   record ChannelAccess(String channelId, String channelName, long readThrough, String createdBy) {}
 
-  record ThreadAccess(String channelId, long lastSeq) {}
+  record ThreadAccess(String channelId, long lastSeq, List<String> restrictedTo) {}
 
   /**
    * Whether the person the SQL expression {@code person} names may see thread {@code t}: every
@@ -140,7 +142,11 @@ public final class MessagingAccess {
       WHERE m.channel_id = ?1 AND m.member_id = ?2 AND m.left_at IS NULL""";
 
   static final String THREAD_ACCESS_SQL =
-      "SELECT t.channel_id, t.last_seq " + MEMBER_OF_THREADS_CHANNEL;
+      "SELECT t.channel_id, t.last_seq,"
+          + " CASE WHEN t.visibility = 'restricted'"
+          + " THEN (SELECT group_concat(p.member_id)"
+          + " FROM thread_participants p WHERE p.thread_id = t.id) END "
+          + MEMBER_OF_THREADS_CHANNEL;
 
   static final String THREAD_DETAIL_SQL = threadsSeen("t.id = ?1", "");
 
@@ -164,10 +170,14 @@ public final class MessagingAccess {
     requireInScope();
     return db.queryOne(
             THREAD_ACCESS_SQL,
-            row -> new ThreadAccess(row.text(0), row.integer(1)),
+            row -> new ThreadAccess(row.text(0), row.integer(1), parseRestrictedTo(row.text(2))),
             threadId,
             personId)
         .orElseThrow(MessagingNotFoundException::thread);
+  }
+
+  private static List<String> parseRestrictedTo(String raw) {
+    return raw == null ? null : Arrays.stream(raw.split(",")).sorted().toList();
   }
 
   ThreadStore.Thread requireThread(String personId, String threadId) {

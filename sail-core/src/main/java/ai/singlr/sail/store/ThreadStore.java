@@ -248,10 +248,20 @@ public final class ThreadStore {
   private final StreamLog streamLog;
   private final MessagingAccess access;
 
-  public ThreadStore(Sqlite db) {
+  public ThreadStore(Sqlite db, StreamLog streamLog) {
     this.db = Objects.requireNonNull(db, "db");
-    this.streamLog = new StreamLog(db);
+    this.streamLog = Objects.requireNonNull(streamLog, "streamLog");
     this.access = new MessagingAccess(db);
+  }
+
+  public Positioned<Thread> thread(String personId, String threadId) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireThreadId(threadId);
+    return db.read(
+        () -> {
+          var found = access.requireThread(personId, threadId);
+          return new Positioned<>(found, streamLog.position());
+        });
   }
 
   public Positioned<ThreadPage> threads(
@@ -354,11 +364,12 @@ public final class ThreadStore {
                   1L,
                   0L,
                   now);
+          var audience =
+              StreamLog.Audience.thread(
+                  channelId, threadId, vis == Visibility.RESTRICTED ? participants : null);
           var added =
               streamLog.append(
-                  channelId,
-                  threadId,
-                  null,
+                  audience,
                   StreamLog.EventType.THREAD_ADDED,
                   StreamLog.threadObject(draft, false),
                   now);
@@ -375,9 +386,7 @@ public final class ThreadStore {
                   null);
           var activity =
               streamLog.append(
-                  channelId,
-                  threadId,
-                  null,
+                  audience,
                   StreamLog.EventType.MESSAGE_ADDED,
                   StreamLog.messageObject(firstMessage),
                   now);
@@ -458,11 +467,11 @@ public final class ThreadStore {
                       .sorted()
                       .toList());
           var now = DateTimeUtils.now();
+          var restrictedTo =
+              thread.visibility() == Visibility.RESTRICTED ? updated.participants() : null;
           var since =
               streamLog.append(
-                  thread.channelId(),
-                  threadId,
-                  null,
+                  StreamLog.Audience.thread(thread.channelId(), threadId, restrictedTo),
                   StreamLog.EventType.THREAD_CHANGED,
                   StreamLog.threadObject(updated, false),
                   now);
@@ -471,9 +480,7 @@ public final class ThreadStore {
             db.execute("UPDATE threads SET activity = ?1 WHERE id = ?2", since, threadId);
             var targetRead = lastReadSeqOf(threadId, memberToAddId);
             streamLog.append(
-                thread.channelId(),
-                threadId,
-                memberToAddId,
+                StreamLog.Audience.person(thread.channelId(), threadId, memberToAddId),
                 StreamLog.EventType.THREAD_ADDED,
                 StreamLog.threadObject(updated.withLastReadSeq(targetRead), true),
                 now);
@@ -502,18 +509,16 @@ public final class ThreadStore {
           }
           var updated = thread.withParticipants(participantsOf(threadId));
           var now = DateTimeUtils.now();
+          var restrictedTo =
+              thread.visibility() == Visibility.RESTRICTED ? updated.participants() : null;
           streamLog.append(
-              thread.channelId(),
-              threadId,
-              null,
+              StreamLog.Audience.thread(thread.channelId(), threadId, restrictedTo),
               StreamLog.EventType.THREAD_CHANGED,
               StreamLog.threadObject(updated, false),
               now);
           if (thread.visibility() == Visibility.RESTRICTED) {
             streamLog.append(
-                thread.channelId(),
-                threadId,
-                memberToRemoveId,
+                StreamLog.Audience.person(thread.channelId(), threadId, memberToRemoveId),
                 StreamLog.EventType.THREAD_REMOVED,
                 StreamLog.threadObject(updated, false),
                 now);
@@ -590,9 +595,8 @@ public final class ThreadStore {
                   when);
           var activity =
               streamLog.append(
-                  threadAccess.channelId(),
-                  threadId,
-                  null,
+                  StreamLog.Audience.thread(
+                      threadAccess.channelId(), threadId, threadAccess.restrictedTo()),
                   StreamLog.EventType.MESSAGE_ADDED,
                   StreamLog.messageObject(message),
                   now);
@@ -632,9 +636,7 @@ public final class ThreadStore {
           var updated = thread.withLastReadSeq(seq);
           var eventSeq =
               streamLog.append(
-                  thread.channelId(),
-                  threadId,
-                  personId,
+                  StreamLog.Audience.person(thread.channelId(), threadId, personId),
                   StreamLog.EventType.THREAD_READ,
                   StreamLog.threadObject(updated, true),
                   DateTimeUtils.now());

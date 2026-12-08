@@ -229,6 +229,28 @@ class MessagingRouterTest {
     assertEquals(200, readThread.statusCode());
     assertEquals(1, YamlUtil.parseMap(readThread.body()).get("last_read_seq"));
 
+    var getThreadBob = fixture.send("GET", "/v1/threads/" + t1Id, bob.token(), null);
+    assertEquals(200, getThreadBob.statusCode());
+    assertEquals("11", seq(getThreadBob));
+    var getThreadBobBody = YamlUtil.parseMap(getThreadBob.body());
+    assertEquals(1, getThreadBobBody.get("schema_version"));
+    assertEquals(t1Id, getThreadBobBody.get("id"));
+    assertEquals(1, getThreadBobBody.get("last_read_seq"));
+    assertFalse(getThreadBobBody.containsKey("activity"));
+
+    var getThreadAda = fixture.send("GET", "/v1/threads/" + t1Id, ada.token(), null);
+    assertEquals(200, getThreadAda.statusCode());
+    assertEquals("11", seq(getThreadAda));
+    assertEquals(2, YamlUtil.parseMap(getThreadAda.body()).get("last_read_seq"));
+
+    var postThread = fixture.send("POST", "/v1/threads/" + t1Id, ada.token(), Map.of());
+    assertEquals(405, postThread.statusCode());
+    assertEquals("method_not_allowed", errorCode(postThread));
+
+    var deleteThread = fixture.send("DELETE", "/v1/threads/" + t1Id, ada.token(), null);
+    assertEquals(405, deleteThread.statusCode());
+    assertEquals("method_not_allowed", errorCode(deleteThread));
+
     var readChannel =
         fixture.send("POST", "/v1/channels/" + channelId + ":read", bob.token(), null);
     assertEquals(200, readChannel.statusCode());
@@ -654,6 +676,7 @@ class MessagingRouterTest {
       throws Exception {
     for (var call :
         List.of(
+            fixture.send("GET", "/v1/threads/" + threadId, token, null),
             fixture.send(
                 "POST", "/v1/threads/" + threadId + "/participants", token, Map.of("id", bob.id())),
             fixture.send(

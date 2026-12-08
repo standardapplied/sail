@@ -1,0 +1,523 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.store;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.WireSchema;
+import ai.singlr.sail.config.YamlUtil;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class StreamLogTest {
+
+  static final long OPEN_STATEMENTS = 5L;
+  static final long PAGE_STATEMENTS = 1L;
+
+  private Sqlite db;
+  private FdeStore fdes;
+  private List<Published> published;
+  private StreamLog log;
+  private ChannelStore channels;
+  private ThreadStore threads;
+  private String ada;
+  private String bob;
+  private String carol;
+  private Clock savedClock;
+
+  private record Published(StreamLog.Event event, StreamLog.Audience audience) {}
+
+  @BeforeEach
+  void setUp() {
+    savedClock = DateTimeUtils.clock;
+    DateTimeUtils.clock = Clock.fixed(Instant.parse("2026-12-08T10:00:00.000Z"), ZoneOffset.UTC);
+    db = Sqlite.openMemory();
+    new SchemaManager(db).migrate();
+    fdes = new FdeStore(db);
+    published = new ArrayList<>();
+    log = new StreamLog(db, (event, audience) -> published.add(new Published(event, audience)));
+    channels = new ChannelStore(db, log);
+    threads = new ThreadStore(db, log);
+    ada = fdes.add("ada", "Ada", "ada@example.com", "member").id();
+    bob = fdes.add("bob", "Bob", "bob@example.com", "member").id();
+    carol = fdes.add("carol", "Carol", "carol@example.com", "member").id();
+  }
+
+  @AfterEach
+  void tearDown() {
+    DateTimeUtils.clock = savedClock;
+    db.close();
+  }
+
+  @Test
+  void openReadsPositionFloorAndActiveChannelsInsideOneReadSnapshot() {
+    var inSnapshot = new AtomicBoolean();
+    var empty =
+        log.open(
+            ada,
+            opening -> {
+              inSnapshot.set(db.inScope());
+              return opening;
+            });
+    assertTrue(inSnapshot.get(), "register runs inside the read snapshot while the lock is held");
+    assertFalse(db.inScope());
+    assertEquals(new StreamLog.Opening(0L, 0L, List.of()), empty);
+
+    var ch1 = channels.createChannel(ada, "c1", "alpha").value();
+    var ch2 = channels.createChannel(ada, "c2", "beta").value();
+    channels.addMember(ada, ch1.id(), bob);
+    channels.addMember(ada, ch2.id(), bob);
+    channels.removeMember(ada, ch1.id(), bob);
+
+    var adaOpening = log.open(ada, opening -> opening);
+    var expectedAdaChannels = Stream.of(ch1.id(), ch2.id()).sorted().toList();
+    assertEquals(log.position(), adaOpening.position());
+    assertEquals(0L, adaOpening.floor());
+    assertEquals(expectedAdaChannels, adaOpening.channels());
+
+    var bobOpening = log.open(bob, opening -> opening);
+    assertEquals(log.position(), bobOpening.position());
+    assertEquals(0L, bobOpening.floor());
+    assertEquals(List.of(ch2.id()), bobOpening.channels());
+  }
+
+  @Test
+  void trimDeletesInBoundedBatchesPreservesPositionAndMovesFloor() {
+    var t0 = Instant.parse("2026-12-01T00:00:00Z");
+    var t1 = Instant.parse("2026-12-08T00:00:00Z");
+    DateTimeUtils.clock = Clock.fixed(t0, ZoneOffset.UTC);
+    var channel = channels.createChannel(ada, "c1", "app").value();
+
+    db.transaction(
+        () -> {
+          for (var i = 0; i < MessagingLimits.STREAM_TRIM_BATCH + 250; i++) {
+            log.append(
+                StreamLog.Audience.channel(channel.id()),
+                StreamLog.EventType.MEMBER_CHANGED,
+                Map.of("id", ada),
+                t0);
+          }
+          for (var i = 0; i < 5; i++) {
+            log.append(
+                StreamLog.Audience.channel(channel.id()),
+                StreamLog.EventType.MEMBER_CHANGED,
+                Map.of("id", ada),
+                t1);
+          }
+        });
+
+    var posBeforeTrim = log.position();
+    var cutoff = Instant.parse("2026-12-05T00:00:00Z");
+
+    assertEquals(MessagingLimits.STREAM_TRIM_BATCH, log.trim(cutoff));
+    assertEquals(251, log.trim(cutoff));
+    assertEquals(0, log.trim(cutoff));
+    assertEquals(posBeforeTrim, log.position(), "position never moves on trim");
+
+    var openingAfterPartial = log.open(ada, opening -> opening);
+    assertEquals(posBeforeTrim, openingAfterPartial.position());
+    assertEquals(posBeforeTrim - 5L, openingAfterPartial.floor());
+
+    var futureCutoff = Instant.parse("2026-12-10T00:00:00Z");
+    assertEquals(5, log.trim(futureCutoff));
+    assertEquals(posBeforeTrim, log.position());
+
+    var openingEmpty = log.open(ada, opening -> opening);
+    assertEquals(posBeforeTrim, openingEmpty.position());
+    assertEquals(posBeforeTrim, openingEmpty.floor());
+
+    var nextSeq =
+        db.transaction(
+            () ->
+                log.append(
+                    StreamLog.Audience.channel(channel.id()),
+                    StreamLog.EventType.MEMBER_CHANGED,
+                    Map.of("id", ada),
+                    t1));
+    assertEquals(posBeforeTrim + 1L, nextSeq);
+    var openingAfterNext = log.open(ada, opening -> opening);
+    assertEquals(posBeforeTrim + 1L, openingAfterNext.position());
+    assertEquals(posBeforeTrim, openingAfterNext.floor());
+  }
+
+  @Test
+  void trimTakesAPrefixSoNoRowIsMissingAboveTheFloor() {
+    var old = Instant.parse("2026-12-01T00:00:00Z");
+    var recent = Instant.parse("2026-12-08T00:00:00Z");
+    DateTimeUtils.clock = Clock.fixed(recent, ZoneOffset.UTC);
+    var channel = channels.createChannel(ada, "c1", "app").value();
+    var stamps = List.of(old, recent, old, recent);
+    var first = log.position() + 1;
+    db.transaction(
+        () ->
+            stamps.forEach(
+                at ->
+                    log.append(
+                        StreamLog.Audience.channel(channel.id()),
+                        StreamLog.EventType.MEMBER_CHANGED,
+                        Map.of("id", ada),
+                        at)));
+
+    assertEquals(0, log.trim(old), "nothing is older than the oldest stamp");
+    assertEquals(0L, log.floor());
+
+    var deleted = log.trim(Instant.parse("2026-12-05T00:00:00Z"));
+
+    assertEquals(
+        first + 2, deleted, "every row up to the newest old one, the recent rows below it");
+    assertEquals(first + 2, log.floor());
+    assertEquals(
+        List.of(first + 3),
+        log.page(ada, 0, log.position()).stream().map(StreamLog.Event::seq).toList());
+  }
+
+  @Test
+  void pageEnforcesDeliveryRuleForAllEventTypesAndCurrentMembership() {
+    var ch = channels.createChannel(ada, "c1", "app").value();
+    channels.addMember(ada, ch.id(), bob);
+    var openThread =
+        threads
+            .createThread(ada, ch.id(), "t-open", "Open", "hi", ThreadStore.Visibility.CHANNEL)
+            .value();
+    var secret =
+        threads
+            .createThread(
+                ada, ch.id(), "t-secret", "Secret", "shh", ThreadStore.Visibility.RESTRICTED)
+            .value();
+    threads.postMessage(ada, secret.id(), "m-s2", "still secret", ThreadStore.ReplyWhen.NOW);
+    threads.addParticipant(ada, secret.id(), bob);
+    threads.postMessage(bob, secret.id(), "m-s3", "bob replies", ThreadStore.ReplyWhen.NOW);
+    threads.readThread(bob, openThread.id(), 1L);
+    threads.postMessage(ada, openThread.id(), "m-o2", "more open", ThreadStore.ReplyWhen.NOW);
+    channels.readChannel(bob, ch.id());
+    threads.removeParticipant(ada, secret.id(), bob);
+
+    var pos = log.position();
+
+    var adaEvents = log.page(ada, 0L, pos);
+    assertEquals(
+        List.of(
+            StreamLog.EventType.CHANNEL_ADDED,
+            StreamLog.EventType.MEMBER_ADDED,
+            StreamLog.EventType.THREAD_ADDED,
+            StreamLog.EventType.MESSAGE_ADDED,
+            StreamLog.EventType.THREAD_ADDED,
+            StreamLog.EventType.MESSAGE_ADDED,
+            StreamLog.EventType.MESSAGE_ADDED,
+            StreamLog.EventType.THREAD_CHANGED,
+            StreamLog.EventType.MESSAGE_ADDED,
+            StreamLog.EventType.MESSAGE_ADDED,
+            StreamLog.EventType.THREAD_CHANGED),
+        adaEvents.stream().map(StreamLog.Event::type).toList());
+
+    var bobEvents = log.page(bob, 0L, pos);
+    assertEquals(
+        List.of(
+            StreamLog.EventType.CHANNEL_ADDED,
+            StreamLog.EventType.MEMBER_ADDED,
+            StreamLog.EventType.THREAD_ADDED,
+            StreamLog.EventType.MESSAGE_ADDED,
+            StreamLog.EventType.THREAD_READ,
+            StreamLog.EventType.MESSAGE_ADDED,
+            StreamLog.EventType.CHANNEL_CHANGED,
+            StreamLog.EventType.THREAD_REMOVED),
+        bobEvents.stream().map(StreamLog.Event::type).toList(),
+        "bob sees no restricted thread rows once removed, only the targeted thread.removed");
+
+    assertEquals(List.of(), log.page(carol, 0L, pos), "non-member sees nothing");
+
+    channels.removeMember(ada, ch.id(), bob);
+    var posAfterRemove = log.position();
+    var bobAfterLeave = log.page(bob, 0L, posAfterRemove);
+    assertEquals(
+        List.of(StreamLog.EventType.THREAD_REMOVED, StreamLog.EventType.CHANNEL_REMOVED),
+        bobAfterLeave.stream().map(StreamLog.Event::type).toList(),
+        "left member receives only their own targeted removals");
+
+    fdes.remove(ada);
+    assertEquals(
+        List.of(),
+        log.page(ada, 0L, posAfterRemove),
+        "person removed from the roster receives nothing on catch-up");
+  }
+
+  @Test
+  void pageRejectsInvalidBoundsAndReturnsEmptyWhenSpanIsZero() {
+    assertEquals(List.of(), log.page(ada, 5L, 5L));
+
+    var beforeZeroSpan = db.statements();
+    assertEquals(List.of(), log.page(ada, 5L, 5L));
+    assertEquals(0L, db.statements() - beforeZeroSpan);
+
+    assertEquals(
+        "after must be at least 0.",
+        assertThrows(IllegalArgumentException.class, () -> log.page(ada, -1L, 0L)).getMessage());
+    assertEquals(
+        "upTo must be at least after.",
+        assertThrows(IllegalArgumentException.class, () -> log.page(ada, 5L, 4L)).getMessage());
+    assertEquals(
+        "Stream page span must not exceed " + MessagingLimits.STREAM_PAGE + ".",
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> log.page(ada, 0L, MessagingLimits.STREAM_PAGE + 1L))
+            .getMessage());
+  }
+
+  @Test
+  void listenerRunsAfterCommitInOrderWithExactAudiencesAndSkipsRollbacks() {
+    var ch = channels.createChannel(ada, "c1", "app").value();
+    assertEquals(1, published.size());
+    assertEquals(StreamLog.EventType.CHANNEL_ADDED, published.getFirst().event().type());
+    assertEquals(StreamLog.Audience.person(ch.id(), null, ada), published.getFirst().audience());
+
+    published.clear();
+    channels.addMember(ada, ch.id(), bob);
+    assertEquals(
+        List.of(StreamLog.EventType.CHANNEL_ADDED, StreamLog.EventType.MEMBER_ADDED),
+        published.stream().map(item -> item.event().type()).toList());
+    assertEquals(StreamLog.Audience.person(ch.id(), null, bob), published.get(0).audience());
+    assertEquals(StreamLog.Audience.channel(ch.id()), published.get(1).audience());
+
+    published.clear();
+    var secret =
+        threads
+            .createThread(ada, ch.id(), "s1", "Secret", "hi", ThreadStore.Visibility.RESTRICTED)
+            .value();
+    assertEquals(
+        List.of(StreamLog.EventType.THREAD_ADDED, StreamLog.EventType.MESSAGE_ADDED),
+        published.stream().map(item -> item.event().type()).toList());
+    assertEquals(
+        StreamLog.Audience.thread(ch.id(), secret.id(), List.of(ada)), published.get(0).audience());
+    assertEquals(
+        StreamLog.Audience.thread(ch.id(), secret.id(), List.of(ada)), published.get(1).audience());
+
+    published.clear();
+    threads.addParticipant(ada, secret.id(), bob);
+    var both = Stream.of(ada, bob).sorted().toList();
+    assertEquals(
+        List.of(StreamLog.EventType.THREAD_CHANGED, StreamLog.EventType.THREAD_ADDED),
+        published.stream().map(item -> item.event().type()).toList());
+    assertEquals(
+        StreamLog.Audience.thread(ch.id(), secret.id(), both), published.get(0).audience());
+    assertEquals(StreamLog.Audience.person(ch.id(), secret.id(), bob), published.get(1).audience());
+
+    published.clear();
+    threads.postMessage(bob, secret.id(), "m2", "secret reply", ThreadStore.ReplyWhen.NOW);
+    assertEquals(1, published.size());
+    assertEquals(
+        StreamLog.Audience.thread(ch.id(), secret.id(), both), published.getFirst().audience());
+
+    published.clear();
+    threads.removeParticipant(ada, secret.id(), bob);
+    assertEquals(
+        List.of(StreamLog.EventType.THREAD_CHANGED, StreamLog.EventType.THREAD_REMOVED),
+        published.stream().map(item -> item.event().type()).toList());
+    assertEquals(
+        StreamLog.Audience.thread(ch.id(), secret.id(), List.of(ada)), published.get(0).audience());
+    assertEquals(StreamLog.Audience.person(ch.id(), secret.id(), bob), published.get(1).audience());
+
+    published.clear();
+    channels.removeMember(ada, ch.id(), bob);
+    assertEquals(
+        List.of(StreamLog.EventType.CHANNEL_REMOVED, StreamLog.EventType.MEMBER_CHANGED),
+        published.stream().map(item -> item.event().type()).toList());
+    assertEquals(StreamLog.Audience.person(ch.id(), null, bob), published.get(0).audience());
+    assertEquals(StreamLog.Audience.channel(ch.id()), published.get(1).audience());
+
+    published.clear();
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            db.transaction(
+                () -> {
+                  threads.postMessage(
+                      ada, secret.id(), "m-rollback", "never committed", ThreadStore.ReplyWhen.NOW);
+                  throw new IllegalStateException("abort");
+                }));
+    assertEquals(List.of(), published, "rolled-back transaction publishes nothing");
+  }
+
+  @Test
+  void everySharedEventOmitsPerPersonFieldsAndEveryChannelEventIsTargeted() {
+    var ch = channels.createChannel(ada, "c1", "app").value();
+    channels.addMember(ada, ch.id(), bob);
+    var open =
+        threads
+            .createThread(ada, ch.id(), "t1", "Open", "hi", ThreadStore.Visibility.CHANNEL)
+            .value();
+    var secret =
+        threads
+            .createThread(ada, ch.id(), "t2", "Secret", "shh", ThreadStore.Visibility.RESTRICTED)
+            .value();
+    threads.addParticipant(ada, secret.id(), bob);
+    threads.postMessage(ada, open.id(), "m2", "reply", ThreadStore.ReplyWhen.NOW);
+    threads.readThread(bob, open.id(), 2L);
+    channels.readChannel(bob, ch.id());
+    threads.removeParticipant(ada, secret.id(), bob);
+    channels.removeMember(ada, ch.id(), bob);
+
+    var seenTypes = EnumSet.noneOf(StreamLog.EventType.class);
+    var channelTypes =
+        Set.of(
+            StreamLog.EventType.CHANNEL_ADDED,
+            StreamLog.EventType.CHANNEL_CHANGED,
+            StreamLog.EventType.CHANNEL_REMOVED);
+
+    for (var item : published) {
+      var event = item.event();
+      seenTypes.add(event.type());
+      var envelope = YamlUtil.parseMap(event.payload());
+      assertEquals(WireSchema.FIELD, envelope.keySet().iterator().next());
+      assertEquals(WireSchema.VERSION, envelope.get(WireSchema.FIELD));
+      assertEquals(event.type().wire(), envelope.get("type"));
+      assertEquals(event.channelId(), envelope.get("channel_id"));
+      if (event.threadId() != null) {
+        assertEquals(event.threadId(), envelope.get("thread_id"));
+      }
+      @SuppressWarnings("unchecked")
+      var object = (Map<String, Object>) envelope.get("object");
+      assertNotNull(object);
+      if (channelTypes.contains(event.type())) {
+        assertNotNull(event.personId(), "channel event is person-targeted: " + event.type());
+      }
+      if (event.personId() == null) {
+        assertFalse(
+            object.containsKey("last_read_seq"),
+            "shared event must not carry last_read_seq: " + event.type());
+        assertFalse(
+            object.containsKey("unread"), "shared event must not carry unread: " + event.type());
+      }
+    }
+    assertEquals(EnumSet.allOf(StreamLog.EventType.class), seenTypes);
+
+    assertEquals(
+        "Shared stream event must not carry per-person read state.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                    db.transaction(
+                        () ->
+                            log.append(
+                                StreamLog.Audience.channel(ch.id()),
+                                StreamLog.EventType.CHANNEL_CHANGED,
+                                StreamLog.channelObject(ch),
+                                DateTimeUtils.now())))
+            .getMessage());
+    assertEquals(
+        "Shared stream event must not carry per-person read state.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                    db.transaction(
+                        () ->
+                            log.append(
+                                StreamLog.Audience.thread(ch.id(), open.id(), null),
+                                StreamLog.EventType.THREAD_CHANGED,
+                                StreamLog.threadObject(open, true),
+                                DateTimeUtils.now())))
+            .getMessage());
+    assertNull(
+        StreamLog.Audience.thread(ch.id(), open.id(), null).participants(),
+        "channel-visible thread audience has null participants");
+  }
+
+  @Test
+  void openAndPageHoldFixedCountsAndIndexedPlansOnSmallAndLargeLogs() {
+    var ch = channels.createChannel(ada, "c1", "app").value();
+    var thread =
+        threads
+            .createThread(ada, ch.id(), "t1", "Work", "one", ThreadStore.Visibility.CHANNEL)
+            .value();
+    for (var i = 0; i < 8; i++) {
+      threads.postMessage(ada, thread.id(), "m-small-" + i, "msg " + i, ThreadStore.ReplyWhen.NOW);
+    }
+
+    var smallPos = log.position();
+    var beforeSmallOpen = db.statements();
+    var smallOpening = log.open(ada, opening -> opening);
+    assertEquals(OPEN_STATEMENTS, db.statements() - beforeSmallOpen);
+    assertEquals(smallPos, smallOpening.position());
+
+    var beforeSmallPage = db.statements();
+    var smallPage = log.page(ada, 0L, smallPos);
+    assertEquals(PAGE_STATEMENTS, db.statements() - beforeSmallPage);
+    assertEquals(smallPos, smallPage.size());
+
+    var at = DateTimeUtils.now();
+    db.transaction(
+        () -> {
+          for (var i = 0; i < 5_000; i++) {
+            db.execute(
+                StreamLog.INSERT_SQL,
+                ch.id(),
+                thread.id(),
+                null,
+                StreamLog.EventType.MESSAGE_ADDED.wire(),
+                "{\"type\":\"message.added\"}",
+                at);
+          }
+        });
+
+    var largePos = log.position();
+    var beforeLargeOpen = db.statements();
+    var largeOpening = log.open(ada, opening -> opening);
+    assertEquals(OPEN_STATEMENTS, db.statements() - beforeLargeOpen);
+    assertEquals(largePos, largeOpening.position());
+
+    var beforeLargePage = db.statements();
+    var largePage = log.page(ada, largePos - MessagingLimits.STREAM_PAGE, largePos);
+    assertEquals(PAGE_STATEMENTS, db.statements() - beforeLargePage);
+    assertEquals(MessagingLimits.STREAM_PAGE, largePage.size());
+
+    var pagePlan = explain(StreamLog.PAGE_SQL, largePos - 10L, largePos, ada);
+    assertFalse(pagePlan.contains("SCAN"), pagePlan);
+    assertFalse(pagePlan.contains("USE TEMP B-TREE"), pagePlan);
+    assertTrue(pagePlan.contains("SEARCH e USING INTEGER PRIMARY KEY"), pagePlan);
+    assertTrue(pagePlan.contains("SEARCH m USING PRIMARY KEY"), pagePlan);
+    assertTrue(pagePlan.contains("SEARCH t USING INDEX"), pagePlan);
+    assertTrue(pagePlan.contains("SEARCH p USING PRIMARY KEY"), pagePlan);
+
+    var channelsPlan = explain(StreamLog.ACTIVE_CHANNELS_SQL, ada);
+    assertFalse(channelsPlan.contains("SCAN"), channelsPlan);
+    assertFalse(channelsPlan.contains("USE TEMP B-TREE"), channelsPlan);
+
+    var floorPlan = explain(StreamLog.FLOOR_SQL);
+    assertTrue(floorPlan.contains("SEARCH stream_events"), floorPlan);
+    assertFalse(floorPlan.contains("SCAN stream_events"), floorPlan);
+
+    var trimPlan = explain(StreamLog.TRIM_SQL, at);
+    assertFalse(trimPlan.contains("USE TEMP B-TREE"), trimPlan);
+    assertTrue(trimPlan.contains("SEARCH stream_events USING INTEGER PRIMARY KEY"), trimPlan);
+  }
+
+  private String explain(String sql, Object... params) {
+    var plan =
+        String.join(
+            "\n",
+            db.query(
+                "EXPLAIN QUERY PLAN " + sql, row -> Objects.toString(row.text(3), ""), params));
+    assertFalse(plan.isEmpty(), sql);
+    return plan;
+  }
+}

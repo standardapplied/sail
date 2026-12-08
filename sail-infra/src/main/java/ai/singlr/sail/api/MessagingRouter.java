@@ -10,10 +10,12 @@ import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.Sqlite;
+import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.ThreadStore;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import java.io.IOException;
+import java.time.InstantSource;
 import java.util.List;
 import java.util.Objects;
 
@@ -32,18 +34,40 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
   private static final String CHANNEL = "/v1/channels/{channel}";
   private static final String THREAD = "/v1/threads/{thread}";
 
-  /** The stores a {@link MessagingRouter} reads and writes, built once from the box's database. */
-  public record Stores(FdeStore fdes, ChannelStore channels, ThreadStore threads) {
+  /**
+   * The stores, stream log and fan-out hub a {@link MessagingRouter} and {@link StreamHandler}
+   * share, built once from the box's database.
+   */
+  public record Stores(
+      FdeStore fdes,
+      StreamLog streamLog,
+      StreamHub hub,
+      ChannelStore channels,
+      ThreadStore threads,
+      InstantSource clock) {
+
+    private static final InstantSource SYSTEM_CLOCK = InstantSource.system();
 
     public Stores {
       Objects.requireNonNull(fdes, "fdes");
+      Objects.requireNonNull(streamLog, "streamLog");
+      Objects.requireNonNull(hub, "hub");
       Objects.requireNonNull(channels, "channels");
       Objects.requireNonNull(threads, "threads");
+      Objects.requireNonNull(clock, "clock");
     }
 
     public static Stores open(Sqlite db) {
+      return open(db, new StreamHub(StreamHub.Limits.DEFAULT), SYSTEM_CLOCK);
+    }
+
+    static Stores open(Sqlite db, StreamHub hub, InstantSource clock) {
       Objects.requireNonNull(db, "db");
-      return new Stores(new FdeStore(db), new ChannelStore(db), new ThreadStore(db));
+      Objects.requireNonNull(hub, "hub");
+      Objects.requireNonNull(clock, "clock");
+      var log = new StreamLog(db, hub);
+      return new Stores(
+          new FdeStore(db), log, hub, new ChannelStore(db, log), new ThreadStore(db, log), clock);
     }
   }
 
@@ -104,6 +128,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
         route(POST, THREAD + "/participants", writes, endpoints::addParticipant),
         route(DELETE, THREAD + "/participants/{id}", writes, endpoints::removeParticipant),
         route(POST, THREAD + ":read", membership, endpoints::readThread),
+        route(GET, THREAD, membership, endpoints::thread),
         route(GET, THREAD + "/messages", membership, endpoints::messages),
         route(POST, THREAD + "/messages", writes, endpoints::postMessage));
   }

@@ -6230,8 +6230,8 @@ and shared; each view keeps its own command queue, atlases and display link.
 
 The server side of the model Sail is becoming (channels, threads, a board, an inbox), built beside
 rooms and specs and sharing nothing with them: no `ChangeLog`, no `EventBus`, no sync. This is its
-first slice: the tables, the stores, the access rule and the HTTP calls. Nothing streams yet, and
-no screen uses it.
+first slice: the tables, the stores, the access rule, the HTTP calls and the change stream
+(`GET /v1/stream`). No screen uses it yet.
 
 ### Tables (migration 1010)
 
@@ -6243,12 +6243,14 @@ no screen uses it.
 | `thread_participants` | who takes part in a thread, and `since` which position | `(thread_id, member_id)`, no rowid; `(member_id, thread_id)`, by which one who leaves a channel or the roster is taken out of its threads |
 | `thread_reads` | how far a person has read a thread | `(thread_id, person_id)`, no rowid |
 | `messages` | a message: author, `kind`, text, `client_id`, `reply_when`, and `event`, the position of its own row in the log | `(thread_id, seq)`, no rowid: the table is stored in that order, so a page of a thread is one short range read; unique `(thread_id, author_id, client_id)` where there is one, for a retried post: a client id is its own author's. No id column and no other index |
-| `stream_events` | the log the stream will read: one row for every stored change | `seq`, `AUTOINCREMENT`: one sequence for the whole server. No other index until the stream's own query needs one |
+| `stream_events` | the log the stream reads: one row for every stored change | `seq`, `AUTOINCREMENT`: one sequence for the whole server. Catch-up pages range-read this key (`STREAM_PAGE` seqs at a time) and check each row against current membership and thread visibility |
 
 A message's id is `<thread id>.<seq>` (`MessageId`, the one place that writes and reads it). `seq`
 is dense in a thread: 1, 2, 3, with no holes, the same for everyone who sees the thread. A thread's
-`activity` is the `stream_events.seq` of its newest message, so it rises with every message and
-never ties; it is the order of a channel's page and what the page's token holds (`PageToken`).
+`activity` is the `stream_events.seq` of the event that last moved it — its newest `message.added`,
+or the `thread.changed` that added someone to a restricted thread — so it rises with every such
+event and never ties; it is the order of a channel's page and what the page's token holds
+(`PageToken`).
 
 No table points at `fdes` with a foreign key: one without a cascade would refuse `sail fde remove`,
 and one with it would delete the member row that names the author of an old message. A trigger
@@ -6278,7 +6280,10 @@ does. The router finds the person the credential acts for as the preferences do
 The JDK's server picks the context with the longest matching prefix, so `ApiRouter` is mounted at
 `/v1/me/` as well and keeps `/v1/me/preferences`. Both routers answer through `ApiExchange` (the
 refusal ladder and the response writer). The shapes are WIRE.md's, and each call has a recorded
-example in `clients/SailKit/Tests/Goldens/wire/` (`WireGoldensTest`).
+example (`WireGoldensTest`): in `clients/SailKit/Tests/Goldens/wire/` when the apps' kit makes or
+decodes it, which the kit's own test holds that folder to, and in `wire-next/` until then (every
+stream frame, `GET /v1/threads/{t}` and the two-page `channel-threads` today). The pull request that
+teaches the kit an example moves its file.
 
 | Call | Answers |
 |---|---|
@@ -6290,6 +6295,7 @@ example in `clients/SailKit/Tests/Goldens/wire/` (`WireGoldensTest`).
 | `POST /v1/channels/{c}/threads` `{client_id, title?, text, visibility?}` | `201` the thread; it and its first message are one transaction |
 | `POST {id}` · `DELETE …/{id}` `/v1/threads/{t}/participants` | the thread; its owner cannot be removed (`409`) |
 | `POST /v1/threads/{t}:read` `{seq}` | the thread; the mark never moves back |
+| `GET /v1/threads/{t}` | one thread as the caller sees it, with their `last_read_seq` and `Seq` header |
 | `GET /v1/threads/{t}/messages?before_seq=&limit=` | a page, newest first |
 | `POST /v1/threads/{t}/messages` `{client_id, text, when}` | `201` the message |
 
@@ -6355,32 +6361,152 @@ sequences of every call that touches the state (a thousand pinned seeds and a hu
 it logs), and after every call the store's answers for every person and thread against the
 model's. A failure prints its seed and the calls made.
 
-### What the stream must decide (the next slice)
+### The stream
 
-- A row of the log with no `person_id` is not addressed to a list: a restricted thread's rows are
-  such rows, and the stream sends each only to those who take part in the thread when it is sent.
-- Removing a person from the roster marks them left by a trigger and writes no row to the log: the
-  stream learns of it some other way (the credential re-check that ends their stream).
-- The unread check of `GET /v1/me` walks the restricted threads a member is not in that are newer
-  than their mark, until they next read or post and the mark passes them. With direct messages
-  that walk needs its own bound.
-- Leaving a channel ends a person's participations there; the `member.changed` says so, and no
-  `thread.changed` is written a thread.
+`StreamHandler` serves `GET /v1/stream?after=<cursor>` on `SailApiServer` beside `MessagingRouter`,
+declaring `Gate.MEMBERSHIP` (`RouteGateSweepTest`), charging the same credential `RateLimitGate`
+and resolving the calling person through the same `MessagingEndpoints.personId`. The client names
+where to resume with the `Last-Event-ID` header when present, otherwise the `after` query
+parameter; with neither, the stream starts at the current position with no reset. Every accepted
+connection sends `event: hello` first
+(`{"schema_version": 1, "server_id", "cursor", "heartbeat_seconds": 15}`, with the same `server_id`
+`GET /v1/me` answers). A cursor that is not a plain non-negative decimal integer, is greater than
+the current position, or is below the log's floor is answered with `event: reset`
+(`{"schema_version": 1, "scope": "all", "cursor": <position>}`) and continues from the position;
+malformed cursor text never answers `400` or throws. Each durable change is `event: change`,
+`id: <seq>`, `data: <payload>` (carrying `"schema_version": 1` first, from `WireSchema.VERSION`). Each batch of deliveries is written and flushed once on the request's virtual
+thread, and a periodic pass sends a `: keepalive` comment line every `STREAM_HEARTBEAT` (15 s).
+
+#### The hub
+
+`StreamHub` implements `StreamLog.Listener` and indexes open `StreamConnection`s in two concurrent
+maps: `byChannel` (channel id to its active members' connections) and `byPerson` (person id to
+their connections), removing an entry when its last connection leaves so empty sets never
+accumulate. Every store write appends its row inside its transaction with a `StreamLog.Audience`
+(a channel, a thread with optional restricted participants, or one person) and registers
+publication with `Sqlite.afterCommit`: rolled-back writes publish nothing, and committed writes run
+`StreamHub.appended` in commit order while `Sqlite`'s connection lock is still held, without
+touching the database or blocking. A change's SSE frame is encoded only when at least one
+connection will be offered it, and that one encoded frame is shared across every connection it is
+offered to: a person-targeted row goes to `byPerson.get(person)`, a restricted thread's row to
+`byPerson.get(participant)` for each participant, and any other channel row to
+`byChannel.get(channel)`. `StreamLog.open` reads the position, floor and active channel ids inside
+one `db.read` snapshot and calls `StreamHub.register` before releasing the connection lock, so no
+commit or publication can fall between reading the position and subscribing: catch-up reads
+`<= position` and live offers arrive strictly `> position`, with no gap and no duplicate.
+
+#### The delivery rule
+
+On catch-up, `StreamLog.page` delivers a row only when the caller is currently an active member of
+its channel and, when it names a thread, may currently see that thread (`MessagingAccess.visible`);
+a row with a `person_id` reaches only that person's devices. Each call to `StreamConnection.next()`
+reads at most one catch-up page (`StreamLog.PAGE_SQL`, spanning at most `STREAM_PAGE` = 500 seqs,
+reading `stream_events` by its integer primary key range and checking `channel_members`, `threads`
+and `thread_participants` by their keys) and returns even when nothing in that span is the caller's
+(an empty batch, which `StreamHandler` does not write), so `StreamRecheck` runs between pages and
+a replay over other channels' rows is never one uninterruptible loop. On live fan-out, who is
+offered a row is `StreamHub`'s `byChannel` index — which the targeted `channel.added` and
+`channel.removed` rows keep in step, in commit order — and, for a restricted thread, the
+participants read in the write transaction itself; a person-targeted row reaches only that person's
+connections in `byPerson`.
+
+As the stores write `stream_events`, shared rows (no `person_id`, carrying neither `last_read_seq`
+nor `unread`) are `message.added`, `thread.added` for a new thread, `thread.changed`,
+`member.added` and `member.changed`; personal rows (carrying `person_id` and sent only to that
+person's devices) are `thread.read`, the channel-read's `channel.changed` (`unread: false`),
+`channel.added`, `channel.removed`, the `thread.added` sent to a person added to a restricted
+thread (carrying their `last_read_seq`), and the `thread.removed` sent to a person removed from
+one. A thread's `activity` is the `stream_events.seq` (event id) of the event that last moved it —
+its newest `message.added`, or the shared `thread.changed` that added someone to a restricted
+thread (`ThreadStoreTest.activityEqualsEventIdThatLastMovedTheThread`); `addParticipant` on a
+channel-visible thread and `removeParticipant` never move it.
+
+On live connections, `ChannelStore.addMember` and
+`removeMember` append `channel.added` or `channel.removed` before the shared `member.*` row:
+`channel.added` adds the person's connections to `byChannel`, `channel.removed` removes them from
+`byChannel` and purges every queued event for that channel, and `thread.removed` purges every
+queued event for that thread, so losing access takes effect immediately without waiting for a
+credential re-check. A removed member or participant is told by the targeted `channel.removed` or
+`thread.removed` row (which reaches them even though the scope is gone), not by the shared
+`member.changed` or `thread.changed` row, which they are no longer sent. Leaving a channel ends a
+person's participations there and writes no `thread.changed` per thread (`member.changed` says so).
+Before each write (and between catch-up pages), `StreamRecheck` asks the credential and
+`MessagingEndpoints.personId` again whenever at least 1 s has passed since they were last asked,
+refusing when authentication fails, the person is gone from the roster, or the credential no longer
+resolves to the person the stream opened for. Because removing a person from the roster (`DELETE`
+on `fdes`) marks them left by trigger and writes no stream row, catch-up excludes them at once,
+and an open stream whose credential is revoked or whose person is removed stops receiving and ends
+cleanly (with no `event: error` frame) within 1 s of events on a busy stream, or at the next
+heartbeat (15 s) on a quiet one with nothing sent in between.
+
+#### Slow and many clients
+
+All stream bounds live in `MessagingLimits`: `STREAM_PAGE` (500 seqs a catch-up page),
+`STREAM_QUEUE_MAX` (1,024 live change events buffered per connection), `STREAMS_PER_PERSON_MAX` (32
+open streams per person), `STREAMS_MAX` (10,000 open streams on the server), `STREAM_HEARTBEAT`
+(15 s), `STREAM_WINDOW` (7 days) and `STREAM_TRIM_BATCH` (1,000 rows a trim batch). Exceeding the
+per-person or server limit refuses the request with `429 rate_limited` naming the limit before
+sending stream headers. A connection's slot is released in `StreamHandler`'s `finally` block when
+the stream loop exits, before the response closes (`StreamHub.unregister` closes the connection
+first, detaches it and releases its slot). Each `StreamConnection` guards its bounded `ArrayDeque`
+with a `ReentrantLock` and `Condition`; `offer` never blocks. When the deque already holds
+`STREAM_QUEUE_MAX` events, the connection is marked overflowed, cleared, detached from `byChannel`
+and `byPerson` at once and signaled so the writer ends the response cleanly and the client
+reconnects from its last cursor; other connections and the publisher never wait. An overflowed
+connection whose writer is blocked in a socket write holds its thread and its slot until the socket
+errors, which is why the slot stays counted until the writer has left; one person can hold at most
+`STREAMS_PER_PERSON_MAX` such threads. Heartbeats use a separate flag, never count toward overflow
+and are skipped when the queue is full. Any `RuntimeException` thrown after the `200` headers are
+sent is logged with `ApiLog.unexpected` and closes the stream cleanly without reaching
+`ApiExchange`'s error writer. `SailApiServer.close` stops the periodic passes and closes the hub
+before stopping the server and executor so open streams exit cleanly.
+
+#### The window
+
+An hourly `PeriodicPass` on `StreamHandler` trims rows older than `STREAM_WINDOW` (7 days) by
+calling `StreamLog.trim` in bounded transactions of `STREAM_TRIM_BATCH` (1,000) rows while a batch
+comes back full. `StreamLog.TRIM_SQL` always deletes a strict prefix of `stream_events` up to the
+highest `seq` among the oldest batch whose timestamp is earlier than the cutoff — never leaving a
+lower-seq row above a deleted gap, because `StreamLog.floor()` is
+`COALESCE((SELECT MIN(seq) FROM stream_events) - 1, position, 0)` (equal to `position` when the log
+is trimmed empty) and a hole above the floor would hide rows a cursor was never told it missed. A
+row stamped later than one after it (if the wall clock stepped back) is trimmed with the older rows
+above it. Trimming never moves `StreamLog.position()`, which reads `sqlite_sequence`. Any client
+resuming below the floor receives `event: reset` (`scope: "all"`) and continues from `position`;
+after the last catch-up page, `StreamConnection` asks `StreamLog.floor()` once more so a replay
+that a concurrent trim passed ends in `event: reset` instead of continuing past deleted rows.
+
+#### Not built
+
+Uncursored `words` frames, agents, tasks and the inbox are not built yet. When `words` arrives, it
+fits as a second buffer on `StreamConnection` under the same `ReentrantLock` and `Condition`,
+offered through the same `StreamHub` indexes and drained by the same writer after durable `change`
+events, shed or joined when full so it never costs a client a `change`. Also still open for later:
+removing a person from the roster (`DELETE` on `fdes`) writes no `member.changed` row, so other
+members' open apps are not told of the removal over the stream; and the unread check of
+`GET /v1/me` walks restricted threads a member is not in that are newer than their mark until they
+next read or post (with direct messages that walk will need its own bound).
 
 ### Counted ceilings
 
 Counted in statements on the connection (`Sqlite.statements()`, `BEGIN` and `COMMIT` included) and
-read from the plans of the very SQL the stores run (`MessagingCeilingsTest`):
+read from the plans of the very SQL the stores run (`MessagingCeilingsTest`, `StreamLogTest`,
+`StreamHubTest`):
 
 | Call | Statements | Held to |
 |---|---|---|
-| post a message | 9 | one write transaction; the same on a thread of 2 and of 5,001 messages; no scan; `messages` read only through the `client_id` index; the event row gone with a rolled-back post |
+| post a message | 9 | one write transaction; the same on a thread of 2 and of 5,001 messages, for channel-visible and restricted threads, with a hub listening and connections open; no scan; `messages` read only through the `client_id` index; the event row and publication gone with a rolled-back post |
 | a page of threads | 5 | the same for 1 row and 100; one query for the page, by `(channel_id, activity)`, with no scan and no sort |
+| `GET /v1/threads/{t}` | 4 | the same on a thread of 2 and of 5,001 messages; one query (`MessagingAccess.THREAD_DETAIL_SQL`) plus position in one read snapshot; no scan, no sort |
 | a page of messages | 5 | the same for 1 row and 100; one range read of the table's key |
 | `GET /v1/me` | 5 | the same for 1 channel and 200; over HTTP, where the credential and the person are read first, the same count for 1 and 200 too (`MessagingRouterTest`) |
 | read a thread | 6 | no scan, no sort |
 | read a channel | 6, and 2 rows written (the mark, the event) | the same for 1 unread thread and 100,000 |
 | `last_read_seq` of a thread active above the mark | inside the page's one query | on a thread of 5,000 messages with 3 unread: a walk of the thread's own key from its newest message; no scan, no sort |
+| `StreamLog.open` | 5 | the same on a log of 10 and of 5,000 rows; reads position, floor and active channels in one read snapshot; no scan (`StreamLogTest`) |
+| `StreamLog.page` | 1 | the same on a log of 10 and of 5,000 rows; searches `stream_events` by integer primary key range (`STREAM_PAGE` span) and checks `channel_members`, `threads` and `thread_participants` by key; no scan, no sort (`StreamLogTest`) |
+| reconnect with a recent cursor (`after = position - 3`) | 7 (`open`, 1 page, the floor asked again) | sends exactly 3 events on a log of thousands (`StreamHubTest`) |
+| stream fan-out of one post | 9 statements (`postMessage`), `hub.offered()` +3 | with 500 connections in other channels and 3 in this one, for both channel-visible and restricted threads; rolled-back write publishes nothing (`StreamHubTest`) |
 
 `MessagingLoadIT` fills a database (1,000,000 messages in 20,000 threads in CI; 10,000,000 in
 200,000 by hand, the command in its Javadoc) and holds the same counts and plans on it, reporting

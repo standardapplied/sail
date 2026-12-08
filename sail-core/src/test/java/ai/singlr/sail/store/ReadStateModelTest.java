@@ -52,8 +52,9 @@ class ReadStateModelTest {
     db = Sqlite.openMemory();
     new SchemaManager(db).migrate();
     fdes = new FdeStore(db);
-    channels = new ChannelStore(db);
-    threads = new ThreadStore(db);
+    var log = new StreamLog(db, StreamLog.Listener.NONE);
+    channels = new ChannelStore(db, log);
+    threads = new ThreadStore(db, log);
   }
 
   @AfterEach

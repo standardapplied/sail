@@ -43,7 +43,7 @@ final class MessagingEndpoints {
 
   ApiResponse invoke(Endpoint endpoint, HttpExchange exchange, Map<String, String> params)
       throws IOException {
-    var personId = personId();
+    var personId = personId(fdes);
     try {
       return endpoint.run(personId, exchange, params);
     } catch (MessagingNotFoundException e) {
@@ -84,6 +84,10 @@ final class MessagingEndpoints {
   ApiResponse removeMember(String personId, HttpExchange exchange, Map<String, String> params) {
     channels.removeMember(personId, params.get("channel"), params.get("id"));
     return ApiResponse.noContent();
+  }
+
+  ApiResponse thread(String personId, HttpExchange exchange, Map<String, String> params) {
+    return MessagingViews.thread(threads.thread(personId, params.get("thread")));
   }
 
   ApiResponse threads(String personId, HttpExchange exchange, Map<String, String> params) {
@@ -145,7 +149,7 @@ final class MessagingEndpoints {
             personId, params.get("thread"), body.clientId(), body.text(), body.when()));
   }
 
-  private String personId() {
+  static String personId(FdeStore fdes) {
     return Access.attendee(Actor.current())
         .flatMap(fdes::byHandle)
         .map(FdeStore.Fde::id)

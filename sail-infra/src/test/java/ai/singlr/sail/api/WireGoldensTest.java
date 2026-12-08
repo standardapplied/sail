@@ -6,18 +6,23 @@
 package ai.singlr.sail.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.access.baseline.GoldenFiles;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.store.DatabaseCatalog;
+import ai.singlr.sail.store.StreamLog;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
@@ -31,8 +36,35 @@ import org.junit.jupiter.api.Test;
  */
 class WireGoldensTest {
 
-  private static final Path DIRECTORY =
-      Path.of("..", "clients", "SailKit", "Tests", "Goldens", "wire");
+  private static final Path GOLDENS = Path.of("..", "clients", "SailKit", "Tests", "Goldens");
+
+  /** The examples the kit makes or decodes today: its own test holds this folder to them. */
+  private static final Path DIRECTORY = GOLDENS.resolve("wire");
+
+  /**
+   * The examples the kit does not know yet. The pull request that teaches the kit one moves its
+   * file into {@code wire} and its name into {@link #KIT_KNOWS}.
+   */
+  private static final Path NEXT = GOLDENS.resolve("wire-next");
+
+  private static final Set<String> KIT_KNOWS =
+      Set.of(
+          "channel-created.json",
+          "channel-member-added.json",
+          "channel-member-removed.json",
+          "channel-members.json",
+          "channel-read.json",
+          "channel-threads.json",
+          "me.json",
+          "message-posted-again.json",
+          "message-posted.json",
+          "refusal-client-id-reused.json",
+          "refusal-not-found.json",
+          "thread-created.json",
+          "thread-messages.json",
+          "thread-participant-added.json",
+          "thread-participant-removed.json",
+          "thread-read.json");
   private static final Instant AT = Instant.parse("2026-11-11T09:00:00.656Z");
   private static final Pattern UUID =
       Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
@@ -138,6 +170,7 @@ class WireGoldensTest {
           "/v1/threads/" + threadId + ":read",
           bob.token(),
           Map.of("seq", 1));
+      recorder.record("thread", "GET", "/v1/threads/" + threadId, bob.token(), null);
       recorder.record(
           "channel-read", "POST", "/v1/channels/" + channelId + ":read", bob.token(), null);
 
@@ -156,8 +189,161 @@ class WireGoldensTest {
       recorder.record(
           "refusal-not-found", "GET", "/v1/channels/" + channelId + "/members", bob.token(), null);
 
-      assertEquals(16, recorder.goldens.size());
-      GoldenFiles.check(DIRECTORY, recorder.goldens);
+      recordStreamFrames(fixture, recorder, ada, bob, channelId);
+
+      fixture.send(
+          "POST",
+          "/v1/channels/" + channelId + "/threads",
+          ada.token(),
+          Map.of(
+              "client_id",
+              "th-2",
+              "title",
+              "Deploy notes",
+              "text",
+              "Tagged release.",
+              "visibility",
+              "channel"));
+      var firstPage =
+          recorder.record(
+              "channel-threads-first-page",
+              "GET",
+              "/v1/channels/" + channelId + "/threads?limit=1",
+              bob.token(),
+              null);
+      var nextToken = firstPage.get("next").toString();
+      recorder.record(
+          "channel-threads-next-page",
+          "GET",
+          "/v1/channels/" + channelId + "/threads?before=" + nextToken + "&limit=1",
+          bob.token(),
+          null);
+
+      var known = new TreeMap<String, String>();
+      var next = new TreeMap<String, String>();
+      recorder.goldens.forEach(
+          (name, text) -> (KIT_KNOWS.contains(name) ? known : next).put(name, text));
+      assertEquals(KIT_KNOWS, known.keySet());
+      assertEquals(16, next.size());
+      GoldenFiles.check(DIRECTORY, known);
+      GoldenFiles.check(NEXT, next);
+    }
+  }
+
+  private static void recordStreamFrames(
+      MessagingServerFixture fixture,
+      Recorder recorder,
+      MessagingServerFixture.Caller ada,
+      MessagingServerFixture.Caller bob,
+      String channelId)
+      throws Exception {
+    var wait = Duration.ofSeconds(10);
+    var recorded = new LinkedHashMap<String, MessagingServerFixture.SseFrame>();
+
+    try (var adaReplay = fixture.openStream("/v1/stream?after=0", ada.token());
+        var bobReplay = fixture.openStream("/v1/stream?after=0", bob.token());
+        var resetStream = fixture.openStream("/v1/stream?after=999999", ada.token())) {
+      recorder.recordFrame("stream-hello", adaReplay.nextFrame(wait));
+      resetStream.nextFrame(wait);
+      recorder.recordFrame("stream-reset", resetStream.nextFrame(wait));
+
+      var pos = fixture.stores().streamLog().position();
+      collectUntil(adaReplay, pos, recorded, wait);
+
+      bobReplay.nextFrame(wait);
+      var bobRemoved = bobReplay.nextFrame(wait);
+      recorded.putIfAbsent(bobRemoved.json().get("type").toString(), bobRemoved);
+
+      fixture.send(
+          "POST", "/v1/channels/" + channelId + "/members", ada.token(), Map.of("id", bob.id()));
+      var secret =
+          YamlUtil.parseMap(
+              fixture
+                  .send(
+                      "POST",
+                      "/v1/channels/" + channelId + "/threads",
+                      ada.token(),
+                      Map.of(
+                          "client_id",
+                          "th-secret",
+                          "title",
+                          "Private sync",
+                          "text",
+                          "Restricted note.",
+                          "visibility",
+                          "restricted"))
+                  .body());
+      var secretId = secret.get("id").toString();
+      fixture.send(
+          "POST", "/v1/threads/" + secretId + "/participants", ada.token(), Map.of("id", bob.id()));
+      fixture.send("POST", "/v1/threads/" + secretId + ":read", bob.token(), Map.of("seq", 1));
+      fixture.send(
+          "POST",
+          "/v1/threads/" + secretId + "/messages",
+          ada.token(),
+          Map.of("client_id", "msg-s2", "text", "Second secret.", "when", "now"));
+      fixture.send("POST", "/v1/channels/" + channelId + ":read", bob.token(), null);
+      collectUntil(bobReplay, fixture.stores().streamLog().position(), recorded, wait);
+
+      fixture.send(
+          "DELETE", "/v1/threads/" + secretId + "/participants/" + bob.id(), ada.token(), null);
+      collectUntil(bobReplay, fixture.stores().streamLog().position(), recorded, wait);
+    }
+
+    for (var type : StreamLog.EventType.values()) {
+      var frame = recorded.get(type.wire());
+      if (frame == null) {
+        throw new AssertionError("Missing stream golden for " + type.wire());
+      }
+      recorder.recordFrame("stream-" + type.wire().replace('.', '-'), frame);
+    }
+    var personalThreadAdded = recorded.get("thread.added.personal");
+    if (personalThreadAdded == null) {
+      throw new AssertionError("Missing stream golden for thread.added (personal)");
+    }
+    recorder.recordFrame("stream-thread-added-personal", personalThreadAdded);
+
+    for (var shared :
+        List.of(
+            "message.added", "thread.added", "thread.changed", "member.added", "member.changed")) {
+      var object = objectOf(recorded.get(shared));
+      assertFalse(object.containsKey("last_read_seq"), shared + " must omit last_read_seq");
+      assertFalse(object.containsKey("unread"), shared + " must omit unread");
+    }
+    assertTrue(
+        objectOf(personalThreadAdded).containsKey("last_read_seq"),
+        "personal thread.added must carry last_read_seq");
+    assertEquals(
+        Boolean.FALSE,
+        objectOf(recorded.get("channel.changed")).get("unread"),
+        "channel-read channel.changed carries unread: false");
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> objectOf(MessagingServerFixture.SseFrame frame) {
+    return (Map<String, Object>) frame.json().get("object");
+  }
+
+  private static void collectUntil(
+      MessagingServerFixture.SseStream stream,
+      long targetSeq,
+      Map<String, MessagingServerFixture.SseFrame> recorded,
+      Duration wait)
+      throws InterruptedException {
+    while (true) {
+      var frame = stream.nextFrame(wait);
+      assertFalse(frame.eof(), "stream ended before seq " + targetSeq);
+      if ("change".equals(frame.event())) {
+        var type = frame.json().get("type").toString();
+        if ("thread.added".equals(type) && objectOf(frame).containsKey("last_read_seq")) {
+          recorded.putIfAbsent("thread.added.personal", frame);
+        } else {
+          recorded.putIfAbsent(type, frame);
+        }
+        if (Long.parseLong(frame.id()) >= targetSeq) {
+          return;
+        }
+      }
     }
   }
 
@@ -197,6 +383,16 @@ class WireGoldensTest {
       var exchange = Map.of("request", request, "response", answer);
       goldens.put(name + ".json", YamlUtil.dumpJsonPretty(canonical(exchange)) + "\n");
       return parsed;
+    }
+
+    private void recordFrame(String name, MessagingServerFixture.SseFrame frame) {
+      var map = new LinkedHashMap<String, Object>();
+      map.put("event", frame.event());
+      if (frame.id() != null) {
+        map.put("id", Long.parseLong(frame.id()));
+      }
+      map.put("data", frame.json());
+      goldens.put(name + ".json", YamlUtil.dumpJsonPretty(canonical(map)) + "\n");
     }
 
     @SuppressWarnings("unchecked")

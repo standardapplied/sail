@@ -7,6 +7,7 @@ package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Strings;
+import java.time.Duration;
 import java.util.regex.Pattern;
 
 /** Bounds and edge validators for channels, threads, members and messages. */
@@ -20,6 +21,13 @@ public final class MessagingLimits {
   public static final int THREAD_PREVIEW_MAX = 280;
   public static final Pattern CLIENT_ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
   public static final int MEMBERS_MAX = 1_000;
+  public static final int STREAM_PAGE = 500;
+  public static final int STREAM_QUEUE_MAX = 1_024;
+  public static final int STREAMS_PER_PERSON_MAX = 32;
+  public static final int STREAMS_MAX = 10_000;
+  public static final Duration STREAM_HEARTBEAT = Duration.ofSeconds(15);
+  public static final Duration STREAM_WINDOW = Duration.ofDays(7);
+  public static final int STREAM_TRIM_BATCH = 1_000;
 
   /** Matches {@code fdes.id} ({@code fde_<hex>} or canonical UUIDs for future agent members). */
   public static final Pattern PERSON_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}");

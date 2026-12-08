@@ -6,18 +6,22 @@
 package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.WireSchema;
 import ai.singlr.sail.config.YamlUtil;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * Append-only durable stream log ({@code stream_events}). Every messaging write appends its
- * whole-object change event inside the same write transaction, and reads report the current stream
- * position from {@code sqlite_sequence} so log trimming never resets the cursor to zero.
+ * whole-object change event inside the same write transaction and publishes it through {@link
+ * Listener} only after the transaction commits. Reads report the current stream position from
+ * {@code sqlite_sequence} so log trimming never resets the cursor to zero.
  */
 public final class StreamLog {
 
@@ -57,7 +61,70 @@ public final class StreamLog {
       String payload,
       Instant at) {}
 
+  /**
+   * Whom an appended event is for: every active member of {@code channelId} ({@link #channel}), a
+   * thread's channel members or exact restricted participants ({@link #thread}), or one person's
+   * devices alone ({@link #person}).
+   */
+  public record Audience(
+      String channelId, String threadId, String personId, List<String> participants) {
+
+    public Audience {
+      Objects.requireNonNull(channelId, "channelId");
+      if (participants != null) {
+        participants = List.copyOf(participants);
+      }
+    }
+
+    public static Audience channel(String channelId) {
+      return new Audience(channelId, null, null, null);
+    }
+
+    public static Audience thread(String channelId, String threadId, List<String> restrictedTo) {
+      return new Audience(
+          channelId, Objects.requireNonNull(threadId, "threadId"), null, restrictedTo);
+    }
+
+    public static Audience person(String channelId, String threadId, String personId) {
+      return new Audience(channelId, threadId, Objects.requireNonNull(personId, "personId"), null);
+    }
+  }
+
+  /**
+   * Notified in commit order once a write transaction that appended to {@code stream_events}
+   * commits. Runs inside {@link Sqlite}'s connection lock and must never touch the database.
+   */
+  @FunctionalInterface
+  public interface Listener {
+
+    Listener NONE = (event, audience) -> {};
+
+    void appended(Event event, Audience audience);
+  }
+
+  /**
+   * Snapshot read atomically by {@link #open}: the newest allocated {@code position}, the highest
+   * seq the log no longer holds ({@code floor}), and the channel ids the person is currently an
+   * active member of.
+   */
+  public record Opening(long position, long floor, List<String> channels) {
+
+    public Opening {
+      channels = List.copyOf(channels);
+    }
+  }
+
   static final String POSITION_SQL = "SELECT seq FROM sqlite_sequence WHERE name = 'stream_events'";
+
+  static final String FLOOR_SQL =
+      "SELECT COALESCE((SELECT MIN(seq) FROM stream_events) - 1, (" + POSITION_SQL + "), 0)";
+
+  static final String ACTIVE_CHANNELS_SQL =
+      """
+      SELECT channel_id
+      FROM channel_members
+      WHERE member_id = ?1 AND left_at IS NULL
+      ORDER BY channel_id ASC""";
 
   static final String INSERT_SQL =
       """
@@ -65,10 +132,47 @@ public final class StreamLog {
       VALUES (?, ?, ?, ?, ?, ?)
       RETURNING seq""";
 
-  private final Sqlite db;
+  static final String PAGE_SQL =
+      """
+      SELECT e.seq, e.channel_id, e.thread_id, e.person_id, e.type, e.payload, e.at
+      FROM stream_events e
+      WHERE e.seq > ?1 AND e.seq <= ?2
+        AND (e.person_id IS NULL OR e.person_id = ?3)
+        AND ((e.person_id = ?3 AND e.type IN ('%s', '%s'))
+             OR (EXISTS (
+                     SELECT 1
+                     FROM channel_members m
+                     WHERE m.channel_id = e.channel_id
+                       AND m.member_id = ?3
+                       AND m.left_at IS NULL)
+                 AND (e.thread_id IS NULL
+                      OR EXISTS (
+                          SELECT 1
+                          FROM threads t
+                          WHERE t.id = e.thread_id AND %s))))
+      ORDER BY e.seq ASC"""
+          .formatted(
+              EventType.CHANNEL_REMOVED.wire(),
+              EventType.THREAD_REMOVED.wire(),
+              MessagingAccess.visible("?3"));
 
-  public StreamLog(Sqlite db) {
+  /**
+   * Deletes a prefix of the log and never a row above one it keeps: the floor is the lowest seq
+   * held less one, so a hole above it would be rows a cursor is never told it missed. A row stamped
+   * later than one after it (the clock stepped back) goes with the older rows above it.
+   */
+  static final String TRIM_SQL =
+      "DELETE FROM stream_events WHERE seq <= COALESCE((SELECT MAX(seq) FROM ("
+          + "SELECT seq, at FROM stream_events ORDER BY seq ASC LIMIT "
+          + MessagingLimits.STREAM_TRIM_BATCH
+          + ") WHERE at < ?1), 0)";
+
+  private final Sqlite db;
+  private final Listener listener;
+
+  public StreamLog(Sqlite db, Listener listener) {
     this.db = Objects.requireNonNull(db, "db");
+    this.listener = Objects.requireNonNull(listener, "listener");
   }
 
   /**
@@ -79,31 +183,113 @@ public final class StreamLog {
     return db.queryOne(POSITION_SQL, row -> row.integer(0)).orElse(0L);
   }
 
-  long append(
-      String channelId,
-      String threadId,
-      String personId,
-      EventType type,
-      Map<String, Object> object,
-      Instant at) {
+  /**
+   * The highest seq the log no longer holds: the lowest it holds less one, and the position when it
+   * holds none. A cursor below it has missed rows.
+   */
+  public long floor() {
+    return db.queryOne(FLOOR_SQL, row -> row.integer(0)).orElseThrow();
+  }
+
+  /**
+   * Reads {@link Opening} in one snapshot and invokes {@code register} before releasing the
+   * connection lock, so no commit or publication can fall between reading {@code position} and
+   * registering the subscriber.
+   */
+  public <T> T open(String personId, Function<Opening, T> register) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    Objects.requireNonNull(register, "register");
+    return db.read(
+        () -> {
+          var position = position();
+          var floor = floor();
+          var channels = db.query(ACTIVE_CHANNELS_SQL, row -> row.text(0), personId);
+          return register.apply(new Opening(position, floor, channels));
+        });
+  }
+
+  /**
+   * Reads the events in {@code (after, upTo]} visible to {@code personId} as the membership and
+   * thread-participation rows stand now. The span is bounded by {@link MessagingLimits#STREAM_PAGE}
+   * so one call examines at most that many rows of the log.
+   */
+  public List<Event> page(String personId, long after, long upTo) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    if (after < 0) {
+      throw new IllegalArgumentException("after must be at least 0.");
+    }
+    if (upTo < after) {
+      throw new IllegalArgumentException("upTo must be at least after.");
+    }
+    if (upTo - after > MessagingLimits.STREAM_PAGE) {
+      throw new IllegalArgumentException(
+          "Stream page span must not exceed " + MessagingLimits.STREAM_PAGE + ".");
+    }
+    if (after == upTo) {
+      return List.of();
+    }
+    return db.query(PAGE_SQL, StreamLog::mapEvent, after, upTo, personId);
+  }
+
+  /**
+   * Deletes up to {@link MessagingLimits#STREAM_TRIM_BATCH} of the oldest rows whose timestamp is
+   * earlier than {@code olderThan}. {@link #position()} does not move.
+   */
+  public int trim(Instant olderThan) {
+    Objects.requireNonNull(olderThan, "olderThan");
+    return db.transaction(
+        () -> {
+          db.execute(TRIM_SQL, olderThan);
+          return db.changes();
+        });
+  }
+
+  long append(Audience audience, EventType type, Map<String, Object> object, Instant at) {
+    Objects.requireNonNull(audience, "audience");
+    Objects.requireNonNull(type, "type");
+    Objects.requireNonNull(object, "object");
+    Objects.requireNonNull(at, "at");
+    if (audience.personId() == null
+        && (object.containsKey("last_read_seq") || object.containsKey("unread"))) {
+      throw new IllegalArgumentException(
+          "Shared stream event must not carry per-person read state.");
+    }
     var envelope = new LinkedHashMap<String, Object>();
+    envelope.put(WireSchema.FIELD, WireSchema.VERSION);
     envelope.put("type", type.wire());
-    envelope.put("channel_id", channelId);
-    if (threadId != null) {
-      envelope.put("thread_id", threadId);
+    envelope.put("channel_id", audience.channelId());
+    if (audience.threadId() != null) {
+      envelope.put("thread_id", audience.threadId());
     }
     envelope.put("object", object);
     var payload = YamlUtil.dumpJson(envelope);
-    return db.queryOne(
-            INSERT_SQL,
-            row -> row.integer(0),
-            channelId,
-            threadId,
-            personId,
-            type.wire(),
-            payload,
-            at)
-        .orElseThrow();
+    var seq =
+        db.queryOne(
+                INSERT_SQL,
+                row -> row.integer(0),
+                audience.channelId(),
+                audience.threadId(),
+                audience.personId(),
+                type.wire(),
+                payload,
+                at)
+            .orElseThrow();
+    var event =
+        new Event(
+            seq, audience.channelId(), audience.threadId(), audience.personId(), type, payload, at);
+    db.afterCommit(() -> listener.appended(event, audience));
+    return seq;
+  }
+
+  private static Event mapEvent(Sqlite.Row row) {
+    return new Event(
+        row.integer(0),
+        row.text(1),
+        row.text(2),
+        row.text(3),
+        EventType.of(row.text(4)).orElseThrow(),
+        row.text(5),
+        row.instant(6));
   }
 
   public static Map<String, Object> channelObject(ChannelStore.Channel channel) {

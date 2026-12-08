@@ -1,0 +1,8 @@
+{
+  "data": {
+    "cursor": 12,
+    "schema_version": 1,
+    "scope": "all"
+  },
+  "event": "reset"
+}
