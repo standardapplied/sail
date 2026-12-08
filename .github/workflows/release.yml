@@ -147,6 +147,9 @@ jobs:
     permissions:
       actions: read
       contents: write
+      # clients.yml's changes job's, which a release never uses: a called job may ask for no more
+      # than its caller holds, or the run fails before any job starts.
+      statuses: read
     uses: ./.github/workflows/clients.yml
     with:
       release: true

@@ -6066,6 +6066,26 @@ Linux, which holds the wire to the recorded goldens, and `SailApp on macOS` pass
 the app is driven against that server on main; it passes so only when every part was skipped and
 `mac` is false. A push to main runs the macOS jobs on a server change too, so every server change
 is driven against the app once, after the merge: main's Clients run is the verdict to read.
+A pull request the owner's VM already proved waits for fewer Macs still. The clients lane runs the
+whole client proof (the kit, the app's suites, the drive) in a throwaway VM on the owner's Mac,
+which is no GitHub runner, and posts it on the head commit as the commit status
+`clients/vm-proof`. `What the change touches` lists that commit's statuses (the head's, never the
+merge's; `statuses: read`, on that job alone) and `ci/vm-proof` judges them: the pull request is
+proved only when it comes from this repository, never a fork; it leaves alone what the darwin
+`sail` is built from (`ci/changes`' `sail`: the VM proves against a `sail` built from main, so a
+server change in the same pull request voids the proof); and the newest status of that context is
+a `success` (a later `failure` overrides an earlier `success`) whose creator is the owner's own
+account (the workflow's `VM_PROOF_LOGIN`; anyone who can write to the repository can post a
+status of any context, so the context proves nothing) and whose description starts
+`kit ok; app suites ok; drive ` and holds ` 0 failed`. A proved pull request skips SailKit on
+macOS, the suites and the drive, and, once the description also holds `; ios ok`, SailKit on iOS
+and SailPhone on iOS. It still runs `host` and the shipped app, which bundles that `sail` and is
+signed and notarized on GitHub's runner alone, SailKit on Linux, the rules and all of CI.
+`SailApp on macOS` then passes only when the suites and the drive were skipped and the other two
+succeeded, and names the proof on each skipped part's line. No status, a status that fails any of
+those tests, a new head commit (the status is on one sha) and any failure to read the statuses
+all mean unproved, said in the job's log, and the hosted jobs run as before. A push to main, a
+dispatch and a release are never proved: every hosted Mac job runs there.
 A release calls the workflow for this job alone (`release.yml`'s `app`): its app bundles the
 `sail-darwin-arm64` the release built and signed in the same run, used only once its sha256 is the
 published one and its cosign signature is `release.yml`'s at that tag, so the app and the release
@@ -6356,7 +6376,7 @@ jobs:
 
 | Check | What it runs | What it needs |
 |---|---|---|
-| `What the change touches` | `ci/check base`, where a pull request left main (the first parent of the merge it checked out, never the event's base sha, which can be older), then from it `ci/check rules` (`ci/rules`: the rules a script decides, and the pull request's one entry) and `ci/changes`, which lanes the change can affect; Clients' job of the same name runs the same three | nothing else; every other job needs it |
+| `What the change touches` | `ci/check base`, where a pull request left main (the first parent of the merge it checked out, never the event's base sha, which can be older), then from it `ci/check rules` (`ci/rules`: the rules a script decides, and the pull request's one entry) and `ci/changes`, which lanes the change can affect; Clients' job of the same name runs the same three and, on a pull request, `ci/vm-proof`, whether the owner's VM proved its head commit | nothing else; every other job needs it |
 | `Unit tests (<module>, <os>)` | `ci/check unit <module>`: the module's unit tests, its JaCoCo gates, its PMD gate and spotless, on Linux, where `sail-infra`'s job also runs `ci/exclusions` (no Java line silences PMD or CPD, and the PMD exclusions only shrink, against where the pull request left main, from `ci/check base`), the `architecture` module's rules and the reactor's duplication report; the same tests without gates on macOS (`--tests-only`), on a push to main only. `sail-infra`'s Linux job is three, `shard i of 3` (`--shard i 3`): each a third of its test classes and every gate but coverage | its upstream modules, installed first |
 | `Coverage (sail-infra)` | `ci/check coverage sail-infra`: `sail-infra`'s JaCoCo gates, over what its three shards recorded together | every shard's `coverage-sail-infra-shard-i` (their execution data and classes) |
 | `Dependency scan` | OWASP dependency-check, offline against a cached NVD database refreshed best-effort | the NVD cache |

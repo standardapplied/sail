@@ -3,7 +3,8 @@ set -euo pipefail
 
 # Which lanes a change can affect, as lines for GITHUB_OUTPUT: clients for the Clients workflow;
 # mac for its macOS lanes (the darwin sail, SailKit on macOS, the app's suites, its drive and the
-# shipped app); kit for its iOS lane, which reads SailKit alone (neither the app nor a darwin sail); phone for
+# shipped app); sail for whether it touches what the darwin sail is built from, on any event, which
+# voids a proof made in the owner's VM against a sail built from main (ci/vm-proof); kit for its iOS lane, which reads SailKit alone (neither the app nor a darwin sail); phone for
 # the iOS app's lane, which reads SailPhone, SailKit, the fonts it bundles and the terminal's
 # goldens it is held to; terminal for
 # CI's native build and terminal end to end; ci for CI's other lanes. EVENT is the GitHub event,
@@ -24,7 +25,7 @@ set -euo pipefail
 # (ClientGoldensTest). A rename counts as both of its paths. CI narrows only a pull request; a
 # push, a dispatch, an empty change or one that cannot be computed runs every lane.
 
-readonly CLIENTS='^(clients/|\.github/workflows/clients\.yml$|\.github/actions/swift-packages/|ci/changes$|pom\.xml$|sail-[^/]+/(pom\.xml$|src/main/)|\.github/actions/maven-cache/)'
+readonly SAIL='^(pom\.xml$|sail-[^/]+/(pom\.xml$|src/main/)|\.github/actions/maven-cache/)'
 readonly MAC='^(clients/|\.github/workflows/clients\.yml$|\.github/actions/swift-packages/|ci/changes$)'
 readonly NO_CI_LANE='^(clients/SailApp/|clients/SailPhone/|CHANGELOG\.md$|changes/|ARCHITECTURE\.md$|\.github/workflows/clients\.yml$|\.github/actions/swift-packages/)'
 readonly SAILKIT='^clients/SailKit/'
@@ -36,6 +37,7 @@ everything() {
   echo "ci/changes: $1; every lane runs." >&2
   echo clients=true
   echo mac=true
+  echo sail=true
   echo kit=true
   echo phone=true
   echo ci=true
@@ -51,14 +53,19 @@ changed=$(git diff --no-renames --name-only "$base" HEAD 2> /dev/null) || everyt
 
 clients=false
 mac=false
+sail=false
 kit=false
 phone=false
 ci=false
 terminal=false
 while IFS= read -r path; do
-  if [[ $path =~ $CLIENTS ]]; then
+  if [[ $path =~ $MAC ]]; then
     clients=true
-    if [[ $event == push || $path =~ $MAC ]]; then
+    mac=true
+  elif [[ $path =~ $SAIL ]]; then
+    clients=true
+    sail=true
+    if [[ $event == push ]]; then
       mac=true
     fi
   fi
@@ -81,6 +88,7 @@ done <<< "$changed"
 
 echo "clients=$clients"
 echo "mac=$mac"
+echo "sail=$sail"
 echo "kit=$kit"
 echo "phone=$phone"
 echo "ci=$ci"

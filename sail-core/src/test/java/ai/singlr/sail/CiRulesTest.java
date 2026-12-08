@@ -1208,7 +1208,9 @@ class CiRulesTest {
     assertEquals(new Ran(0, "", HELD_WITH_ENTRY), bash(rules, pullRequest(moved)));
     assertEquals(
         new Ran(
-            0, "clients=true\nmac=true\nkit=false\nphone=false\nci=false\nterminal=false\n", ""),
+            0,
+            "clients=true\nmac=true\nsail=false\nkit=false\nphone=false\nci=false\nterminal=false\n",
+            ""),
         sh("ci/changes", "pull_request", moved));
     assertEquals(
         new Ran(
@@ -1226,7 +1228,10 @@ class CiRulesTest {
                 + " changes/<name>.md): put its bullets there instead.\n"),
         bash(rules, pullRequest(stale)));
     assertEquals(
-        new Ran(0, "clients=true\nmac=true\nkit=false\nphone=false\nci=true\nterminal=true\n", ""),
+        new Ran(
+            0,
+            "clients=true\nmac=true\nsail=true\nkit=false\nphone=false\nci=true\nterminal=true\n",
+            ""),
         sh("ci/changes", "pull_request", stale));
     var exclusionsFromStale =
         new Ran(

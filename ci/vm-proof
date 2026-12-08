@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Whether a pull request's head commit is proved by the owner's VM, as lines for GITHUB_OUTPUT:
+# proved, ios (proved, and the proof ran the iOS lanes too) and description (the proof's own, at
+# most 80 characters of letters, digits, spaces and ; . , _ - with ? for any other). It reads on
+# stdin what GET /repos/{owner}/{repo}/commits/{sha}/statuses answered, newest first, and takes
+# the login that may prove as its one argument.
+#
+# The clients lane runs the whole client proof in a throwaway VM on the owner's Mac and posts it
+# on the commit as a status of context clients/vm-proof. It counts only when the newest status of
+# that context is a success (a later failure overrides an earlier success), its creator is that
+# login (anyone who can write to the repository can post a status of any context, so the context
+# proves nothing) and its description starts "kit ok; app suites ok; drive " and holds " 0 failed";
+# "; ios ok" in it says the iOS lanes ran. Anything else, and input that is not one JSON list of
+# statuses (an API error, an empty answer), is not a proof: it says why on stderr and exits 0, so
+# the hosted jobs run and no job fails for it. Every field is text to compare, never to run.
+
+readonly CONTEXT=clients/vm-proof
+readonly PREFIX='kit ok; app suites ok; drive '
+
+login=${1:?usage: ci/vm-proof <login> < statuses.json}
+
+verdict=$(jq -r -s --arg context "$CONTEXT" --arg prefix "$PREFIX" --arg login "$login" '
+  def clean: gsub("[^A-Za-z0-9 ;.,_-]"; "?") | .[0:80];
+  if length == 1 and (.[0] | type) == "array" then .[0] else error("not one list") end
+  | [.[] | select(.context == $context)][0] as $latest
+  | ($latest.description | if type == "string" then . else "" end) as $description
+  | (if $latest == null then "this commit has no \($context) status"
+     elif $latest.state != "success" then "the latest \($context) status is \($latest.state | tostring | clean), not success"
+     elif $latest.creator.login != $login then "the latest \($context) status was set by \($latest.creator.login | tostring | clean), not \($login)"
+     elif ($description | startswith($prefix) and contains(" 0 failed")) | not then "the latest \($context) status does not say the kit, the suites and a drive with 0 failed passed (\($description | clean))"
+     else null end) as $refused
+  | if $refused then "\($refused); the hosted jobs run.", "proved=false", "ios=false", "description="
+    else "proved by \($login) (\($description | clean)).", "proved=true", "ios=\($description | contains("; ios ok"))", "description=\($description | clean)" end
+' 2> /dev/null) || verdict=$'no JSON list of statuses was read; the hosted jobs run.\nproved=false\nios=false\ndescription='
+
+echo "ci/vm-proof: ${verdict%%$'\n'*}" >&2
+echo "${verdict#*$'\n'}"

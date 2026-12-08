@@ -28,6 +28,11 @@ on:
 permissions:
   contents: read
 
+# The one account whose clients/vm-proof status on a pull request's head commit counts as the proof
+# made in the owner's VM (the `changes` job).
+env:
+  VM_PROOF_LOGIN: udaychandra
+
 # A new push to a pull request replaces the run of the push before it. Pushes to main share one
 # group that cancels nothing in progress: the run under way ends with its verdict, one more waits
 # behind it, and a newer push takes the waiting one's place (GitHub keeps one pending run a group),
@@ -135,7 +140,7 @@ jobs:
   sailkit-macos:
     name: SailKit on macOS
     needs: [changes, host]
-    if: needs.changes.outputs.mac == 'true' && !inputs.release
+    if: needs.changes.outputs.mac == 'true' && needs.changes.outputs.proved != 'true' && !inputs.release
     runs-on: macos-15
     timeout-minutes: 20
     defaults:
@@ -224,7 +229,7 @@ jobs:
   sailkit-ios:
     name: SailKit on iOS
     needs: changes
-    if: needs.changes.outputs.kit == 'true' && !inputs.release
+    if: needs.changes.outputs.kit == 'true' && needs.changes.outputs.ios != 'true' && !inputs.release
     runs-on: macos-15
     timeout-minutes: 30
     defaults:
@@ -322,7 +327,7 @@ jobs:
   sailphone-ios:
     name: SailPhone on iOS
     needs: changes
-    if: needs.changes.outputs.phone == 'true' && !inputs.release
+    if: needs.changes.outputs.phone == 'true' && needs.changes.outputs.ios != 'true' && !inputs.release
     runs-on: macos-15
     timeout-minutes: 30
     defaults:
@@ -419,15 +424,32 @@ jobs:
   # that script alone; the iOS app's, as its phone output: those and SailPhone, the fonts and the terminal's goldens. A job skipped by `if:` reports success, unlike a workflow-level path filter,
   # so a required check is not left waiting. An unknown base (a new branch, a forced push), an
   # empty change and a dispatch run the lanes.
+  #
+  # It also says whether the owner's VM already proved a pull request's head commit, as its proved
+  # output: the clients lane runs the whole client proof in a throwaway VM on the owner's Mac and
+  # posts it on the commit as the status clients/vm-proof, and a pull request that carries it skips
+  # the hosted Mac jobs the proof covers (SailKit on macOS, the suites, the drive); its ios output
+  # says the proof ran the iOS lanes too, which then skip as well. The darwin sail and the shipped
+  # app, which bundles it and is signed and notarized here alone, run all the same. A push, a
+  # dispatch and a release are never proved, so every hosted job runs on main and at a release.
   changes:
     name: What the change touches
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # statuses: read, to list the head commit's statuses (the proof step). A workflow that calls
+    # this one must grant it too (release.yml's app job does), or its run fails before any job
+    # starts: a called job may ask for no more than its caller holds.
+    permissions:
+      contents: read
+      statuses: read
     outputs:
       clients: ${{ steps.diff.outputs.clients }}
       mac: ${{ steps.diff.outputs.mac }}
       kit: ${{ steps.diff.outputs.kit }}
       phone: ${{ steps.diff.outputs.phone }}
+      proved: ${{ steps.proof.outputs.proved }}
+      ios: ${{ steps.proof.outputs.ios }}
+      proof: ${{ steps.proof.outputs.description }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -453,6 +475,32 @@ jobs:
           BASE: ${{ steps.base.outputs.base || github.event.before }}
         run: ci/changes "$EVENT" "$BASE" >> "$GITHUB_OUTPUT"
 
+      # A pull request alone can be proved, and only one from this repository (a fork's never is)
+      # that leaves alone what the darwin sail is built from (ci/changes' sail: the VM proves
+      # against a sail built from main, so a server change in the same pull request voids it).
+      # The statuses are those of the head commit, never of the merge checked out, newest first,
+      # each with its creator, which the combined view leaves out; ci/vm-proof judges them. No
+      # status, a status ci/vm-proof refuses and any failure to read them all end unproved, with
+      # the reason in the log and the step green: the hosted jobs then run, as before.
+      - id: proof
+        if: github.event_name == 'pull_request' && !inputs.release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SAIL: ${{ steps.diff.outputs.sail }}
+        run: |
+          statuses=
+          if [[ $HEAD_REPOSITORY != "$GITHUB_REPOSITORY" ]]; then
+            echo "A pull request from a fork is never proved."
+          elif [[ $SAIL != false ]]; then
+            echo "This change touches what the darwin sail is built from (ci/changes), and the VM proves against a sail built from main: not proved."
+          elif ! statuses=$(timeout 60 gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/statuses?per_page=100"); then
+            echo "::warning::The statuses of $HEAD_SHA could not be read, so this pull request is not proved and the hosted jobs run."
+            statuses=
+          fi
+          ci/vm-proof "$VM_PROOF_LOGIN" <<< "$statuses" >> "$GITHUB_OUTPUT"
+
   # The macOS app, as jobs that run side by side, each building what it uses: the debug build the
   # unit suites need and the release build the drive and the shipped app need share nothing, so no
   # job hands a build to another. The suites never run the darwin sail, so they do not wait for
@@ -468,7 +516,7 @@ jobs:
   tests:
     name: SailApp suites (shard ${{ matrix.shard }} of 3)
     needs: changes
-    if: ${{ !cancelled() && (inputs.release || needs.changes.outputs.mac == 'true') }}
+    if: ${{ !cancelled() && (inputs.release || (needs.changes.outputs.mac == 'true' && needs.changes.outputs.proved != 'true')) }}
     runs-on: macos-15
     timeout-minutes: 30
     # The shard count is in the name above and in the Test step: change all three together.
@@ -553,7 +601,7 @@ jobs:
   drive:
     name: SailApp drive (${{ matrix.part }})
     needs: [changes, host]
-    if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.mac == 'true' && needs.host.result == 'success' }}
+    if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.mac == 'true' && needs.changes.outputs.proved != 'true' && needs.host.result == 'success' }}
     runs-on: macos-15
     timeout-minutes: 30
     strategy:
@@ -1126,7 +1174,9 @@ jobs:
   # that needs another reads as skipped when that one fails, and a skipped check reads as passing,
   # so this fails unless every part ended as it must: success, or skipped where nothing runs (a
   # release builds its own darwin sail and drives nothing; a change no macOS lane reads on its event, ci/changes'
-  # mac, runs none: nothing under clients/ on a pull request, whose server is driven on main).
+  # mac, runs none: nothing under clients/ on a pull request, whose server is driven on main; a
+  # pull request the owner's VM proved, the changes job's proved, runs neither the suites nor the
+  # drive, and still the darwin sail and the shipped app). A skipped part's line says which reason.
   app:
     name: SailApp on macOS
     needs: [changes, host, tests, drive, shipped]
@@ -1169,6 +1219,9 @@ jobs:
           RELEASE: ${{ inputs.release }}
           CLIENTS: ${{ needs.changes.outputs.clients }}
           MAC: ${{ needs.changes.outputs.mac }}
+          EVENT: ${{ github.event_name }}
+          PROVED: ${{ needs.changes.outputs.proved }}
+          PROOF: ${{ needs.changes.outputs.proof }}
           CHANGES: ${{ needs.changes.result }}
           HOST: ${{ needs.host.result }}
           TESTS: ${{ needs.tests.result }}
@@ -1176,21 +1229,32 @@ jobs:
           SHIPPED: ${{ needs.shipped.result }}
         run: |
           [[ $CHANGES == success ]] || { echo "::error::What the change touches ended $CHANGES, so the app is not proven."; exit 1; }
+          [[ $PROVED != true || $EVENT == pull_request ]] || { echo "::error::A $EVENT is never proved in the owner's VM, and this one says it was, so the app is not proven."; exit 1; }
           wanted_host=success wanted_tests=success wanted_drive=success wanted_shipped=success
           if [[ $RELEASE == true ]]; then
             wanted_host=skipped wanted_drive=skipped
+            why="a release builds its own darwin sail and drives nothing"
           elif [[ $MAC != true ]]; then
             wanted_host=skipped wanted_tests=skipped wanted_drive=skipped wanted_shipped=skipped
             if [[ $CLIENTS == true ]]; then
-              echo "No macOS lane runs for this change on a pull request (ci/changes): it changes the server alone, and the app is driven against this server build on main, after the merge."
+              why="no macOS lane runs for this change on a pull request (ci/changes): it changes the server alone, and the app is driven against this server build on main, after the merge"
             else
-              echo "Nothing the client lanes read changed (ci/changes), so none is to run."
+              why="nothing the client lanes read changed (ci/changes)"
             fi
+          elif [[ $PROVED == true ]]; then
+            wanted_tests=skipped wanted_drive=skipped
+            why="proved in the owner's VM (clients/vm-proof, $PROOF)"
           fi
           failed=0
           for part in "the darwin sail:$HOST:$wanted_host" "the suites:$TESTS:$wanted_tests" "the drive:$DRIVE:$wanted_drive" "the shipped app:$SHIPPED:$wanted_shipped"; do
             IFS=: read -r name result wanted <<< "$part"
-            echo "$name: $result"
-            [[ $result == "$wanted" ]] || { echo "::error::$name ended $result, not $wanted, so the app is not proven."; failed=1; }
+            if [[ $result != "$wanted" ]]; then
+              echo "::error::$name ended $result, not $wanted, so the app is not proven."
+              failed=1
+            elif [[ $result == skipped ]]; then
+              echo "$name: skipped, $why"
+            else
+              echo "$name: $result"
+            fi
           done
           exit $failed
