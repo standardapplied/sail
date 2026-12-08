@@ -301,7 +301,7 @@ extension Driver {
             let groups = pane.groups, disc = pane.disc.frame
             let start = pane.userInterfaceLayoutDirection == .rightToLeft ? Double(disc.maxX) - column.width : Double(disc.minX)
             let placed = abs(start - column.x) < 0.5 && abs(Double(groups.minX) - column.x) < 0.5 && abs(Double(groups.width) - column.width) < 0.5
-            let (taken, detail) = await inBothLooks(name + suffix) { file in await self.capture(.window(self.shell.window.windowNumber), to: file) }
+            let (taken, detail) = await framesInBothLooks(name + suffix) { file in await self.capture(.window(self.shell.window.windowNumber), to: file) }
             ok = ok && taken && placed
             said.append("\(Int(shell.window.frame.width)) pt: the header starts at \(start), the groups \(groups), the column at \(column.x) wide \(column.width); " + detail)
         }
@@ -555,9 +555,9 @@ extension Driver {
     /// title bar is transparent over a full-size content view in the compact unified style with the
     /// platform's buttons shown; the band is the chrome under the buttons, in the middle and at the
     /// end, and the rail under it is too; and the band's geometry holds (``bandGeometry()``). The top of
-    /// the window, the band and the card's first rows, is saved in each look as `<name>-<look>.png`
+    /// the window, the band and the card's first rows, is shot in each look as `<name>-<look>.png`
     /// (`-rtl` right to left) beside the window's other shots, and the selected tab's join to the card
-    /// is read in it (``joinSeen(in:)``).
+    /// is read in it (``joinSeen(in:)``); the shot stays only when that failed or every frame is asked for.
     private func titleBar(_ name: String) async -> (Bool, String) {
         let window = shell.window
         guard window.styleMask.contains(.fullSizeContentView), window.titlebarAppearsTransparent, window.toolbarStyle == .unifiedCompact,
@@ -573,6 +573,7 @@ extension Driver {
             let (joined, joinSaid) = self.joinSeen(in: file)
             held = held && joined
             said.append(joinSaid)
+            self.discardIfPassed(file, passed: held)
         }
         return (held && taken, said.joined(separator: " | ") + "; " + shots)
     }

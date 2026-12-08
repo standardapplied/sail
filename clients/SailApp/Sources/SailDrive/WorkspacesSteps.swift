@@ -710,7 +710,7 @@ extension Driver {
             return (true, "")
         }
         if let name = step.shotScreen {
-            return await inBothLooks(name) { file in await self.capture(.screen, to: file) }
+            return await framesInBothLooks(name) { file in await self.capture(.screen, to: file) }
         }
         if let name = step.tooltipShot {
             return await tooltipShot(name, of: step.tooltipOf ?? "")
@@ -727,7 +727,7 @@ extension Driver {
         defer { tooltip.hide(warming: false) }
         let (taken, said) = await inBothLooks(name) { file in
             tooltip.show()
-            await self.capture(.screen, to: file)
+            await self.captureIfAsked(.screen, to: file)
         }
         return (taken && tooltip.placed != nil, said)
     }
@@ -1015,14 +1015,18 @@ extension Driver {
             let popover = pick[1] == "userMenu" ? shell.userMenu.popover : panel.popover
             guard popover.isOpen else { return (false, "no \(pick[1]) open") }
             var faults: [String] = [], read: [String] = []
+            let (taken, shots) = await inBothLooks(pick[0]) { file in await self.capture(.screen, to: file) }
+            guard taken else { return (false, shots) }
             for look in ["light", "dark"] {
                 let file = out.deletingLastPathComponent().appending(path: "window").appending(path: "\(pick[0])-\(look).png")
                 guard let data = try? Data(contentsOf: file), let bitmap = NSBitmapImageRep(data: data) else {
                     faults.append("no \(file.lastPathComponent)")
                     continue
                 }
-                faults += Self.shadowCut(in: bitmap, of: popover, over: shell.window).map { "\(look): \($0)" }
+                let cut = Self.shadowCut(in: bitmap, of: popover, over: shell.window).map { "\(look): \($0)" }
+                faults += cut
                 read.append(file.lastPathComponent)
+                discardIfPassed(file, passed: cut.isEmpty)
             }
             return (faults.isEmpty, faults.isEmpty ? "the shadow is whole in \(read.joined(separator: " and "))" : faults.joined(separator: "; "))
         }
@@ -1064,7 +1068,7 @@ extension Driver {
     /// The list of the pop-up `button` gives, shot open in both looks, its second row under the keys.
     private func menuShot(_ name: String, in panel: NewSessionPanel, of button: @MainActor () -> SailButton?) async -> (Bool, String) {
         let picker = panel.view.picker
-        return await inBothLooks(name) { file in
+        return await framesInBothLooks(name) { file in
             guard let button = button(), await self.click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY)), await self.waitUntil(2, { picker.isOpen }) else { return }
             self.press("arrowDown", [])
             self.press("arrowDown", [])
@@ -1081,7 +1085,7 @@ extension Driver {
     /// on the card's centre: the label's ink centred, the sigma's where Mast's stands in its box (its
     /// ink's middle 47 of Mast's 100 units, 3 left of the box's), as AppKit draws the window's
     /// content at 1x and at 2x, within half a backing pixel (or half a drawn pixel where that is
-    /// coarser), so a one-point miss fails at either. The 2x drawing is `<name>-<look>.png`. Then the
+    /// coarser), so a one-point miss fails at either. The 2x drawing is `<name>-<look>.png`, kept when the judgement fails or every frame is asked for. Then the
     /// mark draws itself with motion on and holds still with it reduced, whatever the runner's
     /// setting (GitHub's macOS images turn Reduce Motion on), which is put back after.
     private func askingWhoIsSignedIn(_ name: String) async -> (Bool, String) {
@@ -1097,12 +1101,11 @@ extension Driver {
         let (taken, shots) = await inBothLooks(name) { file in
             pane.layoutSubtreeIfNeeded()
             let same = pane.card.subviews.first === mark && mark.look == self.shell.look
-            let centring = [1.0, 2.0].map { scale -> (Bool, String) in
-                let image = Self.drawn(self.shell.window.contentView, at: scale)
-                if scale == 2 { try? image?.representation(using: .png, properties: [:])?.write(to: file) }
-                return self.centring(of: mark, on: pane.card, in: image, at: scale)
-            }
-            held = held && same && centring.allSatisfy(\.0)
+            let scales = [1.0, 2.0], images = scales.map { Self.drawn(self.shell.window.contentView, at: $0) }
+            let centring = zip(scales, images).map { self.centring(of: mark, on: pane.card, in: $1, at: $0) }
+            let wellPlaced = same && centring.allSatisfy(\.0)
+            if !wellPlaced || Shot.everyFrame { try? images[1]?.representation(using: .png, properties: [:])?.write(to: file) }
+            held = held && wellPlaced
             said.append("\(self.shell.look == .dark ? "dark" : "light"): " + centring.map(\.1).joined(separator: "; ") + ", \(mark.isDrawing ? "drawing" : "still")"
                 + (same ? "" : ", not the same mark in this look"))
         }

@@ -97,7 +97,7 @@ extension Driver {
             var drawn = true
             let (taken, said) = await inBothLooks(name) { file in
                 drawn = self.workbench.chatTarget(files: [dragged]) && drawn
-                await self.capture(.window(self.shell.window.windowNumber), to: file)
+                await self.captureIfAsked(.window(self.shell.window.windowNumber), to: file)
             }
             return (!workbench.chatTarget(files: []) && drawn && taken, drawn ? said : "a drag of files over the chat showed no edge")
         }
@@ -128,7 +128,7 @@ extension Driver {
             var drawn = true
             let (taken, said) = await inBothLooks(target[1]) { file in
                 drawn = self.workbench.filesTarget(target[0]) && drawn
-                await self.capture(.window(self.shell.window.windowNumber), to: file)
+                await self.captureIfAsked(.window(self.shell.window.windowNumber), to: file)
             }
             return (workbench.filesTarget("") && drawn && taken, drawn ? said : "no row \(target[0]) to draw as a drag's target")
         }
@@ -147,7 +147,7 @@ extension Driver {
             var drawn = true
             let (taken, said) = await inBothLooks(name) { file in
                 drawn = self.workbench.terminalTarget(files: [dragged]) && drawn
-                await self.capture(.window(self.shell.window.windowNumber), to: file)
+                await self.captureIfAsked(.window(self.shell.window.windowNumber), to: file)
             }
             return (workbench.terminalTarget(files: []) && drawn && taken, drawn ? said : "a drag of files over the terminal showed no edge")
         }

@@ -52,7 +52,7 @@ extension Driver {
         }
         if let name = step.barMenuShot {
             guard bench.barWorkspace != nil else { return (false, "no new chat's workspace menu on the bar") }
-            return await inBothLooks(name) { file in
+            return await framesInBothLooks(name) { file in
                 guard await self.openBarWorkspaces() else { return }
                 self.press("arrowDown", [])
                 await self.drawnAndCommitted()

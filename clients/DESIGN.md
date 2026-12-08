@@ -183,4 +183,4 @@ A rule nobody checks decays. Each rule below is a check in `ci/rules` or a test,
 
 ### The living gallery
 
-The drive's kit sheet draws every component here in every state, in both looks, from the real Swift controls, on every build. A test fails if a kit component has no specimen on the sheet. Those frames are the truth; this page is the contract they are checked against.
+The drive's kit sheet draws every component here in every state, in both looks, from the real Swift controls, on every build, and saves those frames when a step fails or `SAIL_DRIVE_FRAMES=all` asks for them. A test fails if a kit component has no specimen on the sheet. Those frames are the truth; this page is the contract they are checked against.

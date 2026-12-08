@@ -247,7 +247,7 @@ final class Driver {
             let seconds = (ContinuousClock.now - began) / .seconds(1)
             let skipped = ok && detail.hasPrefix("skipped: ")
             results.append(Result(index: index, name: name, ok: ok, skipped: skipped, seconds: seconds, detail: detail))
-            save(index: index, name: name)
+            save(index: index, name: name, failed: !ok)
             Self.say("drive \(index) \(name): \(skipped ? "skipped" : ok ? "ok" : "FAILED") in \(String(format: "%.2f", seconds)) s \(detail)")
             if !ok, !goesOn { break }
         }
@@ -1158,11 +1158,13 @@ final class Driver {
         NSApp.sendEvent(event)
     }
 
-    private func save(index: Int, name: String) {
+    /// The step's text always, for the report; its picture only when it failed or every frame is asked for.
+    private func save(index: Int, name: String, failed: Bool) {
         let stem = String(format: "%02d-", index) + name
+        let picture = failed || Shot.everyFrame
         guard onTerminal else {
             try? (shell.flow.standing == nil ? shell.welcome.text : shell.account.text).write(to: out.appending(path: stem + ".txt"), atomically: true, encoding: .utf8)
-            try? windowImage()?.write(to: out.appending(path: stem + ".png"))
+            if picture { try? windowImage()?.write(to: out.appending(path: stem + ".png")) }
             return
         }
         let text = screenText, file = out.appending(path: stem + ".txt")
@@ -1170,7 +1172,7 @@ final class Driver {
             Task.detached { try? text.write(to: file, atomically: true, encoding: .utf8) }
             return
         }
-        if let image = try? terminal.snapshot(), let png = image.png() {
+        if picture, let image = try? terminal.snapshot(), let png = image.png() {
             try? png.write(to: out.appending(path: stem + ".png"))
         }
         try? text.write(to: file, atomically: true, encoding: .utf8)

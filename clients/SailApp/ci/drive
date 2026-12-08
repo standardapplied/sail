@@ -12,9 +12,11 @@
 # first Sessions and the sessions a sweep adopts, on the goldens too;
 # then, with keyboard navigation on, for Tests/Drive/kit.json, the controls' gallery, left to right
 # and once more right to left (kit-rtl).
-# Each run's texts, images and report land in OUT; what it prints, and the servers' logs, beside
-# them. Every run is opened by LaunchServices (`open -W -n -a`), as a person's Sail is: exec'd from
-# this shell, the app had no application role, every thread was held at the utility priority (20)
+# Each run's texts and report land in OUT, and a step's image only when it failed; SAIL_DRIVE_FRAMES=all
+# (off unless set, so off on CI) brings every step's image and every shot back, in both looks, right
+# to left and with each menu open, to look at a design change by eye. What it prints, and the
+# servers' logs, land beside them. Every run is opened by LaunchServices (`open -W -n -a`), as a
+# person's Sail is: exec'd from this shell, the app had no application role, every thread was held at the utility priority (20)
 # and its timers were coalesced, so the drive measured an app no person runs. The ticket is handed
 # to the drive in a file only it reads, never in the environment a launch passes on, and printed
 # nowhere. Nothing is opened when the window server answers no new process (ci/window-server).
@@ -342,7 +344,7 @@ open_drive() {
   watcher=$!
   disown
   perl -e 'alarm shift; exec @ARGV' "$limit" open -W -n -a "$app" --stdout "$out_dir/$run-output.txt" \
-    --stderr "$out_dir/$run-errors.txt" --env "SAIL_DRIVE_GOLDENS=$goldens" --args "$@" || opened=$?
+    --stderr "$out_dir/$run-errors.txt" --env "SAIL_DRIVE_GOLDENS=$goldens" --env "SAIL_DRIVE_FRAMES=${SAIL_DRIVE_FRAMES:-}" --args "$@" || opened=$?
   kill "$watcher" 2> /dev/null || true
   cat "$out_dir/$run-output.txt"
   cat "$out_dir/$run-errors.txt" >&2

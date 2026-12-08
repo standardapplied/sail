@@ -212,7 +212,7 @@ extension Driver {
             var selections: [(Bool, String)] = []
             let (taken, said) = await inBothLooks(name) { file in
                 selections.append(await self.selectSentence(sentence))
-                await self.capture(.window(self.shell.window.windowNumber), to: file)
+                await self.captureIfAsked(.window(self.shell.window.windowNumber), to: file)
             }
             return (taken && selections.allSatisfy(\.0), ([said] + selections.map(\.1)).joined(separator: " | "))
         }
@@ -350,7 +350,7 @@ extension Driver {
                 }
                 guard let picker = bench.chatPicker, await self.open(bench.modelButton) else { return }
                 await self.drawnAndCommitted()
-                await self.capture(.window(self.shell.window.windowNumber), to: file)
+                await self.captureIfAsked(.window(self.shell.window.windowNumber), to: file)
                 let inside = self.shell.window.convertToScreen(self.shell.window.contentLayoutRect).contains(picker.popover.frame)
                 let words = picker.list.words
                 self.press("escape", [])
@@ -374,7 +374,7 @@ extension Driver {
                 self.press("arrowDown", [])
                 self.press("arrowDown", [])
                 await self.drawnAndCommitted()
-                await self.capture(.window(self.shell.window.windowNumber), to: file)
+                await self.captureIfAsked(.window(self.shell.window.windowNumber), to: file)
                 let list = picker.list, second = list.rows.count > 1 && list.highlighted == 1
                 self.press("escape", [])
                 walked.append(second && !picker.isOpen && bench.chatHoldsKeys)
@@ -391,7 +391,7 @@ extension Driver {
                     self.press("arrowDown", [])
                 }
                 await self.drawnAndCommitted()
-                await self.capture(.window(self.shell.window.windowNumber), to: file)
+                await self.captureIfAsked(.window(self.shell.window.windowNumber), to: file)
                 let last = list.rows.count - 1, inSight = list.rows.last.map { list.scroll.documentVisibleRect.contains($0.frame) } == true
                 let tall = Double(picker.popover.frame.height), tenRows = abs(tall - list.restingHeight - 2 * Popover.padding) < 0.5
                 walked.append(list.highlighted == last && inSight && tenRows && bench.chatHoldsKeys)

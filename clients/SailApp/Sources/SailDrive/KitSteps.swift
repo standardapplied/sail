@@ -13,7 +13,8 @@ import Synchronization
 /// Accessibility permission the drive is built not to need; a real click ends its press before a
 /// shot can see it. The window is taken
 /// as the screen shows it (`screencapture -l`), at rest and once per focused specimen, and cut into
-/// `<control>-<state>-<look>.png` beside the whole sheet's `<sheet>-<look>.png`.
+/// `<control>-<state>-<look>.png` beside the whole sheet's `<sheet>-<look>.png`, when every frame
+/// is asked for; otherwise the states are reached and checked and no picture is taken.
 extension Driver {
     func performKit(_ step: Step) async -> (Bool, String)? {
         guard let sheet = step.kit else { return nil }
@@ -50,11 +51,7 @@ extension Driver {
         window.makeFirstResponder(kit.ground)
         kit.fit()
         guard await waitUntil(2, { kit.specimens.allSatisfy { $0.settled } }) else { return (false, "a skeleton never showed") }
-        var cut = 0
-        guard let rest = await take(window, kit: kit, as: "\(kit.sheet)-\(look)") else { return (false, "the window could not be taken") }
-        for specimen in kit.specimens where !specimen.focused {
-            cut += save(rest, specimen, window: window, as: "\(specimen.name)-\(look)") ? 1 : 0
-        }
+        guard var cut = await cutRestingSpecimens(of: kit, in: window, look: look) else { return (false, "the window could not be taken") }
         var keys: [String] = []
         for specimen in kit.specimens where specimen.focused {
             guard await tab(to: specimen, in: window, skipping: kit.specimens.filter { $0.state.contains("disabled") }) else {
@@ -64,8 +61,8 @@ extension Driver {
                 guard choose(id, by: "arrowDown", in: list) else { return (false, "↓ never brought the choice to \(id) in \(specimen.name); it is on \(list.chosen ?? "nothing")") }
             }
             if specimen.view is SailTextField, let right = Keys.named("arrowRight", modifiers: []) { send(right) }
-            guard let shot = await take(window, kit: kit, as: nil) else { return (false, "the window could not be taken") }
-            cut += save(shot, specimen, window: window, as: "\(specimen.name)-\(look)") ? 1 : 0
+            guard let cutFocused = await cutFocusedSpecimen(specimen, of: kit, in: window, look: look) else { return (false, "the window could not be taken") }
+            cut += cutFocused
             if specimen.view is SailButton {
                 let before = kit.presses.count
                 key(" ")
@@ -77,7 +74,24 @@ extension Driver {
             }
         }
         let wanted = kit.specimens.count
-        return (cut == wanted, "\(cut) of \(wanted) states cut at \(String(format: "%.0f", window.backingScaleFactor))x" + (keys.isEmpty ? "" : "; " + keys.joined(separator: "; ")))
+        let cuts = Shot.everyFrame ? "\(cut) of \(wanted) states cut at \(String(format: "%.0f", window.backingScaleFactor))x" : "\(wanted) states reached; \(Self.noFrame.1)"
+        return (!Shot.everyFrame || cut == wanted, cuts + (keys.isEmpty ? "" : "; " + keys.joined(separator: "; ")))
+    }
+
+    /// The sheet at rest taken and every specimen not focused cut from it: how many were cut, nil
+    /// when the window could not be taken. Nothing is taken unless every frame is asked for.
+    private func cutRestingSpecimens(of kit: Kit, in window: NSWindow, look: String) async -> Int? {
+        guard Shot.everyFrame else { return 0 }
+        guard let rest = await take(window, kit: kit, as: "\(kit.sheet)-\(look)") else { return nil }
+        return kit.specimens.filter { !$0.focused && save(rest, $0, window: window, as: "\($0.name)-\(look)") }.count
+    }
+
+    /// The window taken with `specimen` holding the keys and the specimen cut from it: 1 if it was
+    /// cut, nil when the window could not be taken. Nothing is taken unless every frame is asked for.
+    private func cutFocusedSpecimen(_ specimen: Specimen, of kit: Kit, in window: NSWindow, look: String) async -> Int? {
+        guard Shot.everyFrame else { return 0 }
+        guard let shot = await take(window, kit: kit, as: nil) else { return nil }
+        return save(shot, specimen, window: window, as: "\(specimen.name)-\(look)") ? 1 : 0
     }
 
     /// A real click on a chosen row's ⋯ with its tooltip showing: the down sent through the app (its
@@ -121,9 +135,12 @@ extension Driver {
             )
         }
         guard let down = click(.leftMouseDown), let up = click(.leftMouseUp) else { return (false, "no click could be made") }
-        let shot = Shot.begin(.menu, to: out.appending(path: "more-click-light.png"))
-        Timer.onMain(after: 1.5) { watch.frame = NSApp.windows.first { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }?.frame }
-        menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 2.5, inModes: [.common])
+        let shot = Shot.everyFrame ? Shot.begin(.menu, to: out.appending(path: "more-click-light.png")) : nil
+        Timer.onMain(after: 1.5) {
+            watch.frame = NSApp.windows.first { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }?.frame
+            if !Shot.everyFrame { menu.cancelTracking() }
+        }
+        if Shot.everyFrame { menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 2.5, inModes: [.common]) }
         NSApp.postEvent(up, atStart: false)
         NSApp.sendEvent(down)
         await shot?.taken()
@@ -134,7 +151,7 @@ extension Driver {
         let gap = Double(box.minY - frame.maxY), edge = rightToLeft ? Double(frame.maxX - box.maxX) : Double(frame.minX - box.minX)
         let said = String(format: "the %.0f pt wide menu's top %.1f pt under the box, its %@ edge %.1f pt from the box's", Double(frame.width), gap, rightToLeft ? "right" : "left", edge)
         guard abs(gap - Look.Space.xs) <= 0.5, abs(edge) <= 1 else { return (false, said + ", not 4 pt under it from its leading edge") }
-        return (shot != nil, "the click opened ⋯'s menu with its tooltip gone; " + said + "; shot more-click-light.png")
+        return (shot != nil || !Shot.everyFrame, "the click opened ⋯'s menu with its tooltip gone; " + said + (Shot.everyFrame ? "; shot more-click-light.png" : ""))
     }
 
     static func views(in view: NSView) -> [NSView] {
