@@ -241,6 +241,9 @@ import Testing
     /// tabs' drops held. The window is displayed once the tree came: its display cycle owes a row
     /// the table made in that same turn a layout pass that `layoutIfNeeded` does not pay, which
     /// would otherwise land in a later turn, inside whatever a test counts from here.
+    /// A shell whose tab's terminal has answered its connecting (here: refused, its session is not
+    /// the door's) and whose tree is listed, so that nothing arrives under a toast shown next, and
+    /// the views a test watches are laid out by what it does and by nothing still on its way.
     static func bench(_ door: FakeRunnerDoor, _ waits: HeldWaits) async throws -> (ShellApp, WorkbenchView, FilesPanel) {
         door.setFolder(Self.root, [FilesPanelTests.folder("docs")])
         door.setFolder(Self.root + "/docs", [])
@@ -248,6 +251,8 @@ import Testing
         bench.dropWait = { await waits.sleep($0) }
         bench.toggleFiles(nil)
         let panel = try #require(FilesPanelTests.panel(bench))
+        let terminal = try #require(bench.model.selectedTab.flatMap { bench.panes[$0.focused] })
+        try #require(await RunnerTabTests.until(10) { !terminal.statusWorking && terminal.status.says != nil }, "the terminal never answered its connecting: \(terminal.status.says ?? "nothing said")")
         try #require(await RunnerTabTests.until(10) { panel.list.numberOfRows == 1 }, "the tree never came: \(panel.shownLine?.words ?? "no line")")
         bench.window?.displayIfNeeded()
         return (shell, bench, panel)
