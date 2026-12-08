@@ -1,0 +1,23 @@
+{
+  "request": {
+    "body": {
+      "id": "fde_00000000000000000000000000000002"
+    },
+    "method": "POST",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000001/members"
+  },
+  "response": {
+    "body": {
+      "channel_id": "00000000-0000-7000-8000-000000000001",
+      "id": "fde_00000000000000000000000000000002",
+      "kind": "person",
+      "left": false,
+      "name": "Bob",
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "3"
+    },
+    "status": 201
+  }
+}

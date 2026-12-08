@@ -2,6 +2,7 @@
   "data": {
     "cursor": 0,
     "heartbeat_seconds": 15,
+    "live_at": 12,
     "schema_version": 1,
     "server_id": "00000000000000000000000000000001"
   },

@@ -44,6 +44,9 @@
       "title": "Review build",
       "visibility": "channel"
     },
+    "headers": {
+      "seq": "30"
+    },
     "status": 201
   }
 }

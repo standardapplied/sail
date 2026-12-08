@@ -29,24 +29,24 @@ import org.junit.jupiter.api.Timeout;
 
 class MessagingCeilingsTest {
 
-  static final long POST_MESSAGE_STATEMENTS = 9L;
-  static final long CREATE_THREAD_STATEMENTS = 12L;
-  static final long ADD_RESTRICTED_PARTICIPANT_STATEMENTS = 10L;
-  static final long ADD_PARTICIPANT_STATEMENTS = 6L;
-  static final long POST_MENTION_MEMBERS_STATEMENTS = 10L;
-  static final long POST_AGENT_JOIN_STATEMENTS = 15L;
-  static final long POST_AGENT_PRESENT_STATEMENTS = 12L;
-  static final long ADD_AGENT_STATEMENTS = 8L;
-  static final long REMOVE_AGENT_STATEMENTS = 6L;
-  static final long SET_DIRECT_STATEMENTS = 6L;
+  static final long POST_MESSAGE_STATEMENTS = 10L;
+  static final long CREATE_THREAD_STATEMENTS = 13L;
+  static final long ADD_RESTRICTED_PARTICIPANT_STATEMENTS = 11L;
+  static final long ADD_PARTICIPANT_STATEMENTS = 7L;
+  static final long POST_MENTION_MEMBERS_STATEMENTS = 11L;
+  static final long POST_AGENT_JOIN_STATEMENTS = 16L;
+  static final long POST_AGENT_PRESENT_STATEMENTS = 13L;
+  static final long ADD_AGENT_STATEMENTS = 9L;
+  static final long REMOVE_AGENT_STATEMENTS = 7L;
+  static final long SET_DIRECT_STATEMENTS = 7L;
   static final long MAY_DIRECT_STATEMENTS = 3L;
   static final long WHO_READS_STATEMENTS = 3L;
   static final long THREAD_STATEMENTS = 4L;
   static final long THREADS_PAGE_STATEMENTS = 5L;
   static final long MESSAGES_PAGE_STATEMENTS = 5L;
   static final long ME_STATEMENTS = 5L;
-  static final long READ_THREAD_STATEMENTS = 6L;
-  static final long READ_CHANNEL_STATEMENTS = 6L;
+  static final long READ_THREAD_STATEMENTS = 7L;
+  static final long READ_CHANNEL_STATEMENTS = 7L;
   static final long REMOVE_PERSON_STATEMENTS = 12L;
 
   private Sqlite db;
@@ -391,9 +391,9 @@ class MessagingCeilingsTest {
     var beforeReadThreadLarge = db.statements();
     threads.readThread(bob, t2.id(), 1L);
     assertEquals(
-        3L,
+        4L,
         db.statements() - beforeReadThreadLarge,
-        "already read: the check, and nothing written");
+        "already read: the check, the position, and nothing written");
 
     var t3 =
         threads

@@ -250,7 +250,7 @@ class ThreadStoreTest {
     var eventsBeforeAdd = eventCount();
     var withBob = threads.addParticipant(ada, secret.id(), bob);
     var expectedParticipants = Stream.of(ada, bob).sorted().toList();
-    assertEquals(expectedParticipants, withBob.participants());
+    assertEquals(expectedParticipants, withBob.value().participants());
     assertEquals(eventsBeforeAdd + 2, eventCount());
 
     var eventsAfterAdd = readEvents();
@@ -274,7 +274,7 @@ class ThreadStoreTest {
 
     var eventsBeforeRemove = eventCount();
     var withoutBob = threads.removeParticipant(ada, secret.id(), bob);
-    assertEquals(List.of(ada), withoutBob.participants());
+    assertEquals(List.of(ada), withoutBob.value().participants());
     assertEquals(eventsBeforeRemove + 2, eventCount());
 
     var eventsAfterRemove = readEvents();
@@ -467,16 +467,16 @@ class ThreadStoreTest {
             .getMessage());
 
     var partial = threads.readThread(bob, t1.id(), 1L);
-    assertEquals(1L, partial.lastReadSeq());
+    assertEquals(1L, partial.value().lastReadSeq());
     assertTrue(unreadFor(bob), "partial read keeps channel unread");
 
     var eventsBeforeBackwards = eventCount();
     var same = threads.readThread(bob, t1.id(), 1L);
-    assertEquals(1L, same.lastReadSeq());
+    assertEquals(1L, same.value().lastReadSeq());
     assertEquals(eventsBeforeBackwards, eventCount(), "re-reading same seq writes nothing");
 
     var fullT1 = threads.readThread(bob, t1.id(), 2L);
-    assertEquals(2L, fullT1.lastReadSeq());
+    assertEquals(2L, fullT1.value().lastReadSeq());
     assertTrue(unreadFor(bob), "t2 is still unread");
 
     var lastEvent = readEvents().getLast();
@@ -488,7 +488,7 @@ class ThreadStoreTest {
     assertEquals(2, readObj.get("last_read_seq"));
 
     var eventsBeforeLower = eventCount();
-    assertEquals(2L, threads.readThread(bob, t1.id(), 1L).lastReadSeq());
+    assertEquals(2L, threads.readThread(bob, t1.id(), 1L).value().lastReadSeq());
     assertEquals(eventsBeforeLower, eventCount(), "readThread never moves backwards");
 
     threads.readThread(bob, t2.id(), 1L);
@@ -851,7 +851,7 @@ class ThreadStoreTest {
     var openWithBob = listeningThreads.addParticipant(ada, open.id(), bob);
     assertEquals(1, published.size());
     assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
-    assertEquals(openPostSeq, openWithBob.activity());
+    assertEquals(openPostSeq, openWithBob.value().activity());
     assertEquals(openPostSeq, objectActivity(published.getFirst()));
     assertEquals(
         openPostSeq,
@@ -862,7 +862,7 @@ class ThreadStoreTest {
     var openWithoutBob = listeningThreads.removeParticipant(ada, open.id(), bob);
     assertEquals(1, published.size());
     assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
-    assertEquals(openPostSeq, openWithoutBob.activity());
+    assertEquals(openPostSeq, openWithoutBob.value().activity());
     assertEquals(openPostSeq, objectActivity(published.getFirst()));
     assertEquals(
         openPostSeq,
@@ -873,7 +873,7 @@ class ThreadStoreTest {
     var openWithAgent = listeningThreads.addAgent(ada, open.id(), "claude-code");
     assertEquals(1, published.size());
     assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
-    assertEquals(openPostSeq, openWithAgent.activity());
+    assertEquals(openPostSeq, openWithAgent.value().activity());
     assertEquals(openPostSeq, objectActivity(published.getFirst()));
     assertEquals(openPostSeq, listeningThreads.thread(ada, open.id()).value().activity());
 
@@ -881,7 +881,7 @@ class ThreadStoreTest {
     var openDirect = listeningThreads.setDirect(ada, open.id(), ThreadStore.Direct.OWNER);
     assertEquals(1, published.size());
     assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
-    assertEquals(openPostSeq, openDirect.activity());
+    assertEquals(openPostSeq, openDirect.value().activity());
     assertEquals(openPostSeq, objectActivity(published.getFirst()));
     assertEquals(openPostSeq, listeningThreads.thread(ada, open.id()).value().activity());
 
@@ -889,7 +889,7 @@ class ThreadStoreTest {
     var openWithoutAgent = listeningThreads.removeAgent(ada, open.id(), "claude-code");
     assertEquals(1, published.size());
     assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
-    assertEquals(openPostSeq, openWithoutAgent.activity());
+    assertEquals(openPostSeq, openWithoutAgent.value().activity());
     assertEquals(openPostSeq, objectActivity(published.getFirst()));
     assertEquals(openPostSeq, listeningThreads.thread(ada, open.id()).value().activity());
 
@@ -897,7 +897,7 @@ class ThreadStoreTest {
     var openRead = listeningThreads.readThread(bob, open.id(), 2L);
     assertEquals(1, published.size());
     assertEquals(StreamLog.EventType.THREAD_READ, published.getFirst().type());
-    assertEquals(openPostSeq, openRead.activity());
+    assertEquals(openPostSeq, openRead.value().activity());
     assertEquals(openPostSeq, objectActivity(published.getFirst()));
     assertEquals(openPostSeq, listeningThreads.thread(bob, open.id()).value().activity());
 
@@ -934,7 +934,7 @@ class ThreadStoreTest {
     assertEquals(sharedChanged.seq() + 1L, personalAdded.seq());
     assertEquals(sharedChanged.seq(), objectActivity(sharedChanged));
     assertEquals(sharedChanged.seq(), objectActivity(personalAdded));
-    assertEquals(sharedChanged.seq(), secretWithBob.activity());
+    assertEquals(sharedChanged.seq(), secretWithBob.value().activity());
     assertEquals(sharedChanged.seq(), listeningThreads.thread(ada, secret.id()).value().activity());
     assertEquals(sharedChanged.seq(), listeningThreads.thread(bob, secret.id()).value().activity());
     assertEquals(
@@ -951,7 +951,7 @@ class ThreadStoreTest {
     assertEquals(2, published.size());
     assertEquals(StreamLog.EventType.THREAD_CHANGED, published.get(0).type());
     assertEquals(StreamLog.EventType.THREAD_REMOVED, published.get(1).type());
-    assertEquals(sharedChanged.seq(), secretWithoutBob.activity());
+    assertEquals(sharedChanged.seq(), secretWithoutBob.value().activity());
     assertEquals(sharedChanged.seq(), objectActivity(published.get(0)));
     assertEquals(sharedChanged.seq(), objectActivity(published.get(1)));
     assertEquals(

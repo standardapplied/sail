@@ -33,6 +33,9 @@
       "title": "Launch checklist",
       "visibility": "channel"
     },
+    "headers": {
+      "seq": "6"
+    },
     "status": 200
   }
 }

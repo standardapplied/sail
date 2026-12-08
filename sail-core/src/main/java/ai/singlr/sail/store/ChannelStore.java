@@ -165,7 +165,8 @@ public final class ChannelStore {
             if (existing.name().equals(name)) {
               access.requireChannelMember(personId, existing.id());
               var unread = isChannelUnread(existing.id(), personId);
-              return new Created<>(new Channel(existing.id(), name, false, unread), false);
+              return new Created<>(
+                  new Channel(existing.id(), name, false, unread), false, streamLog.position());
             }
             throw new MessagingConflictException(
                 "Client id '" + clientId + "' was already used for another channel.");
@@ -192,7 +193,7 @@ public final class ChannelStore {
                   StreamLog.channelObject(channel),
                   now);
           join(channelId, personId, creator.name(), now, created);
-          return new Created<>(channel, true);
+          return new Created<>(channel, true, streamLog.position());
         });
   }
 
@@ -240,7 +241,9 @@ public final class ChannelStore {
           if (existing.isPresent() && !existing.get().left()) {
             var current = existing.get();
             return new Created<>(
-                new Member(channelId, current.kind(), personToAddId, target.name(), false), false);
+                new Member(channelId, current.kind(), personToAddId, target.name(), false),
+                false,
+                streamLog.position());
           }
           MessagingLimits.requireMemberCapacity(activeMembers(channelId));
           var now = DateTimeUtils.now();
@@ -272,15 +275,16 @@ public final class ChannelStore {
           } else {
             join(channelId, personToAddId, target.name(), now, joined);
           }
-          return new Created<>(member, true);
+          return new Created<>(member, true, streamLog.position());
         });
   }
 
-  public void removeMember(String personId, String channelId, String memberToRemoveId) {
+  /** Answers the stream position the removal left. */
+  public long removeMember(String personId, String channelId, String memberToRemoveId) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireChannelId(channelId);
     MessagingLimits.requirePersonId(memberToRemoveId, "Member id");
-    db.transaction(
+    return db.transaction(
         () -> {
           var channelAccess = access.requireChannelMember(personId, channelId);
           if (!memberToRemoveId.equals(personId) && !personId.equals(channelAccess.createdBy())) {
@@ -289,7 +293,7 @@ public final class ChannelStore {
           }
           var existing = memberRow(channelId, memberToRemoveId);
           if (existing.isEmpty() || existing.get().left()) {
-            return;
+            return streamLog.position();
           }
           if (activeMembers(channelId) <= 1) {
             throw new MessagingConflictException(
@@ -322,10 +326,11 @@ public final class ChannelStore {
               StreamLog.EventType.MEMBER_CHANGED,
               StreamLog.memberObject(leftMember),
               now);
+          return streamLog.position();
         });
   }
 
-  public Channel readChannel(String personId, String channelId) {
+  public Positioned<Channel> readChannel(String personId, String channelId) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireChannelId(channelId);
     return db.transaction(
@@ -333,7 +338,7 @@ public final class ChannelStore {
           var channelAccess = access.requireChannelMember(personId, channelId);
           var channel = new Channel(channelId, channelAccess.channelName(), false, false);
           if (!isChannelUnread(channelId, personId)) {
-            return channel;
+            return new Positioned<>(channel, streamLog.position());
           }
           var eventSeq =
               streamLog.append(
@@ -342,7 +347,7 @@ public final class ChannelStore {
                   StreamLog.channelObject(channel),
                   DateTimeUtils.now());
           db.execute(UPDATE_READ_THROUGH_SQL, channelId, personId, eventSeq);
-          return channel;
+          return new Positioned<>(channel, streamLog.position());
         });
   }
 

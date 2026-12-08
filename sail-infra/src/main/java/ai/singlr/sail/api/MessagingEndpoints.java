@@ -86,8 +86,8 @@ final class MessagingEndpoints {
   }
 
   ApiResponse removeMember(String personId, HttpExchange exchange, Map<String, String> params) {
-    channels.removeMember(personId, params.get("channel"), params.get("id"));
-    return ApiResponse.noContent();
+    return MessagingViews.memberRemoved(
+        channels.removeMember(personId, params.get("channel"), params.get("id")));
   }
 
   ApiResponse thread(String personId, HttpExchange exchange, Map<String, String> params) {

@@ -458,7 +458,7 @@ class ChannelStoreTest {
     assertTrue(channels.me(bob).value().channels().getFirst().unread());
     var eventsBefore = eventCount();
     var marked = channels.readChannel(bob, channel.id());
-    assertFalse(marked.unread());
+    assertFalse(marked.value().unread());
     assertEquals(eventsBefore + 1, eventCount());
     assertFalse(channels.me(bob).value().channels().getFirst().unread());
 

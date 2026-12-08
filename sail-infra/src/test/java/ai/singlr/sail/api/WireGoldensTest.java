@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
@@ -30,46 +31,27 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * Recorded HTTP examples for the messaging wire contract ({@code WIRE.md} section 6), stored under
- * {@code clients/SailKit/Tests/Goldens/wire/} in {@code ClientGoldensTest}'s JSON format. Re-record
- * on deliberate wire changes with {@code -Dsail.access.baseline=record}.
+ * Recorded examples of the messaging wire contract ({@code WIRE.md} section 6), one run of one
+ * scenario in the order of its cursor, in {@code ClientGoldensTest}'s JSON format; an answer's
+ * {@code Seq} header is its {@code response.headers.seq}. Re-record on deliberate wire changes with
+ * {@code -Dsail.access.baseline=record}.
+ *
+ * <p>Which folder holds an example is read from the folders, never listed here ({@link #place}):
+ * {@code wire/} is what the apps' kit makes or decodes today, which its own test holds that folder
+ * to, and {@code wire-next/} is everything else. A name in both is an example the server now sends
+ * otherwise than the kit reads it: {@code wire-next/} holds it as sent and {@code wire/} is left as
+ * the kit pins it, until the kit's pull request moves the one over the other. So an answer that
+ * changes for an example the kit pins is recorded by first copying its file into {@code
+ * wire-next/}, and a new example lands there.
  */
 class WireGoldensTest {
 
   private static final Path GOLDENS = Path.of("..", "clients", "SailKit", "Tests", "Goldens");
-
-  /** The examples the kit makes or decodes today: its own test holds this folder to them. */
-  private static final Path DIRECTORY = GOLDENS.resolve("wire");
-
-  /**
-   * The examples the kit does not know yet. The pull request that teaches the kit one moves its
-   * file into {@code wire} and its name into {@link #KIT_KNOWS}.
-   */
+  private static final Path WIRE = GOLDENS.resolve("wire");
   private static final Path NEXT = GOLDENS.resolve("wire-next");
 
-  /**
-   * Examples the kit reads from {@code wire/}. {@code wire/} holds these as the kit reads them
-   * until the kit's test reads {@code activity}; the pull request that teaches the kit moves the
-   * {@code wire-next/} copy over the {@code wire/} one and deletes this stripping.
-   */
-  private static final Set<String> KIT_KNOWS =
-      Set.of(
-          "channel-created.json",
-          "channel-member-added.json",
-          "channel-member-removed.json",
-          "channel-members.json",
-          "channel-read.json",
-          "channel-threads.json",
-          "me.json",
-          "message-posted-again.json",
-          "message-posted.json",
-          "refusal-client-id-reused.json",
-          "refusal-not-found.json",
-          "thread-created.json",
-          "thread-messages.json",
-          "thread-participant-added.json",
-          "thread-participant-removed.json",
-          "thread-read.json");
+  /** What each of the two folders must hold. */
+  record Folders(SortedMap<String, String> wire, SortedMap<String, String> next) {}
 
   private static final Instant AT = Instant.parse("2026-11-11T09:00:00.656Z");
   private static final Pattern UUID =
@@ -170,13 +152,13 @@ class WireGoldensTest {
           "/v1/channels/" + channelId + "/threads?limit=50",
           bob.token(),
           null);
+      recorder.record("thread", "GET", "/v1/threads/" + threadId, bob.token(), null);
       recorder.record(
           "thread-read",
           "POST",
           "/v1/threads/" + threadId + ":read",
           bob.token(),
           Map.of("seq", 1));
-      recorder.record("thread", "GET", "/v1/threads/" + threadId, bob.token(), null);
       recorder.record(
           "channel-read", "POST", "/v1/channels/" + channelId + ":read", bob.token(), null);
 
@@ -227,44 +209,63 @@ class WireGoldensTest {
 
       recordAgentExamples(fixture, recorder, ada, bob);
 
-      var known = new TreeMap<String, String>();
-      var next = new TreeMap<String, String>();
-      recorder.goldens.forEach(
-          (name, text) -> {
-            if (KIT_KNOWS.contains(name)) {
-              var stripped = withoutThreadActivity(text);
-              known.put(name, stripped);
-              if (!stripped.equals(text)) {
-                next.put(name, text);
-              }
-            } else {
-              next.put(name, text);
-            }
-          });
-      assertEquals(KIT_KNOWS, known.keySet());
-      assertEquals(32, next.size());
-      GoldenFiles.check(DIRECTORY, known);
-      GoldenFiles.check(NEXT, next);
+      var folders =
+          place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());
+      GoldenFiles.check(WIRE, folders.wire());
+      GoldenFiles.check(NEXT, folders.next());
     }
   }
 
-  @SuppressWarnings("unchecked")
-  private static String withoutThreadActivity(String json) {
-    var exchange = YamlUtil.parseMap(json);
-    var response = (Map<String, Object>) exchange.get("response");
-    if (response == null || !(response.get("body") instanceof Map<?, ?> rawBody)) {
-      return json;
+  @Test
+  void anExampleStaysWhereTheFoldersHoldItAndANewOneIsTheKitsToLearn() {
+    var recorded = files("known", "now", "both", "now", "next", "now", "new", "now");
+    var folders = place(recorded, files("known", "old", "both", "pinned"), Set.of("both", "next"));
+
+    assertEquals(files("known", "now", "both", "pinned"), folders.wire());
+    assertEquals(files("both", "now", "next", "now", "new", "now"), folders.next());
+  }
+
+  @Test
+  void aFileNoScenarioProducesIsInNeitherFoldersAnswer() {
+    var folders = place(files("made", "now"), files("made", "now", "stale", "old"), Set.of("gone"));
+
+    assertEquals(files("made", "now"), folders.wire());
+    assertEquals(files(), folders.next());
+
+    var pinnedOnly = place(files(), files("both", "pinned"), Set.of("both"));
+    assertEquals(files(), pinnedOnly.wire(), "the kit's copy of an example no longer produced");
+  }
+
+  /**
+   * What the two folders must hold of {@code recorded}: an example stays in {@code wire/} while
+   * only that folder holds it, and goes to {@code wire-next/} otherwise, with the kit's own copy
+   * left in {@code wire/} as it is. A file no scenario produces is in neither answer, and an
+   * example neither folder holds is in {@code wire-next/}'s, so the check of each folder fails.
+   */
+  static Folders place(
+      SortedMap<String, String> recorded, SortedMap<String, String> wireHolds, Set<String> next) {
+    var folders = new Folders(new TreeMap<>(), new TreeMap<>());
+    recorded.forEach(
+        (name, text) -> {
+          var pinned = wireHolds.get(name);
+          if (pinned != null && !next.contains(name)) {
+            folders.wire().put(name, text);
+            return;
+          }
+          folders.next().put(name, text);
+          if (pinned != null) {
+            folders.wire().put(name, pinned);
+          }
+        });
+    return folders;
+  }
+
+  private static SortedMap<String, String> files(String... namesAndTexts) {
+    var files = new TreeMap<String, String>();
+    for (var i = 0; i < namesAndTexts.length; i += 2) {
+      files.put(namesAndTexts[i], namesAndTexts[i + 1]);
     }
-    var body = (Map<String, Object>) rawBody;
-    var removed = body.remove("activity") != null;
-    if (body.get("threads") instanceof List<?> threads) {
-      for (var item : threads) {
-        if (item instanceof Map<?, ?> thread && thread.remove("activity") != null) {
-          removed = true;
-        }
-      }
-    }
-    return removed ? YamlUtil.dumpJsonPretty(exchange) + "\n" : json;
+    return files;
   }
 
   private static void recordAgentExamples(

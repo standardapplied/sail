@@ -56,11 +56,12 @@ public final class StreamConnection {
       return control("words", data);
     }
 
-    static Delivery hello(String serverId, long cursor) {
+    static Delivery hello(String serverId, long cursor, long liveAt) {
       var data = new LinkedHashMap<String, Object>();
       data.put(WireSchema.FIELD, WireSchema.VERSION);
       data.put("server_id", serverId);
       data.put("cursor", cursor);
+      data.put("live_at", liveAt);
       data.put("heartbeat_seconds", MessagingLimits.STREAM_HEARTBEAT.toSeconds());
       return control("hello", data);
     }

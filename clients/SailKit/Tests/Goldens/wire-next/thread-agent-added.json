@@ -38,6 +38,9 @@
       "title": "Release check",
       "visibility": "channel"
     },
+    "headers": {
+      "seq": "36"
+    },
     "status": 200
   }
 }

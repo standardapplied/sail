@@ -13,9 +13,12 @@ import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.config.YamlUtil;
 import java.net.http.HttpResponse;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -684,6 +687,101 @@ class MessagingRouterTest {
       assertEquals(429, second.statusCode());
       assertEquals("rate_limited", errorCode(second));
     }
+  }
+
+  @Test
+  void everyRouteAnswersTheCursorItsAnswerIsTrueAtAndACommandSentAgainTheCurrentOne()
+      throws Exception {
+    fixture.addProject("app", List.of("claude-code", "codex"));
+    var asked = new HashSet<String>();
+    var channels = "/v1/channels";
+    var channel =
+        channels
+            + "/"
+            + positioned(
+                    asked,
+                    "POST",
+                    channels,
+                    channels,
+                    ada,
+                    Map.of("client_id", "c1", "name", "app"))
+                .get("id");
+    var members = channel + "/members";
+    var inChannel = "/v1/channels/{channel}";
+    positioned(asked, "POST", inChannel + "/members", members, ada, Map.of("id", bob.id()));
+    positioned(asked, "GET", "/v1/me", "/v1/me", bob, null);
+    positioned(asked, "GET", inChannel + "/members", members, bob, null);
+    var thread =
+        "/v1/threads/"
+            + positioned(
+                    asked,
+                    "POST",
+                    inChannel + "/threads",
+                    channel + "/threads",
+                    ada,
+                    Map.of("client_id", "t1", "title", "First", "text", "one"))
+                .get("id");
+    var inThread = "/v1/threads/{thread}";
+    positioned(asked, "GET", inChannel + "/threads", channel + "/threads", bob, null);
+    positioned(asked, "GET", inThread, thread, bob, null);
+    var post = Map.<String, Object>of("client_id", "m2", "text", "two", "when", "now");
+    positioned(asked, "POST", inThread + "/messages", thread + "/messages", ada, post);
+    positioned(asked, "GET", inThread + "/messages", thread + "/messages", bob, null);
+    positioned(asked, "POST", inThread + ":read", thread + ":read", bob, Map.of("seq", 1));
+    positioned(asked, "POST", inChannel + ":read", channel + ":read", bob, null);
+    var bobId = Map.<String, Object>of("id", bob.id());
+    positioned(asked, "POST", inThread + "/participants", thread + "/participants", ada, bobId);
+    var agent = Map.<String, Object>of("id", "claude-code");
+    positioned(asked, "POST", inThread + "/agents", thread + "/agents", bob, agent);
+    var direct = Map.<String, Object>of("direct", "owner");
+    positioned(asked, "PUT", inThread + "/direct", thread + "/direct", ada, direct);
+    positioned(
+        asked, "DELETE", inThread + "/agents/{id}", thread + "/agents/claude-code", ada, null);
+    positioned(
+        asked,
+        "DELETE",
+        inThread + "/participants/{id}",
+        thread + "/participants/" + bob.id(),
+        ada,
+        null);
+    positioned(asked, "DELETE", inChannel + "/members/{id}", members + "/" + bob.id(), ada, null);
+
+    assertEquals(messagingRoutes(), asked);
+  }
+
+  /**
+   * Sends the call and holds its answer to the log's position, then a command once more, which
+   * writes nothing and answers the position as it stands.
+   */
+  private Map<String, Object> positioned(
+      Set<String> asked,
+      String method,
+      String pattern,
+      String path,
+      MessagingServerFixture.Caller caller,
+      Map<String, Object> body)
+      throws Exception {
+    var log = fixture.stores().streamLog();
+    var before = log.position();
+    var first = fixture.send(method, path, caller.token(), body);
+    assertEquals(2, first.statusCode() / 100, method + " " + pattern);
+    assertEquals(Long.toString(log.position()), seq(first), method + " " + pattern);
+    if (!"GET".equals(method)) {
+      assertTrue(log.position() > before, method + " " + pattern + " writes to the stream");
+      var again = fixture.send(method, path, caller.token(), body);
+      assertEquals(Long.toString(log.position()), seq(again), method + " " + pattern + " again");
+      assertEquals(seq(first), seq(again), method + " " + pattern + " again writes nothing");
+    }
+    asked.add(method + " " + pattern);
+    return first.body().isEmpty() ? Map.of() : YamlUtil.parseMap(first.body());
+  }
+
+  private Set<String> messagingRoutes() {
+    return fixture.server().tables().stream()
+        .filter(MessagingRouter.class::isInstance)
+        .flatMap(table -> table.routes().stream())
+        .map(route -> route.method() + " " + route.pattern())
+        .collect(Collectors.toSet());
   }
 
   @Test

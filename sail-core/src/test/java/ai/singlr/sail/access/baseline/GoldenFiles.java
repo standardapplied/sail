@@ -70,7 +70,7 @@ public final class GoldenFiles {
   }
 
   /** The files {@code directory} holds, by name; none when it is not there. */
-  static SortedMap<String, String> read(Path directory) {
+  public static SortedMap<String, String> read(Path directory) {
     var files = new TreeMap<String, String>();
     if (!Files.isDirectory(directory)) {
       return files;

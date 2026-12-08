@@ -177,6 +177,8 @@ class StreamModelTest {
     private final String personId;
     private StreamConnection connection;
     private long cursor;
+    private long liveAt;
+    private long replayPages;
     private boolean initialized;
     private boolean offTheRoster;
     private final Map<String, LocalChannel> localChannels = new HashMap<>();
@@ -209,6 +211,10 @@ class StreamModelTest {
       }
       var opened = hub.open(log, personId, CREDENTIAL, Optional.of(Long.toString(cursor)));
       assertEquals(false, opened.reset(), label + " should never reset within the test window");
+      assertEquals(cursor, opened.cursor(), label + " starts after the cursor it asked for");
+      assertEquals(log.position(), opened.liveAt(), label + " replays to the log's position");
+      liveAt = opened.liveAt();
+      replayPages = StreamHubTest.replayPages(opened);
       connection = opened.connection();
     }
 
@@ -235,6 +241,7 @@ class StreamModelTest {
       }
       var receivedWords = new ArrayList<WordsKey>();
       while (connection.pending()) {
+        var replaying = replayPages-- > 0;
         var batch = connection.next().orElseThrow();
         for (var delivery : batch) {
           var event = delivery.event();
@@ -249,6 +256,10 @@ class StreamModelTest {
           assertTrue(
               event.seq() > cursor,
               when + " " + label + ": seq " + event.seq() + " must exceed cursor " + cursor);
+          assertEquals(
+              replaying,
+              event.seq() <= liveAt,
+              when + " " + label + ": seq " + event.seq() + " against live_at " + liveAt);
           checkAccessInvariant(when, event);
           cursor = event.seq();
           apply(event);

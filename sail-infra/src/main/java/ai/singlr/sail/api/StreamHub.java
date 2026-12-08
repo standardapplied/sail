@@ -43,8 +43,12 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
     }
   }
 
-  /** A newly opened stream connection together with the cursor and reset decision from its open. */
-  public record Opened(StreamConnection connection, long cursor, boolean reset, long position) {}
+  /**
+   * A newly opened stream connection with the cursor it starts after, whether the cursor it asked
+   * for was refused, and {@code liveAt}, the log's position read as the connection was registered:
+   * its replay runs to there and everything later is offered to it live.
+   */
+  public record Opened(StreamConnection connection, long cursor, boolean reset, long liveAt) {}
 
   private final Limits limits;
   private final ConcurrentHashMap<String, Set<StreamConnection>> byChannel =

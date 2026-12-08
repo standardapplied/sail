@@ -154,9 +154,11 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
   }
 
   private void writeOpening(OutputStream out, StreamHub.Opened opened) throws IOException {
-    var hello = StreamConnection.Delivery.hello(stores.channels().serverId(), opened.cursor());
+    var hello =
+        StreamConnection.Delivery.hello(
+            stores.channels().serverId(), opened.cursor(), opened.liveAt());
     if (opened.reset()) {
-      writeBatch(out, List.of(hello, StreamConnection.Delivery.reset(opened.position())));
+      writeBatch(out, List.of(hello, StreamConnection.Delivery.reset(opened.liveAt())));
     } else {
       writeBatch(out, List.of(hello));
     }

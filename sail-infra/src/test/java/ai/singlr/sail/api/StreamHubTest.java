@@ -45,7 +45,7 @@ import org.junit.jupiter.api.Timeout;
 class StreamHubTest {
 
   private static final long OPEN_STATEMENTS = 5L;
-  private static final long POST_MESSAGE_STATEMENTS = 9L;
+  private static final long POST_MESSAGE_STATEMENTS = 10L;
 
   private static final String CREDENTIAL = "credential";
   private static final Duration WAIT = Duration.ofSeconds(10);
@@ -357,7 +357,7 @@ class StreamHubTest {
   }
 
   @Test
-  void singleThreadedJoinDeliversEveryVisibleSeqOnceAcrossPagesAndLiveCommits() {
+  void everySeqUpToLiveAtArrivesByReplayAndEveryLaterOneLiveWithNoGapAndNoneTwice() {
     var ch = channels.createChannel(ada, "c1", "app").value();
     var thread =
         threads
@@ -370,27 +370,50 @@ class StreamHubTest {
           ada, thread.id(), "pre-" + i, "pre " + i, ThreadStore.ReplyWhen.NOW, List.of());
     }
 
+    var atOpen = log.position();
+    var offeredAtOpen = hub.offered();
     var opened = hub.open(log, ada, CREDENTIAL, Optional.of("0"));
     var conn = opened.connection();
-    var seen = new ArrayList<Long>();
+    assertEquals(0L, opened.cursor());
+    assertEquals(atOpen, opened.liveAt(), "the replay runs to the position read at the open");
+    assertEquals(2L, replayPages(opened));
+    var replayed = new ArrayList<Long>();
+    var live = new ArrayList<Long>();
 
     threads.postMessage(
         ada, thread.id(), "live-before-p1", "live 1", ThreadStore.ReplyWhen.NOW, List.of());
-    seen.addAll(seqsOf(next(conn).orElseThrow()));
+    replayed.addAll(seqsOf(next(conn).orElseThrow()));
 
     threads.postMessage(
         ada, thread.id(), "live-between", "live 2", ThreadStore.ReplyWhen.NOW, List.of());
-    seen.addAll(seqsOf(next(conn).orElseThrow()));
+    replayed.addAll(seqsOf(next(conn).orElseThrow()));
 
     threads.postMessage(
         ada, thread.id(), "live-after-p2", "live 3", ThreadStore.ReplyWhen.NOW, List.of());
     while (conn.pending()) {
-      seen.addAll(seqsOf(next(conn).orElseThrow()));
+      live.addAll(seqsOf(next(conn).orElseThrow()));
     }
 
-    var lastSeq = log.position();
-    assertEquals(LongStream.rangeClosed(1L, lastSeq).boxed().toList(), seen);
+    assertEquals(LongStream.rangeClosed(1L, opened.liveAt()).boxed().toList(), replayed);
+    assertEquals(
+        LongStream.rangeClosed(opened.liveAt() + 1L, log.position()).boxed().toList(), live);
+    assertEquals(3L, hub.offered() - offeredAtOpen, "only what came after the open was offered");
     hub.unregister(conn);
+
+    var caughtUp = hub.open(log, ada, CREDENTIAL, Optional.of(Long.toString(log.position())));
+    assertEquals(caughtUp.cursor(), caughtUp.liveAt(), "nothing to replay: live at once");
+    assertEquals(0L, replayPages(caughtUp));
+    assertFalse(caughtUp.connection().pending());
+    hub.unregister(caughtUp.connection());
+  }
+
+  /**
+   * How many of {@code opened}'s first batches are pages of its replay: {@code next()} reads one
+   * page of at most {@link MessagingLimits#STREAM_PAGE} positions a call until the replay has run
+   * from the cursor to {@code liveAt}, and only then hands out what was offered live.
+   */
+  static long replayPages(StreamHub.Opened opened) {
+    return Math.ceilDiv(opened.liveAt() - opened.cursor(), (long) MessagingLimits.STREAM_PAGE);
   }
 
   @Test

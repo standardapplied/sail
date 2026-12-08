@@ -474,8 +474,8 @@ class MentionsTest {
 
     var eventsBeforeAdd = ChannelStoreTest.eventCount(db);
     var added = threads.addAgent(bob, thread.id(), "claude-code");
-    assertEquals("claude-code", added.agent());
-    assertEquals(activityBefore, added.activity(), "addAgent does not move activity");
+    assertEquals("claude-code", added.value().agent());
+    assertEquals(activityBefore, added.value().activity(), "addAgent does not move activity");
     assertEquals(eventsBeforeAdd + 1, ChannelStoreTest.eventCount(db));
     assertEquals("thread.changed", ChannelStoreTest.readEvents(db).getLast().get("type"));
 
@@ -522,29 +522,30 @@ class MentionsTest {
     assertEquals(eventsBeforeDirect, ChannelStoreTest.eventCount(db), "unchanged writes nothing");
 
     var ownerOnly = threads.setDirect(ada, thread.id(), ThreadStore.Direct.OWNER);
-    assertEquals(ThreadStore.Direct.OWNER, ownerOnly.direct());
-    assertEquals(activityBefore, ownerOnly.activity(), "setDirect does not move activity");
+    assertEquals(ThreadStore.Direct.OWNER, ownerOnly.value().direct());
+    assertEquals(activityBefore, ownerOnly.value().activity(), "setDirect does not move activity");
     assertEquals(eventsBeforeDirect + 1, ChannelStoreTest.eventCount(db));
 
     var eventsBeforeRemove = ChannelStoreTest.eventCount(db);
     var removedWrong = threads.removeAgent(ada, thread.id(), "codex");
-    assertEquals("claude-code", removedWrong.agent());
+    assertEquals("claude-code", removedWrong.value().agent());
     assertEquals(eventsBeforeRemove, ChannelStoreTest.eventCount(db));
 
     var removed = threads.removeAgent(ada, thread.id(), "claude-code");
-    assertNull(removed.agent());
-    assertEquals(ThreadStore.Direct.OWNER, removed.direct(), "direct survives agent removal");
-    assertEquals(activityBefore, removed.activity(), "removeAgent does not move activity");
+    assertNull(removed.value().agent());
+    assertEquals(
+        ThreadStore.Direct.OWNER, removed.value().direct(), "direct survives agent removal");
+    assertEquals(activityBefore, removed.value().activity(), "removeAgent does not move activity");
     assertEquals(eventsBeforeRemove + 1, ChannelStoreTest.eventCount(db));
 
     threads.removeAgent(ada, thread.id(), "claude-code");
     assertEquals(eventsBeforeRemove + 1, ChannelStoreTest.eventCount(db));
 
     var backToParticipants = threads.setDirect(ada, thread.id(), ThreadStore.Direct.PARTICIPANTS);
-    assertNull(backToParticipants.agent());
-    assertEquals(ThreadStore.Direct.PARTICIPANTS, backToParticipants.direct());
+    assertNull(backToParticipants.value().agent());
+    assertEquals(ThreadStore.Direct.PARTICIPANTS, backToParticipants.value().direct());
     var reAdded = threads.addAgent(ada, thread.id(), "claude-code");
-    assertEquals(ThreadStore.Direct.PARTICIPANTS, reAdded.direct());
+    assertEquals(ThreadStore.Direct.PARTICIPANTS, reAdded.value().direct());
 
     assertEquals(
         "Thread not found.",

@@ -20,7 +20,7 @@
         "seq": 2,
         "text": "Tests are green."
       },
-      "last_read_seq": 1,
+      "last_read_seq": 0,
       "owner": "fde_00000000000000000000000000000001",
       "participants": [
         "fde_00000000000000000000000000000001",
@@ -31,7 +31,7 @@
       "visibility": "channel"
     },
     "headers": {
-      "seq": "8"
+      "seq": "7"
     },
     "status": 200
   }

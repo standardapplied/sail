@@ -28,6 +28,9 @@
       "text": "Check the build with Bob.",
       "thread_id": "00000000-0000-7000-8000-000000000007"
     },
+    "headers": {
+      "seq": "34"
+    },
     "status": 201
   }
 }

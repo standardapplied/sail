@@ -1,0 +1,28 @@
+{
+  "request": {
+    "body": {
+      "client_id": "msg-2",
+      "text": "Tests are green.",
+      "when": "now"
+    },
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000002/messages"
+  },
+  "response": {
+    "body": {
+      "at": "2026-11-11T09:00:00.656Z",
+      "author": "fde_00000000000000000000000000000001",
+      "client_id": "msg-2",
+      "id": "00000000-0000-7000-8000-000000000002.2",
+      "kind": "text",
+      "schema_version": 1,
+      "seq": 2,
+      "text": "Tests are green.",
+      "thread_id": "00000000-0000-7000-8000-000000000002"
+    },
+    "headers": {
+      "seq": "7"
+    },
+    "status": 201
+  }
+}

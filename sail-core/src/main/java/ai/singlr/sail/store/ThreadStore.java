@@ -407,7 +407,7 @@ public final class ThreadStore {
                         prior.id(),
                         personId)
                     : Optional.<Thread>empty())
-                .map(seen -> new Created<>(seen, false))
+                .map(seen -> new Created<>(seen, false, streamLog.position()))
                 .orElseThrow(
                     () ->
                         new MessagingConflictException(
@@ -497,11 +497,11 @@ public final class ThreadStore {
               threadId,
               personId);
           db.execute(ADVANCE_UNREAD_ABOVE_SQL, channelId, personId, activity);
-          return new Created<>(draft.withActivity(activity), true);
+          return new Created<>(draft.withActivity(activity), true, streamLog.position());
         });
   }
 
-  public Thread addParticipant(String personId, String threadId, String memberToAddId) {
+  public Positioned<Thread> addParticipant(String personId, String threadId, String memberToAddId) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);
     MessagingLimits.requirePersonId(memberToAddId, "Member id");
@@ -521,7 +521,7 @@ public final class ThreadStore {
                 "Person '" + memberToAddId + "' is not a current member of the channel.");
           }
           if (thread.participants().contains(memberToAddId)) {
-            return thread;
+            return new Positioned<>(thread, streamLog.position());
           }
           var updated =
               thread.withParticipants(
@@ -530,7 +530,8 @@ public final class ThreadStore {
                       .toList());
           var now = DateTimeUtils.now();
           if (thread.visibility() == Visibility.RESTRICTED) {
-            return addRestrictedParticipant(updated, memberToAddId, now);
+            return new Positioned<>(
+                addRestrictedParticipant(updated, memberToAddId, now), streamLog.position());
           }
           var since =
               streamLog.append(
@@ -539,7 +540,7 @@ public final class ThreadStore {
                   StreamLog.threadObject(updated, false),
                   now);
           db.execute(INSERT_PARTICIPANT_SQL, threadId, memberToAddId, since);
-          return updated;
+          return new Positioned<>(updated, streamLog.position());
         });
   }
 
@@ -562,7 +563,8 @@ public final class ThreadStore {
     return moved;
   }
 
-  public Thread removeParticipant(String personId, String threadId, String memberToRemoveId) {
+  public Positioned<Thread> removeParticipant(
+      String personId, String threadId, String memberToRemoveId) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);
     MessagingLimits.requirePersonId(memberToRemoveId, "Member id");
@@ -578,7 +580,7 @@ public final class ThreadStore {
               threadId,
               memberToRemoveId);
           if (db.changes() == 0) {
-            return thread;
+            return new Positioned<>(thread, streamLog.position());
           }
           var updated = thread.withParticipants(participantsOf(threadId));
           var now = DateTimeUtils.now();
@@ -596,7 +598,7 @@ public final class ThreadStore {
                 StreamLog.threadObject(updated, false),
                 now);
           }
-          return updated;
+          return new Positioned<>(updated, streamLog.position());
         });
   }
 
@@ -625,7 +627,7 @@ public final class ThreadStore {
         });
   }
 
-  public Thread addAgent(String personId, String threadId, String agent) {
+  public Positioned<Thread> addAgent(String personId, String threadId, String agent) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);
     MessagingLimits.requirePersonId(agent, "Agent id");
@@ -633,7 +635,7 @@ public final class ThreadStore {
         () -> {
           var thread = access.requireThread(personId, threadId);
           if (agent.equals(thread.agent())) {
-            return thread;
+            return new Positioned<>(thread, streamLog.position());
           }
           if (!ChannelAgents.offered(db, thread.channelId()).contains(agent)) {
             throw new IllegalArgumentException(
@@ -643,11 +645,11 @@ public final class ThreadStore {
             throw ChannelAgents.alreadyHas(thread.agent());
           }
           db.execute(SET_AGENT_SQL, agent, threadId);
-          return announceThreadChanged(personId, threadId);
+          return new Positioned<>(announceThreadChanged(personId, threadId), streamLog.position());
         });
   }
 
-  public Thread removeAgent(String personId, String threadId, String agent) {
+  public Positioned<Thread> removeAgent(String personId, String threadId, String agent) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);
     MessagingLimits.requirePersonId(agent, "Agent id");
@@ -658,14 +660,14 @@ public final class ThreadStore {
             throw new MessagingRefusedException("Only the thread's owner takes its agent out.");
           }
           if (!agent.equals(thread.agent())) {
-            return thread;
+            return new Positioned<>(thread, streamLog.position());
           }
           db.execute(SET_AGENT_SQL, null, threadId);
-          return announceThreadChanged(personId, threadId);
+          return new Positioned<>(announceThreadChanged(personId, threadId), streamLog.position());
         });
   }
 
-  public Thread setDirect(String personId, String threadId, Direct direct) {
+  public Positioned<Thread> setDirect(String personId, String threadId, Direct direct) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);
     if (direct == null) {
@@ -679,10 +681,10 @@ public final class ThreadStore {
                 "Only the thread's owner says who directs its agent.");
           }
           if (thread.direct() == direct) {
-            return thread;
+            return new Positioned<>(thread, streamLog.position());
           }
           db.execute("UPDATE threads SET direct = ?1 WHERE id = ?2", direct.wire(), threadId);
-          return announceThreadChanged(personId, threadId);
+          return new Positioned<>(announceThreadChanged(personId, threadId), streamLog.position());
         });
   }
 
@@ -738,7 +740,7 @@ public final class ThreadStore {
             if (Objects.equals(prior.text(), text)
                 && prior.replyWhen() == when
                 && prior.mentions().equals(cleanMentions)) {
-              return new Created<>(prior, false);
+              return new Created<>(prior, false, streamLog.position());
             }
             throw new MessagingConflictException(
                 "Client id '" + clientId + "' was already used for another message.");
@@ -798,11 +800,11 @@ public final class ThreadStore {
                 StreamLog.threadObject(updated, false),
                 now);
           }
-          return new Created<>(message, true);
+          return new Created<>(message, true, streamLog.position());
         });
   }
 
-  public Thread readThread(String personId, String threadId, long seq) {
+  public Positioned<Thread> readThread(String personId, String threadId, long seq) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);
     MessagingLimits.requirePositiveSeq(seq, "seq");
@@ -814,7 +816,7 @@ public final class ThreadStore {
                 "Read seq must be between 1 and " + thread.last().seq() + ".");
           }
           if (seq <= thread.lastReadSeq()) {
-            return thread;
+            return new Positioned<>(thread, streamLog.position());
           }
           db.execute(UPSERT_THREAD_READ_SQL, threadId, personId, seq);
           var updated = thread.withLastReadSeq(seq);
@@ -825,7 +827,7 @@ public final class ThreadStore {
                   StreamLog.threadObject(updated, true),
                   DateTimeUtils.now());
           db.execute(ADVANCE_UNREAD_ABOVE_SQL, thread.channelId(), personId, eventSeq);
-          return updated;
+          return new Positioned<>(updated, streamLog.position());
         });
   }
 

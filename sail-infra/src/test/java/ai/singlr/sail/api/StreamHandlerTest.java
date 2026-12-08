@@ -130,6 +130,8 @@ class StreamHandlerTest {
                 meServerId,
                 "cursor",
                 (int) pos,
+                "live_at",
+                (int) pos,
                 "heartbeat_seconds",
                 15),
             hello.json());
@@ -156,6 +158,7 @@ class StreamHandlerTest {
         var hello = resumed.nextFrame(WAIT);
         assertEquals("hello", hello.event());
         assertEquals((int) (latestPos - 2L), hello.json().get("cursor"));
+        assertEquals((int) latestPos, hello.json().get("live_at"), "the replay runs to here");
         var f1 = resumed.nextFrame(WAIT);
         var f2 = resumed.nextFrame(WAIT);
         assertEquals(Long.toString(latestPos - 1L), f1.id());

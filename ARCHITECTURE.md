@@ -6284,15 +6284,20 @@ does. The router finds the person the credential acts for as the preferences do
 The JDK's server picks the context with the longest matching prefix, so `ApiRouter` is mounted at
 `/v1/me/` as well and keeps `/v1/me/preferences`. Both routers answer through `ApiExchange` (the
 refusal ladder and the response writer). The shapes are WIRE.md's, and each call has a recorded
-example (`WireGoldensTest`): in `clients/SailKit/Tests/Goldens/wire/` when the apps' kit makes or
-decodes it, which the kit's own test holds that folder to, and in `wire-next/` until then (every
-stream frame, `GET /v1/threads/{t}`, the two-page `channel-threads`, and the agent and mention
-examples today). The pull request that
-teaches the kit an example moves its file. Five examples are in both today (`channel-threads`,
-`thread-created`, `thread-participant-added`, `thread-participant-removed`, `thread-read`): the kit's
-test still holds `wire/` to a thread with no `activity`, so `WireGoldensTest` checks `wire/` against
-the answer with that one key taken out and `wire-next/` against the answer as it is sent, until the
-kit's test reads `activity`.
+example (`WireGoldensTest`), all from one run of one scenario, so their cursors are in one order:
+in `clients/SailKit/Tests/Goldens/wire/` when the apps' kit makes or decodes it, which the kit's
+own test holds that folder to, and in `wire-next/` until then. An answer's `Seq` header is recorded
+as `response.headers.seq`. The test lists no example: it reads the two folders
+(`WireGoldensTest.place`). An example only `wire/` holds is checked there; every other one is
+checked in `wire-next/`, a new one included, so an example in neither folder fails, and so does a
+file in either that the scenario does not produce. A name in both is an example the server now
+sends otherwise than the kit reads it: `wire-next/` holds it as sent and the `wire/` copy is the
+kit's, left as it is and no longer compared with the server's answer. The pull request that teaches
+the kit an example moves its file over, and touches no Java. Eleven are in both today: the five
+whose thread carries `activity` (`channel-threads`, `thread-created`, `thread-participant-added`,
+`thread-participant-removed`, `thread-read`) and the six commands whose only difference is their
+`Seq` (`channel-created`, `channel-member-added`, `channel-member-removed`, `channel-read`,
+`message-posted`, `message-posted-again`).
 
 | Call | Answers |
 |---|---|
@@ -6310,9 +6315,14 @@ kit's test reads `activity`.
 | `GET /v1/threads/{t}/messages?before_seq=&limit=` | a page, newest first |
 | `POST /v1/threads/{t}/messages` `{client_id, text, when, mentions?}` | `201` the message; any agent joined by a mention joins in the same transaction |
 
-Every `GET` answers with the header `Seq`: the newest `stream_events.seq`, read in the same
-snapshot as the data, from `sqlite_sequence` rather than the table, so a log trimmed to nothing
-does not go back to 0. A create sent again with the same `client_id` and the same body answers
+Every answer but a refusal carries the header `Seq`, the newest `stream_events.seq`
+(`StreamLog.position`), read from `sqlite_sequence` rather than the table, so a log trimmed to
+nothing does not go back to 0. A `GET` reads it in the same snapshot as its data. A command reads
+it in its own write transaction after its last write (`Positioned`, `Created.seq`): the position
+its own events left, or the one it found when it wrote nothing, as a create sent again does. It is
+never read after the commit, where another writer's event could already be counted
+(`CommandPositionTest` commits one there; `MessagingRouterTest` holds every route of the table to
+the header). A create sent again with the same `client_id` and the same body answers
 `200` with the same object and writes nothing; with another body, `409`; and once its creator no longer sees what it made, it is
 never handed back. A body field no call reads is refused (`422`).
 The bounds are named once, in `MessagingLimits`: pages of 50, at most 100; a title of 200
@@ -6426,8 +6436,11 @@ and resolving the calling person through the same `MessagingEndpoints.personId`.
 where to resume with the `Last-Event-ID` header when present, otherwise the `after` query
 parameter; with neither, the stream starts at the current position with no reset. Every accepted
 connection sends `event: hello` first
-(`{"schema_version": 1, "server_id", "cursor", "heartbeat_seconds": 15}`, with the same `server_id`
-`GET /v1/me` answers). A cursor that is not a plain non-negative decimal integer, is greater than
+(`{"schema_version": 1, "server_id", "cursor", "live_at", "heartbeat_seconds": 15}`, with the same
+`server_id` `GET /v1/me` answers). `live_at` is the cursor the connection's replay runs to
+(`StreamHub.Opened.liveAt`, the position `StreamLog.open` read as it registered the connection),
+and equals `cursor` when there is nothing to replay. Only `scope: "all"` resets are sent: nothing
+produces one for a channel or a thread. A cursor that is not a plain non-negative decimal integer, is greater than
 the current position, or is below the log's floor is answered with `event: reset`
 (`{"schema_version": 1, "scope": "all", "cursor": <position>}`) and continues from the position;
 malformed cursor text never answers `400` or throws. Each durable change is `event: change`,
@@ -6451,7 +6464,10 @@ offered to: a person-targeted row goes to `byPerson.get(person)`, a restricted t
 `byChannel.get(channel)`. `StreamLog.open` reads the position, floor and active channel ids inside
 one `db.read` snapshot and calls `StreamHub.register` before releasing the connection lock, so no
 commit or publication can fall between reading the position and subscribing: catch-up reads
-`<= position` and live offers arrive strictly `> position`, with no gap and no duplicate.
+`<= position` and live offers arrive strictly `> position`, with no gap and no duplicate
+(`StreamHubTest.everySeqUpToLiveAtArrivesByReplayAndEveryLaterOneLiveWithNoGapAndNoneTwice`, and
+`StreamModelTest` on every delivery of every seed). That position is what `hello` sends as
+`live_at`.
 
 #### The delivery rule
 
@@ -6658,33 +6674,34 @@ next read or post (with direct messages that walk will need its own bound).
 
 Counted in statements on the connection (`Sqlite.statements()`, `BEGIN` and `COMMIT` included) and
 read from the plans of the very SQL the stores run (`MessagingCeilingsTest`, `StreamLogTest`,
-`StreamHubTest`):
+`StreamHubTest`). Every command's count includes the one read of the position its answer carries as
+`Seq` (`StreamLog.POSITION_SQL`, one row of `sqlite_sequence`):
 
 | Call | Statements | Held to |
 |---|---|---|
-| post a message | 9 | one write transaction; the same on a thread of 2 and of 5,001 messages, for channel-visible and restricted threads, with a hub listening and connections open; no scan; `messages` read only through the `client_id` index; the event row and publication gone with a rolled-back post |
-| post a message mentioning 2 active members | 10 | one extra `json_each` membership query; the same on a thread of 2 and of 5,001 messages; no scan |
-| post a message mentioning an agent that joins | 15 | adds the offered-agent lookup, `threads` update and `thread.changed` event in the same transaction; the same on 2 and 5,001 messages; no scan |
-| post a message mentioning the agent already taking part | 12 | the same on 2 and 5,001 messages; no scan |
-| start a thread | 12 | one of them reads the position its `thread.added` carries as `activity` (`StreamLog.appendMoving`); the same after 0 and 40 earlier threads |
-| add someone to a restricted thread | 10 | one of them reads the position its `thread.changed` carries; a channel-visible thread's takes 6 and reads none |
-| `addAgent` | 8 | the same on 2 and 5,001 messages; no scan |
-| `removeAgent` | 6 | the same on 2 and 5,001 messages; no scan |
-| `setDirect` | 6 | the same on 2 and 5,001 messages; no scan |
+| post a message | 10 | one write transaction; the same on a thread of 2 and of 5,001 messages, for channel-visible and restricted threads, with a hub listening and connections open; no scan; `messages` read only through the `client_id` index; the event row and publication gone with a rolled-back post |
+| post a message mentioning 2 active members | 11 | one extra `json_each` membership query; the same on a thread of 2 and of 5,001 messages; no scan |
+| post a message mentioning an agent that joins | 16 | adds the offered-agent lookup, `threads` update and `thread.changed` event in the same transaction; the same on 2 and 5,001 messages; no scan |
+| post a message mentioning the agent already taking part | 13 | the same on 2 and 5,001 messages; no scan |
+| start a thread | 13 | one of them reads the position its `thread.added` carries as `activity` (`StreamLog.appendMoving`); the same after 0 and 40 earlier threads |
+| add someone to a restricted thread | 11 | one of them reads the position its `thread.changed` carries; a channel-visible thread's takes 7 |
+| `addAgent` | 9 | the same on 2 and 5,001 messages; no scan |
+| `removeAgent` | 7 | the same on 2 and 5,001 messages; no scan |
+| `setDirect` | 7 | the same on 2 and 5,001 messages; no scan |
 | `mayDirect` | 3 | one read snapshot, one query (`MessagingAccess.THREAD_DIRECT_SQL`); the same on 2 and 5,001 messages; no scan |
 | `StreamLog.whoReads` | 3 | one read snapshot, one query (`MessagingAccess.THREAD_AUDIENCE_SQL`); the same for channel-visible and restricted threads on 2 and 5,001 messages; no scan |
 | a page of threads | 5 | the same for 1 row and 100; one query for the page, by `(channel_id, activity)`, with no scan and no sort |
 | `GET /v1/threads/{t}` | 4 | the same on a thread of 2 and of 5,001 messages; one query (`MessagingAccess.THREAD_DETAIL_SQL`) plus position in one read snapshot; no scan, no sort |
 | a page of messages | 5 | the same for 1 row and 100; one range read of the table's key |
 | `GET /v1/me` | 5 | the same for 1 channel and 200; over HTTP, where the credential and the person are read first, the same count for 1 and 200 too (`MessagingRouterTest`) |
-| read a thread | 6 | no scan, no sort |
-| read a channel | 6, and 2 rows written (the mark, the event) | the same for 1 unread thread and 100,000 |
+| read a thread | 7, and 4 when it is already read | no scan, no sort |
+| read a channel | 7, and 2 rows written (the mark, the event) | the same for 1 unread thread and 100,000 |
 | `last_read_seq` of a thread active above the mark | inside the page's one query | on a thread of 5,000 messages with 3 unread: a walk of the thread's own key from its newest message; no scan, no sort |
 | `StreamLog.open` | 5 | the same on a log of 10 and of 5,000 rows; reads position, floor and active channels in one read snapshot; no scan (`StreamLogTest`) |
 | `StreamLog.page` | 1 | the same on a log of 10 and of 5,000 rows; searches `stream_events` by integer primary key range (`STREAM_PAGE` span) and checks `channel_members`, `threads` and `thread_participants` by key; no scan, no sort (`StreamLogTest`) |
 | reconnect with a recent cursor (`after = position - 3`) | 7 (`open`, 1 page, the floor asked again) | sends exactly 3 events on a log of thousands (`StreamHubTest`) |
 | remove a person from the roster | 12 + 1 for each channel they are an active member of | 12 in no channel, 15 in 3, 52 in 40; the same 15 with 2,000 members and 2,000 messages in each of the 3; the memberships read by key with no scan (`MessagingCeilingsTest`) |
-| stream fan-out of one post | 9 statements (`postMessage`), `hub.offered()` +3 | with 500 connections in other channels and 3 in this one, for both channel-visible and restricted threads; rolled-back write publishes nothing (`StreamHubTest`) |
+| stream fan-out of one post | 10 statements (`postMessage`), `hub.offered()` +3 | with 500 connections in other channels and 3 in this one, for both channel-visible and restricted threads; rolled-back write publishes nothing (`StreamHubTest`) |
 
 `MessagingLoadIT` fills a database (1,000,000 messages in 20,000 threads in CI; 10,000,000 in
 200,000 by hand, the command in its Javadoc) and holds the same counts and plans on it, reporting

@@ -16,7 +16,8 @@ import java.util.Map;
 
 /**
  * Wraps {@link StreamLog}'s single object-to-map encodings into HTTP {@link ApiResponse} envelopes
- * with {@code schema_version}, {@code 201}/{@code 200} status codes and {@code Seq} headers.
+ * with {@code schema_version}, {@code 201}/{@code 200} status codes and, on every answer, the
+ * {@code Seq} header its store call read.
  */
 final class MessagingViews {
 
@@ -35,12 +36,12 @@ final class MessagingViews {
     return positioned(body, positioned.seq());
   }
 
-  static ApiResponse channel(ChannelStore.Channel channel) {
-    return ApiResponse.ok(StreamLog.channelObject(channel));
+  static ApiResponse channel(Positioned<ChannelStore.Channel> positioned) {
+    return positioned(StreamLog.channelObject(positioned.value()), positioned.seq());
   }
 
   static ApiResponse channel(Created<ChannelStore.Channel> result) {
-    return created(StreamLog.channelObject(result.value()), result.created());
+    return created(StreamLog.channelObject(result.value()), result);
   }
 
   static ApiResponse members(Positioned<List<ChannelStore.Member>> positioned) {
@@ -50,7 +51,11 @@ final class MessagingViews {
   }
 
   static ApiResponse member(Created<ChannelStore.Member> result) {
-    return created(StreamLog.memberObject(result.value()), result.created());
+    return created(StreamLog.memberObject(result.value()), result);
+  }
+
+  static ApiResponse memberRemoved(long seq) {
+    return at(ApiResponse.noContent(), seq);
   }
 
   static ApiResponse threads(Positioned<ThreadStore.ThreadPage> positioned) {
@@ -67,12 +72,8 @@ final class MessagingViews {
     return positioned(StreamLog.threadObject(positioned.value(), true), positioned.seq());
   }
 
-  static ApiResponse thread(ThreadStore.Thread thread) {
-    return ApiResponse.ok(StreamLog.threadObject(thread, true));
-  }
-
   static ApiResponse thread(Created<ThreadStore.Thread> result) {
-    return created(StreamLog.threadObject(result.value(), true), result.created());
+    return created(StreamLog.threadObject(result.value(), true), result);
   }
 
   static ApiResponse messages(Positioned<List<ThreadStore.Message>> positioned) {
@@ -82,14 +83,18 @@ final class MessagingViews {
   }
 
   static ApiResponse message(Created<ThreadStore.Message> result) {
-    return created(StreamLog.messageObject(result.value()), result.created());
+    return created(StreamLog.messageObject(result.value()), result);
   }
 
   private static ApiResponse positioned(Map<String, Object> body, long seq) {
-    return ApiResponse.ok(body).withHeader(ChangeFeed.SEQ_HEADER, Long.toString(seq));
+    return at(ApiResponse.ok(body), seq);
   }
 
-  private static ApiResponse created(Map<String, Object> body, boolean created) {
-    return created ? ApiResponse.created(body) : ApiResponse.ok(body);
+  private static ApiResponse created(Map<String, Object> body, Created<?> result) {
+    return at(result.created() ? ApiResponse.created(body) : ApiResponse.ok(body), result.seq());
+  }
+
+  private static ApiResponse at(ApiResponse response, long seq) {
+    return response.withHeader(ChangeFeed.SEQ_HEADER, Long.toString(seq));
   }
 }
