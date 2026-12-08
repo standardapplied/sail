@@ -6049,7 +6049,7 @@ frame fails past 0.1% of its pixels; emoji cells are left out of that and must h
 view's input tests with synthesized events (every suite `swift test list` names, each in its own
 bounded run by `ci/test-suites`, which fails when a listed suite passes no test of its own or a
 test stands outside any suite), the app driven against the local host of this commit's darwin
-`sail` (built once per run by the workflow's `host` job, which both macOS lanes wait for) with its latency budgets and against two control planes that `sail` starts on the runner (the drive waits, at every step, until the view has drawn the
+`sail` (the workflow's `host` job leaves it, built once per set of its inputs, and both macOS lanes wait for that job) with its latency budgets and against two control planes that `sail` starts on the runner (the drive waits, at every step, until the view has drawn the
 screen's text in full; the renderer bench takes 300 full redraws, drawn offscreen with nothing read
 back, on the drawing thread's CPU clock with the wall clock beside it), and the bundle checked on
 every build. With all seven signing secrets (`ci/signing`
@@ -6059,7 +6059,7 @@ is skipped. Goldens are recorded only by the workflow's `record-goldens`
 input, never by a pull request's run. This job and the SailKit jobs run only when `clients/`, the
 workflow, or what the darwin `sail` is built from (the build files and the Java modules' main
 sources) changed (`ci/changes`; a job skipped by `if:` reports success, so no required check waits
-on it). A pull request waits for no Mac on the server's account: its macOS jobs (`host`, SailKit on
+on it). A pull request waits for no Mac on the server's account: its macOS jobs (the darwin `sail`'s, SailKit on
 macOS, the suites, the drive, the shipped app) run only when it touches `clients/`, the workflow
 or `ci/changes` (`ci/changes`' `mac`), so one that changes the server alone runs SailKit on
 Linux, which holds the wire to the recorded goldens, and `SailApp on macOS` passes saying that
@@ -6094,14 +6094,33 @@ job waits for and publishes as `Sail-<version>.zip` with its `.sha256`, once the
 by the artifact's id are the upload's digest. A release without the signing secrets fails at the
 app's first step rather than publish an unsigned app, and so publishes nothing. The check also
 asserts the binary's version is the tag's and its minimum macOS no newer than the app's
-`LSMinimumSystemVersion` (`ci/check min-macos`, which every PR's `host` job runs too). The job that
-builds this commit's darwin `sail` (`host`), the SailKit jobs and the drive do not run in a release:
+`LSMinimumSystemVersion` (`ci/check min-macos`, which `host-build` runs too on every darwin `sail` it builds). The jobs that
+leave this commit's darwin `sail` (`host-lookup`, `host-build`, `host`), the SailKit jobs and the drive do not run in a release:
 the same commit's Clients run on main drives it (a release does not wait for that run), and the drive's timing judgements must not cost a release its
 app; the bundled `sail`'s own check under the hardened runtime still runs. Every macOS job runs on
 macOS 15, never `macos-latest`: a binary takes its build image's macOS as its minimum, and 15 is
-the oldest the app supports. `host` runs on Blacksmith's `blacksmith-6vcpu-macos-15` (an M4 whose
+the oldest the app supports. `host-build` runs on Blacksmith's `blacksmith-6vcpu-macos-15` (an M4 whose
 macOS 15 image follows GitHub's), where the native image builds in about 70 s instead of 5 to 6.5
-minutes; it does not run in a release. Every other macOS job (SailKit on macOS, SailKit on iOS,
+minutes; it does not run in a release. It is the workflow's one paid runner ($0.08 a minute), so
+the darwin `sail` is built once per set of its inputs, not once per run, as CI's Linux image is.
+`host-lookup`, on Linux, names the key, everything the binary is built from: the runner's label
+and the build command (both named in that job's `env` alone, the one place to change either), the
+GraalVM build (what `java -version` prints, hashed), the poms, every module's `src/main` and the
+app's `Info.plist`, whose minimum macOS the build is checked against; it then asks whether the
+cache holds a binary under that key. `host-build` runs only when it holds none (the change
+touches one of those inputs, or main has not built them yet): it builds, smoke-tests and uploads
+the binary with its sha256 beside it. `host`, on Linux, is the job the macOS lanes need, and it
+ends with the artifact `sail-darwin-arm64` in place either way: on a hit it restores the binary
+and uploads it, so no Mac is used to obtain it; on a miss the build uploaded it. It fails unless
+the build was skipped exactly when the lookup found the binary and succeeded otherwise, and
+unless the file is not empty, a Mach-O for arm64 by its first eight bytes, and of the sha256 the
+Mac that built and smoke-tested it recorded (no smoke test of a darwin binary runs on Linux).
+Only a push to main saves, from `host`, and only when the Mac's GraalVM is the one the key names:
+GitHub scopes a cache a pull request saves to that pull request's own merge ref and lets every
+pull request restore its base branch's, so no pull request can replace the binary another run
+takes, and the cache grows by one binary of about 28 MB per change of an input on main. Both
+cache steps run on GitHub's own Linux runner: a Blacksmith runner sends `actions/cache` to
+Blacksmith's store, which GitHub's runners do not read. Every other macOS job (SailKit on macOS, SailKit on iOS,
 SailPhone on iOS, and `SailApp on macOS`, which holds the signing and notarization secrets) runs on
 GitHub's `macos-15` runner. A release dispatched from a branch, not a tag, ships no app: the check
 refuses a version that is no tag's, and says so. The app's zip, and its artifact, is named for its

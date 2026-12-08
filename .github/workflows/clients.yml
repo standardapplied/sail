@@ -44,14 +44,92 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The darwin sail of this commit, built once per run as the release builds it, for the macOS
-  # lanes' own local host: a client and the host it is tested against always speak one protocol.
-  host:
-    name: The darwin sail of this commit
+  # The darwin sail of this commit, for the macOS lanes' own local host: a client and the host it
+  # is tested against always speak one protocol. It is built once per set of inputs, not once per
+  # run, as CI's Linux image is (.github/actions/native-binaries), in three jobs.
+  #
+  # `host-lookup`, on Linux, names the key, which is everything the binary is built from: the
+  # runner that builds it and the build command (both named in that job alone), the GraalVM build,
+  # the poms, the Java modules' main sources and resources, and the app's Info.plist, whose minimum
+  # macOS the build is checked against. It asks whether the cache holds a binary under that key.
+  # `host-build` builds it on macOS, smoke-tests it and uploads it with its sha256, as before, only
+  # when the cache holds none: the change touches one of those inputs, or main has not built them
+  # yet. `host`, on Linux, ends with the artifact sail-darwin-arm64 in place either way: on a hit
+  # it restores the binary and uploads it, so no Mac is used to obtain it; on a miss the build
+  # uploaded it. It first checks the file: not empty, a Mach-O for arm64 by its first eight bytes,
+  # and of the sha256 recorded on the Mac that built and smoke-tested it, since no smoke test of a
+  # darwin binary runs on Linux. The macOS lanes need `host` alone, as they did.
+  #
+  # Only a push to main saves, and only from `host`: a pull request's cache would be scoped to its
+  # own merge ref and restored by no other, and main's is restored by every pull request, so none
+  # can replace the binary another run takes and the cache grows by one binary per change of an
+  # input on main, never per pull request. Both cache steps run on GitHub's own Linux runner on
+  # purpose: a Blacksmith runner sends actions/cache to Blacksmith's store, which GitHub's runners
+  # do not read (the build's Maven cache lives there), so a binary saved from the Mac would never
+  # be found.
+  host-lookup:
+    name: The darwin sail, looked for in the cache
     needs: changes
     if: needs.changes.outputs.mac == 'true' && !inputs.release
-    runs-on: blacksmith-6vcpu-macos-15
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The one paid runner of this workflow ($0.08 a minute) and the command it runs, named here
+    # alone: `host-build` takes both from this job's outputs and the key holds both, so another
+    # label or another command builds afresh.
+    env:
+      DARWIN_SAIL_RUNNER: blacksmith-6vcpu-macos-15
+      DARWIN_SAIL_BUILD: mvn -B package -Pnative -pl sail-infra -am -DskipTests -Djacoco.skip=true -Dspotless.check.skip=true
+    outputs:
+      runner: ${{ env.DARWIN_SAIL_RUNNER }}
+      build: ${{ env.DARWIN_SAIL_BUILD }}
+      graalvm: ${{ steps.inputs.outputs.graalvm }}
+      key: ${{ steps.cached.outputs.cache-primary-key }}
+      hit: ${{ steps.cached.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      # The GraalVM the Mac will install, named by what `java -version` prints, which names no
+      # system: `host-build` names its own the same way, and `host` saves nothing unless both agree.
+      - uses: graalvm/setup-graalvm@bef4b0e916c7dd079bf60fb95d49139f67e32c5f # v1
+        with:
+          java-version: '25'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Name the GraalVM build and the build command
+        id: inputs
+        run: |
+          java -version
+          echo "graalvm=$(java -version 2>&1 | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "command=$(sha256sum <<< "$DARWIN_SAIL_BUILD" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Look for the binary built from the same inputs
+        id: cached
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: sail-darwin-arm64
+          key: darwin-sail-${{ env.DARWIN_SAIL_RUNNER }}-${{ steps.inputs.outputs.graalvm }}-${{ steps.inputs.outputs.command }}-${{ hashFiles('**/pom.xml', 'sail-*/src/main/**', 'clients/SailApp/ci/Info.plist') }}
+          lookup-only: true
+
+      - name: Found or to build
+        env:
+          KEY: ${{ steps.cached.outputs.cache-primary-key }}
+          HIT: ${{ steps.cached.outputs.cache-hit }}
+        run: |
+          if [[ $HIT == true ]]; then
+            echo "The darwin sail: found in the cache under $KEY, so no Mac builds it."
+          else
+            echo "The darwin sail: none in the cache under $KEY, so $DARWIN_SAIL_RUNNER builds it."
+          fi
+
+  host-build:
+    name: The darwin sail, built on macOS
+    needs: host-lookup
+    if: needs.host-lookup.outputs.hit != 'true'
+    runs-on: ${{ needs.host-lookup.outputs.runner }}
     timeout-minutes: 30
+    outputs:
+      graalvm: ${{ steps.graalvm.outputs.build }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
@@ -61,12 +139,18 @@ jobs:
           distribution: 'graalvm'
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Name the GraalVM build
+        id: graalvm
+        run: |
+          java -version
+          echo "build=$(java -version 2>&1 | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
       - uses: ./.github/actions/maven-cache
         with:
           kind: native
 
       - name: Build native image
-        run: mvn -B package -Pnative -pl sail-infra -am -DskipTests -Djacoco.skip=true -Dspotless.check.skip=true
+        run: ${{ needs.host-lookup.outputs.build }}
 
       - name: Smoke test
         run: |
@@ -75,13 +159,106 @@ jobs:
           grep -qx 'local-selftest: ok' <<< "$selftest"
           ci/check min-macos ./sail-infra/target/sail
 
+      # Recorded here, on the machine that ran the binary, and kept beside it from now on: it is
+      # how `host` knows, on Linux, that the file it hands on is the one smoke-tested here.
+      - name: Its sha256, beside it
+        run: |
+          mkdir sail-darwin-arm64
+          mv sail-infra/target/sail sail-darwin-arm64/sail
+          cd sail-darwin-arm64
+          shasum -a 256 sail | tee sail.sha256
+
       - name: Leave the binary for the macOS lanes
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sail-darwin-arm64
-          path: sail-infra/target/sail
+          path: sail-darwin-arm64
           retention-days: 3
           if-no-files-found: error
+
+  host:
+    name: The darwin sail of this commit
+    needs: [changes, host-lookup, host-build]
+    if: ${{ !cancelled() && needs.changes.outputs.mac == 'true' && !inputs.release }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      KEY: ${{ needs.host-lookup.outputs.key }}
+      HIT: ${{ needs.host-lookup.outputs.hit }}
+    steps:
+      # A job that needs a skipped one is itself skipped unless it says otherwise, so this one runs
+      # whatever the two before it did and holds them to the one rule: the build was skipped
+      # exactly when the lookup found the binary, and succeeded otherwise.
+      - name: Found in the cache or built, one of the two
+        env:
+          LOOKUP: ${{ needs.host-lookup.result }}
+          BUILD: ${{ needs.host-build.result }}
+        run: |
+          wanted=success
+          if [[ $HIT == true ]]; then wanted=skipped; fi
+          echo "the lookup: $LOOKUP, found: ${HIT:-false}; the build: $BUILD"
+          [[ $LOOKUP == success ]] || { echo "::error::The lookup ended $LOOKUP, so there is no darwin sail of this commit."; exit 1; }
+          [[ $BUILD == "$wanted" ]] || { echo "::error::The build ended $BUILD, not $wanted, so there is no darwin sail of this commit."; exit 1; }
+
+      - name: The binary a commit built from the same inputs left
+        if: needs.host-lookup.outputs.hit == 'true'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: sail-darwin-arm64
+          key: ${{ needs.host-lookup.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: The binary this run built
+        if: needs.host-lookup.outputs.hit != 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sail-darwin-arm64
+          path: sail-darwin-arm64
+
+      - name: It is the binary a Mac built and smoke-tested
+        working-directory: sail-darwin-arm64
+        run: |
+          refuse() {
+            echo "::error::$1 Its key is $KEY: if the cache holds that entry, delete it (gh cache delete) and run again."
+            exit 1
+          }
+          [[ -s sail ]] || refuse "The darwin sail is missing or empty."
+          first=$(od -An -tx1 -N8 sail | tr -d ' \n')
+          [[ $first == cffaedfe0c000001 ]] || refuse "The darwin sail starts $first, which is no Mach-O for arm64 (cffaedfe0c000001)."
+          sha256sum -c sail.sha256 || refuse "The darwin sail is not the file whose sha256 the Mac that built it recorded."
+          if [[ $HIT == true ]]; then from="restored from the cache"; else from="built by this run"; fi
+          echo "The darwin sail: sha256 $(cut -d' ' -f1 sail.sha256), $(stat -c %s sail) bytes, $from, key $KEY"
+
+      - name: Leave the binary for the macOS lanes
+        if: needs.host-lookup.outputs.hit == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sail-darwin-arm64
+          path: sail-darwin-arm64
+          retention-days: 3
+          if-no-files-found: error
+
+      # The key names the GraalVM the lookup installed on Linux. The two systems' downloads are
+      # one release, and for as long as they are not, the binary is not what the key says: unkept.
+      - name: Whether main keeps it
+        id: keep
+        if: needs.host-lookup.outputs.hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          NAMED: ${{ needs.host-lookup.outputs.graalvm }}
+          BUILT_WITH: ${{ needs.host-build.outputs.graalvm }}
+        run: |
+          if [[ -n $NAMED && $NAMED == "$BUILT_WITH" ]]; then
+            echo "keep=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::The Mac built with GraalVM $BUILT_WITH and the key names $NAMED, so this darwin sail is not kept and the next run builds again."
+          fi
+
+      - name: Keep it for a commit built from the same inputs
+        if: steps.keep.outputs.keep == 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: sail-darwin-arm64
+          key: ${{ needs.host-lookup.outputs.key }}
 
   # SailKit builds and tests on both platforms, as two jobs, so Linux never waits for the darwin
   # sail only macOS uses. Linux builds libghostty-vt from its release tarballs
@@ -140,7 +317,9 @@ jobs:
   sailkit-macos:
     name: SailKit on macOS
     needs: [changes, host]
-    if: needs.changes.outputs.mac == 'true' && needs.changes.outputs.proved != 'true' && !inputs.release
+    # On `host`'s success, said outright: a job that only needs another is skipped when any job
+    # behind that one was, and `host-build` is skipped whenever the cache holds the binary.
+    if: ${{ !cancelled() && needs.changes.outputs.mac == 'true' && needs.changes.outputs.proved != 'true' && !inputs.release && needs.host.result == 'success' }}
     runs-on: macos-15
     timeout-minutes: 20
     defaults:

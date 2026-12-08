@@ -88,12 +88,14 @@ jobs:
           distribution: 'graalvm'
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # The native build's cache, which CI's native lane (Linux) and Clients' darwin sail (macOS)
-      # keep on main from the same `mvn -Pnative` package, so its plugins are all there: this
-      # commit's when main has saved it, else main's newest. A tag restores main's caches, never
-      # another tag's, so a kind of its own fell back to whichever kind main saved last and fetched
-      # the native plugin afresh at every release (0.72.1, run 44431809650: two attempts failed on
-      # it).
+      # The native build's cache, which CI's native lane keeps on main, on Linux, from the same
+      # `mvn -Pnative` package, so its plugins are all there: this commit's when main has saved it,
+      # else main's newest. A tag restores main's caches, never another tag's, so a kind of its own
+      # fell back to whichever kind main saved last and fetched the native plugin afresh at every
+      # release (0.72.1, run 44431809650: two attempts failed on it). The macOS build finds none of
+      # this kind: Clients' darwin sail builds on a Blacksmith runner, whose actions/cache goes to
+      # Blacksmith's own store, which this runner does not read. It falls back to main's newest
+      # macOS cache of another kind and fetches the native plugin itself.
       - uses: ./.github/actions/maven-cache
         with:
           kind: native
