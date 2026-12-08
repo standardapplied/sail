@@ -15,6 +15,9 @@ import Testing
         let root: URL
         let asked = Mutex<[URL]>([]), logged = Mutex<[String]>([])
         let missing: Bool, unpacks: Bool, trusted: Bool
+        /// What only this release's bundle holds, so a folder is told as this release's by its content: a name
+        /// Foundation frees on Linux is handed to the next stage, whose test is not this one.
+        let token = UUID().uuidString
 
         init(version: String, says: String? = nil, digest: String? = nil, missing: Bool = false, unpacks: Bool = true, trusted: Bool = true) throws {
             root = FileManager.default.temporaryDirectory.appending(path: "app-update-\(UUID().uuidString)")
@@ -28,6 +31,11 @@ import Testing
             try Data((digest ?? Self.hex(zip)).utf8 + [10]).write(to: root.appending(path: "sha256"))
             try AppUpdateTests.info(says ?? version).write(to: root.appending(path: "Sail.app/Contents/Info.plist"))
             try Data("new".utf8).write(to: root.appending(path: "Sail.app/Contents/which"))
+            try Data(token.utf8).write(to: root.appending(path: "Sail.app/Contents/token"))
+        }
+
+        func holds(_ folder: URL) -> Bool {
+            (try? String(contentsOf: folder.appending(path: "Sail.app/Contents/token"), encoding: .utf8)) == token
         }
 
         static func hex(_ data: Data) -> String {
@@ -203,7 +211,7 @@ import Testing
         await update.check(server: "0.81.0").value
         let folder = try #require(update.staged).bundle.deletingLastPathComponent()
         #expect(await update.check(server: "0.80.0").value == .current("0.80.0") && update.staged == nil)
-        #expect(!FileManager.default.fileExists(atPath: folder.path), "the dropped release stayed on disk")
+        #expect(!release.holds(folder), "the dropped release stayed on disk")
         #expect(!update.apply() && Self.which(installed) == "old")
     }
 
@@ -217,7 +225,7 @@ import Testing
         #expect(Self.which(installed) == "new" && AppUpdate.release(of: installed) == "0.81.0")
         let beside = try FileManager.default.contentsOfDirectory(atPath: installed.deletingLastPathComponent().path)
         #expect(beside == ["Sail.app"], "the old bundle or the swap left \(beside.count) items beside the app")
-        #expect(!FileManager.default.fileExists(atPath: folder.path) && update.staged == nil)
+        #expect(!release.holds(folder) && update.staged == nil)
         #expect(!update.apply())
     }
 }
