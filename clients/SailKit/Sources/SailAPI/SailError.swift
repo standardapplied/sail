@@ -13,6 +13,9 @@ public enum SailError: Error, Equatable, Sendable {
     case notAnEventStream(route: String, contentType: String?)
     /// The request cannot be sent as it was written: why.
     case unsendable(String)
+    /// The server's answer is of a newer wire than this app knows, `version` where it knows up to
+    /// ``SailJSON/schemaVersion``. The app is not guessing at the body: it shows its update notice.
+    case newerThanThisApp(route: String, version: Int)
     /// The call needs a sign-in this client does not hold now: none or another person's, and then
     /// nothing was asked, or the one it was asked with, which the server says has ended. Said in
     /// Sail's words, never the server's.
@@ -154,6 +157,7 @@ extension SailError: CustomStringConvertible {
         switch self {
         case let .refused(refusal): refusal.message
         case .undecodable: "The control plane sent an answer this app cannot read."
+        case .newerThanThisApp: "Sail needs to be updated to read what your control plane sends."
         case let .unexpected(_, status): "The control plane answered with an error (\(status))."
         case .notAnEventStream: "The control plane's proxy answered in place of its event stream."
         case let .unsendable(reason): reason
@@ -163,9 +167,15 @@ extension SailError: CustomStringConvertible {
     }
 
     /// Whether asking again may mend it, so Try Again is offered wherever it is said: every failure
-    /// but an ended sign-in, which only signing in again mends (the welcome comes by itself).
+    /// but an ended sign-in, which only signing in again mends (the welcome comes by itself), and an
+    /// answer of a newer wire, which only an update mends.
     public var mayTryAgain: Bool {
-        self != .signIn(.ended)
+        self != .signIn(.ended) && !needsUpdate
+    }
+
+    /// Whether only a newer Sail can read what the control plane sent.
+    public var needsUpdate: Bool {
+        if case .newerThanThisApp = self { true } else { false }
     }
 
     /// What went wrong as a person reads it where the control plane's address is known: the address
@@ -177,6 +187,7 @@ extension SailError: CustomStringConvertible {
         case .unreachable: "Sail cannot reach the control plane at \(address)."
         case let .unexpected(_, status): "The control plane at \(address) answered with an error (\(status))."
         case .undecodable: "The control plane at \(address) sent an answer this app cannot read."
+        case .newerThanThisApp: description
         case .notAnEventStream: "The control plane's proxy at \(address) answered in place of its event stream."
         case .refused, .unsendable, .signIn: description
         }
@@ -186,7 +197,7 @@ extension SailError: CustomStringConvertible {
     public var route: String? {
         switch self {
         case let .undecodable(undecodable): undecodable.route
-        case let .unexpected(route, _), let .notAnEventStream(route, _): route
+        case let .unexpected(route, _), let .notAnEventStream(route, _), let .newerThanThisApp(route, _): route
         case .refused, .unsendable, .unreachable, .signIn: nil
         }
     }
