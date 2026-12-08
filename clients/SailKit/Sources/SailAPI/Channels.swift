@@ -1,0 +1,178 @@
+import Foundation
+
+/// Who the caller is, which server this is, the channels they are in and how much waits in their
+/// inbox.
+public struct Me: Codable, Equatable, Sendable {
+    public let person: Person
+    public let server: Server
+    public let channels: [Channel]
+    public let inboxOpen: Int
+
+    public init(person: Person, server: Server, channels: [Channel], inboxOpen: Int) {
+        self.person = person
+        self.server = server
+        self.channels = channels
+        self.inboxOpen = inboxOpen
+    }
+
+    public struct Person: Codable, Equatable, Sendable {
+        public let id: String
+        public let name: String
+
+        public init(id: String, name: String) {
+            self.id = id
+            self.name = name
+        }
+    }
+
+    /// The installation and its database: another id than the one a copy was made from means the
+    /// copy is of another server.
+    public struct Server: Codable, Equatable, Sendable {
+        public let id: String
+
+        public init(id: String) {
+            self.id = id
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case person, server, channels
+        case inboxOpen = "inbox_open"
+    }
+}
+
+/// A channel as the caller sees it: `unread` is theirs alone, true when any thread of it is.
+public struct Channel: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let agentsPaused: Bool
+    public let unread: Bool
+
+    public init(id: String, name: String, agentsPaused: Bool, unread: Bool) {
+        self.id = id
+        self.name = name
+        self.agentsPaused = agentsPaused
+        self.unread = unread
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, unread
+        case agentsPaused = "agents_paused"
+    }
+}
+
+/// A person or an agent in a channel. One who left stays listed, `left`, so the author of an old
+/// message can be named.
+public struct Member: Codable, Equatable, Sendable {
+    public let channelID: String
+    public let kind: Open<Kind>
+    public let id: String
+    public let name: String
+    public let left: Bool
+    /// The person an agent acts for.
+    public let forPerson: String?
+    public let harness: Open<Harness>?
+
+    public init(
+        channelID: String, kind: Open<Kind>, id: String, name: String, left: Bool, forPerson: String? = nil,
+        harness: Open<Harness>? = nil
+    ) {
+        self.channelID = channelID
+        self.kind = kind
+        self.id = id
+        self.name = name
+        self.left = left
+        self.forPerson = forPerson
+        self.harness = harness
+    }
+
+    public enum Kind: String, CaseIterable, Sendable {
+        case person, agent
+    }
+
+    public enum Harness: String, CaseIterable, Sendable {
+        case claudeCode = "claude-code"
+        case codex, antigravity
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, id, name, left, harness
+        case channelID = "channel_id"
+        case forPerson = "for_person"
+    }
+}
+
+/// A channel's members, those who left included.
+public struct MemberList: Codable, Equatable, Sendable {
+    public let members: [Member]
+
+    public init(members: [Member]) {
+        self.members = members
+    }
+}
+
+extension Route {
+    package static let me = ["v1", "me"]
+    package static let channels = ["v1", "channels"]
+
+    package static func channel(_ id: String) -> [String] {
+        channels + [id]
+    }
+
+    package static func members(channel id: String) -> [String] {
+        channel(id) + ["members"]
+    }
+}
+
+extension Endpoint where Response == Me {
+    public static var me: Self {
+        Self(.get, Route.me)
+    }
+}
+
+private struct NewChannel: Encodable {
+    let clientID: ClientID
+    let name: String
+
+    private enum CodingKeys: String, CodingKey {
+        case name
+        case clientID = "client_id"
+    }
+}
+
+extension Endpoint where Response == Channel {
+    /// A channel named `name`, with the caller its first member. Sent again with the same
+    /// `clientID` and name it answers the channel it made.
+    public static func createChannel(_ name: String, clientID: ClientID) throws(SailError) -> Self {
+        Self(.post, Route.channels, body: try SailJSON.encode(NewChannel(clientID: clientID, name: name)))
+    }
+
+    /// Every thread of the channel is read as of now; answers the channel.
+    public static func readChannel(_ id: String) -> Self {
+        Self(.post, Route.channel(id), action: "read")
+    }
+}
+
+extension Endpoint where Response == MemberList {
+    public static func members(channel id: String) -> Self {
+        Self(.get, Route.members(channel: id))
+    }
+}
+
+/// The body of a call that takes in a person or an agent by its id.
+package struct Addition: Encodable {
+    let id: String
+}
+
+extension Endpoint where Response == Member {
+    public static func addMember(_ id: String, channel channelID: String) throws(SailError) -> Self {
+        Self(.post, Route.members(channel: channelID), body: try SailJSON.encode(Addition(id: id)))
+    }
+}
+
+extension Endpoint where Response == NoContent {
+    /// `id` leaves the channel: the caller themself, or anyone when the caller made the channel.
+    public static func removeMember(_ id: String, channel channelID: String) -> Self {
+        Self(.delete, Route.members(channel: channelID) + [id])
+    }
+}
