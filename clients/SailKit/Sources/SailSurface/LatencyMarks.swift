@@ -30,12 +30,12 @@ public struct LatencyMarks: Sendable {
     private var lastCallback = -Double.infinity
 
     private var keyWrites: [Span] = []
-    private var outputToCommitted: [Double] = []
+    private var outputCommits: [Span] = []
     private var outputToPresented: [Double] = []
     private var outputToPresentedEstimated: [Double] = []
     private var outputToShown: [Double] = []
     private var keyToEcho: [Double] = []
-    private var keyToEchoEstimated: [Double] = []
+    private var keyEchoesEstimated: [Span] = []
     private var refreshes: [Double] = []
     private var refreshWork: [Double] = []
     private var late = 0
@@ -120,7 +120,7 @@ public struct LatencyMarks: Sendable {
         targets = targets.filter { $0.key + 64 > frame }
         let drawn = take(through: read)
         for output in drawn {
-            Self.keep(time - output.time, in: &outputToCommitted)
+            Self.keep(Span(output.time, time), in: &outputCommits)
         }
         committed[frame] = (time, (committed[frame]?.outputs ?? []) + drawn)
         if let lastFrame, time - lastFrame.committed > longestBetweenCommits?.length ?? -1 {
@@ -223,18 +223,24 @@ public struct LatencyMarks: Sendable {
     }
 
     public var figures: LatencyFigures {
-        LatencyFigures(
-            keyToWritten: Self.percentiles(keyWrites.map(\.length)), keyWrites: keyWrites, outputToCommitted: Self.percentiles(outputToCommitted),
+        let kept = lateAtGPU
+        let starved = kept.flatMap { Self.parts(of: $0, in: fetches) }
+        func ours(_ waits: [Span]) -> Percentiles {
+            Self.percentiles(waits.map { $0.length - Self.time(of: $0, in: starved) })
+        }
+        return LatencyFigures(
+            keyToWritten: Self.percentiles(keyWrites.map(\.length)), keyWrites: keyWrites, outputToCommitted: Self.percentiles(outputCommits.map(\.length)),
+            outputToCommittedOurs: ours(outputCommits),
             outputToPresented: Self.percentiles(outputToPresented), outputToPresentedEstimated: Self.percentiles(outputToPresentedEstimated),
             outputToShown: Self.percentiles(outputToShown), keyToEcho: Self.percentiles(keyToEcho),
-            keyToEchoEstimated: Self.percentiles(keyToEchoEstimated), refresh: Self.percentiles(refreshes),
+            keyToEchoEstimated: Self.percentiles(keyEchoesEstimated.map(\.length)), keyToEchoEstimatedOurs: ours(keyEchoesEstimated), refresh: Self.percentiles(refreshes),
             refreshWork: Self.percentiles(refreshWork), screenUpdates: screenUpdates,
             lateOutputs: late, reportedPresents: reported, unreportedPresents: unreported,
             presentedBeforeCommit: presentedBeforeCommit, longestToShown: longestToShown, longestToTold: longestToTold, longestToToldHanding: longestToToldHanding,
             longestToToldHanded: longestToToldHanded, wakes: wakes, changes: changes,
             longestBetweenCommits: longestBetweenCommits, longestGapOutputs: longestGapOutputs,
             longestGapFetching: longestBetweenCommits.map { gap in fetches.reduce(0) { $0 + $1.overlap(gap) } * 1000 } ?? 0,
-            longestToShownAtGPU: longestToShown.map(lateAtGPU) ?? 0, commitToCompleted: Self.percentiles(commitToCompleted),
+            longestToShownAtGPU: longestToShown.map { Self.time(of: $0, in: kept) } ?? 0, commitToCompleted: Self.percentiles(commitToCompleted),
             commitToPresentTold: Self.percentiles(commitToPresentTold), unpresented: []
         )
     }
@@ -245,20 +251,37 @@ public struct LatencyMarks: Sendable {
         if atGPU.count > Self.capacity { atGPU.removeFirst() }
     }
 
-    /// The time in `wait`, in seconds, that some frame's commands were late at the GPU: there
-    /// longer than the p95 of the series' frames. What the app asks of the GPU every frame takes
+    /// The stretches, in order and apart, over which some frame's commands were late at the GPU:
+    /// there longer than the p95 of the series' frames. What the app asks of the GPU every frame takes
     /// is in that p95 and stays the app's; a frame far past it was kept there by the machine (a
     /// hosted runner's GPU is its host's), and no drawable comes back while it is. Frames late
-    /// together are taken once.
-    private func lateAtGPU(in wait: Span) -> Double {
+    /// together are one stretch.
+    private var lateAtGPU: [Span] {
         let usual = Self.percentiles(commitToCompleted).p95 / 1000
-        let late = atGPU.map { Span(max($0.start + usual, wait.start), min($0.end, wait.end)) }.filter { $0.length > 0 }.sorted { $0.start < $1.start }
-        var total = 0.0, counted = wait.start
-        for span in late where span.end > counted {
-            total += span.end - max(span.start, counted)
-            counted = span.end
+        var joined: [Span] = []
+        for span in atGPU.map({ Span($0.start + usual, $0.end) }).filter({ $0.length > 0 }).sorted(by: { $0.start < $1.start }) {
+            if let last = joined.last, span.start <= last.end {
+                joined[joined.count - 1].end = max(last.end, span.end)
+            } else {
+                joined.append(span)
+            }
         }
-        return total
+        return joined
+    }
+
+    /// The parts of `span` inside `stretches`, which are in order and apart.
+    private static func parts(of span: Span, in stretches: [Span]) -> [Span] {
+        var low = 0, high = stretches.count
+        while low < high {
+            let middle = (low + high) / 2
+            if stretches[middle].end <= span.start { low = middle + 1 } else { high = middle }
+        }
+        return stretches[low...].prefix { $0.start < span.end }.map { Span(max($0.start, span.start), min($0.end, span.end)) }
+    }
+
+    /// The time of `span`, in seconds, inside `stretches`, which are in order and apart.
+    private static func time(of span: Span, in stretches: [Span]) -> Double {
+        parts(of: span, in: stretches).reduce(0) { $0 + $1.length }
     }
 
     private mutating func take(through read: Double) -> [Output] {
@@ -276,13 +299,12 @@ public struct LatencyMarks: Sendable {
             let toShown = Span(output.time, shown)
             Self.keep(toShown.end - toShown.start, in: &outputToShown)
             Self.keepLongest(toShown, in: &longestToShown)
-            let echoes = output.keys.map { shown - $0 }
             if presented.reported {
                 Self.keep(shown - output.time, in: &outputToPresented)
-                echoes.forEach { Self.keep($0, in: &keyToEcho) }
+                output.keys.forEach { Self.keep(shown - $0, in: &keyToEcho) }
             } else {
                 Self.keep(shown - output.time, in: &outputToPresentedEstimated)
-                echoes.forEach { Self.keep($0, in: &keyToEchoEstimated) }
+                output.keys.forEach { Self.keep(Span($0, shown), in: &keyEchoesEstimated) }
             }
         }
     }
@@ -290,6 +312,12 @@ public struct LatencyMarks: Sendable {
     private static func keep(_ seconds: Double, in samples: inout [Double]) {
         guard seconds.isFinite, seconds >= 0 else { return }
         samples.append(seconds)
+        if samples.count > capacity { samples.removeFirst() }
+    }
+
+    private static func keep(_ span: Span, in samples: inout [Span]) {
+        guard span.start.isFinite, span.end.isFinite, span.end >= span.start else { return }
+        samples.append(span)
         if samples.count > capacity { samples.removeFirst() }
     }
 
@@ -311,6 +339,11 @@ public struct LatencyFigures: Equatable, Sendable, Codable {
     /// judges net of the measuring process's own stalls.
     public var keyWrites: [Span]
     public var outputToCommitted: Percentiles
+    /// Each output to its frame committed, less the time in that wait a drawable was being asked
+    /// for while a frame's commands were late at the GPU (``longestToShownAtGPU``'s lateness): no
+    /// drawable comes back while the GPU keeps the frames that hold them, so that much of the wait
+    /// is the machine's. A view slow to draw, or one that asks for no drawable, keeps all its time.
+    public var outputToCommittedOurs: Percentiles
     public var outputToPresented: Percentiles
     public var outputToPresentedEstimated: Percentiles
     /// Each output to the frame that showed it: on the display when it reported the time, else at
@@ -318,6 +351,10 @@ public struct LatencyFigures: Equatable, Sendable, Codable {
     public var outputToShown: Percentiles
     public var keyToEcho: Percentiles
     public var keyToEchoEstimated: Percentiles
+    /// Each estimated key to echo less the same time as ``outputToCommittedOurs``: a drawable
+    /// being asked for while a frame's commands were late at the GPU. The echo of the frame the GPU
+    /// kept loses only what of its wait a later drawable was asked for in.
+    public var keyToEchoEstimatedOurs: Percentiles
     /// One refresh's time on the main thread.
     public var refresh: Percentiles
     /// One refresh's work, on the main thread's CPU clock.

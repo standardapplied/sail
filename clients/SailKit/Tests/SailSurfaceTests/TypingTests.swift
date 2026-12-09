@@ -419,6 +419,84 @@ import Testing
         #expect(marks.figures.longestToShown == Span(1.020, 1.5), "the longest wait keeps when it was")
         #expect(marks.figures.longestBetweenCommits == Span(1.001, 1.5), "and so does the longest gap between commits")
     }
+    /// Two hundred outputs, one each 50 ms from 10 s, each the echo of a key pressed 1 ms before
+    /// it, on a display that tells no presentation time, each drawn by a frame of its own committed
+    /// 0.3 ms after it, on a drawable asked for 0.1 ms after the output and got 0.1 ms later, its
+    /// commands completed 1.4 ms after the commit. But the frame of output 36 completes `kept`
+    /// after its commit, and the 17 outputs behind it are all drawn by one frame, committed 0.2 ms
+    /// after a drawable came, 890 ms after that commit; `asking`, the view asked for that drawable
+    /// 0.1 ms after the first of them.
+    static func keysEchoed(kept: Double, asking: Bool) -> LatencyFigures {
+        var marks = LatencyMarks()
+        var frame: UInt64 = 0
+        func draw(_ commit: Double, completing: Double) {
+            frame += 1
+            marks.committed(frame: frame, at: commit, read: commit - 0.00005, target: commit + 0.016)
+            marks.completed(frame: frame, at: commit + completing, ok: true)
+        }
+        for index in 0 ..< 200 {
+            let output = 10 + 0.05 * Double(index), stalled = 10 + 0.05 * 36 + 0.0003
+            marks.keyWritten(event: output - 0.001, sent: output - 0.0008, written: output - 0.0005)
+            marks.output(at: output)
+            if (37 ... 53).contains(index) {
+                if index == 37, asking { marks.fetchStarted(at: output + 0.0001) }
+                guard index == 53 else { continue }
+                marks.fetchEnded(at: stalled + 0.89)
+                draw(stalled + 0.8902, completing: 0.0014)
+            } else {
+                marks.fetchStarted(at: output + 0.0001)
+                marks.fetchEnded(at: output + 0.0002)
+                draw(output + 0.0003, completing: index == 36 ? kept : 0.0014)
+            }
+        }
+        return marks.figures
+    }
+
+    /// The first run's step 12 of 9 December on a hosted runner: at one key each 50 ms, one
+    /// frame's commands completed 944 ms after their commit (890 here) where the others took
+    /// 1.4 ms, no drawable came for 853 ms, and the 17 outputs behind it, of 198, were more than the
+    /// twentieth a p95 leaves out, so the view was judged by the runner's GPU.
+    @Test func outputsAwaitingADrawableBehindAFrameLateAtTheGPUDoNotMoveTheViewsTail() {
+        let figures = Self.keysEchoed(kept: 0.89, asking: true)
+        #expect(figures.outputToCommitted.count == 200 && figures.outputToCommittedOurs.count == 200)
+        #expect(abs(figures.outputToCommitted.p95 - 340.5) < 1e-6, "the seventh shortest of the 17 waits")
+        #expect(abs(figures.outputToCommittedOurs.p95 - 0.3) < 1e-6)
+        #expect(abs(figures.outputToCommittedOurs.max - 0.3) < 1e-6, "what is left of each wait is the view's: the drawable asked for, and the frame drawn once it came")
+        #expect(abs(figures.outputToCommittedOurs.p50 - figures.outputToCommitted.p50) < 1e-9)
+    }
+
+    /// The same stall moves the estimated key to echo, each echo counted at its frame's completion
+    /// (459 ms that day, in a step that does not gate it; `panes4` does): its tail is judged less the
+    /// same time. The echo in the frame the GPU kept loses only what a drawable was asked for in.
+    @Test func echoesAwaitingADrawableBehindAFrameLateAtTheGPUDoNotMoveTheEchosTail() {
+        let figures = Self.keysEchoed(kept: 0.89, asking: true)
+        #expect(figures.keyToEchoEstimated.count == 200 && figures.keyToEchoEstimatedOurs.count == 200)
+        #expect(abs(figures.keyToEchoEstimated.p95 - 392.9) < 1e-6, "the eighth shortest of the 17 waits")
+        #expect(abs(figures.keyToEchoEstimated.max - 891.3) < 1e-6, "the echo in the frame the GPU kept")
+        #expect(abs(figures.keyToEchoEstimatedOurs.p95 - 2.7) < 1e-6, "a key's 1 ms to its output, 0.3 ms to the commit and 1.4 ms to completed")
+        #expect(abs(figures.keyToEchoEstimatedOurs.max - 51.1) < 1e-6, "the kept frame's echo, less the 840.2 ms a drawable was asked for behind it")
+        #expect(abs(figures.keyToEchoEstimatedOurs.p50 - figures.keyToEchoEstimated.p50) < 1e-9)
+    }
+
+    /// A view that asked for no drawable while a frame was late at the GPU waited on nothing of
+    /// the machine's: every wait stays its own.
+    @Test func aViewThatAskedForNoDrawableKeepsItsWaitsWhateverTheGPUKept() {
+        let figures = Self.keysEchoed(kept: 0.89, asking: false)
+        #expect(abs(figures.keyToEchoEstimatedOurs.p95 - 392.9) < 1e-6)
+        #expect(figures.keyToEchoEstimatedOurs == figures.keyToEchoEstimated)
+        #expect(abs(figures.outputToCommittedOurs.p95 - 340.5) < 1e-6)
+        #expect(figures.outputToCommittedOurs == figures.outputToCommitted)
+    }
+
+    /// A drawable that was long in coming with no frame late at the GPU is the view's to answer
+    /// for (drawables it holds, a layer it starved): every wait stays its own.
+    @Test func aDrawableLongInComingWithNoFrameLateAtTheGPUIsTheViews() {
+        let figures = Self.keysEchoed(kept: 0.0014, asking: true)
+        #expect(abs(figures.keyToEchoEstimatedOurs.p95 - 342.9) < 1e-6)
+        #expect(figures.keyToEchoEstimatedOurs == figures.keyToEchoEstimated)
+        #expect(abs(figures.outputToCommittedOurs.p95 - 340.5) < 1e-6)
+        #expect(figures.outputToCommittedOurs == figures.outputToCommitted)
+    }
 }
 
 /// A frame Metal never tells presented says whether its commands completed: the window server
