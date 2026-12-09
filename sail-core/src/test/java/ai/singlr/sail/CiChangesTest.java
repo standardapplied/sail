@@ -71,6 +71,9 @@ class CiChangesTest {
           "{0} changed in a {1}: ci={2}, terminal={3}, clients={4}, mac={5}, sail={6}, kit={7}, phone={8}")
   @CsvSource({
     "clients/SailApp/App.swift, pull_request, false, false, true, true, false, false, false",
+    "clients/SailApp/App.swift, branch, false, false, true, true, false, false, false",
+    "clients/DESIGN.md, branch, false, false, true, true, false, false, false",
+    "sail-core/src/main/java/A.java, branch, true, true, true, false, true, false, false",
     "clients/SailApp/App.swift CHANGELOG.md, pull_request, false, false, true, true, false, false, false",
     "ARCHITECTURE.md CHANGELOG.md, pull_request, false, false, false, false, false, false, false",
     "changes/a-change.md, pull_request, false, false, false, false, false, false, false",

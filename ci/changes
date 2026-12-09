@@ -29,7 +29,7 @@ set -euo pipefail
 
 readonly SAIL='^(pom\.xml$|sail-[^/]+/(pom\.xml$|src/main/)|\.github/actions/maven-cache/)'
 readonly MAC='^(clients/|\.github/workflows/clients\.yml$|\.github/actions/swift-packages/|ci/changes$)'
-readonly NO_CI_LANE='^(clients/SailApp/|clients/SailPhone/|CHANGELOG\.md$|changes/|ARCHITECTURE\.md$|\.github/workflows/clients\.yml$)'
+readonly NO_CI_LANE='^(clients/SailApp/|clients/SailPhone/|clients/DESIGN\.md$|CHANGELOG\.md$|changes/|ARCHITECTURE\.md$|\.github/workflows/clients\.yml$)'
 readonly TERMINAL_ALONE='^(clients/SailKit/|\.github/actions/swift-packages/)'
 readonly KIT='^(clients/SailKit/|\.github/workflows/clients\.yml$|\.github/actions/swift-packages/|ci/changes$)'
 readonly PHONE='^(clients/SailPhone/|clients/SailKit/|clients/SailApp/Fonts/|clients/SailApp/Tests/Goldens/|\.github/workflows/clients\.yml$|\.github/actions/swift-packages/|ci/changes$)'
@@ -49,7 +49,7 @@ everything() {
 
 event=${1:-}
 base=${2:-}
-[[ $event == pull_request || $event == push ]] || everything "a ${event:-nameless} run is never narrowed"
+[[ $event == pull_request || $event == branch || $event == push ]] || everything "a ${event:-nameless} run is never narrowed"
 changed=$(git diff --no-renames --name-only "$base" HEAD 2> /dev/null) || everything "no diff from '$base'"
 [[ -n $changed ]] || everything "nothing changed from $base"
 

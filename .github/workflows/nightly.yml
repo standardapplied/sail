@@ -1,0 +1,35 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: '0 8 * * *'
+  workflow_dispatch:
+    inputs:
+      include-ios:
+        description: Also run the parked iOS lanes (SailKit on iOS and SailPhone on iOS)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  macos-units:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/macos-units.yml
+
+  clients-full:
+    permissions:
+      actions: read
+      contents: read
+      statuses: read
+    uses: ./.github/workflows/clients.yml
+    with:
+      full-drive: true
+      include-ios: ${{ inputs.include-ios || false }}
+    secrets: inherit

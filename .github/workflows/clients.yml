@@ -9,6 +9,12 @@ on:
       release:
         type: boolean
         default: false
+      full-drive:
+        type: boolean
+        default: false
+      include-ios:
+        type: boolean
+        default: false
     outputs:
       app-artifact:
         value: ${{ jobs.app.outputs.artifact }}
@@ -18,10 +24,19 @@ on:
   push:
     branches:
       - main
+      - 'work/**'
   workflow_dispatch:
     inputs:
       record-goldens:
         description: Draw the golden frames afresh and upload them for review, comparing none
+        type: boolean
+        default: false
+      full-drive:
+        description: Run the full drive (including workspaces and timing figures) and shipped-app notarization check
+        type: boolean
+        default: true
+      include-ios:
+        description: Also run the parked iOS lanes (SailKit on iOS and SailPhone on iOS)
         type: boolean
         default: false
 
@@ -29,19 +44,17 @@ permissions:
   contents: read
 
 # The one account whose clients/vm-proof status on a pull request's head commit counts as the proof
-# made in the owner's VM (the `changes` job).
+# made in the owner's VM (kept for compatibility; hosted Mac lanes now run on main, nightly and
+# release rather than on feature branches or pull requests).
 env:
   VM_PROOF_LOGIN: udaychandra
 
-# A new push to a pull request replaces the run of the push before it. Pushes to main share one
-# group that cancels nothing in progress: the run under way ends with its verdict, one more waits
-# behind it, and a newer push takes the waiting one's place (GitHub keeps one pending run a group),
-# so six merges in a row leave two runs, the first and the newest, where they left six queued for
-# the Mac runners. A run by hand or of a release is its own group, by its run: never cancelled,
-# never waiting (a release started by hand on main shares main's ref).
+# Feature branches and pull requests cancel superseded runs. Pushes to main share one group that
+# cancels nothing in progress (batching bursts into at most one running + one pending). Releases,
+# nightly full-drive runs and manual dispatches each take their own group.
 concurrency:
-  group: clients-${{ inputs.release && format('release-{0}', github.run_id) || github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: clients-${{ inputs.release && format('release-{0}', github.run_id) || inputs.full-drive && format('full-{0}', github.run_id) || github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main') }}
 
 jobs:
   # The darwin sail of this commit, for the macOS lanes' own local host: a client and the host it
@@ -70,14 +83,12 @@ jobs:
   host-lookup:
     name: The darwin sail, looked for in the cache
     needs: changes
-    if: needs.changes.outputs.mac == 'true' && !inputs.release
+    if: needs.changes.outputs.run-mac == 'true' && !inputs.release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # The one paid runner of this workflow ($0.08 a minute) and the command it runs, named here
-    # alone: `host-build` takes both from this job's outputs and the key holds both, so another
-    # label or another command builds afresh.
+    # Uses GitHub's included macos-15 runner (cached on main), avoiding unbudgeted paid runner spend.
     env:
-      DARWIN_SAIL_RUNNER: blacksmith-6vcpu-macos-15
+      DARWIN_SAIL_RUNNER: macos-15
       DARWIN_SAIL_BUILD: mvn -B package -Pnative -pl sail-infra -am -DskipTests -Djacoco.skip=true -Dspotless.check.skip=true
     outputs:
       runner: ${{ env.DARWIN_SAIL_RUNNER }}
@@ -179,7 +190,7 @@ jobs:
   host:
     name: The darwin sail of this commit
     needs: [changes, host-lookup, host-build]
-    if: ${{ !cancelled() && needs.changes.outputs.mac == 'true' && !inputs.release }}
+    if: ${{ !cancelled() && needs.changes.outputs.run-mac == 'true' && !inputs.release }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -345,7 +356,7 @@ jobs:
     needs: [changes, host]
     # On `host`'s success, said outright: a job that only needs another is skipped when any job
     # behind that one was, and `host-build` is skipped whenever the cache holds the binary.
-    if: ${{ !cancelled() && needs.changes.outputs.mac == 'true' && needs.changes.outputs.proved != 'true' && !inputs.release && needs.host.result == 'success' }}
+    if: ${{ !cancelled() && needs.changes.outputs.run-mac == 'true' && !inputs.release && needs.host.result == 'success' }}
     runs-on: macos-15
     timeout-minutes: 20
     defaults:
@@ -404,8 +415,10 @@ jobs:
 
       # The scenarios ran in the Test step; this measures, on the machine the renderer will run on,
       # the screen's own overhead (release, as the app ships) and the echo through this machine's
-      # own host.
+      # own host. Reported without failing pushes on noisy shared runners; gated only on full-drive
+      # / nightly runs.
       - name: Overhead and echo latency on macOS
+        continue-on-error: ${{ needs.changes.outputs.full-drive != 'true' }}
         run: |
           mkdir -p "$RUNNER_TEMP/reports"
           swift build -c release --product sail-term-probe
@@ -431,10 +444,12 @@ jobs:
   # scripts/suites says and with the suites it names, over the one build; the fixtures prove the
   # xcframework's simulator slice of libghostty-vt fixture by fixture. It reads the kit alone, so
   # it runs on the kit's changes (ci/changes' kit), never on the app's or the Java modules'.
+  # Parked while the desktop model pivot is under way: runs only when explicitly requested via
+  # workflow_dispatch or nightly with include-ios=true.
   sailkit-ios:
     name: SailKit on iOS
     needs: changes
-    if: needs.changes.outputs.kit == 'true' && needs.changes.outputs.ios != 'true' && !inputs.release
+    if: ${{ inputs.include-ios && !inputs.release }}
     runs-on: macos-15
     timeout-minutes: 30
     defaults:
@@ -529,10 +544,12 @@ jobs:
   # and for its reason. It reads the iOS app, the kit, the fonts it bundles and the Mac's terminal
   # goldens, which its own terminal is held to on the simulator, so it runs when
   # one of them, this workflow, its swift-packages action or ci/changes changed (the phone output): never for the server alone.
+  # Parked while the desktop model pivot is under way: runs only when explicitly requested via
+  # workflow_dispatch or nightly with include-ios=true.
   sailphone-ios:
     name: SailPhone on iOS
     needs: changes
-    if: needs.changes.outputs.phone == 'true' && needs.changes.outputs.ios != 'true' && !inputs.release
+    if: ${{ inputs.include-ios && !inputs.release }}
     runs-on: macos-15
     timeout-minutes: 30
     defaults:
@@ -650,61 +667,73 @@ jobs:
     outputs:
       clients: ${{ steps.diff.outputs.clients }}
       mac: ${{ steps.diff.outputs.mac }}
+      run-mac: ${{ steps.policy.outputs.run-mac }}
+      full-drive: ${{ steps.policy.outputs.full-drive }}
+      run-shipped: ${{ steps.policy.outputs.run-shipped }}
       kit: ${{ steps.diff.outputs.kit }}
       phone: ${{ steps.diff.outputs.phone }}
-      proved: ${{ steps.proof.outputs.proved }}
-      ios: ${{ steps.proof.outputs.ios }}
-      proof: ${{ steps.proof.outputs.description }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           fetch-depth: 0
 
-      # Where a pull request left main, the first parent of the merge checked out (ci/check base):
-      # every check of what the change touched measures from it, never from the event's base sha,
-      # which can be older and would count what main gained since as the branch's own.
+      # Where a pull request or work branch left main: every check of what the change touched
+      # measures from it, never from an older event base sha.
       - id: base
-        if: github.event_name == 'pull_request'
-        run: ci/check base >> "$GITHUB_OUTPUT"
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main')
+        run: |
+          if [[ ${{ github.event_name }} == pull_request ]]; then
+            ci/check base >> "$GITHUB_OUTPUT"
+          else
+            git fetch --no-tags origin main:refs/remotes/origin/main
+            echo "base=$(git merge-base origin/main HEAD)" >> "$GITHUB_OUTPUT"
+          fi
 
-      # The rules a script decides (ci/rules), as CI's first job runs them: every job here needs
-      # this one, so no macOS lane starts on a change that breaks a rule.
+      # The rules a script decides (ci/rules), before any lane starts; a pull request also holds
+      # its changelog entry in changes/. Work branches and pushes to main check every source rule
+      # without requiring a changes/ entry on every iteration.
       - name: The rules a script decides
         env:
-          BASE: ${{ steps.base.outputs.base }}
+          BASE: ${{ github.event_name == 'pull_request' && steps.base.outputs.base || '' }}
         run: ci/check rules ${BASE:+"$BASE"}
 
       - id: diff
         env:
-          EVENT: ${{ github.event_name }}
+          EVENT: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && 'branch' || github.event_name }}
           BASE: ${{ steps.base.outputs.base || github.event.before }}
         run: ci/changes "$EVENT" "$BASE" >> "$GITHUB_OUTPUT"
 
-      # A pull request alone can be proved, and only one from this repository (a fork's never is)
-      # that leaves alone what the darwin sail is built from (ci/changes' sail: the VM proves
-      # against a sail built from main, so a server change in the same pull request voids it).
-      # The statuses are those of the head commit, never of the merge checked out, newest first,
-      # each with its creator, which the combined view leaves out; ci/vm-proof judges them. No
-      # status, a status ci/vm-proof refuses and any failure to read them all end unproved, with
-      # the reason in the log and the step green: the hosted jobs then run, as before.
-      - id: proof
-        if: github.event_name == 'pull_request' && !inputs.release
+      # Hosted macOS lanes run on pushes to main (batched, smoke drive), nightly/dispatch (full
+      # drive + shipped notarization), and release — never on pull requests or feature branches,
+      # where local Mac testing + SailKit on Linux provide pre-land proof without queuing hosted Macs.
+      - id: policy
         env:
-          GH_TOKEN: ${{ github.token }}
-          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          SAIL: ${{ steps.diff.outputs.sail }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          MAC: ${{ steps.diff.outputs.mac }}
+          RELEASE: ${{ inputs.release }}
+          FULL_DRIVE: ${{ inputs.full-drive }}
         run: |
-          statuses=
-          if [[ $HEAD_REPOSITORY != "$GITHUB_REPOSITORY" ]]; then
-            echo "A pull request from a fork is never proved."
-          elif [[ $SAIL != false ]]; then
-            echo "This change touches what the darwin sail is built from (ci/changes), and the VM proves against a sail built from main: not proved."
-          elif ! statuses=$(timeout 60 gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/statuses?per_page=100"); then
-            echo "::warning::The statuses of $HEAD_SHA could not be read, so this pull request is not proved and the hosted jobs run."
-            statuses=
+          run_mac=false
+          full_drive=false
+          run_shipped=false
+          if [[ $RELEASE == true ]]; then
+            run_mac=true
+            run_shipped=true
+          elif [[ $FULL_DRIVE == true ]]; then
+            run_mac=true
+            full_drive=true
+            run_shipped=true
+          elif [[ $EVENT == workflow_dispatch ]]; then
+            run_mac=true
+            run_shipped=true
+          elif [[ $EVENT == push && $REF == refs/heads/main && $MAC == true ]]; then
+            run_mac=true
           fi
-          ci/vm-proof "$VM_PROOF_LOGIN" <<< "$statuses" >> "$GITHUB_OUTPUT"
+          echo "run-mac=$run_mac" >> "$GITHUB_OUTPUT"
+          echo "full-drive=$full_drive" >> "$GITHUB_OUTPUT"
+          echo "run-shipped=$run_shipped" >> "$GITHUB_OUTPUT"
+          echo "clients policy: event=$EVENT ref=$REF mac=$MAC -> run-mac=$run_mac full-drive=$full_drive run-shipped=$run_shipped"
 
   # The macOS app, as jobs that run side by side, each building what it uses: the debug build the
   # unit suites need and the release build the drive and the shipped app need share nothing, so no
@@ -721,7 +750,7 @@ jobs:
   tests:
     name: SailApp suites (shard ${{ matrix.shard }} of 3)
     needs: changes
-    if: ${{ !cancelled() && (inputs.release || (needs.changes.outputs.mac == 'true' && needs.changes.outputs.proved != 'true')) }}
+    if: ${{ !cancelled() && (inputs.release || needs.changes.outputs.run-mac == 'true') }}
     runs-on: macos-15
     timeout-minutes: 30
     # The shard count is in the name above and in the Test step: change all three together.
@@ -804,22 +833,20 @@ jobs:
   # sessions runs answer from the goldens and start with no host, so neither stands on another. A
   # part saves this account's settings and puts them back, as the whole drive did. It bundles this
   # commit's darwin sail, so it waits for `host`; a release does not drive.
+  # On pushes to main, runs a single fast smoke drive (first, second, third, fourth, shots,
+  # sessions) without the 9-minute workspaces run and its f-budgets/p-figures timing gates.
+  # On nightly and full-drive dispatches, runs both full parts (workspaces + other-runs including
+  # kit and kit-rtl). A release does not drive.
   drive:
     name: SailApp drive (${{ matrix.part }})
     needs: [changes, host]
-    if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.mac == 'true' && needs.changes.outputs.proved != 'true' && needs.host.result == 'success' }}
+    if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.run-mac == 'true' && needs.host.result == 'success' }}
     runs-on: macos-15
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - part: workspaces
-            runs: workspaces
-            refusal: false
-          - part: other-runs
-            runs: first second third fourth shots sessions kit kit-rtl
-            refusal: true
+        include: ${{ fromJSON(needs.changes.outputs.full-drive == 'true' && '[{"part":"workspaces","runs":"workspaces","refusal":false},{"part":"other-runs","runs":"first second third fourth shots sessions kit kit-rtl","refusal":true}]' || '[{"part":"smoke","runs":"first second third fourth shots sessions","refusal":true}]') }}
     defaults:
       run:
         working-directory: clients/SailApp
@@ -983,15 +1010,14 @@ jobs:
           path: ${{ runner.temp }}/drive-out/window
 
   # The shipped app: the release build bundled with the darwin sail, signed, notarized, checked and
-  # left as one zip. A release calls the workflow for this job and the suites alone; it also bundles
-  # and signs the drive build it does not drive, so the bundled sail's own check under the hardened
-  # runtime runs there too.
+  # left as one zip. Runs on releases, nightly full-drive checks, and manual dispatches — not on
+  # every push to main or feature branch, saving a 15-minute macOS + notarization wait per merge.
   shipped:
     name: SailApp shipped app
     needs: [changes, host]
     # In a release the host job does not run (the release built its darwin sail), so the app runs
     # on its own condition rather than on the host's success.
-    if: ${{ !cancelled() && (inputs.release || (needs.changes.outputs.mac == 'true' && needs.host.result == 'success')) }}
+    if: ${{ !cancelled() && (inputs.release || (needs.changes.outputs.run-shipped == 'true' && needs.host.result == 'success')) }}
     runs-on: macos-15
     timeout-minutes: 45
     # actions: read, to download the app's zip from the artifact service by its id.
@@ -1393,9 +1419,9 @@ jobs:
       artifact: ${{ needs.shipped.outputs.artifact }}
       digest: ${{ needs.shipped.outputs.digest }}
     steps:
-      # The drive's two parts each leave a table of figures; the trend reads one a run.
-      - name: The drive's figures, both parts
-        if: ${{ !inputs.release && needs.changes.outputs.mac == 'true' }}
+      # The drive's parts each leave a table of figures; the trend reads one a run.
+      - name: The drive's figures
+        if: ${{ !inputs.release && needs.changes.outputs.run-mac == 'true' }}
         continue-on-error: true
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -1403,7 +1429,7 @@ jobs:
           path: ${{ runner.temp }}/figures
 
       - name: Join them as one table
-        if: ${{ !inputs.release && needs.changes.outputs.mac == 'true' }}
+        if: ${{ !inputs.release && needs.changes.outputs.run-mac == 'true' }}
         run: |
           shopt -s nullglob
           tables=("$RUNNER_TEMP"/figures/*/figures.tsv)
@@ -1412,7 +1438,7 @@ jobs:
           { head -1 "${tables[0]}"; for table in "${tables[@]}"; do tail -n +2 "$table"; done; } > "$RUNNER_TEMP/joined/figures.tsv"
 
       - name: Leave the drive's figures, a small table the trend reads back
-        if: ${{ !inputs.release && needs.changes.outputs.mac == 'true' }}
+        if: ${{ !inputs.release && needs.changes.outputs.run-mac == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: drive-figures-${{ github.sha }}
@@ -1425,9 +1451,9 @@ jobs:
           RELEASE: ${{ inputs.release }}
           CLIENTS: ${{ needs.changes.outputs.clients }}
           MAC: ${{ needs.changes.outputs.mac }}
+          RUN_MAC: ${{ needs.changes.outputs.run-mac }}
+          RUN_SHIPPED: ${{ needs.changes.outputs.run-shipped }}
           EVENT: ${{ github.event_name }}
-          PROVED: ${{ needs.changes.outputs.proved }}
-          PROOF: ${{ needs.changes.outputs.proof }}
           CHANGES: ${{ needs.changes.result }}
           HOST: ${{ needs.host.result }}
           TESTS: ${{ needs.tests.result }}
@@ -1435,30 +1461,37 @@ jobs:
           SHIPPED: ${{ needs.shipped.result }}
         run: |
           [[ $CHANGES == success ]] || { echo "::error::What the change touches ended $CHANGES, so the app is not proven."; exit 1; }
-          [[ $PROVED != true || $EVENT == pull_request ]] || { echo "::error::A $EVENT is never proved in the owner's VM, and this one says it was, so the app is not proven."; exit 1; }
           wanted_host=success wanted_tests=success wanted_drive=success wanted_shipped=success
           if [[ $RELEASE == true ]]; then
             wanted_host=skipped wanted_drive=skipped
-            why="a release builds its own darwin sail and drives nothing"
-          elif [[ $MAC != true ]]; then
+            why_host="a release builds its own darwin sail"
+            why_drive="a release does not drive"
+          elif [[ $RUN_MAC != true ]]; then
             wanted_host=skipped wanted_tests=skipped wanted_drive=skipped wanted_shipped=skipped
-            if [[ $CLIENTS == true ]]; then
-              why="no macOS lane runs for this change on a pull request (ci/changes): it changes the server alone, and the app is driven against this server build on main, after the merge"
+            if [[ $MAC == true ]]; then
+              why="hosted macOS lanes run on main, nightly and release (not on pull requests or feature branches)"
+            elif [[ $CLIENTS == true ]]; then
+              why="server-only change: driven against the app on main after merge"
             else
               why="nothing the client lanes read changed (ci/changes)"
             fi
-          elif [[ $PROVED == true ]]; then
-            wanted_tests=skipped wanted_drive=skipped
-            why="proved in the owner's VM (clients/vm-proof, $PROOF)"
+            why_host=$why why_tests=$why why_drive=$why why_shipped=$why
+          elif [[ $RUN_SHIPPED != true ]]; then
+            wanted_shipped=skipped
+            why_shipped="shipped app notarization runs on nightly and release, not every push to main"
           fi
           failed=0
-          for part in "the darwin sail:$HOST:$wanted_host" "the suites:$TESTS:$wanted_tests" "the drive:$DRIVE:$wanted_drive" "the shipped app:$SHIPPED:$wanted_shipped"; do
-            IFS=: read -r name result wanted <<< "$part"
+          for part in \
+            "the darwin sail:$HOST:$wanted_host:${why_host:-}" \
+            "the suites:$TESTS:$wanted_tests:${why_tests:-}" \
+            "the drive:$DRIVE:$wanted_drive:${why_drive:-}" \
+            "the shipped app:$SHIPPED:$wanted_shipped:${why_shipped:-}"; do
+            IFS=: read -r name result wanted reason <<< "$part"
             if [[ $result != "$wanted" ]]; then
               echo "::error::$name ended $result, not $wanted, so the app is not proven."
               failed=1
             elif [[ $result == skipped ]]; then
-              echo "$name: skipped, $why"
+              echo "$name: skipped, $reason"
             else
               echo "$name: $result"
             fi

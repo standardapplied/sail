@@ -1,0 +1,55 @@
+name: Unit tests on macOS
+
+on:
+  # release.yml and nightly.yml call this; never on every push to main or pull request.
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-units-${{ github.ref == 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # macOS runs the Java unit tests without the coverage, PMD and duplication gates (`--tests-only`):
+  # a release ships a macOS binary and only its own tests see Apple's libraries, while those gates
+  # read the same sources on Linux in ci.yml. Running off main's CI keeps main's Linux verdict out
+  # of the queue for the hosted macOS runners.
+  unit:
+    name: Unit tests (${{ matrix.module }}, macos-15)
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [sail-core, sail-harness, sail-infra]
+    # macOS 15, never macos-latest: the oldest macOS the app supports (its
+    # LSMinimumSystemVersion), the image the Clients lanes and the release's darwin build use.
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - uses: graalvm/setup-graalvm@bef4b0e916c7dd079bf60fb95d49139f67e32c5f # v1
+        with:
+          java-version: '25'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: ./.github/actions/maven-cache
+        with:
+          kind: unit-${{ matrix.module }}
+
+      - name: Unit tests
+        run: ci/check unit ${{ matrix.module }} --tests-only 2>&1 | tee "$RUNNER_TEMP/maven.log"
+
+      - name: Leave the test evidence
+        if: always()
+        uses: ./.github/actions/test-evidence
+        with:
+          job-status: ${{ job.status }}
+          label: ${{ matrix.module }}-macos-15

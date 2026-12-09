@@ -592,7 +592,11 @@ class CiChangelogTest {
     assertTrue(
         workflow.contains("    needs: [ci-passed, folded, build]\n    permissions:"), workflow);
     assertTrue(
-        workflow.contains("  release:\n    needs: [ci-passed, folded, build, app]"), workflow);
+        workflow.contains("  release:\n    needs: [ci-passed, macos-units, folded, build, app]"),
+        workflow);
+    assertTrue(
+        workflow.contains("    uses: ./.github/workflows/macos-units.yml"),
+        "a release must run the macOS Java unit suite before publishing");
   }
 
   @Test

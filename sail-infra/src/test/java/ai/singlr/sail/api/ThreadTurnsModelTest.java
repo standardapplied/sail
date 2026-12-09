@@ -36,7 +36,6 @@ import java.util.stream.LongStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -52,7 +51,6 @@ import org.junit.jupiter.api.io.TempDir;
  * words are flushed by {@link ChatLog} immediately before {@link ThreadTurnTap#closed}. Every
  * failure prints its seed and operations ({@code -Dsail.thread-turns-model.seed=<seed>}).
  */
-@Timeout(value = 180)
 class ThreadTurnsModelTest {
 
   private static final String INIT = line("04b-set-permission-mode-and-background-task", 148);

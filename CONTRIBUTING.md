@@ -30,19 +30,29 @@ The incus-backed integration tests need a real incus daemon and run in CI only.
 
 ## Continuous integration
 
-One workflow, `.github/workflows/ci.yml`: the unit suite per module on Linux (with its gates;
-`sail-infra`'s in three shards) and, on a push to main, on macOS; the dependency scan, one native
-build, the native fleet sync tests, the multi-node integration tests and the incus-backed
-integration tests in sixteen shards. A server change is driven against the Mac app on main, after
-the merge: read main's Clients run after every server merge. A pull request whose head commit
-carries the commit status `clients/vm-proof` (the whole client proof, run in a throwaway VM on the
-owner's Mac) skips the hosted Mac jobs that proof covers. Only a `success` posted by the owner's
-own account (`VM_PROOF_LOGIN` in `clients.yml`) counts, and never on a fork's pull request or one
-that changes what the darwin `sail` is built from. No proof, or one that cannot be read, means
-the hosted jobs run. Each test runs once per pull request. A failed job uploads
-its surefire and failsafe reports and summarises the failed tests. `ci/check seconds <run>`
-rewrites `ci/test-seconds`, which balances the shards, from a run of CI; do it when a shard
-warns that it ran long. Details in ARCHITECTURE's "Continuous integration".
+`.github/workflows/ci.yml` runs on Linux only: unit tests per module (with coverage, PMD, ArchUnit
+and CPD; `sail-infra` in three shards), one native build, native fleet sync tests, multi-node
+integration tests, terminal end to end, and the sixteen Incus-backed integration shards. It runs on
+pushes to `main` and `work/**` branches (no PR needed), pull requests, and `workflow_dispatch`.
+`dependency-scan` runs on pushes to `main` and `workflow_dispatch`.
+
+Mac CI never blocks a feature branch or PR:
+- **On `work/**` branches and PRs:** `clients.yml` runs `ci/rules` and `SailKit on Linux` only.
+  Local Mac tests (or the dedicated Mac mini) provide pre-land client proof.
+- **On pushes to `main` (batched):** `clients.yml` runs `darwin-sail` (cached on `macos-15`),
+  `SailKit on macOS` (latency probes reported, not gating), `SailApp` unit suites, and a fast
+  **smoke drive** (`first second third fourth shots sessions`).
+- **Nightly (`.github/workflows/nightly.yml`) and `workflow_dispatch`:** runs `macos-units.yml`
+  (macOS Java unit tests) and full `clients.yml` (`workspaces` with `f-budgets`/`p-figures`,
+  `kit`/`kit-rtl`, and `shipped` notarization).
+- **iOS (`sailkit-ios`, `sailphone-ios`):** parked during the desktop model pivot; opt-in via
+  `include-ios: true` on `workflow_dispatch` or `nightly.yml`.
+- **Releases (`.github/workflows/release.yml`):** wait for `ci.yml` on `main`, run `macos-units.yml`,
+  build/cosign both native binaries, and call `clients.yml` with `release: true` (SailApp suites +
+  Developer ID signing, Apple notarization, and Gatekeeper checks).
+
+`ci/check seconds <run>` rewrites `ci/test-seconds` from a passing CI run when a shard warns it ran
+long. Details in ARCHITECTURE's "Continuous integration".
 
 ## The GCP fleet
 

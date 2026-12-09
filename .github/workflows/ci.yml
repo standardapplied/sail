@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'work/**']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -10,11 +10,11 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request replaces the run of the push before it; a run on main or by hand
+# A new push to a pull request or work branch replaces the run before it; a run on main or by hand
 # is never cancelled.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.sha || github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main') }}
 
 # bash by name runs with pipefail, so a maven that fails still fails its step through the tee
 # that keeps its log for the test-evidence action.
@@ -42,65 +42,59 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Where a pull request left main, the first parent of the merge checked out (ci/check base):
-      # every check of what the change touched measures from it, never from the event's base sha,
-      # which can be older and would count what main gained since as the branch's own.
+      # Where a pull request or work branch left main: every check of what the change touched
+      # measures from it, never from an older event base sha.
       - id: base
-        if: github.event_name == 'pull_request'
-        run: ci/check base >> "$GITHUB_OUTPUT"
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main')
+        run: |
+          if [[ ${{ github.event_name }} == pull_request ]]; then
+            ci/check base >> "$GITHUB_OUTPUT"
+          else
+            git fetch --no-tags origin main:refs/remotes/origin/main
+            echo "base=$(git merge-base origin/main HEAD)" >> "$GITHUB_OUTPUT"
+          fi
 
-      # The rules a script decides (ci/rules), before any lane starts; a pull request's own rule, its
-      # one entry in changes/ and no edit of CHANGELOG.md, with its base. The release's fold into
-      # CHANGELOG.md (ci/changelog) is pushed to main, outside any pull request. Clients runs the
-      # same step, so neither workflow's macOS lanes start on a change that breaks a rule.
+      # The rules a script decides (ci/rules), before any lane starts; a pull request also holds
+      # its changelog entry in changes/. Work branches and pushes to main check every source rule
+      # without requiring a changes/ entry on every iteration.
       - name: The rules a script decides
         env:
-          BASE: ${{ steps.base.outputs.base }}
+          BASE: ${{ github.event_name == 'pull_request' && steps.base.outputs.base || '' }}
         run: ci/check rules ${BASE:+"$BASE"}
 
       - id: diff
         env:
-          EVENT: ${{ github.event_name }}
+          EVENT: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && 'branch' || github.event_name }}
           BASE: ${{ steps.base.outputs.base || github.event.before }}
         run: ci/changes "$EVENT" "$BASE" >> "$GITHUB_OUTPUT"
 
-  # The unit verdict, one module per job so the slowest module bounds it, not their sum. `ci/check
-  # unit` runs the module's tests and spotless with its coverage and quality gates on Linux, where
+  # The unit verdict on Linux, one module per job so the slowest module bounds it, not their sum.
+  # `ci/check unit` runs the module's tests and spotless with its coverage and quality gates, where
   # sail-infra's job also runs the architecture rules, the duplication report and ci/exclusions.
-  # sail-infra's Linux job is three, each a third of its test classes by their recorded seconds
-  # (ci/test-seconds) with every gate but coverage, which the coverage job judges over the three.
-  # macOS runs the same tests without the gates, since a release ships a macOS binary and only its
-  # own tests see Apple's libraries, while the gates read the same sources on either system: on a
-  # push to main, which a release waits for, and never on a pull request, whose verdict would
-  # wait for the few macOS runners the app's lanes share. A job's install of its upstream modules
-  # skips PMD, but for sail-infra's Linux jobs, whose ExclusionsShrinkTest reads their reports, so
-  # it writes them without judging; each module's own job judges it. No other job runs a unit test
-  # or the quality gate.
+  # sail-infra's job is three shards balanced on ci/test-seconds; `coverage` judges them together.
+  # The macOS Java unit suite lives in macos-units.yml (called by release.yml and nightly.yml), so
+  # main's CI never waits on hosted macOS runners.
   unit:
-    name: Unit tests (${{ matrix.module }}, ${{ matrix.os }}${{ matrix.shard && format(', shard {0} of 3', matrix.shard) || '' }})
+    name: Unit tests (${{ matrix.module }}, ubuntu-24.04${{ matrix.shard && format(', shard {0} of 3', matrix.shard) || '' }})
     needs: changes
     if: needs.changes.outputs.ci == 'true'
     strategy:
       fail-fast: false
       matrix:
-        module: [sail-core, sail-harness, sail-infra]
-        # macOS 15, never macos-latest: the oldest macOS the app supports (its
-        # LSMinimumSystemVersion), the image the Clients lanes and the release's darwin build use.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "macos-15"]') }}
-        exclude:
-          - {module: sail-infra, os: ubuntu-24.04}
         include:
-          - {module: sail-infra, os: ubuntu-24.04, shard: 1}
-          - {module: sail-infra, os: ubuntu-24.04, shard: 2}
-          - {module: sail-infra, os: ubuntu-24.04, shard: 3}
-    runs-on: ${{ matrix.os }}
+          - {module: sail-core}
+          - {module: sail-harness}
+          - {module: sail-infra, shard: 1}
+          - {module: sail-infra, shard: 2}
+          - {module: sail-infra, shard: 3}
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      # sail-infra's Linux job compares the PMD exclusions with where the pull request left main
-      # (ci/exclusions), which needs main's history; every other job needs only this commit.
+      # sail-infra compares the PMD exclusions with where the change left main (ci/exclusions),
+      # which needs main's history; every other module needs only this commit.
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          fetch-depth: ${{ matrix.module == 'sail-infra' && matrix.os == 'ubuntu-24.04' && '0' || '1' }}
+          fetch-depth: ${{ matrix.module == 'sail-infra' && '0' || '1' }}
 
       - uses: graalvm/setup-graalvm@bef4b0e916c7dd079bf60fb95d49139f67e32c5f # v1
         with:
@@ -115,7 +109,7 @@ jobs:
       - name: Unit tests and quality gates
         run: >
           ci/check unit ${{ matrix.module }} ${{ matrix.shard && format('--shard {0} 3', matrix.shard) || '' }}
-          ${{ matrix.os != 'ubuntu-24.04' && '--tests-only' || needs.changes.outputs.base }}
+          ${{ needs.changes.outputs.base }}
           2>&1 | tee "$RUNNER_TEMP/maven.log"
 
       - name: Leave the shard's coverage and the classes it is of
@@ -131,7 +125,7 @@ jobs:
 
       - name: Upload coverage reports
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always() && matrix.os == 'ubuntu-24.04' && !matrix.shard
+        if: always() && !matrix.shard
         with:
           name: jacoco-reports-${{ matrix.module }}
           path: |
@@ -143,7 +137,7 @@ jobs:
         uses: ./.github/actions/test-evidence
         with:
           job-status: ${{ job.status }}
-          label: ${{ matrix.module }}-${{ matrix.os }}${{ matrix.shard && format('-shard-{0}', matrix.shard) || '' }}
+          label: ${{ matrix.module }}-ubuntu-24.04${{ matrix.shard && format('-shard-{0}', matrix.shard) || '' }}
 
   # sail-infra's coverage gate, judged once over what its shards recorded: no shard's own tests
   # reach it, and the shards' data together are the one file an unsplit job writes. It compiles
@@ -180,11 +174,12 @@ jobs:
             sail-infra/target/site/jacoco
             sail-infra/target/site/jacoco.xml
 
-  # A job of its own, so an NVD refresh that retries for minutes never holds the unit verdict.
+  # Runs on pushes to main and manual dispatches, not on feature branches or pull requests, so an
+  # NVD refresh never slows down the inner dev loop.
   dependency-scan:
     name: Dependency scan
     needs: changes
-    if: needs.changes.outputs.ci == 'true'
+    if: needs.changes.outputs.ci == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -457,7 +452,7 @@ jobs:
             --script Tests/Probe/measure.json --report "$RUNNER_TEMP/reports/runner-measure.json"
 
       - name: Keep the build of these sources
-        if: github.event_name == 'push' && steps.build.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.build.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: clients/SailKit/.build
@@ -728,13 +723,15 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           CI_LANES: ${{ needs.changes.outputs.ci }}
           CI_RESULTS: >-
-            ${{ needs.unit.result }} ${{ needs.coverage.result }} ${{ needs.dependency-scan.result }} ${{ needs.native-fleet.result }}
+            ${{ needs.unit.result }} ${{ needs.coverage.result }} ${{ needs.native-fleet.result }}
             ${{ needs.native-upgrade.result }} ${{ needs.fleet-integration.result }} ${{ needs.incus-integration.result }}
+          SCAN_EXPECTED: ${{ needs.changes.outputs.ci == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+          SCAN_RESULT: ${{ needs.dependency-scan.result }}
           TERMINAL_LANES: ${{ needs.changes.outputs.terminal }}
           TERMINAL_RESULTS: ${{ needs.native.result }} ${{ needs.terminal-e2e.result }}
         run: |
-          echo "What the change touches: $CHANGES (ci=$CI_LANES, terminal=$TERMINAL_LANES)"
-          echo "Job results: $CI_RESULTS $TERMINAL_RESULTS"
+          echo "What the change touches: $CHANGES (ci=$CI_LANES, terminal=$TERMINAL_LANES, scan=$SCAN_EXPECTED)"
+          echo "Job results: $CI_RESULTS scan=$SCAN_RESULT $TERMINAL_RESULTS"
           if [[ $CHANGES != success ]]; then
             echo "::error::What the change touches ended $CHANGES, so this commit is not proven."
             exit 1
@@ -751,5 +748,6 @@ jobs:
               fi
             done
           }
-          proven "$CI_LANES" "unit, scan, integration and fleet" "$CI_RESULTS"
+          proven "$CI_LANES" "unit, integration and fleet" "$CI_RESULTS"
+          proven "$SCAN_EXPECTED" "dependency scan" "$SCAN_RESULT"
           proven "$TERMINAL_LANES" "native build and terminal" "$TERMINAL_RESULTS"

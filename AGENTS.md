@@ -25,38 +25,33 @@ and contracts: `ARCHITECTURE.md`. Build, gates, migrations, releases: `CONTRIBUT
 - Log a long verify to a file and read its `BUILD` line and `Tests run:` totals; never judge
   it from a `| grep | head` pipeline.
 
-## Working a spec
+## Working a slice (no PRs, vertical ownership)
 
-- Specs live in the sail database. Use the `spec` CLI (`spec board`, `spec show <id>`,
-  `spec comment <id> --body <text>`, `--question` when blocked). Never change a spec's status;
-  sail does.
-- Branch `agent/<spec-id>`, one pull request, squash-merged. Post progress and the final
-  summary in the spec's room.
-- No AI attribution anywhere: no `Co-Authored-By` trailers, no "Generated with" lines.
-- The pull request body names what the change deleted, with the `git diff --shortstat` count. A
-  change that only adds is read twice.
-- The spec on the board (`spec show <id>`) is the contract; read it in full first. Design before
-  code: the classes that change, what is deleted, the one seam, the risks, and the main-source lines
-  you expect to add and remove. Past about 1500 main-source lines, stop and propose the split.
-- A ruling in the spec that is wrong, or a scenario that cannot hold, is asked in the room
-  (`spec comment <id> --question`) with your recommendation; never built around. Go on with the
-  rest meanwhile.
-- A change's entry is one file (`changes/README.md`): a branch `agent/<name>` keeps it in
-  `changes/<name>.md`, so a spec's branch `agent/<spec-id>` adds `changes/<spec-id>.md`, its later
-  pull requests edit it (or add it again once a release has folded it), and a second branch of one
-  spec has an entry file of its own. A pull request may correct another entry not yet released
-  but adds or deletes no other, and none edits `CHANGELOG.md`, which only the release writes
-  (`ci/changelog`). A schema or wire change is bumped once and said in that entry.
-- A change to what a working install does changes its `ci/fleet` rows in the same pull request;
-  a task given to a fleet agent is one no repository already meets and asks no question.
-- Stage the files you mean by name: never `git add -A`, never `git stash`. Push only on a green
-  local gate, one push a round; a pull request that conflicts with main starts no CI, so merge
-  main first. After a push read every lane (the Incus ITs run only in CI) and root-cause any red
-  from its log; a lane is never re-run to green.
-- Done is a draft pull request green on every lane whose body maps each invariant and scenario to
-  its test, names the mutants that prove the tests bite, the deletions and net lines, every
-  deviation from the spec with its reason, and anything wrong found nearby, fixed in it when this
-  pull request ships it.
+- **Vertical slices, one agent end-to-end.** Features that span server + wire + client are built by
+  one agent in one branch/commit, verified live against a local `sail-api` and `SailApp` before
+  landing. Never split a feature horizontally into separate Server and Client agents polling a file.
+- **No PR bookkeeping.** Work on `work/<name>` (for server/Incus changes that need Linux CI before
+  landing: push `work/<name>`, wait for green Linux CI, fast-forward `main` and delete the branch)
+  or test locally on the Mac and push straight to `main` for client-only changes. If `main` goes
+  red on batched Mac CI, whoever broke it fixes forward first.
+- **Specs & board.** Specs live in the sail database (`spec board`, `spec show <id>`,
+  `spec comment <id> --body <text>`, `--question` when blocked). Never change a spec's status; sail
+  does.
+- **Review cap: 1–2 focused passes, not 6–7 rounds.** Use randomized/differential tests against real
+  code to catch state-machine bugs; reserve review passes for correctness, security/auth, and
+  deletions/simplicity.
+- **No AI attribution anywhere:** no `Co-Authored-By` trailers, no "Generated with" lines.
+- **Design before code:** name the classes that change, what is deleted, the one seam, and the
+  risks. Past ~1,500 main-source lines, stop and split.
+- **Changelog entries (`changes/README.md`):** user-facing changes add a one-line bullet in
+  `changes/<name>.md` (never edit `CHANGELOG.md`, which `ci/changelog` folds at release). Internal
+  test/CI cleanups on `work/**` branches do not require a changelog entry.
+- A change to what a working install does updates `ci/fleet` in the same change.
+- Stage files by name: never `git add -A`, never `git stash`. Push only on a green local gate;
+  root-cause any red lane from its log (never re-run to green).
+- **No wall-clock speed gates in functional tests.** Bound model and unit tests by work (seeds,
+  operations, virtual clocks), never wall-clock runner speed. Performance figures are reported
+  nightly and pre-release, never gating feature merges on shared cloud runners.
 
 ## Review
 

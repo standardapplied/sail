@@ -46,15 +46,21 @@ class CiRulesTest {
       """
             - id: diff
               env:
-                EVENT: ${{ github.event_name }}
+                EVENT: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && 'branch' || github.event_name }}
                 BASE: ${{ steps.base.outputs.base || github.event.before }}
               run: ci/changes "$EVENT" "$BASE" >> "$GITHUB_OUTPUT"
       """;
   private static final String BASE_STEP =
       """
             - id: base
-              if: github.event_name == 'pull_request'
-              run: ci/check base >> "$GITHUB_OUTPUT"
+              if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main')
+              run: |
+                if [[ ${{ github.event_name }} == pull_request ]]; then
+                  ci/check base >> "$GITHUB_OUTPUT"
+                else
+                  git fetch --no-tags origin main:refs/remotes/origin/main
+                  echo "base=$(git merge-base origin/main HEAD)" >> "$GITHUB_OUTPUT"
+                fi
       """;
   private static final Pattern CI_STEP =
       Pattern.compile(
@@ -1149,7 +1155,8 @@ class CiRulesTest {
   void theStepBothWorkflowsRunHoldsAPullRequestToItsEntryAndAPushToTheRulesOn() throws Exception {
     var step = ciStep(".github/workflows/ci.yml");
     assertEquals(step, ciStep(".github/workflows/clients.yml"));
-    assertEquals("${{ steps.base.outputs.base }}", step.get(0));
+    assertEquals(
+        "${{ github.event_name == 'pull_request' && steps.base.outputs.base || '' }}", step.get(0));
     notYetRulesFindOneEach();
     var base = commit();
     git("checkout", "-q", "-b", "agent/the-spec");
@@ -1184,7 +1191,7 @@ class CiRulesTest {
       assertTrue(workflow.contains(DIFF_STEP), workflow);
     }
     assertTrue(ci.contains("      base: ${{ steps.base.outputs.base }}\n"), ci);
-    assertTrue(ci.contains("'--tests-only' || needs.changes.outputs.base }}"), ci);
+    assertTrue(ci.contains("          ${{ needs.changes.outputs.base }}\n"), ci);
   }
 
   @Test

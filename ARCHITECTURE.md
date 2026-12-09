@@ -7033,24 +7033,33 @@ what each call took in `sail-core/target/messaging-load.txt`. Times are reported
 
 ## Continuous integration
 
-One workflow, `.github/workflows/ci.yml`, runs on a pull request, on a push to main and on
-`workflow_dispatch`. Every job starts at once except the two native suites and the terminal end
-to end, which wait only for the one native build, and the coverage gate, which waits for the unit
-jobs:
+`.github/workflows/ci.yml` runs Linux-only CI on pushes to `main` and `work/**`, pull requests, and
+`workflow_dispatch`. Every job starts at once except the two native suites and terminal end to end
+(which wait only for `Native binaries`) and `Coverage (sail-infra)` (which waits for the unit
+shards). The macOS Java unit suite runs in `.github/workflows/macos-units.yml` (called by
+`release.yml` and `nightly.yml`), never on every push to `main`.
 
 | Check | What it runs | What it needs |
 |---|---|---|
-| `What the change touches` | `ci/check base`, where a pull request left main (the first parent of the merge it checked out, never the event's base sha, which can be older), then from it `ci/check rules` (`ci/rules`: the rules a script decides, and the pull request's one entry) and `ci/changes`, which lanes the change can affect; Clients' job of the same name runs the same three and, on a pull request, `ci/vm-proof`, whether the owner's VM proved its head commit | nothing else; every other job needs it |
-| `Unit tests (<module>, <os>)` | `ci/check unit <module>`: the module's unit tests, its JaCoCo gates, its PMD gate and spotless, on Linux, where `sail-infra`'s job also runs `ci/exclusions` (no Java line silences PMD or CPD, and the PMD exclusions only shrink, against where the pull request left main, from `ci/check base`), the `architecture` module's rules and the reactor's duplication report; the same tests without gates on macOS (`--tests-only`), on a push to main only. `sail-infra`'s Linux job is three, `shard i of 3` (`--shard i 3`): each a third of its test classes and every gate but coverage | its upstream modules, installed first |
-| `Coverage (sail-infra)` | `ci/check coverage sail-infra`: `sail-infra`'s JaCoCo gates, over what its three shards recorded together | every shard's `coverage-sail-infra-shard-i` (their execution data and classes) |
-| `Dependency scan` | OWASP dependency-check, offline against a cached NVD database refreshed best-effort | the NVD cache |
-| `Native binaries` | the candidate (`-Ob` quick build) and the release `.github/released-tag` pins, each smoke-tested, uploaded as `native-binaries` | nothing else |
-| `Native fleet sync tests (part i of 3)` | `ci/check methods NativeFleetIT i 3`: every third test of `NativeFleetIT`, sync end to end on native binaries in Podman boxes | `native-binaries` |
-| `Multi-node control-plane integration tests` | every `*IT` that runs without incus | the runner's systemd user manager |
-| `Native upgrade tests` | `UpgradeE2EIT`: the pinned release upgraded to this commit's binary on a real incus | incus and `native-binaries` |
-| `Terminal end to end` | SailKit's terminal tests and `sail-term-probe`'s scripts against this commit's `sail _pty-host --local` and a box's ticketed TCP door (Incus, a project, the API and terminal door on loopback); its reports are the artifact `terminal-e2e-reports`. It resolves SailKit's packages first, in three tries at most (`.github/actions/swift-packages`, the Clients lanes' own step), so a pull request that changes that action runs this lane and the native build, and no other lane of CI | `native-binaries` and incus |
-| `Incus-backed integration tests (shard i of 16)` | `ci/check its i 16 NativeFleetIT UpgradeE2EIT`: that shard's `*IT` classes on a real incus, then `ci/check shard-time`, which warns of a shard whose tests ran over 210 s | incus |
-| `CI passed` | nothing: it fails unless every job above succeeded | every job |
+| `What the change touches` | `ci/check base` (PR) or `git merge-base origin/main HEAD` (`work/**`), then `ci/check rules` and `ci/changes` | nothing else; every other job needs it |
+| `Unit tests (<module>, ubuntu-24.04)` | `ci/check unit <module>`: unit tests, JaCoCo gates, PMD and spotless on Linux (`sail-infra` in three shards plus `ci/exclusions`, `architecture` rules and CPD) | its upstream modules, installed first |
+| `Coverage (sail-infra)` | `ci/check coverage sail-infra` over the three shards' execution data | every shard's `coverage-sail-infra-shard-i` |
+| `Dependency scan` | OWASP dependency-check offline against cached NVD data (pushes to `main` and `workflow_dispatch`) | the NVD cache |
+| `Native binaries` | `-Ob` candidate and pinned release binary, smoke-tested | nothing else |
+| `Native fleet sync tests (part i of 3)` | `NativeFleetIT` on native binaries in Podman boxes | `native-binaries` |
+| `Multi-node control-plane integration tests` | non-Incus `*IT` suites | systemd user manager |
+| `Native upgrade tests` | `UpgradeE2EIT` on Incus | incus and `native-binaries` |
+| `Terminal end to end` | SailKit terminal tests and probe scripts against real local and runner hosts | `native-binaries` and incus |
+| `Incus-backed integration tests (shard i of 16)` | balanced Incus `*IT` shards | incus |
+| `CI passed` | fails unless every expected job succeeded | every job |
+
+`.github/workflows/clients.yml` keeps hosted Mac runners off feature branches and PRs (running
+`ci/rules` and `SailKit on Linux` only there). On pushes to `main` (batched), it runs cached
+`darwin-sail` on `macos-15`, `SailKit on macOS` (latency probes reported, not gating), `SailApp`
+unit suites, and a fast smoke drive (`first second third fourth shots sessions`). Full drive
+(`workspaces` with `f-budgets`/`p-figures`, `kit`/`kit-rtl`) and `shipped` notarization run in
+`.github/workflows/nightly.yml` and at release; iOS lanes (`sailkit-ios`, `sailphone-ios`) are
+parked behind `include-ios: true`.
 
 - **One entry point.** `ci/check` is what CI runs and what a contributor runs, so the two cannot
   drift; see CONTRIBUTING.

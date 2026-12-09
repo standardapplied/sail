@@ -11,9 +11,9 @@ permissions:
   contents: write
 
 jobs:
-  # A release tests nothing again: it ships the commit CI already proved on main, Linux and macOS.
-  # This waits for that run, so the binaries build meanwhile and a red or missing run stops the
-  # publish.
+  # A release ships the commit CI already proved on main on Linux, and runs the macOS unit suite
+  # itself (macos-units below) before publishing. This waits for main's CI run, so the binaries and
+  # macOS unit tests run meanwhile and a red or missing run stops the publish.
   ci-passed:
     name: CI passed on this commit
     runs-on: ubuntu-24.04
@@ -42,6 +42,13 @@ jobs:
             exit 1
           fi
           echo "CI run $run passed for $GITHUB_SHA."
+
+  # Main's CI runs on Linux only; a release runs the Java unit suite on macOS itself and publishes
+  # nothing unless it passes. It starts with the release and does not hold the app build.
+  macos-units:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/macos-units.yml
 
   # A release ships the changelog its bump commit folded: a tag whose commit still holds changes/
   # entries, or whose CHANGELOG.md starts at another version, is refused before anything ships, as
@@ -158,7 +165,7 @@ jobs:
     secrets: inherit
 
   release:
-    needs: [ci-passed, folded, build, app]
+    needs: [ci-passed, macos-units, folded, build, app]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # actions: read, to download the app's zip from the artifact service by its id.
