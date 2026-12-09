@@ -51,6 +51,37 @@ class SessionClientTest {
 
   @TempDir Path dir;
 
+  /**
+   * A host that refuses who connected answers once the two agree on the wire and hangs up before it
+   * reads the hello. Here it has done both before the client says hello, so the hello finds the
+   * connection closed: the client still reads the refusal, in the host's words.
+   */
+  @Test
+  void aRefusalTheHostGaveBeforeTheHelloWasWrittenIsStillRead() throws Exception {
+    var socket = dir.resolve("h.sock");
+    try (var host = ServerSocketChannel.open(StandardProtocolFamily.UNIX);
+        var channel = SocketChannel.open(StandardProtocolFamily.UNIX)) {
+      host.bind(UnixDomainSocketAddress.of(socket));
+      channel.connect(UnixDomainSocketAddress.of(socket));
+      var refusing =
+          CompletableFuture.runAsync(
+              () -> {
+                try (var accepted = host.accept()) {
+                  PtyWire.handshake(accepted, accepted);
+                  PtyWire.write(accepted, new PtyMessage.Err("This host serves another alone."));
+                } catch (IOException failed) {
+                  throw new java.io.UncheckedIOException(failed);
+                }
+              });
+      PtyWire.handshake(channel, channel);
+      refusing.get(30, TimeUnit.SECONDS);
+
+      var refused = assertThrows(IOException.class, () -> SessionClient.identified(channel, ""));
+
+      assertEquals("This host serves another alone.", refused.getMessage());
+    }
+  }
+
   @Test
   void verbsRoundTripAndErrorsSurfaceAsExceptions() throws Exception {
     try (var host =

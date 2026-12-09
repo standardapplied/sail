@@ -48,14 +48,28 @@ public final class SessionClient implements AutoCloseable {
           "No session host at " + socket + ". Is the sail-pty-host service running?", e);
     }
     try {
-      var client = new SessionClient(channel);
-      PtyWire.write(channel, new PtyMessage.Hello(token));
-      client.hostBootId = client.expectWelcome();
-      return client;
+      return identified(channel, token);
     } catch (IOException | RuntimeException unwelcome) {
       channel.close();
       throw unwelcome;
     }
+  }
+
+  /**
+   * Says hello on {@code channel}, which has agreed on the wire, and reads the host's welcome. A
+   * host that refuses who connected answers and hangs up without reading the hello, so the hello
+   * may find the connection already closed: that it could not be written is no answer, and what the
+   * host said is still there to read.
+   */
+  static SessionClient identified(SocketChannel channel, String token) throws IOException {
+    var client = new SessionClient(channel);
+    try {
+      PtyWire.write(channel, new PtyMessage.Hello(token));
+    } catch (IOException unread) {
+      var unused = unread;
+    }
+    client.hostBootId = client.expectWelcome();
+    return client;
   }
 
   private String expectWelcome() throws IOException {

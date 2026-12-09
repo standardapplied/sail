@@ -12,6 +12,10 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import ai.singlr.sail.commands.LocalPtyHandover.Handed;
 import ai.singlr.sail.pty.Account;
 import java.io.IOException;
+import java.net.StandardProtocolFamily;
+import java.net.UnixDomainSocketAddress;
+import java.nio.channels.ServerSocketChannel;
+import java.nio.channels.SocketChannel;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -207,6 +211,49 @@ class LocalPtyHandoverTest {
     assertEquals(
         "'" + silent + " --version' did not answer within 0 s, so the terminal host stays.",
         refusal(silent, Duration.ofMillis(50)));
+  }
+
+  /**
+   * A host that refuses who asks answers and hangs up before it reads the request. Here it has done
+   * both before the asker writes, so the write finds the connection closed: the asker still reads
+   * the refusal, in the host's words.
+   */
+  @Test
+  void aRefusalTheHostGaveBeforeTheRequestWasWrittenIsStillRead() throws IOException {
+    var socket = dir.resolve("new.sock");
+    try (var host = ServerSocketChannel.open(StandardProtocolFamily.UNIX);
+        var asker = SocketChannel.open(StandardProtocolFamily.UNIX)) {
+      host.bind(UnixDomainSocketAddress.of(socket));
+      asker.connect(UnixDomainSocketAddress.of(socket));
+      try (var asked = host.accept()) {
+        LocalPtyHandover.say(asked, LocalPtyHandover.REFUSED + "This host serves another alone.");
+      }
+
+      var refused =
+          assertThrows(
+              IOException.class, () -> LocalPtyHandover.exchange(asker, socket, "/usr/bin/sail"));
+
+      assertEquals("This host serves another alone.", refused.getMessage());
+    }
+  }
+
+  /** A host that hangs up having said nothing went away, whether or not the request was written. */
+  @Test
+  void aHostThatHangsUpBeforeTheRequestWasWrittenWentAwayWithoutAnAnswer() throws IOException {
+    var socket = dir.resolve("new.sock");
+    try (var host = ServerSocketChannel.open(StandardProtocolFamily.UNIX);
+        var asker = SocketChannel.open(StandardProtocolFamily.UNIX)) {
+      host.bind(UnixDomainSocketAddress.of(socket));
+      asker.connect(UnixDomainSocketAddress.of(socket));
+      host.accept().close();
+
+      var refused =
+          assertThrows(
+              IOException.class, () -> LocalPtyHandover.exchange(asker, socket, "/usr/bin/sail"));
+
+      assertEquals(
+          "The terminal host at " + socket + " went away without an answer.", refused.getMessage());
+    }
   }
 
   @Test

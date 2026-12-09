@@ -199,18 +199,32 @@ final class LocalPtyHandover {
       } catch (IOException none) {
         throw new IOException("No terminal host of this machine is listening at " + asking + ".");
       }
+      exchange(connection, asking, binary);
+    }
+  }
+
+  /**
+   * The asker's side on {@code connection}, made to the host at {@code asking}. A host that refuses
+   * who asks answers and hangs up without reading the request, so the request may find the
+   * connection already closed: that it could not be written is no answer, and what the host said is
+   * still there to read.
+   */
+  static void exchange(SocketChannel connection, Path asking, String binary) throws IOException {
+    try {
       say(connection, binary);
-      var answer = line(connection);
-      if (answer.startsWith(REFUSED)) {
-        throw new IOException(answer.substring(REFUSED.length()));
-      }
-      if (!answer.equals(HANDING)) {
-        throw new IOException("The terminal host at " + asking + " went away without an answer.");
-      }
-      var after = line(connection);
-      if (after.startsWith(FAILED)) {
-        throw new IOException(after.substring(FAILED.length()));
-      }
+    } catch (IOException unread) {
+      var unused = unread;
+    }
+    var answer = line(connection);
+    if (answer.startsWith(REFUSED)) {
+      throw new IOException(answer.substring(REFUSED.length()));
+    }
+    if (!answer.equals(HANDING)) {
+      throw new IOException("The terminal host at " + asking + " went away without an answer.");
+    }
+    var after = line(connection);
+    if (after.startsWith(FAILED)) {
+      throw new IOException(after.substring(FAILED.length()));
     }
   }
 
