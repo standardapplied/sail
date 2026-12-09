@@ -1,0 +1,229 @@
+import Foundation
+import SailAPI
+import SailEvents
+
+extension SessionStore {
+    nonisolated static let route = "GET /v1/stream"
+
+    /// Reads everything held again and listens; after any end of the stream, waits and does it again.
+    func run() async {
+        while !Task.isCancelled {
+            var asked: Duration?
+            do {
+                try await readAgain()
+                asked = try await listen()
+            } catch {
+                if ends(error) { return }
+            }
+            guard !Task.isCancelled else { return }
+            set(.reconnecting)
+            let wait = asked ?? ReconnectWaits.standard.wait(after: failures)
+            failures += 1
+            guard (try? await sleep(wait)) != nil else { return }
+        }
+    }
+
+    /// The person, the open channel's threads and the open thread, read again and held in place of what was. One the server refuses
+    /// now (gone, or no longer the person's) is let go, not asked for again and again.
+    private func readAgain() async throws(SailError) {
+        generation += 1
+        kept = []
+        let (me, at) = try await client.read(.me)
+        guard !Task.isCancelled else { return }
+        self.me = me
+        meAt = at
+        cursor = at
+        threads = [:]
+        listsAt = [:]
+        if let channel = openChannel {
+            do throws(SailError) {
+                let (page, at) = try await client.read(.threads(channel: channel))
+                hold(page, of: channel, at: at)
+            } catch .refused { openChannel = nil }
+        }
+        if let id = openThread {
+            do throws(SailError) {
+                let (read, at) = try await readThread(id)
+                hold(read.0, read.1, at: at)
+            } catch .refused { show(thread: nil) }
+        }
+        onChange()
+    }
+
+    /// Reads the stream after the cursor the person was read at, until it ends; the wait the server asked for, if it asked one.
+    private func listen() async throws(SailError) -> Duration? {
+        guard !Task.isCancelled else { return nil }
+        let opened = try await client.open(client.streamRequest(after: meAt))
+        guard case let .streaming(stream) = opened else {
+            guard case let .answered(answer) = opened, answer.status == 429 else { return nil }
+            return RetryAfter.duration(answer.headers["retry-after"])
+        }
+        heard = uptime()
+        let reading = Task { [self] in await read(stream) }
+        let watching = Task { [self] in await watch(reading) }
+        let failure = await withTaskCancellationHandler { await reading.value } onCancel: { reading.cancel() }
+        watching.cancel()
+        if let failure { throw failure }
+        return nil
+    }
+
+    /// Silence for ``silence``, not even a heartbeat, ends the reading.
+    private func watch(_ reading: Task<SailError?, Never>) async {
+        while true {
+            let left = heard + Self.silence - uptime()
+            guard left > .zero else { return reading.cancel() }
+            guard (try? await sleep(left)) != nil else { return }
+        }
+    }
+
+    private func read(_ stream: HTTPStream) async -> SailError? {
+        var parser = EventStreamParser()
+        do {
+            for try await bytes in stream.body {
+                heard = uptime()
+                for sent in parser.feed(bytes) {
+                    guard !Task.isCancelled else { return nil }
+                    guard try take(sent) else { return nil }
+                }
+                if parser.hasOverflowed { return nil }
+            }
+        } catch let error as SailError {
+            return error
+        } catch {}
+        return nil
+    }
+
+    /// One frame applied; false when the connection ends by it. A newer wire throws; any other `hello`, `live` or `reset` this app
+    /// cannot read ends the connection, and a `change` or `words` it cannot read is skipped.
+    private func take(_ sent: ServerSentEvent) throws(SailError) -> Bool {
+        do {
+            switch sent.type {
+            case "hello": return try SailJSON.decode(Hello.self, from: Data(sent.data.utf8), route: Self.route).serverID == me?.server.id
+            case "live":
+                _ = try SailJSON.decode(Live.self, from: Data(sent.data.utf8), route: Self.route)
+                failures = 0
+                set(.live)
+            case "reset": return false
+            case "words": hear(try SailJSON.decode(Words.self, from: Data(sent.data.utf8), route: Self.route))
+            case "change":
+                let change = try Change(sent)
+                cursor = change.id
+                if reading > 0 { kept.append(change) }
+                try apply(change)
+            default: break
+            }
+            onChange()
+            return true
+        } catch {
+            if case .newerThanThisApp = error { throw error }
+            guard ["hello", "live", "reset"].contains(sent.type) else {
+                onUnreadable(error)
+                return true
+            }
+            return false
+        }
+    }
+
+    /// A frame of the open thread's turn joins what it said: the next in order is added, an earlier one is already in it, and a
+    /// later one says frames were missed, so the thread is read again for them.
+    private func hear(_ words: Words) {
+        guard words.threadID == openThread, var spoken, spoken.turnID == words.turnID, words.index >= spoken.next else { return }
+        guard words.index == spoken.next else {
+            let id = words.threadID
+            return fetch({ [client] () async throws(SailError) in try await client.read(.thread(id)) }, still: { [self] in openThread == id }) { [self] thread, at in
+                self.spoken = Spoken(thread.turn)
+                place(thread, at: at)
+            }
+        }
+        spoken.text += words.text
+        spoken.next += 1
+        self.spoken = spoken
+    }
+
+    func apply(_ change: Change) throws(SailError) {
+        switch change.type {
+        case "channel.added", "channel.changed":
+            let channel = try change.object(Channel.self)
+            if fresh(&meAt, change.id) { place(channel) }
+        case "channel.removed":
+            guard let id = change.channelID, fresh(&meAt, change.id) else { return }
+            me = me?.replacing(me?.channels.filter { $0.id != id } ?? [])
+            threads[id] = nil
+            listsAt[id] = nil
+            if openChannel == id { openChannel = nil }
+            if thread?.channelID == id { show(thread: nil) }
+        case "thread.added", "thread.changed", "thread.read":
+            place(try change.object(ChannelThread.self), at: change.id, adds: change.type == "thread.added")
+        case "thread.removed": remove(try change.object(ChannelThread.self), at: change.id)
+        case "message.added", "message.changed":
+            place(try change.object(ChannelMessage.self), in: change.channelID, at: change.id, added: change.type == "message.added")
+        default: break
+        }
+    }
+
+    /// Whether what is held at `held` is older than `cursor`; if it is, it is now true at it.
+    func fresh(_ held: inout Cursor?, _ cursor: Cursor) -> Bool {
+        guard let at = held, cursor > at else { return false }
+        held = cursor
+        return true
+    }
+
+    func place(_ channel: Channel) {
+        guard let me else { return }
+        let held = me.channels.first { $0.id == channel.id }
+        self.me = me.replacing(held == nil ? me.channels + [channel] : me.channels.map { $0.id == channel.id ? channel.marked(channel.unread ?? held?.unread) : $0 })
+    }
+
+    /// A thread as the server tells it now: a row held is replaced, and a new one is added only when the thread was added.
+    func place(_ thread: ChannelThread, at cursor: Cursor, adds: Bool = false) {
+        let list = threads[thread.channelID] ?? []
+        let held = list.first { $0.id == thread.id }
+        if held != nil || adds, fresh(&listsAt[thread.channelID], cursor) {
+            threads[thread.channelID] = (list.filter { $0.id != thread.id } + [thread.keeping(held)]).sorted(by: Self.newest)
+        }
+        if openThread == thread.id, fresh(&threadAt, cursor) {
+            self.thread = thread.keeping(self.thread)
+            if let turn = thread.turn {
+                if spoken?.turnID != turn.turnID { spoken = Spoken(turnID: turn.turnID, text: "", next: 0) }
+            } else {
+                spoken = nil
+            }
+        }
+        if let channel = thread.channel, fresh(&meAt, cursor), let held = me?.channels.first(where: { $0.id == channel.id }) {
+            place(held.marked(channel.unread))
+        }
+    }
+
+    /// A thread taken away. One told to the person alone says their channel's `unread`; one told to everyone does not, so the person
+    /// is read again when the channel shows unread.
+    private func remove(_ thread: ChannelThread, at cursor: Cursor) {
+        if fresh(&listsAt[thread.channelID], cursor) { threads[thread.channelID]?.removeAll { $0.id == thread.id } }
+        if openThread == thread.id, fresh(&threadAt, cursor) { show(thread: nil) }
+        if let channel = thread.channel {
+            if fresh(&meAt, cursor), let held = me?.channels.first(where: { $0.id == channel.id }) { place(held.marked(channel.unread)) }
+        } else if me?.channels.first(where: { $0.id == thread.channelID })?.unread == true {
+            fetch({ [client] () async throws(SailError) in try await client.read(.me) }, still: { true }) { [self] me, at in
+                if fresh(&meAt, at) { self.me = me }
+            }
+        }
+    }
+
+    func place(_ message: ChannelMessage, in channel: String?, at cursor: Cursor, added: Bool) {
+        if openThread == message.threadID, added || messages.contains(where: { $0.id == message.id }), fresh(&threadAt, cursor) {
+            messages = (messages.filter { $0.id != message.id } + [message]).sorted { $0.seq < $1.seq }
+            outgoing.removeAll { $0.clientID == message.clientID }
+            if added {
+                thread = thread?.moved(by: message)
+                if message.turnID == spoken?.turnID, message.kind == .known(.text) { spoken = nil }
+            }
+        }
+        guard added, let channel else { return }
+        if fresh(&listsAt[channel], cursor) {
+            threads[channel] = threads[channel]?.map { $0.id == message.threadID ? $0.moved(by: message) : $0 }.sorted(by: Self.newest)
+        }
+        if message.author != me?.person.id, fresh(&meAt, cursor), let held = me?.channels.first(where: { $0.id == channel }) {
+            place(held.marked(true))
+        }
+    }
+
+}

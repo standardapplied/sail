@@ -294,32 +294,6 @@ jobs:
       - name: Swift
         run: swift --version
 
-      # The local store reads the system's SQLite, and SailKit's manifest builds it on Linux only
-      # where this header is, so without it the store's SQL would go untested here and no log
-      # would say so. GitHub's ubuntu-24.04 image holds libsqlite3-dev, so this installs nothing
-      # there; on an image without it the package is installed, after an `apt-get update` only
-      # when the image's index is too old to find it. The version is the one the store is built
-      # against.
-      - name: The system's SQLite headers
-        run: |
-          header=/usr/include/sqlite3.h
-          if [[ -f $header ]]; then
-            echo "The runner image holds $header."
-          else
-            install() { sudo apt-get install -y --no-install-recommends libsqlite3-dev; }
-            install || { sudo apt-get update && install; }
-          fi
-          if [[ ! -f $header ]]; then
-            echo "::error::$header is missing after installing libsqlite3-dev, so SailKit would build without its local store."
-            exit 1
-          fi
-          version=$(sed -nE 's/^#define SQLITE_VERSION +"([^"]+)".*/\1/p' "$header")
-          if [[ -z $version ]]; then
-            echo "::error::$header names no SQLITE_VERSION."
-            exit 1
-          fi
-          echo "SQLite $version ($header; libsqlite3-dev $(dpkg-query -W -f '${Version}' libsqlite3-dev))"
-
       - name: Keep libghostty-vt built from its pins
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:

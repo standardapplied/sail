@@ -1,6 +1,5 @@
 // swift-tools-version: 6.2
 
-import Foundation
 import PackageDescription
 
 /// `#if LOCAL_HOST`: what only a machine that hosts its own shells has, its terminal host, the
@@ -12,21 +11,6 @@ let localHost: SwiftSetting = .define("LOCAL_HOST", .when(platforms: [.macOS, .l
 let strict: [SwiftSetting] = [.enableUpcomingFeature("ExistentialAny"), localHost]
 
 let apple: [Platform] = [.macOS, .iOS]
-
-/// `#if HAS_SQLITE`: the store of the local copy needs SQLite's own library. An Apple platform has
-/// it; Linux has it where `libsqlite3-dev` is installed, which the manifest reads from its header,
-/// so a machine without it still builds the kit, with the store's platform-free core alone.
-let sqliteOnLinux = FileManager.default.fileExists(atPath: "/usr/include/sqlite3.h")
-
-#if os(Linux)
-if !sqliteOnLinux, ProcessInfo.processInfo.environment["CI"] != nil {
-    fatalError("SailKit on Linux needs libsqlite3-dev for the local copy: sudo apt-get install -y libsqlite3-dev")
-}
-#endif
-
-let localCopy: [SwiftSetting] = strict + [
-    .define("HAS_SQLITE", .when(platforms: sqliteOnLinux ? [.macOS, .iOS, .linux] : [.macOS, .iOS]))
-]
 
 let package = Package(
     name: "SailKit",
@@ -45,8 +29,7 @@ let package = Package(
         .library(name: "SailDesign", targets: ["SailDesign"]),
         .library(name: "SailChat", targets: ["SailChat"]),
         .library(name: "SailAccount", targets: ["SailAccount"]),
-        .library(name: "SailLocalCopy", targets: ["SailLocalCopy"]),
-        .library(name: "SailSync", targets: ["SailSync"]),
+        .library(name: "SailSession", targets: ["SailSession"]),
         .library(name: "SailKitTestSupport", targets: ["SailKitTestSupport"]),
         .executable(name: "sail-term-probe", targets: ["sail-term-probe"]),
     ],
@@ -81,13 +64,7 @@ let package = Package(
         .target(name: "SailDesign", dependencies: ["SailAPI", "SailVT"], swiftSettings: strict),
         .target(name: "SailChat", dependencies: ["SailAPI", "SailDesign", "SailFiles", "SailWorkbench"], swiftSettings: strict),
         .target(name: "SailAccount", dependencies: ["SailAPI"], swiftSettings: strict),
-        .systemLibrary(name: "CSQLite", pkgConfig: "sqlite3", providers: [.apt(["libsqlite3-dev"])]),
-        .target(
-            name: "SailLocalCopy",
-            dependencies: ["SailAPI"] + (sqliteOnLinux ? [.target(name: "CSQLite", condition: .when(platforms: [.linux]))] : []),
-            swiftSettings: localCopy
-        ),
-        .target(name: "SailSync", dependencies: ["SailAPI", "SailEvents", "SailLocalCopy"], swiftSettings: localCopy),
+        .target(name: "SailSession", dependencies: ["SailAPI", "SailEvents"], swiftSettings: strict),
         .executableTarget(
             name: "sail-term-probe",
             dependencies: ["SailAPI", "SailMeasures", "SailSurface", "SailTerminal", "SailVT", "SailWorkbench"],
@@ -105,14 +82,9 @@ let package = Package(
             swiftSettings: strict
         ),
         .testTarget(
-            name: "SailLocalCopyTests",
-            dependencies: ["SailLocalCopy", "SailAPI", "SailKitTestSupport"],
-            swiftSettings: localCopy
-        ),
-        .testTarget(
-            name: "SailSyncTests",
-            dependencies: ["SailSync", "SailLocalCopy", "SailEvents", "SailAPI", "SailKitTestSupport"],
-            swiftSettings: localCopy
+            name: "SailSessionTests",
+            dependencies: ["SailSession", "SailAPI", "SailKitTestSupport"],
+            swiftSettings: strict
         ),
         .testTarget(
             name: "SailEventsTests",
