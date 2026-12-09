@@ -1410,14 +1410,13 @@ extension Driver {
         return (band && taken && back && same && inside && bandBack, said + (back ? "; " : "; the window did not come back to its frame within 10 s; ") + frames)
     }
 
-    /// P4 and the design note's rule, against another copy's host with a client on it
-    /// (`ci/drive`'s third run).
+    /// P4 and the design note's rule, against another copy's host: with a client on it, with none
+    /// and nothing live (`ci/drive`'s third run), and with a live session and none (its fourth).
     private func otherHost(_ state: String) async -> (Bool, String) {
         let host = workbench.host
         func serving() -> String { host.servingProcess()?.executable ?? "none" }
         let ours = { serving().contains("/Application Support/Sail/Host/") && !serving().contains("/other-build/") }
         let other = { serving().contains("/other-build/") }
-        let says = { (text: String) in self.workbench.bannerSays?.contains(text) == true }
         if state == "free" {
             let deadline = ContinuousClock.now + .seconds(10)
             var said = "nothing (no answer)"
@@ -1430,11 +1429,23 @@ extension Driver {
             }
             return (false, "after 10 s the host lists: \(said)")
         }
+        if state == "ended" {
+            for session in (try? await SessionListing.sessions(at: host.address, timeout: 1)) ?? [] where session.live {
+                try? await SessionListing.end(session.name, at: host.address, timeout: 5)
+            }
+            let none = await waitUntilAsync(10) { ((try? await SessionListing.sessions(at: host.address, timeout: 1)) ?? []).allSatisfy { !$0.live } }
+            return (none, none ? "the host holds no live session" : "after 10 s the host still holds a live session")
+        }
         let reached: Bool
         switch state {
+        case "used": reached = await waitUntil(20) { self.workbench.thisMacListed && self.workbench.bannerSays == nil && other() }
         case "kept": reached = await waitUntil(20) { self.workbench.unlisted?.contains(LocalHost.inUse(attached: 1)) == true && self.workbench.bannerSays == nil && other() }
-        case "replaced": reached = await waitUntil(30) { says(LocalHost.closingAnother) && ours() }
+        case "replaced": reached = await waitUntil(30) { self.workbench.thisMacListed && self.workbench.bannerSays == nil && ours() }
         default: return (false, "no other-host state \(state)")
+        }
+        var kept = (true, "")
+        if state == "used" {
+            kept = await keptSession(of: host)
         }
         var hosts = await Self.processes(matching: "_pty-host --local")
         let settled = ContinuousClock.now + .seconds(10)
@@ -1443,9 +1454,48 @@ extension Driver {
             hosts = await Self.processes(matching: "_pty-host --local")
         }
         return (
-            reached && hosts.count == 1,
-            "serving: \(serving()); the banner says: \(workbench.bannerSays ?? "nothing"); this Mac's pages say: \(workbench.unlisted ?? "nothing"); hosts: \(hosts)"
+            reached && hosts.count == 1 && kept.0,
+            "serving: \(serving()); the banner says: \(workbench.bannerSays ?? "nothing"); this Mac's pages say: \(workbench.unlisted ?? "nothing"); hosts: \(hosts)\(kept.1)"
         )
+    }
+
+    /// That the host the app kept lists the session `ci/drive`'s fourth run staged on it as live with
+    /// no client, and replays what it printed to a client that attaches.
+    private func keptSession(of host: LocalHost) async -> (Bool, String) {
+        guard case let .unix(socket) = host.address, let sail = host.servingProcess()?.executable else { return (false, "; no host serves at a socket") }
+        let listed = (try? await SessionListing.sessions(at: host.address, timeout: 1)) ?? []
+        guard let session = listed.first(where: { $0.name == "kept" && $0.live && $0.attached == 0 }) else {
+            return (false, "; the host lists: \(listed.map { "\($0.name) live \($0.live) attached \($0.attached)" }.joined(separator: ", "))")
+        }
+        let replayed = await replay(of: session.name, from: sail, at: socket, containing: "p7-kept-marker")
+        return (replayed, "; the host lists \(session.name) live with no client; its replay \(replayed ? "has" : "lacks") the marker")
+    }
+
+    /// Whether a client of `session` sees `marker` replayed within 10 s: `sail session attach` run
+    /// under `script` for the terminal it needs, ended with the check.
+    private func replay(of session: String, from sail: String, at socket: String, containing marker: String) async -> Bool {
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/script")
+        process.arguments = ["-q", "/dev/null", sail, "session", "attach", session, "--socket", socket]
+        let output = Pipe(), input = Pipe(), seen = Heard()
+        process.standardOutput = output
+        process.standardInput = input
+        process.standardError = FileHandle.nullDevice
+        output.fileHandleForReading.readabilityHandler = { handle in
+            let bytes = handle.availableData
+            seen.bytes.withLock { $0.append(bytes) }
+        }
+        guard (try? process.run()) != nil else { return false }
+        defer {
+            output.fileHandleForReading.readabilityHandler = nil
+            process.terminate()
+            process.waitUntilExit()
+        }
+        return await waitUntil(10) { seen.bytes.withLock { String(decoding: $0, as: UTF8.self).contains(marker) } }
+    }
+
+    private final class Heard: Sendable {
+        let bytes = Mutex(Data())
     }
 
     /// The lines `view`'s shell printed at each size change, `winch-<columns>`.

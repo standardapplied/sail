@@ -149,7 +149,7 @@ public final class WorkbenchView: NSView {
         arranged && listing != .listing
     }
     /// This Mac's terminals listed: restored, and no listing of them failed since.
-    var thisMacListed: Bool {
+    package var thisMacListed: Bool {
         arranged && listing == .listed
     }
     /// Why this Mac's terminals could not be listed, nil while nothing failed.

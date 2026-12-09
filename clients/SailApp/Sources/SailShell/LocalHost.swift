@@ -8,9 +8,10 @@ import Synchronization
 /// socket, or else the bundled `sail _pty-host --local`, started in a session of its own so it
 /// outlives the app (a later spec replaces this with a LaunchAgent). It runs from a copy of the
 /// bundled binary under Application Support, named for its checksum, so no running host keeps an
-/// app bundle busy (P4). Another Sail app's host is ended only on three facts (the design note's
-/// rule): it is not this build's copy, a Sail app made it, and no client holds any of its sessions;
-/// with a client, nothing is ended and the person is told what holds it. A host the app started
+/// app bundle busy (P4). Another Sail app's host is ended only on four facts (the design note's
+/// rule): it is not this build's copy, a Sail app made it, no client holds any of its sessions, and
+/// none of them is live; a host with a live session is used as it is, and with a client, nothing is
+/// ended and the person is told what holds it. A host the app started
 /// that then dies is started again at once, unless it died within ``shortestLife`` of starting or
 /// was stopped (`SIGTERM`, by whoever sent it), which is recorded in ``endedBy`` for its panes. Its
 /// standard error goes to a file only its owner reads, so when it refuses to start, its own last
@@ -23,7 +24,6 @@ public final class LocalHost: Sendable {
     /// How long between two looks at whether a host being started answers.
     static let startPoll = Duration.milliseconds(100)
 
-    public static let closingAnother = "Your terminals from another copy of Sail are closing: this build is starting its own terminal host."
     public static let startedElsewhere = "Another program started this Mac's terminal host while Sail was starting its own. Close it, then try again."
     public static let stoppedSentence = "This Mac's terminal host was stopped, and with it these terminals."
 
@@ -59,6 +59,7 @@ public final class LocalHost: Sendable {
     private let shortestLife: Duration
     private let child = Mutex<pid_t?>(nil)
     private let stopped = Mutex<String?>(nil)
+    private let kept = Mutex<(pid: pid_t, executable: String)?>(nil)
 
     public convenience init(binary: String?) throws(TerminalError) {
         try self.init(
@@ -86,9 +87,8 @@ public final class LocalHost: Sendable {
     }
 
     /// Returns once a host answers: the one serving, unless the design note's rule ends it, or else
-    /// this build's, started from its copy. What the person must know is passed to `tell` when it
-    /// happens: that another copy's terminals are closing (before they close, and only when it had
-    /// some), or that the copy could not be made and the host already serving is used.
+    /// this build's, started from its copy. That the copy could not be made and the host already
+    /// serving is used is passed to `say`.
     public func ensureServing(telling say: @escaping @Sendable (String) async -> Void = { _ in }) async throws(ShellError) {
         var copy: String?
         var copyFailure: ShellError?
@@ -114,7 +114,7 @@ public final class LocalHost: Sendable {
                 _ = truncate(log, 0)
                 return
             }
-            guard try await endAnother(keeping: copy, before: say) else {
+            guard try await endAnother(keeping: copy) else {
                 if serves(copy) { Self.prune(copies, keeping: copy) }
                 _ = truncate(log, 0)
                 return
@@ -141,22 +141,28 @@ public final class LocalHost: Sendable {
         throw .host("the bundled terminal host did not answer at \(address) within \(Self.startDeadline)\(said)")
     }
 
-    /// Ends the host serving now when the rule allows it, saying first that its terminals are
-    /// closing when it has any; true when it did. With a client on any of its sessions, nothing is
-    /// ended, and what holds it is thrown (``inUse(attached:)``).
-    private func endAnother(keeping copy: String, before say: @Sendable (String) async -> Void) async throws(ShellError) -> Bool {
-        guard let serving = servingProcess() else { return false }
+    /// Ends the host serving now when the rule allows it, which it does only when nothing of it is
+    /// live, so nothing is said; true when it did. With a client on any of its sessions, nothing is
+    /// ended, and what holds it is thrown (``inUse(attached:)``). A host already decided on is not
+    /// asked about again: the clients it has by then are this app's own.
+    private func endAnother(keeping copy: String) async throws(ShellError) -> Bool {
+        guard let serving = servingProcess(), !isKept(serving) else { return false }
         let sessions = try? await SessionListing.sessions(at: address, timeout: 1)
         switch HostTakeover.decide(serving: serving.executable, copy: copy, copies: copies.path, sessions: sessions) {
-        case .keep: return false
+        case .keep:
+            if sessions != nil { kept.withLock { $0 = serving } }
+            return false
         case .refuse: throw .host(Self.inUse(attached: (sessions ?? []).filter { $0.attached > 0 }.count))
         case .end: break
         }
-        if sessions?.isEmpty == false { await say(Self.closingAnother) }
         guard await ProcessEnd.end(serving.pid, running: serving.executable, runs: { Self.executable(of: $0) }, within: Self.endDeadline) else {
             throw .host("the terminal host of another copy of Sail (pid \(serving.pid)) did not stop when asked to")
         }
         return true
+    }
+
+    private func isKept(_ serving: (pid: pid_t, executable: String)) -> Bool {
+        kept.withLock { $0.map { $0.pid == serving.pid && $0.executable == serving.executable } ?? false }
     }
 
     /// The process serving at the socket now: its pid and its executable.
@@ -275,7 +281,9 @@ public final class LocalHost: Sendable {
 
     /// Waits for the host to exit on a thread of its own, and starts it again if it lived long
     /// enough to have served and was not stopped: a `SIGTERM` (another copy of Sail, Activity
-    /// Monitor's Quit, a `kill`) is recorded for the panes to say, never fought.
+    /// Monitor's Quit, a `kill`) is recorded for the panes to say, never fought. A host that exits
+    /// with status 0 has nothing left to hold (it leaves by itself after five idle minutes): it is
+    /// not started again, and nothing is said.
     private func watch(_ pid: pid_t, binary: String, since started: ContinuousClock.Instant) {
         Thread { [self] in
             var status: Int32 = 0
@@ -290,7 +298,7 @@ public final class LocalHost: Sendable {
                 stopped.withLock { $0 = Self.stoppedSentence }
                 return
             }
-            guard ContinuousClock.now - started >= shortestLife else { return }
+            guard status != 0, ContinuousClock.now - started >= shortestLife else { return }
             try? start(binary)
         }.start()
     }

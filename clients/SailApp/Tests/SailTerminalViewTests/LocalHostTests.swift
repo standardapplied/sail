@@ -63,6 +63,27 @@ import Testing
         #expect(kill(second, 0) == -1, "the stopped host still runs")
     }
 
+    /// A host that exits with status 0 (it leaves by itself when idle) is not started again and
+    /// says nothing; the script would stay running if it were started a second time.
+    @Test func aHostThatExitsByItselfIsNotStartedAgainAndSaysNothing() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "sail-idle-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let binary = folder.appending(path: "sail")
+        let ran = folder.appending(path: "ran").path
+        try "#!/bin/sh\n[ ! -e '\(ran)' ] || exec tail -f /dev/null\ntouch '\(ran)'\nexit 0\n".write(to: binary, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
+        let host = LocalHost(
+            binary: binary.path, address: try HostAddress.local(home: folder.path), log: folder.appending(path: "host.log").path,
+            copies: folder.appending(path: "copies"), shortestLife: .zero
+        )
+        try host.start(binary.path)
+        defer { if let pid = host.startedPID { kill(pid, SIGTERM) } }
+        #expect(await Self.until { host.startedPID == nil }, "a host that exited with status 0 was started again")
+        #expect(FileManager.default.fileExists(atPath: ran))
+        #expect(host.endedBy == nil)
+    }
+
     /// R2-M1: a host that comes to serve while this build's own is starting, from another
     /// executable, is said and not taken, and nothing is ended.
     @Test func anotherHostServingOnceOursStartedIsSaid() async throws {

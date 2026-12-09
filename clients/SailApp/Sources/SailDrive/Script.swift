@@ -835,8 +835,10 @@ struct Step: Decodable {
     var blink: Bool?
     /// Another copy of Sail's host and this app (third run): "kept" (it has a client, so the app
     /// ended nothing and said what holds it), "free" (the host serving lists no session with a
-    /// client: a client that quit has been seen to leave), "replaced" (no client: the app said its
-    /// terminals are closing, ended it, and its own host serves, the only one).
+    /// client: a client that quit has been seen to leave), "replaced" (no client and nothing
+    /// live: the app ended it without a word, and its own host serves, the only one), "ended" (every
+    /// live session of that host is ended, so it holds nothing), "used" (a live session and no client:
+    /// the app ended nothing and said nothing, the host lists the session and replays its bytes).
     var otherHost: String?
     /// The app's window as the screen shows it (`screencapture -l`, so what AppKit draws in the
     /// title bar and the Metal layers are in it), in the light look and the dark, saved as

@@ -1,0 +1,9 @@
+{"steps": [
+  {"name": "p7-this-mac", "select": "sessions"},
+  {"name": "p7-another-copys-host-with-a-live-session-is-used-and-its-bytes-replay", "otherHost": "used"},
+  {"name": "p7-a-shell-asked-for-is-served-by-it", "press": "t", "modifiers": ["command"]},
+  {"name": "p7-another-shell-asked-for-is-not-refused-for-the-first-ones-client", "press": "t", "modifiers": ["command"]},
+  {"name": "p7-attached", "attached": true, "seconds": 30},
+  {"name": "p7-it-works", "type": "echo p7-$((3+3))\r"},
+  {"name": "p7-echoed", "line": "p7-6", "seconds": 20}
+]}

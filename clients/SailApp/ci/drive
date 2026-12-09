@@ -6,7 +6,8 @@
 # Tests/Drive/first.json runs, then the app is quit and opened again for Tests/Drive/second.json,
 # which keeps what the first left. Then another copy of Sail's host runs from another bundle's
 # path, with a client attached to one of its sessions, and the app is opened once more for
-# Tests/Drive/third.json; then, with no host, once more for Tests/Drive/shots.json: the window as
+# Tests/Drive/third.json; then another copy's host with a session running `cat` and no client, for
+# Tests/Drive/fourth.json, where the app uses it and the session's bytes replay; then, with no host, once more for Tests/Drive/shots.json: the window as
 # the screen shows it; then the same way once more for Tests/Drive/workspaces.json, every
 # control-plane call answered from the goldens, and for Tests/Drive/sessions.json, a Chat person's
 # first Sessions and the sessions a sweep adopts, on the goldens too;
@@ -43,7 +44,7 @@ set -euo pipefail
 
 [[ $# -eq 2 ]] || { echo "usage: ci/drive DRIVE_APP OUT" >&2; exit 2; }
 readonly app=$1 out=$2
-readonly every_run="first second third shots workspaces sessions kit kit-rtl"
+readonly every_run="first second third fourth shots workspaces sessions kit kit-rtl"
 readonly chosen_runs=${SAIL_DRIVE_RUNS:-$every_run}
 # What SAIL_DRIVE_RUNS chose of RUN: "all" its steps, its prefixes, or nothing when it does not run.
 chosen() {
@@ -411,14 +412,20 @@ failed_run=0
 for run in $every_run; do
   steps=$(chosen "$run")
   [[ -n $steps ]] || continue
-  if [[ $run == third ]]; then
-    echo "ci/drive: another copy's host, and a client on it"
+  if [[ $run == third || $run == fourth ]]; then
+    echo "ci/drive: another copy's host for the $run run"
     end_hosts
     other="$HOME/Library/Application Support/Sail/Host/other-build"
     socket=$HOME/.sail/local/pty.sock
     mkdir -p "$other" && cp "$sail" "$other/sail"
     ("$other/sail" _pty-host --local > "$out/other-host.log" 2>&1 &)
     perl -e 'alarm shift; exec @ARGV' 30 bash -c 'until "$1" session ls --socket "$2" > /dev/null 2>&1; do :; done' _ "$other/sail" "$socket"
+  fi
+  if [[ $run == fourth ]]; then
+    "$other/sail" session new kept --socket "$socket" --command sh -c 'echo p7-kept-marker; exec cat' > /dev/null
+    printf '\035' | perl -e 'alarm shift; exec @ARGV' 20 script -q /dev/null "$other/sail" session attach kept --socket "$socket" > /dev/null 2>&1 || true
+  fi
+  if [[ $run == third ]]; then
     "$other/sail" session new held --socket "$socket" --command cat > /dev/null
     (sh -c 'echo $$ > "$1" && exec tail -f /dev/null' _ "$feeder" \
       | script -q /dev/null "$other/sail" session attach held --socket "$socket" > /dev/null 2>&1 &)
