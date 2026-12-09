@@ -6,8 +6,15 @@
 # Tests/Drive/first.json runs, then the app is quit and opened again for Tests/Drive/second.json,
 # which keeps what the first left. Then another copy of Sail's host runs from another bundle's
 # path, with a client attached to one of its sessions, and the app is opened once more for
-# Tests/Drive/third.json; then another copy's host with a session running `cat` and no client, for
-# Tests/Drive/fourth.json, where the app uses it and the session's bytes replay; then, with no host, once more for Tests/Drive/shots.json: the window as
+# Tests/Drive/third.json, where it ends that host only once it holds nothing; then another copy's
+# host with a session running `cat` and no client, for Tests/Drive/fourth.json, where the app uses
+# it and the session's bytes replay. Both are staged as a host from before the handover, which the
+# release in people's hands is: the socket it is asked on (new.sock) is removed from under it,
+# which the host does not miss, and the app asks only a host that keeps one. Then the same host as
+# it is, with a client on a session that printed a marker, for Tests/Drive/fifth.json: the app asks
+# nothing while the client holds it, then has it become this build's copy in place, the session
+# and its bytes with it. The other copy is the bundled sail's bytes at another path, so both copies
+# know `session handover`. Then, with no host, once more for Tests/Drive/shots.json: the window as
 # the screen shows it; then the same way once more for Tests/Drive/workspaces.json, every
 # control-plane call answered from the goldens, and for Tests/Drive/sessions.json, a Chat person's
 # first Sessions and the sessions a sweep adopts, on the goldens too;
@@ -44,7 +51,7 @@ set -euo pipefail
 
 [[ $# -eq 2 ]] || { echo "usage: ci/drive DRIVE_APP OUT" >&2; exit 2; }
 readonly app=$1 out=$2
-readonly every_run="first second third fourth shots workspaces sessions kit kit-rtl"
+readonly every_run="first second third fourth fifth shots workspaces sessions kit kit-rtl"
 readonly chosen_runs=${SAIL_DRIVE_RUNS:-$every_run}
 # What SAIL_DRIVE_RUNS chose of RUN: "all" its steps, its prefixes, or nothing when it does not run.
 chosen() {
@@ -147,9 +154,17 @@ end_hosts() {
 }
 
 passkeys=$(mktemp -d) plain=$(mktemp -d) private_dir=$(mktemp -d /tmp/sail-drive.XXXXXX) shooter=''
-# The third run's attach client reads a `tail -f /dev/null` that never ends, which records its own
-# pid here (macOS's script gets nothing through a FIFO), to be ended by that pid.
+# The third and fifth runs' attach client reads a `tail -f /dev/null` that never ends, which records
+# its own pid here (macOS's script gets nothing through a FIFO), to be ended by that pid.
 readonly feeder=$private_dir/attach-feeder
+# A client attached to SESSION of the other copy's host (`other`, at `socket`), there once the host
+# lists it; the feeder of the client before it is ended first.
+attach_client() {
+  [[ ! -s $feeder ]] || kill "$(< "$feeder")" 2> /dev/null || true
+  (sh -c 'echo $$ > "$1" && exec tail -f /dev/null' _ "$feeder" \
+    | script -q /dev/null "$other/sail" session attach "$1" --socket "$socket" > /dev/null 2>&1 &)
+  perl -e 'alarm shift; exec @ARGV' 30 bash -c 'until "$1" session ls --socket "$2" --json | grep -Eq "\"attached\" *: *1"; do :; done' _ "$other/sail" "$socket"
+}
 SAIL_DATA_DIR=$passkeys "$sail" server start --port 7979 --rp-id sail.standardapplied.com --origin https://sail.standardapplied.com \
   > "$out/server-7979.log" 2>&1 &
 servers=($!)
@@ -412,7 +427,7 @@ failed_run=0
 for run in $every_run; do
   steps=$(chosen "$run")
   [[ -n $steps ]] || continue
-  if [[ $run == third || $run == fourth ]]; then
+  if [[ $run == third || $run == fourth || $run == fifth ]]; then
     echo "ci/drive: another copy's host for the $run run"
     end_hosts
     other="$HOME/Library/Application Support/Sail/Host/other-build"
@@ -420,6 +435,12 @@ for run in $every_run; do
     mkdir -p "$other" && cp "$sail" "$other/sail"
     ("$other/sail" _pty-host --local > "$out/other-host.log" 2>&1 &)
     perl -e 'alarm shift; exec @ARGV' 30 bash -c 'until "$1" session ls --socket "$2" > /dev/null 2>&1; do :; done' _ "$other/sail" "$socket"
+    asked=${socket%/*}/new.sock
+    [[ -S $asked ]] || { echo "ci/drive: the bundled sail's host keeps no $asked: it is from before session handover, and the $run run stands on one that has it" >&2; exit 1; }
+    if [[ $run != fifth ]]; then
+      echo "ci/drive: that host as one from before the handover: without the socket it is asked on"
+      rm -f "$asked"
+    fi
   fi
   if [[ $run == fourth ]]; then
     "$other/sail" session new kept --socket "$socket" --command sh -c 'echo p7-kept-marker; exec cat' > /dev/null
@@ -427,9 +448,11 @@ for run in $every_run; do
   fi
   if [[ $run == third ]]; then
     "$other/sail" session new held --socket "$socket" --command cat > /dev/null
-    (sh -c 'echo $$ > "$1" && exec tail -f /dev/null' _ "$feeder" \
-      | script -q /dev/null "$other/sail" session attach held --socket "$socket" > /dev/null 2>&1 &)
-    perl -e 'alarm shift; exec @ARGV' 30 bash -c 'until "$1" session ls --socket "$2" --json | grep -Eq "\"attached\" *: *1"; do :; done' _ "$other/sail" "$socket"
+    attach_client held
+  fi
+  if [[ $run == fifth ]]; then
+    "$other/sail" session new kept --socket "$socket" --command sh -c 'echo p8-kept-marker; exec cat' > /dev/null
+    attach_client kept
   fi
   if [[ $run == shots || $run == workspaces || $run == sessions ]]; then
     echo "ci/drive: a fresh start for the $run: no host"

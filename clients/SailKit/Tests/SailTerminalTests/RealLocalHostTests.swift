@@ -100,17 +100,110 @@ struct RealLocalHostTests {
             session.close()
         }
     }
+
+    /// The handover (ARCHITECTURE.md, L5) as an updated app asks for it: a shell prints a marker and
+    /// its pid and its client leaves; asked through its own binary, the host becomes another copy
+    /// of it in place, the same process with the same boot id listing the same session; a client
+    /// that attaches then has the marker replayed and finds the same shell.
+    @Test(.enabled(if: RealLocalHost.asksItsOwn)) func aHostHandedOverToAnotherCopyKeepsItsShellAndReplaysWhatItPrinted() async throws {
+        try await RealLocalHost.with { host in
+            let copy = try RealLocalHost.copy()
+            defer { RealLocalHost.remove(copy) }
+            let (first, watch) = try host.open()
+            try await watch.attached()
+            "echo c29-$((40+2)); echo shell-$$-is\r".forEach { first.send(.typing($0)) }
+            try await watch.until("printed its marker and its pid") { try first.screen.text().contains("c29-42") && Self.number(after: "shell-", in: first.screen.text()) != nil }
+            let shell = try #require(Self.number(after: "shell-", in: try first.screen.text()))
+            let name = first.state.session, boot = try #require(first.state.hostBootID), pid = try #require(host.address.listenerPID())
+            first.detach()
+            try await watch.phase(.detached)
+            try await Self.until { try await host.sessions().allSatisfy { $0.attached == 0 } }
+            let before = try await host.sessions()
+            #expect(HostHandover.offered(by: host.address))
+            #expect(await HostHandover.ask(host.binary, toBecome: copy, spawn: HostHandoverTests.spawn) == .handing)
+            try await Self.until { (try? await host.sessions()) != nil && host.runs(copy) }
+            #expect(host.address.listenerPID() == pid, "the host is the same process")
+            let after = try await host.sessions()
+            #expect(after.map { [$0.name, $0.instanceID, "\($0.live)"] } == before.map { [$0.name, $0.instanceID, "\($0.live)"] })
+            #expect(after.contains { $0.name == name && $0.live })
+            let second = TerminalSession(
+                attach: name, write: true, door: .local(host.address), screen: try screen(columns: 100, rows: 30), timeout: Patience.answer,
+                stableAfter: .zero, sleep: { try await Task.sleep(for: $0) }
+            )
+            let again = Watch(second)
+            second.start()
+            try await again.attached()
+            try await again.text("c29-42")
+            #expect(second.state.hostBootID == boot, "a client reads the host handed over as the one it knew")
+            "echo again-$$-is\r".forEach { second.send(.typing($0)) }
+            try await again.until("printed its pid again") { try Self.number(after: "again-", in: second.screen.text()) != nil }
+            #expect(Self.number(after: "again-", in: try second.screen.text()) == shell, "the shell is the one that was running")
+            second.close()
+        }
+    }
+
+    /// With a client attached nothing changes: the rule refuses before asking, and a host asked all
+    /// the same refuses in its own sentence, stays the process and the binary it was, and goes on
+    /// serving the client it has, which was never cut: a client cut attaches again and is replayed
+    /// to again. The host replays to every attach, the opener's too, after it says it is attached,
+    /// so the replays are counted from the opening one, once it has ended.
+    @Test(.enabled(if: RealLocalHost.asksItsOwn)) func aHostWithAClientAttachedIsNotHandedOverAndServesOn() async throws {
+        try await RealLocalHost.with { host in
+            let copy = try RealLocalHost.copy()
+            defer { RealLocalHost.remove(copy) }
+            let (session, watch) = try host.open(command: ["cat"])
+            try await watch.attached()
+            try await watch.until("had its opening replay") { session.replays > 0 }
+            let boot = try #require(session.state.hostBootID), pid = try #require(host.address.listenerPID()), replays = session.replays
+            let above = URL(filePath: host.binary).deletingLastPathComponent().deletingLastPathComponent().path
+            let rule = HostTakeover.decide(
+                serving: host.binary, copy: copy, copies: above, sessions: try await host.sessions(), handsOver: HostHandover.offered(by: host.address)
+            )
+            #expect(rule == .refuse)
+            #expect(await HostHandover.ask(host.binary, toBecome: copy, spawn: HostHandoverTests.spawn)
+                == .refused("A client is attached to a terminal of this host, so it is not handed over: close that client first."))
+            #expect(host.address.listenerPID() == pid)
+            #expect(host.runs(host.binary) && !host.runs(copy))
+            "still-here\r".forEach { session.send(.typing($0)) }
+            try await watch.text("still-here")
+            #expect(session.state.phase == .attached && session.replays == replays, "its client was cut")
+            #expect(session.state.hostBootID == boot)
+            session.close()
+        }
+    }
+
+    /// The digits that follow `prefix` and are followed by `-is`: a number a shell printed, never
+    /// the command typed to print it, which holds `$$` there.
+    static func number(after prefix: String, in text: String) -> String? {
+        for part in text.components(separatedBy: prefix).dropFirst() {
+            let digits = part.prefix { $0.isNumber }
+            if !digits.isEmpty, part.dropFirst(digits.count).hasPrefix("-is") { return String(digits) }
+        }
+        return nil
+    }
+
+    /// Waits until `holds`, asking the host each time: the suite's time limit is its bound.
+    static func until(_ holds: () async throws -> Bool) async throws {
+        while try await !holds() {
+            try Task.checkCancellation()
+            await Task.yield()
+        }
+    }
 }
 
 /// A real local host for one test, stopped when the test ends.
 struct RealLocalHost {
     static let binary = ProcessInfo.processInfo.environment["SAIL_BINARY"]
+    /// Whether a test may ask the host through its binary, which finds its own host where the
+    /// account's home is: not when the host runs elsewhere (`SAIL_LOCAL_SOCKET`).
+    static let asksItsOwn = binary != nil && ProcessInfo.processInfo.environment["SAIL_LOCAL_SOCKET"] == nil
 
     /// A host started as every process a test starts (``TestSpawn``).
     static let spawn: LocalHostProcess.Spawning = { executable, arguments, errors throws(SpawnRefused) in
         try TestSpawn.process(executable, arguments, errors: errors)
     }
 
+    let binary: String
     let process: LocalHostProcess
     let address: HostAddress
     let folder: String
@@ -123,7 +216,32 @@ struct RealLocalHost {
         defer { process.stop() }
         let folder = try environment["SAIL_LOCAL_FOLDER"] ?? physical(FileManager.default.temporaryDirectory.path)
         let address = try environment["SAIL_LOCAL_SOCKET"].map { HostAddress.unix(path: $0) } ?? HostAddress.local()
-        try await body(RealLocalHost(process: process, address: address, folder: folder))
+        try await body(RealLocalHost(binary: binary, process: process, address: address, folder: folder))
+    }
+
+    /// Another copy of the binary, in a folder of its own that only this account may write, as an
+    /// app keeps the copy its host runs from.
+    static func copy() throws -> String {
+        guard let binary else { throw HostError("SAIL_BINARY names no sail binary") }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "sail-copy-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let copy = try physical(folder.path) + "/sail"
+        try FileManager.default.copyItem(atPath: binary, toPath: copy)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: copy)
+        return copy
+    }
+
+    static func remove(_ copy: String) {
+        try? FileManager.default.removeItem(atPath: URL(filePath: copy).deletingLastPathComponent().path)
+    }
+
+    func sessions() async throws -> [SessionInfo] {
+        try await SessionListing.sessions(at: address, timeout: Patience.answer)
+    }
+
+    /// Whether the process listening at the socket now runs `executable`.
+    func runs(_ executable: String) -> Bool {
+        address.listenerPID().flatMap { HostTakeoverTests.executable(of: $0) }.map { HostTakeover.sameFile($0, executable) } ?? false
     }
 
     /// `path` with every link resolved, as a shell's `pwd` prints it (Foundation's own resolving

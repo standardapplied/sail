@@ -1,0 +1,12 @@
+{"steps": [
+  {"name": "p8-this-mac", "select": "sessions"},
+  {"name": "p8-another-copy-that-hands-over-is-not-asked-while-a-client-holds-it-and-what-holds-it-is-said", "otherHost": "kept"},
+  {"name": "p8-the-other-copys-client-quits", "kill": "/other-build/sail session attach kept"},
+  {"name": "p8-its-host-has-seen-the-client-leave", "otherHost": "free"},
+  {"name": "p8-a-shell-asked-for-lists-this-macs-shells-again", "press": "t", "modifiers": ["command"]},
+  {"name": "p8-with-no-client-it-is-handed-over-without-a-word-and-this-builds-copy-alone-serves", "otherHost": "handed"},
+  {"name": "p8-its-live-session-crossed-with-it-and-its-bytes-replay", "otherHost": "carried"},
+  {"name": "p8-attached", "attached": true, "seconds": 30},
+  {"name": "p8-it-works", "type": "echo p8-$((4+4))\r"},
+  {"name": "p8-echoed", "line": "p8-8", "seconds": 20}
+]}

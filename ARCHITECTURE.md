@@ -7069,7 +7069,7 @@ shards). The macOS Java unit suite runs in `.github/workflows/macos-units.yml` (
 `.github/workflows/clients.yml` keeps hosted Mac runners off feature branches and PRs (running
 `ci/rules` and `SailKit on Linux` only there). On pushes to `main` (batched), it runs cached
 `darwin-sail` on `macos-15`, `SailKit on macOS` (latency probes reported, not gating), `SailApp`
-unit suites, and a fast smoke drive (`first second third fourth shots sessions`). Full drive
+unit suites, and a fast smoke drive (`first second third fourth fifth shots sessions`). Full drive
 (`workspaces` with `f-budgets`/`p-figures`, `kit`/`kit-rtl`) and `shipped` notarization run in
 `.github/workflows/nightly.yml` and at release; iOS lanes (`sailkit-ios`, `sailphone-ios`) are
 parked behind `include-ios: true`.

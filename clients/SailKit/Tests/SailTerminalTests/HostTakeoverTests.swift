@@ -5,44 +5,85 @@ import SailTerminal
 import SailTerminalWire
 import Testing
 
-/// The design note's rule for another copy's host, and ending one (review 1, M1 and M2).
+/// The design note's rule for another copy's host, with and without the asking, and ending one
+/// (review 1, M1 and M2).
 @Suite(.timeLimit(.minutes(1))) struct HostTakeoverTests {
     static func session(attached: Int32, live: Bool = true) -> SessionInfo {
         SessionInfo(name: "s", instanceID: "i", live: live, attached: attached, writerFDE: "", room: "", command: [])
     }
 
-    /// Ours (the same file however it is spelled), a CLI install's, one run from inside an app
-    /// bundle, or one whose sessions could not be listed: kept. Another copy's under the copies
-    /// folder: ended only when no session is live and nobody is attached, kept while one is live
-    /// with no client, refused when a client holds one.
-    @Test func onlyAnotherCopysHostThatHoldsNothingIsEnded() throws {
+    /// The copies a decision is taken between: this build's, the same file by another path, another
+    /// build's under the copies folder, one inside an app bundle and a CLI install's.
+    struct Copies {
         let root = FileManager.default.temporaryDirectory.appending(path: "takeover-\(UUID().uuidString.prefix(8))")
-        defer { try? FileManager.default.removeItem(at: root) }
-        let copies = root.appending(path: "Sail/Host")
-        func file(_ path: String) throws -> String {
-            let url = root.appending(path: path)
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data("x\(path)".utf8).write(to: url)
-            return url.path
+        let copy: String, spelled: String, older: String, bundled: String, cli: String
+
+        init() throws {
+            let root = root
+            func file(_ path: String) throws -> String {
+                let url = root.appending(path: path)
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data("x\(path)".utf8).write(to: url)
+                return url.path
+            }
+            copy = try file("Sail/Host/aaaa/sail")
+            older = try file("Sail/Host/bbbb/sail")
+            bundled = try file("Old/Sail.app/Contents/Helpers/sail")
+            cli = try file("usr/local/bin/sail")
+            spelled = root.appending(path: "linked").path
+            try FileManager.default.createSymbolicLink(atPath: spelled, withDestinationPath: copy)
         }
-        let copy = try file("Sail/Host/aaaa/sail"), older = try file("Sail/Host/bbbb/sail")
-        let bundled = try file("Old/Sail.app/Contents/Helpers/sail"), cli = try file("usr/local/bin/sail")
-        let spelled = root.appending(path: "linked").path
-        try FileManager.default.createSymbolicLink(atPath: spelled, withDestinationPath: copy)
-        let idle = [Self.session(attached: 0, live: false), Self.session(attached: 0, live: false)]
-        let held = [Self.session(attached: 0), Self.session(attached: 1)]
-        let decide = { (serving: String, sessions: [SessionInfo]?) in HostTakeover.decide(serving: serving, copy: copy, copies: copies.path, sessions: sessions) }
-        #expect(decide(copy, idle) == .keep)
-        #expect(decide(spelled, idle) == .keep, "the same file by another path is this build's")
-        #expect(decide(cli, idle) == .keep, "a CLI install's host is never ended")
-        #expect(decide(older, idle) == .end)
-        #expect(decide(older, []) == .end, "a host with no session holds nothing")
-        #expect(decide(older, [Self.session(attached: 0, live: false), Self.session(attached: 0)]) == .keep, "one live session is enough to keep it")
-        #expect(decide(older, [Self.session(attached: 0), Self.session(attached: 0)]) == .keep, "live and with no client, it is used, not ended")
-        #expect(decide(bundled, []) == .keep, "a host run from inside an app bundle is no copy a Sail app made")
-        #expect(decide(older, held) == .refuse)
-        #expect(decide(older, nil) == .keep, "with no listing nothing is known, so nothing is ended")
-        #expect(!HostTakeover.sameFile(copy, older))
+
+        func decide(_ serving: String, _ sessions: [SessionInfo]?, handsOver: Bool) -> HostTakeover {
+            HostTakeover.decide(serving: serving, copy: copy, copies: root.appending(path: "Sail/Host").path, sessions: sessions, handsOver: handsOver)
+        }
+    }
+
+    static let idle = [session(attached: 0, live: false), session(attached: 0, live: false)]
+    static let live = [session(attached: 0, live: false), session(attached: 0)]
+    static let held = [session(attached: 0), session(attached: 1)]
+
+    /// A host from before the asking, which cannot hand over. Ours (the same file however it is
+    /// spelled), a CLI install's, one run from inside an app bundle, or one whose sessions could not
+    /// be listed: kept. Another copy's under the copies folder: ended only when no session is live
+    /// and nobody is attached, kept while one is live with no client, refused when a client holds
+    /// one.
+    @Test func onlyAnotherCopysHostThatHoldsNothingIsEnded() throws {
+        let copies = try Copies()
+        defer { try? FileManager.default.removeItem(at: copies.root) }
+        let decide = { (serving: String, sessions: [SessionInfo]?) in copies.decide(serving, sessions, handsOver: false) }
+        #expect(decide(copies.copy, Self.idle) == .keep)
+        #expect(decide(copies.spelled, Self.idle) == .keep, "the same file by another path is this build's")
+        #expect(decide(copies.cli, Self.idle) == .keep, "a CLI install's host is never ended")
+        #expect(decide(copies.older, Self.idle) == .end)
+        #expect(decide(copies.older, []) == .end, "a host with no session holds nothing")
+        #expect(decide(copies.older, Self.live) == .keep, "one live session is enough to keep it")
+        #expect(decide(copies.older, [Self.session(attached: 0), Self.session(attached: 0)]) == .keep, "live and with no client, it is used, not ended")
+        #expect(decide(copies.bundled, []) == .keep, "a host run from inside an app bundle is no copy a Sail app made")
+        #expect(decide(copies.older, Self.held) == .refuse)
+        #expect(decide(copies.older, nil) == .keep, "with no listing nothing is known, so nothing is ended")
+        #expect(!HostTakeover.sameFile(copies.copy, copies.older))
+    }
+
+    /// A host that can hand over. Ours, a CLI install's and one inside an app bundle are used as
+    /// they are, never asked. Another copy's is asked to become this build's whatever it holds, a
+    /// live session, none or only ended ones, and when it could not be listed (another wire's
+    /// host), since it refuses by itself with a client; one a client is seen to hold is not asked.
+    @Test func anotherCopysHostThatCanHandOverIsAskedUnlessAClientHoldsIt() throws {
+        let copies = try Copies()
+        defer { try? FileManager.default.removeItem(at: copies.root) }
+        let decide = { (serving: String, sessions: [SessionInfo]?) in copies.decide(serving, sessions, handsOver: true) }
+        #expect(decide(copies.copy, Self.live) == .keep)
+        #expect(decide(copies.copy, nil) == .keep)
+        #expect(decide(copies.spelled, Self.live) == .keep, "the same file by another path is this build's")
+        #expect(decide(copies.cli, Self.live) == .keep, "a CLI install's host is never asked")
+        #expect(decide(copies.cli, nil) == .keep)
+        #expect(decide(copies.bundled, []) == .keep, "a host run from inside an app bundle is no copy a Sail app made")
+        #expect(decide(copies.older, Self.live) == .handOver, "a live session crosses with its host")
+        #expect(decide(copies.older, Self.idle) == .handOver, "a host that holds nothing live is asked too, not ended")
+        #expect(decide(copies.older, []) == .handOver)
+        #expect(decide(copies.older, nil) == .handOver, "another wire's host cannot be listed, and is asked through its own binary")
+        #expect(decide(copies.older, Self.held) == .refuse, "a client is seen on it, so it is not asked")
     }
 
     /// M1: an ended process is waited for until it is gone, not merely silent. One that ignores

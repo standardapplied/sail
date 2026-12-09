@@ -1,17 +1,24 @@
 import CryptoKit
 import Darwin
 import Foundation
+import os
 import SailTerminal
 import Synchronization
 
+private let hostLog = Logger(subsystem: "sh.standardapplied.sail", category: "terminal-host")
+
 /// This Mac's own terminal host for its local terminals: the one already answering at the person's
 /// socket, or else the bundled `sail _pty-host --local`, started in a session of its own so it
-/// outlives the app (a later spec replaces this with a LaunchAgent). It runs from a copy of the
+/// outlives the app. It runs from a copy of the
 /// bundled binary under Application Support, named for its checksum, so no running host keeps an
-/// app bundle busy (P4). Another Sail app's host is ended only on four facts (the design note's
-/// rule): it is not this build's copy, a Sail app made it, no client holds any of its sessions, and
-/// none of them is live; a host with a live session is used as it is, and with a client, nothing is
-/// ended and the person is told what holds it. A host the app started
+/// app bundle busy (P4). Another Sail app's host is asked to become this build's copy in place, with
+/// its terminals (``HostHandover``), before any client of this app attaches. One that refuses and
+/// serves on in this build's wire is treated as a host from before that asking, its sentence
+/// logged, so no refusal stands between the person and terminals that work; one of another wire
+/// that refuses is said as it says it, since this build cannot talk to it. A host from before the
+/// asking is ended only on four facts (the design note's rule): it is not this build's copy, a Sail app made it, no client holds
+/// any of its sessions, and none of them is live; with a live session it is used as it is, and with
+/// a client, nothing is ended and the person is told what holds it. A host the app started
 /// that then dies is started again at once, unless it died within ``shortestLife`` of starting or
 /// was stopped (`SIGTERM`, by whoever sent it), which is recorded in ``endedBy`` for its panes. Its
 /// standard error goes to a file only its owner reads, so when it refuses to start, its own last
@@ -27,9 +34,10 @@ public final class LocalHost: Sendable {
     public static let startedElsewhere = "Another program started this Mac's terminal host while Sail was starting its own. Close it, then try again."
     public static let stoppedSentence = "This Mac's terminal host was stopped, and with it these terminals."
 
-    /// What answers at the socket speaks another version of Sail's terminal protocol: this build
-    /// cannot talk to it, and a host of its own would only lose the socket's lock to it. Ending it is
-    /// the person's, with `kill` and the pid serving there when it is known.
+    /// What answers at the socket speaks another version of Sail's terminal protocol and cannot be
+    /// asked to hand over: this build cannot talk to it, and a host of its own would only lose the
+    /// socket's lock to it. Ending it is the person's, with `kill` and the pid serving there when it
+    /// is known.
     public static func otherVersion(pid: pid_t?) -> String {
         "This Mac's terminal host is from another version of Sail, and this one cannot talk to it. End it in Terminal with \(ending(pid)), then try again."
     }
@@ -57,6 +65,8 @@ public final class LocalHost: Sendable {
     private let log: String
     private let copies: URL
     private let shortestLife: Duration
+    private let startLimit: Duration
+    private let runs: @Sendable (pid_t) -> String?
     private let child = Mutex<pid_t?>(nil)
     private let stopped = Mutex<String?>(nil)
     private let kept = Mutex<(pid: pid_t, executable: String)?>(nil)
@@ -68,12 +78,19 @@ public final class LocalHost: Sendable {
         )
     }
 
-    init(binary: String?, address: HostAddress, log: String, copies: URL, shortestLife: Duration = .seconds(2)) {
+    /// `startLimit` is how long a host started, or handed over, has to answer; `runs` says what
+    /// executable a pid runs.
+    init(
+        binary: String?, address: HostAddress, log: String, copies: URL, shortestLife: Duration = .seconds(2),
+        startLimit: Duration = LocalHost.startDeadline, runs: @escaping @Sendable (pid_t) -> String? = LocalHost.executable(of:)
+    ) {
         self.address = address
         self.binary = binary
         self.log = log
         self.copies = copies
         self.shortestLife = shortestLife
+        self.startLimit = startLimit
+        self.runs = runs
     }
 
     /// The pid of the host the app started, nil when it found one serving.
@@ -86,9 +103,9 @@ public final class LocalHost: Sendable {
         stopped.withLock { $0 }
     }
 
-    /// Returns once a host answers: the one serving, unless the design note's rule ends it, or else
-    /// this build's, started from its copy. That the copy could not be made and the host already
-    /// serving is used is passed to `say`.
+    /// Returns once a host answers: the one serving, as the design note's rule leaves it (used, handed
+    /// over to this build's copy, or ended), or else this build's, started from its copy. That the
+    /// copy could not be made and the host already serving is used is passed to `say`.
     public func ensureServing(telling say: @escaping @Sendable (String) async -> Void = { _ in }) async throws(ShellError) {
         var copy: String?
         var copyFailure: ShellError?
@@ -102,20 +119,25 @@ public final class LocalHost: Sendable {
         switch await probe() {
         case .none:
             break
-        case .otherVersion:
-            let pid = servingProcess()?.pid
-            throw .host(Self.otherVersion(pid: pid), command: Self.ending(pid))
         case .silent:
             let pid = servingProcess()?.pid
             throw .host(Self.notAnswering(pid: pid), command: Self.ending(pid))
+        case .otherVersion:
+            guard let copy, try await takeOver(keeping: copy, spoken: false) == .handedOver else {
+                let pid = servingProcess()?.pid
+                throw .host(Self.otherVersion(pid: pid), command: Self.ending(pid))
+            }
+            _ = truncate(log, 0)
+            return
         case .serving:
             guard let copy else {
                 if let copyFailure { await say("This build's terminal host could not be copied (\(copyFailure)), so the one already running is used.") }
                 _ = truncate(log, 0)
                 return
             }
-            guard try await endAnother(keeping: copy) else {
-                if serves(copy) { Self.prune(copies, keeping: copy) }
+            let taken = try await takeOver(keeping: copy, spoken: true)
+            if taken == .used, serves(copy) { Self.prune(copies, keeping: copy) }
+            if taken != .ended {
                 _ = truncate(log, 0)
                 return
             }
@@ -125,7 +147,7 @@ public final class LocalHost: Sendable {
         if startedPID == nil {
             try start(copy)
         }
-        let deadline = ContinuousClock.now + Self.startDeadline
+        let deadline = ContinuousClock.now + startLimit
         while ContinuousClock.now < deadline {
             if await answers() {
                 guard serves(copy) else { throw .host(Self.startedElsewhere) }
@@ -138,27 +160,75 @@ public final class LocalHost: Sendable {
             }
             try? await Task.sleep(for: Self.startPoll)
         }
-        throw .host("the bundled terminal host did not answer at \(address) within \(Self.startDeadline)\(said)")
+        throw .host("the bundled terminal host did not answer at \(address) within \(startLimit)\(said)")
     }
 
-    /// Ends the host serving now when the rule allows it, which it does only when nothing of it is
-    /// live, so nothing is said; true when it did. With a client on any of its sessions, nothing is
-    /// ended, and what holds it is thrown (``inUse(attached:)``). A host already decided on is not
-    /// asked about again: the clients it has by then are this app's own.
-    private func endAnother(keeping copy: String) async throws(ShellError) -> Bool {
-        guard let serving = servingProcess(), !isKept(serving) else { return false }
-        let sessions = try? await SessionListing.sessions(at: address, timeout: 1)
-        switch HostTakeover.decide(serving: serving.executable, copy: copy, copies: copies.path, sessions: sessions) {
+    /// What became of the host serving now.
+    private enum Taken {
+        case used, handedOver, ended
+    }
+
+    /// Does with the host serving now what the rule says (``HostTakeover``), `spoken` when it speaks
+    /// this build's wire and so can be listed, and `asking` unless it has just refused to hand over.
+    /// Nothing is said when the host is used, handed over or ended, which it is only when nothing
+    /// of it is live. With a client on any of its sessions, nothing is ended, and what holds it is
+    /// thrown (``inUse(attached:)``). A host already decided on is not asked about again: the
+    /// clients it has by then are this app's own.
+    private func takeOver(keeping copy: String, spoken: Bool, asking: Bool = true) async throws(ShellError) -> Taken {
+        guard let serving = servingProcess(), !isKept(serving) else { return .used }
+        let sessions = spoken ? try? await SessionListing.sessions(at: address, timeout: 1) : nil
+        let rule = HostTakeover.decide(
+            serving: serving.executable, copy: copy, copies: copies.path, sessions: sessions, handsOver: asking && HostHandover.offered(by: address)
+        )
+        switch rule {
         case .keep:
             if sessions != nil { kept.withLock { $0 = serving } }
-            return false
-        case .refuse: throw .host(Self.inUse(attached: (sessions ?? []).filter { $0.attached > 0 }.count))
-        case .end: break
+            return .used
+        case .refuse:
+            throw .host(Self.inUse(attached: (sessions ?? []).filter { $0.attached > 0 }.count))
+        case .handOver:
+            guard let refusal = try await handOver(serving.executable, to: copy) else { return .handedOver }
+            hostLog.notice("this Mac's terminal host was not handed over and is decided on as one that cannot be: \(refusal, privacy: .public)")
+            return try await takeOver(keeping: copy, spoken: true, asking: false)
+        case .end:
+            guard await ProcessEnd.end(serving.pid, running: serving.executable, runs: runs, within: Self.endDeadline) else {
+                throw .host("the terminal host of another copy of Sail (pid \(serving.pid)) did not stop when asked to")
+            }
+            return .ended
         }
-        guard await ProcessEnd.end(serving.pid, running: serving.executable, runs: { Self.executable(of: $0) }, within: Self.endDeadline) else {
-            throw .host("the terminal host of another copy of Sail (pid \(serving.pid)) did not stop when asked to")
+    }
+
+    /// Asks the host `serving` is to become this build's copy, with its sessions, and returns nil
+    /// once the copy answers at the socket, waited for as a host being started is; so too when the
+    /// asking was refused and the copy serves all the same, another launch's asking having been
+    /// answered first. A host that refused and serves on in this build's wire is the caller's to
+    /// decide on again: its own sentence is returned. Otherwise that sentence is thrown as the host
+    /// said it, and nothing is ended or started: a host of another wire cannot be talked to, and one
+    /// that went away may be coming back. No copy is pruned here: that waits for a later call, when
+    /// the sessions the host carried have been listed and attached to.
+    private func handOver(_ serving: String, to copy: String) async throws(ShellError) -> String? {
+        let answer = await HostHandover.ask(serving, toBecome: copy)
+        let found = await answering(within: startLimit)
+        if found != .none, serves(copy) { return nil }
+        switch answer {
+        case .handing:
+            throw .host("this Mac's terminal host did not answer at \(address) as this build's within \(startLimit) of being handed over\(said)")
+        case let .refused(sentence):
+            guard found == .serving else { throw .host(sentence) }
+            return sentence
         }
-        return true
+    }
+
+    /// What answers at the socket once a host does, in either wire's words, waited for at most
+    /// `limit`, or none: a host becoming another binary leaves its socket for a moment.
+    private func answering(within limit: Duration) async -> Probe {
+        let deadline = ContinuousClock.now + limit
+        while ContinuousClock.now < deadline {
+            let found = await probe()
+            if found == .serving || found == .otherVersion { return found }
+            try? await Task.sleep(for: Self.startPoll)
+        }
+        return .none
     }
 
     private func isKept(_ serving: (pid: pid_t, executable: String)) -> Bool {
@@ -167,7 +237,7 @@ public final class LocalHost: Sendable {
 
     /// The process serving at the socket now: its pid and its executable.
     public func servingProcess() -> (pid: pid_t, executable: String)? {
-        guard let pid = address.listenerPID(), let executable = Self.executable(of: pid) else { return nil }
+        guard let pid = address.listenerPID(), let executable = runs(pid) else { return nil }
         return (pid, executable)
     }
 
@@ -279,6 +349,12 @@ public final class LocalHost: Sendable {
         watch(pid, binary: binary, since: ContinuousClock.now)
     }
 
+    /// Whether a wait status is a host stopped by `SIGTERM`: the real host stops in its own time and
+    /// then exits with the signal's number over 128 (143); a process with no handler dies of the signal.
+    static func stoppedByTerm(_ status: Int32) -> Bool {
+        status == SIGTERM || status == (0x80 | SIGTERM) << 8
+    }
+
     /// Waits for the host to exit on a thread of its own, and starts it again if it lived long
     /// enough to have served and was not stopped: a `SIGTERM` (another copy of Sail, Activity
     /// Monitor's Quit, a `kill`) is recorded for the panes to say, never fought. A host that exits
@@ -294,7 +370,7 @@ public final class LocalHost: Sendable {
                 return true
             }
             guard ours else { return }
-            if status & 0x7F == SIGTERM {
+            if Self.stoppedByTerm(status) {
                 stopped.withLock { $0 = Self.stoppedSentence }
                 return
             }

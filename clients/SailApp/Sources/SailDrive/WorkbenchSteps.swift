@@ -1411,7 +1411,11 @@ extension Driver {
     }
 
     /// P4 and the design note's rule, against another copy's host: with a client on it, with none
-    /// and nothing live (`ci/drive`'s third run), and with a live session and none (its fourth).
+    /// and nothing live (`ci/drive`'s third run), and with a live session and none (its fourth),
+    /// both of a host from before the handover; and one that hands over, with a client and then
+    /// with a live session and none (its fifth). A host handed over is told from one ended and
+    /// started again by who started it: this build's copy serves, the only host, and the app
+    /// started none of them, where it started the one that replaced a host it ended.
     private func otherHost(_ state: String) async -> (Bool, String) {
         let host = workbench.host
         func serving() -> String { host.servingProcess()?.executable ?? "none" }
@@ -1440,12 +1444,17 @@ extension Driver {
         switch state {
         case "used": reached = await waitUntil(20) { self.workbench.thisMacListed && self.workbench.bannerSays == nil && other() }
         case "kept": reached = await waitUntil(20) { self.workbench.unlisted?.contains(LocalHost.inUse(attached: 1)) == true && self.workbench.bannerSays == nil && other() }
-        case "replaced": reached = await waitUntil(30) { self.workbench.thisMacListed && self.workbench.bannerSays == nil && ours() }
+        case "replaced":
+            reached = await waitUntil(30) { self.workbench.thisMacListed && self.workbench.bannerSays == nil && ours() && host.startedPID != nil }
+        case "handed", "carried":
+            reached = await waitUntil(30) { self.workbench.thisMacListed && self.workbench.bannerSays == nil && ours() && host.startedPID == nil }
         default: return (false, "no other-host state \(state)")
         }
         var kept = (true, "")
         if state == "used" {
-            kept = await keptSession(of: host)
+            kept = await keptSession(of: host, printed: "p7-kept-marker")
+        } else if state == "carried" {
+            kept = await keptSession(of: host, printed: "p8-kept-marker")
         }
         var hosts = await Self.processes(matching: "_pty-host --local")
         let settled = ContinuousClock.now + .seconds(10)
@@ -1455,19 +1464,20 @@ extension Driver {
         }
         return (
             reached && hosts.count == 1 && kept.0,
-            "serving: \(serving()); the banner says: \(workbench.bannerSays ?? "nothing"); this Mac's pages say: \(workbench.unlisted ?? "nothing"); hosts: \(hosts)\(kept.1)"
+            "serving: \(serving()), \(host.startedPID == nil ? "which the app did not start" : "which the app started"); the banner says: \(workbench.bannerSays ?? "nothing"); this Mac's pages say: \(workbench.unlisted ?? "nothing"); hosts: \(hosts)\(kept.1)"
         )
     }
 
-    /// That the host the app kept lists the session `ci/drive`'s fourth run staged on it as live with
-    /// no client, and replays what it printed to a client that attaches.
-    private func keptSession(of host: LocalHost) async -> (Bool, String) {
+    /// That the host the app kept, or had handed over, lists the session `ci/drive` staged on it
+    /// (`kept`, in its fourth and fifth runs) as live with no client, and replays the `marker` it
+    /// printed to a client that attaches.
+    private func keptSession(of host: LocalHost, printed marker: String) async -> (Bool, String) {
         guard case let .unix(socket) = host.address, let sail = host.servingProcess()?.executable else { return (false, "; no host serves at a socket") }
         let listed = (try? await SessionListing.sessions(at: host.address, timeout: 1)) ?? []
         guard let session = listed.first(where: { $0.name == "kept" && $0.live && $0.attached == 0 }) else {
             return (false, "; the host lists: \(listed.map { "\($0.name) live \($0.live) attached \($0.attached)" }.joined(separator: ", "))")
         }
-        let replayed = await replay(of: session.name, from: sail, at: socket, containing: "p7-kept-marker")
+        let replayed = await replay(of: session.name, from: sail, at: socket, containing: marker)
         return (replayed, "; the host lists \(session.name) live with no client; its replay \(replayed ? "has" : "lacks") the marker")
     }
 

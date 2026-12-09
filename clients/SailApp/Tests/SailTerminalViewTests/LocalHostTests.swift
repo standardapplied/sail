@@ -63,6 +63,32 @@ import Testing
         #expect(kill(second, 0) == -1, "the stopped host still runs")
     }
 
+    /// The real host stops in its own time on `SIGTERM` and then exits with status 143, which is a
+    /// stop as much as dying of the signal is: it is not started again, and its panes say so.
+    @Test func aHostThatExitsWith143OnSIGTERMWasStoppedAndIsNotStartedAgain() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "sail-term-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let binary = folder.appending(path: "sail")
+        let ready = folder.appending(path: "ready").path
+        try "#!/bin/sh\ntrap 'kill $!; exit 143' TERM\ntail -f /dev/null &\ntouch '\(ready)'\nwait\n".write(to: binary, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
+        let host = LocalHost(
+            binary: binary.path, address: try HostAddress.local(home: folder.path), log: folder.appending(path: "host.log").path,
+            copies: folder.appending(path: "copies"), shortestLife: .zero
+        )
+        try host.start(binary.path)
+        let pid = try #require(host.startedPID)
+        defer { if let pid = host.startedPID { kill(pid, SIGTERM) } }
+        #expect(await Self.until { FileManager.default.fileExists(atPath: ready) }, "the host never set its trap")
+        kill(pid, SIGTERM)
+        #expect(await Self.until { host.endedBy != nil }, "a host that exited with 143 said nothing")
+        #expect(host.endedBy == LocalHost.stoppedSentence)
+        #expect(host.startedPID == nil, "a stopped host was started again")
+        #expect(LocalHost.stoppedByTerm(143 << 8) && LocalHost.stoppedByTerm(SIGTERM))
+        #expect(!LocalHost.stoppedByTerm(0) && !LocalHost.stoppedByTerm(1 << 8) && !LocalHost.stoppedByTerm(SIGKILL))
+    }
+
     /// A host that exits with status 0 (it leaves by itself when idle) is not started again and
     /// says nothing; the script would stay running if it were started a second time.
     @Test func aHostThatExitsByItselfIsNotStartedAgainAndSaysNothing() async throws {
@@ -142,11 +168,11 @@ import Testing
         let raised = Atomic(false)
     }
 
-    /// The host's side of one connection: its magic, a welcome to the hello, an empty page to a
-    /// listing, until the client closes. A client already gone (``LocalHost/servingProcess()``
+    /// The host's side of one connection: its magic, a welcome to the hello, what `sessions` answers
+    /// in one page to each listing, until the client closes. A client already gone (``LocalHost/servingProcess()``
     /// connects only to learn the pid) is not written to: XNU refuses a socket option on a socket
     /// shut down both ways, so without `SO_NOSIGPIPE` the write would raise SIGPIPE in the test.
-    private static func answer(_ client: Int32) {
+    static func answer(_ client: Int32, listing sessions: () -> [SessionInfo] = { [] }) {
         var on: Int32 = 1
         guard setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size)) == 0 else { return }
         let say = { (bytes: [UInt8]) in _ = bytes.withUnsafeBytes { write(client, $0.baseAddress, $0.count) } }
@@ -163,7 +189,7 @@ import Testing
             for frame in frames {
                 switch frame {
                 case .hello: if let bytes = try? FrameCodec.encode(.welcome(hostBootID: "another")) { say(bytes) }
-                case .listSessions: if let bytes = try? FrameCodec.encode(.sessions(SessionPage(sessions: [], next: ""))) { say(bytes) }
+                case .listSessions: if let bytes = try? FrameCodec.encode(.sessions(SessionPage(sessions: sessions(), next: ""))) { say(bytes) }
                 default: break
                 }
             }
