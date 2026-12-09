@@ -221,7 +221,7 @@ extension Driver {
         }
         if step.chatJump == true {
             guard let jump = shell.thisMac.chatJump else { return (false, "the chat in front shows no Jump to Latest") }
-            let clicked = await click(jump, at: NSPoint(x: jump.bounds.midX, y: jump.bounds.midY))
+            let clicked = await click(jump)
             return (clicked, clicked ? "clicked Jump to Latest" : "could not click Jump to Latest")
         }
         if step.chatJumpOverChoice == true {
@@ -330,7 +330,7 @@ extension Driver {
             guard let picker = bench.chatPicker, await open(control), let row = picker.list.rows.first(where: { $0.content.title == label }) else {
                 return (false, "the list offers no \(label): \(bench.chatPicker?.list.words ?? [])")
             }
-            let clicked = await click(row, at: NSPoint(x: row.bounds.midX, y: row.bounds.midY))
+            let clicked = await click(row)
             let shut = await waitUntil(2) { !picker.isOpen }
             return (clicked && shut && bench.chatHoldsKeys, "\(clicked ? "clicked" : "could not click") \(label); the list is \(shut ? "closed" : "open"); \(whereKeysGo)")
         }
@@ -407,7 +407,7 @@ extension Driver {
         if let words = step.chatBoxTakes {
             guard let box = bench.chatBoxWords else { return (false, "no chat in front shows an empty box") }
             let before = whereKeysGo
-            guard await click(box, at: NSPoint(x: box.bounds.midX, y: box.bounds.midY)) else { return (false, "the box could not be clicked") }
+            guard await click(box) else { return (false, "the box could not be clicked") }
             let took = await waitUntil(step.seconds ?? 5) { bench.chatHoldsKeys }
             if took {
                 for character in words {
@@ -444,7 +444,7 @@ extension Driver {
     /// The chat in front's list opened by a real click on `control`, its mode control or its model
     /// control: true once it shows.
     private func open(_ control: NSButton?) async -> Bool {
-        guard let button = control, let picker = shell.thisMac.chatPicker, await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY)) else { return false }
+        guard let button = control, let picker = shell.thisMac.chatPicker, await click(button) else { return false }
         return await waitUntil(2) { picker.isOpen && picker.anchor === button }
     }
 }

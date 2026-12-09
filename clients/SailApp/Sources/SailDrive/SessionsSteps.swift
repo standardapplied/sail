@@ -43,7 +43,7 @@ extension Driver {
         if step.emptyPress == true {
             guard let button = bench.emptyCard?.button else { return (false, "the empty card offers no button") }
             let title = button.title
-            let clicked = await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY))
+            let clicked = await click(button)
             return (clicked, "\(clicked ? "clicked" : "could not click") \(title)")
         }
         if let holds = step.composerHoldsKeys {
@@ -65,7 +65,7 @@ extension Driver {
             guard await openBarWorkspaces(), let row = picker.list.rows.first(where: { $0.content.title == title }) else {
                 return (false, "the bar's workspace picker offers no \(title): \(picker.list.words)")
             }
-            let clicked = await click(row, at: NSPoint(x: row.bounds.midX, y: row.bounds.midY))
+            let clicked = await click(row)
             let shut = await waitUntil(step.seconds ?? 5) { !picker.isOpen }
             return (clicked && shut, "\(clicked ? "clicked" : "could not click") \(title); the bar's picker is \(shut ? "closed" : "open")")
         }
@@ -104,7 +104,7 @@ extension Driver {
     private func plusOpens(_ workspace: String, within seconds: Double) async -> (Bool, String) {
         let bench = shell.thisMac, plus = bench.strip.add, panel = shell.workspaces.newSession
         guard let window = bench.window, !plus.isHiddenOrHasHiddenAncestor else { return (false, "no + shows on the strip") }
-        _ = await click(plus, at: NSPoint(x: plus.bounds.midX, y: plus.bounds.midY))
+        _ = await click(plus)
         let fault = { () -> String? in
             guard panel.isOpen else { return "New session is closed" }
             let box = panel.popover.frame, anchor = window.convertToScreen(plus.convert(plus.bounds, to: nil))
@@ -125,7 +125,7 @@ extension Driver {
     /// The bar's workspace pop-up clicked: whether its picker opened under it.
     private func openBarWorkspaces() async -> Bool {
         let bench = shell.thisMac
-        guard let button = bench.barWorkspace?.button, await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY)) else { return false }
+        guard let button = bench.barWorkspace?.button, await click(button) else { return false }
         return await waitUntil(2) { bench.barPicker.isOpen && bench.barPicker.anchor === button }
     }
 }

@@ -432,7 +432,7 @@ extension Driver {
             guard asked, let sheet = shell.window.attachedSheet, let content = sheet.contentView,
                   let button = Self.views(in: content).compactMap({ $0 as? NSButton }).first(where: { $0.title == title })
             else { return (false, "no sheet asks with \(title)") }
-            guard await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY)) else { return (false, "\(title) could not be clicked") }
+            guard await click(button) else { return (false, "\(title) could not be clicked") }
             let gone = await waitUntil(5) { self.shell.window.attachedSheet !== sheet }
             return (gone, gone ? "clicked \(title); the sheet went" : "clicked \(title); the sheet stayed")
         }
@@ -535,7 +535,7 @@ extension Driver {
             let said = focused.status.says ?? "nothing"
             focused.layoutSubtreeIfNeeded()
             guard let button = Self.views(in: focused).compactMap({ $0 as? NSButton }).first(where: { $0.title == title && !$0.isHiddenOrHasHiddenAncestor }),
-                  await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY))
+                  await click(button)
             else { return (false, "no \(title) on the card, which said \(said)") }
             return (true, "clicked \(title) on the card, which said \(said)")
         }
@@ -874,7 +874,7 @@ extension Driver {
             guard let button = Self.rowButtons(pick[0], in: list).first(where: { $0.title == pick[1] }) else {
                 return (false, "\(pick[0]) shows no \(pick[1]): \(Self.rowButtons(pick[0], in: list).map(\.title))")
             }
-            guard await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY)) else { return (false, "\(pick[1]) could not be clicked") }
+            guard await click(button) else { return (false, "\(pick[1]) could not be clicked") }
             return (true, "clicked \(pick[1]) on \(pick[0])")
         }
         if let words = step.newSessionSays {
@@ -948,13 +948,13 @@ extension Driver {
             let controls: [NSView] = view.rows + [view.primary, view.secondary, view.modes, view.signIn].compactMap { $0 }
             let named = { (control: NSView) -> String in (control as? MenuRow)?.content.title ?? (control as? NSButton)?.title ?? "" }
             guard panel.isOpen, let target = controls.first(where: { named($0) == title }) else { return (false, "the panel shows no \(title); " + said()) }
-            guard await click(target, at: NSPoint(x: target.bounds.midX, y: target.bounds.midY)) else { return (false, "\(title) could not be clicked") }
+            guard await click(target) else { return (false, "\(title) could not be clicked") }
             return (true, "clicked \(title)")
         }
         if let words = step.newSessionClickWords {
             guard panel.isOpen, let label = Self.found(NSTextField.self, in: panel.view).first(where: { $0.stringValue == words }), let box = label.window else { return (false, "the panel shows no “\(words)”; " + said()) }
             let before = label.attributedStringValue, frame = label.frame, keys = shell.window.firstResponder, held = box.firstResponder
-            guard await click(label, at: NSPoint(x: label.bounds.midX, y: label.bounds.midY)) else { return (false, "“\(words)” could not be clicked") }
+            guard await click(label) else { return (false, "“\(words)” could not be clicked") }
             let kept = label.currentEditor() == nil && label.attributedStringValue.isEqual(to: before) && label.frame == frame && box.firstResponder === held && shell.window.firstResponder === keys
             return (kept, kept ? "“\(words)” took no click" : "“\(words)” took the click: editor \(label.currentEditor().map { String(describing: type(of: $0)) } ?? "none"), the panel's keys with \(String(describing: box.firstResponder))")
         }
@@ -1060,7 +1060,7 @@ extension Driver {
         guard await waitUntil(seconds, { picker.isOpen }), let row = picker.list.rows.first(where: { $0.content.title == title }) else { return (false, false) }
         // At the least window the list is shorter than its rows: a row past its foot is scrolled to, as a person scrolls.
         row.scrollToVisible(row.bounds)
-        _ = await click(row, at: NSPoint(x: row.bounds.midX, y: row.bounds.midY))
+        _ = await click(row)
         let done = await waitUntil(seconds, chosen)
         return (true, done)
     }
@@ -1069,7 +1069,7 @@ extension Driver {
     private func menuShot(_ name: String, in panel: NewSessionPanel, of button: @MainActor () -> SailButton?) async -> (Bool, String) {
         let picker = panel.view.picker
         return await framesInBothLooks(name) { file in
-            guard let button = button(), await self.click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY)), await self.waitUntil(2, { picker.isOpen }) else { return }
+            guard let button = button(), await self.click(button), await self.waitUntil(2, { picker.isOpen }) else { return }
             self.press("arrowDown", [])
             self.press("arrowDown", [])
             await self.drawnAndCommitted()
@@ -1201,7 +1201,7 @@ extension Driver {
         if let title = step.loginSheetClick {
             guard let up = sheet(), let button = Self.views(in: up.contentView ?? NSView()).compactMap({ $0 as? NSButton }).first(where: { $0.title == title && !$0.isHiddenOrHasHiddenAncestor })
             else { return (false, "the sheet shows no \(title)") }
-            guard await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY)) else { return (false, "\(title) could not be clicked") }
+            guard await click(button) else { return (false, "\(title) could not be clicked") }
             return (true, "clicked \(title); the sheet: " + Self.facts(of: up, over: panel).joined(separator: ", "))
         }
         if let held = step.pasteboardHolds {
@@ -1373,7 +1373,7 @@ extension Driver {
         let head = plus.superview?.superview
         head.map { Hover.put(over: $0, true) }
         defer { head.map { Hover.put(over: $0, false) } }
-        return await click(plus, at: NSPoint(x: plus.bounds.midX, y: plus.bounds.midY))
+        return await click(plus)
     }
 
     /// Clicks, as a person does, the button titled `title` shown in the window's content.
@@ -1381,7 +1381,7 @@ extension Driver {
         guard let content = shell.window.contentView else { return (false, "the window has no content") }
         content.layoutSubtreeIfNeeded()
         guard let button = Self.views(in: content).compactMap({ $0 as? NSButton }).first(where: { $0.title == title && !$0.isHiddenOrHasHiddenAncestor }),
-              await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY))
+              await click(button)
         else { return (false, "no \(title) shown") }
         return (true, "clicked \(title)")
     }
@@ -1427,7 +1427,7 @@ extension Driver {
     private func pick(_ title: String, from more: SailButton) async -> (Bool, String) {
         guard let menu = more.menu, let index = menu.items.firstIndex(where: { $0.title == title }) else { return (false, "⋯ offers no \(title): \(more.menu?.items.map(\.title) ?? [])") }
         let tracked = MenuTracked(menu) { _ in index }
-        guard await click(more, at: NSPoint(x: more.bounds.midX, y: more.bounds.midY)) else {
+        guard await click(more) else {
             tracked.abandon()
             return (false, "⋯ could not be clicked")
         }
@@ -1528,11 +1528,21 @@ extension Driver {
         await click(modifiers: modifiers, count: count) { (view, point) }
     }
 
+    /// A click on the middle of `view`, read once its window is laid out
+    /// (``click(modifiers:count:on:)``): a view made this turn has no size until then, so its
+    /// middle read before is its corner. CI's drive clicked a toast's Close so, two steps after the
+    /// toast was raised: the click fell on the corner of the button's frame, outside its box, the
+    /// toast took it as its own, and the toast stayed.
+    func click(_ view: NSView) async -> Bool {
+        await click { (view, NSPoint(x: view.bounds.midX, y: view.bounds.midY)) }
+    }
+
     /// `count` clicks on the view and the point in it that `target` names, numbered as a person's
     /// double-click numbers them, each returning once the app has taken its mouse-down. Before
-    /// macOS 27 `target` is asked once and each mouse-down is sent there straight through the app
-    /// with its mouse-up queued behind it, so the view's own tracking takes both and the click is
-    /// over before the step goes on, as CI's runner (macOS 15) has always driven it. On macOS 27 the
+    /// macOS 27 `target` is asked once, its window laid out first, and each mouse-down is sent
+    /// there straight through the app with its mouse-up queued behind it, so the view's own
+    /// tracking takes both and the click is over before the step goes on, as CI's runner
+    /// (macOS 15) has always driven it. On macOS 27 the
     /// window holds a mouse-down sent straight to it for its gesture recognizers: the click chooses
     /// nothing, and the held mouse-down later reaches a table's drag tracking, which waits for ever
     /// for its mouse-up. There each click is queued behind what the app already has, as a person's
@@ -1553,6 +1563,7 @@ extension Driver {
             }
             return true
         }
+        target()?.view.window?.layoutIfNeeded()
         guard let (view, point) = target(), let window = view.window else { return false }
         let location = clickPoint(point, in: view)
         for number in 1 ... clicks {
