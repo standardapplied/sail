@@ -1,0 +1,207 @@
+import Foundation
+import SailAPI
+import SailKitTestSupport
+@testable import SailSession
+import Testing
+
+let ada = "fde_00000000000000000000000000000001"
+let bob = "fde_00000000000000000000000000000002"
+let nextThread = "00000000-0000-7000-8000-000000000004"
+
+/// What the channels screens read of the store beyond the stream: members, failures, pages, the requests asked and the wait cut.
+@MainActor
+@Suite(.timeLimit(.minutes(1))) struct SessionReadsTests {
+    @Test func aChannelIsReadWithItsMembersWhoNameItsAuthors() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        try await bench.open(channel: channelID)
+        #expect(bench.store.members[channelID]?.map(\.name) == ["Ada Lovelace", "Bob"])
+        #expect(bench.store.name(of: ada, in: channelID) == "Ada Lovelace")
+        #expect(bench.store.name(of: "fde_00000000000000000000000000000009", in: channelID) == nil)
+        #expect(bench.store.name(of: ada, in: elsewhere) == nil)
+    }
+
+    @Test func aMemberWhoLeftIsReplacedAndStillNamedAndOneWhoJoinedIsAdded() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        try await bench.open(channel: channelID, at: 2)
+        stream.write(try Wire.frame("member-changed"))
+        await bench.until { bench.store.members[channelID]?.last?.left == true }
+        #expect(bench.store.members[channelID]?.count == 2 && bench.store.name(of: bob, in: channelID) == "Bob")
+        stream.write(try Wire.frame("member-added", id: 13) { member(&$0, id: "fde_00000000000000000000000000000003", name: "Cy") })
+        await bench.until { bench.store.members[channelID]?.count == 3 }
+        #expect(bench.store.name(of: "fde_00000000000000000000000000000003", in: channelID) == "Cy")
+    }
+
+    @Test func aMemberEventAtOrBelowTheListsCursorIsNotAppliedAgain() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        try await bench.open(channel: channelID, at: 12)
+        stream.write(try Wire.frame("member-changed"))
+        await bench.until { bench.store.cursor == Cursor(12) }
+        #expect(bench.store.members[channelID]?.last?.left == false)
+    }
+
+    @Test func aReadAgainReplacesTheMembersHeld() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        try await bench.open(channel: channelID)
+        stream.write(try Wire.frame("member-added", id: 13) { member(&$0, id: "fde_00000000000000000000000000000003", name: "Cy") })
+        await bench.until { bench.store.members[channelID]?.count == 3 }
+        #expect(await bench.clock.sleeps.next() == SessionStore.silence)
+        stream.writer.finish()
+        bench.clock.advance(by: try #require(await bench.clock.sleeps.next()))
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 30))
+        try await bench.answerChannel(at: 30)
+        _ = try #require(await bench.desk.opened.next())
+        #expect(bench.store.members[channelID]?.map(\.name) == ["Ada Lovelace", "Bob"])
+    }
+
+    @Test func aChannelTakenAwayTakesItsMembers() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        try await bench.open(channel: channelID)
+        stream.write(try Wire.frame("channel-removed", id: 40))
+        await bench.until { bench.store.cursor == Cursor(40) }
+        #expect(bench.store.members[channelID] == nil && bench.store.threads[channelID] == nil)
+    }
+
+    @Test func aFailedReadOfAChannelIsSaidAskedAgainAndClearedByItsAnswer() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        bench.store.open(channel: channelID)
+        try await bench.asked("GET /v1/channels/\(channelID)/threads?limit=50").reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.failed[.channel(channelID)] != nil }
+        #expect(bench.store.failed == [.channel(channelID): .unreachable("gone")] && bench.store.threads[channelID] == nil)
+        bench.store.retry(.channel(channelID))
+        #expect(bench.store.failed.isEmpty, "asked again, it is no longer said to have failed")
+        try await bench.answerChannel()
+        await bench.until { bench.store.threads[channelID] != nil }
+        #expect(bench.store.failed.isEmpty)
+    }
+
+    @Test func aFailedReadOfTheOpenThreadIsSaidAndAskedAgain() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        bench.store.open(thread: threadID)
+        try await bench.asked("GET /v1/threads/\(threadID)").reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.failed[.thread(threadID)] != nil }
+        bench.store.retry(.thread(threadID))
+        try await bench.asked("GET /v1/threads/\(threadID)").answer(try Wire.answer("thread", seq: 3))
+        try await bench.asked("GET /v1/threads/\(threadID)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 3))
+        await bench.until { bench.store.thread != nil }
+        #expect(bench.store.failed.isEmpty)
+    }
+
+    /// The person not read at launch is said, and asked again at once on Try Again, without waiting out the wait.
+    @Test func aFailedReadOfThePersonIsSaidAndAskedAgainAtOnce() async throws {
+        let bench = Bench()
+        bench.store.start()
+        try await bench.asked("GET /v1/me").reply(.failure(.unreachable("gone")))
+        #expect(await bench.clock.sleeps.next() == .milliseconds(500))
+        #expect(bench.store.failed == [.me: .unreachable("gone")] && bench.store.connection == .reconnecting)
+        bench.store.retry(.me)
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 0))
+        _ = try #require(await bench.desk.opened.next())
+        #expect(bench.store.failed.isEmpty && bench.store.me != nil)
+    }
+
+    /// A thread on two pages, moved between their reads, is held once.
+    @Test func aChannelIsReadAPageAtATimeUntilItsLast() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        bench.store.open(channel: channelID)
+        try await bench.asked("GET /v1/channels/\(channelID)/threads?limit=50").answer(try Wire.answer("channel-threads-first-page", seq: 25))
+        try await bench.asked("GET /v1/channels/\(channelID)/members").answer(try Wire.answer("channel-members", seq: 25))
+        await bench.until { bench.store.threads[channelID] != nil }
+        #expect(bench.store.channelScreen(channelID, now: .now)?.more == true)
+        bench.store.more(channel: channelID)
+        bench.store.more(channel: channelID)
+        let first = try recordedThread("channel-threads-first-page")
+        try await bench.asked("GET /v1/channels/\(channelID)/threads?before=MjU&limit=50").answer(try Wire.answer("channel-threads-next-page", seq: 25) { page in
+            page["threads"] = (page["threads"] as? [[String: Any]] ?? []) + [first]
+        })
+        await bench.until { bench.store.threads[channelID]?.count == 2 }
+        #expect(bench.store.threads[channelID]?.map(\.id) == [nextThread, threadID])
+        #expect(bench.store.channelScreen(channelID, now: .now)?.more == false)
+        bench.store.more(channel: channelID)
+        await bench.until { bench.store.running == 1 }
+        #expect(bench.desk.asked.count == 0, "a second ask while the first is out, and one after the last page, ask nothing")
+    }
+
+    /// An event heard while a page is read, older than an event a held row took, is applied to the page's row it names.
+    @Test func aPageReadAfterAnEventOfItsOwnRowTakesIt() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.open(channel: channelID)
+        try await bench.asked("GET /v1/channels/\(channelID)/threads?limit=50").answer(try Wire.answer("channel-threads-first-page", seq: 25))
+        try await bench.asked("GET /v1/channels/\(channelID)/members").answer(try Wire.answer("channel-members", seq: 25))
+        await bench.until { bench.store.threads[channelID] != nil }
+        bench.store.more(channel: channelID)
+        let page = try await bench.asked("GET /v1/channels/\(channelID)/threads?before=MjU&limit=50")
+        stream.write(
+            try Wire.frame("thread-changed", id: 28) { rename(&$0, threadID, "Renamed", activity: 7) },
+            try Wire.frame("thread-changed", id: 30) { rename(&$0, nextThread, "Moved", activity: 25) }
+        )
+        await bench.until { bench.store.cursor == Cursor(30) }
+        page.answer(try Wire.answer("channel-threads-next-page", seq: 26))
+        await bench.until { bench.store.threads[channelID]?.count == 2 }
+        #expect(bench.store.threads[channelID]?.map(\.title) == ["Moved", "Renamed"])
+    }
+
+    /// The store asks what WIRE.md says a client asks, as the recorded exchanges asked it, so a drive can answer from them.
+    @Test func theRequestsAskedAreTheRecordedOnes() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        try await bench.open(channel: channelID)
+        try await bench.open(thread: threadID)
+        let recorded = try ["me", "channel-threads", "channel-members", "thread", "thread-messages"].map { name in
+            let exchange = try Exchange(name, in: "wire")
+            return "\(exchange.method) \(exchange.path)"
+        }
+        #expect(bench.gets == recorded)
+    }
+
+    @Test func aReconnectNowCutsTheWait() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        #expect(await bench.clock.sleeps.next() == SessionStore.silence)
+        stream.writer.finish()
+        #expect(await bench.clock.sleeps.next() == .milliseconds(500))
+        bench.store.reconnectNow()
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 2))
+        _ = try #require(await bench.desk.opened.next())
+        #expect(bench.clock.now == .zero)
+    }
+
+    /// An agent's words, one frame every 50 ms, say they changed what was said and nothing else.
+    @Test func aBurstOfWordsSaysOnlyWhatWasSaid() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        try await bench.open(thread: turnThread, "thread-turn-open", "thread-messages-turn")
+        await bench.until { bench.store.running == 1 }
+        let mark = bench.said.count
+        stream.write(words(1, " one"), words(2, " two"), words(3, " three"))
+        await bench.until { bench.store.spoken?.text == "done one two three" }
+        #expect(Array(bench.said[mark...]) == [.spoken, .spoken, .spoken])
+    }
+}
+
+func member(_ frame: inout [String: Any], id: String, name: String) {
+    var member = frame["object"] as? [String: Any] ?? [:]
+    member["id"] = id
+    member["name"] = name
+    frame["object"] = member
+}
+
+func rename(_ frame: inout [String: Any], _ id: String, _ title: String, activity: Int) {
+    var thread = frame["object"] as? [String: Any] ?? [:]
+    thread["id"] = id
+    thread["title"] = title
+    thread["activity"] = activity
+    frame["object"] = thread
+}
+
+func words(_ index: Int, _ text: String) -> [UInt8] {
+    Wire.sse("words", ["agent": "claude-code", "index": index, "schema_version": 1, "text": text, "thread_id": turnThread, "turn_id": "\(turnThread).1"])
+}

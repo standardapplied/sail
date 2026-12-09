@@ -44,6 +44,7 @@ import Testing
         await bench.until { bench.store.connection == .live }
         bench.store.open(channel: channel)
         await bench.desk.asked.next()?.answer(try Wire.answer("channel-threads", seq: 0) { $0["threads"] = [] })
+        await bench.desk.asked.next()?.answer(try Wire.answer("channel-members", seq: 0) { $0["members"] = [] })
         await bench.until { bench.store.threads[channel] != nil }
         if let thread {
             bench.store.open(thread: thread)
@@ -54,7 +55,7 @@ import Testing
             await bench.until { bench.store.thread != nil }
         }
         let before = Seen(bench.store)
-        let ignored: Set<String> = ["stream-member-added", "stream-member-changed", "stream-hello", "stream-live", "stream-words"]
+        let ignored: Set<String> = ["stream-hello", "stream-live", "stream-words"]
         opened.write(try Wire.frame(String(name.dropFirst(Goldens.streamFramePrefix.count))))
         if name == "stream-reset" {
             await bench.until { bench.store.connection == .reconnecting }
@@ -64,7 +65,7 @@ import Testing
             })
             await bench.until { bench.store.cursor == Cursor(99) }
             let after = Seen(bench.store)
-            #expect(after.threads == before.threads && after.thread == before.thread && after.messages == before.messages && after.spoken == before.spoken, "\(name) is left alone")
+            #expect(after.threads == before.threads && after.members == before.members && after.thread == before.thread && after.messages == before.messages && after.spoken == before.spoken, "\(name) is left alone")
         } else {
             await bench.until { Seen(bench.store) != before }
         }
@@ -181,13 +182,13 @@ import Testing
         let wait = try #require(await bench.clock.sleeps.next())
         bench.clock.advance(by: wait)
         try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 30))
-        try await bench.asked("GET /v1/channels/\(channelID)/threads").answer(try Wire.answer("channel-threads", seq: 31) { $0["threads"] = [] })
+        try await bench.answerChannel(at: 31) { $0["threads"] = [] }
         try await bench.asked("GET /v1/threads/\(threadID)").answer(try Wire.answer("thread", seq: 31) { $0["title"] = "Again" })
-        try await bench.asked("GET /v1/threads/\(threadID)/messages").answer(try Wire.answer("thread-messages", seq: 31) { $0["messages"] = [] })
+        try await bench.asked("GET /v1/threads/\(threadID)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 31) { $0["messages"] = [] })
         let again = try #require(await bench.desk.opened.next())
         #expect(again.request.path == "/v1/stream?after=30")
         #expect(bench.store.threads[channelID]?.isEmpty == true && bench.store.thread?.title == "Again" && bench.store.messages.isEmpty)
-        #expect(bench.store.threads[elsewhere] == nil, "a list no screen has open is let go, not kept stale")
+        #expect(bench.store.threads[elsewhere] == nil && bench.store.members[elsewhere] == nil, "a list no screen has open is let go, not kept stale")
     }
 
     @Test func aStopEndsEveryTaskAndAnAnswerAfterItIsNotUsed() async throws {
@@ -195,7 +196,7 @@ import Testing
         _ = try await bench.launch()
         bench.desk.deaf.withLock { $0 = true }
         bench.store.open(channel: channelID)
-        let list = try await bench.asked("GET /v1/channels/\(channelID)/threads")
+        let list = try await bench.asked("GET /v1/channels/\(channelID)/threads?limit=50")
         bench.store.stop()
         list.answer(try Wire.answer("channel-threads", seq: 3))
         await bench.until { bench.store.running == 0 }
@@ -209,7 +210,7 @@ import Testing
         let late = try await bench.asked("GET /v1/threads/\(threadID)")
         try await bench.open(thread: turnThread, "thread-turn-open", "thread-messages-turn")
         late.answer(try Wire.answer("thread", seq: 3))
-        try await bench.asked("GET /v1/threads/\(threadID)/messages").answer(try Wire.answer("thread-messages", seq: 3))
+        try await bench.asked("GET /v1/threads/\(threadID)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 3))
         await bench.until { bench.store.running == 1 }
         #expect(bench.store.thread?.id == turnThread)
     }
@@ -219,10 +220,11 @@ import Testing
         let bench = Bench()
         let stream = try await bench.launch()
         bench.store.open(channel: channelID)
-        let list = try await bench.asked("GET /v1/channels/\(channelID)/threads")
+        let list = try await bench.asked("GET /v1/channels/\(channelID)/threads?limit=50")
         stream.write(try Wire.frame("thread-changed", id: 8) { thread(&$0, title: "Renamed") })
         await bench.until { bench.store.cursor == Cursor(8) }
         list.answer(try Wire.answer("channel-threads", seq: 7))
+        try await bench.asked("GET /v1/channels/\(channelID)/members").answer(try Wire.answer("channel-members", seq: 7))
         await bench.until { bench.store.threads[channelID] != nil }
         #expect(bench.store.threads[channelID]?.first?.title == "Renamed")
     }
@@ -291,10 +293,10 @@ import Testing
         let bench = Bench()
         let stream = try await bench.launch()
         bench.store.open(channel: channelID)
-        try await bench.asked("GET /v1/channels/\(channelID)/threads").answer(try Wire.answer("channel-threads", seq: 0) { $0["threads"] = [] })
+        try await bench.answerChannel { $0["threads"] = [] }
         bench.store.open(thread: "\(turnThread)")
         try await bench.asked("GET /v1/threads/\(turnThread)").answer(try Wire.answer("thread-turn-open", seq: 0))
-        try await bench.asked("GET /v1/threads/\(turnThread)/messages").answer(try Wire.answer("thread-messages-turn", seq: 0) { $0["messages"] = [] })
+        try await bench.asked("GET /v1/threads/\(turnThread)/messages?limit=50").answer(try Wire.answer("thread-messages-turn", seq: 0) { $0["messages"] = [] })
         await bench.until { bench.store.thread != nil }
         stream.write(try Wire.frame("thread-changed"), try Wire.frame("message-changed-answered") { message in
             var object = message["object"] as? [String: Any] ?? [:]
@@ -338,6 +340,7 @@ import Testing
 struct Seen: Equatable {
     let me: Me?
     let threads: [String: [ChannelThread]]
+    let members: [String: [Member]]
     let thread: ChannelThread?
     let messages: [ChannelMessage]
     let spoken: SessionStore.Spoken?
@@ -346,6 +349,7 @@ struct Seen: Equatable {
     init(_ store: SessionStore) {
         me = store.me
         threads = store.threads
+        members = store.members
         thread = store.thread
         messages = store.messages
         spoken = store.spoken
@@ -374,8 +378,4 @@ private func thread(_ frame: inout [String: Any], title: String) {
     var thread = frame["object"] as? [String: Any] ?? [:]
     thread["title"] = title
     frame["object"] = thread
-}
-
-private func words(_ index: Int, _ text: String) -> [UInt8] {
-    Wire.sse("words", ["agent": "claude-code", "index": index, "schema_version": 1, "text": text, "thread_id": turnThread, "turn_id": "\(turnThread).1"])
 }

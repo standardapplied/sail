@@ -178,12 +178,22 @@ final class Bench {
     let desk = Desk()
     let clock = Clock()
     let store: SessionStore
+    /// What each change the store told of touched, in order.
+    private(set) var said: [SessionStore.Changed] = []
     private let changes = Queue<Int>()
 
     init() {
         let clock = clock
         store = SessionStore(client: SailClient(transport: desk, token: "tok"), sleep: { try await clock.sleep($0) }, uptime: { clock.now })
-        store.onChange = { [changes] in changes.put(0) }
+        store.onChange = { [weak self, changes] changed in
+            self?.said.append(changed)
+            changes.put(0)
+        }
+    }
+
+    /// The GETs asked so far, in order.
+    var gets: [String] {
+        desk.requests.withLock { $0.filter { $0.hasPrefix("GET ") } }
     }
 
     /// Waits until `condition` holds, the store having changed for it.
@@ -219,14 +229,20 @@ final class Bench {
     func open(thread id: String = threadID, _ thread: String = "thread", _ page: String = "thread-messages", at cursor: Int = 0) async throws {
         store.open(thread: id)
         try await asked("GET /v1/threads/\(id)").answer(try Wire.answer(thread, seq: cursor))
-        try await asked("GET /v1/threads/\(id)/messages").answer(try Wire.answer(page, seq: cursor))
+        try await asked("GET /v1/threads/\(id)/messages?limit=50").answer(try Wire.answer(page, seq: cursor))
         await until { store.thread != nil }
     }
 
     func open(channel id: String = channelID, at cursor: Int = 0) async throws {
         store.open(channel: id)
-        try await asked("GET /v1/channels/\(id)/threads").answer(try Wire.answer("channel-threads", seq: cursor))
+        try await answerChannel(id, at: cursor)
         await until { store.threads[id] != nil }
+    }
+
+    /// Answers the reads of channel `id`'s threads and members, at `cursor`, its page as `change` leaves it.
+    func answerChannel(_ id: String = channelID, at cursor: Int = 0, _ change: (inout [String: Any]) -> Void = { _ in }) async throws {
+        try await asked("GET /v1/channels/\(id)/threads?limit=50").answer(try Wire.answer("channel-threads", seq: cursor, change))
+        try await asked("GET /v1/channels/\(id)/members").answer(try Wire.answer("channel-members", seq: cursor))
     }
 }
 

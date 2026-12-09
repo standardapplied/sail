@@ -24,6 +24,35 @@ public final class SessionStore {
         public internal(set) var failed: SailError?
     }
 
+    /// What a change touched, so a screen redraws only what shows it: `threads` is a channel's list, its members and its pages;
+    /// `spoken` alone is all an agent's words ever change, one frame about every 50 ms.
+    public struct Changed: OptionSet, Sendable {
+        public let rawValue: Int
+
+        public init(rawValue: Int) {
+            self.rawValue = rawValue
+        }
+
+        public static let me = Self(rawValue: 1), threads = Self(rawValue: 2), thread = Self(rawValue: 4), messages = Self(rawValue: 8)
+        public static let spoken = Self(rawValue: 16), connection = Self(rawValue: 32)
+        static let held: Self = [.me, .threads, .thread, .messages, .spoken]
+    }
+
+    /// What a read is of, which a screen says the failure of and asks again.
+    public enum Scope: Hashable, Sendable {
+        case me
+        case channel(String)
+        case thread(String)
+
+        var changed: Changed {
+            switch self {
+            case .me: .me
+            case .channel: .threads
+            case .thread: [.thread, .messages, .spoken]
+            }
+        }
+    }
+
     /// What the agent has said so far in the open thread's turn.
     public struct Spoken: Equatable, Sendable {
         public let turnID: String
@@ -34,6 +63,8 @@ public final class SessionStore {
     public internal(set) var me: Me?
     /// The threads of each channel opened since launch, newest activity first.
     public internal(set) var threads: [String: [ChannelThread]] = [:]
+    /// The members of each channel whose threads are held, those who left included.
+    public internal(set) var members: [String: [Member]] = [:]
     public internal(set) var openChannel: String?
     public internal(set) var openThread: String?
     public internal(set) var thread: ChannelThread?
@@ -44,25 +75,34 @@ public final class SessionStore {
     public internal(set) var connection = Connection.stopped
     /// The `id` of the last event heard: how far the person has seen.
     public internal(set) var cursor: Cursor?
+    /// The last read of each scope that failed, until it is asked again.
+    public internal(set) var failed: [Scope: SailError] = [:]
 
-    public var onChange: @MainActor () -> Void = {}
+    /// Told after every change, with what it touched; empty when only the store's own work moved.
+    public var onChange: @MainActor (Changed) -> Void = { _ in }
     /// A `change` or `words` frame this app could not read was skipped.
     public var onUnreadable: @MainActor (SailError) -> Void = { _ in }
 
     /// The seconds without a byte after which the connection is taken as lost (WIRE.md section 4).
     static let silence = Duration.seconds(45)
+    /// The page a list asks for: WIRE.md's default, said as the recorded examples ask it.
+    static let page = 50
 
     let client: SailClient
     let sleep: @Sendable (Duration) async throws -> Void
     let uptime: @Sendable () -> Duration
     var meAt: Cursor?
     var listsAt: [String: Cursor] = [:]
+    /// The token of each held list's next page; none after its last.
+    var next: [String: String] = [:]
     var threadAt: Cursor?
     var heard = Duration.zero
     var failures = 0
     var generation = 0
     var reading = 0
     var kept: [Change] = []
+    var asking: Set<Scope> = []
+    var waiting: Task<Void, any Error>?
     private var tasks: [Int: Task<Void, Never>] = [:]
     private var made = 0
     private var started = false
@@ -96,27 +136,26 @@ public final class SessionStore {
     /// Ends every task of the store's; an answer that comes after is not used. What is held stays.
     public func stop() {
         started = false
-        generation += 1
-        kept = []
+        moveOn()
         for task in tasks.values { task.cancel() }
         set(.stopped)
     }
 
-    /// A screen shows the channel: its threads are read unless they are held.
+    /// A screen shows the channel: its threads and members are read unless they are held.
     public func open(channel id: String) {
         openChannel = id
-        onChange()
+        onChange(.threads)
         guard threads[id] == nil else { return }
-        fetch({ [client] () async throws(SailError) in try await client.read(.threads(channel: id)) }, still: { true }) { [self] page, at in
-            hold(page, of: id, at: at)
+        fetch(.channel(id), { [self] () async throws(SailError) in try await readChannel(id) }, still: { true }) { [self] read, at in
+            hold(read.0, read.1, of: id, at: at)
         }
     }
 
     /// A screen shows the thread: it and its newest messages are read, and what was held of another is let go.
     public func open(thread id: String) {
         show(thread: id)
-        onChange()
-        fetch({ [self] () async throws(SailError) in try await readThread(id) }, still: { [self] in openThread == id }) { [self] read, at in
+        onChange(Scope.thread(id).changed)
+        fetch(.thread(id), { [self] () async throws(SailError) in try await readThread(id) }, still: { [self] in openThread == id }) { [self] read, at in
             hold(read.0, read.1, at: at)
         }
     }
@@ -138,23 +177,37 @@ public final class SessionStore {
         send(outgoing[index])
     }
 
+    /// Asks again the read of `scope` that failed: the person's (the wait before the next connection is cut, or they are read
+    /// again), a channel's (its first page, or the next when it holds one) or the open thread's.
+    public func retry(_ scope: Scope) {
+        guard failed[scope] != nil else { return }
+        switch scope {
+        case .me where waiting != nil: reconnectNow()
+        case .me: readMe()
+        case let .channel(id) where threads[id] != nil: more(channel: id)
+        case let .channel(id): open(channel: id)
+        case let .thread(id) where openThread == id: open(thread: id)
+        case .thread: break
+        }
+    }
+
     /// The person has read the thread up to message `seq`.
     public func read(thread id: String, through seq: Int) {
-        fetch({ [client] () async throws(SailError) in try await client.read(try .readThread(id, through: seq)) }, still: { true }) { [self] thread, at in
+        fetch(nil, { [client] () async throws(SailError) in try await client.read(try .readThread(id, through: seq)) }, still: { true }) { [self] thread, at in
             place(thread, at: at)
         }
     }
 
     /// The person has read every thread of the channel up to `cursor`, the stream's as they saw it.
     public func read(channel id: String, upTo cursor: Cursor) {
-        fetch({ [client] () async throws(SailError) in try await client.read(try .readChannel(id, upTo: cursor)) }, still: { true }) { [self] channel, at in
+        fetch(nil, { [client] () async throws(SailError) in try await client.read(try .readChannel(id, upTo: cursor)) }, still: { true }) { [self] channel, at in
             if fresh(&meAt, at) { place(channel) }
         }
     }
 
     func set(_ connection: Connection) {
         self.connection = connection
-        onChange()
+        onChange(.connection)
     }
 
     /// Runs `work` as a task of the store's, which ``stop()`` ends.
@@ -164,33 +217,50 @@ public final class SessionStore {
         tasks[id] = Task { [weak self] in
             await work()
             self?.tasks[id] = nil
-            self?.onChange()
+            self?.onChange([])
         }
     }
 
     /// Asks `read` and gives its answer to `place`, unless the store moved on meanwhile (a stop, a read again of everything) or
-    /// `still` no longer holds; then applies to it the events heard while it was asked.
+    /// `still` no longer holds; then applies to it the events heard while it was asked. A read of a `scope` already being asked is
+    /// not asked twice, and its failure is kept for the screen to say.
     func fetch<Answer>(
-        _ read: @escaping @MainActor () async throws(SailError) -> (Answer, Cursor), still: @escaping @MainActor () -> Bool,
+        _ scope: Scope?, _ read: @escaping @MainActor () async throws(SailError) -> (Answer, Cursor), still: @escaping @MainActor () -> Bool,
         _ place: @escaping @MainActor (Answer, Cursor) -> Void
     ) {
         let asked = generation
+        if let scope {
+            guard asking.insert(scope).inserted else { return }
+            if failed.removeValue(forKey: scope) != nil { onChange(scope.changed) }
+        }
         reading += 1
         spawn { [self] in
             defer {
                 reading -= 1
                 if reading == 0 { kept = [] }
+                if let scope, asked == generation { asking.remove(scope) }
             }
             do throws(SailError) {
                 let (answer, at) = try await read()
                 guard asked == generation, still() else { return }
                 place(answer, at)
-                for change in kept where change.id > at { try apply(change) }
-                onChange()
+                var changed = scope?.changed ?? .held
+                for change in kept where change.id > at { changed.formUnion((try? apply(change)) ?? []) }
+                onChange(changed)
             } catch {
-                _ = ends(error)
+                guard !ends(error), asked == generation, let scope else { return }
+                failed[scope] = error
+                onChange(scope.changed)
             }
         }
+    }
+
+    /// Everything asked before is let go: its answers, the events kept for them, and their failures.
+    func moveOn() {
+        generation += 1
+        kept = []
+        asking = []
+        failed = [:]
     }
 
     /// The thread `id` is the open one, and nothing of another is held.
@@ -204,13 +274,25 @@ public final class SessionStore {
     }
 
     func readThread(_ id: String) async throws(SailError) -> ((ChannelThread, MessagePage), Cursor) {
-        let (thread, first) = try await client.read(.thread(id))
-        let (page, second) = try await client.read(.messages(thread: id))
-        return ((thread, page), min(first, second))
+        try await read(.thread(id), then: .messages(thread: id, limit: Self.page))
     }
 
-    func hold(_ page: ThreadPage, of channel: String, at: Cursor) {
+    func readChannel(_ id: String) async throws(SailError) -> ((ThreadPage, MemberList), Cursor) {
+        try await read(.threads(channel: id, limit: Self.page), then: .members(channel: id))
+    }
+
+    /// Two reads, true together at the older of their cursors; the second is not asked once the task is cancelled.
+    private func read<First, Second>(_ first: Endpoint<First>, then second: Endpoint<Second>) async throws(SailError) -> ((First, Second), Cursor) {
+        let (one, at) = try await client.read(first)
+        guard !Task.isCancelled else { throw .unreachable("cancelled") }
+        let (two, then) = try await client.read(second)
+        return ((one, two), min(at, then))
+    }
+
+    func hold(_ page: ThreadPage, _ list: MemberList, of channel: String, at: Cursor) {
         threads[channel] = page.threads.sorted(by: Self.newest)
+        members[channel] = list.members
+        next[channel] = page.next
         listsAt[channel] = at
     }
 
@@ -224,16 +306,18 @@ public final class SessionStore {
     private func send(_ outgoing: Outgoing) {
         guard let id = openThread else { return }
         let asked = generation
-        onChange()
+        onChange(.messages)
         spawn { [self] in
             do throws(SailError) {
                 let (answer, at) = try await client.read(try .postMessage(outgoing.text, thread: id, clientID: outgoing.clientID, when: .now))
                 guard asked == generation, openThread == id else { return }
                 place(answer.message, in: answer.channel.id, at: Cursor(answer.message.event), added: true)
                 if fresh(&meAt, at), let held = me?.channels.first(where: { $0.id == answer.channel.id }) { place(held.marked(answer.channel.unread)) }
+                onChange(.held)
             } catch {
                 guard asked == generation, !ends(error), let index = self.outgoing.firstIndex(where: { $0.clientID == outgoing.clientID }) else { return }
                 self.outgoing[index].failed = error
+                onChange(.messages)
             }
         }
     }
