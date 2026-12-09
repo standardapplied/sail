@@ -8,11 +8,13 @@ public enum SidebarEntry: Equatable, Sendable {
     case thisMac
 }
 
-/// A channel as the sidebar says it: its name, and whether anything in it is unread.
+/// A channel as the sidebar says it: its name, whether anything in it is unread, and whether its
+/// agents are paused.
 public struct SidebarChannel: Equatable, Sendable {
     public let id: String
     public let name: String
     public let unread: Bool
+    public let agentsPaused: Bool
 }
 
 /// What a channel's screen draws: its threads, newest activity first, nil until the first are read; the failure of the last read
@@ -34,10 +36,10 @@ public struct ThreadRowFacts: Equatable, Sendable {
 
 extension SessionStore {
     /// Someone the members held do not name: a thread's newest line is never shown without an author.
-    static let someone = "Someone"
+    public static let someone = "Someone"
 
     public func sidebar() -> [SidebarEntry] {
-        (me?.channels ?? []).map { .channel(SidebarChannel(id: $0.id, name: $0.name, unread: $0.unread ?? false)) } + [.thisMac]
+        (me?.channels ?? []).map { .channel(SidebarChannel(id: $0.id, name: $0.name, unread: $0.unread ?? false, agentsPaused: $0.agentsPaused)) } + [.thisMac]
     }
 
     /// The screen of channel `id`, one of the person's; its rows' times are said as of `now`.

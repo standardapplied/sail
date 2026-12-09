@@ -18,12 +18,9 @@ import SailWorkbench
 /// opens a workspace. Who is signed in and where is the user menu's to say. With no project it says
 /// so under the control plane's head; before any is listed it shows skeleton rows there, and, when
 /// none could be, why, with Try Again.
-/// It is 236 pt by default; its trailing edge drags it between 200 and 360 pt, remembered on this Mac.
+/// Its width is a ``SidePanel``'s, remembered on this Mac.
 @MainActor
-package final class LeftPanel: NSView {
-    static let width = (standard: 236.0, least: 200.0, most: 360.0), header = Look.Size.bar
-    /// The strip at its trailing edge that drags it, and the scroller's room there: its rows' margin.
-    static let edge = RowStyle.sidebar.margin
+package final class LeftPanel: SidePanel {
     static let remembered = "leftPanel.width"
 
     /// A project chosen, or a workspace of this Mac's by its folder; also a project's row of other
@@ -52,7 +49,7 @@ package final class LeftPanel: NSView {
     /// Try Again under the control plane's head, which could list no project.
     var onTryAgain: @MainActor () -> Void = {}
     /// Its look; a change redraws its words and rows in it.
-    var look: Look {
+    override var look: Look {
         didSet { relook() }
     }
 
@@ -60,7 +57,6 @@ package final class LeftPanel: NSView {
     /// The projects scroll here, between the header and the bottom edge; its scroller sits clear of the
     /// drag edge, so a reach for the thumb never resizes the panel.
     package let scroll: QuietScrollView
-    let heading = NSTextField(labelWithString: "Workspaces")
     /// "No projects yet." or "No project is open to you yet.", with none listed, or why none could be.
     let emptyLine = NSTextField(labelWithString: "")
     /// Under the empty line while no project could be listed and a workspace of this Mac's is shown, where
@@ -113,7 +109,6 @@ package final class LeftPanel: NSView {
     }
 
     init(look: Look, mono: LabelFont) {
-        self.look = look
         self.mono = mono
         list = SailList(rowStyle: .sidebar, look: look, mono: mono)
         scroll = QuietScrollView(look: look)
@@ -121,7 +116,7 @@ package final class LeftPanel: NSView {
         tryAgain = SailButton("Try Again", kind: .quiet, size: .small, look: look, target: nil, action: nil)
         createProject = SailButton(icon: .plus, label: "Create Project", kind: .quiet, size: .row, look: look, target: nil, action: nil)
         addWorkspace = SailButton(icon: .plus, label: LocalWords.addWorkspace, kind: .quiet, size: .row, look: look, target: nil, action: nil)
-        super.init(frame: .zero)
+        super.init(title: "Workspaces", remembered: Self.remembered, look: look)
         addWorkspace.target = self
         addWorkspace.action = #selector(add(_:))
         createProject.target = self
@@ -140,20 +135,12 @@ package final class LeftPanel: NSView {
             addSubview(tile)
             addSubview(name)
         }
-        heading.font = .interface(.body.weighted(.semibold))
-        heading.textColor = NSColor(look.text)
-        heading.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(heading)
         scroll.documentView = list
         scroll.scrollerInsets.right = Self.edge
         list.actionsColumn = Self.trackRoom
         addSubview(scroll)
-        let width = UserDefaults.standard.object(forKey: Self.remembered) as? Double ?? Self.width.standard
-        widthConstraint = widthAnchor.constraint(equalToConstant: Self.clamped(width))
-        NSLayoutConstraint.activate([
-            widthConstraint, heading.leadingAnchor.constraint(equalTo: leadingAnchor, constant: RowStyle.sidebarHead),
-            heading.centerYAnchor.constraint(equalTo: topAnchor, constant: Self.header / 2),
-        ])
+        widthConstraint = widthAnchor.constraint(equalToConstant: chosenWidth)
+        widthConstraint.isActive = true
         list.onChoose = { [weak self] id in if let id { self?.chose(id) } }
         list.onKey = { [weak self] event in self?.key(event) ?? false }
     }
@@ -163,20 +150,11 @@ package final class LeftPanel: NSView {
         nil
     }
 
-    override public var isFlipped: Bool {
-        true
-    }
-
     /// What a project row keeps clear at its end, past its 6 pt inset, so its words never sit under
     /// the scroller's track, which runs to the drag edge.
     static let trackRoom = ScrollerStyle.track + edge - RowStyle.sidebar.margin - RowStyle.sidebar.trailing
 
-    static func clamped(_ width: Double) -> Double {
-        min(max(width, Self.width.least), Self.width.most)
-    }
-
     private func relook() {
-        heading.textColor = NSColor(look.text)
         scroll.look = look
         tryAgain.look = look
         createProject.look = look
@@ -475,39 +453,7 @@ package final class LeftPanel: NSView {
     /// Where a project row's tile starts (the sidebar row's inset and its disclosure's 12 pt slot).
     static let tileX = RowStyle.sidebar.margin + RowStyle.sidebar.leading + RowStyle.disclosure + RowStyle.gap
 
-    override public func draw(_: NSRect) {
-        NSColor(Tint(look.surface)).setFill()
-        bounds.fill()
-        NSColor(look.separator).setFill()
-        NSRect(x: 0, y: Self.header, width: Double(bounds.width), height: Look.hairline).fill()
-        NSRect(x: Double(bounds.width) - Look.hairline, y: 0, width: Look.hairline, height: Double(bounds.height)).fill()
-    }
-
-    // MARK: The edge
-
-    /// The drag edge takes the mouse over the rows too: the list runs to the panel's edge.
-    override public func hitTest(_ point: NSPoint) -> NSView? {
-        guard let superview, !isHidden else { return super.hitTest(point) }
-        let at = convert(point, from: superview)
-        return bounds.contains(at) && Double(at.x) >= Double(bounds.width) - Self.edge ? self : super.hitTest(point)
-    }
-
-    override public func resetCursorRects() {
-        addCursorRect(NSRect(x: Double(bounds.width) - Self.edge, y: 0, width: Self.edge, height: Double(bounds.height)), cursor: .resizeLeftRight)
-    }
-
-    override public func mouseDown(with event: NSEvent) {
-        let at = convert(event.locationInWindow, from: nil)
-        guard Double(at.x) >= Double(bounds.width) - Self.edge else { return super.mouseDown(with: event) }
-        let start = Double(event.locationInWindow.x), from = Double(widthConstraint.constant)
-        while let next = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), next.type == .leftMouseDragged {
-            resize(to: from + Double(next.locationInWindow.x) - start)
-        }
-        UserDefaults.standard.set(Double(widthConstraint.constant), forKey: Self.remembered)
-    }
-
-    /// The panel `width` wide, kept between its least and most.
-    func resize(to width: Double) {
-        widthConstraint.constant = Self.clamped(width)
+    override func widthChanged() {
+        widthConstraint.constant = chosenWidth
     }
 }

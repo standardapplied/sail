@@ -148,10 +148,62 @@ import Testing
         let narrow = try Self.header(long, width: 360, direction: direction)
         let room = narrow.arrangement.room
         #expect(narrow.title.tip == long && Double(narrow.title.frame.width) < Double(narrow.title.cell?.cellSize.width ?? 0), "\(direction): the name is whole in \(narrow.title.frame)")
-        #expect(rightToLeft ? narrow.title.frame.minX >= room.maxX + ChannelHeaderMeasure.gap - 0.5 : narrow.title.frame.maxX <= room.minX - ChannelHeaderMeasure.gap + 0.5, "\(direction): the name runs into the room")
+        let members = box(narrow.members.button)
+        #expect(narrow.arrangement.fit == .kept && room.width == 0, "\(direction): live at 360 pt, the name takes the room")
+        #expect(rightToLeft ? narrow.title.frame.minX >= members.maxX + ChannelHeaderMeasure.gap - 0.5 : narrow.title.frame.maxX <= members.minX - ChannelHeaderMeasure.gap + 0.5, "\(direction): the name runs into the members")
         for button in [narrow.members.button, narrow.newThread] {
             #expect(near(box(button).width, button.intrinsicContentSize.width), "\(direction): \(button.title) is cut")
         }
+    }
+
+    /// From the threads column's least width up, in both directions and whatever the connection
+    /// says, nothing in the bar overlaps or leaves it, the name keeps its least, and the members and
+    /// New Thread stand where they stand live; where the room for the widest word is kept, the name
+    /// does too.
+    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
+    func nothingInANarrowHeaderOverlaps(_ direction: NSUserInterfaceLayoutDirection) throws {
+        let long = String(repeating: "billing-and-invoicing-", count: 6)
+        for width in stride(from: 260.0, through: 700, by: 4) {
+            let header = try Self.header(long, width: width, direction: direction)
+            let live = (header.title.frame, header.members.button.frame, header.newThread.frame), kept = header.arrangement.room.width == ChannelHeader.connectionRoom
+            for connection in ChannelConnection.allCases {
+                header.connection = connection
+                header.layoutSubtreeIfNeeded()
+                let parts: [(String, NSView)] = [("sign", header.sign), ("name", header.title), ("word", header.word), ("mark", header.spinner), ("members", header.members.button), ("New Thread", header.newThread)]
+                let shown = parts.filter { !$0.1.isHidden }
+                for (index, (name, view)) in shown.enumerated() {
+                    #expect(header.bounds.contains(view.frame), "\(width) pt \(direction) \(connection): \(name) \(view.frame) leaves the bar")
+                    for (other, beside) in shown.dropFirst(index + 1) {
+                        #expect(view.frame.intersection(beside.frame).width < 0.5, "\(width) pt \(direction) \(connection): \(name) \(view.frame) overlaps \(other) \(beside.frame)")
+                    }
+                }
+                #expect(Double(header.title.frame.width) >= ChannelHeaderMeasure.nameLeast - 0.5, "\(width) pt \(direction) \(connection): the name is \(header.title.frame.width) pt")
+                #expect(header.members.button.frame == live.1 && header.newThread.frame == live.2, "\(width) pt \(direction) \(connection): the controls moved")
+                if kept { #expect(header.title.frame == live.0, "\(width) pt \(direction) \(connection): the name moved in the kept room") }
+            }
+        }
+    }
+
+    /// Narrow, the connection is said in what is left beside the name's least: Signed out in words,
+    /// Reconnecting by its mark alone with its word on hover, and with no room at all, on hover
+    /// over the name. At the threads column's least width every word is said on hover.
+    @Test func aNarrowHeaderSaysTheConnectionInWhatIsLeft() throws {
+        let fits = { (width: Double, connection: ChannelConnection) throws -> ChannelHeader in
+            let header = try Self.header("app", width: width, connection: connection)
+            return header
+        }
+        let widths = stride(from: 260.0, through: 640, by: 1)
+        let worded = try widths.first { try fits($0, .signedOut).arrangement.fit == .word }
+        let marked = try widths.first { try fits($0, .reconnecting).arrangement.fit == .mark }
+        let signedOut = try fits(try #require(worded), .signedOut), reconnecting = try fits(try #require(marked), .reconnecting)
+        #expect(!signedOut.word.isHidden && signedOut.title.tip == "app" && signedOut.title.tooltip?.onlyWhenCut == true)
+        #expect(reconnecting.word.isHidden && !reconnecting.spinner.isHidden && reconnecting.spinner.tip == "Reconnecting")
+        for connection in [ChannelConnection.reconnecting, .signedOut, .needsUpdate] {
+            let least = try fits(260, connection)
+            #expect(least.arrangement.fit == .onHover && least.word.isHidden && least.spinner.isHidden, "\(connection) at 260 pt")
+            #expect(least.title.tip == "app · " + (connection.said ?? "") && least.title.tooltip?.onlyWhenCut == false)
+        }
+        #expect(try fits(640, .reconnecting).arrangement.fit == .kept && fits(640, .reconnecting).spinner.tip == nil)
     }
 
     /// New Thread's press is the header's; disabled, it is pressed no more.

@@ -1091,4 +1091,30 @@ struct Step: Decodable {
     var newestNotAdopted: Bool?
     /// The Sessions card laid out right to left, or left to right again.
     var benchRightToLeft: Bool?
+    /// These recorded frames written to the channels' stream, once one is open.
+    var streamFrames: [StreamFrame]?
+    /// The channels' stream ends, as a dropped network ends it.
+    var streamEnds: Bool?
+    /// The Channels sidebar's rows say these names, ", unread" after one with something unread.
+    var channelsSidebar: [String]?
+    /// The chosen channel's threads say these (``ThreadsPane/said``) within `seconds`.
+    var threadsSay: [String]?
+    /// The chosen channel's header says this of the connection, "" for nothing.
+    var channelHeaderSays: String?
+    /// The thread row of this title, or the row that reads older threads, clicked.
+    var chooseThread: String?
+    /// The Channels sidebar's row of this name clicked: the section shows that channel.
+    var chooseChannel: String?
+    /// The channel of this id holds no thread from now on, as the goldens desk answers it.
+    var channelEmpty: String?
+    /// The pointer held over the thread row of this title; "" gives it back.
+    var hoverThread: String?
+    /// This Mac's row of the Channels sidebar clicked: the This Mac workbench shows.
+    var chooseThisMac: Bool?
+    /// Each of these routes was asked so many times in all, within `seconds`.
+    var channelsAsked: [String: Int]?
+    /// The Channels section laid out right to left, or left to right again.
+    var channelsRightToLeft: Bool?
+    /// The Channels section's columns fit it: the threads at least their least width.
+    var channelsFit: Bool?
 }

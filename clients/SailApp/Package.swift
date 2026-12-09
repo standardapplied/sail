@@ -29,8 +29,8 @@ let package = Package(
         .target(
             name: "SailShell",
             dependencies: [
-                kit("SailAccount"), "SailControls", "SailLook", "SailTerminalView", kit("SailAPI"), kit("SailChat"), kit("SailFiles"), kit("SailRenderer"), kit("SailSurface"), kit("SailTerminal"),
-                kit("SailTerminalWire"), kit("SailVT"), kit("SailWorkbench"),
+                kit("SailAccount"), "SailControls", "SailLook", "SailTerminalView", kit("SailAPI"), kit("SailChat"), kit("SailFiles"), kit("SailRenderer"), kit("SailSession"), kit("SailSurface"),
+                kit("SailTerminal"), kit("SailTerminalWire"), kit("SailVT"), kit("SailWorkbench"),
             ],
             swiftSettings: strict
         ),
@@ -40,7 +40,7 @@ let package = Package(
             name: "SailDrive",
             dependencies: [
                 "SailShell", kit("SailAccount"), "SailControls", "SailLook", "SailTestPasskey", "SailTerminalView", kit("SailRenderer"), kit("SailAPI"), kit("SailMeasures"), kit("SailSurface"),
-                kit("SailTerminal"), kit("SailVT"), kit("SailWorkbench"), kit("SailKitTestSupport"), kit("SailFiles"), kit("SailTerminalWire"),
+                kit("SailTerminal"), kit("SailVT"), kit("SailWorkbench"), kit("SailKitTestSupport"), kit("SailFiles"), kit("SailTerminalWire"), kit("SailSession"),
             ],
             swiftSettings: strict
         ),
@@ -61,7 +61,7 @@ let package = Package(
             name: "SailShellTests",
             dependencies: [
                 "SailShell", kit("SailAccount"), "SailControls", "SailLook", "SailTerminalView", "SailTestPasskey", kit("SailAPI"), kit("SailChat"), kit("SailRenderer"), kit("SailVT"), kit("SailWorkbench"),
-                kit("SailTerminal"), kit("SailTerminalWire"), kit("SailKitTestSupport"), kit("SailFiles"),
+                kit("SailTerminal"), kit("SailTerminalWire"), kit("SailKitTestSupport"), kit("SailFiles"), kit("SailSession"),
             ],
             swiftSettings: strict
         ),

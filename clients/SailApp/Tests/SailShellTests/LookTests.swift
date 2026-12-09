@@ -342,17 +342,17 @@ import Testing
             let rail = Rail(look: look)
             rail.userInterfaceLayoutDirection = direction
             rail.frame = NSRect(x: 0, y: 0, width: Rail.width, height: 400)
-            let washes = try Rail.Item.allCases.map { try #require(rail.wash($0)) }
+            let washes = try rail.items.map { try #require(rail.wash($0)) }
             #expect(rail.subviews.allSatisfy { view in view is RailButton || washes.contains { $0 === view } }, "\(name): the rail holds \(rail.subviews.map { type(of: $0) })")
-            for item in Rail.Item.allCases {
+            for item in rail.items {
                 rail.show(item)
-                let other = try #require(Rail.Item.allCases.first { $0 != item }), pointed = try #require(rail.button(other) as? RailButton)
+                let other = try #require(rail.items.first { $0 != item }), pointed = try #require(rail.button(other) as? RailButton)
                 Hover.put(over: pointed, true)
                 defer { Hover.put(over: pointed, false) }
                 rail.layoutSubtreeIfNeeded()
-                let filled = Rail.Item.allCases.filter { rail.wash($0)?.layer?.backgroundColor == NSColor(look.fillChosen).cgColor }
+                let filled = rail.items.filter { rail.wash($0)?.layer?.backgroundColor == NSColor(look.fillChosen).cgColor }
                 #expect(rail.selected == item && filled == [item], "\(name) \(item): the chosen tile is under \(filled)")
-                for each in Rail.Item.allCases {
+                for each in rail.items {
                     let ink = each == item || each == other ? look.text : look.textSecondary
                     let image = rail.button(each)?.image
                     let inked = each.symbol.map { image === SymbolInk.image($0, points: Rail.points, weight: .regular, colour: ink, accessibility: each.title) }
@@ -360,7 +360,7 @@ import Testing
                 }
                 let chosen = try #require(rail.wash(item)).frame
                 #expect(near(chosen.minX, Rail.air) && near(Rail.width - Double(chosen.maxX), Rail.air), "\(name) \(item) \(direction): the tile \(chosen) keeps no \(Rail.air) pt of chrome from the rail's sides")
-                for each in Rail.Item.allCases {
+                for each in rail.items {
                     let wanted = each == item ? tile : each == other ? hover : look.chrome
                     let wash = try #require(rail.wash(each)), side = Double(wash.bounds.width)
                     for scale in [1.0, 2.0] {
@@ -409,7 +409,7 @@ import Testing
         #expect(near(wash.size.width, Rail.wash) && near(wash.size.height, Rail.wash) && wash.colour == NSColor(look.fillChosen).cgColor, "\(name): the rail's chosen tile is \(wash)")
         let washed = try #require(shell.rail.wash(.sessions)).frame
         #expect(near(washed.minX, 12) && near(Rail.width - washed.maxX, 12), "\(name): the chosen tile \(washed) keeps no 12 pt of chrome from the rail's sides")
-        for item in Rail.Item.allCases {
+        for item in shell.rail.items {
             let button = try #require(shell.rail.button(item)), wash = try #require(shell.rail.wash(item))
             #expect(near(button.frame.midX, Rail.width / 2) && near(wash.frame.midX, Rail.width / 2), "\(name): \(item) is not centred in the rail: \(button.frame), its wash \(wash.frame)")
         }
@@ -422,7 +422,7 @@ import Testing
         let sessions = try #require(shell.rail.button(.sessions))
         #expect(sessions.tip == "Sessions", "\(name): the rail's second item is \(sessions.tip ?? "")")
         #expect(sessions.image?.tiffRepresentation == Self.chatOverTerminal(look.text), "\(name): Sessions is not the chat over a terminal")
-        let widths = Rail.Item.allCases.compactMap { shell.rail.button($0)?.image.map(Self.inkWidth) }
+        let widths = shell.rail.items.compactMap { shell.rail.button($0)?.image.map(Self.inkWidth) }
         let neighbours = [widths.first, widths.last].compactMap(\.self), drawn = widths.count == 3 ? widths[1] : 0
         #expect(drawn <= (neighbours.max() ?? 0) + 0.5 && drawn >= (neighbours.min() ?? 0) - 0.5, "\(name): the rail's icons draw \(widths) pt wide")
         #expect(near(wash.button.height - (wash.insets.top + wash.insets.bottom), Rail.item), "\(name): the button's frame \(wash.button) is not its 42 pt alignment rect and insets \(wash.insets)")

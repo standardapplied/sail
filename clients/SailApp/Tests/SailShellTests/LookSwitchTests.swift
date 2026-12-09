@@ -188,7 +188,7 @@ import Testing
         let strip = shell.thisMac.strip
         strip.showsTabs = true
         strip.show(WorkbenchLookTests.items(), selected: TabID(1))
-        let rail = Rail.Item.allCases.compactMap { shell.rail.button($0) }
+        let rail = shell.rail.items.compactMap { shell.rail.button($0) }
         let strips: [NSButton] = [strip.add as NSButton] + strip.tabs.map { $0.close as NSButton }
         let marks = strip.tabs.map(\.zoomMark)
         func images() -> [NSImage?] {

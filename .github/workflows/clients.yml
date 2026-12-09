@@ -800,15 +800,15 @@ jobs:
 
   # The drive, in two parts that run beside each other, each on a Mac of its own: the workspaces run
   # alone (544 s of the 825 s the whole drive's runs took on main's run 47928562082) and every other
-  # run (first, second, third, shots, sessions, kit and kit-rtl: 281 s there; fourth and fifth came
-  # after and stage as third does). ci/drive takes the runs it
+  # run (first, second, third, shots, sessions, kit and kit-rtl: 281 s there; fourth, fifth and
+  # channels came after, fourth and fifth staged as third is). ci/drive takes the runs it
   # is told (SAIL_DRIVE_RUNS) in its own order, and starts each from none of the app's settings
   # but the second's, which stands on the first's and so is in the same part; the workspaces and
-  # sessions runs answer from the goldens and start with no host, so neither stands on another. A
+  # sessions runs, and channels, answer from the goldens and start with no host, so none stands on another. A
   # part saves this account's settings and puts them back, as the whole drive did. It bundles this
   # commit's darwin sail, so it waits for `host`; a release does not drive.
   # On pushes to main, runs a single fast smoke drive (first, second, third, fourth, fifth,
-  # shots, sessions) without the 9-minute workspaces run and its f-budgets/p-figures timing gates.
+  # shots, sessions, channels) without the 9-minute workspaces run and its f-budgets/p-figures timing gates.
   # On nightly and full-drive dispatches, runs both full parts (workspaces + other-runs including
   # kit and kit-rtl). A release does not drive.
   drive:
@@ -820,7 +820,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.full-drive == 'true' && '[{"part":"workspaces","runs":"workspaces","refusal":false},{"part":"other-runs","runs":"first second third fourth fifth shots sessions kit kit-rtl","refusal":true}]' || '[{"part":"smoke","runs":"first second third fourth fifth shots sessions","refusal":true}]') }}
+        include: ${{ fromJSON(needs.changes.outputs.full-drive == 'true' && '[{"part":"workspaces","runs":"workspaces","refusal":false},{"part":"other-runs","runs":"first second third fourth fifth shots sessions channels kit kit-rtl","refusal":true}]' || '[{"part":"smoke","runs":"first second third fourth fifth shots sessions channels","refusal":true}]') }}
     defaults:
       run:
         working-directory: clients/SailApp

@@ -41,7 +41,7 @@ Mac CI never blocks a feature branch or PR:
   Local Mac tests (or the dedicated Mac mini) provide pre-land client proof.
 - **On pushes to `main` (batched):** `clients.yml` runs `darwin-sail` (cached on `macos-15`),
   `SailKit on macOS` (latency probes reported, not gating), `SailApp` unit suites, and a fast
-  **smoke drive** (`first second third fourth fifth shots sessions`).
+  **smoke drive** (`first second third fourth fifth shots sessions channels`).
 - **Nightly (`.github/workflows/nightly.yml`) and `workflow_dispatch`:** runs `macos-units.yml`
   (macOS Java unit tests) and full `clients.yml` (`workspaces` with `f-budgets`/`p-figures`,
   `kit`/`kit-rtl`, and `shipped` notarization).

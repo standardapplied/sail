@@ -563,7 +563,7 @@ final class Reached: Sendable {
     @Test func theRailReadsWorkspacesSessionsAccount() throws {
         let shell = try WorkbenchLookTests.shell(.light)
         shell.window.contentView?.layoutSubtreeIfNeeded()
-        let buttons = try Rail.Item.allCases.map { try #require(shell.rail.button($0)) }
+        let buttons = try shell.rail.items.map { try #require(shell.rail.button($0)) }
         #expect(buttons.allSatisfy { !$0.isHidden }, "signed out, an item is off the rail")
         let order = buttons.sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }
         #expect(order.map { $0.tip ?? "" } == ["Workspaces", "Sessions", "Account"] && order.map { $0.accessibilityLabel() ?? "" } == ["Workspaces", "Sessions", "Account"])

@@ -399,6 +399,9 @@ final class Driver {
         if let sessions = await performSessions(step) {
             return sessions
         }
+        if let channels = await performChannels(step) {
+            return channels
+        }
         if let target = step.pointerOver {
             return await pointer(over: target, within: step.seconds ?? 5)
         }

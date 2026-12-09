@@ -401,7 +401,7 @@ import Testing
         window.setFrame(NSRect(x: 0, y: 0, width: 1024, height: 100), display: false)
         #expect(Double(window.frame.height) == least,
                 "a frame asked for at 100 pt is held at \(window.frame.height), not the least frame's \(least) (minSize \(window.minSize.height), the band \(window.frame.height - window.contentLayoutRect.height), the toolbar's row \(ShellApp.toolbarRow))")
-        for (item, height) in Rail.Item.allCases.flatMap({ item in [(item, least + 16), (item, least)] }) {
+        for (item, height) in shell.rail.items.flatMap({ item in [(item, least + 16), (item, least)] }) {
             window.setFrame(NSRect(x: 0, y: 0, width: 1024, height: height), display: false)
             shell.select(item)
             content.layoutSubtreeIfNeeded()

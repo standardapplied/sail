@@ -7,7 +7,9 @@ import SailLook
 /// always for the widest word the connection says (``ChannelConnection``), its word at the room's
 /// end and nothing there while live, so the name ends at the same place whatever the connection
 /// does. A hairline runs along its foot. Narrow, the name is cut; the count and New Thread stay
-/// whole. Placed by arithmetic, mirrored right to left.
+/// whole. The bar is laid from its end: New Thread and the members first, then the name, which
+/// keeps at least ``ChannelHeaderMeasure/nameLeast``; the connection's room is given only from what
+/// is left (``Fit``), so nothing overlaps at any width. Placed by arithmetic, mirrored right to left.
 @MainActor
 public final class ChannelHeader: NSView {
     public var look: Look {
@@ -70,8 +72,6 @@ public final class ChannelHeader: NSView {
     private func repaint() {
         title.attributedStringValue = Draw.text(name, .interface(ChannelHeaderMeasure.title), look.text).cut(.byTruncatingTail)
         word.attributedStringValue = Self.said(connection, look: look) ?? NSAttributedString()
-        word.isHidden = connection.said == nil
-        spinner.isHidden = !connection.working
         spinner.look = look
         sign.look = look
         members.look = look
@@ -93,9 +93,17 @@ public final class ChannelHeader: NSView {
         }
     }.max() ?? 0
 
+    /// How the connection is said in the room the bar has for it beside the name's least: in the
+    /// room kept for the widest word, the name ending at the same place whatever is said; narrower,
+    /// its word alone (the working mark before it where it has one), its working mark alone with
+    /// the word said on hover, or nothing beside the name, the word then said on hover over it.
+    package enum Fit: Equatable {
+        case kept, word, mark, onHover
+    }
+
     /// Where its parts stand from the leading edge: the sign, the name's room, the connection's
-    /// room, and the two buttons' boxes, each centred in the bar.
-    package var arrangement: (sign: NSRect, title: NSRect, room: NSRect, members: NSRect, newThread: NSRect) {
+    /// room, the two buttons' boxes, each centred in the bar, and how the connection is said.
+    package var arrangement: (sign: NSRect, title: NSRect, room: NSRect, members: NSRect, newThread: NSRect, fit: Fit) {
         let width = Double(bounds.width), height = Double(bounds.height)
         func box(_ wide: Double, endingAt end: Double, tall: Double) -> NSRect {
             NSRect(x: end - wide, y: ((height - tall) / 2).rounded(.down), width: wide, height: tall)
@@ -103,11 +111,24 @@ public final class ChannelHeader: NSView {
         let control = ChannelHeaderMeasure.control.height, gap = ChannelHeaderMeasure.gap
         let made = box(Double(newThread.intrinsicContentSize.width), endingAt: width - ChannelHeaderMeasure.trailing, tall: control)
         let counted = box(Double(members.button.intrinsicContentSize.width), endingAt: Double(made.minX) - gap, tall: control)
-        let room = box(Self.connectionRoom, endingAt: Double(counted.minX) - gap, tall: ChannelHeaderMeasure.word.lineHeight)
         let sign = box(ChannelHeaderMeasure.sign, endingAt: ChannelHeaderMeasure.leading + ChannelHeaderMeasure.sign, tall: ChannelHeaderMeasure.sign)
-        let start = Double(sign.maxX) + ChannelHeaderMeasure.signGap
-        let title = box(max(0, Double(room.minX) - gap - start), endingAt: max(start, Double(room.minX) - gap), tall: Self.fitting(self.title).height)
-        return (sign, title, room, counted, made)
+        let start = Double(sign.maxX) + ChannelHeaderMeasure.signGap, end = Double(counted.minX) - gap
+        let (fit, wide) = Self.fit(connection, spare: end - start - ChannelHeaderMeasure.nameLeast - gap, word: Self.fitting(word).width)
+        let room = box(wide, endingAt: end, tall: ChannelHeaderMeasure.word.lineHeight)
+        let named = wide > 0 ? Double(room.minX) - gap : end
+        let title = box(max(0, named - start), endingAt: max(start, named), tall: Self.fitting(self.title).height)
+        return (sign, title, room, counted, made, fit)
+    }
+
+    /// How `connection` is said with `spare` beside the name's least, its word `word` wide, and
+    /// the room that takes.
+    private static func fit(_ connection: ChannelConnection, spare: Double, word: Double) -> (Fit, Double) {
+        let mark = connection.working ? SpinnerRing.size + ChannelHeaderMeasure.gap : 0
+        if spare >= connectionRoom { return (.kept, connectionRoom) }
+        guard connection.said != nil else { return (.kept, 0) }
+        if spare >= word + mark { return (.word, word + mark) }
+        if connection.working, spare >= SpinnerRing.size { return (.mark, SpinnerRing.size) }
+        return (.onHover, 0)
     }
 
     /// The size that shows all of `label`'s words on its line, in whole points.
@@ -129,10 +150,19 @@ public final class ChannelHeader: NSView {
         sign.frame = reading(parts.sign)
         let named = min(Double(parts.title.width), Self.fitting(title).width)
         title.frame = reading(NSRect(x: Double(parts.title.minX), y: Double(parts.title.minY), width: named, height: Double(parts.title.height)))
-        let wide = Self.fitting(word).width, room = parts.room
+        let said = connection.said, worded = said != nil && [.kept, .word].contains(parts.fit)
+        let wide = worded ? Self.fitting(word).width : 0, room = parts.room
+        word.isHidden = !worded
         word.frame = reading(NSRect(x: Double(room.maxX) - wide, y: Double(room.minY), width: wide, height: Double(room.height)))
         let side = SpinnerRing.size
-        spinner.frame = reading(NSRect(x: Double(room.maxX) - wide - ChannelHeaderMeasure.gap - side, y: ((Double(bounds.height) - side) / 2).rounded(.down), width: side, height: side))
+        spinner.isHidden = !connection.working || parts.fit == .onHover
+        spinner.frame = reading(NSRect(x: Double(room.maxX) - wide - (worded ? ChannelHeaderMeasure.gap : 0) - side, y: ((Double(bounds.height) - side) / 2).rounded(.down), width: side, height: side))
+        let marked = parts.fit == .mark ? said : nil, hovered = parts.fit == .onHover ? said.map { name + " · " + $0 } : nil
+        if spinner.tip != marked { spinner.tip = marked }
+        if title.tip != (hovered ?? name) || (title.tooltip?.onlyWhenCut == true) == (hovered != nil) {
+            if let hovered { title.tip = hovered } else { title.tipWhenCut(name) }
+            title.tooltip?.onlyWhenCut = hovered == nil
+        }
         members.button.frame = members.button.frame(forAlignmentRect: reading(parts.members))
         newThread.frame = newThread.frame(forAlignmentRect: reading(parts.newThread))
     }

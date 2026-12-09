@@ -113,7 +113,7 @@ public final class SessionStore {
     }
 
     /// With the waits and the clock handed in, as a test plays them.
-    package init(client: SailClient, sleep: @escaping @Sendable (Duration) async throws -> Void, uptime: @escaping @Sendable () -> Duration) {
+    public init(client: SailClient, sleep: @escaping @Sendable (Duration) async throws -> Void, uptime: @escaping @Sendable () -> Duration) {
         self.client = client
         self.sleep = sleep
         self.uptime = uptime

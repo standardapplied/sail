@@ -3,8 +3,8 @@ import SailControls
 import SailLook
 import SailTerminalView
 
-/// The icon rail, 60 pt wide on the window's chrome under the band: Workspaces on top, Sessions
-/// under it, the account at the bottom, as Mast's `.rail` (8 pt in at the top under the compact
+/// The icon rail, 60 pt wide on the window's chrome under the band: Channels on top where the
+/// app shows them (``ShellApp/channelsKey``), Workspaces, Sessions under it, the account at the bottom, as Mast's `.rail` (8 pt in at the top under the compact
 /// band, 12 at the bottom, 42 pt items). The chosen item stands on the look's chosen tile, `air` in
 /// from each side of the rail, its icon in full ink; one under the pointer on the lighter hover
 /// fill.
@@ -18,10 +18,16 @@ public final class Rail: NSView {
     static let wash = width - 2 * air
 
     public enum Item: String, CaseIterable, Sendable {
-        case workspaces, sessions, account
+        case channels, workspaces, sessions, account
+
+        /// The items the rail shows, top to bottom: Channels only where the app shows them.
+        static func shown(channels: Bool) -> [Self] {
+            allCases.filter { channels || $0 != .channels }
+        }
 
         var title: String {
             switch self {
+            case .channels: "Channels"
             case .workspaces: "Workspaces"
             case .sessions: "Sessions"
             case .account: "Account"
@@ -31,6 +37,7 @@ public final class Rail: NSView {
         /// Its SF Symbol; Sessions has none, its icon the design's own ``LineIcon/chatOverTerminal``.
         var symbol: String? {
             switch self {
+            case .channels: "number"
             case .workspaces: "shippingbox"
             case .sessions: nil
             case .account: "person.crop.circle"
@@ -43,6 +50,8 @@ public final class Rail: NSView {
     static let points = 20.0, drawn = 22.0
 
     public private(set) var selected: Item?
+    /// The items it shows, top to bottom.
+    public let items: [Item]
     var onSelect: @MainActor (Item) -> Void = { _ in }
 
     /// The look it is drawn in; a new one repaints it.
@@ -56,11 +65,13 @@ public final class Rail: NSView {
     /// draws its own frame.
     private var washes: [Item: NSView] = [:]
 
-    init(look: Look) {
+    init(look: Look, items: [Item] = Item.shown(channels: false)) {
         self.look = look
+        self.items = items
         super.init(frame: .zero)
         wantsLayer = true
-        for item in Item.allCases {
+        var above: RailButton?
+        for item in items {
             let button = RailButton(image: Self.image(item, colour: look.textSecondary), target: self, action: #selector(pick(_:)))
             button.isBordered = false
             button.onPointer = { [weak self] in self.map { $0.show($0.selected) } }
@@ -81,11 +92,12 @@ public final class Rail: NSView {
             washes[item] = wash
             addSubview(button)
             buttons[item] = button
-            let placed: NSLayoutConstraint = switch item {
-            case .workspaces: button.topAnchor.constraint(equalTo: topAnchor, constant: Self.top)
-            case .sessions: button.topAnchor.constraint(equalTo: buttons[.workspaces]?.bottomAnchor ?? topAnchor, constant: Self.gap)
-            case .account: button.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Self.bottom)
+            let placed = if item == .account {
+                button.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Self.bottom)
+            } else {
+                button.topAnchor.constraint(equalTo: above?.bottomAnchor ?? topAnchor, constant: above == nil ? Self.top : Self.gap)
             }
+            if item != .account { above = button }
             NSLayoutConstraint.activate([
                 button.centerXAnchor.constraint(equalTo: centerXAnchor), button.widthAnchor.constraint(equalToConstant: Self.item),
                 button.heightAnchor.constraint(equalToConstant: Self.item), placed,

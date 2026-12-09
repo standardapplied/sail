@@ -13,8 +13,10 @@ import SailWorkbench
 /// from then on; a ticket answered so carries a ticket of the drive's ``FakeRunnerDoor`` and its
 /// address, so a runner tab attaches to a door that refuses what the real door refuses, and an attach
 /// ticket for a session the door no longer holds is refused as the API refused one. A workspace's
-/// sessions are the door's own listing. A step can put a proxy's 502 in front of one route. No other
-/// answer is written here.
+/// sessions are the door's own listing. A step can put a proxy's 502 in front of one route. The
+/// channels' calls are answered by the recorded examples of the wire (``wire``), a channel's first
+/// two pages of threads by its recorded two pages, each asked a page of 50; its one stream is the
+/// steps' to write recorded frames to and to end. No other answer is written here.
 actor GoldenDesk: Transport {
     static let shared = GoldenDesk()
     static let door = try? FakeRunnerDoor(person: "uday")
@@ -33,6 +35,17 @@ actor GoldenDesk: Transport {
     /// how many requests were asked before it ended.
     private var ended: (refusal: HTTPResponse, asked: Int)?
     private var heldAnswers: [String: [CheckedContinuation<Void, Never>]] = [:]
+    /// The channels' stream open now, which the steps write to; nil, none is.
+    private var stream: AsyncThrowingStream<[UInt8], any Error>.Continuation?
+
+    /// The channels' routes and the recorded example of the wire that answers each.
+    static let wire: [(route: String, name: String)] = {
+        let channel = "/v1/channels/00000000-0000-7000-8000-000000000001", thread = "/v1/threads/00000000-0000-7000-8000-000000000002"
+        return [
+            ("GET /v1/me", "me"), ("GET \(channel)/threads?limit=50", "channel-threads-first-page"), ("GET \(channel)/threads?before=MjU&limit=50", "channel-threads-next-page"),
+            ("GET \(channel)/members", "channel-members"), ("GET \(thread)", "thread"), ("GET \(thread)/messages?limit=50", "thread-messages"),
+        ]
+    }()
 
     /// From now on `route` is answered only once ``release(_:)`` names it.
     func hold(_ route: String) {
@@ -52,6 +65,10 @@ actor GoldenDesk: Transport {
         ]
         for exchange in first.compactMap({ try? Exchange($0) }) {
             answers["\(exchange.method) \(exchange.path)"] = HTTPResponse(status: exchange.status, headers: exchange.headers, body: exchange.body)
+        }
+        for (route, name) in Self.wire {
+            guard let exchange = try? Exchange(name, in: "wire") else { continue }
+            answers[route] = HTTPResponse(status: exchange.status, headers: exchange.headers, body: exchange.body)
         }
     }
 
@@ -254,8 +271,44 @@ actor GoldenDesk: Transport {
         return (try? encoder.encode(listing)) ?? Data()
     }
 
+    /// The channels' stream, which the steps write to; any other is refused. A stream opened ends the
+    /// one before.
     func open(_ request: HTTPRequest) throws(SailError) -> HTTPStream {
-        throw .unreachable("no golden streams \(request.route)")
+        asked.append(request)
+        guard request.path.hasPrefix("/v1/stream") else { throw .unreachable("no golden streams \(request.route)") }
+        let (body, writer) = AsyncThrowingStream<[UInt8], any Error>.makeStream()
+        stream?.finish()
+        stream = writer
+        return HTTPStream(status: 200, headers: ["content-type": "text/event-stream"], body: body)
+    }
+
+    /// `frames` written to the channels' stream open now; false when none is.
+    func write(_ frames: [[UInt8]]) -> Bool {
+        guard let stream else { return false }
+        for frame in frames { stream.yield(frame) }
+        return true
+    }
+
+    /// The channels' stream ends, as the network dropping it ends it.
+    func endStream() {
+        stream?.finish()
+        stream = nil
+    }
+
+    /// From now on channel `id`'s threads are none, its members the recorded channel's: the recorded
+    /// first page with no thread and no page after it.
+    func answerEmptyChannel(_ id: String) throws {
+        let page = try Exchange("channel-threads-first-page", in: "wire"), members = try Exchange("channel-members", in: "wire")
+        guard var body = try JSONSerialization.jsonObject(with: page.body) as? [String: Any] else { return }
+        body["threads"] = [[String: Any]]()
+        body["next"] = nil
+        answers["GET /v1/channels/\(id)/threads?limit=50"] = HTTPResponse(status: page.status, headers: page.headers, body: try JSONSerialization.data(withJSONObject: body))
+        answers["GET /v1/channels/\(id)/members"] = HTTPResponse(status: members.status, headers: members.headers, body: members.body)
+    }
+
+    /// How many times each of `routes` was asked.
+    func counts(of routes: [String]) -> [String: Int] {
+        Dictionary(uniqueKeysWithValues: routes.map { route in (route, asked.count { $0.route == route }) })
     }
 }
 
@@ -574,7 +627,7 @@ extension Driver {
             let reached = abs(Double(now.width) - wanted[0]) < 0.5 && abs(Double(now.height) - wanted[1]) < 0.5
             let sections: [(String, NSView)] = [
                 ("the rail", shell.rail as NSView), ("Sessions", shell.thisMac as NSView), ("Workspaces", pane as NSView), ("the welcome", shell.welcome as NSView),
-                ("Account", shell.account as NSView),
+                ("Account", shell.account as NSView), ("Channels", shell.channels as NSView),
             ]
             let least = sections.map { "\($0.0) \($0.1.fittingSize.width) × \($0.1.fittingSize.height)" }.joined(separator: ", ")
             let short = wanted == size ? "" : "; the screen leaves \(wanted[1]) of the \(size[1]) high, so the window takes all it leaves"

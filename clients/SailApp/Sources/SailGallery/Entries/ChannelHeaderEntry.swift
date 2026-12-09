@@ -8,7 +8,10 @@ import SailLook
 extension GalleryEntry {
     static let channelHeader = GalleryEntry(name: "channel-header", title: "Channel header", columns: 2, specimens: channelHeaders)
 
-    static let headerWide = 640.0, headerNarrow = 360.0
+    /// The widths it is shown at: wide, narrow, and the threads column's least, where every word the
+    /// connection says is said on hover over the name; between, where Reconnecting's mark stands
+    /// alone and where Signed out is said in what is left after the name's least.
+    static let headerWide = 640.0, headerNarrow = 360.0, headerLeast = 260.0, headerMark = 300.0, headerWord = 340.0
     static let longChannel = "billing-and-invoicing-platform-reliability-and-on-call-rotation"
 
     static func channelHeaders(look: Look, mono: LabelFont) -> [Specimen] {
@@ -34,6 +37,12 @@ extension GalleryEntry {
             bar("narrow", name: longChannel, pose: Pose(width: headerNarrow)),
             bar("right to left", name: longChannel, pose: Pose(rightToLeft: true)),
             bar("right to left, reconnecting, narrow", name: longChannel, connection: .reconnecting, pose: Pose(width: headerNarrow, rightToLeft: true)),
+            bar("least, live", name: longChannel, pose: Pose(width: headerLeast)),
+            bar("least, reconnecting: on hover", name: longChannel, connection: .reconnecting, pose: Pose(width: headerLeast)),
+            bar("least, signed out: on hover", name: longChannel, connection: .signedOut, pose: Pose(width: headerLeast)),
+            bar("least, right to left, reconnecting", name: longChannel, connection: .reconnecting, pose: Pose(width: headerLeast, rightToLeft: true)),
+            bar("reconnecting, its mark alone", name: longChannel, connection: .reconnecting, pose: Pose(width: headerMark)),
+            bar("signed out, in what is left", name: longChannel, connection: .signedOut, pose: Pose(width: headerWord)),
         ]
     }
 

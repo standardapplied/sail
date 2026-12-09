@@ -161,7 +161,8 @@ extension Driver {
         let buttons = Rail.Item.allCases.compactMap { shell.rail.button($0) }.filter { !$0.isHiddenOrHasHiddenAncestor }
         let order = buttons.sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }.map { $0.tip ?? "" }
         let chosen = shell.rail.selected?.rawValue ?? "nothing"
-        return (order == ["Workspaces", "Sessions", "Account"] && chosen == selected, "the rail reads \(order.joined(separator: ", ")), \(chosen) chosen")
+        let wanted = (shell.rail.items.contains(.channels) ? ["Channels"] : []) + ["Workspaces", "Sessions", "Account"]
+        return (order == wanted && chosen == selected, "the rail reads \(order.joined(separator: ", ")), \(chosen) chosen")
     }
 
     /// A signed build's session token, kept for the sweep.

@@ -16,8 +16,24 @@ import Testing
         #expect(bench.store.sidebar() == [.thisMac])
         try await start(bench, channels: [channel(elsewhere, "web", unread: nil), channel(channelID, "app", unread: true)])
         #expect(bench.store.sidebar() == [
-            .channel(SidebarChannel(id: elsewhere, name: "web", unread: false)), .channel(SidebarChannel(id: channelID, name: "app", unread: true)), .thisMac,
+            .channel(SidebarChannel(id: elsewhere, name: "web", unread: false, agentsPaused: false)),
+            .channel(SidebarChannel(id: channelID, name: "app", unread: true, agentsPaused: false)), .thisMac,
         ])
+    }
+
+    /// A channel whose agents someone paused says so in the sidebar from the event alone: nothing is read for it.
+    @Test func theSidebarSaysAChannelsAgentsArePausedFromTheStream() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        let asked = bench.gets
+        stream.write(try Wire.frame("channel-changed") { data in
+            var object = data["object"] as? [String: Any] ?? [:]
+            object["agents_paused"] = true
+            data["object"] = object
+        })
+        await bench.until { bench.store.cursor == Cursor(21) }
+        #expect(bench.store.sidebar().first == .channel(SidebarChannel(id: channelID, name: "app", unread: false, agentsPaused: true)))
+        #expect(bench.gets == asked)
     }
 
     @Test func aChannelIsLoadingThenEmptyOrFailedAndOneNotThePersonsHasNoScreen() async throws {

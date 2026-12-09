@@ -5,6 +5,7 @@ import SailControls
 import SailFiles
 import SailLook
 import SailRenderer
+import SailSession
 import SailTerminal
 import SailTerminalView
 import SailWorkbench
@@ -45,6 +46,18 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     package let defaults: UserDefaults
     public let workspaces: WorkspacesView
     public let thisMac: WorkbenchView
+    /// The person's channels, shown where the rail offers them.
+    public let channels: ChannelsView
+    /// Whether the rail offers Channels: this setting alone, off unless set (`defaults write` or a
+    /// launch's `-SailChannels YES`), until the old screens go.
+    package static let channelsKey = "SailChannels"
+    /// What the app holds of the channels of the person signed in, while the rail offers them: one
+    /// at a time, started at their sign-in and stopped when they sign out or another signs in.
+    package private(set) var sessions: SessionStore?
+    /// Whose sessions are held: the control plane and the person.
+    private var sessionsOf: (plane: ControlPlane, fde: String)?
+    /// Makes the store of a person's channels over the API as them: a test's own waits in its place.
+    package var makeSessions: @MainActor (SailClient) -> SessionStore = { SessionStore(client: $0) }
     public private(set) var look: Look
 
     private let root = NSView()
@@ -138,7 +151,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         account = AccountPane(flow: flow, look: look, title: title, labels: labels)
         welcome = WelcomeView(flow: flow, look: look, title: title, mono: labels, version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         workspaces = WorkspacesView(look: look, title: title, mono: labels, locals: thisMac.locals)
-        rail = Rail(look: look)
+        rail = Rail(look: look, items: Rail.Item.shown(channels: defaults.bool(forKey: Self.channelsKey)))
+        channels = ChannelsView(look: look, mono: labels, titleFont: title)
         cardEdge = CardEdge(look: look)
         userMenu = UserMenu(look: look, mono: labels)
         news = ToastStack(look: look)
@@ -157,7 +171,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.apply(Look.of(NSApp.effectiveAppearance)) }
         }
-        reach = Reach { [weak self] in self?.thisMac.reached() }
+        reach = Reach { [weak self] in self?.reached() }
         if let visible = (window.screen ?? NSScreen.main)?.visibleFrame { window.setFrame(Self.fitted(window.frame, in: visible), display: false) }
         window.center()
         window.makeKeyAndOrderFront(nil)
@@ -185,6 +199,13 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         askWhoIsSignedIn()
         workspaces.readMacName()
         Task { await thisMac.locals.refresh() }
+    }
+
+    /// This Mac may reach its runners and its control plane again: the terminals try at once, and so
+    /// does the stream of the channels, whatever wait it was in.
+    package func reached() {
+        thisMac.reached()
+        sessions?.reconnectNow()
     }
 
     /// The check asked last of who is signed in: what a test awaits.
@@ -414,10 +435,12 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         flow.standing == nil && !workspaces.asking
     }
 
-    /// Shows `item`'s pane; the account, with no one signed in, is the welcome on Workspaces.
+    /// Shows `item`'s pane; the account and the channels, with no one signed in, are the welcome on
+    /// Workspaces.
     public func select(_ item: Rail.Item) {
-        let item = item == .account && flow.standing == nil ? .workspaces : item
+        let item = [.account, .channels].contains(item) && flow.standing == nil ? .workspaces : item
         thisMac.isHidden = item != .sessions
+        channels.isHidden = item != .channels
         thisMac.strip.showsTabs = !thisMac.isHidden
         workspaces.isHidden = item != .workspaces || welcoming
         welcome.isHidden = item != .workspaces || !welcoming
@@ -436,6 +459,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .account:
             window.title = Self.title
             account.shown()
+        case .channels:
+            window.title = Self.title
+            channels.shown()
         }
     }
 
@@ -528,6 +554,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         workspaces.person = person
         takePreference(defaults.string(forKey: Self.chosenKey(person, Self.preferenceKind)).flatMap(FormPreference.init(rawValue:)))
         readPreference(of: person)
+        holdSessions(of: signedIn)
         thisMac.standingChanged()
         if signedIn == nil {
             workspaces.signedOut()
@@ -538,6 +565,23 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else if let shown = rail.selected, shown != .sessions {
             select(shown)
         }
+    }
+
+    /// The channels of `signedIn` held while the rail offers them: theirs kept while they stay signed
+    /// in, as each check finds them; stopped, nothing asked after, when they sign out; another
+    /// person's, or another control plane's, started in their place.
+    private func holdSessions(of signedIn: SignedIn?) {
+        guard rail.items.contains(.channels), signedIn?.controlPlane != sessionsOf?.plane || signedIn?.fde != sessionsOf?.fde else { return }
+        sessions?.stop()
+        sessions = nil
+        sessionsOf = nil
+        if let signedIn, let client = flow.client() {
+            let store = makeSessions(client)
+            sessions = store
+            sessionsOf = (signedIn.controlPlane, signedIn.fde)
+            store.start()
+        }
+        channels.store = sessions
     }
 
     /// How `person`, signed in now, works, as the server says it: where Sessions lands them and what
@@ -618,6 +662,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         welcome.look = look
         workspaces.look = look
         thisMac.look = look
+        channels.look = look
         news.look = look
         paintChrome()
     }
@@ -863,7 +908,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
-        for side in [thisMac, workspaces, welcome, account] as [NSView] {
+        for side in [thisMac, workspaces, welcome, account, channels] as [NSView] {
             side.frame = content.bounds
             side.autoresizingMask = [.width, .height]
             side.isHidden = true
@@ -911,6 +956,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.updateMenu()
         }
         welcome.onTerminals = { [weak self] in self?.select(.sessions) }
+        channels.onThisMac = { [weak self] in self?.select(.sessions) }
         userMenu.popover.fallback = { [weak self] in self?.restingResponder }
         thisMac.signedIn = { [weak self] in self?.signedIn() }
         thisMac.chatClient = { [weak self] in self?.flow.client() }
@@ -1092,6 +1138,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         switch rail.selected {
         case .sessions: return thisMac.filesCommand
         case .workspaces: return welcoming ? ("Show Sidebar", false, "The sidebar lists projects once you sign in.") : workspaces.sidebarCommand
+        case .channels: return ("Hide Sidebar", false, "Channels keep their sidebar.")
         default: return ("Show Sidebar", false, "The account has no sidebar.")
         }
     }

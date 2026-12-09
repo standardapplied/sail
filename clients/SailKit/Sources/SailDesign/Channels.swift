@@ -142,11 +142,15 @@ public enum ChannelConnection: CaseIterable, Equatable, Sendable {
 /// under it start their rows' content, its controls ending where their rows' do; the channel's
 /// sign in a sidebar tile's slot, a row's inner gap before the name, in the bar's heading style;
 /// the connection's word in the small style; its controls small, a group's gap apart and from
-/// the room the connection keeps.
+/// the room the connection keeps; the name never under its least.
 public enum ChannelHeaderMeasure {
     public static let height = Look.Size.bar
     public static let leading = RowStyle.list.leading, trailing = RowStyle.list.trailing
     public static let sign = TilePaint.side, signGap = RowStyle.gap
     public static let title = TextStyle<TextFace.Sans>.body.weighted(.semibold), word = TextStyle<TextFace.Sans>.small
     public static let control = ButtonSize.small, gap = Look.Space.s
+    /// The least the name keeps after the sign however narrow the bar: two or three letters and the
+    /// ellipsis, its label's own room round them. The connection's word takes only what is left
+    /// beyond it.
+    public static let nameLeast = Look.Space.x3l + Look.Space.s
 }

@@ -1,0 +1,236 @@
+import AppKit
+import SailAPI
+import SailControls
+import SailLook
+import SailSession
+
+/// A channel's threads: its header (``ChannelHeader``), and under it its threads as two-line rows
+/// (``TwoLineRowCell``), newest activity first, the one open chosen. Before the first are read,
+/// skeleton rows; with none, that there are none; a read that failed, why, with Try Again where
+/// asking again may mend it. While older threads are left to read, a quiet row at the list's end
+/// reads them when chosen, and says so when that read failed. The header's room is kept whatever
+/// it shows, so nothing under it moves as the list comes, changes or fails; a hairline runs down
+/// its trailing edge, mirrored right to left.
+@MainActor
+package final class ThreadsPane: NSView {
+    /// What the list shows.
+    package enum Body: Equatable {
+        /// Nothing is read yet.
+        case loading
+        /// The rows, whether older ones are left to read, and the failure of the last read of them.
+        case rows([ThreadRowFacts], more: Bool, failed: SailError?)
+        /// The channel holds no thread.
+        case empty
+        /// No channel is the person's.
+        case noChannels
+        /// The read failed: its words, and whether asking again may mend it.
+        case failed(SailError)
+    }
+
+    /// What the header says: the channel, its members and how the connection stands.
+    package struct Head: Equatable {
+        let id: String
+        let name: String
+        let members: ChannelMembers
+        let connection: ChannelConnection
+    }
+
+    /// The row at the list's end that reads older threads.
+    static let more = "\u{0}more"
+    static let older = "Show older threads", olderFailed = "Older threads could not be read. Try again."
+    static let empty = "No threads yet", noChannels = "No channels yet", failed = "Sail can’t list the threads"
+
+    /// A thread chosen; the row that reads older threads chosen; Try Again pressed.
+    var onChoose: @MainActor (String) -> Void = { _ in }
+    var onMore: @MainActor () -> Void = {}
+    var onTryAgain: @MainActor () -> Void = {}
+
+    var look: Look {
+        didSet { relook() }
+    }
+
+    package let list: SailList
+    package let scroll: QuietScrollView
+    let skeleton: SkeletonRows
+    package private(set) var header: ChannelHeader?
+    /// What the list's place says instead of rows: none, empty, no channels, or a failure.
+    package private(set) var state: EmptyState?
+    package private(set) var body: Body?
+    /// The title of what says why there are no rows, while it shows.
+    private var stated: String?
+    private var head: Head?
+    private var drawn: [String: TwoLineRow] = [:]
+    private var drawing = false
+    private let mono: LabelFont
+    private let titleFont: TitleFont
+
+    init(look: Look, mono: LabelFont, titleFont: TitleFont) {
+        self.look = look
+        self.mono = mono
+        self.titleFont = titleFont
+        list = SailList(rowStyle: .list, look: look, mono: mono)
+        scroll = QuietScrollView(look: look)
+        skeleton = SkeletonRows(look: look, kind: .threads)
+        super.init(frame: .zero)
+        list.actionsOver = \.surface
+        scroll.documentView = list
+        skeleton.isHidden = true
+        for view in [scroll, skeleton] as [NSView] {
+            addSubview(view)
+        }
+        list.onChoose = { [weak self] id in
+            guard let self, !drawing, let id else { return }
+            id == Self.more ? onMore() : onChoose(id)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override package var isFlipped: Bool {
+        true
+    }
+
+    /// The header for `head`: made again for another channel, else told only what changed.
+    func show(_ head: Head?) {
+        guard head != self.head else { return }
+        if head?.id != self.head?.id || head?.name != self.head?.name {
+            header?.removeFromSuperview()
+            header = head.map { head in
+                let made = ChannelHeader(name: head.name, members: head.members, connection: head.connection, look: look, mono: mono) {}
+                made.newThread.isEnabled = false
+                addSubview(made)
+                return made
+            }
+        } else if let head {
+            header?.members.members = head.members
+            header?.connection = head.connection
+        }
+        self.head = head
+        needsLayout = true
+    }
+
+    /// The list as `body` says, `chosen` the thread chosen: only rows that changed are made again.
+    func show(_ body: Body, chosen: String?) {
+        drawing = true
+        defer { drawing = false }
+        if body != self.body {
+            let rows: [ThreadRowFacts]
+            var tail: SailList.Item?
+            if case let .rows(shown, more, failed) = body {
+                rows = shown
+                if more || failed != nil { tail = moreItem(failed: failed != nil) }
+            } else {
+                rows = []
+            }
+            let entries = rows.map { SailList.Entry.item(TwoLineRowCell.item(id: $0.id, $0.row, look: look)) } + (tail.map { [.item($0)] } ?? [])
+            let changed = Set(rows.filter { row in drawn[row.id].map { $0 != row.row } ?? false }.map(\.id)).union(drawnTail(body) == drawnTail(self.body) ? [] : [Self.more])
+            list.apply(entries, changed: changed)
+            drawn = Dictionary(rows.map { ($0.id, $0.row) }, uniquingKeysWith: { first, _ in first })
+            skeleton.isHidden = body != .loading
+            say(body)
+            self.body = body
+            needsLayout = true
+        }
+        if list.chosen != chosen { list.select(chosen) }
+    }
+
+    /// What the list says, row by row: each thread's title, ", new" after one unread, and the
+    /// row that reads older threads; or, in place of rows, what says why there are none.
+    package var said: [String] {
+        if let stated { return [stated] }
+        return list.entries.compactMap { entry in
+            guard case let .item(item) = entry else { return nil }
+            return drawn[item.id]?.new == true ? item.name + ", new" : item.name
+        }
+    }
+
+    /// The tail row's words for `body`: none, older to read, or their read failed.
+    private func drawnTail(_ body: Body?) -> Bool? {
+        guard case let .rows(_, more, failed)? = body, more || failed != nil else { return nil }
+        return failed != nil
+    }
+
+    private func moreItem(failed: Bool) -> SailList.Item {
+        let words = failed ? Self.olderFailed : Self.older, look = look, mono = mono
+        return SailList.Item(id: Self.more, name: words, voice: words, content: SidebarRowCell(words, lead: .words, look: look, mono: mono))
+    }
+
+    /// What the list's place says in place of rows, made again only when that changes.
+    private func say(_ body: Body) {
+        let said: (icon: LineIcon, title: String, body: String, again: Bool)? = switch body {
+        case .loading, .rows: nil
+        case .empty: (.chat, Self.empty, "", false)
+        case .noChannels: (.chat, Self.noChannels, "", false)
+        case let .failed(error): (.cloudOff, Self.failed, error.description, error.mayTryAgain)
+        }
+        state?.removeFromSuperview()
+        stated = said?.title
+        state = said.map { said in
+            let again = said.again ? [SailButton("Try Again", kind: .secondary, look: look, target: self, action: #selector(tryAgain(_:)))] : []
+            let made = EmptyState(icon: said.icon, title: said.title, body: said.body, actions: again, look: look, titleFont: titleFont)
+            addSubview(made)
+            return made
+        }
+    }
+
+    @objc private func tryAgain(_: Any?) {
+        onTryAgain()
+    }
+
+    private func relook() {
+        scroll.look = look
+        skeleton.look = look
+        header?.look = look
+        state?.look = look
+        let rows: [SailList.Entry] = list.entries.map { entry in
+            guard case let .item(item) = entry else { return entry }
+            if item.id == Self.more { return .item(moreItem(failed: drawnTail(body) == true)) }
+            return drawn[item.id].map { .item(TwoLineRowCell.item(id: item.id, $0, look: look)) } ?? entry
+        }
+        list.recolour(rows, look: look)
+        needsDisplay = true
+    }
+
+    /// The list's place: everything under the header's room.
+    private var place: NSRect {
+        let top = ChannelHeaderMeasure.height
+        let leading = userInterfaceLayoutDirection == .rightToLeft ? Look.hairline : 0
+        return NSRect(x: leading, y: top, width: max(Double(bounds.width) - Look.hairline, 0), height: max(Double(bounds.height) - top, 0))
+    }
+
+    override package func layout() {
+        super.layout()
+        LayoutPasses.ran(in: self)
+        let place = place
+        header?.frame = NSRect(x: Double(place.minX), y: 0, width: Double(place.width), height: ChannelHeaderMeasure.height)
+        scroll.frame = place
+        let rows = list.numberOfRows > 0 ? Double(list.rect(ofRow: list.numberOfRows - 1).maxY) : 0
+        list.frame = NSRect(x: 0, y: 0, width: Double(scroll.contentSize.width), height: rows)
+        skeleton.frame = NSRect(x: Double(place.minX), y: Double(place.minY), width: Double(place.width), height: Double(SkeletonRows.threadWords.count) * RowStyle.list.height)
+        if let state { ChannelsView.centre(state, in: place) }
+    }
+
+    override package func draw(_: NSRect) {
+        NSColor(Tint(look.surface)).setFill()
+        bounds.fill()
+        NSColor(look.separator).setFill()
+        let edge = userInterfaceLayoutDirection == .rightToLeft ? 0 : Double(bounds.width) - Look.hairline
+        NSRect(x: edge, y: 0, width: Look.hairline, height: Double(bounds.height)).fill()
+    }
+}
+
+extension ChannelConnection {
+    /// The store's connection as a channel's header says it: nothing while it is live, connecting
+    /// for the first time or stopped.
+    init(_ connection: SessionStore.Connection) {
+        switch connection {
+        case .live, .connecting, .stopped: self = .live
+        case .reconnecting: self = .reconnecting
+        case .signedOut: self = .signedOut
+        case .needsUpdate: self = .needsUpdate
+        }
+    }
+}
