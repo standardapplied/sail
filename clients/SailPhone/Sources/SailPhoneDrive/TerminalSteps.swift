@@ -167,9 +167,11 @@ extension Drive {
 
     /// The link cut at the runner, as a network that went away cuts it: said in one line with a
     /// way to try now; the network back, it attaches again, once, and the screen holds what it
-    /// held, nothing twice.
+    /// held, nothing twice. The door is asked what it saw go, never what it holds: it lets go of the
+    /// cut connection on a thread of its own, and the link tries again by its own clock, so what the
+    /// door holds at any one moment is not the drive's to say.
     private func cut(_ screen: TerminalScreen, by door: FakeRunnerDoor) async {
-        let view = screen.terminal, attaches = door.attaches(to: Planes.terminal), reconnecting = RunnerLine.reconnecting(to: screen.place.label ?? screen.place.names.name)
+        let view = screen.terminal, attaches = door.attaches(to: Planes.terminal), left = door.left(Planes.terminal), reconnecting = RunnerLine.reconnecting(to: screen.place.label ?? screen.place.names.name)
         let heard = view.onEvent
         var said: [(line: String?, offers: Bool)] = []
         view.onEvent = { event in
@@ -179,7 +181,7 @@ extension Drive {
         defer { view.onEvent = heard }
         door.cut(Planes.terminal)
         await until("a cut link is said in one line over the cells, with Reconnect Now") { said.contains { $0.line == reconnecting && $0.offers } }
-        check("the door holds no connection of the cut link", !door.attached(Planes.terminal), "")
+        await until("the door saw the connection of the cut link go") { door.left(Planes.terminal) == left + 1 }
         shell.reached()
         shell.activated()
         await until("the network back, it is attached again and says nothing") { screen.link?.state.phase == .attached && screen.banner.said == nil && door.attached(Planes.terminal) }
