@@ -866,34 +866,43 @@ final class FileScripts {
    * then of {@code dir}, the folder they were renamed into, whose entry for each is the rename
    * itself. Nothing else on the filesystem is waited for, so what other processes wrote there costs
    * a landing nothing. The paths reach {@code find} and {@code sync} through {@code xargs}, a
-   * command line's worth at a time, so no count of items or length of names is too many for one; it
-   * fails when any path could not be walked or synced.
+   * command line's worth at a time, so no count of items or length of names is too many for one. It
+   * fails when any path could not be walked or synced, and says each it could not sync as an {@code
+   * unsaved} tag followed by its path, both NUL-terminated, as it is under {@code dir} ({@code dir}
+   * itself whole): a top-level item gone before the walk is among them, as the walk that failed
+   * hands it on to be synced.
    */
   private static final String SAVE_LANDED =
       """
       save_landed() (
         set -o pipefail
-        { printf '%s\\0' "${landed[@]}" \\
-            | xargs -0 -r sh -c 'exec find "$@" \\( -type f -o -type d \\) -print0' find \\
-            && printf '%s\\0' "$dir"; } | xargs -0 -r sync --
+        { printf '%s\\0' "${landed[@]}" | xargs -0 -r sh -c '
+              find "$@" \\( -type f -o -type d \\) -print0 && exit
+              for top; do [ -e "$top" ] || [ -L "$top" ] || printf "%s\\0" "$top"; done
+              exit 1' find \\
+            && printf '%s\\0' "$dir"; } | xargs -0 -r sh -c '
+              sync -- "$@" 2>/dev/null && exit
+              for path; do sync -- "$path" 2>/dev/null || printf "unsaved\\0%s\\0" "${path#"$0"/}"; done
+              exit 1' "$dir"
       )
       """;
 
   /**
    * Lands a staged drop: the folder, its stage and then each top-level item's name read on standard
-   * input. It works in the stage's {@code d}, entered only when it is that folder itself, never a
-   * link in its place, and holds the stage open while it renames, as a save holds its temporary, so
-   * a run that outlives its end is seen ({@link #HELD}) and its stage never swept ({@link
-   * #STAGES}). Each item is renamed from there into the folder whole, a link as itself, on the
-   * folder's own filesystem, never over a name ({@code mv -n}, landed once the stage no longer
-   * holds it, whatever {@code mv} said): where its name is taken it lands beside it, "name 2",
-   * "name 3" and on ({@link #BESIDE}), so nothing that was there is ever moved or removed. Before
-   * each rename it prints the name it is about to take, and once the item is in place an empty
-   * field, so an item cut between the two is known by the name it has; it ends at its first
-   * failure, the rest left in the stage, with {@link #EXISTS} when every name an item may take is
-   * taken. Once the last name is said it lets go of the stage, saves what it landed ({@link
-   * #SAVE_LANDED}) and says {@code synced}, or ends when that fails, then removes the stage, which
-   * nothing waits for.
+   * input, every name read before it says anything, as nothing reads what it says until all its
+   * input is written ({@link #start(String, String, List, boolean, String...)}). It works in the
+   * stage's {@code d}, entered only when it is that folder itself, never a link in its place, and
+   * holds the stage open while it renames, as a save holds its temporary, so a run that outlives
+   * its end is seen ({@link #HELD}) and its stage never swept ({@link #STAGES}). Each item is
+   * renamed from there into the folder whole, a link as itself, on the folder's own filesystem,
+   * never over a name ({@code mv -n}, landed once the stage no longer holds it, whatever {@code mv}
+   * said): where its name is taken it lands beside it, "name 2", "name 3" and on ({@link #BESIDE}),
+   * so nothing that was there is ever moved or removed. Before each rename it prints the name it is
+   * about to take, and once the item is in place an empty field, so an item cut between the two is
+   * known by the name it has; it ends at its first failure, the rest left in the stage, with {@link
+   * #EXISTS} when every name an item may take is taken. Once the last name is said it lets go of
+   * the stage, saves what it landed ({@link #SAVE_LANDED}) and says {@code synced}, or ends when
+   * that fails, then removes the stage, which nothing waits for.
    */
   static final String DROP_LAND =
       RESOLVE
@@ -907,8 +916,9 @@ final class FileScripts {
           dir=$at
           case $stage in "$dir"/%1$s) ;; *) exit 1 ;; esac
           cd -P -- "$stage/d" 2>/dev/null && [ "$PWD" = "$stage/d" ] && exec 5< .. || exit 1
+          mapfile -d '' -t names
           landed=()
-          while IFS= read -r -d '' name; do
+          for name in "${names[@]}"; do
             there "$name" || exit 1
             final=$name n=1
             until ! there "$dir/$final" && printf '%%s\\0' "$final" \\
@@ -1031,7 +1041,11 @@ final class FileScripts {
   /**
    * Starts {@code script} as {@link #start(String, String, String, String...)} does, with {@code
    * fields} on its input, each then a NUL: closed after them unless {@code keepOpen}, as a save's
-   * input stays open for its bytes and the host's go.
+   * input stays open for its bytes and the host's go. Nothing reads what the script says until
+   * every field is written, so a script given a list reads all of it before it says anything
+   * ({@link #STUCK}, {@link #DROP_STAGE}, {@link #DROP_SWEEP}, {@link #DROP_LAND}): one that
+   * answered each field as it read it would fill its output while this still wrote, and each would
+   * wait on the other.
    */
   Script start(
       String container, String script, List<String> fields, boolean keepOpen, String... args)

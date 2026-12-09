@@ -43,6 +43,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -248,6 +249,7 @@ class WorkspaceDropIT extends AbstractIncusIT {
       assertTrue(prepared.ok(), prepared.stderr());
       try (var host = startHost(dbPath)) {
         landsWhole(host);
+        manyLongNamesLand(host);
         aSessionsDropLandsInItsFolderAndGoesWithIt(host);
         aChatsAttachmentLandsInItsFolder(host);
         aFullDiskLeavesNothing(host);
@@ -279,6 +281,31 @@ class WorkspaceDropIT extends AbstractIncusIT {
         HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)),
         inInstance("sha256sum " + FOLDER + "/whole.bin | cut -d ' ' -f 1"),
         "it landed byte for byte");
+    assertEquals(List.of(), stages());
+    awaitNoScripts();
+  }
+
+  /**
+   * A drop of 3,000 top-level files whose names are 750 KB together, most of what one begin frame
+   * holds, lands every one through {@code incus exec}: the landing reads all its names before it
+   * says any, so however much of them the exec's own pipes and sockets hold, Sail is never still
+   * writing names to a landing that waits for someone to read what it said.
+   */
+  private void manyLongNamesLand(PtySessionHost host) throws Exception {
+    var names = IntStream.range(0, 3000).mapToObj(at -> "n".repeat(246) + (1000 + at)).toList();
+    try (var drop = open(host)) {
+      PtyWire.write(drop, new PtyMessage.DropBegin(FOLDER, "", names.size(), 0, names));
+      var ready = PtyWire.read(drop);
+      assertInstanceOf(PtyMessage.DropReady.class, ready, () -> "" + ready);
+      for (var name : names) {
+        send(drop, name, new byte[0]);
+      }
+      PtyWire.write(drop, new PtyMessage.DropEnd());
+      assertEquals(new PtyMessage.DropLanded(names), answer(drop));
+    }
+    assertEquals(
+        "3000",
+        inInstance("find " + FOLDER + " -maxdepth 1 -name 'n*' -type f -print -delete | wc -l"));
     assertEquals(List.of(), stages());
     awaitNoScripts();
   }

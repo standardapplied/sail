@@ -247,15 +247,15 @@ final class DropStage {
     } catch (IOException unreachable) {
       var unused = unreachable;
     }
-    var left = held ? DropLanding.UNKNOWN : left();
+    var left = held ? DropOutcome.UNKNOWN : left();
     letGo();
     settled = held;
-    throw DropLanding.partly(cut, tops, folder, held, left);
+    throw DropOutcome.partly(cut, tops, folder, held, left);
   }
 
   /**
    * How many items the stage still holds ({@link FileScripts#DROP_LEFT}), what a landing ended did
-   * not put in place: {@link DropLanding#UNKNOWN} when the workspace does not say.
+   * not put in place: {@link DropOutcome#UNKNOWN} when the workspace does not say.
    */
   private int left() {
     try (var counting = files.start(container, FileScripts.DROP_LEFT, path)) {
@@ -266,7 +266,7 @@ final class DropStage {
     } catch (IOException | NumberFormatException unsaid) {
       var unused = unsaid;
     }
-    return DropLanding.UNKNOWN;
+    return DropOutcome.UNKNOWN;
   }
 
   /**
@@ -285,7 +285,7 @@ final class DropStage {
     if (!synced) {
       remove();
     }
-    return new DropLanding.Landed(landing.names(), synced);
+    return new DropLanding.Landed(landing.names(), synced, landing.unsaved());
   }
 
   /** Ends the stage's run, which held the stage while it landed. */

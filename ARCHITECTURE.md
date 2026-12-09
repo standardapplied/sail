@@ -4571,7 +4571,12 @@ ticket for the person's own running workspace. The control plane carries no byte
   `sail-a-drop-that-replaces-never-loses-what-was-there`. The landing's run is ended once it said
   nothing for 10 s while it says its names (`Drops.LANDING`, a save's bound after its go;
   `DropLanding`), each name starting that anew, so a landing hung on a frozen disk always lets go
-  of the write lock. It works in its stage's `d/` and holds the stage open while it renames, as a
+  of the write lock. It reads every name it is given before it says any: nothing reads what a
+  script says until all its input is written (`FileScripts.start`), so one that answered each
+  name as it read it would, past about 124 KiB of names on two plain pipes, fill its output while
+  Sail still wrote, each waiting on the other until the scripts' patience ended it with items in
+  place and none known. Every script given a list reads it whole first (`STUCK`, `DROP_STAGE`,
+  `DROP_SWEEP`, `DROP_LAND`). It works in its stage's `d/` and holds the stage open while it renames, as a
   save holds its temporary, so a run that outlives that end (a process the disk holds, which may
   still rename) is found as a save's is (`FilesConnection.outlived`, under the lock, within the
   hold bound): every write in the workspace is then held back until it ends, refused in a drop's
@@ -4615,7 +4620,12 @@ ticket for the person's own running workspace. The control plane carries no byte
   **`DropLanded` promises the items are in place under the names it gives and that each of those
   syncs returned with status 0: they are on disk.** A flush that fails or is cut at its
   bound is answered `DropInPlace` of kind `unflushed` (logged `sync=cut`), the items in place and
-  the disk not saying it saved them, never landed and never "nothing was added". The bound covers
+  the disk not saying it saved them, never landed and never "nothing was added". A path that
+  could not be synced is emitted as an `unsaved` tag followed by the path (unambiguous even for a
+  file literally named `synced` or `unsaved`), as it is under the folder, so one that something in
+  the workspace removed once it had landed, between the walk and its sync or before the walk, reads
+  "The drop is in place (docs), but docs/b.txt could not be saved to the workspace's disk."; a
+  flush that named none says the disk did not finish saving it within its bound. The bound covers
   the sync alone: the run says `synced` once it returned, then removes its stage; a removal cut at
   the bound leaves the rest to the sweep and the drop landed. A stage is always removable: the
   host removes a cut or unflushed landing's stage (`FileScripts.REMOVE`) once the write lock is
@@ -4654,6 +4664,9 @@ ticket for the person's own running workspace. The control plane carries no byte
   `DropLandingSyncTest.aLandingOfTenThousandFilesSyncsEachACommandLinesWorthAtATime`,
   `DropLandingSyncTest.aLandingOfMoreNamesThanACommandLineHoldsSyncsEach`,
   `DropLandingSyncTest.aLandingThatCouldNotSyncOrWalkWhatItLandedIsNotLanded`,
+  `DropLandingSyncTest.aLandingNamesWhatWasRemovedBeforeItWasSaved`,
+  `DropLandingSyncTest.aLandingNeverConfusesAnUnsavedFileNamedSyncedWithASyncedDrop`,
+  `aLandingOfMoreNamesThanItsPipesHoldLandsEveryOne`,
   `aLandingHungBeforeItsLastItemIsEndedAtItsBoundAndRefusedNamingWhatIsInPlace`,
   `aLandingCutBeforeTheRenameItSaidNamesOnlyWhatIsInPlace`, `aLandingCutBeforeAnyItemAddsNothing`,
   `aLandingCutBetweenItsLastItemsRenameAndItsNameCountsThatItemInPlace`,

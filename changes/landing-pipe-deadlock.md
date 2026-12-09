@@ -1,0 +1,2 @@
+- **A drop of very many top-level items lands.** A drop whose top-level names exceeded the pipes between the runner and the workspace could deadlock while the runner wrote names and the workspace waited for landed names to be read. The workspace now reads every name before answering any, so large drops land whole.
+- **A drop that could not be saved names which item.** When something in the workspace removes a file just after it landed before its sync completes, the refusal names the unsaved path unambiguously (even for files named `synced` or `unsaved`).

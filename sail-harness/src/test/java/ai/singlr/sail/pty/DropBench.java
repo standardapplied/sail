@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.engine.Child;
 import ai.singlr.sail.pty.PtyMessage.FilesRefusal;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
@@ -97,6 +98,10 @@ final class DropBench {
   final List<Thread> serving = new CopyOnWriteArrayList<>();
   final List<Pipe> pipes = new CopyOnWriteArrayList<>();
   final DropSlots.Later later = new Later();
+
+  /** The last landing's run, once it started. */
+  volatile Process landing;
+
   FileScripts files;
   Drops drops;
 
@@ -150,11 +155,15 @@ final class DropBench {
               if (edited.get(at).equals(unstartable.get())) {
                 throw new IOException("Error: the workspace could not be reached");
               }
+              var isLanding = edited.get(at).equals(FileScripts.DROP_LAND);
               edited.set(at, edit.get().apply(edited.get(at)));
               var process =
                   new ProcessBuilder(edited).redirectError(ProcessBuilder.Redirect.DISCARD).start();
               processes.add(process);
               runs.add(process);
+              if (isLanding) {
+                this.landing = process;
+              }
               return process;
             },
             new FileScripts.Place(container -> List.of(), Duration.ofSeconds(20)),
@@ -676,6 +685,39 @@ final class DropBench {
       assertThrows(IOException.class, () -> run.getInputStream().read(), "its output is closed");
     }
     runs.clear();
+  }
+
+  /**
+   * Waits for the landing's run to end, as it does once it landed or its host ended it, however
+   * slow the machine: {@link Child#PATIENCE} is the ceiling on one that never ends. Fails at once,
+   * the run ended, when it said anything while the drop's reader was still writing it its names:
+   * nothing reads what it says until they are all written, so past two pipes' worth of names each
+   * waits on the other until the scripts' patience ends the run.
+   */
+  void awaitLandingEnded() {
+    var ceiling = System.nanoTime() + Child.PATIENCE.toNanos();
+    while (landing == null || landing.isAlive()) {
+      if (landing != null && said(landing) > 0 && readerIn(FileOutputStream.class, "write")) {
+        var bytes = said(landing);
+        landing.destroyForcibly();
+        throw new AssertionError(
+            "the landing said "
+                + bytes
+                + " bytes that nothing reads while Sail still wrote it its names: each waits on"
+                + " the other");
+      }
+      assertTrue(System.nanoTime() < ceiling, "the landing's run never ended");
+      Thread.onSpinWait();
+    }
+  }
+
+  /** How many bytes {@code run} said that nothing has read; none once its output is closed. */
+  private static int said(Process run) {
+    try {
+      return run.getInputStream().available();
+    } catch (IOException closed) {
+      return 0;
+    }
   }
 
   /** Waits for every drop to end: each logs a line once it let go of its slot. */

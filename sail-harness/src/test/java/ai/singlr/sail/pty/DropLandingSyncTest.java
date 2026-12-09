@@ -152,16 +152,95 @@ class DropLandingSyncTest {
   }
 
   /**
-   * A landing that could not sync one of the items it landed, or could not walk them, is not
-   * landed: the items are answered in place, not saved.
+   * A landing that could not sync what it landed, or could not walk it, is not landed: the items
+   * are answered in place, the ones it could not sync named, the folder they landed in whole.
    */
   @Test
   void aLandingThatCouldNotSyncOrWalkWhatItLandedIsNotLanded() throws Exception {
     standIn("sync", "exit 1");
-    assertEquals(inPlaceUnsaved("a.txt"), dropped("a.txt"));
+    assertEquals(
+        DropOutcome.unflushed(
+                List.of("a.txt"), List.of("a.txt", bench.workspace.toString()), Drops.FLUSH_BASE)
+            .frame(),
+        dropped("a.txt"));
     standIn("sync", "exit 0");
     standIn("find", "exit 1");
-    assertEquals(inPlaceUnsaved("b.txt"), dropped("b.txt"));
+    assertEquals(
+        DropOutcome.unflushed(List.of("b.txt"), List.of(), Drops.FLUSH_BASE).frame(),
+        dropped("b.txt"));
+  }
+
+  /**
+   * An item something in the workspace removed once it had landed is not landed, and is named: a
+   * file gone between the landing's walk and its sync, here as the sync begins, and a top-level
+   * item gone before the walk, here as the walk begins.
+   */
+  @Test
+  void aLandingNamesWhatWasRemovedBeforeItWasSaved() throws Exception {
+    standIn("sync", "rm -f '" + under("docs/b.txt") + "'; exec /usr/bin/sync \"$@\"");
+    var client = bench.client("uday", "");
+    client.begin(into(bench.workspace, 3, 6, "docs"));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    client.send(folder("docs"));
+    client.send(sent(file("docs/a.txt", "aaa"), "aaa"));
+    client.send(sent(file("docs/b.txt", "bbb"), "bbb"));
+    client.send(new PtyMessage.DropEnd());
+    assertEquals(
+        new PtyMessage.DropInPlace(
+            PtyMessage.FilesRefusal.UNFLUSHED,
+            1,
+            List.of("docs"),
+            "The drop is in place (docs), but docs/b.txt could not be saved to the workspace's"
+                + " disk."),
+        client.answer());
+    standIn("sync", "exec /usr/bin/sync \"$@\"");
+    standIn("find", "rm -f '" + under("gone.txt") + "'; exec /usr/bin/find \"$@\"");
+    assertEquals(
+        new PtyMessage.DropInPlace(
+            PtyMessage.FilesRefusal.UNFLUSHED,
+            1,
+            List.of("gone.txt"),
+            "The drop is in place (gone.txt), but gone.txt could not be saved to the workspace's"
+                + " disk."),
+        dropped("gone.txt"));
+  }
+
+  /**
+   * An unsaved file literally named {@code synced} or {@code unsaved} is never confused with the
+   * flush protocol's tags, and a truncated {@code unsaved} tag with no path falls back to the
+   * unflushed timeout message rather than reporting synced.
+   */
+  @Test
+  void aLandingNeverConfusesAnUnsavedFileNamedSyncedWithASyncedDrop() throws Exception {
+    standIn("sync", "rm -f '" + under("synced") + "'; exec /usr/bin/sync \"$@\"");
+    assertEquals(
+        new PtyMessage.DropInPlace(
+            PtyMessage.FilesRefusal.UNFLUSHED,
+            1,
+            List.of("synced"),
+            "The drop is in place (synced), but synced could not be saved to the workspace's"
+                + " disk."),
+        dropped("synced"));
+    standIn("sync", "rm -f '" + under("unsaved") + "'; exec /usr/bin/sync \"$@\"");
+    assertEquals(
+        new PtyMessage.DropInPlace(
+            PtyMessage.FilesRefusal.UNFLUSHED,
+            1,
+            List.of("unsaved"),
+            "The drop is in place (unsaved), but unsaved could not be saved to the workspace's"
+                + " disk."),
+        dropped("unsaved"));
+    var before = bench.edit.get();
+    bench.edit.set(
+        script ->
+            script.equals(FileScripts.DROP_LAND)
+                ? before
+                    .apply(script)
+                    .replace("save_landed 2>/dev/null || exit 1", "printf 'unsaved\\0'; exit 1")
+                : before.apply(script));
+    assertEquals(
+        DropOutcome.unflushed(List.of("cut.txt"), List.of(), Drops.FLUSH_BASE).frame(),
+        dropped("cut.txt"));
   }
 
   private PtyMessage dropped(String name) throws Exception {
@@ -171,10 +250,6 @@ class DropLandingSyncTest {
     client.send(sent(file(name, "a"), "a"));
     client.send(new PtyMessage.DropEnd());
     return client.answer();
-  }
-
-  private static PtyMessage inPlaceUnsaved(String name) {
-    return DropLanding.unflushed(List.of(name), Drops.FLUSH_BASE).frame();
   }
 
   /** Puts a program {@code name} that runs {@code body} before the real one on the landing's. */

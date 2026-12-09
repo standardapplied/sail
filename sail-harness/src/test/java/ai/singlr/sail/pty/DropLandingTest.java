@@ -36,6 +36,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -349,6 +350,26 @@ class DropLandingTest {
   }
 
   /**
+   * A landing given more names than its two pipes hold, the one Sail writes them into and the one
+   * it says them back on, lands every one: it reads them all before it says any, so Sail is never
+   * still writing names to a landing that waits for someone to read what it said.
+   */
+  @Test
+  void aLandingOfMoreNamesThanItsPipesHoldLandsEveryOne() throws Exception {
+    var tops = IntStream.range(0, 2000).mapToObj(top -> "n".repeat(123) + (1000 + top)).toList();
+    var client = bench.client("uday", "");
+    client.begin(into(bench.workspace, tops.size(), 0, tops.toArray(String[]::new)));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    for (var top : tops) {
+      client.send(file(top, ""), new PtyMessage.DropFileEnd(DropFrames.sha256(new byte[0])));
+    }
+    client.send(new PtyMessage.DropEnd());
+    bench.awaitLandingEnded();
+    assertEquals(new PtyMessage.DropLanded(tops), client.answer());
+    assertEquals(tops, bench.names(bench.workspace));
+  }
+
+  /**
    * A landing on the bench is held to no real clock: its bound's look is left for a test to run, so
    * its sync of the real disk is waited for however long the disk takes, and it lands.
    */
@@ -482,7 +503,7 @@ class DropLandingTest {
             List.of("a.txt"),
             "The drop is in place (a.txt), but its landing was cut before the workspace's disk"
                 + " saved it."),
-        DropLanding.partly(
+        DropOutcome.partly(
                 new DropLanding.Cut(List.of("a.txt"), null, true), List.of("a.txt"), "/w", false, 0)
             .frame());
     assertEquals(
@@ -491,7 +512,7 @@ class DropLandingTest {
             FilesRefusal.FAILED,
             "The drop could not be put in place, as x.txt and the 9,999 names beside it are all"
                 + " taken; nothing was added."),
-        DropLanding.partly(
+        DropOutcome.partly(
                 new DropLanding.Cut(List.of(), "x 10000.txt", true),
                 List.of("x.txt"),
                 "/w",
@@ -514,7 +535,7 @@ class DropLandingTest {
             List.of("a.txt", "b 2.txt"),
             "Part of the drop is in place, at least 2 of 4: a.txt, b 2.txt; the rest may be in"
                 + " place. Look in /w before dropping any of it again."),
-        DropLanding.partly(
+        DropOutcome.partly(
                 new DropLanding.Cut(List.of("a.txt"), "b 2.txt", false),
                 List.of("a.txt", "b.txt", "c.txt", "e"),
                 "/w",
@@ -843,12 +864,12 @@ class DropLandingTest {
             List.of(),
             "None of the drop is known to be in place yet; some of it may still be put in place, as"
                 + " its landing has not ended. Look in /w before dropping any of it again."),
-        DropLanding.partly(
+        DropOutcome.partly(
                 new DropLanding.Cut(List.of(), "a.txt", false),
                 List.of("a.txt", "b.txt"),
                 "/w",
                 true,
-                DropLanding.UNKNOWN)
+                DropOutcome.UNKNOWN)
             .frame());
   }
 
@@ -858,12 +879,12 @@ class DropLandingTest {
    */
   @Test
   void aSentenceNamesAtMostFiveItemsInFourHundredCharsAndCountsTheRest() {
-    assertEquals("a", DropLanding.named(List.of("a")));
+    assertEquals("a", DropOutcome.named(List.of("a")));
     assertEquals(
-        "a, b, c, d, e and 2 more", DropLanding.named(List.of("a", "b", "c", "d", "e", "f", "g")));
+        "a, b, c, d, e and 2 more", DropOutcome.named(List.of("a", "b", "c", "d", "e", "f", "g")));
     var two = "x".repeat(200);
-    assertEquals(two + ", " + two + " and 1 more", DropLanding.named(List.of(two, two, "y")));
-    assertEquals(two + " and 1 more", DropLanding.named(List.of(two, "z".repeat(201))));
+    assertEquals(two + ", " + two + " and 1 more", DropOutcome.named(List.of(two, two, "y")));
+    assertEquals(two + " and 1 more", DropOutcome.named(List.of(two, "z".repeat(201))));
   }
 
   private void assertLandingRefused(
