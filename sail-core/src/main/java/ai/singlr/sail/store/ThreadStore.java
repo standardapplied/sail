@@ -248,10 +248,18 @@ public final class ThreadStore {
       ReplyWhen replyWhen,
       Long turn,
       Long steps,
-      Long seconds) {
+      Long seconds,
+      long event) {
 
     public Message {
       mentions = mentions == null ? List.of() : List.copyOf(mentions);
+    }
+
+    /** This message as its own {@code message.added} tells it, at the stream position it took. */
+    Message at(long event) {
+      return new Message(
+          id, clientId, threadId, seq, authorId, at, kind, text, mentions, replyWhen, turn, steps,
+          seconds, event);
     }
   }
 
@@ -272,7 +280,7 @@ public final class ThreadStore {
   static final String MESSAGES_FIRST_PAGE_SQL =
       """
       SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
-             turn, steps, seconds
+             turn, steps, seconds, event
       FROM messages
       WHERE thread_id = ?1
       ORDER BY seq DESC
@@ -281,7 +289,7 @@ public final class ThreadStore {
   static final String MESSAGES_BEFORE_PAGE_SQL =
       """
       SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
-             turn, steps, seconds
+             turn, steps, seconds, event
       FROM messages
       WHERE thread_id = ?1 AND seq < ?2
       ORDER BY seq DESC
@@ -290,7 +298,7 @@ public final class ThreadStore {
   static final String FIND_MESSAGE_BY_CLIENT_ID_SQL =
       """
       SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
-             turn, steps, seconds
+             turn, steps, seconds, event
       FROM messages
       WHERE thread_id = ?1 AND author_id = ?2 AND client_id = ?3""";
 
@@ -497,12 +505,13 @@ public final class ThreadStore {
                   null,
                   null,
                   null,
-                  null);
+                  null,
+                  0L);
           var activity =
-              streamLog.append(
+              streamLog.appendMoving(
                   audience,
                   StreamLog.EventType.MESSAGE_ADDED,
-                  StreamLog.messageObject(firstMessage),
+                  event -> StreamLog.messageObject(firstMessage.at(event)),
                   now);
           db.execute(
               "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
@@ -643,6 +652,7 @@ public final class ThreadStore {
                 StreamLog.EventType.THREAD_REMOVED,
                 StreamLog.withChannel(
                     StreamLog.threadObject(updated, false),
+                    thread.channelId(),
                     access.channelUnread(thread.channelId(), memberToRemoveId)),
                 now);
           }
@@ -791,7 +801,7 @@ public final class ThreadStore {
           var joining = mentionedAgent != null && threadAccess.agent() == null;
           var nextSeq = threadAccess.lastSeq() + 1;
           var now = DateTimeUtils.now();
-          var message =
+          var draft =
               new Message(
                   new MessageId(threadId, nextSeq),
                   clientId,
@@ -805,11 +815,13 @@ public final class ThreadStore {
                   when,
                   null,
                   null,
-                  null);
+                  null,
+                  0L);
           var audience =
               StreamLog.Audience.thread(
                   threadAccess.channelId(), threadId, threadAccess.restrictedTo());
-          var activity = MessageWrite.into(db, streamLog, audience, message);
+          var message = MessageWrite.into(db, streamLog, audience, draft);
+          var activity = message.event();
           db.execute(UPSERT_THREAD_READ_SQL, threadId, personId, nextSeq);
           db.execute(ADVANCE_UNREAD_ABOVE_SQL, threadAccess.channelId(), personId, activity);
           if (joining) {
@@ -821,8 +833,28 @@ public final class ThreadStore {
                 StreamLog.threadObject(updated, false),
                 now);
           }
+          if (threadAccess.unread()) {
+            tellAuthorsDevicesTheyRead(personId, threadId, now);
+          }
           return new Created<>(message, true, streamLog.position());
         });
+  }
+
+  /**
+   * A post reads its thread for its author. When that read more than the post itself, their other
+   * devices are told as a read of the thread tells them, with what their channel is now; when they
+   * had read to the end, the shared {@code message.added} they wrote says all there is.
+   */
+  private void tellAuthorsDevicesTheyRead(String personId, String threadId, Instant now) {
+    var read = access.requireThread(personId, threadId);
+    streamLog.append(
+        StreamLog.Audience.person(read.channelId(), threadId, personId),
+        StreamLog.EventType.THREAD_READ,
+        StreamLog.withChannel(
+            StreamLog.threadObject(read, true),
+            read.channelId(),
+            access.channelUnread(read.channelId(), personId)),
+        now);
   }
 
   private Thread announceThreadChanged(String personId, String threadId) {
@@ -891,6 +923,7 @@ public final class ThreadStore {
         replyWhen,
         row.isNull(9) ? null : row.integer(9),
         row.isNull(10) ? null : row.integer(10),
-        row.isNull(11) ? null : row.integer(11));
+        row.isNull(11) ? null : row.integer(11),
+        row.integer(12));
   }
 }

@@ -137,6 +137,7 @@ class MessagingRouterTest {
     var t1Body = YamlUtil.parseMap(t1.body());
     var t1Id = t1Body.get("id").toString();
     assertEquals(5, t1Body.get("activity"));
+    assertEquals(Map.of("id", channelId, "unread", false), t1Body.get("channel"));
 
     var t1Replay =
         fixture.send(
@@ -178,6 +179,9 @@ class MessagingRouterTest {
             ada.token(),
             Map.of("client_id", "m2", "text", "reply", "when", "after_this_step"));
     assertEquals(201, msg2.statusCode());
+    var msg2Body = YamlUtil.parseMap(msg2.body());
+    assertEquals(Map.of("id", channelId, "unread", false), msg2Body.get("channel"));
+    assertEquals(seq(msg2), msg2Body.get("event").toString(), "the cursor of its message.added");
     var msg2Replay =
         fixture.send(
             "POST",

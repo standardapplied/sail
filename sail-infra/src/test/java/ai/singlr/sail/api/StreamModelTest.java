@@ -183,6 +183,7 @@ class StreamModelTest {
     private boolean offTheRoster;
     private final Map<String, LocalChannel> localChannels = new HashMap<>();
     private final Map<String, Long> channelHydratedAt = new HashMap<>();
+    private final Map<String, Boolean> toldUnread = new HashMap<>();
     private final Map<String, Map<String, LocalMember>> localMembers = new HashMap<>();
     private final Map<String, LocalThread> localThreads = new HashMap<>();
     private final Map<String, List<Long>> localMessages = new HashMap<>();
@@ -309,6 +310,7 @@ class StreamModelTest {
           return;
         }
       }
+      applyChannelFlag(event, obj);
       switch (event.type()) {
         case CHANNEL_ADDED ->
             hydrateChannel(
@@ -362,6 +364,40 @@ class StreamModelTest {
       for (var t : loadedThreads) {
         localThreads.put(t.id(), localThreadOf(t));
       }
+      toldUnread.put(chId, loadedThreads.stream().anyMatch(t -> t.last().seq() > t.lastReadSeq()));
+    }
+
+    /**
+     * What the device is told of its channel's flag without holding every thread of it: a read of
+     * the channel clears it; a {@code thread.read} and a personal {@code thread.removed} carry it;
+     * a message someone else wrote, and a thread the person is added to with messages unread, raise
+     * it. The person's own message changes nothing: when it read more than itself, the {@code
+     * thread.read} that follows says what the channel is.
+     */
+    @SuppressWarnings("unchecked")
+    private void applyChannelFlag(StreamLog.Event event, Map<String, Object> obj) {
+      var raised =
+          switch (event.type()) {
+            case MESSAGE_ADDED -> !personId.equals(obj.get("author"));
+            case THREAD_ADDED ->
+                obj.containsKey("last_read_seq")
+                    && ((Number) ((Map<String, Object>) obj.get("last")).get("seq")).longValue()
+                        > ((Number) obj.get("last_read_seq")).longValue();
+            default -> false;
+          };
+      if (raised) {
+        toldUnread.put(event.channelId(), true);
+      }
+      if (event.type() == StreamLog.EventType.CHANNEL_CHANGED
+          && Boolean.FALSE.equals(obj.get("unread"))) {
+        toldUnread.put(event.channelId(), false);
+      }
+      if (event.type() == StreamLog.EventType.THREAD_READ
+          || event.type() == StreamLog.EventType.THREAD_REMOVED) {
+        var channel = (Map<String, Object>) obj.get("channel");
+        assertEquals(event.channelId(), channel.get("id"), label + ": the channel of its flag");
+        toldUnread.put(event.channelId(), (Boolean) channel.get("unread"));
+      }
     }
 
     private static LocalThread localThreadOf(ThreadStore.Thread t) {
@@ -393,6 +429,7 @@ class StreamModelTest {
     private void dropChannel(String chId) {
       localChannels.remove(chId);
       channelHydratedAt.remove(chId);
+      toldUnread.remove(chId);
       localMembers.remove(chId);
       var threadIds =
           localThreads.values().stream()
@@ -528,6 +565,12 @@ class StreamModelTest {
             c.id(), new ChannelStore.Channel(c.id(), c.name(), c.agentsPaused(), unread));
       }
       assertEquals(expectedChannels, actualChannels, label + " channels & derived unread");
+      var freshUnread = new TreeMap<String, Boolean>();
+      me.channels().forEach(c -> freshUnread.put(c.id(), c.unread()));
+      assertEquals(
+          freshUnread,
+          new TreeMap<>(toldUnread),
+          label + " channels' unread as the stream told it");
 
       for (var chId : expectedChannels.keySet()) {
         var expectedMembers =

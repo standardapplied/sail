@@ -68,7 +68,6 @@ class ReadStateModelTest {
   private ThreadStore threads;
   private int world;
   private final List<StreamLog.Event> heard = new ArrayList<>();
-  private final Map<String, Boolean> answered = new HashMap<>();
 
   @BeforeEach
   void setUp() {
@@ -256,11 +255,16 @@ class ReadStateModelTest {
     String createThread(String actor, ThreadStore.Visibility visibility) {
       var mentions = names % 4 == 0 ? List.of(AGENTS.get(names % 8 / 4)) : List.<String>of();
       said.add(name(actor) + " starts a " + visibility.wire() + " thread mentioning " + mentions);
-      var thread =
-          threads
-              .createThread(actor, channel, "t" + names++, "", "first", visibility, mentions)
-              .value()
-              .id();
+      var clientId = "t" + names++;
+      var started =
+          channels.flagged(
+              actor,
+              () ->
+                  threads.createThread(actor, channel, clientId, "", "first", visibility, mentions),
+              made -> made.value().id());
+      assertEquals(channel, started.channelId());
+      assertAnswered(actor, started.unread());
+      var thread = started.answer().value().id();
       mentions.forEach(agent -> agents.put(thread, agent));
       order.add(thread);
       restricted.put(thread, visibility == ThreadStore.Visibility.RESTRICTED);
@@ -278,10 +282,29 @@ class ReadStateModelTest {
 
     void post(String actor, String thread, List<String> mentions) {
       said.add(name(actor) + " posts in thread " + order.indexOf(thread) + " mentions " + mentions);
-      threads.postMessage(
-          actor, thread, "m" + names++, "more", ThreadStore.ReplyWhen.NOW, mentions);
+      var hadMoreToRead = read.get(actor).getOrDefault(thread, 0L) < lengths.get(thread);
+      var heardBefore = heard.size();
+      var clientId = "m" + names++;
+      var posted =
+          channels.flagged(
+              actor,
+              () ->
+                  threads.postMessage(
+                      actor, thread, clientId, "more", ThreadStore.ReplyWhen.NOW, mentions),
+              made -> made.value().threadId());
+      assertEquals(channel, posted.channelId());
+      assertAnswered(actor, posted.unread());
       lengths.merge(thread, 1L, Long::sum);
       read.get(actor).put(thread, lengths.get(thread));
+      var sent = heard.subList(heardBefore, heard.size());
+      assertEquals(
+          sent.getFirst().seq(),
+          posted.answer().value().event(),
+          "the message answers the cursor of its own message.added");
+      assertEquals(
+          hadMoreToRead ? 1L : 0L,
+          sent.stream().filter(e -> e.type() == StreamLog.EventType.THREAD_READ).count(),
+          name(actor) + "'s other devices are told the post read the thread only when it did");
     }
 
     void addAgent(String actor, String thread, String agent) {
@@ -305,7 +328,7 @@ class ReadStateModelTest {
 
     void readThread(String actor, String thread, long seq) {
       said.add(name(actor) + " reads thread " + order.indexOf(thread) + " to " + seq);
-      answered.put(actor, channels.readThread(actor, thread, seq).value().channelUnread());
+      assertAnswered(actor, channels.readThread(actor, thread, seq).value().channelUnread());
       read.get(actor).merge(thread, seq, Math::max);
     }
 
@@ -380,28 +403,34 @@ class ReadStateModelTest {
     }
 
     /**
-     * The {@code channel.unread} the call just made carried, in the answer to a thread's read and
-     * in each {@code thread.read} and {@code thread.removed} it sent, against a fresh read of that
-     * person's channels.
+     * The {@code channel.unread} each {@code thread.read} and {@code thread.removed} the call just
+     * made sent carried, against a fresh read of that person's channels; what its answer carried
+     * was held to the same as it was answered.
      */
     @SuppressWarnings("unchecked")
     private void checkCarried(String when) {
-      answered.forEach(
-          (person, unread) ->
-              assertEquals(unreadNow(person), unread, when + ": the answer to " + name(person)));
-      answered.clear();
       for (var event : heard) {
         if (event.type() != StreamLog.EventType.THREAD_READ
             && event.type() != StreamLog.EventType.THREAD_REMOVED) {
           continue;
         }
         var thread = (Map<String, Object>) YamlUtil.parseMap(event.payload()).get("object");
+        if (event.type() == StreamLog.EventType.THREAD_READ) {
+          assertEquals(
+              read.get(event.personId()).get(event.threadId()),
+              ((Number) thread.get("last_read_seq")).longValue(),
+              when + ": the mark in the thread.read sent to " + name(event.personId()));
+        }
         assertEquals(
             Map.of("id", channel, "unread", unreadNow(event.personId())),
             thread.get("channel"),
             when + ": the " + event.type().wire() + " sent to " + name(event.personId()));
       }
       heard.clear();
+    }
+
+    private void assertAnswered(String person, boolean unread) {
+      assertEquals(unreadNow(person), unread, "the channel's flag answered to " + name(person));
     }
 
     private boolean unreadNow(String person) {

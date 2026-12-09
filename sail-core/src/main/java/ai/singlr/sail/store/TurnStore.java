@@ -702,11 +702,11 @@ public final class TurnStore {
                   null,
                   null,
                   null,
-                  null);
+                  null,
+                  0L);
           var audience =
               StreamLog.Audience.thread(thread.channelId(), threadId, thread.restrictedTo());
-          MessageWrite.into(db, streamLog, audience, message);
-          return Optional.of(message);
+          return Optional.of(MessageWrite.into(db, streamLog, audience, message));
         });
   }
 
@@ -743,7 +743,8 @@ public final class TurnStore {
               null,
               open.turn(),
               null,
-              null));
+              null,
+              0L));
     }
     if (folded.steps() > 0L) {
       nextSeq++;
@@ -768,7 +769,8 @@ public final class TurnStore {
               null,
               open.turn(),
               folded.steps(),
-              seconds));
+              seconds,
+              0L));
     }
     for (var noteText : folded.notes()) {
       nextSeq++;
@@ -789,7 +791,8 @@ public final class TurnStore {
               null,
               open.turn(),
               null,
-              null));
+              null,
+              0L));
     }
   }
 

@@ -29,13 +29,20 @@ import org.junit.jupiter.api.Timeout;
 
 class MessagingCeilingsTest {
 
-  static final long POST_MESSAGE_STATEMENTS = 10L;
-  static final long CREATE_THREAD_STATEMENTS = 13L;
+  static final long POST_MESSAGE_STATEMENTS = 11L;
+
+  /**
+   * What a post adds when its author had not read the thread to its end: the thread as they now see
+   * it, their channel's flag, and the {@code thread.read} that tells their other devices.
+   */
+  static final long POST_READING_MORE_STATEMENTS = 3L;
+
+  static final long CREATE_THREAD_STATEMENTS = 14L;
   static final long ADD_RESTRICTED_PARTICIPANT_STATEMENTS = 11L;
   static final long ADD_PARTICIPANT_STATEMENTS = 7L;
-  static final long POST_MENTION_MEMBERS_STATEMENTS = 11L;
-  static final long POST_AGENT_JOIN_STATEMENTS = 16L;
-  static final long POST_AGENT_PRESENT_STATEMENTS = 13L;
+  static final long POST_MENTION_MEMBERS_STATEMENTS = 12L;
+  static final long POST_AGENT_JOIN_STATEMENTS = 17L;
+  static final long POST_AGENT_PRESENT_STATEMENTS = 14L;
   static final long ADD_AGENT_STATEMENTS = 9L;
   static final long REMOVE_AGENT_STATEMENTS = 7L;
   static final long SET_DIRECT_STATEMENTS = 7L;
@@ -51,7 +58,7 @@ class MessagingCeilingsTest {
   static final long TURN_WAITING_STATEMENTS = 5L;
   static final long TURN_CLAIM_STATEMENTS = 9L;
   static final long TURN_OPENED_STATEMENTS = 4L;
-  static final long TURN_CLOSED_TEXT_AND_STEPS_STATEMENTS = 17L;
+  static final long TURN_CLOSED_TEXT_AND_STEPS_STATEMENTS = 19L;
   static final long TURN_UNOWNED_STATEMENTS = 4L;
   static final long TURN_STEPS_OF_STATEMENTS = 5L;
 
@@ -133,9 +140,18 @@ class MessagingCeilingsTest {
             .postMessage(
                 ada, thread.id(), "m-large", "after 5000", ThreadStore.ReplyWhen.NOW, List.of())
             .value();
-    assertEquals(POST_MESSAGE_STATEMENTS, db.statements() - beforeLarge);
+    assertEquals(
+        POST_MESSAGE_STATEMENTS + POST_READING_MORE_STATEMENTS,
+        db.statements() - beforeLarge,
+        "ada had read 2 of the 5,000: her post reads the rest and tells her other devices");
     assertEquals(5_001L, posted.seq());
-    assertEquals(eventsBeforeLarge + 1, eventCount());
+    assertEquals(eventsBeforeLarge + 2, eventCount());
+
+    var beforeRead = db.statements();
+    threads.postMessage(
+        ada, thread.id(), "m-read", "after 5001", ThreadStore.ReplyWhen.NOW, List.of());
+    assertEquals(POST_MESSAGE_STATEMENTS, db.statements() - beforeRead);
+    assertEquals(eventsBeforeLarge + 3, eventCount(), "read to the end: no thread.read");
 
     var restricted =
         threads
@@ -778,6 +794,8 @@ class MessagingCeilingsTest {
 
     bulk(open.id(), threads.thread(ada, open.id()).value().last().seq() + 1L, 5_001L);
     bulk(secret.id(), threads.thread(ada, secret.id()).value().last().seq() + 1L, 5_001L);
+    channels.readThread(ada, open.id(), 5_001L);
+    channels.readThread(ada, secret.id(), 5_001L);
     assertAgentCeilings(open.id(), secret.id(), "large");
 
     var activeMembersPlan =

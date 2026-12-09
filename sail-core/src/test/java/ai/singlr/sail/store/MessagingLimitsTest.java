@@ -335,7 +335,8 @@ class MessagingLimitsTest {
             null,
             null,
             null,
-            null);
+            null,
+            0L);
     var encoded = YamlUtil.parseMap(YamlUtil.dumpJson(StreamLog.messageObject(msgNoText)));
     assertEquals(false, encoded.containsKey("client_id"));
     assertEquals(false, encoded.containsKey("text"));
@@ -356,7 +357,8 @@ class MessagingLimitsTest {
             ThreadStore.ReplyWhen.NOW,
             null,
             null,
-            null);
+            null,
+            0L);
     var encodedWithMentions =
         YamlUtil.parseMap(YamlUtil.dumpJson(StreamLog.messageObject(msgWithMentions)));
     assertEquals(List.of("fde_b", "claude-code"), encodedWithMentions.get("mentions"));
@@ -375,7 +377,8 @@ class MessagingLimitsTest {
             null,
             4L,
             7L,
-            19L);
+            19L,
+            0L);
     var encodedSteps = YamlUtil.parseMap(YamlUtil.dumpJson(StreamLog.messageObject(stepsMsg)));
     assertEquals(stepsThreadId + ".4", encodedSteps.get("turn_id"));
     assertEquals(false, encodedSteps.containsKey("text"));

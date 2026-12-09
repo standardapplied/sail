@@ -21,6 +21,10 @@
         "for_person": "fde_00000000000000000000000000000001",
         "id": "claude-code"
       },
+      "channel": {
+        "id": "00000000-0000-7000-8000-000000000005",
+        "unread": false
+      },
       "channel_id": "00000000-0000-7000-8000-000000000005",
       "client_id": "th-agent-1",
       "computer": {

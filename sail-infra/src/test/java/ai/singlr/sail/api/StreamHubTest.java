@@ -45,7 +45,7 @@ import org.junit.jupiter.api.Timeout;
 class StreamHubTest {
 
   private static final long OPEN_STATEMENTS = 5L;
-  private static final long POST_MESSAGE_STATEMENTS = 10L;
+  private static final long POST_MESSAGE_STATEMENTS = 11L;
 
   private static final String CREDENTIAL = "credential";
   private static final Duration WAIT = Duration.ofSeconds(10);

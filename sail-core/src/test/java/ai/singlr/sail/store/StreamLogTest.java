@@ -341,9 +341,13 @@ class StreamLogTest {
     published.clear();
     threads.postMessage(
         bob, secret.id(), "m2", "secret reply", ThreadStore.ReplyWhen.NOW, List.of());
-    assertEquals(1, published.size());
+    assertEquals(
+        List.of(StreamLog.EventType.MESSAGE_ADDED, StreamLog.EventType.THREAD_READ),
+        published.stream().map(item -> item.event().type()).toList(),
+        "bob had not read the thread he was added to: his other devices are told his post read it");
     assertEquals(
         StreamLog.Audience.thread(ch.id(), secret.id(), both), published.getFirst().audience());
+    assertEquals(StreamLog.Audience.person(ch.id(), secret.id(), bob), published.get(1).audience());
 
     published.clear();
     threads.removeParticipant(ada, secret.id(), bob);

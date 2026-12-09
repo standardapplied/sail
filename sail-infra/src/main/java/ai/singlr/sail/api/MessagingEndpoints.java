@@ -112,19 +112,24 @@ final class MessagingEndpoints {
   ApiResponse createThread(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
     var body = MessagingRequest.createThread(JsonBody.readMap(exchange));
-    var result =
-        threads.createThread(
+    var started =
+        channels.flagged(
             personId,
-            params.get("channel"),
-            body.clientId(),
-            body.title(),
-            body.text(),
-            body.visibility(),
-            body.mentions());
+            () ->
+                threads.createThread(
+                    personId,
+                    params.get("channel"),
+                    body.clientId(),
+                    body.title(),
+                    body.text(),
+                    body.visibility(),
+                    body.mentions()),
+            made -> made.value().id());
+    var result = started.answer();
     if (result.value().agent() != null) {
       turns.posted(result.value().id(), personId, false);
     }
-    return MessagingViews.thread(result);
+    return MessagingViews.thread(started);
   }
 
   ApiResponse addParticipant(String personId, HttpExchange exchange, Map<String, String> params)
@@ -190,19 +195,24 @@ final class MessagingEndpoints {
   ApiResponse postMessage(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
     var body = MessagingRequest.postMessage(JsonBody.readMap(exchange));
-    var result =
-        threads.postMessage(
+    var posted =
+        channels.flagged(
             personId,
-            params.get("thread"),
-            body.clientId(),
-            body.text(),
-            body.when(),
-            body.mentions());
+            () ->
+                threads.postMessage(
+                    personId,
+                    params.get("thread"),
+                    body.clientId(),
+                    body.text(),
+                    body.when(),
+                    body.mentions()),
+            made -> made.value().threadId());
+    var result = posted.answer();
     turns.posted(
         result.value().threadId(),
         personId,
         result.created() && body.when() == ThreadStore.ReplyWhen.NOW);
-    return MessagingViews.message(result);
+    return MessagingViews.message(posted);
   }
 
   static String personId(FdeStore fdes) {

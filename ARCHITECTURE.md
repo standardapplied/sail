@@ -6329,7 +6329,7 @@ whose thread carries `activity` (`channel-threads`, `thread-created`, `thread-pa
 | `POST /v1/channels/{c}:read` | the channel; every thread the caller sees in it is read, stored as one mark |
 | `GET` · `POST {id}` · `DELETE …/{id}` `/v1/channels/{c}/members` | the members, those who left included (`left`), followed by one `kind: "agent"` member (`harness: <id>`, `left: false`) for each agent the channel offers; `201` the member; `204`. Any member adds a person; a person removes themself and only the channel's creator removes someone else (`403`), until channels have admins. A removal marks, never deletes; the last member cannot leave (`409`) |
 | `GET /v1/channels/{c}/threads?before=&limit=` | a page, newest activity first, and `next` when there is more |
-| `POST /v1/channels/{c}/threads` `{client_id, title?, text, visibility?, mentions?}` | `201` the thread; it, its first message and any agent joined by a mention are one transaction |
+| `POST /v1/channels/{c}/threads` `{client_id, title?, text, visibility?, mentions?}` | `201` the thread, with `channel: {id, unread}` as a post answers it; it, its first message and any agent joined by a mention are one transaction |
 | `POST {id}` · `DELETE …/{id}` `/v1/threads/{t}/participants` | the thread; its owner cannot be removed (`409`) |
 | `POST {id}` · `DELETE …/{id}` `/v1/threads/{t}/agents` | the thread; anyone who may post adds an offered agent (`409` if another is already taking part), and only the thread's owner removes its agent (`403`); neither moves `activity` |
 | `PUT /v1/threads/{t}/direct` `{direct}` | the thread; only the thread's owner sets `direct` (`owner` or `participants`, `403` otherwise); does not move `activity` |
@@ -6337,7 +6337,7 @@ whose thread carries `activity` (`channel-threads`, `thread-created`, `thread-pa
 | `POST /v1/threads/{t}:interrupt` | the thread; stops the open turn asynchronously when the caller may direct (`403` otherwise while an agent is taking part; no-op with no agent or no open turn); no body or query |
 | `GET /v1/threads/{t}` | one thread as the caller sees it, with their `last_read_seq`, its open `turn` (with `words` and `next_index` while this server holds them) and `Seq` header |
 | `GET /v1/threads/{t}/messages?before_seq=&limit=` | a page, newest first, and the caller's `last_read_seq` of the thread: the value `GET /v1/threads/{t}` answers, the channel's read counted in, read in the page's snapshot with its `Seq` |
-| `POST /v1/threads/{t}/messages` `{client_id, text, when, mentions?}` | `201` the message; any agent joined by a mention joins in the same transaction; a newly created message with `when: "now"` from someone who may direct stops an open turn (from anyone else it stores normally and interrupts nothing) |
+| `POST /v1/threads/{t}/messages` `{client_id, text, when, mentions?}` | `201` the message, with `channel: {id, unread}`: the caller's channel once the post has read the thread for them; any agent joined by a mention joins in the same transaction; a newly created message with `when: "now"` from someone who may direct stops an open turn (from anyone else it stores normally and interrupts nothing) |
 | `GET /v1/threads/{t}/steps/{message}?after=` | `{"items", "next"?}` with `Seq` header read in the same snapshot as `TurnStore.stepsOf`: one page of the turn's chat items as `ChatLog.wire` formats them; `404` when the thread is invisible, the message is not a `steps` message of this thread, or its chat log is no longer kept |
 
 Every answer but a refusal carries the header `Seq`, the newest `stream_events.seq`
@@ -6567,7 +6567,12 @@ model's, a page of the thread's messages among them. Every channel read in it is
 page reads of each thread, and a device that keeps the answer of the newest `Seq` holds the thread
 read in whichever of the six orders the three answers arrive. The `channel.unread` a call
 carried, in the answer to a thread's read and in every `thread.read` and `thread.removed` it sent,
-is held to a fresh read of that person's channels. A failure prints its seed and the calls made.
+is held to a fresh read of that person's channels, and so is the flag a post and a new thread
+answer. A post sends its author a `thread.read` exactly when they had more of the thread to read
+than the post itself. `StreamModelTest` holds every device of every person to the same: each keeps
+its channels' flags only from what the stream tells it (it never works one out from its threads),
+and at the end of every seed they are what a fresh read gives. A failure prints its seed and the
+calls made.
 
 ### The stream
 
@@ -6643,7 +6648,14 @@ nor `unread`) are `message.added`, `thread.added` for a new thread, `thread.chan
 person's devices) are `thread.read`, the channel-read's `channel.changed` (`unread: false`),
 `channel.added`, `channel.removed`, the `thread.added` sent to a person added to a restricted
 thread (carrying their `last_read_seq`), and the `thread.removed` sent to a person removed from
-one. A `thread.read` and a `thread.removed` carry `channel: {id, unread}` in their thread
+one. Every message object carries `event`, the position of its own `message.added` (stored as
+`messages.event`): in the stream, where it equals the frame's `id`, in a page, and in the answer
+to a post, where a post sent again answers the first post's while its `Seq` is the position as it
+stands. A post reads its thread for its author: the device that posted is told by the answer, and
+when the post read more than itself the author's other devices are told by a personal
+`thread.read` in the same transaction (`ThreadStore.tellAuthorsDevicesTheyRead`); when the author
+had read to the end none is sent, since the shared `message.added` they wrote says all there is
+and their channel's flag did not move. A `thread.read` and a `thread.removed` carry `channel: {id, unread}` in their thread
 (`StreamLog.withChannel`), as the answer to a thread's read does: the channel's flag of the one
 person they are told to, as `GET /v1/me` would answer it, read in the transaction after the read
 is stored or the participation deleted (`MessagingAccess.channelUnread`). A person does not hold
@@ -6830,11 +6842,11 @@ read from the plans of the very SQL the stores run (`MessagingCeilingsTest`, `St
 
 | Call | Statements | Held to |
 |---|---|---|
-| post a message | 10 | one write transaction; the same on a thread of 2 and of 5,001 messages, for channel-visible and restricted threads, with a hub listening and connections open; no scan; `messages` read only through the `client_id` index; the event row and publication gone with a rolled-back post |
-| post a message mentioning 2 active members | 11 | one extra `json_each` membership query; the same on a thread of 2 and of 5,001 messages; no scan |
-| post a message mentioning an agent that joins | 16 | adds the offered-agent lookup, `threads` update and `thread.changed` event in the same transaction; the same on 2 and 5,001 messages; no scan |
-| post a message mentioning the agent already taking part | 13 | the same on 2 and 5,001 messages; no scan |
-| start a thread | 13 | one of them reads the position its `thread.added` carries as `activity` (`StreamLog.appendMoving`); the same after 0 and 40 earlier threads |
+| post a message | 11, and 12 with the caller's channel flag the route adds (`ChannelStore.flagged`, one keyed read that finds the thread's channel and its flag); 3 more when its author had not read the thread to its end (the thread as they now see it, their channel's flag, the `thread.read` for their other devices) | one of them reads the position the message carries as `event` (`StreamLog.appendMoving`); one write transaction; the same on a thread of 2 and of 5,001 messages, for channel-visible and restricted threads, with a hub listening and connections open; no scan; `messages` read only through the `client_id` index; the event row and publication gone with a rolled-back post |
+| post a message mentioning 2 active members | 12 | one extra `json_each` membership query; the same on a thread of 2 and of 5,001 messages; no scan |
+| post a message mentioning an agent that joins | 17 | adds the offered-agent lookup, `threads` update and `thread.changed` event in the same transaction; the same on 2 and 5,001 messages; no scan |
+| post a message mentioning the agent already taking part | 14 | the same on 2 and 5,001 messages; no scan |
+| start a thread | 14, and 15 with the caller's channel flag the route adds | two of them read the positions its `thread.added` carries as `activity` and its first message as `event` (`StreamLog.appendMoving`); the same after 0 and 40 earlier threads |
 | add someone to a restricted thread | 11 | one of them reads the position its `thread.changed` carries; a channel-visible thread's takes 7 |
 | `addAgent` | 9 | the same on 2 and 5,001 messages; no scan |
 | `removeAgent` | 7 | the same on 2 and 5,001 messages; no scan |
@@ -6852,11 +6864,11 @@ read from the plans of the very SQL the stores run (`MessagingCeilingsTest`, `St
 | `StreamLog.page` | 1 | the same on a log of 10 and of 5,000 rows; searches `stream_events` by integer primary key range (`STREAM_PAGE` span) and checks `channel_members`, `threads` and `thread_participants` by key; no scan, no sort (`StreamLogTest`) |
 | reconnect with a recent cursor (`after = position - 3`) | 7 (`open`, 1 page, the floor asked again) | sends exactly 3 events on a log of thousands (`StreamHubTest`) |
 | remove a person from the roster | 12 + 1 for each channel they are an active member of | 12 in no channel, 15 in 3, 52 in 40; the same 15 with 2,000 members and 2,000 messages in each of the 3; the memberships read by key with no scan (`MessagingCeilingsTest`) |
-| stream fan-out of one post | 10 statements (`postMessage`), `hub.offered()` +3 | with 500 connections in other channels and 3 in this one, for both channel-visible and restricted threads; rolled-back write publishes nothing (`StreamHubTest`) |
+| stream fan-out of one post | 11 statements (`postMessage`), `hub.offered()` +3 | with 500 connections in other channels and 3 in this one, for both channel-visible and restricted threads; rolled-back write publishes nothing (`StreamHubTest`) |
 | `TurnStore.waiting` | 5 | the same on 2 and 5,001 messages and 2,000 chat items; reads messages by primary key range, no scan, no sort |
 | `TurnStore.claim` | 9 | one write transaction; the same on 2 and 5,001 messages; no scan |
 | `TurnStore.opened` | 4 | one write transaction; the same regardless of history or chat log size |
-| `TurnStore.closed` (text and steps) | 17 | one write transaction; folds `chat_items` through `idx_chat_items_kind` with no scan and no sort; the same on 2 and 5,001 messages and 2,000 earlier chat items |
+| `TurnStore.closed` (text and steps) | 19 | two of them read the position each of its two messages carries as `event`; one write transaction; folds `chat_items` through `idx_chat_items_kind` with no scan and no sort; the same on 2 and 5,001 messages and 2,000 earlier chat items |
 | `TurnStore.unowned` | 4 | one read snapshot; walks only `idx_thread_turns_open` and `idx_chat_sessions_thread`; no table scan, no sort |
 | `TurnStore.stepsOf` | 5 | one read snapshot (access check, keyed `STEPS_OF_SQL` lookup and `position()` for the `Seq` header); no scan, no sort |
 

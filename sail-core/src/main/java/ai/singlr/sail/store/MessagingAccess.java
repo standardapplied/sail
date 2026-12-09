@@ -19,7 +19,12 @@ public final class MessagingAccess {
 
   record ChannelAccess(String channelId, String channelName, long readThrough, String createdBy) {}
 
-  record ThreadAccess(String channelId, long lastSeq, List<String> restrictedTo, String agent) {}
+  /**
+   * What a post needs of the thread it is made in. {@code unread} is whether the caller has yet to
+   * read the thread to its end.
+   */
+  record ThreadAccess(
+      String channelId, long lastSeq, List<String> restrictedTo, String agent, boolean unread) {}
 
   record DirectAccess(
       String agent, ThreadStore.Direct direct, boolean callerIsOwner, boolean ownerActs) {
@@ -183,7 +188,9 @@ public final class MessagingAccess {
   static final String THREAD_ACCESS_SQL =
       "SELECT t.channel_id, t.last_seq, "
           + RESTRICTED_PARTICIPANTS_SQL
-          + ", t.agent "
+          + ", t.agent, (t.activity > m.read_through AND "
+          + unread("?2", "m.read_through")
+          + ") "
           + MEMBER_OF_THREADS_CHANNEL;
 
   static final String THREAD_AUDIENCE_SQL =
@@ -256,7 +263,11 @@ public final class MessagingAccess {
             THREAD_ACCESS_SQL,
             row ->
                 new ThreadAccess(
-                    row.text(0), row.integer(1), parseRestrictedTo(row.text(2)), row.text(3)),
+                    row.text(0),
+                    row.integer(1),
+                    parseRestrictedTo(row.text(2)),
+                    row.text(3),
+                    row.integer(4) != 0),
             threadId,
             personId)
         .orElseThrow(MessagingNotFoundException::thread);

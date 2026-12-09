@@ -83,8 +83,9 @@ final class MessagingViews {
     return positioned(body, positioned.seq());
   }
 
-  static ApiResponse thread(Created<ThreadStore.Thread> result) {
-    return created(StreamLog.threadObject(result.value(), true), result);
+  static ApiResponse thread(ChannelStore.Flagged<Created<ThreadStore.Thread>> started) {
+    var result = started.answer();
+    return created(flagged(StreamLog.threadObject(result.value(), true), started), result);
   }
 
   static ApiResponse threadRead(Positioned<ChannelStore.ThreadRead> positioned) {
@@ -99,8 +100,14 @@ final class MessagingViews {
     return positioned(body, positioned.seq());
   }
 
-  static ApiResponse message(Created<ThreadStore.Message> result) {
-    return created(StreamLog.messageObject(result.value()), result);
+  static ApiResponse message(ChannelStore.Flagged<Created<ThreadStore.Message>> posted) {
+    var result = posted.answer();
+    return created(flagged(StreamLog.messageObject(result.value()), posted), result);
+  }
+
+  private static Map<String, Object> flagged(
+      Map<String, Object> object, ChannelStore.Flagged<?> flagged) {
+    return StreamLog.withChannel(object, flagged.channelId(), flagged.unread());
   }
 
   static ApiResponse steps(ThreadTurns.Steps steps) {

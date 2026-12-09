@@ -262,15 +262,24 @@ class MentionsTest {
             List.of(ada, "claude-code"));
     assertTrue(joinPost.created());
     assertEquals(List.of(ada, "claude-code"), joinPost.value().mentions());
-    assertEquals(eventsBeforeJoin + 2, ChannelStoreTest.eventCount(db));
+    assertEquals(eventsBeforeJoin + 3, ChannelStoreTest.eventCount(db));
 
     var events = ChannelStoreTest.readEvents(db);
-    var msgEvent = events.get(events.size() - 2);
-    var changedEvent = events.getLast();
+    var msgEvent = events.get(events.size() - 3);
+    var changedEvent = events.get(events.size() - 2);
+    var readEvent = events.getLast();
     assertEquals("message.added", msgEvent.get("type"));
     assertNull(msgEvent.get("person_id"));
     assertEquals("thread.changed", changedEvent.get("type"));
     assertNull(changedEvent.get("person_id"));
+    assertEquals("thread.read", readEvent.get("type"), "bob had not read the opening message");
+    assertEquals(bob, readEvent.get("person_id"));
+    @SuppressWarnings("unchecked")
+    var readObj =
+        (Map<String, Object>) YamlUtil.parseMap((String) readEvent.get("payload")).get("object");
+    assertEquals(2, readObj.get("last_read_seq"));
+    assertEquals(Map.of("id", channelId, "unread", false), readObj.get("channel"));
+    assertEquals("claude-code", ((Map<?, ?>) readObj.get("agent")).get("id"));
 
     @SuppressWarnings("unchecked")
     var msgObj =

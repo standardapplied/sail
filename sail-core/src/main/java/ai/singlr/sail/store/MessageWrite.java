@@ -17,17 +17,18 @@ final class MessageWrite {
   /**
    * Appends {@code message}'s {@code message.added} for {@code audience}, moves its thread's {@code
    * last} and {@code activity} to it (a message with no text keeps the preview the thread had) and
-   * inserts its row; returns the event's position, the thread's new {@code activity}. Whoever acts
-   * for a person writes that person's read state beside it; an agent has none.
+   * inserts its row; returns the message as it was told, at the event's position, which is its
+   * {@code event} and the thread's new {@code activity}. Whoever acts for a person writes that
+   * person's read state beside it; an agent has none.
    */
-  static long into(
+  static ThreadStore.Message into(
       Sqlite db, StreamLog streamLog, StreamLog.Audience audience, ThreadStore.Message message) {
     var preview = message.text() == null ? null : MessagingLimits.preview(message.text());
     var activity =
-        streamLog.append(
+        streamLog.appendMoving(
             audience,
             StreamLog.EventType.MESSAGE_ADDED,
-            StreamLog.messageObject(message),
+            event -> StreamLog.messageObject(message.at(event)),
             message.at());
     db.execute(
         ThreadStore.UPDATE_THREAD_LAST_SQL,
@@ -52,6 +53,6 @@ final class MessageWrite {
         message.turn(),
         message.steps(),
         message.seconds());
-    return activity;
+    return message.at(activity);
   }
 }

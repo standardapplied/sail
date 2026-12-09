@@ -265,6 +265,7 @@ final class TurnModelDevice {
     var tid = obj.get("id").toString();
     var existing = localThreads.get(tid);
     var normalized = new LinkedHashMap<>(normalize(obj));
+    normalized.remove("channel");
     if (!normalized.containsKey("last_read_seq")) {
       assertFalse(requireReadSeq, "thread.read must carry last_read_seq");
       normalized.put("last_read_seq", existing == null ? 0L : existing.get("last_read_seq"));

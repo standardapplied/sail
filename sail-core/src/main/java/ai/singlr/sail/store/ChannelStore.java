@@ -14,6 +14,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /**
@@ -70,16 +72,28 @@ public final class ChannelStore {
       WHERE m.member_id = ?1 AND m.left_at IS NULL
       ORDER BY c.name""";
 
-  static final String CHANNEL_UNREAD_SQL =
-      """
-      SELECT EXISTS (
-          SELECT 1
-          FROM threads t
-          JOIN channel_members m ON m.channel_id = t.channel_id AND m.member_id = ?2
-          WHERE t.channel_id = ?1 AND t.activity > m.unread_above AND
-      """
-          + MessagingAccess.unread("?2", "m.read_through")
-          + ")";
+  static final String CHANNEL_UNREAD_SQL = "SELECT " + unreadIn("?1");
+
+  /** The channel of thread {@code ?1}, and whether it is unread for the member {@code ?2} names. */
+  static final String THREADS_CHANNEL_UNREAD_SQL =
+      "SELECT o.channel_id, " + unreadIn("o.channel_id") + " FROM threads o WHERE o.id = ?1";
+
+  /**
+   * Whether the channel {@code channel} names holds a thread the member {@code ?2} names sees and
+   * has not read to its end, searched from their bound ({@code unread_above}).
+   */
+  private static String unreadIn(String channel) {
+    return """
+        EXISTS (
+            SELECT 1
+            FROM threads t
+            JOIN channel_members m ON m.channel_id = t.channel_id AND m.member_id = ?2
+            WHERE t.channel_id = %s AND t.activity > m.unread_above AND
+        """
+            .formatted(channel)
+        + MessagingAccess.unread("?2", "m.read_through")
+        + ")";
+  }
 
   /**
    * Writes down how far the member {@code ?2} names has read each restricted thread of the channel
@@ -119,6 +133,12 @@ public final class ChannelStore {
    * something they have not read, both as they are once the read is stored.
    */
   public record ThreadRead(ThreadStore.Thread thread, boolean channelUnread) {}
+
+  /**
+   * What a command answered, with its caller's own flag of the channel it was made in as the flag
+   * is once the command is done.
+   */
+  public record Flagged<T>(T answer, String channelId, boolean unread) {}
 
   private final Sqlite db;
   private final StreamLog streamLog;
@@ -354,6 +374,27 @@ public final class ChannelStore {
                   DateTimeUtils.now());
           db.execute(UPDATE_READ_THROUGH_SQL, channelId, personId, eventSeq);
           return new Positioned<>(channel, streamLog.position());
+        });
+  }
+
+  /**
+   * Runs {@code command}, a post by {@code personId} in the thread {@code threadOf} names of its
+   * answer, and reads in the same transaction, after it, whether that thread's channel is still
+   * unread for them: a post reads its thread for its author, which may have been the channel's last
+   * unread one.
+   */
+  public <T> Flagged<T> flagged(
+      String personId, Supplier<T> command, Function<T, String> threadOf) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    return db.transaction(
+        () -> {
+          var answer = command.get();
+          return db.queryOne(
+                  THREADS_CHANNEL_UNREAD_SQL,
+                  row -> new Flagged<>(answer, row.text(0), row.integer(1) != 0),
+                  threadOf.apply(answer),
+                  personId)
+              .orElseThrow();
         });
   }
 

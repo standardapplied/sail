@@ -99,6 +99,29 @@ class CommandPositionTest {
     commands.forEach(this::assertAnswersItsOwnPosition);
   }
 
+  @Test
+  void aPostSentAgainAnswersTheEventOfTheFirstPostAndThePositionAsItStands() {
+    var channel = channels.createChannel(ada, "c-setup", "app").value().id();
+    var open = thread(channel, "t-open", ThreadStore.Visibility.CHANNEL);
+    own.clear();
+
+    var first =
+        threads.postMessage(ada, open, "m-1", "second", ThreadStore.ReplyWhen.NOW, List.of());
+    assertEquals(own.getFirst(), first.value().event(), "the cursor of its own message.added");
+    assertEquals(first.value().event(), first.seq());
+    assertEquals(
+        first.value().event(),
+        threads.messages(ada, open, null, 1).value().messages().getFirst().event(),
+        "a page reads the same cursor");
+
+    threads.postMessage(ada, open, "m-2", "third", ThreadStore.ReplyWhen.NOW, List.of());
+    var again =
+        threads.postMessage(ada, open, "m-1", "second", ThreadStore.ReplyWhen.NOW, List.of());
+    assertEquals(first.value(), again.value(), "the first post, its event with it");
+    assertEquals(log.position(), again.seq());
+    assertTrue(again.seq() > again.value().event());
+  }
+
   private void assertAnswersItsOwnPosition(String name, LongSupplier command) {
     own.clear();
     var before = log.position();

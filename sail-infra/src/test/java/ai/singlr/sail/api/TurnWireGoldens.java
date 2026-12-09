@@ -140,6 +140,10 @@ final class TurnWireGoldens {
             Map.of("client_id", "msg-turn-2", "text", "Re-run the suite.", "when", "now"));
         bench.executor.quiesce();
         assertEquals("message.added", live.nextFrame(WAIT).json().get("type"));
+        assertEquals(
+            "thread.read",
+            live.nextFrame(WAIT).json().get("type"),
+            "the post read the agent's answer for its author: their other devices are told");
         assertEquals("thread.changed", live.nextFrame(WAIT).json().get("type"));
 
         var fake = bench.chat.says(INIT);
