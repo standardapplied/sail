@@ -134,6 +134,8 @@ class MainTest {
     assertFalse(Main.refuses(new String[] {"_pty-host", "--local"}));
     assertFalse(Main.refuses(new String[] {"_pty-child", "--exit", "/tmp/x", "--", "sh"}));
     assertFalse(Main.refuses(new String[] {"_pty-selftest"}));
+    assertFalse(Main.refuses(new String[] {"session", "handover", "/opt/sail"}));
+    assertTrue(Main.refuses(new String[] {"session", "ls"}), "the box's sessions are its owner's");
     assertFalse(Main.refuses(new String[] {"--version"}));
     assertTrue(Main.refuses(new String[] {"_pty-host"}), "the box's own host is root's");
     assertTrue(Main.refuses(new String[] {"spec", "list"}));

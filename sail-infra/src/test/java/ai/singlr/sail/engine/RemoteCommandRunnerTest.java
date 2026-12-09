@@ -171,6 +171,11 @@ class RemoteCommandRunnerTest {
     assertTrue(RemoteCommandRunner.isLocalCommand("_pty-selftest"));
     assertFalse(RemoteCommandRunner.isLocalCommand("_pty-host"), "the server's host is the box's");
     assertFalse(RemoteCommandRunner.isLocalCommand("_pty-host", "--local", "extra"));
+    assertTrue(RemoteCommandRunner.isLocalCommand("session", "handover", "/opt/sail"));
+    assertTrue(RemoteCommandRunner.isLocalCommand("session", "handover"));
+    assertFalse(RemoteCommandRunner.isLocalCommand("session", "ls"), "the server's sessions");
+    assertFalse(RemoteCommandRunner.isLocalCommand("session"));
+    assertFalse(RemoteCommandRunner.isLocalCommand("handover", "session"));
   }
 
   @Test

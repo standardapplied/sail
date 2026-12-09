@@ -18,6 +18,7 @@ import ai.singlr.sail.pty.Locales;
 import ai.singlr.sail.pty.PtyAdmission;
 import ai.singlr.sail.pty.PtyIdentity;
 import java.io.IOException;
+import java.nio.channels.SocketChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Predicate;
+import jdk.net.ExtendedSocketOptions;
 
 /**
  * The terminal host's door on a person's own machine ({@link LocalPtyHost}): its one person, and
@@ -58,17 +60,28 @@ final class LocalPtyAccess implements PtyIdentity.Resolver, PtyAdmission {
   /** What decides a program's character type, the first that is set winning. */
   static final List<String> CHARACTER_TYPE = List.of("LC_ALL", "LC_CTYPE", "LANG");
 
+  /** Names the account that made a connection on the host's socket. */
+  @FunctionalInterface
+  interface Peers {
+    String accountOf(SocketChannel connection) throws IOException;
+  }
+
   private final Account account;
   private final PtyIdentity.Person person;
   private final Map<String, String> environment;
+  private final Peers peers;
 
   /**
    * The door for {@code account}, whose host runs in {@code hostEnvironment} on a system that has
-   * the locales {@code installed} names.
+   * the locales {@code installed} names, and reads who made a connection from {@code peers}.
    */
   LocalPtyAccess(
-      Account account, Map<String, String> hostEnvironment, Predicate<String> installed) {
+      Account account,
+      Map<String, String> hostEnvironment,
+      Predicate<String> installed,
+      Peers peers) {
     this.account = account;
+    this.peers = peers;
     this.person =
         new PtyIdentity.Person(
             new RoleRule(() -> new SyncConfig(null, null, account.name()), null)
@@ -85,7 +98,18 @@ final class LocalPtyAccess implements PtyIdentity.Resolver, PtyAdmission {
 
   /** The door for the account this process runs as, in this process's environment. */
   static LocalPtyAccess here() throws IOException {
-    return new LocalPtyAccess(Account.current(), System.getenv(), Locales::installed);
+    return new LocalPtyAccess(
+        Account.current(), System.getenv(), Locales::installed, LocalPtyAccess::peer);
+  }
+
+  /**
+   * The account that made {@code connection}, as the system recorded it when the connection was
+   * made ({@code SO_PEERCRED} on Linux, {@code getpeereid} on macOS, both through the JDK's {@code
+   * SO_PEERCRED} option): the name the account database gives its user id, as {@link
+   * Account#current} names this process's own.
+   */
+  static String peer(SocketChannel connection) throws IOException {
+    return connection.getOption(ExtendedSocketOptions.SO_PEERCRED).user().getName();
   }
 
   /**
@@ -119,6 +143,23 @@ final class LocalPtyAccess implements PtyIdentity.Resolver, PtyAdmission {
 
   Account account() {
     return account;
+  }
+
+  /**
+   * Only the account the host runs as: the directory's mode already keeps every other account from
+   * the socket, and a connection that reached it all the same is refused here.
+   */
+  @Override
+  public void admit(SocketChannel connection) throws IOException {
+    var peer = peers.accountOf(connection);
+    if (!peer.equals(account.name())) {
+      throw new IOException(
+          "This terminal host serves "
+              + account.name()
+              + " alone, and this connection is "
+              + peer
+              + "'s.");
+    }
   }
 
   @Override

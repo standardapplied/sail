@@ -35,6 +35,7 @@ public final class RemoteCommandRunner {
       Set.of("--version", "-V", "upgrade", "init", "client", "login", "enroll");
   private static final Set<String> MACHINE_VERBS = Set.of("_pty-child", "_pty-selftest");
   private static final List<String> LOCAL_TERMINAL_HOST = List.of("_pty-host", "--local");
+  private static final List<String> LOCAL_HANDOVER = List.of("session", "handover");
   private static final Set<String> INTERACTIVE_COMMANDS = Set.of("shell", "exec");
   private static final Set<List<String>> LOGINS =
       Set.of(List.of("agent", "login"), List.of("git", "login"));
@@ -60,11 +61,12 @@ public final class RemoteCommandRunner {
    *
    * <ul>
    *   <li>Local: {@code --version}, {@code upgrade}, {@code init}, {@code client}, {@code login},
-   *       {@code enroll}, {@code _pty-host --local}, {@code _pty-child}, {@code _pty-selftest} —
-   *       run on the client, not forwarded ({@code login} and {@code enroll} drive the client's
-   *       browser, a loopback callback, and their own SSH tunnel; {@code client} writes this
-   *       machine's client config; the terminal host of this machine, the shim it spawns every
-   *       session under, and the binary's self-test have nothing to do on a server)
+   *       {@code enroll}, {@code _pty-host --local}, {@code session handover}, {@code _pty-child},
+   *       {@code _pty-selftest} — run on the client, not forwarded ({@code login} and {@code
+   *       enroll} drive the client's browser, a loopback callback, and their own SSH tunnel; {@code
+   *       client} writes this machine's client config; the terminal host of this machine, its
+   *       handover to another binary, the shim it spawns every session under, and the binary's
+   *       self-test have nothing to do on a server)
    *   <li>Host-only: {@code host init}, {@code host config} — error with guidance
    *   <li>Everything else: forwarded to the remote host via SSH, as {@code sail@host} when the FDE
    *       gateway accepts the command and as the plain host otherwise
@@ -222,12 +224,16 @@ public final class RemoteCommandRunner {
 
   /**
    * Whether {@code args} name what only this machine can run, whoever else holds its state: its own
-   * terminal host ({@code _pty-host --local}), the shim that host spawns every session under and
-   * the binary's self-test.
+   * terminal host ({@code _pty-host --local}), that host's handover to another binary ({@code
+   * session handover}), the shim that host spawns every session under and the binary's self-test.
    */
   public static boolean runsOnThisMachine(String... args) {
+    var words = List.of(args);
     return args.length > 0
-        && (MACHINE_VERBS.contains(args[0]) || List.of(args).equals(LOCAL_TERMINAL_HOST));
+        && (MACHINE_VERBS.contains(args[0])
+            || words.equals(LOCAL_TERMINAL_HOST)
+            || words.size() >= LOCAL_HANDOVER.size()
+                && words.subList(0, LOCAL_HANDOVER.size()).equals(LOCAL_HANDOVER));
   }
 
   /** Returns the classification of a command for testing. */

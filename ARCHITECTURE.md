@@ -5201,8 +5201,8 @@ interactive session: what the agent may do is the project's to set in its own
 mode the person chooses.
 
 **The terminal host on a person's own machine.** `sail _pty-host --local` (`LocalPtyHost`) is the
-same host wired for the account it runs as, with no server: the native app's launchd agent runs
-it, and a client speaks the same frames to it as to a box. `LocalPtyHostTest` holds each rule
+same host wired for the account it runs as, with no server: the native app starts it, in a
+session of its own, and a client speaks the same frames to it as to a box. `LocalPtyHostTest` holds each rule
 below through the real host on a real unix socket and real ptys; `LocalPtyHostProcessTest` holds
 them of the process an agent runs.
 
@@ -5220,11 +5220,15 @@ them of the process an agent runs.
   created owner-only when absent, must be the person's and open to no one else at all. Otherwise
   the host refuses to start, naming the path, its owner and mode and the fix: `chmod go-w` for a
   home or `~/.sail` others may write, removal for `~/.sail/local`, a link or a file. What the host keeps in
-  `~/.sail/local` (`sessions`, `pty.lock`, `pty.sock`) must then be of its own kind and the
+  `~/.sail/local` (`sessions`, `pty.lock`, `pty.sock`, `new.sock`) must then be of its own kind and the
   person's, read without following a link, or the start names it and says to remove it. A `chmod`
   the host cannot make is an error. There is no TCP door. A blank token is the account's person, resolved as a box's own
   person is (`RoleRule.Credential.box`, with no roster to consult), and every other token is
-  refused. Whoever can open the socket is that person. Attaching, killing and listing ask `Access`
+  refused. The directory's mode keeps every other account from both sockets, and a connection
+  that reached one all the same is refused in words before its hello, or its request, is read: the host
+  asks the system which account made it (`LocalPtyAccess.admit`, the JDK's `SO_PEERCRED` option,
+  which is `SO_PEERCRED` on Linux and `getpeereid` on macOS) and serves only the one it runs as,
+  by the name the account database gives that user id. Attaching, killing and listing ask `Access`
   as the server's host does, and opening asks whether that person operates this machine, so the
   open decision (`openRefusal`) is the server's, unchanged. The one other credential is the
   dispatch token the host mints beside its socket at each start (`pty-dispatch.token`, mode 0600
@@ -5249,25 +5253,60 @@ them of the process an agent runs.
   (`Locales`), else `C.UTF-8` where it has that, else `en_US.UTF-8`, as `LANG` and as each of the others the host
   sets. That is what a terminal emulator's login gives, since a service starts with almost none.
   The shell's own start-up may then set its own, as the person's profile does in any terminal.
-- **L5. Sessions outlive their clients, not their host.** A stop (`SIGTERM`) hangs every
+- **L5. Sessions outlive their clients, and their host's binary.** A stop (`SIGTERM`) hangs every
   session up, reading each terminal to its end, since on macOS a session leader's exit waits for
-  that, and then deletes the sessions' transcripts and sidecars. A new host has a new boot id.
-  With no descriptor store, a restart ends every session; surviving one is a later spec.
+  that, and then deletes the sessions' transcripts and sidecars; the next host has a new boot id.
+  A host is replaced by another binary without ending a session: `sail session handover <binary>`,
+  run through the binary the host is, asks it on a socket of its own beside the terminal's
+  (`~/.sail/local/new.sock`; one line each way, spoken only between a binary and its own host, so
+  no part of the terminal's wire and nothing a client mirrors). The host refuses in words, changing
+  nothing, when a client is attached to any session, and when the binary is not named by its
+  absolute path, is not a file the person owns that no one else may write (read without following
+  a link), or does not answer `--version` with exit 0 within 10 s, which shows this machine runs
+  it. Otherwise it hands its sessions off as the server's host does on a restart
+  (`PtySessionHost.handoff`) and runs the binary in place as `_pty-host --local`
+  (`InPlace.become`, `execve`): the same process and pid, each session's shim still its child, and
+  every descriptor past its standard streams closed but the lock's and each live session's master, which it names to the
+  binary in `SAIL_PTY_HANDED` (`<pid>,<lock>,<session>=<descriptor>,…`, read only by the process it
+  is addressed to and never passed on to a session). The binary adopts them by the server's own
+  path (`adoptInherited`): the same sessions under the same ids and the same boot id, each ring
+  replayed to whoever attaches next, a command's exit status read from its shim's file and the
+  shim collected. What a session printed meanwhile waits in its terminal. An ended session is not
+  carried. If the system will not run the binary, the host says so to whoever asked and runs its
+  own binary again the same way, adopting its sessions back. `sail session handover` exits 0 once
+  the host has let go of its sessions and the system has started the binary as that process,
+  which is serving a moment later, when its socket answers and it has printed its `serving` line;
+  it exits 1 with the host's words otherwise. A client that attaches as the host is asked is cut
+  with it and attaches again, and a `SIGTERM` that arrives while the host is becoming the binary is
+  lost with the image it was sent to. A host that crashes ends its sessions. A host with
+  no live session and no connection for five minutes stops as on `SIGTERM` and exits 0
+  (`LocalPtyHost.idleAt`, on the process's timer). `LocalPtyHostProcessTest` holds the handover and
+  the idle exit of real processes, `LocalPtyHandoverTest` each refusal's words, `InPlaceTest` the
+  lock and the `execve`.
 - **L6. The server wiring is untouched.** Without `--local`, the host is wired as before, and
   answers as before but for two changes to what both wirings share: a session ends with a hangup
   first (on a close, a kill, a dispatch displacing it and the sweep reaping it), so the background
   jobs of an ended interactive shell end with it; and a host that cannot make its socket's
-  directory owner-only refuses to start.
+  directory owner-only refuses to start. What the handover added to what both share changes no
+  answer of a server's host: a hand-off names the masters of its live sessions alone (an ended
+  one's is closed, and the store never held it), an adopted session's shim is collected if it is
+  the host's own child, which a server's never is, and a resolver may refuse a unix connection by
+  who made it, which the server's does not.
 
 One host serves one person: it holds `pty.lock` in its directory for as long as it runs, so a
 second exits saying where the first serves, and one that finds the lock free, its holder dead,
 replaces the socket. The lock is taken before the socket is touched and let go only after the
 socket and the sessions' files are gone, so a successor started while its predecessor is still
-stopping is refused. Within one process a second claim is refused before the lock file is opened
-again, since closing any channel on it would let the first claim's lock go. A socket path longer than 102 bytes (macOS's 104-byte `sun_path`, less the two the JDK
+stopping is refused. The lock is `flock`'s, on a descriptor of the host's own (`InPlace.claim`),
+so it is held by that descriptor alone, a second claim in the same process is refused as any
+other's is, and it rides across a handover without ever being free. A socket path longer than 102 bytes (macOS's 104-byte `sun_path`, less the two the JDK
 keeps) is refused at start, naming the path and the limit. `sail _pty-selftest` starts a local
 host, opens a session in a folder, has a line evaluated, detaches, attaches again and stops
-(`local-selftest: ok`), and `ci/check local-host`, beside it in the native smoke test and the
+(`local-selftest: ok`), then, last, has a host with two sessions become a copy of the binary in
+place and goes on as that copy: it adopts both, reads back what each printed, ends one with exit
+7 and reads that status, and finds its shim collected and no stopping signal blocked
+(`handover-selftest: ok`), which is where the native image and the hardened runtime are held to
+the `execve`; and `ci/check local-host`, beside it in the native smoke test and the
 release's, runs the binary's own `_pty-host --local` in the runner's home: it says it serves, a
 second exits 1 naming it, and `SIGTERM` stops it with exit 143, leaving only its lock.
 

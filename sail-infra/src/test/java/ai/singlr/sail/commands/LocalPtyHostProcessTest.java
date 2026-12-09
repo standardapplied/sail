@@ -7,16 +7,19 @@ package ai.singlr.sail.commands;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.Main;
 import ai.singlr.sail.engine.Child;
 import ai.singlr.sail.pty.Account;
 import ai.singlr.sail.pty.Locales;
+import ai.singlr.sail.pty.PtyMessage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -34,9 +37,10 @@ import org.junit.jupiter.api.Test;
  * environment as bare as a service's ({@code SHELL} naming no shell, no locale), {@code
  * SAIL_DATA_DIR} an empty directory, and {@code ssh}, {@code incus} and {@code systemctl} on its
  * {@code PATH} recording any call. The host runs from {@link LocalHostProcess}, the command's own
- * process shell in a home of the test's; the client-mode routing runs the real {@link Main} on a
- * machine whose {@code ~/.sail/config.yaml} names a server. The home is made under {@code /tmp},
- * since a macOS temporary directory leaves little of a socket path's room.
+ * process shell in a home of the test's, started by a launcher that stands for its binary ({@link
+ * #launcher}), so that a host can become another one; the client-mode routing runs the real {@link
+ * Main} on a machine whose {@code ~/.sail/config.yaml} names a server. The home is made under
+ * {@code /tmp}, since a macOS temporary directory leaves little of a socket path's room.
  */
 class LocalPtyHostProcessTest {
 
@@ -110,18 +114,48 @@ class LocalPtyHostProcessTest {
     }
   }
 
+  /** The command line that runs {@code main} of {@code entry} with this machine's home. */
+  private List<String> java(Class<?> entry) {
+    return List.of(
+        Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+        "--enable-native-access=ALL-UNNAMED",
+        "-Duser.home=" + home,
+        "-cp",
+        System.getProperty("java.class.path"),
+        entry.getName());
+  }
+
   /** {@code main} of {@code entry} with {@code args}, in this machine's bare environment. */
   private Run run(Class<?> entry, String... args) throws IOException {
-    var command =
-        new ArrayList<>(
-            List.of(
-                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "--enable-native-access=ALL-UNNAMED",
-                "-Duser.home=" + home,
-                "-cp",
-                System.getProperty("java.class.path"),
-                entry.getName()));
+    var command = new ArrayList<>(java(entry));
     command.addAll(List.of(args));
+    return run(command);
+  }
+
+  /**
+   * A binary of this machine's terminal host, {@code name}: a launcher that answers {@code
+   * --version} as a {@code sail} does, and otherwise says which binary it is and runs {@link
+   * LocalHostProcess} in this machine's home as the process it is, naming itself as the host's
+   * binary. The host stops by itself after {@code idle} with nothing to serve.
+   */
+  private Path launcher(String name, Duration idle) throws IOException {
+    var launcher = root.resolve(name);
+    Files.writeString(
+        launcher,
+        "#!/bin/sh\n[ \"$1\" = --version ] && exit 0\necho \"launched "
+            + name
+            + "\" >&2\nexec '"
+            + String.join("' '", java(LocalHostProcess.class))
+            + "' '"
+            + home
+            + "' \"$0\" "
+            + idle.toMillis()
+            + "\n");
+    Files.setPosixFilePermissions(launcher, PosixFilePermissions.fromString("rwx------"));
+    return launcher;
+  }
+
+  private Run run(List<String> command) throws IOException {
     var builder = new ProcessBuilder(command);
     var env = builder.environment();
     for (var locale : List.of("LANG", "LC_ALL", "LC_CTYPE")) {
@@ -141,7 +175,11 @@ class LocalPtyHostProcessTest {
   }
 
   private Run host() throws IOException {
-    return run(LocalHostProcess.class, home.toString());
+    return run(List.of(launcher("sail", LocalPtyHost.IDLE).toString()));
+  }
+
+  private Path asking() {
+    return socket().resolveSibling(LocalPtyHost.ASKING);
   }
 
   /** Scenario 12, and scenario 1 under a service's bare environment. */
@@ -223,6 +261,7 @@ class LocalPtyHostProcessTest {
 
     assertEquals(
         List.of(
+            "launched sail",
             "A terminal host already serves "
                 + Account.current().name()
                 + " on this machine, at "
@@ -233,6 +272,189 @@ class LocalPtyHostProcessTest {
       assertEquals(boot, client.boot());
     }
     assertTrue(first.process().isAlive());
+  }
+
+  /** A shell that counts the lines it is typed, so its count is its own and no clock's. */
+  private static final List<String> COUNTING =
+      List.of("sh", "-c", "i=0; while read line; do i=$((i+1)); echo \"count-$i\"; done");
+
+  private static List<String> lives(List<PtyMessage.SessionInfo> sessions) {
+    return sessions.stream().map(info -> info.name() + " " + info.instanceId()).toList();
+  }
+
+  /** What is left of the host's directory. */
+  private List<String> left() throws IOException {
+    try (var entries = Files.list(socket().getParent())) {
+      return entries.map(entry -> entry.getFileName().toString()).sorted().toList();
+    }
+  }
+
+  /**
+   * The fleet's check of a server's host ("a counting session ... outlives ... sail migrate"), of
+   * this machine's: asked through the real {@code sail session handover}, the host becomes another
+   * binary as the same process, the session is the same life under the same boot id, what it
+   * printed replays, and its shell goes on counting where it was. A session opened after it sees
+   * nothing of what the host was handed, and a {@code SIGTERM} stops the host it became as it
+   * stopped the one it was.
+   */
+  @Test
+  void aCountingShellKeepsCountingAcrossAHandoverAndWhatItPrintedReplays() throws Exception {
+    var work = Files.createDirectories(root.resolve("work"));
+    var next = launcher("next", LocalPtyHost.IDLE);
+    var host = host();
+    host.awaitLine("pty-host: serving");
+    String boot;
+    List<String> lives;
+    try (var client = LocalPtyHostTest.Client.connect(socket())) {
+      boot = client.boot();
+      client.open("count", work, COUNTING);
+      client.attach("count");
+      client.type("\n");
+      client.type("\n");
+      client.awaitText("count-2");
+      client.send(new PtyMessage.Detach());
+      assertEquals(new PtyMessage.Ok(), client.answer(), "detached before the host is asked");
+      lives = lives(client.list());
+    }
+
+    var asked =
+        run(Main.class, "session", "handover", "--socket", asking().toString(), next.toString());
+
+    assertEquals(
+        List.of("This machine's terminal host is becoming " + next + ", with its sessions."),
+        asked.ended());
+    assertEquals(0, asked.process().exitValue());
+    assertEquals("launched next", host.awaitLine("launched"));
+    host.awaitLine("pty-host: serving");
+    assertTrue(host.process().isAlive(), "the same process, another binary");
+    try (var client = LocalPtyHostTest.Client.connect(socket())) {
+      assertEquals(boot, client.boot(), "the same boot");
+      assertEquals(lives, lives(client.list()), "the same life of the same session");
+      client.attach("count");
+      client.awaitText("count-1");
+      client.awaitText("count-2");
+      client.type("\n");
+      client.awaitText("count-3");
+    }
+    try (var client = LocalPtyHostTest.Client.connect(socket())) {
+      client.open(
+          "after", work, List.of("sh", "-c", "echo \"@${SAIL_PTY_HANDED-none}@\"; exec cat"));
+      client.attach("after");
+      client.awaitText("@none@");
+    }
+
+    var processes = host.process().descendants().toList();
+    host.process().destroy();
+    assertTrue(host.process().waitFor(LocalPtyHostTest.STEP.toMillis(), TimeUnit.MILLISECONDS));
+    assertEquals(143, host.process().exitValue(), "stopped by its SIGTERM");
+    assertEquals(List.of(), processes.stream().filter(ProcessHandle::isAlive).toList());
+    assertEquals(List.of(LocalPtyHost.LOCK), left());
+    assertEquals("ACQUIRED", LockProbe.from(socket().resolveSibling(LocalPtyHost.LOCK)));
+  }
+
+  /**
+   * Two sessions cross a handover, and cross back when it is asked again: the one that ends after
+   * it reports the status its command exited with and leaves no process behind, and the other is
+   * still its own life, with what it printed, two binaries later.
+   */
+  @Test
+  void aHandoverCarriesEverySessionAndAnExitStatusAndAskedAgainCarriesThemOn() throws Exception {
+    var work = Files.createDirectories(root.resolve("work"));
+    var next = launcher("next", LocalPtyHost.IDLE);
+    var host = host();
+    host.awaitLine("pty-host: serving");
+    try (var client = LocalPtyHostTest.Client.connect(socket())) {
+      client.open("ends", work, List.of("sh", "-c", "echo up-ends; read x; exit 7"));
+      client.open("stays", work, List.of("sh", "-c", "echo up-stays; exec cat"));
+    }
+    var shims = host.process().children().map(ProcessHandle::pid).toList();
+    assertEquals(2, shims.size(), "each session's shim is the host's child");
+
+    LocalPtyHandover.ask(asking(), next.toString());
+
+    assertEquals("launched next", host.awaitLine("launched"));
+    host.awaitLine("pty-host: serving");
+    try (var client = LocalPtyHostTest.Client.connect(socket())) {
+      client.attach("ends");
+      client.awaitText("up-ends");
+      client.type("\n");
+      assertEquals("exited(7)", client.awaitEnding().reason());
+    }
+    var left = host.process().children().map(ProcessHandle::pid).toList();
+    assertEquals(1, left.size(), "the ended session's shim was collected, not left a zombie");
+    assertTrue(shims.contains(left.getFirst()), "the other session's shim is the one it was");
+
+    LocalPtyHandover.ask(asking(), root.resolve("sail").toString());
+
+    assertEquals("launched sail", host.awaitLine("launched"));
+    host.awaitLine("pty-host: serving");
+    try (var client = LocalPtyHostTest.Client.connect(socket())) {
+      assertEquals(
+          List.of("stays"), client.list().stream().map(PtyMessage.SessionInfo::name).toList());
+      client.attach("stays");
+      client.awaitText("up-stays");
+      client.type("hello\n");
+      client.awaitText("hello\r\nhello");
+    }
+    assertEquals(left, host.process().children().map(ProcessHandle::pid).toList());
+  }
+
+  /**
+   * A binary that answers {@code --version} and that the system then will not run (a script with no
+   * interpreter line, which only a shell runs): the host says so to whoever asked, starts its own
+   * binary again as the same process, and serves the session it had, under the same boot id.
+   */
+  @Test
+  void aBinaryTheSystemWillNotRunLeavesTheHostServingItsSessionAsItWas() throws Exception {
+    var work = Files.createDirectories(root.resolve("work"));
+    var host = host();
+    host.awaitLine("pty-host: serving");
+    String boot;
+    try (var client = LocalPtyHostTest.Client.connect(socket())) {
+      boot = client.boot();
+      client.open("kept", work, List.of("sh", "-c", "echo up-kept; exec cat"));
+    }
+    var script = Files.writeString(root.resolve("no-interpreter"), "exit 0\n");
+    Files.setPosixFilePermissions(script, PosixFilePermissions.fromString("rwx------"));
+
+    var refused =
+        assertThrows(IOException.class, () -> LocalPtyHandover.ask(asking(), script.toString()));
+
+    assertEquals(
+        "The system would not run "
+            + script
+            + " (errno 8). The terminal host started itself again, with its sessions.",
+        refused.getMessage());
+    assertEquals(
+        "pty-host: not handed over to "
+            + script
+            + ": The system would not run "
+            + script
+            + " (errno 8).",
+        host.awaitLine("pty-host: not handed over"));
+    assertEquals("launched sail", host.awaitLine("launched"));
+    host.awaitLine("pty-host: serving");
+    try (var client = LocalPtyHostTest.Client.connect(socket())) {
+      assertEquals(boot, client.boot());
+      client.attach("kept");
+      client.awaitText("up-kept");
+      client.type("hello\n");
+      client.awaitText("hello\r\nhello");
+    }
+  }
+
+  /** The idle rule of the process: exit 0 by itself, its sockets gone and its lock free. */
+  @Test
+  void aHostWithNothingToServeForItsIdleTimeStopsByItselfWithExitZero() throws Exception {
+    var host = run(List.of(launcher("sail", Duration.ofSeconds(1)).toString()));
+    host.awaitLine("pty-host: serving");
+
+    var said = host.ended();
+
+    assertEquals(0, host.process().exitValue());
+    assertEquals(List.of("pty-host: stopping, with no session and no client for 1 s"), said);
+    assertEquals(List.of(LocalPtyHost.LOCK), left());
+    assertEquals("ACQUIRED", LockProbe.from(socket().resolveSibling(LocalPtyHost.LOCK)));
   }
 
   /**
@@ -259,6 +481,7 @@ class LocalPtyHostProcessTest {
     var said = selftest.ended();
     assertEquals(0, selftest.process().exitValue(), said.toString());
     assertTrue(said.contains("local-selftest: ok"), said.toString());
+    assertEquals("handover-selftest: ok", said.getLast(), said.toString());
 
     assertFalse(Files.exists(calls), "nothing was sent to the server");
     try (var dataDir = Files.list(data)) {

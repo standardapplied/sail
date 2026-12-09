@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.engine.Child;
 import ai.singlr.sail.engine.OpenDescriptors;
 import ai.singlr.sail.pty.Account;
+import ai.singlr.sail.pty.InPlace;
 import ai.singlr.sail.pty.Locales;
 import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.pty.PtyWire;
@@ -35,6 +36,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -83,7 +85,31 @@ class LocalPtyHostTest {
   }
 
   private static LocalPtyAccess access(Account account) {
-    return new LocalPtyAccess(account, System.getenv(), Locales::installed);
+    return access(account, LocalPtyAccess::peer);
+  }
+
+  private static LocalPtyAccess access(Account account, LocalPtyAccess.Peers peers) {
+    return new LocalPtyAccess(account, System.getenv(), Locales::installed, peers);
+  }
+
+  /**
+   * How a host of this test runs: never as another binary, since a host that became one would take
+   * this JVM with it, so a handover here is only ever refused.
+   */
+  private LocalPtyHost.Run run(Duration idle) {
+    Function<Path, List<String>> counted =
+        exit -> {
+          spawns.incrementAndGet();
+          return PtyHostCommand.shimCommand(exit);
+        };
+    return new LocalPtyHost.Run(
+        counted,
+        Path.of("/nonexistent/sail"),
+        binary -> {
+          throw new AssertionError("a host of this test never becomes " + binary);
+        },
+        idle,
+        Optional.empty());
   }
 
   /** The host for {@link #person()}, every spawn it makes counted in {@link #spawns}. */
@@ -92,12 +118,11 @@ class LocalPtyHostTest {
   }
 
   private LocalPtyHost start(Account account) throws IOException {
-    Function<Path, List<String>> counted =
-        exit -> {
-          spawns.incrementAndGet();
-          return PtyHostCommand.shimCommand(exit);
-        };
-    var host = LocalPtyHost.start(access(account), counted);
+    return start(access(account), LocalPtyHost.IDLE);
+  }
+
+  private LocalPtyHost start(LocalPtyAccess access, Duration idle) throws IOException {
+    var host = LocalPtyHost.start(access, run(idle));
     running.add(host);
     return host;
   }
@@ -747,6 +772,7 @@ class LocalPtyHostTest {
                 "a file",
                 "a directory"),
             new Planted("pty.sock", () -> mkfifo(local.resolve("pty.sock")), "a socket", "a pipe"),
+            new Planted("new.sock", () -> mkfifo(local.resolve("new.sock")), "a socket", "a pipe"),
             new Planted(
                 "sessions",
                 () -> Files.writeString(local.resolve("sessions"), "not a directory"),
@@ -815,6 +841,82 @@ class LocalPtyHostTest {
     }
   }
 
+  /**
+   * A host that became this binary in place keeps the lock it was handed, on the descriptor it came
+   * on, and never takes it anew: one handed what holds no lock is refused as any second host is,
+   * and one handed the lock serves, a second still refused, and lets it go when it stops.
+   */
+  @Test
+  void aHostHandedTheLockKeepsItAndOneHandedWhatHoldsNoneIsRefused() throws Exception {
+    var lock = privateLocal().resolve(LocalPtyHost.LOCK);
+    var held = InPlace.claim(lock).orElseThrow();
+    var serving =
+        "A terminal host already serves "
+            + person().name()
+            + " on this machine, at "
+            + socket()
+            + ": connect to it there, or stop it before starting another.";
+
+    var refused = assertThrows(IOException.class, () -> start(handed(Integer.MAX_VALUE)));
+
+    assertEquals(serving, refused.getMessage());
+    var host = start(handed(held));
+    try (var client = Client.connect(socket())) {
+      assertEquals(List.of(), client.list());
+    }
+    assertEquals(serving, assertThrows(IOException.class, this::start).getMessage());
+    stop(host);
+    assertEquals("ACQUIRED", LockProbe.from(lock));
+  }
+
+  /**
+   * A request still being checked when the host stops is refused once it is checked: a host that
+   * has stopped becomes nothing. The binary's {@code --version} waits on a pipe the test holds, so
+   * the stop falls between the request and its hand-over.
+   */
+  @Test
+  void aHandoverStillBeingCheckedWhenTheHostStopsIsRefused() throws Exception {
+    var host = start();
+    var gate = dir.resolve("gate");
+    mkfifo(gate);
+    var binary = Files.writeString(dir.resolve("sail"), "#!/bin/sh\ncat '" + gate + "'\n");
+    Files.setPosixFilePermissions(binary, PosixFilePermissions.fromString("rwx------"));
+    var asking = asking();
+    var answered = new CompletableFuture<String>();
+    Thread.ofVirtual()
+        .start(
+            () -> {
+              try {
+                LocalPtyHandover.ask(asking, binary.toString());
+                answered.complete("handed over");
+              } catch (IOException refused) {
+                answered.complete(refused.getMessage());
+              }
+            });
+
+    try (var checking = Files.newOutputStream(gate)) {
+      stop(host);
+    }
+
+    assertEquals(LocalPtyHost.STOPPING, answered.get(STEP.toMillis(), TimeUnit.MILLISECONDS));
+  }
+
+  private LocalPtyHost.Run handed(int lock) {
+    var plain = run(LocalPtyHost.IDLE);
+    return new LocalPtyHost.Run(
+        plain.shim(),
+        plain.binary(),
+        plain.command(),
+        plain.idle(),
+        Optional.of(new LocalPtyHandover.Handed(lock, Map.of())));
+  }
+
+  private LocalPtyHost start(LocalPtyHost.Run run) throws IOException {
+    var host = LocalPtyHost.start(access(person()), run);
+    running.add(host);
+    return host;
+  }
+
   /** L2 checked: a file in place of the host's directory is refused. */
   @Test
   void aFileInPlaceOfTheHostsDirectoryIsRefused() throws Exception {
@@ -849,6 +951,138 @@ class LocalPtyHostTest {
           refused.getMessage());
     }
     assertEquals(0, spawns.get());
+  }
+
+  /**
+   * Only the account the host runs as: a connection the system says another account made is refused
+   * in words on the terminal's socket, before its hello is read. Every other test here is admitted
+   * by what the system says of its own connection.
+   */
+  @Test
+  void aConnectionAnotherAccountMadeIsRefusedInWordsBeforeItSaysHello() throws Exception {
+    var account = person();
+    start(access(account, connection -> "mallory"), LocalPtyHost.IDLE);
+
+    try (var client = Client.raw(socket())) {
+      assertEquals(
+          new PtyMessage.Err(
+              "This terminal host serves "
+                  + account.name()
+                  + " alone, and this connection is mallory's."),
+          client.greeted());
+    }
+  }
+
+  /** The same account alone may ask the host to become another binary. */
+  @Test
+  void aHandoverAnotherAccountAsksForIsRefusedInWords() throws Exception {
+    var account = person();
+    var binary = answering("sail");
+    start(access(account, connection -> "mallory"), LocalPtyHost.IDLE);
+
+    var refused =
+        assertThrows(IOException.class, () -> LocalPtyHandover.ask(asking(), binary.toString()));
+
+    assertEquals(
+        "This terminal host serves " + account.name() + " alone, and this connection is mallory's.",
+        refused.getMessage());
+  }
+
+  private Path asking() throws IOException {
+    return local().resolve(LocalPtyHost.ASKING);
+  }
+
+  /** A file of the person's own that answers {@code --version} as a {@code sail} does. */
+  private Path answering(String name) throws IOException {
+    var binary = Files.writeString(dir.resolve(name), "#!/bin/sh\nexit 0\n");
+    Files.setPosixFilePermissions(binary, PosixFilePermissions.fromString("rwx------"));
+    return binary;
+  }
+
+  /**
+   * A host with a client attached is not handed over, even to a binary that may take it: the
+   * session goes on under the same host, its client still attached and typing. The client has read
+   * the session's output before the host is asked: an attach is answered before it is counted, and
+   * only what the session says comes after.
+   */
+  @Test
+  void aHandoverWhileAClientIsAttachedIsRefusedAndTheSessionGoesOn() throws Exception {
+    var work = folder("work");
+    var host = start();
+    var binary = answering("sail");
+    try (var client = Client.connect(socket())) {
+      client.open("held", work, List.of("sh", "-c", "echo ready; exec cat"));
+      client.attach("held");
+      client.awaitText("ready");
+      var boot = client.boot();
+
+      var refused =
+          assertThrows(IOException.class, () -> LocalPtyHandover.ask(asking(), binary.toString()));
+
+      assertEquals(LocalPtyHost.IN_USE, refused.getMessage());
+      assertEquals(boot, client.boot());
+      assertEquals(1, host.host().attached());
+      client.type("still here\n");
+      client.awaitText("still here\r\nstill here");
+    }
+  }
+
+  /** A binary that may not take the host over is refused on its socket, and the host serves on. */
+  @Test
+  void aHandoverToABinaryThatMayNotTakeTheHostOverIsRefusedAndTheHostServesOn() throws Exception {
+    var work = folder("work");
+    start();
+    try (var client = Client.connect(socket())) {
+      client.open("kept", work, List.of("sh", "-c", "exec cat"));
+    }
+    var absent = dir.resolve("absent");
+
+    var refused =
+        assertThrows(IOException.class, () -> LocalPtyHandover.ask(asking(), absent.toString()));
+
+    assertEquals(
+        "There is no file '" + absent + "' to hand the terminal host over to.",
+        refused.getMessage());
+    try (var client = Client.connect(socket())) {
+      assertEquals(List.of("kept"), client.list().stream().map(i -> i.name()).toList());
+      assertTrue(client.list().getFirst().live());
+    }
+  }
+
+  /**
+   * The idle rule, on a clock of the test's: a host with no live session and no connection for its
+   * idle time is due to stop, the time counted from when it last held either.
+   */
+  @Test
+  void aHostIsDueToStopOnceItHasHadNoSessionAndNoClientForItsIdleTime() throws Exception {
+    var work = folder("work");
+    var idle = Duration.ofMinutes(5).toNanos();
+    var host = start(access(person()), Duration.ofMinutes(5));
+    var began = 7_000L;
+
+    assertFalse(host.idleAt(began), "idle from now");
+    assertFalse(host.idleAt(began + idle - 1), "a nanosecond short");
+    assertTrue(host.idleAt(began + idle), "idle for its time");
+
+    try (var client = Client.connect(socket())) {
+      assertFalse(host.idleAt(began + 2 * idle), "a client is connected");
+      client.open("kept", work, List.of("sh", "-c", "exec cat"));
+    }
+    assertFalse(host.idleAt(began + 3 * idle), "a session lives, with no client");
+    assertFalse(host.idleAt(began + 9 * idle), "for as long as it lives");
+
+    try (var client = Client.connect(socket())) {
+      client.send(new PtyMessage.Kill("kept"));
+      assertEquals(new PtyMessage.Ok(), client.answer());
+    }
+    var deadline = System.nanoTime() + STEP.toNanos();
+    while (!host.host().idle()) {
+      assertTrue(System.nanoTime() < deadline, "the host never let go of its last connection");
+      Thread.onSpinWait();
+    }
+    assertFalse(host.idleAt(began + 10 * idle), "idle again from now, not from before");
+    assertFalse(host.idleAt(began + 11 * idle - 1), "a nanosecond short");
+    assertTrue(host.idleAt(began + 11 * idle), "idle for its time");
   }
 
   /** A ticket is a server's: the local host has no network door to issue one for. */
@@ -993,6 +1227,12 @@ class LocalPtyHostTest {
     PtyMessage hello(String token) throws IOException {
       PtyWire.handshake(channel, channel);
       send(new PtyMessage.Hello(token));
+      return read();
+    }
+
+    /** What the host says once the two have agreed on the wire, before this side says hello. */
+    PtyMessage greeted() throws IOException {
+      PtyWire.handshake(channel, channel);
       return read();
     }
 

@@ -7,6 +7,7 @@ package ai.singlr.sail.pty;
 
 import ai.singlr.sail.identity.Actor;
 import java.io.IOException;
+import java.nio.channels.SocketChannel;
 import java.util.Objects;
 
 /**
@@ -50,6 +51,13 @@ public sealed interface PtyIdentity {
   /** Resolves the person a connection's token stands for, or throws why it is refused. */
   interface Resolver {
     Person resolve(String token) throws IOException;
+
+    /**
+     * Refuses {@code connection}, made on the host's unix socket, by the account that made it,
+     * before its hello is read, or throws why. Every account that can open the socket is admitted
+     * unless a resolver says otherwise.
+     */
+    default void admit(SocketChannel connection) throws IOException {}
   }
 
   /**

@@ -15,9 +15,13 @@ import org.junit.jupiter.api.condition.OS;
 
 class PtySelfTestCommandTest {
 
+  /**
+   * Every check but the handover, which replaces the process that runs it: {@code
+   * LocalPtyHostProcessTest} runs the whole command in a JVM of its own.
+   */
   @Test
-  void theSelfTestPassesOnThisSystem() {
-    assertEquals(0, new PtySelfTestCommand().call(), "the pty FFM layer initializes and works");
+  void theSelfTestsChecksPassOnThisSystem() {
+    assertEquals(0, PtySelfTestCommand.probes(), "the pty FFM layer initializes and works");
   }
 
   @Test

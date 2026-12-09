@@ -11,8 +11,6 @@ import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.engine.WorkspaceTemplate;
 import ai.singlr.sail.engine.Workspaces;
 import ai.singlr.sail.identity.Actor;
-import ai.singlr.sail.pty.Account;
-import ai.singlr.sail.pty.Locales;
 import ai.singlr.sail.pty.Pty;
 import ai.singlr.sail.pty.PtyAdmission;
 import ai.singlr.sail.pty.PtyEvents;
@@ -39,6 +37,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Parameters;
 
 /**
  * A native-image self-check for the layers that only fail in the GraalVM binary, never in the JVM
@@ -65,6 +64,9 @@ import picocli.CommandLine.Command;
  * temporary directory, opens a session in a folder running the account's login shell, read from the
  * account database through the binary's own downcalls, has a line evaluated, is detached from and
  * attached to again, finds the line in the replay, and stops.
+ *
+ * <p>The local host becoming another binary in place ({@code sail session handover}), last, since
+ * the check itself is replaced ({@link PtySelfTestHandover}).
  *
  * <p>The CLI JSON layer: {@link CliJson} reads record components reflectively, and a record it
  * serializes that is missing from the reflection configuration dies in the native binary with an
@@ -98,8 +100,32 @@ public final class PtySelfTestCommand implements Callable<Integer> {
           "owner",
           "degraded");
 
+  @Parameters(
+      index = "0",
+      arity = "0..1",
+      hidden = true,
+      description = "The home a host that became this binary continues its check in.")
+  private Path handedIn;
+
   @Override
   public Integer call() {
+    if (handedIn != null) {
+      return handedProbe(handedIn);
+    }
+    if (probes() != 0) {
+      return 1;
+    }
+    try {
+      PtySelfTestHandover.ask();
+      System.err.println("handover-selftest: FAILED: the host did not become the copy");
+    } catch (Throwable e) {
+      System.err.println("handover-selftest: FAILED: " + e);
+    }
+    return 1;
+  }
+
+  /** Every check this process runs to its end: all but the handover, which replaces it. */
+  static int probes() {
     try {
       var json = jsonProbe();
       for (var key : JSON_KEYS) {
@@ -143,6 +169,18 @@ public final class PtySelfTestCommand implements Callable<Integer> {
       return 0;
     } catch (Exception e) {
       System.err.println("fdstore-selftest: FAILED: " + e);
+      return 1;
+    }
+  }
+
+  /** The half of the handover's check the binary the host became runs, as this process. */
+  private static int handedProbe(Path home) {
+    try {
+      System.out.println("handover-selftest: " + PtySelfTestHandover.adopted(home));
+      System.out.println("handover-selftest: ok");
+      return 0;
+    } catch (Throwable e) {
+      System.err.println("handover-selftest: FAILED: " + e);
       return 1;
     }
   }
@@ -198,7 +236,7 @@ public final class PtySelfTestCommand implements Callable<Integer> {
   }
 
   /** The child's exit status, once it exits within {@link #PROBE_STEP}. */
-  private static int exitOf(Process child) throws InterruptedException {
+  static int exitOf(Process child) throws InterruptedException {
     if (!child.waitFor(PROBE_STEP.toMillis(), TimeUnit.MILLISECONDS)) {
       child.destroyForcibly();
       throw new IllegalStateException(
@@ -329,11 +367,8 @@ public final class PtySelfTestCommand implements Callable<Integer> {
    */
   static void localProbe() throws Exception {
     var dir = Files.createTempDirectory("sail-local");
-    var account = Account.current();
-    var access =
-        new LocalPtyAccess(
-            new Account(account.name(), dir, account.shell()), System.getenv(), Locales::installed);
-    try (var host = LocalPtyHost.start(access, PtyHostCommand::shimCommand)) {
+    try (var host =
+        LocalPtyHost.start(PtySelfTestHandover.accessIn(dir), PtyHostCommand.thisBinary())) {
       var socket = host.socket();
       try (var first = SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
         converse(
@@ -377,11 +412,11 @@ public final class PtySelfTestCommand implements Callable<Integer> {
   }
 
   /** One step of a probe's conversation on {@code channel}, closed if it outlasts the step. */
-  private interface Step {
+  interface Step {
     void run() throws IOException;
   }
 
-  private static void converse(SocketChannel channel, Step step) throws IOException {
+  static void converse(SocketChannel channel, Step step) throws IOException {
     var deadline =
         CompletableFuture.runAsync(
             () -> closeQuietly(channel),
@@ -393,14 +428,14 @@ public final class PtySelfTestCommand implements Callable<Integer> {
     }
   }
 
-  private static void hello(SocketChannel channel) throws IOException {
+  static void hello(SocketChannel channel) throws IOException {
     PtyWire.handshake(channel, channel);
     PtyWire.write(channel, new PtyMessage.Hello(""));
     expect(PtyMessage.Welcome.class, PtyWire.read(channel));
   }
 
   /** Reads {@code channel}'s output until {@code marker} has been said. */
-  private static void outputUntil(SocketChannel channel, String marker) throws IOException {
+  static void outputUntil(SocketChannel channel, String marker) throws IOException {
     var said = new StringBuilder();
     while (!said.toString().contains(marker)) {
       switch (PtyWire.read(channel)) {
@@ -414,15 +449,14 @@ public final class PtySelfTestCommand implements Callable<Integer> {
   }
 
   /** Reads {@code channel} past whatever the session says meanwhile, to a {@code wanted} frame. */
-  private static void readTo(SocketChannel channel, Class<? extends PtyMessage> wanted)
-      throws IOException {
+  static void readTo(SocketChannel channel, Class<? extends PtyMessage> wanted) throws IOException {
     var frame = PtyWire.read(channel);
     while (!wanted.isInstance(frame)) {
       frame = PtyWire.read(channel);
     }
   }
 
-  private static void expect(Class<? extends PtyMessage> wanted, PtyMessage got) {
+  static void expect(Class<? extends PtyMessage> wanted, PtyMessage got) {
     if (!wanted.isInstance(got)) {
       throw new IllegalStateException("expected " + wanted.getSimpleName() + ", got " + got);
     }

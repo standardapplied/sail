@@ -32,8 +32,9 @@ final class Native {
    * from becoming the opener's controlling terminal, the {@code ioctl} requests that set a
    * terminal's size and claim it as the controlling terminal, the width of {@code poll}'s {@code
    * nfds_t}, whether the service manager keeps descriptors across a restart (systemd's store),
-   * where {@code struct passwd} keeps an account's home and login shell, and {@code newlocale}'s
-   * mask for the character type.
+   * where {@code struct passwd} keeps an account's home and login shell, {@code newlocale}'s mask
+   * for the character type, the open flag that makes a file that is not there, and the {@code
+   * errno} a lock another holds is refused with.
    */
   record Platform(
       int oNoctty,
@@ -43,22 +44,25 @@ final class Native {
       boolean descriptorStore,
       long pwDir,
       long pwShell,
-      int lcCtypeMask) {}
+      int lcCtypeMask,
+      int oCreat,
+      int eWouldBlock) {}
 
   /**
    * glibc's {@code pwd.h}: name, passwd, uid, gid, gecos, dir, shell; {@code LC_CTYPE} is category
-   * 0.
+   * 0; {@code O_CREAT} and {@code EWOULDBLOCK} as {@code asm-generic} has them.
    */
   static final Platform LINUX =
-      new Platform(0x100, 0x5414L, 0x540EL, ValueLayout.JAVA_LONG, true, 32, 40, 1);
+      new Platform(0x100, 0x5414L, 0x540EL, ValueLayout.JAVA_LONG, true, 32, 40, 1, 0x40, 11);
 
   /**
    * XNU's {@code fcntl.h} and {@code ttycom.h}: {@code _IOW('t', 103, struct winsize)}; Apple's
    * {@code pwd.h} keeps a change time and a class before the gecos; {@code xlocale.h}'s {@code
-   * LC_CTYPE_MASK} is {@code 1 << 1}.
+   * LC_CTYPE_MASK} is {@code 1 << 1}; {@code O_CREAT} and {@code EWOULDBLOCK} are BSD's.
    */
   static final Platform DARWIN =
-      new Platform(0x20000, 0x80087467L, 0x20007461L, ValueLayout.JAVA_INT, false, 48, 56, 2);
+      new Platform(
+          0x20000, 0x80087467L, 0x20007461L, ValueLayout.JAVA_INT, false, 48, 56, 2, 0x200, 35);
 
   /** {@code SIGHUP}, the same number on every system the pty layer runs on. */
   static final int SIGHUP = 1;
@@ -144,22 +148,51 @@ final class Native {
     }
   }
 
+  private static final MethodHandle WAITPID =
+      downcall(
+          "waitpid",
+          FunctionDescriptor.of(
+              ValueLayout.JAVA_INT,
+              ValueLayout.JAVA_INT,
+              ValueLayout.ADDRESS,
+              ValueLayout.JAVA_INT),
+          CAPTURE_ERRNO);
+
+  private static final int WNOHANG = 1;
+
+  /**
+   * Collects process {@code pid} if it is this process's child and has ended, so it does not stay
+   * in the process table; one that is no child of this process, or still runs, is left as it is.
+   */
+  static void reap(long pid) {
+    try (var arena = Arena.ofConfined()) {
+      var unused =
+          (int)
+              WAITPID.invokeExact(
+                  arena.allocate(ERRNO_STATE), (int) pid, MemorySegment.NULL, WNOHANG);
+    } catch (Throwable t) {
+      throw new IllegalStateException("waitpid failed", t);
+    }
+  }
+
   /** Opens {@code terminal} read-write, never as the opener's controlling terminal. */
   static int openTerminal(String terminal) throws IOException {
+    return open(terminal, O_RDWR | PLATFORM.oNoctty(), 0, "the terminal " + terminal);
+  }
+
+  /** {@code open(path, flags, mode)}, refused as {@code what} with the call's errno. */
+  static int open(String path, int flags, int mode, String what) throws IOException {
     try (var arena = Arena.ofConfined()) {
       var errno = arena.allocate(ERRNO_STATE);
-      var fd =
-          (int)
-              OPEN.invokeExact(errno, arena.allocateFrom(terminal), O_RDWR | PLATFORM.oNoctty(), 0);
+      var fd = (int) OPEN.invokeExact(errno, arena.allocateFrom(path), flags, mode);
       if (fd < 0) {
-        throw new IOException(
-            "Could not open the terminal " + terminal + " (errno " + errno(errno) + ").");
+        throw new IOException("Could not open " + what + " (errno " + errno(errno) + ").");
       }
       return fd;
     } catch (IOException e) {
       throw e;
     } catch (Throwable t) {
-      throw new IOException("opening the terminal " + terminal + " failed", t);
+      throw new IOException("opening " + what + " failed", t);
     }
   }
 

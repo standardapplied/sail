@@ -41,19 +41,19 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * L3, by construction: from the local wiring ({@link LocalPtyHost}, {@link LocalPtyAccess}, the
- * {@link Account} and {@code Locales} they read, and {@code PtyHostCommand}'s local branch), every
- * member of Sail's own reached by a call, a field, a lambda or a method reference, transitively,
- * names no store, no control plane, no sync, no Incus and no network type, as a type, the owner of
- * what it calls or reads, a class constant or a method's descriptor, but for the edges {@link
- * #ALLOWED} names with why. The sweep stops at the shared terminal host and pty layer ({@link
- * #SHARED}), the server's own (L1): it reaches Incus only for a project session and the network
- * only through a TCP address, and the local wiring refuses the one and gives none of the other. A
- * call through a supertype is followed into every reached class made with {@code new} that
- * overrides it, a JDK interface's included ({@link #overriding}). What it cannot see: a class
- * loaded or a method found by reflection, a method handle built at run time, a call through an
- * interface on an object made outside what it follows (the shared host's own), and native code.
- * {@code LocalPtyHostProcessTest} proves the same of a running host.
+ * L3, by construction: from the local wiring ({@link LocalPtyHost}, {@link LocalPtyAccess}, {@code
+ * LocalPtyHandover}, the {@link Account} and {@code Locales} they read, and {@code
+ * PtyHostCommand}'s local branch), every member of Sail's own reached by a call, a field, a lambda
+ * or a method reference, transitively, names no store, no control plane, no sync, no Incus and no
+ * network type, as a type, the owner of what it calls or reads, a class constant or a method's
+ * descriptor, but for the edges {@link #ALLOWED} names with why. The sweep stops at the shared
+ * terminal host and pty layer ({@link #SHARED}), the server's own (L1): it reaches Incus only for a
+ * project session and the network only through a TCP address, and the local wiring refuses the one
+ * and gives none of the other. A call through a supertype is followed into every reached class made
+ * with {@code new} that overrides it, a JDK interface's included ({@link #overriding}). What it
+ * cannot see: a class loaded or a method found by reflection, a method handle built at run time, a
+ * call through an interface on an object made outside what it follows (the shared host's own), and
+ * native code. {@code LocalPtyHostProcessTest} proves the same of a running host.
  */
 class LocalWiringSweepTest {
 
@@ -88,10 +88,18 @@ class LocalWiringSweepTest {
   /**
    * The local door resolves its person through {@code RoleRule.principal(Credential.box())}, the
    * one way a box's own person is made, with no roster: what {@code RoleRule} names of the store is
-   * the roster it is given as none, and a run's credential the local door never presents.
+   * the roster it is given as none, and a run's credential the local door never presents. The door
+   * reads who made a unix connection through a socket option, which dials nothing, and the socket a
+   * handover is asked on is bound and connected by a unix address in the host's own directory.
    */
   private static final Map<String, Set<String>> ALLOWED =
       Map.of(
+          COMMANDS + "LocalPtyAccess#peer",
+          Set.of("java/net/SocketOption"),
+          COMMANDS + "LocalPtyHandover$Door#open",
+          Set.of("java/net/SocketAddress"),
+          COMMANDS + "LocalPtyHandover#ask",
+          Set.of("java/net/SocketAddress"),
           COMMANDS + "LocalPtyAccess#<init>",
           Set.of("ai/singlr/sail/store/FdeStore"),
           ROLE_RULE + "#<init>",
@@ -111,7 +119,11 @@ class LocalWiringSweepTest {
   @Test
   void theLocalWiringReachesNoStoreIncusOrNetworkTypeButWhatItsPersonsRuleNames() throws Exception {
     var classes = classesOf(Account.class, PtySessionHost.class, LocalPtyHost.class);
-    var roots = new ArrayList<String>(List.of(COMMANDS + "PtyHostCommand#serveThisMachine"));
+    var roots =
+        new ArrayList<String>(
+            List.of(
+                COMMANDS + "PtyHostCommand#serveThisMachine",
+                COMMANDS + "PtyHostCommand#thisBinary"));
     for (var name : classes.keySet()) {
       if (name.startsWith(COMMANDS + "LocalPty") || LOCAL_ONLY.contains(name)) {
         classes.get(name).methods().forEach(m -> roots.add(name + "#" + m.methodName()));

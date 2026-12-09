@@ -8,6 +8,7 @@ package ai.singlr.sail.commands;
 import ai.singlr.sail.engine.OperatorCommand;
 import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.engine.Stty;
+import ai.singlr.sail.pty.Account;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Callable;
@@ -27,7 +28,8 @@ import picocli.CommandLine.Parameters;
       SessionCommand.New.class,
       SessionCommand.Ls.class,
       SessionCommand.Attach.class,
-      SessionCommand.KillSession.class
+      SessionCommand.KillSession.class,
+      SessionCommand.Handover.class
     })
 public final class SessionCommand {
 
@@ -219,6 +221,34 @@ public final class SessionCommand {
         client.kill(name);
       }
       System.out.println("Session '" + name + "' ended.");
+      return 0;
+    }
+  }
+
+  /**
+   * Run through the binary a machine's terminal host is, so it speaks to its own host whatever the
+   * binary it names speaks: an app that updated asks the host its last release started.
+   */
+  @Command(
+      name = "handover",
+      description =
+          "Have this machine's own terminal host become another sail binary, keeping its sessions.")
+  static final class Handover implements Callable<Integer> {
+    @Option(names = "--socket", hidden = true, description = "Host socket override.")
+    private java.nio.file.Path socket;
+
+    @Parameters(index = "0", paramLabel = "<binary>", description = "The sail binary, by its path.")
+    private String binary;
+
+    @Override
+    public Integer call() throws Exception {
+      var asking =
+          socket != null
+              ? socket
+              : LocalPtyHost.dirOf(Account.current()).resolve(LocalPtyHost.ASKING);
+      LocalPtyHandover.ask(asking, binary);
+      System.out.println(
+          "This machine's terminal host is becoming " + binary + ", with its sessions.");
       return 0;
     }
   }

@@ -394,6 +394,84 @@ class PtySessionHostHandoffTest {
     await(() -> !alive(child), "the unadopted child to die once its master closes");
   }
 
+  /**
+   * An ended session's master is closed, and its number may be another session's by now: a
+   * successor told to adopt it by number would take a live session for the ended one.
+   */
+  @Test
+  void aHandoffNamesTheMastersOfLiveSessionsAlone() throws Exception {
+    var a = host(new PtySessionHost.Handoff(SdNotify.NONE, Map.of(), JVM_SHIM));
+    Map<String, Integer> masters;
+    try (var owner = connect("tok-uday")) {
+      create(owner, "gone", "exit 3");
+      awaitEnded("gone:exited(3)");
+      create(owner, "live", "read a");
+
+      masters = a.handoff();
+    }
+    var child = childPid("live");
+
+    assertEquals(java.util.Set.of("live"), masters.keySet());
+    Pty.closeFd(masters.get("live"));
+    await(() -> !alive(child), "the live session's child to die once its master closes");
+  }
+
+  @Test
+  void aHostIsIdleWithNoLiveSessionAndNoConnectionAndCountsTheClientsAttached() throws Exception {
+    try (var host = host(new PtySessionHost.Handoff(SdNotify.NONE, Map.of(), JVM_SHIM))) {
+      assertTrue(host.idle(), "nothing yet");
+      try (var owner = connect("tok-uday")) {
+        assertFalse(host.idle(), "a connection");
+        create(owner, "s1", "read a");
+        assertEquals(0, host.attached());
+        attach(owner, "s1", true);
+        assertEquals(1, host.attached());
+      }
+      await(() -> host.attached() == 0, "the client's detach");
+      assertFalse(host.idle(), "a live session");
+      try (var owner = connect("tok-uday")) {
+        PtyWire.write(owner, new PtyMessage.Kill("s1"));
+        assertInstanceOf(PtyMessage.Ok.class, readControl(owner));
+        assertFalse(host.idle(), "a connection, with no live session");
+      }
+      await(host::idle, "the last connection's end");
+    }
+  }
+
+  /** The unix door asks its resolver who made a connection before it reads anything from it. */
+  @Test
+  void aConnectionTheResolverDoesNotAdmitIsRefusedInItsWordsBeforeItSaysHello() throws Exception {
+    var alone =
+        new PtyIdentity.Resolver() {
+          @Override
+          public PtyIdentity.Person resolve(String token) throws IOException {
+            return RESOLVER.resolve(token);
+          }
+
+          @Override
+          public void admit(SocketChannel connection) throws IOException {
+            throw new IOException("This host serves another account alone.");
+          }
+        };
+    try (var host =
+            new PtySessionHost(
+                dir.resolve("host.sock"),
+                dir.resolve("sessions"),
+                64 * 1024,
+                alone,
+                PtyAdmissions.NONE,
+                PtyEvents.NONE,
+                "0.0.0-test");
+        var channel = SocketChannel.open(StandardProtocolFamily.UNIX)) {
+      host.start();
+      channel.connect(UnixDomainSocketAddress.of(dir.resolve("host.sock")));
+      PtyWire.handshake(channel, channel);
+
+      assertEquals(
+          new PtyMessage.Err("This host serves another account alone."), PtyWire.read(channel));
+    }
+  }
+
   @Test
   void anUnsoundInheritanceIsClosedRemovedFromTheStoreAndLoggedNeverLeaked() throws Exception {
     try (var receiver = SdNotify.Receiver.bind(dir.resolve("notify.sock"))) {

@@ -787,11 +787,19 @@ public final class PtySessionHost implements AutoCloseable {
   }
 
   /**
-   * The unix door: a {@code Hello} whose token the resolver honors, a blank one being the box's own
-   * person, admitted for everything its person may do.
+   * The unix door: a connection the resolver admits by who made it, then a {@code Hello} whose
+   * token the resolver honors, a blank one being the box's own person, admitted for everything its
+   * person may do.
    */
   private Admission admitLocal(SocketChannel channel) throws IOException {
     PtyWire.handshake(channel, channel);
+    try {
+      identity.admit(channel);
+    } catch (IOException refused) {
+      log("refused", "?", "-", refused.getMessage());
+      reply(channel, PtyMessage.Err.of(refused));
+      return null;
+    }
     if (!(PtyWire.read(channel) instanceof PtyMessage.Hello(var token))) {
       reply(channel, new PtyMessage.Err("The first frame must identify you: send Hello."));
       return null;
@@ -2315,6 +2323,16 @@ public final class PtySessionHost implements AutoCloseable {
     return sessions.size();
   }
 
+  /** Whether the host holds no live session and serves no connection on its unix socket. */
+  public boolean idle() {
+    return connections.get() == 0 && live(session -> true) == 0;
+  }
+
+  /** How many clients are attached to its sessions, all of them together. */
+  public int attached() {
+    return sessions.values().stream().mapToInt(PtySession::attachedCount).sum();
+  }
+
   /**
    * Closes every connection whose credential the resolver now refuses, or now resolves to a
    * principal other than the one it admitted — another role, another scope — so a demotion or a
@@ -2393,10 +2411,11 @@ public final class PtySessionHost implements AutoCloseable {
    * Steps aside for a successor: ends every files connection saying so (none outlives a run of the
    * host), stops serving, then hands every live session off without ending it — its master stays
    * open for the store's duplicate to be handed on, its ring and sidecar stay on disk. Returns the
-   * masters by session name, which is what the successor will be told as {@code LISTEN_FDNAMES}.
-   * Corpses are released here; the successor sweeps their files. Serialized with every operation
-   * that removes a session or its files, and closing the host first, so a request already in flight
-   * on an open connection either completes before the snapshot or is refused.
+   * masters of the live sessions by name, which is what the successor will be told as {@code
+   * LISTEN_FDNAMES}: an ended session's master is closed, and its number may by now be another
+   * session's. Corpses are released here; the successor sweeps their files. Serialized with every
+   * operation that removes a session or its files, and closing the host first, so a request already
+   * in flight on an open connection either completes before the snapshot or is refused.
    */
   public synchronized Map<String, Integer> handoff() {
     endEveryFiles();
@@ -2405,7 +2424,7 @@ public final class PtySessionHost implements AutoCloseable {
     sessions.forEach(
         (name, session) -> {
           var fd = session.handoff();
-          if (fd >= 0) {
+          if (session.live()) {
             masters.put(name, fd);
           }
         });

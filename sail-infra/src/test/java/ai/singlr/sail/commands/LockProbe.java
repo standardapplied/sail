@@ -8,20 +8,18 @@ package ai.singlr.sail.commands;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import ai.singlr.sail.engine.Child;
+import ai.singlr.sail.pty.InPlace;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.nio.channels.FileChannel;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Another process's attempt at a lock file: {@code HELD} when some process holds its lock, {@code
- * ACQUIRED} when this one could take it. A lock a process holds is invisible to itself, so only
- * another one can tell whether a host still holds its own.
+ * Another process's attempt at a lock file, taken as a host takes its own ({@link InPlace#claim}):
+ * {@code HELD} when some process holds its lock, {@code ACQUIRED} when this one could take it.
  */
 final class LockProbe {
 
@@ -33,18 +31,13 @@ final class LockProbe {
    */
   public static void main(String[] args) throws IOException {
     var hold = args[0].equals("hold");
-    try (var channel =
-        FileChannel.open(
-            Path.of(args[hold ? 1 : 0]), StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
-      if (!hold) {
-        System.out.println(channel.tryLock() == null ? "HELD" : "ACQUIRED");
-        return;
-      }
-      try (var held = channel.lock()) {
-        System.out.println("HOLDING");
-        System.in.transferTo(OutputStream.nullOutputStream());
-      }
+    var claim = InPlace.claim(Path.of(args[hold ? 1 : 0]));
+    if (!hold) {
+      System.out.println(claim.isEmpty() ? "HELD" : "ACQUIRED");
+      return;
     }
+    System.out.println(claim.isEmpty() ? "REFUSED" : "HOLDING");
+    System.in.transferTo(OutputStream.nullOutputStream());
   }
 
   /** What another JVM finds of {@code lock}. */
@@ -86,6 +79,7 @@ final class LockProbe {
         new ArrayList<>(
             List.of(
                 Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "--enable-native-access=ALL-UNNAMED",
                 "-cp",
                 System.getProperty("java.class.path"),
                 LockProbe.class.getName()));

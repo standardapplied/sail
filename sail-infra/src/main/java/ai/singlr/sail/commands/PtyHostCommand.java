@@ -33,7 +33,9 @@ import picocli.CommandLine.Option;
  * systemd, where there is no store — ends every session loudly instead.
  *
  * <p>With {@code --local} it is the host of a person's own machine instead ({@link LocalPtyHost}),
- * which has no store and no descriptor store: {@code SIGTERM} ends every session.
+ * which has no store and no descriptor store: {@code SIGTERM} ends every session, {@code sail
+ * session handover} has it become another binary with its sessions, and with nothing to serve for
+ * {@link LocalPtyHost#IDLE} it exits 0 by itself.
  */
 @Command(name = "_pty-host", description = "Internal pty session host.", hidden = true)
 public final class PtyHostCommand implements Callable<Integer> {
@@ -50,7 +52,8 @@ public final class PtyHostCommand implements Callable<Integer> {
 
   @Override
   public Integer call() throws Exception {
-    return untilTerminated(local ? serveThisMachine(LocalPtyAccess.here()) : serveTheBox());
+    return untilTerminated(
+        local ? serveThisMachine(LocalPtyAccess.here(), thisBinary()) : serveTheBox());
   }
 
   /** Runs until this process is terminated, then {@code stop}s and returns. */
@@ -97,10 +100,35 @@ public final class PtyHostCommand implements Callable<Integer> {
     };
   }
 
-  /** The host of {@code access}'s person on this machine, which its {@code SIGTERM} stops. */
-  static Runnable serveThisMachine(LocalPtyAccess access) throws IOException {
-    var host = LocalPtyHost.start(access, PtyHostCommand::shimCommand);
+  /** How {@code sail _pty-host --local} runs: as this binary, which a successor is run as too. */
+  static LocalPtyHost.Run thisBinary() {
+    return new LocalPtyHost.Run(
+        PtyHostCommand::shimCommand,
+        SailPaths.binaryPath(),
+        binary -> List.of(binary.toString(), "_pty-host", "--local"),
+        LocalPtyHost.IDLE,
+        LocalPtyHost.Run.handedHere());
+  }
+
+  /**
+   * The host of {@code access}'s person on this machine, which its {@code SIGTERM} stops, and which
+   * stops this process itself, with exit 0, once it has had nothing to serve for {@code run}'s idle
+   * time.
+   */
+  static Runnable serveThisMachine(LocalPtyAccess access, LocalPtyHost.Run run) throws IOException {
+    var host = LocalPtyHost.start(access, run);
     System.err.println("pty-host: serving " + access.account().name() + " at " + host.socket());
+    every(
+        TICK_INTERVAL_MILLIS,
+        now -> {
+          if (host.idleAt(now)) {
+            System.err.println(
+                "pty-host: stopping, with no session and no client for "
+                    + run.idle().toSeconds()
+                    + " s");
+            System.exit(0);
+          }
+        });
     return host::close;
   }
 

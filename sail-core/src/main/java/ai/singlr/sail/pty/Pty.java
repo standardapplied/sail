@@ -251,6 +251,7 @@ public final class Pty implements AutoCloseable {
   public Process spawn(List<String> shim, Map<String, String> env, Path cwd) throws IOException {
     requireOpen();
     var builder = new ProcessBuilder(shim);
+    builder.environment().remove(InPlace.HANDED);
     builder.environment().putAll(env);
     builder.environment().put(TERMINAL, slavePath);
     builder.directory(cwd.toFile());

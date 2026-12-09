@@ -181,9 +181,17 @@ public final class PtySession implements AutoCloseable {
           .orElseGet(() -> CompletableFuture.completedFuture(null));
     }
 
+    /**
+     * The shim is this process's own child when the host became another binary in place, and the
+     * JDK waits for a process it did not start without collecting it: it is collected here.
+     */
     @Override
     public String exitReason() {
-      handle.ifPresent(h -> h.onExit().join());
+      handle.ifPresent(
+          shim -> {
+            shim.onExit().join();
+            Native.reap(shim.pid());
+          });
       try {
         return "exited(" + Integer.parseInt(Files.readString(exitFile).strip()) + ")";
       } catch (IOException | NumberFormatException lost) {
@@ -678,8 +686,8 @@ public final class PtySession implements AutoCloseable {
    * is dropped, subscribers are released (their transport dies with this host anyway) and the ring
    * is closed for the successor to reopen. Returns the master descriptor, which stays open — the
    * store already holds its duplicate, and closing it here would hang the child up. A session that
-   * already ended still hands its descriptor back; the successor reads the ending from the ring's
-   * end and the exit file.
+   * already ended returns the number its master had, which is closed: its host hands on the masters
+   * of live sessions alone.
    */
   public int handoff() {
     handedOff = true;
