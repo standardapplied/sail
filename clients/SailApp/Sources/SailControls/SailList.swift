@@ -1,6 +1,7 @@
 import AppKit
 import os
 import SailLook
+import SailVT
 
 private let listLog = Logger(subsystem: "sh.standardapplied.sail", category: "list")
 
@@ -193,6 +194,12 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
     /// A width kept for every row's actions, so the rows' content lines up in columns whatever
     /// actions each shows; nil, the content runs to its row's actions.
     public var actionsColumn: Double?
+    /// The ground the list stands on, where its rows' actions lie over the row's end while they show
+    /// (as a mail inbox's do): on the row's own fill made solid on that ground (`RowPaint.solid`), a
+    /// row's inner gap of it before them, so what is under them is covered whole, and the content
+    /// runs to the row's trailing inset at rest and is never moved or cut again by them. Nil, each
+    /// row keeps room at its end for its actions whether they show or not (``actionsColumn``).
+    public var actionsOver: KeyPath<Look, RGB>?
     /// The chosen row's first action shows ⏎ while the list holds the keys; off, it shows none,
     /// and Return still presses it (a narrow row's actions column has no room for the keycap).
     public var returnKeyShown = true
@@ -1020,8 +1027,8 @@ final class SailRowView: NSTableRowView {
     func refresh() {
         let paint = self.paint
         if numberOfColumns > 0, let cell = view(atColumn: 0) as? RowCell {
-            let list = superview as? SailList
-            cell.show(paint.actions, chosen: isSelected, keys: list?.leadsKeys == true, quiet: list?.primaryElsewhere == true)
+            let list = superview as? SailList, over = list?.actionsOver.map { paint.solid(look, on: look[keyPath: $0]) }
+            cell.show(paint.actions, chosen: isSelected, keys: list?.leadsKeys == true, quiet: list?.primaryElsewhere == true, over: over)
         }
         mark()
         needsDisplay = true
@@ -1430,15 +1437,20 @@ final class RowCell: NSView {
     /// The content from the row's leading inset, its own height centred on the row under any
     /// hairline; the actions at the trailing inset, as wide as they fit (under a column, at most the
     /// column, the note giving way first); the content up to the actions less the gap, or up to the
-    /// column. Mirrored right to left.
+    /// column. Lying over the row's end (`actions.backing`), the content runs to the trailing inset
+    /// and the actions' backing takes the row's height under any hairline, from a row's inner gap
+    /// before them, or from the content's trailing column (``CoveredRow``) where that is wider, to
+    /// that inset; while they show, the content's words end a row's inner gap before the backing.
+    /// Mirrored right to left.
     override func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
         let width = Double(bounds.width), top = rowStyle.hairline ? Look.hairline : 0, room = Double(bounds.height) - top
         let leading = rowStyle.margin + rowStyle.leading, trailing = rowStyle.margin + rowStyle.trailing
         let actionsWidth = column.map { min(actions.fittingWidth, $0) } ?? actions.fittingWidth
-        let contentEnd = column.map { width - trailing - $0 } ?? width - trailing - actionsWidth - gap
         let contentHeight = Self.height(of: content, in: room), actionsHeight = actions.fittingHeight
+        let over = actions.backing != nil
+        let contentEnd = over ? width - trailing : column.map { width - trailing - $0 } ?? width - trailing - actionsWidth - gap
         func place(_ view: NSView, from start: Double, width: Double, height: Double) {
             let x = userInterfaceLayoutDirection == .rightToLeft ? Double(bounds.width) - start - width : start
             let below = (room - height) / 2
@@ -1446,15 +1458,26 @@ final class RowCell: NSView {
             if view.frame != frame { view.frame = frame }
         }
         place(content, from: leading, width: contentEnd - leading, height: contentHeight)
-        place(actions, from: width - trailing - actionsWidth, width: actionsWidth, height: actionsHeight)
+        if over {
+            let covers = content as? CoveredRow
+            let backed = actions.views.isEmpty ? 0 : max(actions.fittingWidth + RowActions.backingRoom, covers?.trailingColumn ?? 0)
+            place(actions, from: width - trailing - backed, width: backed, height: room)
+            let covered = shown && backed > 0 ? backed + RowActions.backingRoom : 0
+            if let covers, covers.covered != covered { covers.covered = covered }
+        } else {
+            place(actions, from: width - trailing - actionsWidth, width: actionsWidth, height: actionsHeight)
+        }
     }
 
     /// The actions shown (over 120 ms, at once while motion is reduced) or gone; the primary loud
     /// while the row is chosen and the one primary is not elsewhere (`quiet`), and Return its key
     /// only while the list is its window's first responder (`keys`), named (⏎) only while that
     /// window is key too; laid out again whenever its Open's width changes, as the key's room comes
-    /// or goes, or its label turns bold with the primary.
-    func show(_ shown: Bool, chosen: Bool, keys: Bool, quiet: Bool = false) {
+    /// or goes, or its label turns bold with the primary. `over`, its actions lie over the row's end
+    /// backed in that colour (``SailList/actionsOver``); nil, they stand in room the row keeps.
+    func show(_ shown: Bool, chosen: Bool, keys: Bool, quiet: Bool = false, over: RGB? = nil) {
+        if (over == nil) != (actions.backing == nil) { needsLayout = true }
+        actions.backing = over
         if let first {
             let kind: ButtonKind = chosen && !quiet ? .primary : .secondary, key = chosen && keys && returnKey ? "\r" : ""
             if first.kind != kind || first.keyEquivalent != key {
@@ -1477,6 +1500,7 @@ final class RowCell: NSView {
         }
         guard shown != self.shown else { return }
         self.shown = shown
+        if over != nil { needsLayout = true }
         if shown, actions.isHidden { actions.isHidden = false }
         let alpha: CGFloat = shown ? 1 : 0
         guard !Motion.shared.reduced, window != nil else {
@@ -1511,9 +1535,55 @@ extension RowCell {
 @MainActor
 final class RowActions: NSView {
     static let spacing = RowStyle.actionGap, afterNote = Look.Space.s
+    /// How far before its first view its backing starts, so what it covers ends clear of it.
+    static let backingRoom = RowStyle.gap
 
     private(set) var views: [NSView] = []
     private var note: NSView?
+    /// The opaque colour it lies on over its row's end (``SailList/actionsOver``), filling its
+    /// bounds under its views; nil, it lies on nothing. Its view is made the first time it is given
+    /// one, so a list whose actions keep their room makes none.
+    var backing: RGB? {
+        get { ground?.colour }
+        set {
+            guard newValue != ground?.colour else { return }
+            if let newValue, let ground {
+                ground.colour = newValue
+            } else if let newValue {
+                let ground = Backing(newValue)
+                addSubview(ground, positioned: .below, relativeTo: nil)
+                self.ground = ground
+                needsLayout = true
+            } else {
+                ground?.removeFromSuperview()
+                ground = nil
+            }
+        }
+    }
+
+    private var ground: Backing?
+
+    /// One opaque colour over its bounds.
+    final class Backing: NSView {
+        var colour: RGB {
+            didSet { needsDisplay = true }
+        }
+
+        init(_ colour: RGB) {
+            self.colour = colour
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            nil
+        }
+
+        override func draw(_: NSRect) {
+            NSColor(Tint(colour)).setFill()
+            bounds.fill()
+        }
+    }
 
     override var isFlipped: Bool {
         true
@@ -1559,6 +1629,7 @@ final class RowActions: NSView {
     override func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
+        if let ground, ground.frame != bounds { ground.frame = bounds }
         let shortfall = max(fittingWidth - Double(bounds.width), 0), height = Double(bounds.height)
         var end = Double(bounds.width)
         for (index, view) in views.enumerated().reversed() {
@@ -1720,6 +1791,18 @@ extension SailRowView: Marked {
 /// (``SailList/recolour(_:look:)``).
 @MainActor package protocol LookedRow: AnyObject {
     var look: Look { get set }
+}
+
+/// A row's content whose words its row's actions may cover where they lie over the row's end
+/// (``SailList/actionsOver``): it has a column at its trailing end read whole or not at all (a
+/// time, a state), which their backing covers whole, and while they show it ends its other words,
+/// cut with an ellipsis, `covered` in from its trailing edge.
+@MainActor package protocol CoveredRow: AnyObject {
+    /// The column's width with the gap before it.
+    var trailingColumn: Double { get }
+    /// How far in from its trailing edge the actions' backing and the gap before it reach while
+    /// they show; 0 while they do not.
+    var covered: Double { get set }
 }
 
 /// A row's content holding a control of its own that a press can be under way on (the side panel's

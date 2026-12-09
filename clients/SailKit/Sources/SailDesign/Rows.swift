@@ -94,6 +94,13 @@ public struct RowPaint: Equatable, Sendable {
         chosen ? look.fillChosen : hovered ? look.fillHover : nil
     }
 
+    /// Its fill laid on `ground` as one opaque colour, the colour the row shows there; the ground
+    /// where it has none. What lies over the row and must hide what is under it (its actions over
+    /// its end) is backed in it, so the row reads as one.
+    public func solid(_ look: Look, on ground: RGB) -> RGB {
+        fill(look).map { ground.blended(toward: $0.rgb, by: $0.alpha) } ?? ground
+    }
+
     /// A row that answers neither the pointer nor a choice: a create row open for a name, the field
     /// alone saying where you are (its keys) and what is wrong (its edge, mark and sentence), as the
     /// files panel's name row; or a row that may not be opened.

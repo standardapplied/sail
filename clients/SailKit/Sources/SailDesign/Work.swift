@@ -1,0 +1,335 @@
+import Foundation
+import SailAPI
+
+/// One button at a card's foot: its words, how much it weighs, the decision it gives, and the
+/// side it stands on. The one thing to do leads in the primary; saying no is quiet, at the end.
+public struct CardButton: Equatable, Sendable {
+    public let title: String
+    public let kind: ButtonKind
+    public let decision: ChatDecision
+    public let trailing: Bool
+
+    public init(title: String, kind: ButtonKind, decision: ChatDecision, trailing: Bool) {
+        self.title = title
+        self.kind = kind
+        self.decision = decision
+        self.trailing = trailing
+    }
+}
+
+/// What a thread is waiting for, said by its row and its card on the board: the state mark beside
+/// its word, or nothing while nothing is under way. One state at a time, the one that asks most of
+/// the person first.
+public enum ThreadState: Equatable, Sendable {
+    /// Nothing under way, nobody waited on.
+    case quiet
+    /// The thread's agent has a turn open (`thread.turn`).
+    case working
+    /// An ask to the person is open, or its task waits on them (`task.needs`).
+    case needsYou
+    /// An ask to someone else is open, or its task waits on them: their name.
+    case waiting(on: String)
+    /// Its channel's agents are paused and the thread has one (`channel.agents_paused`).
+    case paused
+    /// Its task is done.
+    case done
+
+    /// The facts of the wire a thread's state is read from, each as WIRE.md names it.
+    public struct Facts: Equatable, Sendable {
+        /// `thread.turn` is present.
+        public let turn: Bool
+        /// Whom the thread's open ask is to, when one is open (`ask.to`).
+        public let askTo: String?
+        /// Whom its task waits on (`task.needs`); nil for "nobody" or no task.
+        public let needs: String?
+        public let stage: TaskStage?
+        /// `thread.agent` is present.
+        public let agent: Bool
+        public let agentsPaused: Bool
+
+        public init(turn: Bool = false, askTo: String? = nil, needs: String? = nil, stage: TaskStage? = nil, agent: Bool = false, agentsPaused: Bool = false) {
+            self.turn = turn
+            self.askTo = askTo
+            self.needs = needs
+            self.stage = stage
+            self.agent = agent
+            self.agentsPaused = agentsPaused
+        }
+    }
+
+    /// The state `facts` say to `me`, a person waited on named by `name`: an ask before the task's
+    /// own wait, a wait before a pause, a pause before a turn, a turn before a done task.
+    public init(_ facts: Facts, me: String, name: (String) -> String) {
+        if let waitsOn = facts.askTo ?? facts.needs {
+            self = waitsOn == me ? .needsYou : .waiting(on: name(waitsOn))
+        } else if facts.agentsPaused, facts.agent {
+            self = .paused
+        } else if facts.turn {
+            self = .working
+        } else {
+            self = facts.stage == .done ? .done : .quiet
+        }
+    }
+
+    /// Its word; none while quiet.
+    public var said: String? {
+        switch self {
+        case .quiet: nil
+        case .working: "Working"
+        case .needsYou: "Needs you"
+        case let .waiting(name): "Waits on \(name)"
+        case .paused: "Paused"
+        case .done: "Done"
+        }
+    }
+
+    /// Its mark: the working ink while a turn is open, which pulses as every wait; the accent with
+    /// its ring where it needs the person; a hollow tertiary square while it waits on someone else;
+    /// `warning` paused; `success` done; none while quiet.
+    public func mark(_ look: Look) -> StateMarkPaint? {
+        switch self {
+        case .quiet: nil
+        case .working: StateMarkPaint(ink: SpinnerInk.working(look).arc)
+        case .needsYou: .needsYou(look)
+        case .waiting: StateMarkPaint(ink: look.textTertiary, hollow: true)
+        case .paused: StateMarkPaint(ink: Tint(look.warning))
+        case .done: StateMarkPaint(ink: Tint(look.success))
+        }
+    }
+
+    public var pulses: Bool {
+        self == .working
+    }
+
+    /// Its word's ink: the words that call the person to act in ink, the accent being the mark's;
+    /// every other state in the tertiary ink.
+    public func ink(_ look: Look) -> Tint {
+        self == .needsYou ? look.text : look.textTertiary
+    }
+}
+
+/// What a two-line list row says (`RowStyle.list`): a title with a time at its end, a detail line
+/// under it with a state at its end, and before the title the mark of something new, in a slot it
+/// may keep empty so the titles of a list stand on one line.
+public struct TwoLineRow: Equatable, Sendable {
+    public let title: String
+    public let time: String
+    public let detail: String
+    /// The `new` mark before the title: something someone else wrote that the person has not read.
+    public let new: Bool
+    /// The row keeps the new mark's slot while it shows none.
+    public let keepsMarkSlot: Bool
+    public let state: ThreadState
+
+    public init(title: String, time: String, detail: String, new: Bool = false, keepsMarkSlot: Bool = false, state: ThreadState = .quiet) {
+        self.title = title
+        self.time = time
+        self.detail = detail
+        self.new = new
+        self.keepsMarkSlot = keepsMarkSlot
+        self.state = state
+    }
+
+    /// A channel's thread: its title, how long ago its newest message came, that message's author
+    /// and words on one line, new while unread, and its state.
+    public static func thread(_ thread: ChannelThread, author: String, state: ThreadState, now: Date) -> Self {
+        Self(
+            title: thread.title, time: Ago.said(now.timeIntervalSince(thread.last.at)), detail: "\(author): \(oneLine(thread.last.text))", new: thread.isUnread,
+            keepsMarkSlot: true, state: state
+        )
+    }
+
+    /// An inbox item: what it says, how long ago it came, its channel and what it asks, or until when
+    /// it is snoozed.
+    public static func inbox(_ kind: InboxKind, text: String, channel: String, ago: String, snoozed: Snoozed?) -> Self {
+        Self(title: oneLine(text), time: ago, detail: "# \(channel) · \(snoozed?.said ?? kind.said)")
+    }
+
+    /// Until when an inbox item is snoozed (`inbox_item.snoozed_until`): the next reply in its
+    /// thread, or a time, in words.
+    public enum Snoozed: Equatable, Sendable {
+        case nextReply
+        case until(String)
+
+        public var said: String {
+            switch self {
+            case .nextReply: "Snoozed until the next reply"
+            case let .until(time): "Snoozed until \(time)"
+            }
+        }
+    }
+
+    private static func oneLine(_ text: String) -> String {
+        text.split(whereSeparator: \.isNewline).joined(separator: " ")
+    }
+}
+
+/// A two-line row's own measures, inside its row's insets: the title's line over the detail's, the
+/// pair centred in the row under its hairline; the new mark's slot, the mark and a mark's gap to its
+/// word; a row's inner gap before the time and before the state, whose mark stands a mark's gap
+/// before its word.
+public enum TwoLineRowMeasure {
+    public static let title = TextStyle<TextFace.Sans>.label, time = TextStyle<TextFace.Sans>.micro, detail = TextStyle<TextFace.Sans>.small
+    public static let markSlot = StateMarkPaint.side + Look.Space.xs
+    public static let gap = RowStyle.gap, markGap = Look.Space.xs
+}
+
+extension InboxKind {
+    /// What it asks, in words.
+    public var said: String {
+        switch self {
+        case .ask: "Question"
+        case .approval: "Approval"
+        case .limit: "Limit reached"
+        case .review: "Review"
+        case .mention: "Mention"
+        }
+    }
+}
+
+extension TaskStage {
+    /// Its column's name on the board.
+    public var said: String {
+        switch self {
+        case .ready: "Ready"
+        case .inProgress: "In progress"
+        case .inReview: "In review"
+        case .done: "Done"
+        case .dropped: "Dropped"
+        }
+    }
+}
+
+/// How long an inbox item is put away, as its menu offers it.
+public enum Snooze: CaseIterable, Sendable {
+    case hour, tomorrow, nextReply
+
+    public var title: String {
+        switch self {
+        case .hour: "Snooze for an Hour"
+        case .tomorrow: "Snooze Until Tomorrow"
+        case .nextReply: "Snooze Until the Next Reply"
+        }
+    }
+}
+
+/// What a card on a board says: its thread's title, who has claimed its task, and its thread's state.
+public struct BoardCardFacts: Equatable, Sendable {
+    public let title: String
+    /// Who claimed it, as a person is named or an agent for its person ("Claude, for Ada"); nil,
+    /// unclaimed.
+    public let claimant: String?
+    public let state: ThreadState
+
+    public init(title: String, claimant: String?, state: ThreadState) {
+        self.title = title
+        self.claimant = claimant
+        self.state = state
+    }
+
+    /// Its claim in words.
+    public var claim: String {
+        claimant ?? "Unclaimed"
+    }
+}
+
+/// What a card on a board is doing: chosen (where the keys are too: they move the choice, as in a
+/// list), under the pointer, pressed, or waiting for the server to take its move.
+public struct BoardCardState: Equatable, Sendable {
+    public var chosen = false
+    public var hovered = false
+    public var pressed = false
+    public var pending = false
+
+    public init(chosen: Bool = false, hovered: Bool = false, pressed: Bool = false, pending: Bool = false) {
+        self.chosen = chosen
+        self.hovered = hovered
+        self.pressed = pressed
+        self.pending = pending
+    }
+}
+
+/// How a card on a board is drawn: a box in a panel's corners on paper, edged as something you act
+/// on, filled as a row is: the hover fill under the pointer, the chosen tile, the pressed fill
+/// while pressed, never at rest; its title at full weight chosen or under the pointer. While its
+/// move is pending it is dimmed and answers neither the pointer nor a press.
+public struct BoardCardPaint: Equatable, Sendable {
+    public let fill: Tint?
+    public let edge: Tint
+    public let strong: Bool
+    public let opacity: Double
+
+    public init(_ state: BoardCardState, look: Look) {
+        let live = !state.pending
+        fill = live && state.pressed ? look.fillPressed : state.chosen ? look.fillChosen : live && state.hovered ? look.fillHover : nil
+        edge = look.separatorStrong
+        strong = state.chosen || live && state.hovered
+        opacity = live ? 1 : Look.dim
+    }
+}
+
+/// A card on a board's own measures: a card's padding inside its hairline, its title on at most
+/// `titleLines` lines over its foot, a row's inner gap between them; its claim at the foot's start
+/// and its state at the foot's end, its mark a mark's gap before its word.
+public enum BoardCardMeasure {
+    public static let padding = Look.Space.m, between = Look.Space.s, radius = Look.Corner.panel
+    public static let title = TextStyle<TextFace.Sans>.label, foot = TextStyle<TextFace.Sans>.small
+    /// A title longer than two lines is cut at its end: a board shows many cards, and the thread
+    /// says the rest.
+    public static let titleLines = 2
+}
+
+/// An agent's ask as its card says it: who asks for whom and what for, the question in plain words
+/// (`ask.question`), the buttons its answer may press, and where it stands.
+public struct AskFacts: Equatable, Sendable {
+    public let about: String
+    public let question: String
+    public let buttons: [CardButton]
+    public let state: AskState
+
+    public init(about: String, question: String, buttons: [CardButton], state: AskState) {
+        self.about = about
+        self.question = question
+        self.buttons = buttons
+        self.state = state
+    }
+}
+
+/// Where an ask stands, the same for everyone who reads its thread: open; open with this Mac's
+/// answer on its way; answered, or withdrawn, each said in a sentence.
+public enum AskState: Equatable, Sendable {
+    case open
+    case sending(ChatDecision)
+    case answered(String)
+    case withdrawn(String)
+
+    /// It still waits for an answer: its buttons show.
+    public var open: Bool {
+        switch self {
+        case .open, .sending: true
+        case .answered, .withdrawn: false
+        }
+    }
+}
+
+/// How an ask's card is drawn: the conversation's card shape on paper; while it waits for the
+/// person, the accent's 1 pt edge, as a card that needs them; once closed, the strong hairline, its
+/// eyebrow quiet.
+public struct AskCardPaint: Equatable, Sendable {
+    public let edge: Tint
+    public let eyebrow: Tint
+
+    public init(_ state: AskState, look: Look) {
+        edge = state.open ? Tint(look.accent) : look.separatorStrong
+        eyebrow = state.open ? look.text : look.textTertiary
+    }
+}
+
+/// An ask's card's measures: a chat card's padding, corner and head; its question in the
+/// conversation's style, strong; its sentence once closed in the small style; its buttons a row of
+/// controls apart, under a group's gap, wrapping where the card is too narrow.
+public enum AskCardMeasure {
+    public static let padding = Look.Space.l, radius = Look.Corner.surface, head = ConversationMeasure.cardHead
+    public static let question = TextStyle<TextFace.Sans>.body.weighted(.semibold), said = TextStyle<TextFace.Sans>.small
+    public static let footGap = Look.Space.m, buttonGap = Look.Space.s
+}

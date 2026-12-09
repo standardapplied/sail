@@ -1,6 +1,7 @@
 import Foundation
 import SailAPI
 @testable import SailChat
+import SailDesign
 import SailKitTestSupport
 import SailWorkbench
 import Testing

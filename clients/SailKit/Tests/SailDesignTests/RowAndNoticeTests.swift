@@ -44,6 +44,15 @@ import Testing
         }
     }
 
+    /// A row's fill made solid on the surface is the colour the row shows there, opaque: the hover
+    /// fill's 4 % and the chosen tile's 7 % of ink laid on the surface; at rest, the surface.
+    @Test(arguments: [("light", Look.light, RGB(0xF3F6F6), RGB(0xECEEEF)), ("dark", Look.dark, RGB(0x1B2023), RGB(0x222629))])
+    func aRowsFillMadeSolidIsWhatItShowsOnItsGround(_ name: String, _ look: Look, _ hover: RGB, _ chosen: RGB) {
+        #expect(RowPaint(RowState(hovered: true)).solid(look, on: look.surface) == hover, "\(name): hover")
+        #expect(RowPaint(RowState(chosen: true, hovered: true)).solid(look, on: look.surface) == chosen, "\(name): chosen")
+        #expect(RowPaint(RowState()).solid(look, on: look.surface) == look.surface, "\(name): rest")
+    }
+
     @Test func theTwoRowStylesAreTheSheets() {
         let sidebar = RowStyle.sidebar, list = RowStyle.list
         #expect([sidebar.height, sidebar.margin, sidebar.leading, sidebar.radius] == [28, 6, 6, 6])
