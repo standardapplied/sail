@@ -13,7 +13,7 @@ extension Driver {
         let sheet = { pane.projectSheet.flatMap { $0.sheetParent == nil ? nil : $0 } }
         if let pick = step.projectSheetType, pick.count == 2 {
             guard let up = sheet(), let field = Self.field(pick[0], in: up) else { return (false, "the sheet shows no field \(pick[0])") }
-            guard await click(field.field, at: NSPoint(x: field.field.bounds.midX, y: field.field.bounds.midY)) else { return (false, "\(pick[0]) could not be clicked") }
+            guard await click(field.field) else { return (false, "\(pick[0]) could not be clicked") }
             let editing = await waitUntil(step.seconds ?? 5) { (up.firstResponder as? NSTextView)?.delegate === field.field }
             guard editing, let editor = up.firstResponder as? NSTextView else { return (false, "a click on \(pick[0]) gave it no keys") }
             editor.selectAll(nil)

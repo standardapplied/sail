@@ -111,7 +111,7 @@ extension Driver {
         if let chip = step.chatChipClick, chip.count == 2 {
             let found = { self.workbench.chatChip(chip[0], control: chip[1]) }
             guard await waitUntil(step.seconds ?? 10, { found() != nil }), let control = found() else { return (false, "the chat's box shows no \(chip[1]) on \(chip[0])") }
-            return (await click(control, at: NSPoint(x: control.bounds.midX, y: control.bounds.midY)), "clicked \(chip[1]) on \(chip[0])")
+            return (await click(control), "clicked \(chip[1]) on \(chip[0])")
         }
         if let drag = step.chatDrag, drag.count == 2 {
             guard let place = workbench.chatDropPlace(box: drag[1] == "box") else { return (false, "no chat in front") }
@@ -265,7 +265,7 @@ extension Driver {
         }
         if let title = step.toastClick {
             guard let button = workbench.toastButton(title) else { return (false, "no toast shows \(title)") }
-            return (await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY)), "clicked \(title)")
+            return (await click(button), "clicked \(title)")
         }
         return nil
     }

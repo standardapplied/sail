@@ -73,7 +73,7 @@ extension Driver {
         if step.barFilesPress == true {
             let shown = workbench.barShown, button = shown.files
             guard !shown.hidden, button.isEnabled else { return (false, "the bar's Files is hidden or off: \(shown.words)") }
-            let clicked = await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY))
+            let clicked = await click(button)
             return (clicked, clicked ? "clicked Files" : "Files is in no window")
         }
         if let shot = step.barMore {
@@ -508,7 +508,7 @@ extension Driver {
         }
         defer { NotificationCenter.default.removeObserver(watch) }
         let shot = Shot.everyFrame ? Shot.begin(.menu, to: file) : nil
-        _ = await click(more, at: NSPoint(x: more.bounds.midX, y: more.bounds.midY))
+        _ = await click(more)
         await shot?.taken()
         guard let menu = opened.menu else { return (false, "the click on ⋯ opened no menu") }
         guard let frame = opened.frame else { return (false, "the menu opened, but AppKit listed no menu window to measure") }
@@ -1279,7 +1279,7 @@ extension Driver {
             return menu
         }
         defer { strip.onCount = make }
-        _ = await click(count, at: NSPoint(x: count.bounds.midX, y: count.bounds.midY))
+        _ = await click(count)
         _ = await waitUntil(seconds) { tracked != nil }
         let up = await tracked?.chosen(within: seconds, by: self) ?? false
         let lists = up && said.count == listed && said == wanted
@@ -1305,7 +1305,7 @@ extension Driver {
         }
         defer { strip.onCount = make }
         guard let shot = Shot.begin(.menu, to: file) else { return }
-        _ = await click(count, at: NSPoint(x: count.bounds.midX, y: count.bounds.midY))
+        _ = await click(count)
         await shot.taken()
     }
 

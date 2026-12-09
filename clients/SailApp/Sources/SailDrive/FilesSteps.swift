@@ -133,7 +133,7 @@ extension Driver {
             guard let button = filesShown?.button, !button.isHiddenOrHasHiddenAncestor, button.title == title else {
                 return (false, "the line offers \(filesShown?.button.title ?? "nothing")")
             }
-            return (await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY)), "clicked \(title)")
+            return (await click(button), "clicked \(title)")
         }
         if let hold = step.filesHold {
             if hold { door.holdListings() } else { door.releaseListings() }
@@ -463,7 +463,7 @@ extension Driver {
         }
         if step.imageClick == true {
             guard let image = pane()?.image, image.isDrawn else { return (false, "no image to click") }
-            let clicked = await click(image, at: NSPoint(x: image.bounds.midX, y: image.bounds.midY))
+            let clicked = await click(image)
             return (clicked && shell.window.firstResponder === image, "clicked the image; \(whereKeysGo)")
         }
         if let frame = step.imagePlaying {
@@ -695,7 +695,7 @@ extension Driver {
         }
         if step.filesNameClick == true {
             guard let box = workbench.filesNameBox else { return (false, "no name field is open") }
-            guard await click(box, at: NSPoint(x: box.bounds.midX, y: box.bounds.midY)) else { return (false, "the click was not made") }
+            guard await click(box) else { return (false, "the click was not made") }
             let held = await waitForState(step.seconds ?? 2) { self.workbench.filesNameHoldsKeys }
             return (held, "the name field clicked; \(whereKeysGo)")
         }
@@ -730,7 +730,7 @@ extension Driver {
         }
         if let root = step.filesUp {
             let up = workbench.barShown.up
-            guard !up.isHidden, up.isEnabled, await click(up, at: NSPoint(x: up.bounds.midX, y: up.bounds.midY)) else { return (false, "Up One Level is hidden, off or in no window") }
+            guard !up.isHidden, up.isEnabled, await click(up) else { return (false, "Up One Level is hidden, off or in no window") }
             let said = await waitForState(step.seconds ?? 10) { self.workbench.barShown.folder == root }
             return (said, "up one level, the panel's head says \(workbench.barShown.folder)")
         }

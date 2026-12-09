@@ -256,7 +256,7 @@ extension Driver {
             return (true, "chose \(title) from \(item.name)'s menu")
         }
         guard let button = buttons.first(where: { $0.title == action }) else { return (false, "\(item.name) shows no \(action): \(buttons.map(\.title))") }
-        guard await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY)) else { return (false, "\(action) could not be clicked") }
+        guard await click(button) else { return (false, "\(action) could not be clicked") }
         return (true, "clicked \(action) on \(item.name)")
     }
 
@@ -360,7 +360,7 @@ extension Driver {
         guard menu.isOpen else { return (false, "the menu is closed") }
         if title == "outside" {
             let rail = shell.rail
-            guard await click(rail, at: NSPoint(x: rail.bounds.midX, y: rail.bounds.midY)) else { return (false, "the click was not made") }
+            guard await click(rail) else { return (false, "the click was not made") }
             return (await waitUntil(2) { !menu.isOpen }, menuSaid)
         }
         if let appearance = Appearance.allCases.first(where: { $0.said == title }) {
