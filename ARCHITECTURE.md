@@ -6129,11 +6129,11 @@ decides, and fails on some but not all) it is signed with Developer ID, its prof
 its entitlements claimed, notarized, stapled and assessed by Gatekeeper; without them it is uploaded as an unsigned build and the signed-only check
 is skipped. Goldens are recorded only by the workflow's `record-goldens`
 input, never by a pull request's run. This job and the SailKit jobs run only when `clients/`, the
-workflow, or what the darwin `sail` is built from (the build files and the Java modules' main
+workflow, `darwin-sail.yml`, or what the darwin `sail` is built from (the build files and the Java modules' main
 sources) changed (`ci/changes`; a job skipped by `if:` reports success, so no required check waits
 on it). A pull request waits for no Mac on the server's account: its macOS jobs (the darwin `sail`'s, SailKit on
-macOS, the suites, the drive, the shipped app) run only when it touches `clients/`, the workflow
-or `ci/changes` (`ci/changes`' `mac`), so one that changes the server alone runs SailKit on
+macOS, the suites, the drive, the shipped app) run only when it touches `clients/`, `clients.yml`,
+`darwin-sail.yml` or `ci/changes` (`ci/changes`' `mac`), so one that changes the server alone runs SailKit on
 Linux, which holds the wire to the recorded goldens, and `SailApp on macOS` passes saying that
 the app is driven against that server on main; it passes so only when every part was skipped and
 `mac` is false. A push to main runs the macOS jobs on a server change too, so every server change
@@ -6166,14 +6166,20 @@ job waits for and publishes as `Sail-<version>.zip` with its `.sha256`, once the
 by the artifact's id are the upload's digest. A release without the signing secrets fails at the
 app's first step rather than publish an unsigned app, and so publishes nothing. The check also
 asserts the binary's version is the tag's and its minimum macOS no newer than the app's
-`LSMinimumSystemVersion` (`ci/check min-macos`, which `host-build` runs too on every darwin `sail` it builds). The jobs that
-leave this commit's darwin `sail` (`host-lookup`, `host-build`, `host`), the SailKit jobs and the drive do not run in a release:
+`LSMinimumSystemVersion` (`ci/check min-macos`, which `host-build` runs too on every darwin `sail` it builds). The three jobs that
+leave this commit's darwin `sail` (`host-lookup`, `host-build`, `host`) live in their own workflow,
+`.github/workflows/darwin-sail.yml` (`The darwin sail`), which `clients.yml` calls for its `host`
+job (with `artifact: true`) and which also runs on its own on every push to main (with no path
+filter, outside main's batched Clients concurrency group, never cancelling a run in progress) so a
+server merge saves the binary minutes after the merge, whatever main's Clients runs are waiting for.
+`host`, the SailKit jobs and the drive do not run in a release:
 the same commit's Clients run on main drives it (a release does not wait for that run), and the drive's timing judgements must not cost a release its
 app; the bundled `sail`'s own check under the hardened runtime still runs. Every macOS job runs on
 macOS 15, never `macos-latest`: a binary takes its build image's macOS as its minimum, and 15 is
 the oldest the app supports. `host-build` runs on Blacksmith's `blacksmith-6vcpu-macos-15` (an M4 whose
 macOS 15 image follows GitHub's), where the native image builds in about 70 s instead of 5 to 6.5
-minutes; it does not run in a release. It is the workflow's one paid runner ($0.08 a minute), so
+minutes, only on `darwin-sail.yml`'s own run after a push to main; called by Clients, which is every
+pull request's build, it runs on GitHub's `macos-15` and spends nothing there. It does not run in a release. Blacksmith's is the workflow's one paid runner ($0.08 a minute), so
 the darwin `sail` is built once per set of its inputs, not once per run, as CI's Linux image is.
 `host-lookup`, on Linux, names the key, everything the binary is built from: the runner's label
 and the build command (both named in that job's `env` alone, the one place to change either), the
@@ -6181,13 +6187,17 @@ GraalVM build (what `java -version` prints, hashed), the poms, every module's `s
 app's `Info.plist`, whose minimum macOS the build is checked against; it then asks whether the
 cache holds a binary under that key. `host-build` runs only when it holds none (the change
 touches one of those inputs, or main has not built them yet): it builds, smoke-tests and uploads
-the binary with its sha256 beside it. `host`, on Linux, is the job the macOS lanes need, and it
+the binary with its sha256 beside it. `host`, on Linux, when called by Clients (`artifact: true`),
 ends with the artifact `sail-darwin-arm64` in place either way: on a hit it restores the binary
-and uploads it, so no Mac is used to obtain it; on a miss the build uploaded it. It fails unless
+and uploads it, so no Mac is used to obtain it; on a miss the build uploaded it. On
+`darwin-sail.yml`'s own push run no lane takes the artifact, so on a hit the run ends after
+`host-lookup` and `host` runs only after a build, to check the binary and save it. Where it runs, it fails unless
 the build was skipped exactly when the lookup found the binary and succeeded otherwise, and
 unless the file is not empty, a Mach-O for arm64 by its first eight bytes, and of the sha256 the
 Mac that built and smoke-tested it recorded (no smoke test of a darwin binary runs on Linux).
-Only a push to main saves, from `host`, and only when the Mac's GraalVM is the one the key names:
+Only a push to main saves, from `host`, on `darwin-sail.yml`'s own push run and in main's Clients
+run alike (both build the same key when main's Clients run starts with the push and not behind an
+earlier run; the second save finds the key taken and warns), and only when the Mac's GraalVM is the one the key names:
 GitHub scopes a cache a pull request saves to that pull request's own merge ref and lets every
 pull request restore its base branch's, so no pull request can replace the binary another run
 takes, and the cache grows by one binary of about 28 MB per change of an input on main. Both

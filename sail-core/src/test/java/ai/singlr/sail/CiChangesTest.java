@@ -6,6 +6,8 @@
 package ai.singlr.sail;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.engine.Child;
 import java.io.IOException;
@@ -26,7 +28,8 @@ import org.junit.jupiter.params.provider.CsvSource;
  */
 class CiChangesTest {
 
-  private static final Path SCRIPT = Path.of("..", "ci", "changes").toAbsolutePath();
+  private static final Path ROOT = Path.of("..").toAbsolutePath().normalize();
+  private static final Path SCRIPT = ROOT.resolve("ci/changes");
   private static final List<String> FILES =
       List.of(
           "sail-core/src/main/java/A.java",
@@ -43,6 +46,7 @@ class CiChangesTest {
           "README.md",
           ".github/workflows/ci.yml",
           ".github/workflows/clients.yml",
+          ".github/workflows/darwin-sail.yml",
           "ci/changes");
   private static final List<String> EVERY_LANE =
       List.of(
@@ -80,6 +84,8 @@ class CiChangesTest {
     "clients/SailApp/Fonts/Mono.ttf, pull_request, false, false, true, true, false, false, true",
     "clients/SailApp/Tests/Goldens/frames/vim-dark.png, pull_request, false, false, true, true, false, false, true",
     ".github/workflows/clients.yml, pull_request, false, false, true, true, false, true, true",
+    ".github/workflows/darwin-sail.yml, pull_request, false, false, true, true, false, false, false",
+    ".github/workflows/darwin-sail.yml, push, true, true, true, true, false, false, false",
     "clients/SailKit/Kit.swift, pull_request, false, true, true, true, false, true, true",
     "clients/SailKit/Kit.swift clients/SailApp/App.swift, pull_request, false, true, true, true, false, true, true",
     "clients/SailKit/Tests/Goldens/http/a.json, pull_request, true, true, true, true, false, true, true",
@@ -187,6 +193,38 @@ class CiChangesTest {
 
     assertEquals(EVERY_LANE, lanes("pull_request", "0000000000000000000000000000000000000000"));
     assertEquals(EVERY_LANE, lanes("pull_request", ""));
+  }
+
+  @Test
+  void clientsCallsTheDarwinSailWorkflowWhichAlsoRunsOnAPushToMainAndAloneSavesTheBinary()
+      throws Exception {
+    var clients = Files.readString(ROOT.resolve(".github/workflows/clients.yml"));
+    var darwinSail = Files.readString(ROOT.resolve(".github/workflows/darwin-sail.yml"));
+
+    assertTrue(
+        clients.contains(
+            "    uses: ./.github/workflows/darwin-sail.yml\n    with:\n      artifact: true\n"),
+        clients);
+    assertFalse(clients.contains("darwin-sail-"), clients);
+    assertFalse(clients.contains("actions/cache/save"), clients);
+    assertTrue(darwinSail.contains("  workflow_call:\n"), darwinSail);
+    assertTrue(darwinSail.contains("  push:\n    branches:\n      - main\n"), darwinSail);
+    assertTrue(
+        darwinSail.contains(
+            "  group: darwin-sail-${{ inputs.artifact && github.run_id || github.ref }}\n"
+                + "  cancel-in-progress: false\n"),
+        darwinSail);
+    assertTrue(
+        darwinSail.contains(
+            "        if: needs.host-lookup.outputs.hit != 'true' && github.event_name == 'push' &&"
+                + " github.ref == 'refs/heads/main'\n"),
+        darwinSail);
+    assertEquals(
+        1L, darwinSail.lines().filter(line -> line.contains("actions/cache/save@")).count());
+    assertTrue(
+        darwinSail.contains(
+            "      runner: ${{ inputs.artifact && 'macos-15' || env.DARWIN_SAIL_RUNNER }}\n"),
+        darwinSail);
   }
 
   private List<String> lanes(String event, String from) throws Exception {

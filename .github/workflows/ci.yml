@@ -25,7 +25,7 @@ defaults:
 jobs:
   # Which lanes here this change can affect, as ci/changes decides it for this workflow and
   # Clients: a pull request that touches only what no lane reads (the app, the changelog, the
-  # architecture, the Clients workflow) skips every lane; one that adds SailKit outside its goldens
+  # architecture, the Clients and darwin sail workflows) skips every lane; one that adds SailKit outside its goldens
   # or changes the action that resolves its packages (swift-packages) runs only the native build and
   # the terminal lane; CI passed says which it skipped. A push, a dispatch and a change it cannot
   # compute run every lane.

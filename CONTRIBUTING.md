@@ -34,7 +34,10 @@ One workflow, `.github/workflows/ci.yml`: the unit suite per module on Linux (wi
 `sail-infra`'s in three shards) and, on a push to main, on macOS; the dependency scan, one native
 build, the native fleet sync tests, the multi-node integration tests and the incus-backed
 integration tests in sixteen shards. A server change is driven against the Mac app on main, after
-the merge: read main's Clients run after every server merge. A pull request whose head commit
+the merge: read main's Clients run after every server merge. The three jobs that look up, build
+and save the darwin `sail` live in `.github/workflows/darwin-sail.yml`, which `clients.yml` calls
+and which also runs on its own on every push to main so the binary is saved minutes after a server
+merge, whatever main's Clients runs are waiting for. A pull request whose head commit
 carries the commit status `clients/vm-proof` (the whole client proof, run in a throwaway VM on the
 owner's Mac) skips the hosted Mac jobs that proof covers. Only a `success` posted by the owner's
 own account (`VM_PROOF_LOGIN` in `clients.yml`) counts, and never on a fork's pull request or one

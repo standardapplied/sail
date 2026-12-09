@@ -12,15 +12,16 @@ set -euo pipefail
 # repository of the working directory.
 #
 # The client lanes read clients/ (SailApp's one dependency is ../SailKit by path), the Clients
-# workflow, the action that resolves their packages (swift-packages), this script, and what the
-# darwin sail they test against and bundle is built from: the build files, the Java modules' main
-# sources, and the Maven cache action its build job uses. A pull request waits for no Mac on the
-# server's account: its macOS lanes run only when it touches
-# the first four, so one that changes only what the darwin sail is built from runs SailKit on
-# Linux, which holds the wire to the recorded goldens, and no other client lane. A push runs the
-# macOS lanes on any of them, so every server change is driven against the app once, on main,
-# after the merge. No CI lane reads either app, the changelog or its changes/,
-# ARCHITECTURE.md or the Clients workflow (README.md and install.sh are read by unit tests). Of
+# workflow, the darwin sail workflow (darwin-sail.yml, which the iOS lanes do not use, so it is
+# in neither KIT nor PHONE), the action that resolves their packages (swift-packages), this script, and
+# what the darwin sail they test against and bundle is built from: the build files, the Java
+# modules' main sources, and the Maven cache action its build job uses. A pull request waits for no
+# Mac on the server's account: its macOS lanes run only when it touches the first five, so one that
+# changes only what the darwin sail is built from runs SailKit on Linux, which holds the wire to
+# the recorded goldens, and no other client lane. A push runs the macOS lanes on any of them, so
+# every server change is driven against the app once, on main, after the merge. No CI lane reads
+# either app, the changelog or its changes/, ARCHITECTURE.md, the Clients workflow or the darwin
+# sail workflow (README.md and install.sh are read by unit tests). Of
 # SailKit, the terminal lane builds all of it and the unit lanes read only its goldens
 # (ClientGoldensTest); it resolves SailKit's packages through the swift-packages action too, so a
 # change to that action runs the terminal lane and no other of CI's. A rename counts as both of its
@@ -28,8 +29,8 @@ set -euo pipefail
 # push, a dispatch, an empty change or one that cannot be computed runs every lane.
 
 readonly SAIL='^(pom\.xml$|sail-[^/]+/(pom\.xml$|src/main/)|\.github/actions/maven-cache/)'
-readonly MAC='^(clients/|\.github/workflows/clients\.yml$|\.github/actions/swift-packages/|ci/changes$)'
-readonly NO_CI_LANE='^(clients/SailApp/|clients/SailPhone/|CHANGELOG\.md$|changes/|ARCHITECTURE\.md$|\.github/workflows/clients\.yml$)'
+readonly MAC='^(clients/|\.github/workflows/clients\.yml$|\.github/workflows/darwin-sail\.yml$|\.github/actions/swift-packages/|ci/changes$)'
+readonly NO_CI_LANE='^(clients/SailApp/|clients/SailPhone/|CHANGELOG\.md$|changes/|ARCHITECTURE\.md$|\.github/workflows/clients\.yml$|\.github/workflows/darwin-sail\.yml$)'
 readonly TERMINAL_ALONE='^(clients/SailKit/|\.github/actions/swift-packages/)'
 readonly KIT='^(clients/SailKit/|\.github/workflows/clients\.yml$|\.github/actions/swift-packages/|ci/changes$)'
 readonly PHONE='^(clients/SailPhone/|clients/SailKit/|clients/SailApp/Fonts/|clients/SailApp/Tests/Goldens/|\.github/workflows/clients\.yml$|\.github/actions/swift-packages/|ci/changes$)'
