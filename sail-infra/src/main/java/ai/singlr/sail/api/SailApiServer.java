@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -33,6 +34,23 @@ public final class SailApiServer implements AutoCloseable {
       Optional<InetSocketAddress> api, Optional<TerminalTickets> terminal) {
     public static final PrivateNetwork NONE =
         new PrivateNetwork(Optional.empty(), Optional.empty());
+  }
+
+  /** Messaging stores and agent-turn coordinator mounted beside the API router when present. */
+  public record Messaging(MessagingRouter.Stores stores, MessagingRouter.Turns turns) {
+
+    public Messaging {
+      Objects.requireNonNull(stores, "stores");
+      Objects.requireNonNull(turns, "turns");
+    }
+
+    public static Messaging of(MessagingRouter.Stores stores) {
+      return new Messaging(stores, MessagingRouter.Turns.none(stores));
+    }
+
+    public static Messaging of(MessagingRouter.Stores stores, MessagingRouter.Turns turns) {
+      return new Messaging(stores, turns);
+    }
   }
 
   private final HttpServer server;
@@ -163,7 +181,7 @@ public final class SailApiServer implements AutoCloseable {
       ProjectNotificationsResolver notifications,
       SseHandler.RoomTurns turns,
       PrivateNetwork network,
-      Optional<MessagingRouter.Stores> messaging)
+      Optional<Messaging> messaging)
       throws IOException {
     this.eventBus = eventBus;
     this.persisterSubscription =
@@ -197,9 +215,12 @@ public final class SailApiServer implements AutoCloseable {
         new ApiRouter(operations, auth, rateLimits, new AgentLogStreamer(auth), network.terminal());
     serve("/", apiRouter, UnaryOperator.identity());
     if (messaging.isPresent()) {
-      var stores = messaging.get();
-      streamHandler = new StreamHandler(stores, auth, rateLimits);
-      serveMessaging(new MessagingRouter(stores, auth, rateLimits), streamHandler, apiRouter);
+      var mounted = messaging.get();
+      streamHandler = new StreamHandler(mounted.stores(), auth, rateLimits);
+      serveMessaging(
+          new MessagingRouter(mounted.stores(), mounted.turns(), auth, rateLimits),
+          streamHandler,
+          apiRouter);
     } else {
       streamHandler = null;
     }

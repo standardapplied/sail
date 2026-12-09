@@ -383,7 +383,7 @@ class ChatFormsTest {
   }
 
   /** Claude Code, whose chat form is its own but for a switch that is off. */
-  private static Harness signingInOutside() {
+  static Harness signingInOutside() {
     var chat = CLAUDE.chat().orElseThrow();
     var outside = standIn(HarnessChat.class, chat, "signsInInside", false);
     return standIn(Harness.class, CLAUDE, "chat", Optional.of(outside));

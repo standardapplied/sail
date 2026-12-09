@@ -8,6 +8,7 @@ package ai.singlr.sail.api;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.TurnText;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
@@ -20,12 +21,17 @@ import java.util.function.Supplier;
  */
 public final class TurnWords {
 
+  /** Words emitted so far (capped at {@link MessagingLimits#AGENT_TEXT_MAX}) and the next index. */
+  public record SoFar(String words, long nextIndex) {}
+
   private final StreamLog log;
   private final StreamHub hub;
   private final String threadId;
   private final String agent;
   private final String turnId;
   private final Gathering<String> gathered;
+  private final StringBuilder emitted = new StringBuilder();
+  private final TurnText turn = new TurnText();
   private long index;
 
   public static TurnWords of(
@@ -59,13 +65,22 @@ public final class TurnWords {
             this, "sail-turn-words-" + this.turnId, clock, delay, TurnWords::join, this::emit);
   }
 
+  String turnId() {
+    return turnId;
+  }
+
+  /** Takes one fragment of the turn's words, joined to those before it as {@link TurnText} says. */
+  public synchronized void say(String text, boolean newParagraph) {
+    say(turn.piece(text, newParagraph));
+  }
+
   /**
    * Takes one fragment of what the agent says, in pieces of at most {@link
    * MessagingLimits#WORDS_TEXT_MAX} characters so that no frame is longer; null and empty say
    * nothing.
    */
-  public void say(String text) {
-    if (text == null) {
+  public synchronized void say(String text) {
+    if (text == null || text.isEmpty()) {
       return;
     }
     for (var from = 0; from < text.length(); ) {
@@ -73,6 +88,11 @@ public final class TurnWords {
       gathered.take(text.substring(from, to));
       from = to;
     }
+  }
+
+  /** Everything emitted so far and the index the next frame will carry, read atomically. */
+  public synchronized SoFar soFar() {
+    return new SoFar(emitted.toString(), index);
   }
 
   /** Where the piece of {@code text} that begins at {@code from} ends, never inside a pair. */
@@ -94,10 +114,11 @@ public final class TurnWords {
   }
 
   private void emit(String text) {
-    log.whoReads(
-        threadId,
-        audience ->
-            hub.words(
-                audience, StreamConnection.Delivery.words(threadId, agent, turnId, index++, text)));
+    var room = MessagingLimits.AGENT_TEXT_MAX - emitted.length();
+    if (room > 0) {
+      emitted.append(text.length() <= room ? text : MessagingLimits.truncateChars(text, room));
+    }
+    var frame = StreamConnection.Delivery.words(threadId, agent, turnId, index++, text);
+    log.whoReads(threadId, audience -> hub.words(audience, frame));
   }
 }

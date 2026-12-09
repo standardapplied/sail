@@ -12,6 +12,7 @@ import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.harness.Harness;
 import ai.singlr.sail.store.ChatStore;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,7 +40,7 @@ final class ChatLog {
   private static final String DONE = ChatWire.kind(ChatItem.ToolDone.class);
   private static final String WITHDRAWN = ChatWire.kind(ChatItem.Withdrawn.class);
   private static final String TURN_ENDED = ChatWire.kind(ChatItem.TurnEnded.class);
-  private static final String MESSAGE = ChatWire.kind(ChatWire.Message.class);
+  static final String MESSAGE = ChatWire.kind(ChatWire.Message.class);
   private static final String ANSWERED = ChatWire.kind(ChatWire.Answered.class);
   private static final String PERMISSION = ChatWire.kind(ChatItem.Permission.class);
   private static final String QUESTION = ChatWire.kind(ChatItem.Question.class);
@@ -68,18 +69,63 @@ final class ChatLog {
    */
   record Open(Map<String, String> rows, Map<String, Instant> requests) {}
 
+  /**
+   * Observes a chat log's turn lifecycle and streamed text fragments. Every method runs under this
+   * log's monitor ({@code opened} and {@code closed} inside the log's write transaction) and must
+   * never block, take a thread-turn lock or call back into {@link ChatHost}.
+   */
+  interface Tap {
+
+    Tap NONE =
+        new Tap() {
+          @Override
+          public void said(String session, ChatItem.Text fragment) {}
+
+          @Override
+          public void opened(String session, long item) {}
+
+          @Override
+          public void ending(String session) {}
+
+          @Override
+          public void closed(String session, long item, ChatItem.TurnEnded ended) {}
+        };
+
+    void said(String session, ChatItem.Text fragment);
+
+    void opened(String session, long item);
+
+    /**
+     * The open turn is about to end or be cut, said before the write that does it begins: what a
+     * tap still holds of the turn's words goes out now, while no transaction is held.
+     */
+    void ending(String session);
+
+    void closed(String session, long item, ChatItem.TurnEnded ended);
+  }
+
   private final ChatStore store;
   private final String session;
   private final ChatTiming timing;
   private final Runnable arrived;
+  private final Tap tap;
   private final Gathering<ChatItem.Text> gathered;
 
   /** Chat {@code session}'s log in {@code store}; {@code arrived} wakes a reader waiting. */
   ChatLog(ChatStore store, String session, ChatTiming timing, Runnable arrived) {
+    this(store, session, timing, arrived, Tap.NONE);
+  }
+
+  /**
+   * Chat {@code session}'s log in {@code store}; {@code arrived} wakes a reader waiting and {@code
+   * tap} observes text fragments and turn open/close writes.
+   */
+  ChatLog(ChatStore store, String session, ChatTiming timing, Runnable arrived, Tap tap) {
     this.store = Objects.requireNonNull(store, "store");
     this.session = Objects.requireNonNull(session, "session");
     this.timing = Objects.requireNonNull(timing, "timing");
     this.arrived = Objects.requireNonNull(arrived, "arrived");
+    this.tap = Objects.requireNonNull(tap, "tap");
     this.gathered =
         new Gathering<>(
             this,
@@ -100,6 +146,20 @@ final class ChatLog {
     return wire;
   }
 
+  /** The first of {@code items}, and as many after it as fit {@link ChatHost#PAGE_CHARS}. */
+  static List<ChatStore.Item> page(List<ChatStore.Item> items) {
+    var page = new ArrayList<ChatStore.Item>();
+    var left = ChatHost.PAGE_CHARS;
+    for (var item : items) {
+      if (!page.isEmpty() && item.payload().length() > left) {
+        break;
+      }
+      page.add(item);
+      left -= item.payload().length();
+    }
+    return page;
+  }
+
   /** What {@code item} says, read within the bound every item is logged within. */
   static Map<String, Object> fields(ChatStore.Item item) {
     return YamlUtil.parseJsonLine(item.payload(), ChatStore.MAX_PAYLOAD_CHARS);
@@ -117,6 +177,7 @@ final class ChatLog {
     }
     modelsAsked.heard(entry);
     if (entry instanceof ChatItem.Text text) {
+      tap.said(session, text);
       gathered.take(text);
       return 0;
     }
@@ -217,6 +278,7 @@ final class ChatLog {
         () -> {
           seq.set(append(start));
           store.turn(session, true);
+          tap.opened(session, seq.get());
         });
     return seq.get();
   }
@@ -337,11 +399,13 @@ final class ChatLog {
    */
   synchronized void turnEnded(ChatItem.TurnEnded ended) {
     flush();
+    tap.ending(session);
     store.together(
         () -> {
           closeOpen();
-          append(ended);
+          var seq = append(ended);
           store.turn(session, false);
+          tap.closed(session, seq, ended);
         });
   }
 
@@ -352,6 +416,7 @@ final class ChatLog {
    */
   synchronized void cut(String why) {
     flush();
+    tap.ending(session);
     store.together(
         () -> {
           if (!store.find(session).map(ChatStore.Chat::turnOpen).orElse(false)) {
@@ -361,8 +426,9 @@ final class ChatLog {
             append(new ChatWire.Told(why));
           }
           closeOpen();
-          append(new ChatItem.Interrupted());
+          var seq = append(new ChatItem.Interrupted());
           store.turn(session, false);
+          tap.closed(session, seq, null);
         });
   }
 

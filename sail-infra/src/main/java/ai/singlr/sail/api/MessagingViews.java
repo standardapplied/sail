@@ -69,7 +69,18 @@ final class MessagingViews {
   }
 
   static ApiResponse thread(Positioned<ThreadStore.Thread> positioned) {
-    return positioned(StreamLog.threadObject(positioned.value(), true), positioned.seq());
+    return thread(positioned, Map.of());
+  }
+
+  static ApiResponse thread(
+      Positioned<ThreadStore.Thread> positioned, Map<String, Object> turnExtra) {
+    var body = StreamLog.threadObject(positioned.value(), true);
+    if (!turnExtra.isEmpty() && body.get("turn") instanceof Map<?, ?> rawTurn) {
+      @SuppressWarnings("unchecked")
+      var turn = (Map<String, Object>) rawTurn;
+      turn.putAll(turnExtra);
+    }
+    return positioned(body, positioned.seq());
   }
 
   static ApiResponse thread(Created<ThreadStore.Thread> result) {
@@ -90,6 +101,15 @@ final class MessagingViews {
 
   static ApiResponse message(Created<ThreadStore.Message> result) {
     return created(StreamLog.messageObject(result.value()), result);
+  }
+
+  static ApiResponse steps(ThreadTurns.Steps steps) {
+    var body = new LinkedHashMap<String, Object>();
+    body.put("items", steps.items());
+    if (steps.next() != null) {
+      body.put("next", steps.next());
+    }
+    return positioned(body, steps.seq());
   }
 
   private static ApiResponse positioned(Map<String, Object> body, long seq) {

@@ -357,6 +357,7 @@ class WorkspaceDropIT extends AbstractIncusIT {
         false,
         0,
         Instant.now(),
+        null,
         null);
   }
 

@@ -636,6 +636,7 @@ final class HostLanes {
       var person = new FdeStore(db).byHandle(who.actor().handle()).map(FdeStore.Fde::id);
       return new ChatStore(db)
           .find(session)
+          .filter(chat -> chat.thread() == null)
           .filter(chat -> !chat.ended())
           .filter(chat -> chat.project().equals(project) && chat.workspace().equals(workspace))
           .filter(chat -> person.filter(chat.opener()::equals).isPresent())

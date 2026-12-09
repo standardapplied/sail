@@ -140,21 +140,44 @@ final class ChatLaunch {
   }
 
   /**
-   * {@code work} done as {@code chat}'s opener, as their own credential acts ({@link
-   * RoleRule#principal}): no one is there to ask.
-   *
-   * @throws ApiException when the opener may no longer act on this box
+   * The mode a chat with {@code harness} that no person chose a mode for is in: its chat form's
+   * first.
    */
-  <T> T asOpener(ChatStore.Chat chat, Supplier<T> work) {
-    var handle = fdes.byId(chat.opener()).map(FdeStore.Fde::handle).orElseThrow();
-    var opener =
+  String firstMode(String harness) {
+    return form(harnesses.apply(Strings.requireNonBlank(harness, "harness")), false, false)
+        .modes()
+        .getFirst()
+        .name();
+  }
+
+  /** Whether {@code harness}'s chat takes the sign-in a person made inside their workspace. */
+  boolean signsInInside(String harness) {
+    return form(harnesses.apply(harness), false, false).signsInInside();
+  }
+
+  /**
+   * {@code work} done as the person whose FDE id is {@code fdeId}, a chat's opener, as their own
+   * credential acts ({@link RoleRule#principal}): no one is there to ask.
+   *
+   * @throws ApiException when they may no longer act on this box, or are no longer on its roster
+   */
+  <T> T asPerson(String fdeId, Supplier<T> work) {
+    var handle =
+        fdes.byId(fdeId)
+            .map(FdeStore.Fde::handle)
+            .orElseThrow(
+                () ->
+                    new ApiException(
+                        ErrorCode.FORBIDDEN,
+                        "The person this chat was opened by is no longer on this box's roster."));
+    var person =
         roles
             .principal(RoleRule.Credential.person(handle, Actor.Lane.API))
             .orElseThrow(
                 () ->
                     new ApiException(
                         ErrorCode.FORBIDDEN, handle + " may no longer act on this box."));
-    return Actor.call(opener, work::get);
+    return Actor.call(person, work::get);
   }
 
   /**

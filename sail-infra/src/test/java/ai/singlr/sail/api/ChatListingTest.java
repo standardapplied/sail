@@ -791,6 +791,7 @@ class ChatListingTest {
         false,
         0,
         at,
+        null,
         null);
   }
 }

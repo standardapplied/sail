@@ -179,6 +179,7 @@ class ProjectDestroyCommandTest {
                 false,
                 0,
                 DateTimeUtils.now(),
+                null,
                 null));
       }
 

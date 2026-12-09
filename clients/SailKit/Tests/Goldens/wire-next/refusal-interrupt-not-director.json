@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000009:interrupt"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "forbidden",
+        "field_errors": [],
+        "message": "Only someone who directs this thread's agent stops it."
+      },
+      "schema_version": 1
+    },
+    "status": 403
+  }
+}

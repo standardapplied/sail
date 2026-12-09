@@ -9,6 +9,8 @@ import ai.singlr.sail.api.RouteTable.Served;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.FdeStore;
+import ai.singlr.sail.store.MessagingNotFoundException;
+import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.ThreadStore;
@@ -17,6 +19,7 @@ import com.sun.net.httpserver.HttpHandler;
 import java.io.IOException;
 import java.time.InstantSource;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -73,13 +76,68 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
     }
   }
 
+  /**
+   * Seam through which messaging endpoints trigger and inspect agent turns ({@link ThreadTurns}
+   * when a chat engine is wired, or {@link #none(Stores)} when routes run without one).
+   */
+  public interface Turns {
+
+    void posted(String threadId, String authorId, boolean now);
+
+    void settle();
+
+    Positioned<ThreadStore.Thread> interrupt(String personId, String threadId);
+
+    Map<String, Object> turnOf(ThreadStore.Thread thread);
+
+    ThreadTurns.Steps steps(String personId, String threadId, String messageId, long after);
+
+    static Turns none(Stores stores) {
+      return new NoTurns(stores);
+    }
+  }
+
+  private static final class NoTurns implements Turns {
+    private final Stores stores;
+
+    private NoTurns(Stores stores) {
+      this.stores = Objects.requireNonNull(stores, "stores");
+    }
+
+    @Override
+    public void posted(String threadId, String authorId, boolean now) {}
+
+    @Override
+    public void settle() {}
+
+    @Override
+    public Positioned<ThreadStore.Thread> interrupt(String personId, String threadId) {
+      return ThreadTurns.authorizeInterrupt(stores.threads(), personId, threadId);
+    }
+
+    @Override
+    public Map<String, Object> turnOf(ThreadStore.Thread thread) {
+      return Map.of();
+    }
+
+    @Override
+    public ThreadTurns.Steps steps(String personId, String threadId, String messageId, long after) {
+      stores.threads().thread(personId, threadId);
+      throw MessagingNotFoundException.steps();
+    }
+  }
+
   private final MessagingEndpoints endpoints;
   private final ApiAuth auth;
   private final RateLimitGate rateLimits;
   private final List<Route<MessagingEndpoints.Endpoint>> routes;
 
   public MessagingRouter(Stores stores, ApiAuth auth, RateLimitGate rateLimits) {
-    this.endpoints = new MessagingEndpoints(stores);
+    this(stores, Turns.none(stores), auth, rateLimits);
+  }
+
+  public MessagingRouter(Stores stores, Turns turns, ApiAuth auth, RateLimitGate rateLimits) {
+    this.endpoints = new MessagingEndpoints(stores, turns);
     this.auth = Objects.requireNonNull(auth, "auth");
     this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
     this.routes = table();
@@ -133,9 +191,11 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
         route(DELETE, THREAD + "/agents/{id}", writes, endpoints::removeAgent),
         route(PUT, THREAD + "/direct", writes, endpoints::setDirect),
         route(POST, THREAD + ":read", membership, endpoints::readThread),
+        route(POST, THREAD + ":interrupt", writes, endpoints::interrupt),
         route(GET, THREAD, membership, endpoints::thread),
         route(GET, THREAD + "/messages", membership, endpoints::messages),
-        route(POST, THREAD + "/messages", writes, endpoints::postMessage));
+        route(POST, THREAD + "/messages", writes, endpoints::postMessage),
+        route(GET, THREAD + "/steps/{message}", membership, endpoints::steps));
   }
 
   private static Route<MessagingEndpoints.Endpoint> route(

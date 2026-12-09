@@ -1,0 +1,951 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.store;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.config.TestDefinitions;
+import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.identity.Acting;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class TurnStoreTest {
+
+  private static final Instant AT = Instant.parse("2026-12-08T12:00:00Z");
+
+  private Sqlite db;
+  private FdeStore fdes;
+  private StreamLog log;
+  private ChannelStore channels;
+  private ThreadStore threads;
+  private ChatStore chats;
+  private TurnStore turns;
+  private List<StreamLog.Event> published;
+  private String ada;
+  private String bob;
+  private String channelId;
+  private Clock savedClock;
+
+  @BeforeEach
+  void setUp() {
+    savedClock = DateTimeUtils.clock;
+    DateTimeUtils.clock = Clock.fixed(AT, ZoneOffset.UTC);
+    db = Sqlite.openMemory();
+    new SchemaManager(db).migrate();
+    fdes = new FdeStore(db);
+    published = new ArrayList<>();
+    log = new StreamLog(db, (event, audience) -> published.add(event));
+    channels = new ChannelStore(db, log);
+    threads = new ThreadStore(db, log);
+    chats = new ChatStore(db);
+    turns = new TurnStore(db, log);
+    ada = fdes.add("ada", "Ada", "ada@example.com", "member").id();
+    bob = fdes.add("bob", "Bob", "bob@example.com", "member").id();
+    Acting.as(
+        "ada",
+        () ->
+            new ProjectStore(db)
+                .upsert(
+                    TestDefinitions.yaml(
+                        """
+                        name: app
+                        agent:
+                          type: claude-code
+                          install: [claude-code, codex]
+                        """)));
+    channelId = channels.createChannel(ada, "ch-1", "app").value().id();
+    channels.addMember(ada, channelId, bob);
+  }
+
+  @AfterEach
+  void tearDown() {
+    DateTimeUtils.clock = savedClock;
+    db.close();
+  }
+
+  private ThreadStore.Thread createAgentThread(
+      String clientId, String agent, ThreadStore.Visibility visibility) {
+    return threads
+        .createThread(ada, channelId, clientId, "Work", "start", visibility, List.of(agent))
+        .value();
+  }
+
+  private String openThreadChat(String sessionId, String threadId, String harness) {
+    chats.open(
+        new ChatStore.Chat(
+            sessionId, ada, "app", "main", harness, "default", false, null, false, false, 0, AT,
+            null, threadId));
+    return sessionId;
+  }
+
+  @Test
+  void waitingReturnsUnhandedMessagesWithNamesAndDirectFlagsIncludingNonDirectableContext() {
+    var thread = createAgentThread("t1", "claude-code", ThreadStore.Visibility.CHANNEL);
+    threads.setDirect(ada, thread.id(), ThreadStore.Direct.OWNER);
+    threads.postMessage(
+        bob, thread.id(), "m2", "bob context", ThreadStore.ReplyWhen.NOW, List.of());
+
+    var waiting = turns.waiting(thread.id()).orElseThrow();
+    assertEquals(thread.id(), waiting.threadId());
+    assertEquals(channelId, waiting.channelId());
+    assertEquals("app", waiting.channelName());
+    assertEquals(ada, waiting.ownerId());
+    assertEquals("claude-code", waiting.agent());
+    assertEquals(0L, waiting.agentHanded());
+    assertEquals(
+        List.of(
+            new TurnStore.WaitingMessage(1L, ada, "Ada", "start", true),
+            new TurnStore.WaitingMessage(2L, bob, "Bob", "bob context", false)),
+        waiting.messages());
+  }
+
+  @Test
+  void waitingIsEmptyWhenThreadHasNoAgentIsUnknownOrHasAnOpenTurn() {
+    assertEquals(Optional.empty(), turns.waiting(Ids.newId().toString()));
+    var plain =
+        threads
+            .createThread(
+                ada, channelId, "t-plain", "Plain", "hi", ThreadStore.Visibility.CHANNEL, List.of())
+            .value();
+    assertEquals(Optional.empty(), turns.waiting(plain.id()));
+
+    var withAgent = createAgentThread("t-agent", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var session = openThreadChat("s1", withAgent.id(), "claude-code");
+    assertTrue(turns.claim(withAgent.id(), "claude-code", session, 0L, 1L).isPresent());
+    assertEquals(Optional.empty(), turns.waiting(withAgent.id()));
+  }
+
+  @Test
+  void waitingBatchesWithinTurnTextMaxAndAlwaysTakesAtLeastOneMessage() {
+    var thread = createAgentThread("t-batch", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var chunk = "x".repeat(16_000);
+    for (var i = 2; i <= 15; i++) {
+      threads.postMessage(
+          ada, thread.id(), "m-" + i, chunk, ThreadStore.ReplyWhen.AFTER_THIS_STEP, List.of());
+    }
+
+    var waiting = turns.waiting(thread.id()).orElseThrow();
+    assertEquals(12, waiting.messages().size(), "the newest that fit, the oldest left out");
+    assertEquals(4L, waiting.messages().getFirst().seq());
+    assertEquals(15L, waiting.messages().getLast().seq());
+
+    var oversized = createAgentThread("t-big", "claude-code", ThreadStore.Visibility.CHANNEL);
+    db.execute(
+        "UPDATE messages SET text = ? WHERE thread_id = ? AND seq = 1",
+        "y".repeat(MessagingLimits.TURN_TEXT_MAX + 50),
+        oversized.id());
+    var oneBig = turns.waiting(oversized.id()).orElseThrow();
+    assertEquals(1, oneBig.messages().size());
+    assertEquals(MessagingLimits.TURN_TEXT_MAX + 50, oneBig.messages().getFirst().text().length());
+  }
+
+  @Test
+  void claimOpensTurnAdvancesHandedEmitsOneThreadChangedWithoutMovingActivityAndReadsOnThread() {
+    var thread = createAgentThread("t-claim", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var activityBefore = threads.thread(ada, thread.id()).value().activity();
+    var session = openThreadChat("s1", thread.id(), "claude-code");
+    published.clear();
+
+    var claimed = turns.claim(thread.id(), "claude-code", session, 0L, 1L).orElseThrow();
+    assertEquals(thread.id(), claimed.threadId());
+    assertEquals(1L, claimed.turn());
+    assertEquals(thread.id() + ".1", claimed.turnId());
+    assertEquals("claude-code", claimed.agent());
+    assertEquals(session, claimed.session());
+    assertEquals(0L, claimed.handedFrom());
+    assertEquals(1L, claimed.handedTo());
+    assertEquals(AT, claimed.since());
+
+    assertEquals(1, published.size());
+    assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
+    assertNull(published.getFirst().personId());
+    var payloadObj = objectOf(published.getFirst());
+    assertEquals(
+        Map.of(
+            "turn_id",
+            thread.id() + ".1",
+            "agent",
+            "claude-code",
+            "since",
+            DateTimeUtils.format(AT)),
+        payloadObj.get("turn"));
+
+    var read = threads.thread(ada, thread.id()).value();
+    assertEquals(activityBefore, read.activity(), "claim does not move activity");
+    assertEquals(List.of(1L, "claude-code", AT), openTurnOf(read));
+    var paged = threads.threads(ada, channelId, null, null).value().threads().getFirst();
+    assertEquals(List.of(1L, "claude-code", AT), openTurnOf(paged));
+  }
+
+  @Test
+  void claimRefusesWhenAgentChangedOrRemoved() {
+    var thread = createAgentThread("t-chg", "claude-code", ThreadStore.Visibility.CHANNEL);
+    openThreadChat("s1", thread.id(), "claude-code");
+    published.clear();
+    assertEquals(Optional.empty(), turns.claim(thread.id(), "codex", "s1", 0L, 1L));
+    assertTrue(published.isEmpty());
+
+    threads.removeAgent(ada, thread.id(), "claude-code");
+    published.clear();
+    assertEquals(Optional.empty(), turns.claim(thread.id(), "claude-code", "s1", 0L, 1L));
+    assertTrue(published.isEmpty());
+  }
+
+  @Test
+  void claimRefusesAConversationThatIsNotTheThreadsOpenOneWithThatAgent() {
+    var thread = createAgentThread("t-conv", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var other = createAgentThread("t-conv-other", "claude-code", ThreadStore.Visibility.CHANNEL);
+    openThreadChat("s-other", other.id(), "claude-code");
+    published.clear();
+
+    assertEquals(Optional.empty(), turns.claim(thread.id(), "claude-code", "s-none", 0L, 1L));
+    assertEquals(Optional.empty(), turns.claim(thread.id(), "claude-code", "s-other", 0L, 1L));
+    var codex = openThreadChat("s-codex", thread.id(), "codex");
+    assertEquals(Optional.empty(), turns.claim(thread.id(), "claude-code", codex, 0L, 1L));
+    chats.ended(codex, AT);
+    var ended = openThreadChat("s-ended", thread.id(), "claude-code");
+    chats.ended(ended, AT);
+    assertEquals(Optional.empty(), turns.claim(thread.id(), "claude-code", ended, 0L, 1L));
+    assertTrue(published.isEmpty());
+
+    var open = openThreadChat("s-open", thread.id(), "claude-code");
+    assertTrue(turns.claim(thread.id(), "claude-code", open, 0L, 1L).isPresent());
+  }
+
+  @Test
+  void aFloodFromSomeoneWhoMayNotDirectNeverKeepsALaterDirectorsMessageFromItsTurn() {
+    var thread = createAgentThread("t-flood", "claude-code", ThreadStore.Visibility.CHANNEL);
+    threads.setDirect(ada, thread.id(), ThreadStore.Direct.OWNER);
+    var chunk = "x".repeat(16_000);
+    for (var i = 2; i <= 15; i++) {
+      threads.postMessage(
+          bob, thread.id(), "flood-" + i, chunk, ThreadStore.ReplyWhen.AFTER_THIS_STEP, List.of());
+    }
+    threads.postMessage(
+        ada, thread.id(), "ask", "Fix the build", ThreadStore.ReplyWhen.AFTER_THIS_STEP, List.of());
+    var session = openThreadChat("s-flood", thread.id(), "claude-code");
+
+    var waiting = turns.waiting(thread.id()).orElseThrow();
+
+    assertEquals(16L, waiting.messages().getLast().seq());
+    assertTrue(waiting.messages().getLast().mayDirect());
+    assertEquals("Fix the build", waiting.messages().getLast().text());
+    assertTrue(waiting.messages().size() < 16, "the oldest of the flood are left out");
+    assertTrue(turns.claim(thread.id(), "claude-code", session, 0L, 16L).isPresent());
+    assertEquals(Optional.empty(), turns.waiting(thread.id()));
+  }
+
+  @Test
+  void undoingAClaimNeverHandsAnAgentThatLeftAndCameBackWhatWasSaidWhileItWasAway() {
+    var thread = createAgentThread("t-rewind", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var session = openThreadChat("s-rewind", thread.id(), "claude-code");
+    var claimed = turns.claim(thread.id(), "claude-code", session, 0L, 1L).orElseThrow();
+    threads.removeAgent(ada, thread.id(), "claude-code");
+    threads.postMessage(
+        ada, thread.id(), "away", "While it was away", ThreadStore.ReplyWhen.NOW, List.of());
+    threads.addAgent(ada, thread.id(), "claude-code");
+
+    assertFalse(turns.unclaim(thread.id(), claimed.turn()));
+
+    assertEquals(
+        Optional.of(2L),
+        db.queryOne(
+            "SELECT agent_handed FROM threads WHERE id = ?", row -> row.integer(0), thread.id()));
+    assertFalse(threads.thread(ada, thread.id()).value().turnOpen());
+  }
+
+  @Test
+  void aConversationThatEndedBeginsNoTurnOfItsOwn() {
+    var thread = createAgentThread("t-gone", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var session = openThreadChat("s-gone", thread.id(), "claude-code");
+    chats.ended(session, AT);
+    published.clear();
+
+    assertEquals(Optional.empty(), turns.opened(session, 3L, AT.plusSeconds(1)));
+
+    assertTrue(published.isEmpty());
+    assertFalse(threads.thread(ada, thread.id()).value().turnOpen());
+  }
+
+  @Test
+  void aParagraphMarkSaidOnAnEmptyFragmentSetsOffTheWordsThatFollow() {
+    var thread = createAgentThread("t-para", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var session = openThreadChat("s-para", thread.id(), "claude-code");
+    turns.claim(thread.id(), "claude-code", session, 0L, 1L).orElseThrow();
+    var start = chats.append(session, "message", "{\"text\":\"go\"}", AT);
+    turns.opened(session, start, AT);
+    chats.append(session, "text", "{\"text\":\"First\",\"new_paragraph\":true}", AT);
+    chats.append(session, "text", "{\"text\":\"\",\"new_paragraph\":true}", AT);
+    chats.append(session, "text", "{\"text\":\"Second\",\"new_paragraph\":false}", AT);
+    var end = chats.append(session, "turn_ended", "{}", AT.plusSeconds(1));
+
+    turns.closed(session, end, new TurnStore.Usage(1L, 1L, null, 1_000L), AT.plusSeconds(1), null);
+
+    assertEquals(
+        "First\n\nSecond",
+        threads.messages(ada, thread.id(), null, 10).value().messages().getFirst().text());
+  }
+
+  @Test
+  void claimRefusesWhenAgentHandedMovedOrRangeEmpty() {
+    var thread = createAgentThread("t-mv", "claude-code", ThreadStore.Visibility.CHANNEL);
+    threads.postMessage(ada, thread.id(), "m2", "second", ThreadStore.ReplyWhen.NOW, List.of());
+    openThreadChat("s1", thread.id(), "claude-code");
+    published.clear();
+
+    assertEquals(Optional.empty(), turns.claim(thread.id(), "claude-code", "s1", 1L, 2L));
+    var beforeEmptyClaim = db.statements();
+    assertEquals(Optional.empty(), turns.claim(thread.id(), "claude-code", "s1", 0L, 0L));
+    assertEquals(beforeEmptyClaim, db.statements(), "empty range returns before opening tx");
+    assertTrue(published.isEmpty());
+  }
+
+  @Test
+  void claimRefusesWhenTurnAlreadyOpenAndUniqueIndexEnforcesSingleOpenTurnInDatabase() {
+    var thread = createAgentThread("t-open", "claude-code", ThreadStore.Visibility.CHANNEL);
+    threads.postMessage(ada, thread.id(), "m2", "second", ThreadStore.ReplyWhen.NOW, List.of());
+    var session = openThreadChat("s1", thread.id(), "claude-code");
+    assertTrue(turns.claim(thread.id(), "claude-code", session, 0L, 1L).isPresent());
+    published.clear();
+
+    assertEquals(Optional.empty(), turns.claim(thread.id(), "claude-code", session, 1L, 2L));
+    assertTrue(published.isEmpty());
+
+    assertThrows(
+        SqliteException.class,
+        () ->
+            db.execute(
+                "INSERT INTO thread_turns"
+                    + " (thread_id, turn, agent, session, handed_from, handed_to, since)"
+                    + " VALUES (?, 2, 'claude-code', 's1', 1, 2, ?)",
+                thread.id(),
+                AT));
+  }
+
+  @Test
+  void claimRefusesParticipantWhenOwnerOnlyDirectionOrCodex() {
+    var claude = createAgentThread("t-owner-only", "claude-code", ThreadStore.Visibility.CHANNEL);
+    threads.setDirect(ada, claude.id(), ThreadStore.Direct.OWNER);
+    db.execute("UPDATE threads SET agent_handed = 1 WHERE id = ?", claude.id());
+    threads.postMessage(bob, claude.id(), "m2", "bob asks", ThreadStore.ReplyWhen.NOW, List.of());
+    openThreadChat("s1", claude.id(), "claude-code");
+    published.clear();
+
+    assertEquals(Optional.empty(), turns.claim(claude.id(), "claude-code", "s1", 1L, 2L));
+    assertTrue(published.isEmpty());
+
+    var codex = createAgentThread("t-codex", "codex", ThreadStore.Visibility.CHANNEL);
+    db.execute("UPDATE threads SET agent_handed = 1 WHERE id = ?", codex.id());
+    threads.postMessage(
+        bob, codex.id(), "m2", "bob asks codex", ThreadStore.ReplyWhen.NOW, List.of());
+    openThreadChat("s2", codex.id(), "codex");
+    published.clear();
+
+    assertEquals(Optional.empty(), turns.claim(codex.id(), "codex", "s2", 1L, 2L));
+    assertTrue(published.isEmpty());
+  }
+
+  @Test
+  void claimRefusesWhenOwnerLeftChannelDisabledOrRemovedFromRoster() {
+    var leftOwner = createAgentThread("t-left", "claude-code", ThreadStore.Visibility.CHANNEL);
+    threads.postMessage(bob, leftOwner.id(), "m2", "go", ThreadStore.ReplyWhen.NOW, List.of());
+    openThreadChat("s1", leftOwner.id(), "claude-code");
+    channels.removeMember(ada, channelId, ada);
+    published.clear();
+    assertEquals(Optional.empty(), turns.claim(leftOwner.id(), "claude-code", "s1", 0L, 2L));
+    assertTrue(published.isEmpty());
+
+    channels.addMember(bob, channelId, ada);
+    var disabledOwner = createAgentThread("t-dis", "claude-code", ThreadStore.Visibility.CHANNEL);
+    openThreadChat("s2", disabledOwner.id(), "claude-code");
+    Acting.system(() -> fdes.disableUnlisted(List.of("bob"), "bob"));
+    published.clear();
+    assertEquals(Optional.empty(), turns.claim(disabledOwner.id(), "claude-code", "s2", 0L, 1L));
+    assertTrue(published.isEmpty());
+
+    Acting.system(() -> fdes.remove(ada));
+    published.clear();
+    assertEquals(Optional.empty(), turns.claim(disabledOwner.id(), "claude-code", "s2", 0L, 1L));
+    assertTrue(published.isEmpty());
+  }
+
+  @Test
+  void claimRefusesAndUnownedFindsRestrictedThreadWhoseOwnerLeftAndRejoinedChannel() {
+    var secret =
+        createAgentThread("t-sec-rejoin", "claude-code", ThreadStore.Visibility.RESTRICTED);
+    threads.addParticipant(ada, secret.id(), bob);
+    openThreadChat("s-sec", secret.id(), "claude-code");
+    channels.removeMember(ada, channelId, ada);
+    channels.addMember(bob, channelId, ada);
+    threads.postMessage(bob, secret.id(), "m2", "bob asks", ThreadStore.ReplyWhen.NOW, List.of());
+    published.clear();
+
+    assertEquals(Optional.empty(), turns.claim(secret.id(), "claude-code", "s-sec", 0L, 2L));
+    assertTrue(published.isEmpty());
+    assertEquals(List.of(new TurnStore.Unowned("s-sec", secret.id())), turns.unowned());
+  }
+
+  @Test
+  void claimSucceedsWhenBatchHoldsNonDirectableAndDirectableMessagesTogether() {
+    var thread = createAgentThread("t-mix", "claude-code", ThreadStore.Visibility.CHANNEL);
+    threads.setDirect(ada, thread.id(), ThreadStore.Direct.OWNER);
+    db.execute("UPDATE threads SET agent_handed = 1 WHERE id = ?", thread.id());
+    threads.postMessage(bob, thread.id(), "m2", "context", ThreadStore.ReplyWhen.NOW, List.of());
+    threads.postMessage(ada, thread.id(), "m3", "go", ThreadStore.ReplyWhen.NOW, List.of());
+    openThreadChat("s1", thread.id(), "claude-code");
+
+    var claimed = turns.claim(thread.id(), "claude-code", "s1", 1L, 3L).orElseThrow();
+    assertEquals(1L, claimed.handedFrom());
+    assertEquals(3L, claimed.handedTo());
+  }
+
+  @Test
+  void unclaimRevertsUnopenedTurnAndDoesNothingOnceOpenedClosedOrMissing() {
+    var thread = createAgentThread("t-unclaim", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var session = openThreadChat("s1", thread.id(), "claude-code");
+    var claimed = turns.claim(thread.id(), "claude-code", session, 0L, 1L).orElseThrow();
+    published.clear();
+
+    turns.unclaim(thread.id(), claimed.turn());
+
+    assertFalse(threads.thread(ada, thread.id()).value().turnOpen());
+    assertEquals(
+        0L,
+        db.queryOne(
+                "SELECT agent_handed FROM threads WHERE id = ?", row -> row.integer(0), thread.id())
+            .orElseThrow());
+    assertEquals(1, published.size());
+    assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
+
+    published.clear();
+    turns.unclaim(thread.id(), 99L);
+    assertTrue(published.isEmpty());
+
+    var second = turns.claim(thread.id(), "claude-code", session, 0L, 1L).orElseThrow();
+    turns.opened(session, 1L, AT);
+    published.clear();
+    turns.unclaim(thread.id(), second.turn());
+    assertEquals(
+        List.of(1L, "claude-code", AT), openTurnOf(threads.thread(ada, thread.id()).value()));
+    assertTrue(published.isEmpty());
+  }
+
+  @Test
+  void anEndedConversationThatStillSpeaksNeverOpensTheTurnOfTheOneAfterIt() {
+    var thread = createAgentThread("t-two", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var ended = openThreadChat("s-ended", thread.id(), "claude-code");
+    chats.ended(ended, AT);
+    var current = openThreadChat("s-current", thread.id(), "claude-code");
+    turns.claim(thread.id(), "claude-code", current, 0L, 1L).orElseThrow();
+    published.clear();
+
+    assertEquals(Optional.empty(), turns.opened(ended, 7L, AT.plusSeconds(1)));
+
+    assertTrue(published.isEmpty());
+    assertEquals(
+        Optional.of(true),
+        db.queryOne(
+            "SELECT first_item IS NULL FROM thread_turns WHERE thread_id = ? AND turn = 1",
+            row -> row.integer(0) != 0,
+            thread.id()));
+    assertEquals(
+        new TurnStore.Open(thread.id(), 1L, "claude-code"),
+        turns.opened(current, 3L, AT.plusSeconds(2)).orElseThrow());
+    assertEquals(3L, firstItemOf(thread.id(), 1L));
+  }
+
+  @Test
+  void aTurnAConversationBeginsItselfIsItsOwnHarnesssWhateverAgentTheThreadNowHas() {
+    var thread = createAgentThread("t-swap", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var session = openThreadChat("s-swap", thread.id(), "claude-code");
+    threads.removeAgent(ada, thread.id(), "claude-code");
+    threads.addAgent(ada, thread.id(), "codex");
+
+    assertEquals(
+        new TurnStore.Open(thread.id(), 1L, "claude-code"),
+        turns.opened(session, 2L, AT.plusSeconds(1)).orElseThrow());
+  }
+
+  @Test
+  void openedHandlesClaimedAlreadyOpenedSelfStartedNonPositiveItemAndNonThreadSession() {
+    chats.open(
+        new ChatStore.Chat(
+            "personal",
+            ada,
+            "app",
+            "main",
+            "claude-code",
+            "default",
+            false,
+            null,
+            false,
+            false,
+            0,
+            AT,
+            null,
+            null));
+    assertEquals(Optional.empty(), turns.opened("personal", 1L, AT));
+    assertEquals(Optional.empty(), turns.opened("unknown", 1L, AT));
+
+    var thread = createAgentThread("t-opened", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var session = openThreadChat("s1", thread.id(), "claude-code");
+    assertEquals(Optional.empty(), turns.opened(session, 0L, AT));
+    assertEquals(Optional.empty(), turns.opened(session, -5L, AT));
+
+    turns.claim(thread.id(), "claude-code", session, 0L, 1L).orElseThrow();
+    published.clear();
+    var first = turns.opened(session, 4L, AT.plusSeconds(1)).orElseThrow();
+    assertEquals(new TurnStore.Open(thread.id(), 1L, "claude-code"), first);
+    assertTrue(published.isEmpty(), "setting first_item on a claimed turn emits no extra event");
+    assertEquals(4L, firstItemOf(thread.id(), 1L));
+
+    var repeated = turns.opened(session, 9L, AT.plusSeconds(2)).orElseThrow();
+    assertEquals(first, repeated);
+    assertEquals(4L, firstItemOf(thread.id(), 1L), "already-opened turn keeps its first_item");
+    assertTrue(published.isEmpty());
+
+    turns.closed(session, 10L, new TurnStore.Usage(10L, 5L, 0.01, 2_000L), AT.plusSeconds(3), null);
+    published.clear();
+
+    var selfStarted = turns.opened(session, 11L, AT.plusSeconds(5)).orElseThrow();
+    assertEquals(new TurnStore.Open(thread.id(), 2L, "claude-code"), selfStarted);
+    assertEquals(11L, firstItemOf(thread.id(), 2L));
+    assertEquals(1, published.size());
+    assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
+    var bounds =
+        db.queryOne(
+                "SELECT handed_from, handed_to FROM thread_turns WHERE thread_id = ? AND turn = 2",
+                row -> List.of(row.integer(0), row.integer(1)),
+                thread.id())
+            .orElseThrow();
+    assertEquals(List.of(1L, 1L), bounds);
+  }
+
+  @Test
+  void closedFoldsTextParagraphsExcludesSubagentCountsStepsWritesNotesInOrderAndPreservesReads() {
+    var thread = createAgentThread("t-close", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var session = openThreadChat("s1", thread.id(), "claude-code");
+    turns.claim(thread.id(), "claude-code", session, 0L, 1L).orElseThrow();
+
+    chats.append(session, "text", "{\"text\":\"outside before\",\"new_paragraph\":true}", AT);
+    var start = chats.append(session, "message", "{\"text\":\"Ada: start\"}", AT);
+    turns.opened(session, start, AT);
+    chats.append(session, "text", "{\"text\":\"First\",\"new_paragraph\":true}", AT);
+    chats.append(session, "text", "{\"text\":\" sentence.\",\"new_paragraph\":false}", AT);
+    chats.append(session, "text", "{\"under\":\"sub-1\",\"text\":\"subagent words\"}", AT);
+    chats.append(session, "tool", "{\"id\":\"t1\"}", AT);
+    chats.append(session, "tool", "{\"under\":\"sub-1\",\"id\":\"t2\"}", AT);
+    chats.append(session, "text", "{\"text\":\"Second para.\",\"new_paragraph\":true}", AT);
+    chats.append(session, "told", "{\"words\":\"First notice.\"}", AT);
+    chats.append(session, "told", "{\"words\":\"   \"}", AT);
+    chats.append(session, "failed", "{\"words\":\"Model errored.\"}", AT);
+    chats.append(session, "signed_out", "{}", AT);
+    var endItem = chats.append(session, "turn_ended", "{}", AT.plusSeconds(9));
+
+    var committed = new ArrayList<TurnStore.Closed>();
+    published.clear();
+    var endAt = AT.plusSeconds(9);
+    var closed =
+        turns
+            .closed(
+                session,
+                endItem,
+                new TurnStore.Usage(120L, 45L, 0.025, 8_900L),
+                endAt,
+                committed::add)
+            .orElseThrow();
+
+    assertEquals(new TurnStore.Closed(thread.id(), 1L), closed);
+    assertEquals(List.of(closed), committed);
+
+    assertEquals(
+        List.of(
+            StreamLog.EventType.MESSAGE_ADDED,
+            StreamLog.EventType.MESSAGE_ADDED,
+            StreamLog.EventType.MESSAGE_ADDED,
+            StreamLog.EventType.MESSAGE_ADDED,
+            StreamLog.EventType.MESSAGE_ADDED,
+            StreamLog.EventType.THREAD_CHANGED),
+        published.stream().map(StreamLog.Event::type).toList());
+
+    var msgs = threads.messages(ada, thread.id(), null, 10).value().messages().reversed();
+    assertEquals(6, msgs.size());
+    var textMsg = msgs.get(1);
+    assertEquals(ThreadStore.MessageKind.TEXT, textMsg.kind());
+    assertEquals("claude-code", textMsg.authorId());
+    assertEquals(1L, textMsg.turn());
+    assertEquals("First sentence.\n\nSecond para.", textMsg.text());
+
+    var stepsMsg = msgs.get(2);
+    assertEquals(ThreadStore.MessageKind.STEPS, stepsMsg.kind());
+    assertNull(stepsMsg.text());
+    assertEquals(1L, stepsMsg.turn());
+    assertEquals(2L, stepsMsg.steps());
+    assertEquals(8L, stepsMsg.seconds());
+
+    assertEquals(ThreadStore.MessageKind.NOTE, msgs.get(3).kind());
+    assertEquals("First notice.", msgs.get(3).text());
+    assertEquals(1L, msgs.get(3).turn());
+
+    assertEquals("Model errored.", msgs.get(4).text());
+    assertEquals(
+        "Claude Code is not signed in in Ada's workspace. Ada signs in there in a terminal,"
+            + " and the next message here starts it.",
+        msgs.get(5).text());
+
+    var turnId = thread.id() + ".1";
+    var clientIds = new HashSet<String>();
+    for (var i = 1; i < msgs.size(); i++) {
+      var msg = msgs.get(i);
+      assertNotNull(msg.clientId(), "every turn message carries a server-minted client_id");
+      assertNotEquals(turnId, msg.clientId(), "client_id must never equal turn_id");
+      assertTrue(clientIds.add(msg.clientId()), "each turn message has a distinct client_id");
+      var wire = objectOf(published.get(i - 1));
+      assertEquals(msg.clientId(), wire.get("client_id"));
+      assertEquals(turnId, wire.get("turn_id"));
+    }
+
+    var after = threads.thread(ada, thread.id()).value();
+    assertFalse(after.turnOpen());
+    assertEquals(
+        List.of(),
+        turns.waiting(thread.id()).orElseThrow().messages(),
+        "agent turn messages above agent_handed are never returned as waiting");
+    assertEquals(6L, after.last().seq());
+    assertEquals("claude-code", after.last().authorId());
+    assertEquals(published.get(4).seq(), after.activity());
+    assertEquals(1L, after.lastReadSeq(), "agent messages never advance any person's read mark");
+    assertEquals(
+        0L,
+        db.queryOne(
+                "SELECT COUNT(*) FROM thread_reads WHERE person_id = 'claude-code'",
+                row -> row.integer(0))
+            .orElseThrow());
+
+    var usageCols =
+        db.queryOne(
+                "SELECT first_item, last_item, ended_at, steps, tokens_in, tokens_out,"
+                    + " cost_usd, duration_ms FROM thread_turns WHERE thread_id = ? AND turn = 1",
+                row ->
+                    List.<Object>of(
+                        row.integer(0),
+                        row.integer(1),
+                        row.instant(2),
+                        row.integer(3),
+                        row.integer(4),
+                        row.integer(5),
+                        row.real(6),
+                        row.integer(7)),
+                thread.id())
+            .orElseThrow();
+    assertEquals(List.of(start, endItem, endAt, 2L, 120L, 45L, 0.025, 8_900L), usageCols);
+
+    published.clear();
+    assertEquals(
+        Optional.empty(),
+        turns.closed(session, endItem, new TurnStore.Usage(1L, 1L, 0.0, 1L), endAt, null),
+        "a second closed for the same session does nothing");
+    assertTrue(published.isEmpty());
+    assertEquals(Optional.empty(), turns.closed("not-a-thread-chat", 1L, null, endAt, null));
+  }
+
+  @Test
+  void
+      closedSkipsBlankTextAndZeroStepsComputesCutSecondsFromSinceAndTruncatesSafelyAtAgentTextMax() {
+    var thread = createAgentThread("t-cut", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var session = openThreadChat("s1", thread.id(), "claude-code");
+    turns.claim(thread.id(), "claude-code", session, 0L, 1L).orElseThrow();
+    var start = chats.append(session, "message", "{\"text\":\"go\"}", AT);
+    turns.opened(session, start, AT);
+    chats.append(session, "text", "{\"text\":\"   \\n\\t  \"}", AT);
+    chats.append(session, "tool", "{\"id\":\"t1\"}", AT);
+    var endCut = chats.append(session, "interrupted", "{}", AT.plusSeconds(14));
+
+    turns.closed(session, endCut, null, AT.plusSeconds(14), null).orElseThrow();
+
+    var msgs = threads.messages(ada, thread.id(), null, 10).value().messages().reversed();
+    assertEquals(2, msgs.size(), "blank text creates no text message; only steps message added");
+    assertEquals(ThreadStore.MessageKind.STEPS, msgs.get(1).kind());
+    assertEquals(1L, msgs.get(1).steps());
+    assertEquals(14L, msgs.get(1).seconds(), "cut turn uses whole seconds from since to at");
+    assertEquals(
+        "start",
+        threads.thread(ada, thread.id()).value().last().text(),
+        "steps message keeps previous non-null preview text");
+
+    var t2 = createAgentThread("t-surr", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var s2 = openThreadChat("s2", t2.id(), "claude-code");
+    turns.claim(t2.id(), "claude-code", s2, 0L, 1L).orElseThrow();
+    var start2 = chats.append(s2, "message", "{\"text\":\"go\"}", AT);
+    turns.opened(s2, start2, AT);
+    var half = "a".repeat(99_999);
+    chats.append(s2, "text", "{\"text\":\"" + half + "\"}", AT);
+    chats.append(s2, "text", "{\"text\":\"" + "b".repeat(100_000) + "\"}", AT);
+    chats.append(s2, "text", "{\"text\":\"\\uD83D\\uDE00tail\"}", AT);
+    var end2 = chats.append(s2, "turn_ended", "{}", AT.plusSeconds(2));
+
+    turns.closed(s2, end2, new TurnStore.Usage(1L, 1L, null, 2_000L), AT.plusSeconds(2), null);
+
+    var msgs2 = threads.messages(ada, t2.id(), null, 10).value().messages().reversed();
+    assertEquals(2, msgs2.size(), "zero tools writes no steps message");
+    assertEquals(
+        199_999, msgs2.get(1).text().length(), "never splits the surrogate pair at 200000");
+    assertEquals(half + "b".repeat(100_000), msgs2.get(1).text());
+  }
+
+  @Test
+  void closedTreatsNullFirstItemAsItemAndAfterCommitDoesNotRunOnRollback() {
+    var thread = createAgentThread("t-unopen-cut", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var session = openThreadChat("s1", thread.id(), "claude-code");
+    turns.claim(thread.id(), "claude-code", session, 0L, 1L).orElseThrow();
+    var cutItem = chats.append(session, "told", "{\"words\":\"Restarted.\"}", AT.plusSeconds(3));
+
+    var callbacks = new ArrayList<TurnStore.Closed>();
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            db.transaction(
+                () -> {
+                  turns.closed(session, cutItem, null, AT.plusSeconds(3), callbacks::add);
+                  throw new IllegalStateException("boom");
+                }));
+    assertTrue(callbacks.isEmpty(), "rolled-back transaction never runs afterCommit");
+
+    turns.closed(session, cutItem, null, AT.plusSeconds(3), callbacks::add).orElseThrow();
+    assertEquals(1, callbacks.size());
+    assertEquals(cutItem, firstItemOf(thread.id(), 1L));
+    var msgs = threads.messages(ada, thread.id(), null, 10).value().messages().reversed();
+    assertEquals("Restarted.", msgs.get(1).text());
+  }
+
+  @Test
+  void unownedFindsOpenTurnsAndConversationsWhoseAgentOrOwnerStoppedActing() {
+    var healthy = createAgentThread("t-ok", "claude-code", ThreadStore.Visibility.CHANNEL);
+    openThreadChat("s-ok", healthy.id(), "claude-code");
+    turns.claim(healthy.id(), "claude-code", "s-ok", 0L, 1L);
+
+    var agentGone = createAgentThread("t-noagent", "claude-code", ThreadStore.Visibility.CHANNEL);
+    openThreadChat("s-noagent", agentGone.id(), "claude-code");
+    turns.claim(agentGone.id(), "claude-code", "s-noagent", 0L, 1L);
+    threads.removeAgent(ada, agentGone.id(), "claude-code");
+
+    var idleSwitched = createAgentThread("t-switch", "claude-code", ThreadStore.Visibility.CHANNEL);
+    openThreadChat("s-switch", idleSwitched.id(), "claude-code");
+    threads.removeAgent(ada, idleSwitched.id(), "claude-code");
+    threads.addAgent(ada, idleSwitched.id(), "codex");
+
+    chats.open(
+        new ChatStore.Chat(
+            "s-personal",
+            ada,
+            "app",
+            "main",
+            "claude-code",
+            "default",
+            false,
+            null,
+            false,
+            false,
+            0,
+            AT,
+            null,
+            null));
+
+    assertEquals(
+        List.of(
+            new TurnStore.Unowned("s-noagent", agentGone.id()),
+            new TurnStore.Unowned("s-switch", idleSwitched.id())),
+        turns.unowned());
+
+    var endedChatOpenTurn =
+        createAgentThread("t-ended-chat", "claude-code", ThreadStore.Visibility.CHANNEL);
+    openThreadChat("s-ended-chat", endedChatOpenTurn.id(), "claude-code");
+    turns.claim(endedChatOpenTurn.id(), "claude-code", "s-ended-chat", 0L, 1L);
+    chats.ended("s-ended-chat", AT.plusSeconds(1));
+
+    channels.removeMember(ada, channelId, ada);
+    assertTrue(turns.unowned().contains(new TurnStore.Unowned("s-ok", healthy.id())));
+    assertTrue(
+        turns.unowned().contains(new TurnStore.Unowned("s-ended-chat", endedChatOpenTurn.id())));
+  }
+
+  @Test
+  void orphansUnsentAndAbandonHandleErasedAndUnopenedTurns() {
+    var openedOrphan = createAgentThread("t-orph1", "claude-code", ThreadStore.Visibility.CHANNEL);
+    openThreadChat("s-orph1", openedOrphan.id(), "claude-code");
+    turns.claim(openedOrphan.id(), "claude-code", "s-orph1", 0L, 1L);
+    turns.opened("s-orph1", 1L, AT);
+
+    var unopenedOrphan =
+        createAgentThread("t-orph2", "claude-code", ThreadStore.Visibility.CHANNEL);
+    openThreadChat("s-orph2", unopenedOrphan.id(), "claude-code");
+    turns.claim(unopenedOrphan.id(), "claude-code", "s-orph2", 0L, 1L);
+
+    var keptUnsent = createAgentThread("t-unsent", "claude-code", ThreadStore.Visibility.CHANNEL);
+    chats.open(
+        new ChatStore.Chat(
+            "s-unsent",
+            ada,
+            "app",
+            "other",
+            "claude-code",
+            "default",
+            false,
+            null,
+            false,
+            false,
+            0,
+            AT,
+            null,
+            keptUnsent.id()));
+    turns.claim(keptUnsent.id(), "claude-code", "s-unsent", 0L, 1L);
+
+    chats.eraseWorkspace("app", "main");
+
+    assertEquals(
+        List.of(
+            new TurnStore.Orphan(openedOrphan.id(), 1L, false),
+            new TurnStore.Orphan(unopenedOrphan.id(), 1L, true)),
+        turns.orphans());
+    assertEquals(
+        List.of(keptUnsent.id()),
+        turns.unsent().stream().map(TurnStore.Claimed::threadId).toList());
+    assertEquals(List.of("s-unsent"), turns.threadSessions());
+
+    published.clear();
+    turns.abandon(unopenedOrphan.id(), 1L, AT.plusSeconds(5));
+    assertTrue(published.isEmpty(), "unopened orphan is unclaimed, never abandoned");
+
+    turns.abandon(openedOrphan.id(), 1L, AT.plusSeconds(5));
+    assertEquals(1, published.size());
+    assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
+    assertFalse(threads.thread(ada, openedOrphan.id()).value().turnOpen());
+    assertEquals(1, threads.messages(ada, openedOrphan.id(), null, 10).value().messages().size());
+    assertEquals(
+        0L,
+        db.queryOne(
+                "SELECT steps FROM thread_turns WHERE thread_id = ? AND turn = 1",
+                row -> row.integer(0),
+                openedOrphan.id())
+            .orElseThrow());
+  }
+
+  @Test
+  void waitingThreadsListsOnlyThreadsWithAgentNoOpenTurnAndUnhandedHumanText() {
+    var waiting = createAgentThread("t-wait", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var noAgent =
+        threads
+            .createThread(
+                ada, channelId, "t-none", "None", "hi", ThreadStore.Visibility.CHANNEL, List.of())
+            .value();
+    var busy = createAgentThread("t-busy", "claude-code", ThreadStore.Visibility.CHANNEL);
+    openThreadChat("s-busy", busy.id(), "claude-code");
+    turns.claim(busy.id(), "claude-code", "s-busy", 0L, 1L);
+
+    var caughtUp = createAgentThread("t-done", "claude-code", ThreadStore.Visibility.CHANNEL);
+    openThreadChat("s-done", caughtUp.id(), "claude-code");
+    turns.claim(caughtUp.id(), "claude-code", "s-done", 0L, 1L);
+    var sItem = chats.append("s-done", "message", "{\"text\":\"hi\"}", AT);
+    turns.opened("s-done", sItem, AT);
+    chats.append("s-done", "text", "{\"text\":\"reply\"}", AT);
+    var eItem = chats.append("s-done", "turn_ended", "{}", AT);
+    turns.closed("s-done", eItem, new TurnStore.Usage(1L, 1L, null, 1_000L), AT, null);
+    turns.note(caughtUp.id(), "claude-code", "just a note");
+
+    assertEquals(List.of(waiting.id()), turns.waitingThreads());
+    assertFalse(turns.waitingThreads().contains(noAgent.id()));
+  }
+
+  @Test
+  void stepsOfEnforcesVisibilityAndReturnsRangeOnlyForStepsMessages() {
+    var secret = createAgentThread("t-secret", "claude-code", ThreadStore.Visibility.RESTRICTED);
+    var session = openThreadChat("s-sec", secret.id(), "claude-code");
+    turns.claim(secret.id(), "claude-code", session, 0L, 1L);
+    var first = chats.append(session, "message", "{\"text\":\"start\"}", AT);
+    turns.opened(session, first, AT);
+    chats.append(session, "text", "{\"text\":\"done\"}", AT);
+    chats.append(session, "tool", "{\"id\":\"t1\"}", AT);
+    var last = chats.append(session, "turn_ended", "{}", AT.plusSeconds(2));
+    turns.closed(session, last, new TurnStore.Usage(5L, 5L, null, 2_000L), AT.plusSeconds(2), null);
+
+    assertEquals(
+        "Thread not found.",
+        assertThrows(MessagingNotFoundException.class, () -> turns.stepsOf(bob, secret.id(), 3L))
+            .getMessage());
+    assertEquals(Optional.empty(), turns.stepsOf(ada, secret.id(), 1L));
+    assertEquals(Optional.empty(), turns.stepsOf(ada, secret.id(), 2L));
+    assertEquals(Optional.empty(), turns.stepsOf(ada, secret.id(), 99L));
+    var expectedSeq = log.position();
+    assertEquals(
+        Optional.of(new TurnStore.StepsOf(session, first, last, expectedSeq)),
+        turns.stepsOf(ada, secret.id(), 3L));
+  }
+
+  @Test
+  void noteWritesAgentAuthoredNoteOutsideATurnAndReturnsEmptyWhenThreadGone() {
+    var thread = createAgentThread("t-note", "claude-code", ThreadStore.Visibility.CHANNEL);
+    published.clear();
+
+    var posted = turns.note(thread.id(), "claude-code", "No workspace.").orElseThrow();
+    assertEquals(2L, posted.seq());
+    assertEquals(ThreadStore.MessageKind.NOTE, posted.kind());
+    assertEquals("claude-code", posted.authorId());
+    assertEquals("No workspace.", posted.text());
+    assertNotNull(posted.clientId());
+    assertNull(posted.turn());
+    assertEquals(1, published.size());
+    assertEquals(StreamLog.EventType.MESSAGE_ADDED, published.getFirst().type());
+    var noteWire = objectOf(published.getFirst());
+    assertEquals(posted.clientId(), noteWire.get("client_id"));
+    assertFalse(noteWire.containsKey("turn_id"));
+    assertEquals(1L, threads.thread(ada, thread.id()).value().lastReadSeq());
+
+    var second = turns.note(thread.id(), "claude-code", "Still no workspace.").orElseThrow();
+    assertNotNull(second.clientId());
+    assertNotEquals(posted.clientId(), second.clientId());
+    var listed = threads.messages(ada, thread.id(), null, 10).value().messages().reversed();
+    assertEquals(posted.clientId(), listed.get(1).clientId());
+    assertEquals(second.clientId(), listed.get(2).clientId());
+
+    assertEquals(Optional.empty(), turns.note(Ids.newId().toString(), "claude-code", "gone"));
+  }
+
+  private static List<Object> openTurnOf(ThreadStore.Thread thread) {
+    return List.of(thread.turn(), thread.turnAgent(), thread.turnSince());
+  }
+
+  private long firstItemOf(String threadId, long turn) {
+    return db.queryOne(
+            "SELECT first_item FROM thread_turns WHERE thread_id = ? AND turn = ?",
+            row -> row.integer(0),
+            threadId,
+            turn)
+        .orElseThrow();
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> objectOf(StreamLog.Event event) {
+    return (Map<String, Object>) YamlUtil.parseMap(event.payload()).get("object");
+  }
+}

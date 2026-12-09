@@ -26,7 +26,8 @@ public final class ChatStore {
    * (launched, then whatever the harness last said), whether it signs in inside the workspace, the
    * harness's own id of the conversation once said, whether a turn is open, whether a process was
    * started for it that is not yet known gone ({@code launched}), the last of the person's messages
-   * handed to the harness ({@code handed}, a seq), and when it was opened and ended.
+   * handed to the harness ({@code handed}, a seq), when it was opened and ended, and the thread
+   * whose conversation it holds ({@code thread}, null for a person's own chat).
    */
   public record Chat(
       String id,
@@ -41,7 +42,8 @@ public final class ChatStore {
       boolean launched,
       long handed,
       Instant createdAt,
-      Instant endedAt) {
+      Instant endedAt,
+      String thread) {
 
     public Chat {
       Objects.requireNonNull(id, "id");
@@ -51,10 +53,85 @@ public final class ChatStore {
     public boolean ended() {
       return endedAt != null;
     }
+
+    static Chat from(Sqlite.Row row) {
+      return new Chat(
+          row.text(0),
+          row.text(1),
+          row.text(2),
+          row.text(3),
+          row.text(4),
+          row.text(5),
+          row.integer(6) == 1,
+          row.text(7),
+          row.integer(8) == 1,
+          row.integer(9) == 1,
+          row.integer(10),
+          row.instant(11),
+          row.instant(12),
+          row.text(13));
+    }
   }
 
   /** One logged item: its number in its chat, its kind, what it says as JSON, and when. */
-  public record Item(long seq, String kind, String payload, Instant at) {}
+  public record Item(long seq, String kind, String payload, Instant at) {
+
+    static Item from(Sqlite.Row row) {
+      return new Item(row.integer(0), row.text(1), row.text(2), row.instant(3));
+    }
+  }
+
+  /**
+   * Range reads over a chat's items, served by its primary key and {@code (session, kind, seq)}.
+   */
+  public static final class Items {
+
+    static final String BETWEEN_SQL =
+        "SELECT seq, kind, payload, at FROM chat_items"
+            + " WHERE session = ? AND seq >= ? AND seq <= ? ORDER BY seq LIMIT ?";
+
+    static final String BETWEEN_KIND_SQL =
+        "SELECT seq, kind, payload, at FROM chat_items INDEXED BY idx_chat_items_kind"
+            + " WHERE session = ? AND kind = ? AND seq >= ? AND seq <= ? ORDER BY seq LIMIT ?";
+
+    static final String COUNT_KIND_BETWEEN_SQL =
+        "SELECT COUNT(*) FROM chat_items"
+            + " WHERE session = ? AND kind = ? AND seq >= ? AND seq <= ?";
+
+    private final Sqlite db;
+
+    Items(Sqlite db) {
+      this.db = db;
+    }
+
+    /** The chat's items in {@code [from, to]}, oldest first, at most {@code limit} of them. */
+    public List<Item> between(String session, long from, long to, int limit) {
+      if (from > to || limit <= 0) {
+        return List.of();
+      }
+      return db.query(BETWEEN_SQL, Item::from, session, from, to, limit);
+    }
+
+    /**
+     * The chat's items of {@code kind} in {@code [from, to]}, oldest first, bounded by {@code
+     * limit}.
+     */
+    public List<Item> between(String session, String kind, long from, long to, int limit) {
+      if (from > to || limit <= 0) {
+        return List.of();
+      }
+      return db.query(BETWEEN_KIND_SQL, Item::from, session, kind, from, to, limit);
+    }
+
+    /** How many items of {@code kind} the chat logged in {@code [from, to]}. */
+    public long countBetween(String session, String kind, long from, long to) {
+      if (from > to) {
+        return 0L;
+      }
+      return db.queryOne(COUNT_KIND_BETWEEN_SQL, row -> row.integer(0), session, kind, from, to)
+          .orElse(0L);
+    }
+  }
 
   /**
    * The most characters an item's payload holds. An item is said from one line the harness wrote,
@@ -66,12 +143,24 @@ public final class ChatStore {
 
   private static final String COLUMNS =
       "id, opener, project, workspace, harness, mode, inside, conversation, turn_open, launched,"
-          + " handed, created_at, ended_at";
+          + " handed, created_at, ended_at, thread_id";
+
+  static final String OPEN_FOR_THREAD_SQL =
+      "SELECT "
+          + COLUMNS
+          + " FROM chat_sessions WHERE thread_id = ? AND thread_id IS NOT NULL AND ended_at IS NULL";
 
   private final Sqlite db;
+  private final Items items;
 
   public ChatStore(Sqlite db) {
     this.db = Objects.requireNonNull(db, "db");
+    this.items = new Items(this.db);
+  }
+
+  /** Range reads over a chat's logged items. */
+  public Items items() {
+    return items;
   }
 
   /** Records {@code chat}, opened. */
@@ -79,7 +168,7 @@ public final class ChatStore {
     db.execute(
         "INSERT INTO chat_sessions ("
             + COLUMNS
-            + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         chat.id(),
         chat.opener(),
         chat.project(),
@@ -92,12 +181,17 @@ public final class ChatStore {
         chat.launched() ? 1 : 0,
         chat.handed(),
         chat.createdAt(),
-        chat.endedAt());
+        chat.endedAt(),
+        chat.thread());
   }
 
   public Optional<Chat> find(String id) {
-    return db.queryOne(
-        "SELECT " + COLUMNS + " FROM chat_sessions WHERE id = ?", ChatStore::chat, id);
+    return db.queryOne("SELECT " + COLUMNS + " FROM chat_sessions WHERE id = ?", Chat::from, id);
+  }
+
+  /** The open conversation holding thread {@code threadId}, or empty when none is open. */
+  public Optional<Chat> openForThread(String threadId) {
+    return db.queryOne(OPEN_FOR_THREAD_SQL, Chat::from, threadId);
   }
 
   /**
@@ -144,7 +238,7 @@ public final class ChatStore {
     return db.query(
         "SELECT seq, kind, payload, at FROM chat_items WHERE session = ? AND seq > ?"
             + " ORDER BY seq LIMIT ?",
-        ChatStore::item,
+        Item::from,
         session,
         seq,
         limit);
@@ -163,7 +257,7 @@ public final class ChatStore {
             + " AND kind IN ("
             + String.join(", ", Collections.nCopies(kinds.size(), "?"))
             + ") ORDER BY seq",
-        ChatStore::item,
+        Item::from,
         params.toArray());
   }
 
@@ -180,7 +274,7 @@ public final class ChatStore {
             + " AND kind IN ("
             + String.join(", ", Collections.nCopies(kinds.size(), "?"))
             + ") ORDER BY seq",
-        ChatStore::item,
+        Item::from,
         params.toArray());
   }
 
@@ -189,7 +283,7 @@ public final class ChatStore {
     return db.queryOne(
         "SELECT seq, kind, payload, at FROM chat_items WHERE session = ? AND kind = ?"
             + " ORDER BY seq DESC LIMIT 1",
-        ChatStore::item,
+        Item::from,
         session,
         kind);
   }
@@ -202,7 +296,7 @@ public final class ChatStore {
     return db.queryOne(
         "SELECT seq, kind, payload, at FROM chat_items WHERE session = ? AND kind = ?"
             + " AND json_extract(payload, '$.client_id') = ? ORDER BY seq LIMIT 1",
-        ChatStore::item,
+        Item::from,
         session,
         kind,
         clientId);
@@ -214,7 +308,7 @@ public final class ChatStore {
         "SELECT i.seq, i.kind, i.payload, i.at FROM chat_items i"
             + " JOIN chat_sessions s ON s.id = i.session"
             + " WHERE i.session = ? AND i.kind = ? AND i.seq > s.handed ORDER BY i.seq",
-        ChatStore::item,
+        Item::from,
         session,
         kind);
   }
@@ -328,8 +422,9 @@ public final class ChatStore {
             + ", (SELECT substr(json_extract(payload, '$.text'), 1, ?) FROM chat_items"
             + " WHERE session = chat_sessions.id AND kind = ? ORDER BY seq LIMIT 1)"
             + " FROM chat_sessions WHERE opener = ? AND project = ? AND workspace = ?"
+            + " AND thread_id IS NULL"
             + " AND (ended_at IS NULL OR ended_at >= ?) ORDER BY created_at DESC, id LIMIT ?",
-        row -> new Listed(chat(row), row.text(13)),
+        row -> new Listed(Chat.from(row), row.text(14)),
         chars,
         firstOf,
         opener,
@@ -350,26 +445,5 @@ public final class ChatStore {
             + ") ORDER BY seq DESC LIMIT ?",
         row -> row.text(0),
         params.toArray());
-  }
-
-  private static Item item(Sqlite.Row row) {
-    return new Item(row.integer(0), row.text(1), row.text(2), row.instant(3));
-  }
-
-  private static Chat chat(Sqlite.Row row) {
-    return new Chat(
-        row.text(0),
-        row.text(1),
-        row.text(2),
-        row.text(3),
-        row.text(4),
-        row.text(5),
-        row.integer(6) == 1,
-        row.text(7),
-        row.integer(8) == 1,
-        row.integer(9) == 1,
-        row.integer(10),
-        row.instant(11),
-        row.instant(12));
   }
 }

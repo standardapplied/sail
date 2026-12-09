@@ -26,4 +26,12 @@ public final class MessagingNotFoundException extends RuntimeException {
   public static MessagingNotFoundException person() {
     return new MessagingNotFoundException("Person not found.");
   }
+
+  public static MessagingNotFoundException steps() {
+    return new MessagingNotFoundException("That message is not an agent's steps in this thread.");
+  }
+
+  public static MessagingNotFoundException stepsGone() {
+    return new MessagingNotFoundException("The detail of these steps is no longer kept.");
+  }
 }

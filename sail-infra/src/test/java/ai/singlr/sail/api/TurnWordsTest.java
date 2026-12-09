@@ -444,6 +444,47 @@ class TurnWordsTest {
     hub.unregister(conn);
   }
 
+  @Test
+  void soFarTracksEmittedWordsUpToAgentTextMaxAndAppliesParagraphRule() {
+    var ch = channels.createChannel(ada, "c-sofar", "sofar").value();
+    var thread =
+        threads
+            .createThread(
+                ada, ch.id(), "t1", "SoFar", "first", ThreadStore.Visibility.CHANNEL, List.of())
+            .value();
+    var clock = new ManualClock(Instant.parse("2026-12-08T10:00:00Z"), Duration.ofMinutes(1));
+    var hold = new CountDownLatch(1);
+    var words =
+        new TurnWords(
+            log,
+            hub,
+            clock::instant,
+            duration -> hold.await(),
+            thread.id(),
+            "claude-code",
+            "turn-sf");
+    assertEquals(new TurnWords.SoFar("", 0L), words.soFar());
+
+    words.say("", true);
+    words.say("First", true);
+    words.say(" part", false);
+    words.say("Second", true);
+    words.flush();
+
+    var mid = words.soFar();
+    assertEquals("First part\n\nSecond", mid.words());
+    assertEquals(1L, mid.nextIndex());
+
+    var big = "x".repeat(MessagingLimits.WORDS_TEXT_MAX);
+    for (var i = 0; i < 15; i++) {
+      words.say(big);
+      words.flush();
+    }
+    var capped = words.soFar();
+    assertEquals(MessagingLimits.AGENT_TEXT_MAX, capped.words().length());
+    hold.countDown();
+  }
+
   /**
    * A turn's words over {@code stores} whose window ends at once: for a test of what leaves, not of
    * the window, with no clock read and nothing waited for.

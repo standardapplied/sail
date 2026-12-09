@@ -236,9 +236,11 @@ class RouteGateSweepTest {
               "DELETE /v1/threads/{thread}/agents/{id} membership decides, of a credential that may write",
               "PUT /v1/threads/{thread}/direct membership decides, of a credential that may write",
               "POST /v1/threads/{thread}:read the caller's own membership decides",
+              "POST /v1/threads/{thread}:interrupt membership decides, of a credential that may write",
               "GET /v1/threads/{thread} the caller's own membership decides",
               "GET /v1/threads/{thread}/messages the caller's own membership decides",
               "POST /v1/threads/{thread}/messages membership decides, of a credential that may write",
+              "GET /v1/threads/{thread}/steps/{message} the caller's own membership decides",
               "GET /v1/stream the caller's own membership decides",
               "POST /v1/auth/register/ticket manages people",
               "POST /v1/auth/register/start unauthenticated: an enrollment ticket authorizes it; without one, the people gate does",
@@ -377,7 +379,7 @@ class RouteGateSweepTest {
             project -> null,
             SseHandler.RoomTurns.NONE,
             SailApiServer.PrivateNetwork.NONE,
-            Optional.of(MessagingRouter.Stores.open(db)));
+            Optional.of(SailApiServer.Messaging.of(MessagingRouter.Stores.open(db))));
     server.start();
     return server;
   }

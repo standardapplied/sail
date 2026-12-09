@@ -99,6 +99,16 @@ final class FakeContainer implements ShellExec {
     instances.add(RunPlace.of(project, specId).instance());
   }
 
+  /** Instance {@code instance} exists in this container fake. */
+  void holdsInstance(String instance) {
+    instances.add(instance);
+  }
+
+  /** Instance {@code instance} is no longer running or reachable in this container fake. */
+  void dropsInstance(String instance) {
+    instances.remove(instance);
+  }
+
   /** The workspace an {@code incus copy} argv, {@code copy}, made exists. */
   void made(List<String> copy) {
     instances.add(copy.get(3));

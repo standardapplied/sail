@@ -18,6 +18,7 @@ import com.sun.net.httpserver.HttpExchange;
 import java.io.IOException;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Resolves the calling person, translates store exceptions into HTTP refusals and runs each
@@ -34,12 +35,14 @@ final class MessagingEndpoints {
   private final FdeStore fdes;
   private final ChannelStore channels;
   private final ThreadStore threads;
+  private final MessagingRouter.Turns turns;
 
-  MessagingEndpoints(MessagingRouter.Stores stores) {
+  MessagingEndpoints(MessagingRouter.Stores stores, MessagingRouter.Turns turns) {
     Objects.requireNonNull(stores, "stores");
     this.fdes = stores.fdes();
     this.channels = stores.channels();
     this.threads = stores.threads();
+    this.turns = Objects.requireNonNull(turns, "turns");
   }
 
   ApiResponse invoke(Endpoint endpoint, HttpExchange exchange, Map<String, String> params)
@@ -86,12 +89,14 @@ final class MessagingEndpoints {
   }
 
   ApiResponse removeMember(String personId, HttpExchange exchange, Map<String, String> params) {
-    return MessagingViews.memberRemoved(
-        channels.removeMember(personId, params.get("channel"), params.get("id")));
+    var removedAt = channels.removeMember(personId, params.get("channel"), params.get("id"));
+    turns.settle();
+    return MessagingViews.memberRemoved(removedAt);
   }
 
   ApiResponse thread(String personId, HttpExchange exchange, Map<String, String> params) {
-    return MessagingViews.thread(threads.thread(personId, params.get("thread")));
+    var positioned = threads.thread(personId, params.get("thread"));
+    return MessagingViews.thread(positioned, turns.turnOf(positioned.value()));
   }
 
   ApiResponse threads(String personId, HttpExchange exchange, Map<String, String> params) {
@@ -107,7 +112,7 @@ final class MessagingEndpoints {
   ApiResponse createThread(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
     var body = MessagingRequest.createThread(JsonBody.readMap(exchange));
-    return MessagingViews.thread(
+    var result =
         threads.createThread(
             personId,
             params.get("channel"),
@@ -115,7 +120,11 @@ final class MessagingEndpoints {
             body.title(),
             body.text(),
             body.visibility(),
-            body.mentions()));
+            body.mentions());
+    if (result.value().agent() != null) {
+      turns.posted(result.value().id(), personId, false);
+    }
+    return MessagingViews.thread(result);
   }
 
   ApiResponse addParticipant(String personId, HttpExchange exchange, Map<String, String> params)
@@ -137,8 +146,9 @@ final class MessagingEndpoints {
   }
 
   ApiResponse removeAgent(String personId, HttpExchange exchange, Map<String, String> params) {
-    return MessagingViews.thread(
-        threads.removeAgent(personId, params.get("thread"), params.get("id")));
+    var updated = threads.removeAgent(personId, params.get("thread"), params.get("id"));
+    turns.settle();
+    return MessagingViews.thread(updated);
   }
 
   ApiResponse setDirect(String personId, HttpExchange exchange, Map<String, String> params)
@@ -154,6 +164,19 @@ final class MessagingEndpoints {
         channels.readThread(personId, params.get("thread"), body.seq()));
   }
 
+  ApiResponse interrupt(String personId, HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    MessagingRequest.requireEmpty(JsonBody.readMap(exchange));
+    return MessagingViews.thread(turns.interrupt(personId, params.get("thread")));
+  }
+
+  ApiResponse steps(String personId, HttpExchange exchange, Map<String, String> params) {
+    var after = MessagingRequest.after(ApiExchange.query(exchange.getRequestURI()));
+    return MessagingViews.steps(
+        turns.steps(personId, params.get("thread"), params.get("message"), after));
+  }
+
   ApiResponse messages(String personId, HttpExchange exchange, Map<String, String> params) {
     var query = ApiExchange.query(exchange.getRequestURI());
     return MessagingViews.messages(
@@ -167,14 +190,19 @@ final class MessagingEndpoints {
   ApiResponse postMessage(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
     var body = MessagingRequest.postMessage(JsonBody.readMap(exchange));
-    return MessagingViews.message(
+    var result =
         threads.postMessage(
             personId,
             params.get("thread"),
             body.clientId(),
             body.text(),
             body.when(),
-            body.mentions()));
+            body.mentions());
+    turns.posted(
+        result.value().threadId(),
+        personId,
+        result.created() && body.when() == ThreadStore.ReplyWhen.NOW);
+    return MessagingViews.message(result);
   }
 
   static String personId(FdeStore fdes) {

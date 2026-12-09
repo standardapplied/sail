@@ -48,6 +48,12 @@ class MessagingCeilingsTest {
   static final long READ_THREAD_STATEMENTS = 8L;
   static final long READ_CHANNEL_STATEMENTS = 7L;
   static final long REMOVE_PERSON_STATEMENTS = 12L;
+  static final long TURN_WAITING_STATEMENTS = 5L;
+  static final long TURN_CLAIM_STATEMENTS = 9L;
+  static final long TURN_OPENED_STATEMENTS = 4L;
+  static final long TURN_CLOSED_TEXT_AND_STEPS_STATEMENTS = 17L;
+  static final long TURN_UNOWNED_STATEMENTS = 4L;
+  static final long TURN_STEPS_OF_STATEMENTS = 5L;
 
   private Sqlite db;
   private StreamLog log;
@@ -105,6 +111,9 @@ class MessagingCeilingsTest {
                 null,
                 Instant.ofEpochMilli(seq),
                 seq,
+                null,
+                null,
+                null,
                 null);
           }
           db.execute(
@@ -639,6 +648,9 @@ class MessagingCeilingsTest {
                 null,
                 Instant.ofEpochMilli(seq),
                 position + seq,
+                null,
+                null,
+                null,
                 null);
           }
           db.execute(
@@ -780,6 +792,198 @@ class MessagingCeilingsTest {
 
     var audiencePlan = explain(MessagingAccess.THREAD_AUDIENCE_SQL, secret.id());
     assertFalse(audiencePlan.contains("SCAN"), audiencePlan);
+  }
+
+  @Test
+  void turnOperationsHaveFixedStatementCountsAndIndexedPlansRegardlessOfHistoryOrChatLogSize() {
+    Acting.as(
+        "ada",
+        () ->
+            new ProjectStore(db)
+                .upsert(
+                    TestDefinitions.yaml(
+                        """
+                        name: app
+                        agent:
+                          type: claude-code
+                          install: [claude-code]
+                        """)));
+    var channel = channels.createChannel(ada, "c-turn", "app").value();
+    var thread =
+        threads
+            .createThread(
+                ada,
+                channel.id(),
+                "t-turn",
+                "Turn",
+                "first",
+                ThreadStore.Visibility.CHANNEL,
+                List.of("claude-code"))
+            .value();
+    threads.postMessage(ada, thread.id(), "m2", "second", ThreadStore.ReplyWhen.NOW, List.of());
+
+    var chats = new ChatStore(db);
+    var turns = new TurnStore(db, log);
+    var at = Instant.parse("2026-12-08T12:00:00Z");
+    chats.open(
+        new ChatStore.Chat(
+            "s-turn",
+            ada,
+            "app",
+            "main",
+            "claude-code",
+            "default",
+            false,
+            null,
+            false,
+            false,
+            0,
+            at,
+            null,
+            thread.id()));
+
+    assertTurnCeilings(channel.id(), thread.id(), "s-turn", chats, turns, at, 0L, 2L, "small");
+
+    bulk(thread.id(), 5L, 5_000L);
+    db.execute("UPDATE threads SET agent_handed = 5000 WHERE id = ?", thread.id());
+    threads.postMessage(ada, thread.id(), "m-5001", "latest", ThreadStore.ReplyWhen.NOW, List.of());
+    db.transaction(
+        () -> {
+          for (var i = 0; i < 2_000; i++) {
+            chats.append("s-turn", "tool", "{\"id\":\"old-" + i + "\"}", at);
+          }
+        });
+
+    assertTurnCeilings(
+        channel.id(), thread.id(), "s-turn", chats, turns, at, 5_000L, 5_001L, "large");
+
+    var threadsPagePlan = explain(ThreadStore.THREADS_FIRST_PAGE_SQL, channel.id(), ada, 51);
+    assertTrue(threadsPagePlan.contains("idx_threads_channel_activity"), threadsPagePlan);
+    assertTrue(threadsPagePlan.contains("idx_thread_turns_open"), threadsPagePlan);
+    assertFalse(threadsPagePlan.contains("SCAN"), threadsPagePlan);
+    assertFalse(threadsPagePlan.contains("USE TEMP B-TREE"), threadsPagePlan);
+
+    var waitingMsgsPlan =
+        explain(TurnStore.WAITING_MESSAGES_SQL, thread.id(), channel.id(), 5_000L, 500);
+    assertFalse(waitingMsgsPlan.contains("SCAN"), waitingMsgsPlan);
+    assertFalse(waitingMsgsPlan.contains("USE TEMP B-TREE"), waitingMsgsPlan);
+
+    var closedKindPlan =
+        explain(ChatStore.Items.BETWEEN_KIND_SQL, "s-turn", "text", 2_001L, 2_005L, 2_000);
+    assertTrue(closedKindPlan.contains("idx_chat_items_kind"), closedKindPlan);
+    assertFalse(closedKindPlan.contains("SCAN"), closedKindPlan);
+    assertFalse(closedKindPlan.contains("USE TEMP B-TREE"), closedKindPlan);
+
+    var closedCountPlan =
+        explain(ChatStore.Items.COUNT_KIND_BETWEEN_SQL, "s-turn", "tool", 2_001L, 2_005L);
+    assertTrue(closedCountPlan.contains("idx_chat_items_kind"), closedCountPlan);
+    assertFalse(closedCountPlan.contains("SCAN"), closedCountPlan);
+    assertFalse(closedCountPlan.contains("USE TEMP B-TREE"), closedCountPlan);
+
+    var stepsItemsPlan = explain(ChatStore.Items.BETWEEN_SQL, "s-turn", 2_001L, 2_005L, 500);
+    assertFalse(stepsItemsPlan.contains("SCAN"), stepsItemsPlan);
+    assertFalse(stepsItemsPlan.contains("USE TEMP B-TREE"), stepsItemsPlan);
+
+    var openForThreadPlan = explain(ChatStore.OPEN_FOR_THREAD_SQL, thread.id());
+    assertTrue(openForThreadPlan.contains("idx_chat_sessions_thread"), openForThreadPlan);
+    assertFalse(openForThreadPlan.contains("SCAN"), openForThreadPlan);
+    assertFalse(openForThreadPlan.contains("USE TEMP B-TREE"), openForThreadPlan);
+
+    var stepsOfPlan = explain(TurnStore.STEPS_OF_SQL, thread.id(), 4L);
+    assertFalse(stepsOfPlan.contains("SCAN"), stepsOfPlan);
+    assertFalse(stepsOfPlan.contains("USE TEMP B-TREE"), stepsOfPlan);
+
+    var threadDetailPlan = explain(MessagingAccess.THREAD_DETAIL_SQL, thread.id(), ada);
+    assertTrue(threadDetailPlan.contains("idx_thread_turns_open"), threadDetailPlan);
+    assertFalse(threadDetailPlan.contains("SCAN"), threadDetailPlan);
+    assertFalse(threadDetailPlan.contains("USE TEMP B-TREE"), threadDetailPlan);
+
+    var unownedTurnsPlan = explain(TurnStore.UNOWNED_TURNS_SQL);
+    assertTrue(
+        unownedTurnsPlan.contains("SCAN u USING INDEX idx_thread_turns_open"), unownedTurnsPlan);
+    assertFalse(
+        unownedTurnsPlan.replace("SCAN u USING INDEX idx_thread_turns_open", "").contains("SCAN"),
+        unownedTurnsPlan);
+    assertFalse(unownedTurnsPlan.contains("USE TEMP B-TREE"), unownedTurnsPlan);
+
+    var unownedChatsPlan = explain(TurnStore.UNOWNED_CHATS_SQL);
+    assertTrue(unownedChatsPlan.contains("idx_chat_sessions_thread"), unownedChatsPlan);
+    assertFalse(unownedChatsPlan.contains("SCAN"), unownedChatsPlan);
+    assertFalse(unownedChatsPlan.contains("USE TEMP B-TREE"), unownedChatsPlan);
+
+    var orphansPlan = explain(TurnStore.ORPHANS_SQL);
+    assertTrue(orphansPlan.contains("SCAN u USING INDEX idx_thread_turns_open"), orphansPlan);
+    assertFalse(
+        orphansPlan.replace("SCAN u USING INDEX idx_thread_turns_open", "").contains("SCAN"),
+        orphansPlan);
+    assertFalse(orphansPlan.contains("USE TEMP B-TREE"), orphansPlan);
+
+    var waitingThreadsPlan = explain(TurnStore.WAITING_THREADS_SQL);
+    assertTrue(waitingThreadsPlan.contains("USING INDEX idx_threads_agent"), waitingThreadsPlan);
+    assertFalse(waitingThreadsPlan.contains("SCAN t\n"), waitingThreadsPlan);
+    assertTrue(waitingThreadsPlan.contains("idx_thread_turns_open"), waitingThreadsPlan);
+    assertTrue(waitingThreadsPlan.contains("SEARCH m USING PRIMARY KEY"), waitingThreadsPlan);
+    assertFalse(waitingThreadsPlan.contains("USE TEMP B-TREE"), waitingThreadsPlan);
+  }
+
+  private void assertTurnCeilings(
+      String channelId,
+      String threadId,
+      String session,
+      ChatStore chats,
+      TurnStore turns,
+      Instant at,
+      long handedFrom,
+      long handedTo,
+      String tag) {
+    var beforeWaiting = db.statements();
+    assertTrue(turns.waiting(threadId).isPresent(), tag);
+    assertEquals(TURN_WAITING_STATEMENTS, db.statements() - beforeWaiting, tag);
+
+    var beforeClaim = db.statements();
+    assertTrue(
+        turns.claim(threadId, "claude-code", session, handedFrom, handedTo).isPresent(), tag);
+    assertEquals(TURN_CLAIM_STATEMENTS, db.statements() - beforeClaim, tag);
+
+    var beforeThread = db.statements();
+    assertTrue(threads.thread(ada, threadId).value().turnOpen(), tag);
+    assertEquals(THREAD_STATEMENTS, db.statements() - beforeThread, tag);
+
+    var beforeThreadsPage = db.statements();
+    assertTrue(
+        threads.threads(ada, channelId, null, 50).value().threads().getFirst().turnOpen(), tag);
+    assertEquals(THREADS_PAGE_STATEMENTS, db.statements() - beforeThreadsPage, tag);
+
+    var startItem = chats.append(session, "message", "{\"text\":\"go\"}", at);
+    var beforeOpened = db.statements();
+    assertTrue(turns.opened(session, startItem, at).isPresent(), tag);
+    assertEquals(TURN_OPENED_STATEMENTS, db.statements() - beforeOpened, tag);
+
+    chats.append(session, "text", "{\"text\":\"reply\"}", at);
+    chats.append(session, "tool", "{\"id\":\"t-" + tag + "\"}", at);
+    var endItem = chats.append(session, "turn_ended", "{}", at.plusSeconds(3));
+
+    var beforeUnowned = db.statements();
+    turns.unowned();
+    assertEquals(TURN_UNOWNED_STATEMENTS, db.statements() - beforeUnowned, tag);
+
+    var beforeClosed = db.statements();
+    assertTrue(
+        turns
+            .closed(
+                session,
+                endItem,
+                new TurnStore.Usage(10L, 5L, 0.01, 3_000L),
+                at.plusSeconds(3),
+                null)
+            .isPresent(),
+        tag);
+    assertEquals(TURN_CLOSED_TEXT_AND_STEPS_STATEMENTS, db.statements() - beforeClosed, tag);
+
+    var stepsSeq = handedTo + 2L;
+    var beforeStepsOf = db.statements();
+    assertTrue(turns.stepsOf(ada, threadId, stepsSeq).isPresent(), tag);
+    assertEquals(TURN_STEPS_OF_STATEMENTS, db.statements() - beforeStepsOf, tag);
   }
 
   private void assertAgentCeilings(String openId, String secretId, String tag) {

@@ -5045,6 +5045,21 @@ never synced; a chat goes with its opener (the roster's cascade), its workspace
 (`WorkspaceDoors.delete`, and the command line's) and its project (`project destroy`, whether or
 not its container was left, and `Erasure`).
 
+**A thread's conversation.** A row of `chat_sessions` whose `thread_id` is non-null holds an
+agent's conversation in that messaging thread, with `opener` set to the thread's owner (the unique
+partial index `idx_chat_sessions_thread` allows at most one open conversation per thread). A
+person's own chat routes, listing and pty door (`ChatHost.yours`, `ChatListing`,
+`HostLanes.Pty.chat`) refuse any chat with `thread != null` exactly as for no chat at all;
+`HostLanes.Pty.chats` still counts it among a workspace's open chats, so its folder there is kept
+as any open chat's is.
+`ChatHost.forThreads()` builds `ChatOfThread`, the package-private seam (`open`, `say`, `stop`,
+`end`, `sent`, `items`, `openSession`) that shares `ChatHost`'s own `hand`, `stop` and `finish`
+paths and `ChatLaunch.asPerson`/`admit`. `ChatLogs` holds the log factory, the readers' long poll
+and one `ChatLog.Tap` (`host.logs().setTap`, installed before `ChatHost.start` so restart cuts are
+heard): `ChatLog` notifies the tap under its monitor (`said` before gathering, `opened` inside
+`opens`'s transaction, `ending` before a turn-ending or cut write begins while no transaction is
+held, and `closed` inside `turnEnded`/`cut`'s transaction).
+
 **Answering a chat's agent** (`ChatAnswers`, reached through `ChatHost`'s one seam: the chat's lock
 and the process this sail holds for it, `live.get`, never `holder`, so none of its routes starts a
 process or waits on one). Each process holds every request a person can answer (a `permission`,
@@ -6229,21 +6244,27 @@ and shared; each view keeps its own command queue, atlases and display link.
 ## Channels, threads and messages
 
 The server side of the model Sail is becoming (channels, threads, a board, an inbox), built beside
-rooms and specs and sharing nothing with them: no `ChangeLog`, no `EventBus`, no sync. This is its
-first slice: the tables, the stores, the access rule, the HTTP calls and the change stream
-(`GET /v1/stream`). No screen uses it yet.
+rooms and specs and sharing nothing with them: no `ChangeLog`, no `EventBus`, no sync. Built so
+far: the tables, the stores, the access rule, the HTTP calls, the change stream (`GET /v1/stream`),
+agents in a thread and their turns. No screen uses it yet.
 
-### Tables (migrations 1010 and 1011)
+### Tables (migrations 1010 to 1012)
 
 | Table | Holds | Key and indexes, and what each is for |
 |---|---|---|
 | `channels` | a channel: its unique `name`, who created it and the `client_id` they named it by | `id`; unique `(created_by, client_id)`, which makes a retried create answer the same channel |
 | `channel_members` | everyone who is or was a member: `kind` (`person`; offered agents are never stored here), the `name` they were last known by, `left_at`, and the read marks `read_through` and `unread_above` (below) | `(channel_id, member_id)`, no rowid; `(member_id, channel_id)`, which lists a person's channels |
-| `threads` | a thread: title, `visibility` (`channel` or `restricted`), owner, `client_id`, its newest message's `last_seq`, author, preview (280 code points) and time, `activity`, `agent` (nullable harness name of the one agent taking part), and `direct` (`owner` or `participants`, default `participants`) | `id`; unique `(channel_id, activity)`, which a channel's page, the unread check and the read mark walk; unique `(channel_id, owner_id, client_id)` for a retried create: a client id is its own person's, so another's is no clash and tells nothing |
+| `threads` | a thread: title, `visibility` (`channel` or `restricted`), owner, `client_id`, its newest message's `last_seq`, author, preview (280 code points) and time, `activity`, `agent` (nullable harness name of the one agent taking part), `direct` (`owner` or `participants`, default `participants`), and `agent_handed` (last message seq handed to the agent or present when it joined, default `0`) | `id`; unique `(channel_id, activity)`, which a channel's page, the unread check and the read mark walk; unique `(channel_id, owner_id, client_id)` for a retried create: a client id is its own person's, so another's is no clash and tells nothing; `idx_threads_agent` on `(agent) WHERE agent IS NOT NULL`, which `TurnStore.waitingThreads` walks at start |
 | `thread_participants` | who takes part in a thread, and `since` which position | `(thread_id, member_id)`, no rowid; `(member_id, thread_id)`, by which one who leaves a channel or the roster is taken out of its threads |
 | `thread_reads` | how far a person has read a thread | `(thread_id, person_id)`, no rowid |
-| `messages` | a message: author, `kind`, text, `client_id`, `reply_when`, `event` (the position of its own row in the log), and `mentions` (comma-joined ids in the order sent, nullable) | `(thread_id, seq)`, no rowid: the table is stored in that order, so a page of a thread is one short range read; unique `(thread_id, author_id, client_id)` where there is one, for a retried post: a client id is its own author's. No id column and no other index |
+| `messages` | a message: author, `kind`, text, `client_id`, `reply_when`, `event` (the position of its own row in the log), `mentions` (comma-joined ids in the order sent, nullable), `turn` (nullable turn number for messages written by a turn), and `steps`/`seconds` (set only on `steps` messages) | `(thread_id, seq)`, no rowid: the table is stored in that order, so a page of a thread is one short range read; unique `(thread_id, author_id, client_id)` where there is one, for a retried post: a client id is its own author's. No id column and no other index |
+| `thread_turns` | each agent turn of a thread: `agent`, `session` (`chat_sessions.id`, no foreign key because a chat is erased with its workspace), `handed_from`, `handed_to`, `first_item`, `last_item`, `since`, `ended_at`, `steps`, `tokens_in`, `tokens_out`, `cost_usd`, `duration_ms` | `(thread_id, turn)`, no rowid; unique partial `idx_thread_turns_open` on `(thread_id) WHERE ended_at IS NULL`, enforcing at most one open turn per thread and serving thread reads and settlement sweeps; partial `idx_thread_turns_session` on `(session) WHERE ended_at IS NULL`, serving `TurnStore.closed` by chat session |
 | `stream_events` | the log the stream reads: one row for every stored change | `seq`, `AUTOINCREMENT`: one sequence for the whole server. Catch-up pages range-read this key (`STREAM_PAGE` seqs at a time) and check each row against current membership and thread visibility |
+
+Migration 1012 also adds `chat_sessions.thread_id` and its unique partial index
+`idx_chat_sessions_thread` on `(thread_id) WHERE thread_id IS NOT NULL AND ended_at IS NULL`,
+enforcing at most one open conversation per thread and serving `ChatStore.openForThread` and
+`TurnStore.unowned`.
 
 An agent is never a row of `channel_members`, `thread_participants` or `thread_reads`, so it never
 counts in read state, unread or any participants list.
@@ -6284,7 +6305,9 @@ does. The router finds the person the credential acts for as the preferences do
 The JDK's server picks the context with the longest matching prefix, so `ApiRouter` is mounted at
 `/v1/me/` as well and keeps `/v1/me/preferences`. Both routers answer through `ApiExchange` (the
 refusal ladder and the response writer). The shapes are WIRE.md's, and each call has a recorded
-example (`WireGoldensTest`), all from one run of one scenario, so their cursors are in one order:
+example (`WireGoldensTest`), all from one run of one scenario, so their cursors are in one order
+(the agent-turn examples are a second scenario's, run over the chat engine with a scripted harness,
+and in an order of their own: `TurnWireGoldens`):
 in `clients/SailKit/Tests/Goldens/wire/` when the apps' kit makes or decodes it, which the kit's
 own test holds that folder to, and in `wire-next/` until then. An answer's `Seq` header is recorded
 as `response.headers.seq`. The test lists no example: it reads the two folders
@@ -6311,9 +6334,11 @@ whose thread carries `activity` (`channel-threads`, `thread-created`, `thread-pa
 | `POST {id}` · `DELETE …/{id}` `/v1/threads/{t}/agents` | the thread; anyone who may post adds an offered agent (`409` if another is already taking part), and only the thread's owner removes its agent (`403`); neither moves `activity` |
 | `PUT /v1/threads/{t}/direct` `{direct}` | the thread; only the thread's owner sets `direct` (`owner` or `participants`, `403` otherwise); does not move `activity` |
 | `POST /v1/threads/{t}:read` `{seq}` | the thread, with `channel: {id, unread}`: whether the caller's channel still holds something unread once this read is stored; the mark never moves back |
-| `GET /v1/threads/{t}` | one thread as the caller sees it, with their `last_read_seq` and `Seq` header |
+| `POST /v1/threads/{t}:interrupt` | the thread; stops the open turn asynchronously when the caller may direct (`403` otherwise while an agent is taking part; no-op with no agent or no open turn); no body or query |
+| `GET /v1/threads/{t}` | one thread as the caller sees it, with their `last_read_seq`, its open `turn` (with `words` and `next_index` while this server holds them) and `Seq` header |
 | `GET /v1/threads/{t}/messages?before_seq=&limit=` | a page, newest first, and the caller's `last_read_seq` of the thread: the value `GET /v1/threads/{t}` answers, the channel's read counted in, read in the page's snapshot with its `Seq` |
-| `POST /v1/threads/{t}/messages` `{client_id, text, when, mentions?}` | `201` the message; any agent joined by a mention joins in the same transaction |
+| `POST /v1/threads/{t}/messages` `{client_id, text, when, mentions?}` | `201` the message; any agent joined by a mention joins in the same transaction; a newly created message with `when: "now"` from someone who may direct stops an open turn (from anyone else it stores normally and interrupts nothing) |
+| `GET /v1/threads/{t}/steps/{message}?after=` | `{"items", "next"?}` with `Seq` header read in the same snapshot as `TurnStore.stepsOf`: one page of the turn's chat items as `ChatLog.wire` formats them; `404` when the thread is invisible, the message is not a `steps` message of this thread, or its chat log is no longer kept |
 
 Every answer but a refusal carries the header `Seq`, the newest `stream_events.seq`
 (`StreamLog.position`), read from `sqlite_sequence` rather than the table, so a log trimmed to
@@ -6374,6 +6399,118 @@ able to post in the thread, the thread must have an agent, the thread's owner mu
 agent runs on the owner's sign-in, and an owner who left the channel and came back is no
 participant of a restricted thread), and either the caller is the owner or
 `direct.effective(agent)` is `participants`.
+
+### An agent's turns
+
+`ThreadTurns` (`sail-infra`) drives agent turns in threads over `TurnStore` (`sail-core`) and the
+shared chat engine (`ChatOfThread` and `ThreadTurnTap`). HTTP requests never wait for an agent:
+posts, interrupts and settlements hand work to `ThreadTurns`'s executor (a virtual thread per task
+in production), serialized per thread by a lock object in `ThreadTurns.threadLocks`.
+
+**Owner, workspace and sign-in.** An agent in a thread always acts as the thread's owner, in one of
+the owner's own workspaces of the channel's project, never another person's. When a thread has no
+open conversation (`ChatOfThread.openSession`), `ThreadWorkspaces.finder` runs
+`BoxInstances.wholeWorkspacesOf(ownerId)` filtered to the channel's name and picks the most
+recently started workspace (ties by name). With none, `TurnStore.note` posts Sail's no-workspace
+notice and returns. Otherwise `ChatOfThread.open` runs as the owner (`ChatLaunch.asPerson`),
+admitted through `ChatLaunch.admit` in `ChatLaunch.firstMode(harness)` with model null, using the
+owner's default stored login when present (`ThreadWorkspaces.hasStoredLogin`), else the workspace's
+own sign-in when `ChatLaunch.signsInInside(harness)` is true, else refusing as any chat with no
+stored login. Any admission or start refusal (`ApiException` or `IllegalArgumentException`) becomes
+a `note` message in the refusal's own words.
+
+**Starting a turn, what is handed, and the atomic claim.** `TurnStore.waiting` reads in one
+snapshot (present only when the thread has an agent and no open turn) the unhanded human text
+messages (`seq > agent_handed AND kind = 'text' AND turn IS NULL`): the newest `TURN_WAITING_MAX`
+whose text fits `TURN_TEXT_MAX` characters (always at least one), handed oldest first, asking
+`MessagingAccess.mayDirect` once per distinct author. What waits beyond those bounds is never
+handed: the claim moves `agent_handed` past it, so a flood from someone who may not direct cannot
+keep a later message of someone who may from starting a turn
+(`TurnStoreTest.aFloodFromSomeoneWhoMayNotDirectNeverKeepsALaterDirectorsMessageFromItsTurn`). Every waiting message is batched as
+`<author name>: <text>` joined by `"\n\n"` (`ThreadWorkspaces.batch`), non-directors' included as
+context, but a turn starts only when at least one waiting author may direct now. `threads.agent_handed`
+is set alongside `threads.agent` (`addAgent`: `last_seq`, so earlier messages are never handed;
+mention-join in `postMessage`: `seq - 1`, so the joining message is handed; `createThread` with a
+mention: `0`). `TurnStore.claim` is the one atomic decision in a write transaction: it re-checks
+that the thread still has that agent, `agent_handed` has not moved, no open turn exists, the
+session is the thread's open conversation with that very agent (a conversation left open for an
+agent since taken out is never spoken to: `ThreadTurns.ensureSession` ends it and opens the new
+agent's) and at least one author in `(handedFrom, handedTo]` may direct now, then inserts the `thread_turns` row
+(`first_item NULL`), moves `agent_handed` to `handedTo`, and appends one shared `thread.changed`
+without moving `activity`. `ChatOfThread.say` then hands the batch under the deterministic client
+id `Ids.named("<thread>.<turn>")`; if `say` throws and `ChatOfThread.sent` confirms the chat log
+never recorded that client id, `TurnStore.unclaim` deletes the unopened row, puts `agent_handed`
+back to `handed_from` only when the thread still has the turn's agent and has handed it nothing
+since (an agent taken out and put back reads only what follows its return), emits
+`thread.changed`, and, when the messages wait again, posts the refusal as a `note`.
+
+**The tap and one-transaction close.** `ThreadTurnTap` implements `ChatLog.Tap` and tracks thread
+chat session ids in `sessions` (loaded once at start via `TurnStore.threadSessions` and extended on
+open) so per-person chats return immediately without touching the database. It never takes a
+`ThreadTurns` lock and never calls back into `ChatHost`. `ChatLog.opens` calls `tap.opened` inside
+`store.together` (`TurnStore.opened` sets `first_item` on the claimed row or inserts a self-started
+turn with `handed_from = handed_to = agent_handed`, ignoring `item <= 0` or an ended conversation
+speaking past its successor's open turn), and the tap creates `TurnWords` for the turn. Before
+`ChatLog.turnEnded` or `ChatLog.cut` starts its write transaction, it calls `tap.ending`, which
+flushes `TurnWords` while no database transaction is held (flushing inside `closed` would deadlock
+against the words window thread waiting for SQLite). Inside `store.together`, `tap.closed` calls
+`TurnStore.closed`, so the chat's turn end and the thread's messages commit or roll back together:
+`TurnItems.fold` reads the turn's chat items `[first_item, item]` via `ChatStore.Items` (bounded by
+`TURN_ITEMS_MAX`), joins non-subagent `text` fragments with `TurnText.piece` up to
+`AGENT_TEXT_MAX` (never splitting a surrogate pair), counts all `tool` items, and gathers `told`,
+`failed` and `signed_out` notices in logged order; `TurnStore.closed` writes through
+`MessageWrite.into` (the one message writer shared with `ThreadStore.postMessage`) at most one
+`text`, at most one `steps` (`seconds` from `usage.durationMs / 1000`, or whole seconds from
+`since` to `at` when cut), and one `note` per notice, each authored by the agent with `turn_id` and
+a fresh server-minted `client_id` (`Ids.newId()`, distinct from `turn_id`) and writing no
+`thread_reads` row, then closes `thread_turns` (keeping `steps`, `tokens_in`, `tokens_out`,
+`cost_usd`, `duration_ms`) and appends one shared `thread.changed`. An `afterCommit` callback drops
+the turn's `TurnWords` and calls `wake(thread)` so messages posted mid-turn start the next turn
+only after the commit succeeds. `TurnStore.note` writes a `note` outside any turn (`client_id` set,
+`turn_id` omitted).
+
+**Words mid-turn, stop and `when: "now"`.** `ChatLog.log` forwards non-subagent `ChatItem.Text`
+fragments to `tap.said`, which feeds `TurnWords.say(text, newParagraph)` using the same
+`TurnText.piece` rule (a paragraph mark carried by an empty fragment is kept for the words that
+follow, in the stream and in the stored text alike). `TurnWords.soFar()` returns the words emitted so far (capped at
+`AGENT_TEXT_MAX`) and `nextIndex` under the same monitor `emit` uses, and `GET /v1/threads/{t}`
+merges them into `turn` via `ThreadTurns.turnOf` so a client that reads mid-turn applies frames
+with `index >= next_index`. A newly created post with `when: "now"` runs `onPost` under
+`threadLock`: if the author may direct (`ThreadStore.mayDirect`), it calls `ChatOfThread.stop` on
+the open conversation before calling `startLocked`; a retried `client_id` or a non-director's
+`when: "now"` never stops a turn. `POST /v1/threads/{t}:interrupt` checks visibility and direction
+(`ThreadTurns.authorizeInterrupt`, `403` with `"Only someone who directs this thread's agent stops
+it."` for a non-director) and stops the open conversation asynchronously under `threadLock`.
+
+**Lifecycle and recovery.** `TurnSettling.settle` (`ThreadTurns.settleNow`) ends every `TurnStore.unowned()` conversation
+(thread deleted, agent removed or switched, or owner no longer acts under `MessagingAccess.OWNER_ACTS`)
+via `ChatOfThread.end` — ending its process and cutting any open turn through the tap — and closes
+every `TurnStore.orphans()` open turn whose chat row was erased (via `unclaim` if `first_item IS
+NULL`, else `abandon` with `steps = 0` and `thread.changed`). A conversation that has ended opens
+no turn of its own (`TurnStore.opened`), so a process on its way out begins none. A claimed turn
+the chat holds the message of but will never hand on (`TurnSettling.settleNeverTaken`: the process
+it was said to ended before it took it and none was started for it, so the conversation is at rest,
+`ChatOfThread.idle`) has its conversation ended and is undone with a `note`; the messages wait for
+the next one, which starts a conversation anew. It runs asynchronously on
+`removeAgent`, on `removeMember`, on `StreamHub.onPersonEnded` (roster removal or disable), and on
+a `PeriodicPass` (`LIVE_MEMBER_SWEEP`) catching out-of-band CLI changes. At server start,
+`ThreadTurns.open` installs the tap before `ChatHost.start` (which cuts leftover turns and closes
+them in their threads through the tap); `ThreadTurns.recover` then runs `settleNow`, checks
+`TurnStore.unsent()` under `threadLock` (unclaiming any turn whose message never reached the chat
+log), and wakes every `TurnStore.waitingThreads()`; only then does `ChatHost.deliverWaiting` run,
+so no message left waiting in a conversation that should have ended (its agent taken out, its
+owner gone) is delivered. Once `ThreadTurns.close` has run, no turn is started: the turns the chat
+host cuts as Sail stops leave their waiting messages for the next start.
+`ThreadTurnsModelTest` holds the stores, hub, chat engine and `ThreadTurns` to their invariants
+across 1,000 pinned seeds and 100 random seeds.
+
+**Bounds.** Named in `MessagingLimits`: `TURN_TEXT_MAX` (200,000 characters handed a turn),
+`AGENT_TEXT_MAX` (200,000 characters of stored agent text and live `soFar`), `TURN_WAITING_MAX`
+(500 waiting messages read per batch) and `TURN_ITEMS_MAX` (20,000 chat items read per kind on
+close). At most one agent process runs per thread, and each conversation is subject to the chat
+engine's own bounds. `ThreadTurns.threadLocks` and `ThreadTurnTap.sessions` grow by one entry per
+thread or thread conversation over the server's lifetime and are never trimmed (as `ChatHost.locks`
+is not).
 
 ### The log
 
@@ -6607,9 +6744,9 @@ An agent's words as they come are `event: words` frames on the same stream, with
 to `stream_events`, have no cursor and are never replayed: a stream that connects in the middle of
 a turn is sent the words from then on, and the whole text arrives with the turn's message.
 
-`TurnWords` is what a turn's host calls, one for a turn (`TurnWords.of(stores, thread, agent,
-turn)`, then `say(text)` for each fragment and `flush()` when the turn ends). Nothing calls it yet:
-no turn starts in this slice. It gathers fragments for `LiveMembers.DELTA_WINDOW` (50 ms) through
+`TurnWords` is what `ThreadTurnTap` calls, one for an open turn (`say(text, newParagraph)` for
+each non-subagent fragment, `soFar()` for `GET /v1/threads/{t}`, and `flush()` in `ending` before
+the turn closes). It gathers fragments for `LiveMembers.DELTA_WINDOW` (50 ms) through
 `Gathering`, the window the chat host's `ChatLog` gathers a block's text with, lifted out of it and
 used by both. No gathered text passes `WORDS_TEXT_MAX` (16,000 characters): a fragment that would
 take it past begins another, and a longer fragment is cut into pieces of that length, never inside
@@ -6676,9 +6813,10 @@ disconnected or cost a durable `change` event. `next()` drains durable `changes`
 
 #### Not built
 
-Running an agent turn from a mention, tasks and the inbox are not built yet. Also still open for
-later: a write to the roster or to `stream_events` made by another process (the CLI) is not
-announced to the server's hub, so it reaches open streams only through `StreamRecheck` and
+Answering an agent's permission requests, questions and plans in a thread (a turn that asks logs
+its request in the chat and waits until stopped), tasks and the inbox are not built yet. Also still
+open for later: a write to the roster or to `stream_events` made by another process (the CLI) is
+not announced to the server's hub, so it reaches open streams only through `StreamRecheck` and
 catch-up; and the unread check of
 `GET /v1/me` walks restricted threads a member is not in that are newer than their mark until they
 next read or post (with direct messages that walk will need its own bound).
@@ -6703,8 +6841,8 @@ read from the plans of the very SQL the stores run (`MessagingCeilingsTest`, `St
 | `setDirect` | 7 | the same on 2 and 5,001 messages; no scan |
 | `mayDirect` | 3 | one read snapshot, one query (`MessagingAccess.THREAD_DIRECT_SQL`); the same on 2 and 5,001 messages; no scan |
 | `StreamLog.whoReads` | 3 | one read snapshot, one query (`MessagingAccess.THREAD_AUDIENCE_SQL`); the same for channel-visible and restricted threads on 2 and 5,001 messages; no scan |
-| a page of threads | 5 | the same for 1 row and 100; one query for the page, by `(channel_id, activity)`, with no scan and no sort |
-| `GET /v1/threads/{t}` | 4 | the same on a thread of 2 and of 5,001 messages; one query (`MessagingAccess.THREAD_DETAIL_SQL`) plus position in one read snapshot; no scan, no sort |
+| a page of threads | 5 | the same for 1 row and 100; one query for the page, by `idx_threads_channel_activity` and `idx_thread_turns_open`, with no scan and no sort |
+| `GET /v1/threads/{t}` | 4 | the same on a thread of 2 and of 5,001 messages; one query (`MessagingAccess.THREAD_DETAIL_SQL`, joining `idx_thread_turns_open`) plus position in one read snapshot; no scan, no sort |
 | a page of messages | 5 | the same for 1 row and 100; one range read of the table's key, and the thread as its reader sees it (`MessagingAccess.THREAD_DETAIL_SQL`, which admits the reader and gives the page its `last_read_seq`) |
 | `GET /v1/me` | 5 | the same for 1 channel and 200; over HTTP, where the credential and the person are read first, the same count for 1 and 200 too (`MessagingRouterTest`) |
 | read a thread | 8, and 5 when it is already read | one of them asks whether the reader's channel is still unread (`ChannelStore.CHANNEL_UNREAD_SQL`, from their bound, by `(channel_id, activity)`); the same on a thread of 2 messages and of 5,001; no scan, no sort |
@@ -6715,6 +6853,12 @@ read from the plans of the very SQL the stores run (`MessagingCeilingsTest`, `St
 | reconnect with a recent cursor (`after = position - 3`) | 7 (`open`, 1 page, the floor asked again) | sends exactly 3 events on a log of thousands (`StreamHubTest`) |
 | remove a person from the roster | 12 + 1 for each channel they are an active member of | 12 in no channel, 15 in 3, 52 in 40; the same 15 with 2,000 members and 2,000 messages in each of the 3; the memberships read by key with no scan (`MessagingCeilingsTest`) |
 | stream fan-out of one post | 10 statements (`postMessage`), `hub.offered()` +3 | with 500 connections in other channels and 3 in this one, for both channel-visible and restricted threads; rolled-back write publishes nothing (`StreamHubTest`) |
+| `TurnStore.waiting` | 5 | the same on 2 and 5,001 messages and 2,000 chat items; reads messages by primary key range, no scan, no sort |
+| `TurnStore.claim` | 9 | one write transaction; the same on 2 and 5,001 messages; no scan |
+| `TurnStore.opened` | 4 | one write transaction; the same regardless of history or chat log size |
+| `TurnStore.closed` (text and steps) | 17 | one write transaction; folds `chat_items` through `idx_chat_items_kind` with no scan and no sort; the same on 2 and 5,001 messages and 2,000 earlier chat items |
+| `TurnStore.unowned` | 4 | one read snapshot; walks only `idx_thread_turns_open` and `idx_chat_sessions_thread`; no table scan, no sort |
+| `TurnStore.stepsOf` | 5 | one read snapshot (access check, keyed `STEPS_OF_SQL` lookup and `position()` for the `Seq` header); no scan, no sort |
 
 `MessagingLoadIT` fills a database (1,000,000 messages in 20,000 threads in CI; 10,000,000 in
 200,000 by hand, the command in its Javadoc) and holds the same counts and plans on it, reporting

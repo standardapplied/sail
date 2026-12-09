@@ -693,6 +693,13 @@ class MessagingRouterTest {
     }
   }
 
+  /**
+   * The one route this server cannot answer: it has no chat engine, so no thread here has steps.
+   * {@code ThreadTurnsTest.stepsRouteReturnsItemsPagesByAfterAndRefusesInvalidOrErased} holds its
+   * answer to the cursor, on a server that has one.
+   */
+  private static final String STEPS_DETAIL = "GET /v1/threads/{thread}/steps/{message}";
+
   @Test
   void everyRouteAnswersTheCursorItsAnswerIsTrueAtAndACommandSentAgainTheCurrentOne()
       throws Exception {
@@ -739,6 +746,10 @@ class MessagingRouterTest {
     positioned(asked, "POST", inThread + "/agents", thread + "/agents", bob, agent);
     var direct = Map.<String, Object>of("direct", "owner");
     positioned(asked, "PUT", inThread + "/direct", thread + "/direct", ada, direct);
+    var stopped = fixture.send("POST", thread + ":interrupt", ada.token(), null);
+    assertEquals(200, stopped.statusCode());
+    assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(stopped));
+    asked.add("POST " + inThread + ":interrupt");
     positioned(
         asked, "DELETE", inThread + "/agents/{id}", thread + "/agents/claude-code", ada, null);
     positioned(
@@ -750,6 +761,7 @@ class MessagingRouterTest {
         null);
     positioned(asked, "DELETE", inChannel + "/members/{id}", members + "/" + bob.id(), ada, null);
 
+    asked.add(STEPS_DETAIL);
     assertEquals(messagingRoutes(), asked);
   }
 

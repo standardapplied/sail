@@ -23,6 +23,7 @@ final class MessagingRequest {
   private static final Set<String> POST_MESSAGE_FIELDS =
       Set.of("client_id", "text", "when", "mentions");
   private static final Set<String> DIRECT_FIELDS = Set.of("direct");
+  private static final Set<String> STEPS_QUERY = Set.of("after");
 
   record CreateChannel(String clientId, String name) {}
 
@@ -127,6 +128,30 @@ final class MessagingRequest {
 
   static String before(Map<String, String> query) {
     return query.get("before");
+  }
+
+  static long after(Map<String, String> query) {
+    rejectUnknownQuery(query, STEPS_QUERY);
+    if (!query.containsKey("after")) {
+      return 0L;
+    }
+    try {
+      var value = Long.parseLong(query.get("after"));
+      if (value < 0) {
+        throw new IllegalArgumentException("after must be a non-negative integer.");
+      }
+      return value;
+    } catch (NumberFormatException e) {
+      throw new IllegalArgumentException("after must be a non-negative integer.", e);
+    }
+  }
+
+  static void rejectUnknownQuery(Map<String, String> query, Set<String> allowed) {
+    for (var key : query.keySet()) {
+      if (!allowed.contains(key)) {
+        throw new IllegalArgumentException("Unknown query parameter '" + key + "'.");
+      }
+    }
   }
 
   private static void rejectUnknown(Map<String, Object> body, Set<String> allowed) {

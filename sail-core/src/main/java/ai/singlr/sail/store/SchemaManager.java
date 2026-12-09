@@ -34,8 +34,8 @@ import java.util.stream.Collectors;
  * workspace or its project), {@code preferences} (the form each person starts a session in here,
  * erased with them), {@code commit_emails} (the email a person commits with in one project here,
  * erased with them or the project), {@code channels}, {@code channel_members}, {@code threads},
- * {@code thread_participants}, {@code thread_reads}, {@code messages} and {@code stream_events}
- * (the channels this server keeps, which no box syncs), {@code session_usage} (each harness
+ * {@code thread_participants}, {@code thread_reads}, {@code thread_turns}, {@code messages} and
+ * {@code stream_events} (the channels this server keeps, which no box syncs), {@code session_usage}
  * session's highest running total here and what its runs were given of it, which retention never
  * touches) and {@code uncounted_runs} (the runs main erased before this box saw them finish). A
  * spec's kept sums of its runs ({@code runs_total} through {@code run_cost_usd}) are box-local
@@ -47,7 +47,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1011;
+  public static final int CURRENT_VERSION = 1012;
 
   /** The version {@link #BASELINE} is: the oldest database this release walks forward. */
   public static final int BASELINE_VERSION = 1008;
@@ -888,7 +888,41 @@ public final class SchemaManager {
                   "ALTER TABLE threads ADD COLUMN agent TEXT",
                   "ALTER TABLE threads ADD COLUMN direct TEXT NOT NULL DEFAULT 'participants'"
                       + " CHECK (direct IN ('owner', 'participants'))",
-                  "ALTER TABLE messages ADD COLUMN mentions TEXT")));
+                  "ALTER TABLE messages ADD COLUMN mentions TEXT")),
+          new Migration(
+              1012,
+              List.of(
+                  "ALTER TABLE chat_sessions ADD COLUMN thread_id TEXT",
+                  "CREATE UNIQUE INDEX idx_chat_sessions_thread ON chat_sessions(thread_id)"
+                      + " WHERE thread_id IS NOT NULL AND ended_at IS NULL",
+                  "ALTER TABLE threads ADD COLUMN agent_handed INTEGER NOT NULL DEFAULT 0",
+                  "CREATE INDEX idx_threads_agent ON threads(agent) WHERE agent IS NOT NULL",
+                  "ALTER TABLE messages ADD COLUMN turn INTEGER",
+                  "ALTER TABLE messages ADD COLUMN steps INTEGER",
+                  "ALTER TABLE messages ADD COLUMN seconds INTEGER",
+                  """
+                  CREATE TABLE thread_turns (
+                      thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+                      turn INTEGER NOT NULL,
+                      agent TEXT NOT NULL,
+                      session TEXT NOT NULL,
+                      handed_from INTEGER NOT NULL,
+                      handed_to INTEGER NOT NULL,
+                      first_item INTEGER,
+                      last_item INTEGER,
+                      since INTEGER NOT NULL,
+                      ended_at INTEGER,
+                      steps INTEGER,
+                      tokens_in INTEGER,
+                      tokens_out INTEGER,
+                      cost_usd REAL,
+                      duration_ms INTEGER,
+                      PRIMARY KEY (thread_id, turn)
+                  ) WITHOUT ROWID""",
+                  "CREATE UNIQUE INDEX idx_thread_turns_open ON thread_turns(thread_id)"
+                      + " WHERE ended_at IS NULL",
+                  "CREATE INDEX idx_thread_turns_session ON thread_turns(session)"
+                      + " WHERE ended_at IS NULL")));
 
   private final Sqlite db;
 

@@ -5,8 +5,10 @@
 
 package ai.singlr.sail.common;
 
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -60,6 +62,15 @@ public final class Ids {
     var lsb = VARIANT_RFC4122 | (RANDOM.nextLong() & RANDOM_MASK);
 
     return new UUID(msb, lsb);
+  }
+
+  /**
+   * Generates a deterministic RFC 4122 type-3 UUID from {@code name} (UTF-8), used for idempotent
+   * client identifiers derived from a stable key.
+   */
+  public static UUID named(String name) {
+    Objects.requireNonNull(name, "name");
+    return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
   }
 
   /**

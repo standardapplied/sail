@@ -54,6 +54,10 @@ class ChatStoreTest {
   }
 
   private void open(String id, String opener, String project, String workspace) {
+    open(id, opener, project, workspace, null);
+  }
+
+  private void open(String id, String opener, String project, String workspace, String threadId) {
     chats.open(
         new ChatStore.Chat(
             id,
@@ -68,7 +72,8 @@ class ChatStoreTest {
             false,
             0,
             AT,
-            null));
+            null,
+            threadId));
   }
 
   @Test
@@ -305,5 +310,64 @@ class ChatStoreTest {
     assertEquals(
         List.of(false, true, true),
         List.of("old", "recent", "open").stream().map(id -> chats.find(id).isPresent()).toList());
+  }
+
+  @Test
+  void openForThreadFindsTheOpenConversationEnforcesOneOpenAndListingHidesThreadChats() {
+    var threadId = "00000000-0000-7000-8000-000000000001";
+    open("person-1", sam, "acme", "try", null);
+    open("person-2", sam, "acme", "try", null);
+    open("thread-1", sam, "acme", "try", threadId);
+    chats.append("person-1", "message", "{\"text\":\"personal chat\"}", AT);
+    chats.append("thread-1", "message", "{\"text\":\"thread chat\"}", AT);
+
+    var found = chats.openForThread(threadId).orElseThrow();
+    assertEquals("thread-1", found.id());
+    assertEquals(threadId, found.thread());
+    assertEquals(Optional.empty(), chats.openForThread("00000000-0000-7000-8000-000000000099"));
+
+    assertThrows(SqliteException.class, () -> open("thread-dup", sam, "acme", "try", threadId));
+
+    var listed = chats.listed(sam, "acme", "try", AT.minusSeconds(60), 10, "message", 80);
+    assertEquals(List.of("person-1", "person-2"), listed.stream().map(l -> l.chat().id()).toList());
+    assertEquals("personal chat", listed.getFirst().opening());
+
+    chats.ended("thread-1", AT.plusSeconds(10));
+    assertEquals(Optional.empty(), chats.openForThread(threadId));
+    open("thread-2", sam, "acme", "try", threadId);
+    assertEquals("thread-2", chats.openForThread(threadId).orElseThrow().id());
+  }
+
+  @Test
+  void itemsRangeReadsReturnBoundedInclusiveSlicesAndKindCounts() {
+    open("c1", sam, "acme", "try");
+    chats.append("c1", "text", "{\"text\":\"before\"}", AT);
+    chats.append("c1", "tool", "{\"id\":\"t1\"}", AT);
+    chats.append("c1", "text", "{\"text\":\"inside-1\"}", AT);
+    chats.append("c1", "tool", "{\"id\":\"t2\"}", AT);
+    chats.append("c1", "told", "{\"words\":\"note\"}", AT);
+    chats.append("c1", "text", "{\"text\":\"inside-2\"}", AT);
+    chats.append("c1", "tool", "{\"id\":\"t3\"}", AT);
+
+    assertEquals(
+        List.of(2L, 3L, 4L, 5L, 6L),
+        chats.items().between("c1", 2, 6, 10).stream().map(ChatStore.Item::seq).toList());
+    assertEquals(
+        List.of(2L, 3L),
+        chats.items().between("c1", 2, 6, 2).stream().map(ChatStore.Item::seq).toList());
+    assertEquals(
+        List.of(3L, 6L),
+        chats.items().between("c1", "text", 2, 6, 10).stream().map(ChatStore.Item::seq).toList());
+    assertEquals(
+        List.of(3L),
+        chats.items().between("c1", "text", 2, 6, 1).stream().map(ChatStore.Item::seq).toList());
+    assertEquals(2L, chats.items().countBetween("c1", "tool", 2, 6));
+    var beforeEmptyCount = db.statements();
+    assertEquals(0L, chats.items().countBetween("c1", "tool", 6, 2));
+    assertEquals(beforeEmptyCount, db.statements(), "reversed range skips SQL");
+    assertEquals(List.of(), chats.items().between("c1", 6, 2, 10));
+    assertEquals(List.of(), chats.items().between("c1", 2, 6, -1));
+    assertEquals(List.of(), chats.items().between("c1", "text", 2, 6, 0));
+    assertEquals(List.of(), chats.items().between("c1", "text", 2, 6, -1));
   }
 }

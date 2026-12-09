@@ -14,6 +14,7 @@ import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.store.DatabaseCatalog;
 import ai.singlr.sail.store.StreamLog;
+import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -29,6 +30,7 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Recorded examples of the messaging wire contract ({@code WIRE.md} section 6), one run of one
@@ -61,6 +63,7 @@ class WireGoldensTest {
   private static final String SERVER_ID = "00000000000000000000000000000001";
 
   private Clock savedClock;
+  @TempDir Path turnDir;
 
   @BeforeEach
   void pinClock() {
@@ -208,6 +211,7 @@ class WireGoldensTest {
           null);
 
       recordAgentExamples(fixture, recorder, ada, bob);
+      TurnWireGoldens.record(turnDir, recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());
@@ -399,13 +403,6 @@ class WireGoldensTest {
               "now",
               "mentions",
               List.of("fde_unknown")));
-
-      var words = TurnWordsTest.unwindowed(fixture.stores(), plainId, "turn-1");
-      words.say("Checking the build.");
-      words.flush();
-      var wordsFrame = live.nextFrame(wait);
-      assertEquals("words", wordsFrame.event());
-      recorder.recordFrame("stream-words", wordsFrame);
     }
   }
 
@@ -529,10 +526,17 @@ class WireGoldensTest {
     }
   }
 
-  private static final class Recorder {
+  @FunctionalInterface
+  interface Sender {
+    HttpResponse<String> send(String method, String path, String token, Map<String, Object> body)
+        throws Exception;
+  }
+
+  static final class Recorder {
 
     private final MessagingServerFixture fixture;
     private final String realServerId;
+    private final Map<String, String> pinned = new LinkedHashMap<>();
     private final Map<String, String> uuids = new LinkedHashMap<>();
     private final TreeMap<String, String> goldens = new TreeMap<>();
 
@@ -541,10 +545,25 @@ class WireGoldensTest {
       this.realServerId = realServerId;
     }
 
+    void pinId(String actual, String canonical) {
+      pinned.put(actual, canonical);
+    }
+
     private Map<String, Object> record(
         String name, String method, String path, String token, Map<String, Object> body)
         throws Exception {
-      var response = fixture.send(method, path, token, body);
+      return record(fixture::send, name, method, path, token, body);
+    }
+
+    Map<String, Object> record(
+        Sender sender,
+        String name,
+        String method,
+        String path,
+        String token,
+        Map<String, Object> body)
+        throws Exception {
+      var response = sender.send(method, path, token, body);
       var parsed =
           response.body().isEmpty() ? Map.<String, Object>of() : YamlUtil.parseMap(response.body());
       var request = new LinkedHashMap<String, Object>();
@@ -567,7 +586,7 @@ class WireGoldensTest {
       return parsed;
     }
 
-    private void recordFrame(String name, MessagingServerFixture.SseFrame frame) {
+    void recordFrame(String name, MessagingServerFixture.SseFrame frame) {
       var map = new LinkedHashMap<String, Object>();
       map.put("event", frame.event());
       if (frame.id() != null) {
@@ -593,6 +612,9 @@ class WireGoldensTest {
 
     private String rename(String text) {
       var scrubbed = text.equals(realServerId) ? SERVER_ID : text;
+      for (var entry : pinned.entrySet()) {
+        scrubbed = scrubbed.replace(entry.getKey(), entry.getValue());
+      }
       return UUID.matcher(scrubbed)
           .replaceAll(
               found ->

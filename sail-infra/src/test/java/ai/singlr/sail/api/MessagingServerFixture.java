@@ -84,6 +84,10 @@ final class MessagingServerFixture implements AutoCloseable {
       this.reader = Thread.ofVirtual().start(this::readLoop);
     }
 
+    static SseStream of(HttpResponse<InputStream> response) {
+      return new SseStream(response);
+    }
+
     int statusCode() {
       return statusCode;
     }
@@ -233,7 +237,7 @@ final class MessagingServerFixture implements AutoCloseable {
             project -> null,
             SseHandler.RoomTurns.NONE,
             SailApiServer.PrivateNetwork.NONE,
-            Optional.of(stores));
+            Optional.of(SailApiServer.Messaging.of(stores)));
     server.start();
     return new MessagingServerFixture(db, fdes, tokens, sessions, stores, server);
   }

@@ -22,7 +22,15 @@ public final class MessagingAccess {
   record ThreadAccess(String channelId, long lastSeq, List<String> restrictedTo, String agent) {}
 
   record DirectAccess(
-      String agent, ThreadStore.Direct direct, boolean callerIsOwner, boolean ownerActs) {}
+      String agent, ThreadStore.Direct direct, boolean callerIsOwner, boolean ownerActs) {
+
+    /** Whether the caller may direct the thread's agent under the one direction rule. */
+    boolean mayDirect() {
+      return agent != null
+          && ownerActs
+          && (callerIsOwner || direct.effective(agent) == ThreadStore.Direct.PARTICIPANTS);
+    }
+  }
 
   /**
    * Whether the person the SQL expression {@code person} names may see thread {@code t}: every
@@ -109,7 +117,8 @@ public final class MessagingAccess {
                              ORDER BY x.seq DESC
                              LIMIT 1), 0)
                    END) AS last_read_seq,
-               s.agent, s.direct
+               s.agent, s.direct,
+               s.open_turn, s.open_turn_agent, s.open_turn_since
         FROM (SELECT t.id, t.client_id, t.channel_id, t.title, t.visibility, t.owner_id,
                      t.last_seq, t.last_author_id, t.last_text, t.last_at, t.activity,
                      t.created_at,
@@ -124,10 +133,13 @@ public final class MessagingAccess {
                                FROM thread_participants p
                                WHERE p.thread_id = t.id AND p.member_id = ?2), 0)
                      END AS covers,
-                     t.agent, t.direct
+                     t.agent, t.direct,
+                     u.turn AS open_turn, u.agent AS open_turn_agent, u.since AS open_turn_since
               FROM threads t
               JOIN channel_members m
                 ON m.channel_id = t.channel_id AND m.member_id = ?2 AND m.left_at IS NULL
+              LEFT JOIN thread_turns u
+                ON u.thread_id = t.id AND u.ended_at IS NULL
               WHERE %s AND %s
               %s) s"""
         .formatted(ownRead("?2"), where, VISIBLE, tail);
@@ -180,20 +192,45 @@ public final class MessagingAccess {
           + " FROM threads t WHERE t.id = ?1";
 
   /**
-   * What deciding who directs thread {@code ?1}'s agent needs, for the person {@code ?2} names when
-   * they may post in it: the agent, the setting, whether they own the thread, and whether its owner
-   * still acts in it, as an active person who has not left the channel and still sees the thread
-   * (an owner who left the channel and came back is no participant of a restricted thread).
+   * Whether the owner of thread {@code t} still acts in it: active on the roster, a member of its
+   * channel who has not left, and still seeing the thread (an owner who left the channel and came
+   * back is no participant of a restricted thread).
    */
-  static final String THREAD_DIRECT_SQL =
-      "SELECT t.agent, t.direct, t.owner_id = ?2,"
-          + " EXISTS (SELECT 1 FROM channel_members om"
+  static final String OWNER_ACTS =
+      "EXISTS (SELECT 1 FROM channel_members om"
           + " JOIN fdes f ON f.id = om.member_id"
           + " WHERE om.channel_id = t.channel_id AND om.member_id = t.owner_id"
           + " AND om.left_at IS NULL AND f.status = 'active' AND "
           + visible("t.owner_id")
-          + ") "
-          + MEMBER_OF_THREADS_CHANNEL;
+          + ")";
+
+  /**
+   * What deciding who directs thread {@code ?1}'s agent needs, for the person {@code ?2} names when
+   * they may post in it: the agent, the setting, whether they own the thread, and whether its owner
+   * still acts in it ({@link #OWNER_ACTS}).
+   */
+  static final String THREAD_DIRECT_SQL =
+      "SELECT t.agent, t.direct, t.owner_id = ?2, " + OWNER_ACTS + " " + MEMBER_OF_THREADS_CHANNEL;
+
+  /**
+   * Thread {@code ?1} as a shared stream event reads it, with no person caller and {@code
+   * last_read_seq} zeroed (omitted on shared events); carries the same columns as {@link
+   * #threadsSeen} so {@link ThreadStore#mapThread} maps both.
+   */
+  static final String THREAD_SHARED_SQL =
+      """
+      SELECT t.id, t.client_id, t.channel_id, t.title, t.visibility, t.owner_id,
+             t.last_seq, t.last_author_id, t.last_text, t.last_at, t.activity, t.created_at,
+             (SELECT group_concat(p.member_id)
+              FROM thread_participants p
+              WHERE p.thread_id = t.id) AS participants,
+             0 AS last_read_seq,
+             t.agent, t.direct,
+             u.turn, u.agent, u.since
+      FROM threads t
+      LEFT JOIN thread_turns u
+        ON u.thread_id = t.id AND u.ended_at IS NULL
+      WHERE t.id = ?1""";
 
   static final String THREAD_DETAIL_SQL = threadsSeen("t.id = ?1", "");
 
@@ -237,6 +274,11 @@ public final class MessagingAccess {
                 row.integer(3) != 0),
         threadId,
         personId);
+  }
+
+  /** Whether {@code personId} may direct thread {@code threadId}'s agent: the one rule. */
+  boolean mayDirect(String personId, String threadId) {
+    return threadDirect(personId, threadId).map(DirectAccess::mayDirect).orElse(false);
   }
 
   static List<String> parseParticipants(String raw) {

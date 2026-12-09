@@ -148,10 +148,18 @@ public final class ThreadStore {
       List<String> participants,
       String agent,
       Direct direct,
+      long turn,
+      String turnAgent,
+      Instant turnSince,
       LastMessage last,
       long lastReadSeq,
       long activity,
       Instant createdAt) {
+
+    /** Whether the thread's agent has a turn open: {@code turn} is then its number, else 0. */
+    public boolean turnOpen() {
+      return turn > 0L;
+    }
 
     Thread withParticipants(List<String> updated) {
       return new Thread(
@@ -164,6 +172,9 @@ public final class ThreadStore {
           updated,
           agent,
           direct,
+          turn,
+          turnAgent,
+          turnSince,
           last,
           lastReadSeq,
           activity,
@@ -181,6 +192,9 @@ public final class ThreadStore {
           participants,
           agent,
           direct,
+          turn,
+          turnAgent,
+          turnSince,
           last,
           updated,
           activity,
@@ -198,6 +212,9 @@ public final class ThreadStore {
           participants,
           agent,
           direct,
+          turn,
+          turnAgent,
+          turnSince,
           last,
           lastReadSeq,
           updated,
@@ -228,7 +245,10 @@ public final class ThreadStore {
       MessageKind kind,
       String text,
       List<String> mentions,
-      ReplyWhen replyWhen) {
+      ReplyWhen replyWhen,
+      Long turn,
+      Long steps,
+      Long seconds) {
 
     public Message {
       mentions = mentions == null ? List.of() : List.copyOf(mentions);
@@ -251,7 +271,8 @@ public final class ThreadStore {
 
   static final String MESSAGES_FIRST_PAGE_SQL =
       """
-      SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions
+      SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
+             turn, steps, seconds
       FROM messages
       WHERE thread_id = ?1
       ORDER BY seq DESC
@@ -259,7 +280,8 @@ public final class ThreadStore {
 
   static final String MESSAGES_BEFORE_PAGE_SQL =
       """
-      SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions
+      SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
+             turn, steps, seconds
       FROM messages
       WHERE thread_id = ?1 AND seq < ?2
       ORDER BY seq DESC
@@ -267,23 +289,27 @@ public final class ThreadStore {
 
   static final String FIND_MESSAGE_BY_CLIENT_ID_SQL =
       """
-      SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions
+      SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
+             turn, steps, seconds
       FROM messages
       WHERE thread_id = ?1 AND author_id = ?2 AND client_id = ?3""";
 
   static final String UPDATE_THREAD_LAST_SQL =
       """
       UPDATE threads
-      SET last_seq = ?1, last_author_id = ?2, last_text = ?3, last_at = ?4, activity = ?5
+      SET last_seq = ?1, last_author_id = ?2, last_text = COALESCE(?3, last_text),
+          last_at = ?4, activity = ?5
       WHERE id = ?6""";
 
-  private static final String SET_AGENT_SQL = "UPDATE threads SET agent = ?1 WHERE id = ?2";
+  private static final String SET_AGENT_SQL =
+      "UPDATE threads SET agent = ?1, agent_handed = ?2 WHERE id = ?3";
 
   static final String INSERT_MESSAGE_SQL =
       """
       INSERT INTO messages
-          (thread_id, seq, author_id, kind, text, client_id, reply_when, at, event, mentions)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)""";
+          (thread_id, seq, author_id, kind, text, client_id, reply_when, at, event, mentions,
+           turn, steps, seconds)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)""";
 
   /** {@code since} is the position at which the person began to take part in the thread. */
   private static final String INSERT_PARTICIPANT_SQL =
@@ -441,6 +467,9 @@ public final class ThreadStore {
                   participants,
                   agent,
                   Direct.PARTICIPANTS,
+                  0L,
+                  null,
+                  null,
                   last,
                   1L,
                   0L,
@@ -465,6 +494,9 @@ public final class ThreadStore {
                   MessageKind.TEXT,
                   text,
                   cleanMentions,
+                  null,
+                  null,
+                  null,
                   null);
           var activity =
               streamLog.append(
@@ -475,8 +507,8 @@ public final class ThreadStore {
           db.execute(
               "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
                   + " last_seq, last_author_id, last_text, last_at, activity, created_at,"
-                  + " agent, direct)"
-                  + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                  + " agent, direct, agent_handed)"
+                  + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 0)",
               threadId,
               channelId,
               cleanTitle,
@@ -502,7 +534,10 @@ public final class ThreadStore {
               null,
               now,
               activity,
-              Mentions.encode(cleanMentions));
+              Mentions.encode(cleanMentions),
+              null,
+              null,
+              null);
           db.execute(
               "INSERT INTO thread_reads (thread_id, person_id, seq) VALUES (?1, ?2, 1)",
               threadId,
@@ -657,7 +692,7 @@ public final class ThreadStore {
           if (thread.agent() != null) {
             throw ChannelAgents.alreadyHas(thread.agent());
           }
-          db.execute(SET_AGENT_SQL, agent, threadId);
+          db.execute(SET_AGENT_SQL, agent, thread.last().seq(), threadId);
           return new Positioned<>(announceThreadChanged(personId, threadId), streamLog.position());
         });
   }
@@ -675,7 +710,7 @@ public final class ThreadStore {
           if (!agent.equals(thread.agent())) {
             return new Positioned<>(thread, streamLog.position());
           }
-          db.execute(SET_AGENT_SQL, null, threadId);
+          db.execute(SET_AGENT_SQL, null, 0L, threadId);
           return new Positioned<>(announceThreadChanged(personId, threadId), streamLog.position());
         });
   }
@@ -709,18 +744,7 @@ public final class ThreadStore {
   public boolean mayDirect(String personId, String threadId) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);
-    return db.read(
-        () ->
-            access
-                .threadDirect(personId, threadId)
-                .map(
-                    direct ->
-                        direct.agent() != null
-                            && direct.ownerActs()
-                            && (direct.callerIsOwner()
-                                || direct.direct().effective(direct.agent())
-                                    == Direct.PARTICIPANTS))
-                .orElse(false));
+    return db.read(() -> access.mayDirect(personId, threadId));
   }
 
   public Created<Message> postMessage(
@@ -767,7 +791,6 @@ public final class ThreadStore {
           var joining = mentionedAgent != null && threadAccess.agent() == null;
           var nextSeq = threadAccess.lastSeq() + 1;
           var now = DateTimeUtils.now();
-          var preview = MessagingLimits.preview(text);
           var message =
               new Message(
                   new MessageId(threadId, nextSeq),
@@ -779,33 +802,18 @@ public final class ThreadStore {
                   MessageKind.TEXT,
                   text,
                   cleanMentions,
-                  when);
+                  when,
+                  null,
+                  null,
+                  null);
           var audience =
               StreamLog.Audience.thread(
                   threadAccess.channelId(), threadId, threadAccess.restrictedTo());
-          var activity =
-              streamLog.append(
-                  audience,
-                  StreamLog.EventType.MESSAGE_ADDED,
-                  StreamLog.messageObject(message),
-                  now);
-          db.execute(UPDATE_THREAD_LAST_SQL, nextSeq, personId, preview, now, activity, threadId);
-          db.execute(
-              INSERT_MESSAGE_SQL,
-              threadId,
-              nextSeq,
-              personId,
-              MessageKind.TEXT.wire(),
-              text,
-              clientId,
-              when.wire(),
-              now,
-              activity,
-              Mentions.encode(cleanMentions));
+          var activity = MessageWrite.into(db, streamLog, audience, message);
           db.execute(UPSERT_THREAD_READ_SQL, threadId, personId, nextSeq);
           db.execute(ADVANCE_UNREAD_ABOVE_SQL, threadAccess.channelId(), personId, activity);
           if (joining) {
-            db.execute(SET_AGENT_SQL, mentionedAgent, threadId);
+            db.execute(SET_AGENT_SQL, mentionedAgent, nextSeq - 1L, threadId);
             var updated = access.requireThread(personId, threadId);
             streamLog.append(
                 audience,
@@ -856,6 +864,9 @@ public final class ThreadStore {
         MessagingAccess.parseParticipants(row.text(12)),
         row.text(14),
         Direct.of(row.text(15)).orElseThrow(),
+        row.integer(16),
+        row.text(17),
+        row.instant(18),
         new LastMessage(row.integer(6), row.text(7), row.text(8), row.instant(9)),
         row.integer(13),
         row.integer(10),
@@ -877,6 +888,9 @@ public final class ThreadStore {
         MessageKind.of(row.text(3)).orElseThrow(),
         row.text(4),
         Mentions.decode(row.text(8)),
-        replyWhen);
+        replyWhen,
+        row.isNull(9) ? null : row.integer(9),
+        row.isNull(10) ? null : row.integer(10),
+        row.isNull(11) ? null : row.integer(11));
   }
 }

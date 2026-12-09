@@ -59,6 +59,7 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
   private boolean closed;
   private final LongAdder offered = new LongAdder();
   private final LongAdder wordsOffered = new LongAdder();
+  private volatile Runnable onPersonEnded = () -> {};
 
   public StreamHub(Limits limits) {
     this.limits = Objects.requireNonNull(limits, "limits");
@@ -186,9 +187,18 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
         });
   }
 
+  /**
+   * Registers one listener invoked after {@link #personEnded} closes the person's streams. Must
+   * never touch the database directly (hand work to an executor instead).
+   */
+  void onPersonEnded(Runnable listener) {
+    this.onPersonEnded = Objects.requireNonNull(listener, "listener");
+  }
+
   @Override
   public void personEnded(String personId) {
     end(byPerson.get(personId));
+    onPersonEnded.run();
   }
 
   @Override

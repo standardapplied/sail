@@ -427,6 +427,7 @@ class ChatAnswersTest {
             false,
             0,
             at,
+            null,
             null));
     bench.store.append(session, "permission", "{\"id\":\"" + REQUEST + "\"}", at);
 

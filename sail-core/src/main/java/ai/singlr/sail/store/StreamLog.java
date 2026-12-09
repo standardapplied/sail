@@ -411,6 +411,13 @@ public final class StreamLog {
       agent.put("direct_effective", thread.direct().effective(thread.agent()).wire());
       map.put("agent", agent);
     }
+    if (thread.turnOpen()) {
+      var turn = new LinkedHashMap<String, Object>();
+      turn.put("turn_id", thread.id() + "." + thread.turn());
+      turn.put("agent", thread.turnAgent());
+      turn.put("since", DateTimeUtils.format(thread.turnSince()));
+      map.put("turn", turn);
+    }
     var last = new LinkedHashMap<String, Object>();
     last.put("seq", thread.last().seq());
     last.put("author", thread.last().authorId());
@@ -458,8 +465,17 @@ public final class StreamLog {
     map.put("author", message.authorId());
     map.put("at", DateTimeUtils.format(message.at()));
     map.put("kind", message.kind().wire());
-    if (message.text() != null) {
+    if (message.turn() != null) {
+      map.put("turn_id", message.threadId() + "." + message.turn());
+    }
+    if (message.kind() != ThreadStore.MessageKind.STEPS && message.text() != null) {
       map.put("text", message.text());
+    }
+    if (message.kind() == ThreadStore.MessageKind.STEPS) {
+      var steps = new LinkedHashMap<String, Object>();
+      steps.put("count", message.steps());
+      steps.put("seconds", message.seconds());
+      map.put("steps", steps);
     }
     if (!message.mentions().isEmpty()) {
       map.put("mentions", message.mentions());

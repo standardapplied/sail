@@ -76,4 +76,16 @@ class IdsTest {
 
     assertEquals(state + 1, next, "a clock that ticked backwards still advances monotonically");
   }
+
+  @Test
+  void namedProducesDeterministicCanonicalUuid() {
+    var first = Ids.named("thread-1.1");
+    var second = Ids.named("thread-1.1");
+    var other = Ids.named("thread-1.2");
+
+    assertEquals(first, second);
+    assertEquals(3, first.version());
+    assertEquals(first.toString(), Ids.requireUuid(first.toString()));
+    assertTrue(!first.equals(other));
+  }
 }

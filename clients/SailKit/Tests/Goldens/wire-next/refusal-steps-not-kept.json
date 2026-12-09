@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000009/steps/00000000-0000-7000-8000-000000000009.3"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "not_found",
+        "field_errors": [],
+        "message": "The detail of these steps is no longer kept."
+      },
+      "schema_version": 1
+    },
+    "status": 404
+  }
+}

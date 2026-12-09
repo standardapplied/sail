@@ -996,6 +996,79 @@ class ThreadStoreTest {
     return ((Number) object.get("activity")).longValue();
   }
 
+  @Test
+  void agentHandedIsSetAtJoinForCreateMentionPostMentionAndAddAgent() {
+    Acting.as(
+        "ada",
+        () ->
+            new ProjectStore(db)
+                .upsert(
+                    TestDefinitions.yaml(
+                        """
+                        name: app
+                        agent:
+                          type: claude-code
+                          install: [claude-code]
+                        """)));
+
+    var viaCreate =
+        threads
+            .createThread(
+                ada,
+                channelId,
+                "t-create-agent",
+                "Create",
+                "please check",
+                ThreadStore.Visibility.CHANNEL,
+                List.of("claude-code"))
+            .value();
+    assertEquals(0L, agentHandedOf(viaCreate.id()), "createThread with mentioned agent sets 0");
+
+    var viaPost =
+        threads
+            .createThread(
+                ada,
+                channelId,
+                "t-post-agent",
+                "Post",
+                "first",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
+            .value();
+    threads.postMessage(ada, viaPost.id(), "m2", "second", ThreadStore.ReplyWhen.NOW, List.of());
+    threads.postMessage(
+        ada, viaPost.id(), "m3", "join now", ThreadStore.ReplyWhen.NOW, List.of("claude-code"));
+    assertEquals(
+        2L,
+        agentHandedOf(viaPost.id()),
+        "joining by mention in postMessage sets seq - 1 so the joining message is handed");
+
+    var viaAdd =
+        threads
+            .createThread(
+                ada,
+                channelId,
+                "t-add-agent",
+                "Add",
+                "one",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
+            .value();
+    threads.postMessage(ada, viaAdd.id(), "m2", "two", ThreadStore.ReplyWhen.NOW, List.of());
+    threads.postMessage(ada, viaAdd.id(), "m3", "three", ThreadStore.ReplyWhen.NOW, List.of());
+    threads.addAgent(ada, viaAdd.id(), "claude-code");
+    assertEquals(3L, agentHandedOf(viaAdd.id()), "addAgent sets last_seq");
+
+    threads.removeAgent(ada, viaAdd.id(), "claude-code");
+    assertEquals(0L, agentHandedOf(viaAdd.id()), "removeAgent clears agent and agent_handed");
+  }
+
+  private long agentHandedOf(String threadId) {
+    return db.queryOne(
+            "SELECT agent_handed FROM threads WHERE id = ?", row -> row.integer(0), threadId)
+        .orElseThrow();
+  }
+
   private boolean unreadFor(String personId) {
     return channels.me(personId).value().channels().stream()
         .filter(ch -> ch.id().equals(channelId))

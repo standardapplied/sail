@@ -3,9 +3,9 @@
     "agent": "claude-code",
     "index": 0,
     "schema_version": 1,
-    "text": "Checking the build.",
-    "thread_id": "00000000-0000-7000-8000-000000000007",
-    "turn_id": "turn-1"
+    "text": "done",
+    "thread_id": "00000000-0000-7000-8000-000000000009",
+    "turn_id": "00000000-0000-7000-8000-000000000009.1"
   },
   "event": "words"
 }

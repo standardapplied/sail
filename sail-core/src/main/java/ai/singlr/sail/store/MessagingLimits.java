@@ -26,6 +26,10 @@ public final class MessagingLimits {
   public static final int STREAM_QUEUE_MAX = 1_024;
   public static final int STREAM_WORDS_MAX = 64;
   public static final int WORDS_TEXT_MAX = 16_000;
+  public static final int TURN_TEXT_MAX = 200_000;
+  public static final int AGENT_TEXT_MAX = 200_000;
+  public static final int TURN_WAITING_MAX = 500;
+  public static final int TURN_ITEMS_MAX = 20_000;
   public static final int STREAMS_PER_PERSON_MAX = 32;
   public static final int STREAMS_MAX = 10_000;
   public static final Duration STREAM_HEARTBEAT = Duration.ofSeconds(15);
@@ -130,6 +134,23 @@ public final class MessagingLimits {
 
   public static String preview(String text) {
     return Strings.clip(text, THREAD_PREVIEW_MAX);
+  }
+
+  /**
+   * {@code text} itself when its length is at most {@code maxChars}, otherwise its prefix of at
+   * most {@code maxChars} characters, never ending inside a surrogate pair.
+   */
+  public static String truncateChars(String text, int maxChars) {
+    if (text.length() <= maxChars) {
+      return text;
+    }
+    var end = maxChars;
+    if (end > 0
+        && Character.isHighSurrogate(text.charAt(end - 1))
+        && Character.isLowSurrogate(text.charAt(end))) {
+      end--;
+    }
+    return text.substring(0, end);
   }
 
   /** SQLite hands text back as a C string: what follows a NUL would be stored and never read. */

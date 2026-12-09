@@ -29,6 +29,7 @@ import ai.singlr.sail.api.SpecStoreAuditPersister;
 import ai.singlr.sail.api.SyncRequest;
 import ai.singlr.sail.api.SyncScheduler;
 import ai.singlr.sail.api.TerminalTickets;
+import ai.singlr.sail.api.ThreadTurns;
 import ai.singlr.sail.api.TokenAuth;
 import ai.singlr.sail.api.WatcherCoverage;
 import ai.singlr.sail.api.WatcherRearmer;
@@ -44,6 +45,7 @@ import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.BindPolicy;
 import ai.singlr.sail.engine.BoxCredentialFile;
 import ai.singlr.sail.engine.BoxIdentity;
+import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.ContainerSetupSweep;
 import ai.singlr.sail.engine.FileMutex;
 import ai.singlr.sail.engine.GracefulShutdown;
@@ -268,6 +270,11 @@ public final class ServerStartCommand implements Runnable {
         new WebauthnAuthHandler(
             passkeyService, enrollment, auth, configured ? webauthn.origins() : null);
 
+    var messaging = MessagingRouter.Stores.open(db);
+    var threadTurns =
+        ThreadTurns.open(
+            messaging, operations.chats(), db, new BoxInstances(new ShellExecutor(false)));
+    shutdown.register(threadTurns);
     var server =
         new SailApiServer(
             host,
@@ -286,7 +293,7 @@ public final class ServerStartCommand implements Runnable {
             new SailApiServer.PrivateNetwork(
                 privateApi,
                 terminal.map(address -> new TerminalTickets(new PtyHostDoor(), address))),
-            Optional.of(MessagingRouter.Stores.open(db)));
+            Optional.of(SailApiServer.Messaging.of(messaging, threadTurns)));
     var sweeper = new ExpiredRowSweeper(dbPath);
     var eventSweeper = new EventRetentionSweeper(eventStore);
     var retentionSweeper = operations.retentionSweeper();
@@ -341,7 +348,9 @@ public final class ServerStartCommand implements Runnable {
                     + " chat turn(s) the restart cut; each resumes on its next message"));
       }
       server.start();
+      threadTurns.recover();
       operations.chats().deliverWaiting();
+      threadTurns.start(LIVE_MEMBER_SWEEP);
       sweeper.start();
       eventSweeper.start();
       retentionSweeper.start();

@@ -12,7 +12,6 @@ import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.store.ChatStore;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,7 +20,6 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 /**
@@ -106,10 +104,10 @@ public final class ChatHost implements AutoCloseable {
   private final ChatTiming timing;
   private final Map<String, ChatProcess> live = new ConcurrentHashMap<>();
   private final Map<String, Object> locks = new ConcurrentHashMap<>();
-  private final Map<String, AtomicLong> arrivals = new ConcurrentHashMap<>();
   private final PeriodicPass sweepPass = new PeriodicPass("chats", this::sweep);
   private volatile boolean closing;
 
+  private final ChatLogs logs;
   private final ChatAnswers answers;
 
   /**
@@ -119,6 +117,7 @@ public final class ChatHost implements AutoCloseable {
     this.store = Objects.requireNonNull(store, "store");
     this.launch = Objects.requireNonNull(launch, "launch");
     this.timing = Objects.requireNonNull(timing, "timing");
+    this.logs = new ChatLogs(store, timing);
     this.answers =
         new ChatAnswers(
             (session, work) -> {
@@ -126,7 +125,8 @@ public final class ChatHost implements AutoCloseable {
               Supplier<Mappable> done;
               synchronized (lock(session)) {
                 done =
-                    work.apply(store.find(session).orElseThrow(), log(session), live.get(session));
+                    work.apply(
+                        store.find(session).orElseThrow(), logs.of(session), live.get(session));
               }
               return done.get();
             });
@@ -139,6 +139,22 @@ public final class ChatHost implements AutoCloseable {
    */
   ChatAnswers answers() {
     return answers;
+  }
+
+  /**
+   * The chats' logs, and who is told of what they log: what a thread's host sets its tap on, before
+   * {@link #start}, so the turns a restart cut are heard too.
+   */
+  ChatLogs logs() {
+    return logs;
+  }
+
+  /**
+   * How a thread's conversation is reached: its owner's chat, which no route of a person's own
+   * chats answers for ({@link #yours}), handed a message, stopped and ended this host's one way.
+   */
+  ChatOfThread forThreads() {
+    return new ChatOfThread(store, launch, timing, this::hand, this::stop, this::finish);
   }
 
   /**
@@ -185,72 +201,24 @@ public final class ChatHost implements AutoCloseable {
             false,
             0,
             timing.clock().get(),
+            null,
             null));
     if (model != null) {
-      log(session).log(new ChatItem.ModelChanged(model));
+      logs.of(session).log(new ChatItem.ModelChanged(model));
     }
     return new Opened(session);
   }
 
   /**
-   * The items of the caller's chat {@code session} after {@code after}: at once when there are any,
-   * else once one is logged or {@link ChatTiming#poll} passes, whichever is first; at most {@link
-   * #PAGE} of them and, past the first, {@link #PAGE_CHARS}. It says the chat ended only once its
-   * process is known gone, with the last of its items. Never starts a process.
+   * The items of the caller's chat {@code session} after {@code after}, as {@link ChatLogs#read}
+   * reads them. Never starts a process.
    */
   public Read read(String session, long after) {
     if (after < 0) {
       throw new IllegalArgumentException(AFTER);
     }
     yours(session);
-    var deadline = timing.clock().get().plus(timing.poll());
-    var arrived = arrivals(session);
-    while (true) {
-      var seen = arrived.get();
-      var ended = store.find(session).map(chat -> chat.ended() && !chat.launched()).orElse(true);
-      var items = store.after(session, after, PAGE);
-      var page = page(items);
-      var now = timing.clock().get();
-      if (!page.isEmpty() || ended || !now.isBefore(deadline)) {
-        return new Read(
-            page.stream().map(ChatLog::wire).toList(),
-            ended && page.size() == items.size() && items.size() < PAGE);
-      }
-      try {
-        awaitArrival(arrived, seen, Duration.between(now, deadline));
-      } catch (InterruptedException interrupted) {
-        Thread.currentThread().interrupt();
-        return new Read(List.of(), false);
-      }
-    }
-  }
-
-  /**
-   * Waits up to {@code within} for an entry of the chat {@code arrived} counts, unless one arrived
-   * since it counted {@code seen}. The log is read outside this wait, so a write that wakes it
-   * never waits on a reader.
-   */
-  private void awaitArrival(AtomicLong arrived, long seen, Duration within)
-      throws InterruptedException {
-    synchronized (arrived) {
-      if (arrived.get() == seen) {
-        timing.patience().await(arrived, within);
-      }
-    }
-  }
-
-  /** The first of {@code items}, and as many after it as fit {@link #PAGE_CHARS}. */
-  private static List<ChatStore.Item> page(List<ChatStore.Item> items) {
-    var page = new ArrayList<ChatStore.Item>();
-    var left = PAGE_CHARS;
-    for (var item : items) {
-      if (!page.isEmpty() && item.payload().length() > left) {
-        break;
-      }
-      page.add(item);
-      left -= item.payload().length();
-    }
-    return page;
+    return logs.read(session, after);
   }
 
   /**
@@ -278,11 +246,21 @@ public final class ChatHost implements AutoCloseable {
         attachments.isEmpty()
             ? Strings.requireNonBlank(text, "text")
             : Objects.requireNonNullElse(text, "");
-    var log = log(session);
+    var log = logs.of(session);
     var ended = ChatAnswers.ended(chat, "message");
     if (log.taken(clientId, said, attachments, ended).isEmpty()) {
       launch.attached(chat, attachments);
     }
+    return hand(session, said, clientId, attachments, ended);
+  }
+
+  /**
+   * Hands {@code said} to chat {@code session} under {@code clientId}, as {@link #send} says: the
+   * one way a message reaches a chat's process, a person's own or a thread's.
+   */
+  Sent hand(
+      String session, String said, String clientId, List<String> attachments, ApiException ended) {
+    var log = logs.of(session);
     ChatProcess process;
     Sent sent;
     synchronized (lock(session)) {
@@ -297,6 +275,23 @@ public final class ChatHost implements AutoCloseable {
     return sent;
   }
 
+  /**
+   * Stops the open turn of chat {@code session}, if a process holds it, as {@link
+   * ChatAnswers#interrupt} does for its person: whether a turn is stopping.
+   */
+  boolean stop(String session) {
+    ChatProcess process;
+    boolean stopping;
+    synchronized (lock(session)) {
+      process = live.get(session);
+      stopping = process != null && process.stop();
+    }
+    if (stopping) {
+      process.written();
+    }
+    return stopping;
+  }
+
   private boolean ended(String session) {
     return store.find(session).map(ChatStore.Chat::ended).orElse(true);
   }
@@ -309,6 +304,11 @@ public final class ChatHost implements AutoCloseable {
    */
   public void end(String session) {
     yours(session);
+    finish(session);
+  }
+
+  /** Ends chat {@code session}, as {@link #end} says, whoever ends it. */
+  void finish(String session) {
     ChatProcess process;
     synchronized (lock(session)) {
       store.ended(session, timing.clock().get());
@@ -317,7 +317,7 @@ public final class ChatHost implements AutoCloseable {
         store.find(session).filter(chat -> !chat.launched()).ifPresent(launch::forget);
       }
     }
-    arrived(session);
+    logs.arrived(session);
     if (process != null) {
       process.end().endChat(timing.grace().afterInt());
     }
@@ -433,7 +433,7 @@ public final class ChatHost implements AutoCloseable {
       if (chat == null || !chat.launched() || live.containsKey(session) || !launch.halted(chat)) {
         return false;
       }
-      log(session).cut(RESTARTED);
+      logs.of(session).cut(RESTARTED);
       released(session);
       return chat.turnOpen();
     }
@@ -451,7 +451,7 @@ public final class ChatHost implements AutoCloseable {
     if (held != null) {
       return held;
     }
-    var log = log(session);
+    var log = logs.of(session);
     var started =
         launch.start(
             chat,
@@ -491,7 +491,7 @@ public final class ChatHost implements AutoCloseable {
       if (ended.took()) {
         resumed = resumeQueued(session);
       } else if (!ended(session) && !store.unhanded(session, MESSAGE).isEmpty()) {
-        log(session)
+        logs.of(session)
             .log(
                 new ChatWire.Told(
                     ended.agent()
@@ -515,11 +515,11 @@ public final class ChatHost implements AutoCloseable {
       return Optional.empty();
     }
     try {
-      var process = launch.asOpener(chat, () -> holder(chat));
+      var process = launch.asPerson(chat.opener(), () -> holder(chat));
       process.resume();
       return Optional.of(process);
     } catch (ApiException | IllegalArgumentException refused) {
-      log(session)
+      logs.of(session)
           .log(
               new ChatWire.Told(
                   refused.getMessage()
@@ -532,13 +532,13 @@ public final class ChatHost implements AutoCloseable {
   private void released(String session) {
     store.launched(session, false);
     store.find(session).filter(ChatStore.Chat::ended).ifPresent(launch::forget);
-    arrived(session);
+    logs.arrived(session);
   }
 
   /**
    * The caller's chat {@code session}, which they may still enter the workspace of; refused as no
-   * chat at all when there is none or it is another person's, so an id says nothing of a chat that
-   * is not the caller's.
+   * chat at all when there is none, it is another person's or it is a thread's conversation, so an
+   * id says nothing of a chat that is not the caller's own.
    */
   private ChatStore.Chat yours(String session) {
     try {
@@ -549,6 +549,7 @@ public final class ChatHost implements AutoCloseable {
     }
     return store
         .find(session)
+        .filter(chat -> chat.thread() == null)
         .filter(launch::opens)
         .orElseThrow(
             () ->
@@ -556,23 +557,7 @@ public final class ChatHost implements AutoCloseable {
                     ErrorCode.NOT_FOUND, "There is no chat " + session + " of yours here."));
   }
 
-  private ChatLog log(String session) {
-    return new ChatLog(store, session, timing, () -> arrived(session));
-  }
-
   private Object lock(String session) {
     return locks.computeIfAbsent(session, id -> new Object());
-  }
-
-  private AtomicLong arrivals(String session) {
-    return arrivals.computeIfAbsent(session, id -> new AtomicLong());
-  }
-
-  private void arrived(String session) {
-    var arrived = arrivals(session);
-    synchronized (arrived) {
-      arrived.incrementAndGet();
-      arrived.notifyAll();
-    }
   }
 }

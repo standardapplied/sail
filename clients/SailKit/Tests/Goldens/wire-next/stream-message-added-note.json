@@ -1,0 +1,21 @@
+{
+  "data": {
+    "channel_id": "00000000-0000-7000-8000-000000000008",
+    "object": {
+      "at": "2026-11-27T09:00:09.000Z",
+      "author": "claude-code",
+      "client_id": "00000000-0000-7000-8000-000000000013",
+      "id": "00000000-0000-7000-8000-000000000009.5",
+      "kind": "note",
+      "seq": 5,
+      "text": "Claude Code's process ended before its turn did (exit code 1); your next message starts it again.",
+      "thread_id": "00000000-0000-7000-8000-000000000009",
+      "turn_id": "00000000-0000-7000-8000-000000000009.2"
+    },
+    "schema_version": 1,
+    "thread_id": "00000000-0000-7000-8000-000000000009",
+    "type": "message.added"
+  },
+  "event": "change",
+  "id": 16
+}
