@@ -953,7 +953,7 @@ class StreamModelTest {
               + threadIds.indexOf(pair.thread())
               + " to "
               + targetSeq);
-      threads.readThread(pair.person(), pair.thread(), targetSeq);
+      channels.readThread(pair.person(), pair.thread(), targetSeq);
     }
 
     private void readChannel(Random random) {

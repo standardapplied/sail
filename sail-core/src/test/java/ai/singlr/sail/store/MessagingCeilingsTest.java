@@ -45,7 +45,7 @@ class MessagingCeilingsTest {
   static final long THREADS_PAGE_STATEMENTS = 5L;
   static final long MESSAGES_PAGE_STATEMENTS = 5L;
   static final long ME_STATEMENTS = 5L;
-  static final long READ_THREAD_STATEMENTS = 7L;
+  static final long READ_THREAD_STATEMENTS = 8L;
   static final long READ_CHANNEL_STATEMENTS = 7L;
   static final long REMOVE_PERSON_STATEMENTS = 12L;
 
@@ -329,6 +329,48 @@ class MessagingCeilingsTest {
   }
 
   @Test
+  void readingAThreadAnswersItsChannelsFlagInTheSameCountOnAThreadOfTwoMessagesAndOf5001() {
+    var channel = channels.createChannel(ada, "c1", "app").value();
+    channels.addMember(ada, channel.id(), bob);
+    var thread =
+        threads
+            .createThread(
+                ada, channel.id(), "t1", "Read", "first", ThreadStore.Visibility.CHANNEL, List.of())
+            .value();
+    var other =
+        threads
+            .createThread(
+                ada,
+                channel.id(),
+                "t2",
+                "Other",
+                "first",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
+            .value();
+    threads.postMessage(ada, thread.id(), "m2", "second", ThreadStore.ReplyWhen.NOW, List.of());
+
+    var beforeSmall = db.statements();
+    var small = channels.readThread(bob, thread.id(), 2L);
+    assertEquals(READ_THREAD_STATEMENTS, db.statements() - beforeSmall);
+    assertTrue(small.value().channelUnread(), "the other thread is unread");
+
+    bulk(thread.id(), 3L, 5_000L);
+    threads.postMessage(ada, thread.id(), "m-5001", "latest", ThreadStore.ReplyWhen.NOW, List.of());
+    channels.readThread(bob, other.id(), 1L);
+
+    var beforeLarge = db.statements();
+    var large = channels.readThread(bob, thread.id(), 5_001L);
+    assertEquals(READ_THREAD_STATEMENTS, db.statements() - beforeLarge);
+    assertFalse(large.value().channelUnread(), "the last unread thread of the channel was read");
+
+    var plan = explain(ChannelStore.CHANNEL_UNREAD_SQL, channel.id(), bob);
+    assertTrue(plan.contains("idx_threads_channel_activity"), plan);
+    assertFalse(plan.replace("SCAN CONSTANT ROW", "").contains("SCAN"), plan);
+    assertFalse(plan.contains("USE TEMP B-TREE"), plan);
+  }
+
+  @Test
   void meHasFixedStatementCountAcross200ChannelsAndNeverScansThreadTables() {
     channels.createChannel(ada, "ch-0", "ch-0");
     var beforeOne = db.statements();
@@ -370,7 +412,7 @@ class MessagingCeilingsTest {
             .value();
 
     var beforeReadThread = db.statements();
-    threads.readThread(bob, t1.id(), 1L);
+    channels.readThread(bob, t1.id(), 1L);
     assertEquals(READ_THREAD_STATEMENTS, db.statements() - beforeReadThread);
 
     var beforeReadChannel = db.statements();
@@ -389,11 +431,11 @@ class MessagingCeilingsTest {
     }
 
     var beforeReadThreadLarge = db.statements();
-    threads.readThread(bob, t2.id(), 1L);
+    channels.readThread(bob, t2.id(), 1L);
     assertEquals(
-        4L,
+        5L,
         db.statements() - beforeReadThreadLarge,
-        "already read: the check, the position, and nothing written");
+        "already read: the check, the channel's flag, the position, and nothing written");
 
     var t3 =
         threads
@@ -407,7 +449,7 @@ class MessagingCeilingsTest {
                 List.of())
             .value();
     var beforeReadThreadAdvance = db.statements();
-    threads.readThread(bob, t3.id(), 1L);
+    channels.readThread(bob, t3.id(), 1L);
     assertEquals(READ_THREAD_STATEMENTS, db.statements() - beforeReadThreadAdvance);
 
     var beforeReadChannelLarge = db.statements();

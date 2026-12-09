@@ -3,6 +3,10 @@
     "channel_id": "00000000-0000-7000-8000-000000000001",
     "object": {
       "activity": 17,
+      "channel": {
+        "id": "00000000-0000-7000-8000-000000000001",
+        "unread": false
+      },
       "channel_id": "00000000-0000-7000-8000-000000000001",
       "client_id": "th-secret",
       "computer": {

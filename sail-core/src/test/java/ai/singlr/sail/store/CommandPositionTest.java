@@ -86,7 +86,7 @@ class CommandPositionTest {
             threads
                 .postMessage(ada, open, "m-1", "third", ThreadStore.ReplyWhen.NOW, List.of())
                 .seq());
-    commands.put("readThread", () -> threads.readThread(bob, open, 3L).seq());
+    commands.put("readThread", () -> channels.readThread(bob, open, 3L).seq());
     commands.put("readChannel", () -> channels.readChannel(bob, channel).seq());
     commands.put("addParticipant", () -> threads.addParticipant(ada, open, bob).seq());
     commands.put("addParticipant restricted", () -> threads.addParticipant(ada, secret, bob).seq());

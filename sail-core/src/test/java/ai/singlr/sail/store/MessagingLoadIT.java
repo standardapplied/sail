@@ -150,7 +150,7 @@ class MessagingLoadIT {
             counted(
                 db,
                 MessagingCeilingsTest.READ_THREAD_STATEMENTS,
-                () -> threads.readThread(bob, thread, 1)));
+                () -> channels.readThread(bob, thread, 1)));
       }
       say(
           "POST thread:read: %d statements; %s",

@@ -192,6 +192,10 @@ tests bite, and the deletion count in the body.
 - A fake ends a connection as the real host does: it closes it, never shuts it down alone. On
   macOS a unix socket's `shutdown()` may not wake the other end's reader blocked in `recv()`; a
   close always does.
+- Every close of a socket or pipe the kit makes goes through `Descriptors.close(_:as:)`. With
+  `SAIL_DESCRIPTOR_WATCH` set (`clients/SailKit/scripts/suites rest` sets it) a close of a number
+  that is no longer what the kit made leaves it open and fails the run, naming both owners and
+  their stacks (`scripts/descriptor-watch` reads them from the run's output).
 - A socket test waits for what it needs (a frame, a session's event, a held wait), never for a
   time: its suite's `.timeLimit` is its only bound. A client limit the test is not about is
   `Patience.answer`; a limit it is about is a sleep the test holds (`Timeline`) and lets pass; the

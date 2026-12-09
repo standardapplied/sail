@@ -429,6 +429,24 @@ public final class StreamLog {
     return map;
   }
 
+  /** What the person who read a thread is told, in the answer and in their {@code thread.read}. */
+  public static Map<String, Object> threadReadObject(ChannelStore.ThreadRead read) {
+    return withChannel(threadObject(read.thread(), true), read.channelUnread());
+  }
+
+  /**
+   * {@code thread} with {@code channel: {id, unread}}: whether the channel of the one person it is
+   * told to still holds something they have not read, which they cannot work out from the threads
+   * they hold.
+   */
+  static Map<String, Object> withChannel(Map<String, Object> thread, boolean unread) {
+    var channel = new LinkedHashMap<String, Object>();
+    channel.put("id", thread.get("channel_id"));
+    channel.put("unread", unread);
+    thread.put("channel", channel);
+    return thread;
+  }
+
   public static Map<String, Object> messageObject(ThreadStore.Message message) {
     var map = new LinkedHashMap<String, Object>();
     map.put("id", message.id().format());

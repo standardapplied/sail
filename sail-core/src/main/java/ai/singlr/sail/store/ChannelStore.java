@@ -114,6 +114,12 @@ public final class ChannelStore {
       "UPDATE channel_members SET read_through = ?3, unread_above = ?3"
           + " WHERE channel_id = ?1 AND member_id = ?2";
 
+  /**
+   * A thread as the person who read it is answered it, and whether their channel still holds
+   * something they have not read, both as they are once the read is stored.
+   */
+  public record ThreadRead(ThreadStore.Thread thread, boolean channelUnread) {}
+
   private final Sqlite db;
   private final StreamLog streamLog;
   private final MessagingAccess access;
@@ -164,7 +170,7 @@ public final class ChannelStore {
             var existing = byClient.get();
             if (existing.name().equals(name)) {
               access.requireChannelMember(personId, existing.id());
-              var unread = isChannelUnread(existing.id(), personId);
+              var unread = access.channelUnread(existing.id(), personId);
               return new Created<>(
                   new Channel(existing.id(), name, false, unread), false, streamLog.position());
             }
@@ -337,7 +343,7 @@ public final class ChannelStore {
         () -> {
           var channelAccess = access.requireChannelMember(personId, channelId);
           var channel = new Channel(channelId, channelAccess.channelName(), false, false);
-          if (!isChannelUnread(channelId, personId)) {
+          if (!access.channelUnread(channelId, personId)) {
             return new Positioned<>(channel, streamLog.position());
           }
           var eventSeq =
@@ -348,6 +354,37 @@ public final class ChannelStore {
                   DateTimeUtils.now());
           db.execute(UPDATE_READ_THROUGH_SQL, channelId, personId, eventSeq);
           return new Positioned<>(channel, streamLog.position());
+        });
+  }
+
+  public Positioned<ThreadRead> readThread(String personId, String threadId, long seq) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireThreadId(threadId);
+    MessagingLimits.requirePositiveSeq(seq, "seq");
+    return db.transaction(
+        () -> {
+          var thread = access.requireThread(personId, threadId);
+          if (seq > thread.last().seq()) {
+            throw new IllegalArgumentException(
+                "Read seq must be between 1 and " + thread.last().seq() + ".");
+          }
+          if (seq <= thread.lastReadSeq()) {
+            return new Positioned<>(
+                new ThreadRead(thread, access.channelUnread(thread.channelId(), personId)),
+                streamLog.position());
+          }
+          db.execute(ThreadStore.UPSERT_THREAD_READ_SQL, threadId, personId, seq);
+          var read =
+              new ThreadRead(
+                  thread.withLastReadSeq(seq), access.channelUnread(thread.channelId(), personId));
+          var eventSeq =
+              streamLog.append(
+                  StreamLog.Audience.person(thread.channelId(), threadId, personId),
+                  StreamLog.EventType.THREAD_READ,
+                  StreamLog.threadReadObject(read),
+                  DateTimeUtils.now());
+          db.execute(ThreadStore.ADVANCE_UNREAD_ABOVE_SQL, thread.channelId(), personId, eventSeq);
+          return new Positioned<>(read, streamLog.position());
         });
   }
 
@@ -421,11 +458,6 @@ public final class ChannelStore {
   private Person requireActivePerson(String personId, String role) {
     return db.queryOne(ACTIVE_PERSON_SQL, ChannelStore::mapPerson, personId)
         .orElseThrow(() -> new IllegalArgumentException(role + " is not an active person."));
-  }
-
-  private boolean isChannelUnread(String channelId, String personId) {
-    return db.queryOne(CHANNEL_UNREAD_SQL, row -> row.integer(0), channelId, personId).orElse(0L)
-        != 0;
   }
 
   private static Person mapPerson(Sqlite.Row row) {

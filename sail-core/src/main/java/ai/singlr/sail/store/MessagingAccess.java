@@ -249,6 +249,17 @@ public final class MessagingAccess {
     return raw == null ? null : parseParticipants(raw);
   }
 
+  /**
+   * Whether {@code channelId} holds a thread {@code personId} sees and has not read to its end, as
+   * {@code GET /v1/me} answers it, searched from the member's bound ({@code unread_above}).
+   */
+  boolean channelUnread(String channelId, String personId) {
+    requireInScope();
+    return db.queryOne(ChannelStore.CHANNEL_UNREAD_SQL, row -> row.integer(0), channelId, personId)
+            .orElse(0L)
+        != 0;
+  }
+
   ThreadStore.Thread requireThread(String personId, String threadId) {
     requireInScope();
     return db.queryOne(THREAD_DETAIL_SQL, ThreadStore::mapThread, threadId, personId)

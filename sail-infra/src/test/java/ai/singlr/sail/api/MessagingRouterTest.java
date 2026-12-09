@@ -234,6 +234,10 @@ class MessagingRouterTest {
         fixture.send("POST", "/v1/threads/" + t1Id + ":read", bob.token(), Map.of("seq", 1));
     assertEquals(200, readThread.statusCode());
     assertEquals(1, YamlUtil.parseMap(readThread.body()).get("last_read_seq"));
+    assertEquals(
+        Map.of("id", channelId, "unread", true),
+        YamlUtil.parseMap(readThread.body()).get("channel"),
+        "the thread's second message is unread still");
 
     var getThreadBob = fixture.send("GET", "/v1/threads/" + t1Id, bob.token(), null);
     assertEquals(200, getThreadBob.statusCode());

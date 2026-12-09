@@ -8,6 +8,7 @@ package ai.singlr.sail.store;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import ai.singlr.sail.config.TestDefinitions;
+import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.identity.Acting;
 import java.security.SecureRandom;
 import java.util.ArrayList;
@@ -66,6 +67,8 @@ class ReadStateModelTest {
   private ChannelStore channels;
   private ThreadStore threads;
   private int world;
+  private final List<StreamLog.Event> heard = new ArrayList<>();
+  private final Map<String, Boolean> answered = new HashMap<>();
 
   @BeforeEach
   void setUp() {
@@ -73,7 +76,7 @@ class ReadStateModelTest {
     new SchemaManager(db).migrate();
     fdes = new FdeStore(db);
     projects = new ProjectStore(db);
-    var log = new StreamLog(db, StreamLog.Listener.NONE);
+    var log = new StreamLog(db, (event, audience) -> heard.add(event));
     channels = new ChannelStore(db, log);
     threads = new ThreadStore(db, log);
   }
@@ -302,7 +305,7 @@ class ReadStateModelTest {
 
     void readThread(String actor, String thread, long seq) {
       said.add(name(actor) + " reads thread " + order.indexOf(thread) + " to " + seq);
-      threads.readThread(actor, thread, seq);
+      answered.put(actor, channels.readThread(actor, thread, seq).value().channelUnread());
       read.get(actor).merge(thread, seq, Math::max);
     }
 
@@ -376,8 +379,38 @@ class ReadStateModelTest {
       participants.get(thread).remove(target);
     }
 
+    /**
+     * The {@code channel.unread} the call just made carried, in the answer to a thread's read and
+     * in each {@code thread.read} and {@code thread.removed} it sent, against a fresh read of that
+     * person's channels.
+     */
+    @SuppressWarnings("unchecked")
+    private void checkCarried(String when) {
+      answered.forEach(
+          (person, unread) ->
+              assertEquals(unreadNow(person), unread, when + ": the answer to " + name(person)));
+      answered.clear();
+      for (var event : heard) {
+        if (event.type() != StreamLog.EventType.THREAD_READ
+            && event.type() != StreamLog.EventType.THREAD_REMOVED) {
+          continue;
+        }
+        var thread = (Map<String, Object>) YamlUtil.parseMap(event.payload()).get("object");
+        assertEquals(
+            Map.of("id", channel, "unread", unreadNow(event.personId())),
+            thread.get("channel"),
+            when + ": the " + event.type().wire() + " sent to " + name(event.personId()));
+      }
+      heard.clear();
+    }
+
+    private boolean unreadNow(String person) {
+      return channels.me(person).value().channels().getFirst().unread();
+    }
+
     /** What every member is told of the channel and its threads, against the model. */
     void check(String when) {
+      checkCarried(when);
       for (var person : people) {
         if (!members.contains(person)) {
           continue;

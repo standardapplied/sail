@@ -150,7 +150,8 @@ final class MessagingEndpoints {
   ApiResponse readThread(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
     var body = MessagingRequest.readThread(JsonBody.readMap(exchange));
-    return MessagingViews.thread(threads.readThread(personId, params.get("thread"), body.seq()));
+    return MessagingViews.threadRead(
+        channels.readThread(personId, params.get("thread"), body.seq()));
   }
 
   ApiResponse messages(String personId, HttpExchange exchange, Map<String, String> params) {

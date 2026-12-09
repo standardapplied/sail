@@ -76,6 +76,10 @@ final class MessagingViews {
     return created(StreamLog.threadObject(result.value(), true), result);
   }
 
+  static ApiResponse threadRead(Positioned<ChannelStore.ThreadRead> positioned) {
+    return positioned(StreamLog.threadReadObject(positioned.value()), positioned.seq());
+  }
+
   static ApiResponse messages(Positioned<ThreadStore.MessagePage> positioned) {
     var page = positioned.value();
     var body = new LinkedHashMap<String, Object>();

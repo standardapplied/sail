@@ -222,7 +222,7 @@ class StreamLogTest {
     threads.addParticipant(ada, secret.id(), bob);
     threads.postMessage(
         bob, secret.id(), "m-s3", "bob replies", ThreadStore.ReplyWhen.NOW, List.of());
-    threads.readThread(bob, openThread.id(), 1L);
+    channels.readThread(bob, openThread.id(), 1L);
     threads.postMessage(
         ada, openThread.id(), "m-o2", "more open", ThreadStore.ReplyWhen.NOW, List.of());
     channels.readChannel(bob, ch.id());
@@ -396,7 +396,7 @@ class StreamLogTest {
             .value();
     threads.addParticipant(ada, secret.id(), bob);
     threads.postMessage(ada, open.id(), "m2", "reply", ThreadStore.ReplyWhen.NOW, List.of());
-    threads.readThread(bob, open.id(), 2L);
+    channels.readThread(bob, open.id(), 2L);
     channels.readChannel(bob, ch.id());
     threads.removeParticipant(ada, secret.id(), bob);
     channels.removeMember(ada, ch.id(), bob);

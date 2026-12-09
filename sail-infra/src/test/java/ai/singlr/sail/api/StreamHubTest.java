@@ -236,7 +236,7 @@ class StreamHubTest {
     drainTypes(adaDev1);
     drainTypes(adaDev2);
 
-    threads.readThread(bob, open.id(), 1L);
+    channels.readThread(bob, open.id(), 1L);
     assertEquals(List.of(StreamLog.EventType.THREAD_READ), drainTypes(bobDev));
     assertFalse(adaDev1.pending(), "thread.read goes only to the reader's devices");
 

@@ -606,7 +606,9 @@ public final class ThreadStore {
             streamLog.append(
                 StreamLog.Audience.person(thread.channelId(), threadId, memberToRemoveId),
                 StreamLog.EventType.THREAD_REMOVED,
-                StreamLog.threadObject(updated, false),
+                StreamLog.withChannel(
+                    StreamLog.threadObject(updated, false),
+                    access.channelUnread(thread.channelId(), memberToRemoveId)),
                 now);
           }
           return new Positioned<>(updated, streamLog.position());
@@ -812,33 +814,6 @@ public final class ThreadStore {
                 now);
           }
           return new Created<>(message, true, streamLog.position());
-        });
-  }
-
-  public Positioned<Thread> readThread(String personId, String threadId, long seq) {
-    MessagingLimits.requirePersonId(personId, "Person id");
-    MessagingLimits.requireThreadId(threadId);
-    MessagingLimits.requirePositiveSeq(seq, "seq");
-    return db.transaction(
-        () -> {
-          var thread = access.requireThread(personId, threadId);
-          if (seq > thread.last().seq()) {
-            throw new IllegalArgumentException(
-                "Read seq must be between 1 and " + thread.last().seq() + ".");
-          }
-          if (seq <= thread.lastReadSeq()) {
-            return new Positioned<>(thread, streamLog.position());
-          }
-          db.execute(UPSERT_THREAD_READ_SQL, threadId, personId, seq);
-          var updated = thread.withLastReadSeq(seq);
-          var eventSeq =
-              streamLog.append(
-                  StreamLog.Audience.person(thread.channelId(), threadId, personId),
-                  StreamLog.EventType.THREAD_READ,
-                  StreamLog.threadObject(updated, true),
-                  DateTimeUtils.now());
-          db.execute(ADVANCE_UNREAD_ABOVE_SQL, thread.channelId(), personId, eventSeq);
-          return new Positioned<>(updated, streamLog.position());
         });
   }
 

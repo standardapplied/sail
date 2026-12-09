@@ -6310,7 +6310,7 @@ whose thread carries `activity` (`channel-threads`, `thread-created`, `thread-pa
 | `POST {id}` · `DELETE …/{id}` `/v1/threads/{t}/participants` | the thread; its owner cannot be removed (`409`) |
 | `POST {id}` · `DELETE …/{id}` `/v1/threads/{t}/agents` | the thread; anyone who may post adds an offered agent (`409` if another is already taking part), and only the thread's owner removes its agent (`403`); neither moves `activity` |
 | `PUT /v1/threads/{t}/direct` `{direct}` | the thread; only the thread's owner sets `direct` (`owner` or `participants`, `403` otherwise); does not move `activity` |
-| `POST /v1/threads/{t}:read` `{seq}` | the thread; the mark never moves back |
+| `POST /v1/threads/{t}:read` `{seq}` | the thread, with `channel: {id, unread}`: whether the caller's channel still holds something unread once this read is stored; the mark never moves back |
 | `GET /v1/threads/{t}` | one thread as the caller sees it, with their `last_read_seq` and `Seq` header |
 | `GET /v1/threads/{t}/messages?before_seq=&limit=` | a page, newest first, and the caller's `last_read_seq` of the thread: the value `GET /v1/threads/{t}` answers, the channel's read counted in, read in the page's snapshot with its `Seq` |
 | `POST /v1/threads/{t}/messages` `{client_id, text, when, mentions?}` | `201` the message; any agent joined by a mention joins in the same transaction |
@@ -6428,8 +6428,9 @@ sequences of every call that touches the state (a thousand pinned seeds and a hu
 it logs), and after every call the store's answers for every person and thread against the
 model's, a page of the thread's messages among them. Every channel read in it is made between two
 page reads of each thread, and a device that keeps the answer of the newest `Seq` holds the thread
-read in whichever of the six orders the three answers arrive. A failure prints its seed and the
-calls made.
+read in whichever of the six orders the three answers arrive. The `channel.unread` a call
+carried, in the answer to a thread's read and in every `thread.read` and `thread.removed` it sent,
+is held to a fresh read of that person's channels. A failure prints its seed and the calls made.
 
 ### The stream
 
@@ -6505,7 +6506,12 @@ nor `unread`) are `message.added`, `thread.added` for a new thread, `thread.chan
 person's devices) are `thread.read`, the channel-read's `channel.changed` (`unread: false`),
 `channel.added`, `channel.removed`, the `thread.added` sent to a person added to a restricted
 thread (carrying their `last_read_seq`), and the `thread.removed` sent to a person removed from
-one. A thread's `activity` is the `stream_events.seq` (event id) of the event that last moved it —
+one. A `thread.read` and a `thread.removed` carry `channel: {id, unread}` in their thread
+(`StreamLog.withChannel`), as the answer to a thread's read does: the channel's flag of the one
+person they are told to, as `GET /v1/me` would answer it, read in the transaction after the read
+is stored or the participation deleted (`MessagingAccess.channelUnread`). A person does not hold
+every thread of a channel, so they cannot work out that the last unread one was read or taken
+from them. A thread's `activity` is the `stream_events.seq` (event id) of the event that last moved it —
 its newest `message.added`, or the shared `thread.changed` that added someone to a restricted
 thread (`ThreadStoreTest.activityEqualsEventIdThatLastMovedTheThread`); `addParticipant` on a
 channel-visible thread and `removeParticipant` never move it. Every thread object carries `activity`
@@ -6701,7 +6707,7 @@ read from the plans of the very SQL the stores run (`MessagingCeilingsTest`, `St
 | `GET /v1/threads/{t}` | 4 | the same on a thread of 2 and of 5,001 messages; one query (`MessagingAccess.THREAD_DETAIL_SQL`) plus position in one read snapshot; no scan, no sort |
 | a page of messages | 5 | the same for 1 row and 100; one range read of the table's key, and the thread as its reader sees it (`MessagingAccess.THREAD_DETAIL_SQL`, which admits the reader and gives the page its `last_read_seq`) |
 | `GET /v1/me` | 5 | the same for 1 channel and 200; over HTTP, where the credential and the person are read first, the same count for 1 and 200 too (`MessagingRouterTest`) |
-| read a thread | 7, and 4 when it is already read | no scan, no sort |
+| read a thread | 8, and 5 when it is already read | one of them asks whether the reader's channel is still unread (`ChannelStore.CHANNEL_UNREAD_SQL`, from their bound, by `(channel_id, activity)`); the same on a thread of 2 messages and of 5,001; no scan, no sort |
 | read a channel | 7, and 2 rows written (the mark, the event) | the same for 1 unread thread and 100,000 |
 | `last_read_seq` of a thread active above the mark | inside the page's one query | on a thread of 5,000 messages with 3 unread: a walk of the thread's own key from its newest message; no scan, no sort |
 | `StreamLog.open` | 5 | the same on a log of 10 and of 5,000 rows; reads position, floor and active channels in one read snapshot; no scan (`StreamLogTest`) |

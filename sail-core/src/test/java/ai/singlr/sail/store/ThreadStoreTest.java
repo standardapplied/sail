@@ -216,12 +216,13 @@ class ThreadStoreTest {
     assertEquals(
         unknownMsg,
         assertThrows(
-                MessagingNotFoundException.class, () -> threads.readThread(admin, secret.id(), 1L))
+                MessagingNotFoundException.class, () -> channels.readThread(admin, secret.id(), 1L))
             .getMessage());
     assertEquals(
         unknownMsg,
         assertThrows(
-                MessagingNotFoundException.class, () -> threads.readThread(admin, secret.id(), 99L))
+                MessagingNotFoundException.class,
+                () -> channels.readThread(admin, secret.id(), 99L))
             .getMessage());
   }
 
@@ -294,7 +295,7 @@ class ThreadStoreTest {
             .getMessage());
 
     threads.addParticipant(ada, secret.id(), bob);
-    threads.readThread(bob, secret.id(), 1L);
+    channels.readThread(bob, secret.id(), 1L);
     threads.removeParticipant(ada, secret.id(), bob);
     threads.addParticipant(ada, secret.id(), bob);
     @SuppressWarnings("unchecked")
@@ -466,20 +467,20 @@ class ThreadStoreTest {
             .value();
     assertEquals(
         "Read seq must be between 1 and 2.",
-        assertThrows(IllegalArgumentException.class, () -> threads.readThread(bob, t1.id(), 3L))
+        assertThrows(IllegalArgumentException.class, () -> channels.readThread(bob, t1.id(), 3L))
             .getMessage());
 
-    var partial = threads.readThread(bob, t1.id(), 1L);
-    assertEquals(1L, partial.value().lastReadSeq());
+    var partial = channels.readThread(bob, t1.id(), 1L);
+    assertEquals(1L, partial.value().thread().lastReadSeq());
     assertTrue(unreadFor(bob), "partial read keeps channel unread");
 
     var eventsBeforeBackwards = eventCount();
-    var same = threads.readThread(bob, t1.id(), 1L);
-    assertEquals(1L, same.value().lastReadSeq());
+    var same = channels.readThread(bob, t1.id(), 1L);
+    assertEquals(1L, same.value().thread().lastReadSeq());
     assertEquals(eventsBeforeBackwards, eventCount(), "re-reading same seq writes nothing");
 
-    var fullT1 = threads.readThread(bob, t1.id(), 2L);
-    assertEquals(2L, fullT1.value().lastReadSeq());
+    var fullT1 = channels.readThread(bob, t1.id(), 2L);
+    assertEquals(2L, fullT1.value().thread().lastReadSeq());
     assertTrue(unreadFor(bob), "t2 is still unread");
 
     var lastEvent = readEvents().getLast();
@@ -491,10 +492,10 @@ class ThreadStoreTest {
     assertEquals(2, readObj.get("last_read_seq"));
 
     var eventsBeforeLower = eventCount();
-    assertEquals(2L, threads.readThread(bob, t1.id(), 1L).value().lastReadSeq());
+    assertEquals(2L, channels.readThread(bob, t1.id(), 1L).value().thread().lastReadSeq());
     assertEquals(eventsBeforeLower, eventCount(), "readThread never moves backwards");
 
-    threads.readThread(bob, t2.id(), 1L);
+    channels.readThread(bob, t2.id(), 1L);
     assertFalse(unreadFor(bob), "reading the last unread thread clears channel unread");
 
     var secret =
@@ -604,7 +605,7 @@ class ThreadStoreTest {
             .getMessage());
     assertEquals(
         "Thread not found.",
-        assertThrows(MessagingNotFoundException.class, () -> threads.readThread(bob, open.id(), 1))
+        assertThrows(MessagingNotFoundException.class, () -> channels.readThread(bob, open.id(), 1))
             .getMessage());
   }
 
@@ -627,7 +628,7 @@ class ThreadStoreTest {
                 ada, channelId, "t2", "Open", "hello", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
     channels.readChannel(bob, channelId);
-    threads.readThread(bob, open.id(), 1);
+    channels.readThread(bob, open.id(), 1);
     assertFalse(unreadFor(bob));
 
     threads.addParticipant(ada, secret.id(), bob);
@@ -747,7 +748,7 @@ class ThreadStoreTest {
                 List.of())
             .value();
     threads.postMessage(ada, open.id(), "m2", "second", ThreadStore.ReplyWhen.NOW, List.of());
-    threads.readThread(bob, open.id(), 1L);
+    channels.readThread(bob, open.id(), 1L);
 
     var pos = channels.me(ada).seq();
     var adaView = threads.thread(ada, open.id());
@@ -897,10 +898,10 @@ class ThreadStoreTest {
     assertEquals(openPostSeq, listeningThreads.thread(ada, open.id()).value().activity());
 
     published.clear();
-    var openRead = listeningThreads.readThread(bob, open.id(), 2L);
+    var openRead = new ChannelStore(db, listeningLog).readThread(bob, open.id(), 2L);
     assertEquals(1, published.size());
     assertEquals(StreamLog.EventType.THREAD_READ, published.getFirst().type());
-    assertEquals(openPostSeq, openRead.value().activity());
+    assertEquals(openPostSeq, openRead.value().thread().activity());
     assertEquals(openPostSeq, objectActivity(published.getFirst()));
     assertEquals(openPostSeq, listeningThreads.thread(bob, open.id()).value().activity());
 
