@@ -1,0 +1,1 @@
+- **A test of a stopped download waits for what it records.** The test that a stopped download leaves no temporary file read its record before the door's hook had written it, so it failed now and then. It now waits for the hook to finish, and also shows the temporary file was there before the stop. No change a person sees.
