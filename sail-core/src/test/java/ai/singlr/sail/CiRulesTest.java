@@ -1184,7 +1184,7 @@ class CiRulesTest {
       assertTrue(workflow.contains(DIFF_STEP), workflow);
     }
     assertTrue(ci.contains("      base: ${{ steps.base.outputs.base }}\n"), ci);
-    assertTrue(ci.contains("'--tests-only' || needs.changes.outputs.base }}"), ci);
+    assertTrue(ci.contains("|| '' }}\n          ${{ needs.changes.outputs.base }}\n"), ci);
   }
 
   @Test

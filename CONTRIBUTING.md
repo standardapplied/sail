@@ -30,11 +30,13 @@ The incus-backed integration tests need a real incus daemon and run in CI only.
 
 ## Continuous integration
 
-One workflow, `.github/workflows/ci.yml`: the unit suite per module on Linux (with its gates;
-`sail-infra`'s in three shards) and, on a push to main, on macOS; the dependency scan, one native
-build, the native fleet sync tests, the multi-node integration tests and the incus-backed
-integration tests in sixteen shards. A server change is driven against the Mac app on main, after
-the merge: read main's Clients run after every server merge. A pull request whose head commit
+`.github/workflows/ci.yml` runs on Linux only: the unit suite per module (with its gates;
+`sail-infra`'s in three shards), the dependency scan, one native build, the native fleet sync
+tests, the multi-node integration tests and the incus-backed integration tests in sixteen shards.
+`.github/workflows/macos-units.yml` runs the Java unit suite on macOS (`--tests-only`) on a push
+to main, off main's CI, when `release.yml` calls it, and on a pull request that changes that
+workflow. A server change is driven against the Mac app on main, after the merge: read main's
+Clients run after every server merge. A pull request whose head commit
 carries the commit status `clients/vm-proof` (the whole client proof, run in a throwaway VM on the
 owner's Mac) skips the hosted Mac jobs that proof covers. Only a `success` posted by the owner's
 own account (`VM_PROOF_LOGIN` in `clients.yml`) counts, and never on a fork's pull request or one
@@ -137,9 +139,9 @@ the database the release before made, with rows in it, and walks it.
    under `## X.Y.Z` and removes the files, in one commit, `chore: bump version to X.Y.Z`, and
    tag it `vX.Y.Z`. `release.yml` refuses a tag whose commit did not fold
    (`ci/changelog released X.Y.Z`).
-3. Push main and the tag. The tag triggers `release.yml`, which tests nothing again: it waits
-   for the commit's own CI run on main and refuses to publish unless it passed, while it builds
-   the optimized native images for Linux and macOS, then publishes a GitHub Release with
-   checksums and keyless cosign bundles.
+3. Push main and the tag. The tag triggers `release.yml`, which waits for the commit's own Linux
+   CI run on main, runs the Java unit suite on macOS (`.github/workflows/macos-units.yml`), and
+   builds the optimized native images for Linux and macOS, refusing to publish unless all of them
+   passed; it then publishes a GitHub Release with checksums and keyless cosign bundles.
 Upgrade main first, then nodes. Sync refuses a peer on another protocol before any data moves
 and names the remedy.

@@ -592,7 +592,36 @@ class CiChangelogTest {
     assertTrue(
         workflow.contains("    needs: [ci-passed, folded, build]\n    permissions:"), workflow);
     assertTrue(
-        workflow.contains("  release:\n    needs: [ci-passed, folded, build, app]"), workflow);
+        workflow.contains("  release:\n    needs: [ci-passed, macos-units, folded, build, app]"),
+        workflow);
+  }
+
+  @Test
+  void macOsUnitTestsRunOffMainsCiAndGateARelease() throws Exception {
+    var ci = Files.readString(CI.resolveSibling(".github/workflows/ci.yml"));
+    var macosUnits = Files.readString(CI.resolveSibling(".github/workflows/macos-units.yml"));
+    var release = Files.readString(CI.resolveSibling(".github/workflows/release.yml"));
+    var caller =
+        """
+          macos-units:
+            permissions:
+              contents: read
+            uses: ./.github/workflows/macos-units.yml
+        """;
+
+    assertTrue(
+        ci.lines()
+            .filter(line -> line.contains("runs-on:"))
+            .allMatch(line -> line.equals("    runs-on: ubuntu-24.04")),
+        ci);
+    assertTrue(macosUnits.contains("  push:\n    branches: [main]\n"), macosUnits);
+    assertTrue(macosUnits.contains("  workflow_call:\n"), macosUnits);
+    assertTrue(macosUnits.contains("    runs-on: macos-15\n"), macosUnits);
+    assertTrue(macosUnits.contains("ci/check unit ${{ matrix.module }} --tests-only"), macosUnits);
+    assertTrue(release.contains(caller), release);
+    assertTrue(
+        release.contains("  release:\n    needs: [ci-passed, macos-units, folded, build, app]"),
+        release);
   }
 
   @Test

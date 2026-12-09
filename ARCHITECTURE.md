@@ -7041,7 +7041,7 @@ jobs:
 | Check | What it runs | What it needs |
 |---|---|---|
 | `What the change touches` | `ci/check base`, where a pull request left main (the first parent of the merge it checked out, never the event's base sha, which can be older), then from it `ci/check rules` (`ci/rules`: the rules a script decides, and the pull request's one entry) and `ci/changes`, which lanes the change can affect; Clients' job of the same name runs the same three and, on a pull request, `ci/vm-proof`, whether the owner's VM proved its head commit | nothing else; every other job needs it |
-| `Unit tests (<module>, <os>)` | `ci/check unit <module>`: the module's unit tests, its JaCoCo gates, its PMD gate and spotless, on Linux, where `sail-infra`'s job also runs `ci/exclusions` (no Java line silences PMD or CPD, and the PMD exclusions only shrink, against where the pull request left main, from `ci/check base`), the `architecture` module's rules and the reactor's duplication report; the same tests without gates on macOS (`--tests-only`), on a push to main only. `sail-infra`'s Linux job is three, `shard i of 3` (`--shard i 3`): each a third of its test classes and every gate but coverage | its upstream modules, installed first |
+| `Unit tests (<module>, ubuntu-24.04)` | `ci/check unit <module>`: the module's unit tests, its JaCoCo gates, its PMD gate and spotless, on Linux, where `sail-infra`'s job also runs `ci/exclusions` (no Java line silences PMD or CPD, and the PMD exclusions only shrink, against where the pull request left main, from `ci/check base`), the `architecture` module's rules and the reactor's duplication report. `sail-infra`'s job is three, `shard i of 3` (`--shard i 3`): each a third of its test classes and every gate but coverage | its upstream modules, installed first |
 | `Coverage (sail-infra)` | `ci/check coverage sail-infra`: `sail-infra`'s JaCoCo gates, over what its three shards recorded together | every shard's `coverage-sail-infra-shard-i` (their execution data and classes) |
 | `Dependency scan` | OWASP dependency-check, offline against a cached NVD database refreshed best-effort | the NVD cache |
 | `Native binaries` | the candidate (`-Ob` quick build) and the release `.github/released-tag` pins, each smoke-tested, uploaded as `native-binaries` | nothing else |
@@ -7078,12 +7078,16 @@ jobs:
   which its own report and check do not read: a third of the tests cannot meet the gate.
   `Coverage (sail-infra)` takes every shard's file and the classes they are of, appends them as
   the JaCoCo agent appends each fork's, and judges the module's gates once (`ci/check coverage`).
-- **macOS runs the unit suite on a push to main, never on a pull request.** A release ships a
-  macOS binary, and only its own tests see Apple's libraries; a test of Linux-only behaviour says
-  so with `@EnabledOnOs(OS.LINUX)`. The account runs five macOS jobs at once, which the app's lanes
-  share, so on a pull request these jobs queued for longer than every other job ran. A release
-  waits for main's run, macOS included, so nothing ships that macOS has not tested; a failure only
-  macOS shows is seen on main, after the merge.
+- **macOS runs the unit suite in its own workflow (`.github/workflows/macos-units.yml`), off
+  main's CI.** A release ships a macOS binary, and only its own tests see Apple's libraries; a
+  test of Linux-only behaviour says so with `@EnabledOnOs(OS.LINUX)`. The account runs five macOS
+  jobs at once, which the app's lanes share, so running the three unit jobs inside `ci.yml` left
+  main's CI and `Coverage (sail-infra)` waiting behind pull requests' Mac lanes. `macos-units.yml`
+  runs `ci/check unit <module> --tests-only` on `macos-15` on a push to main (coalesced to at most
+  one running and one pending), on a pull request that changes the workflow itself, and as a
+  reusable workflow called by `release.yml`, whose publishing job needs it: main's CI stays Linux
+  only, a failure only macOS shows is still seen on main after the merge, and a release publishes
+  nothing that macOS has not tested.
 - **One native build per commit.** The `Native binaries` job builds the candidate once and every
   native suite downloads it. The build is cached under its inputs (the poms, every module's
   `src/main`, the `native-binaries` action, the optimization level and the GraalVM build), so a

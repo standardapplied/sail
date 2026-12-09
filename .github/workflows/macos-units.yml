@@ -1,0 +1,69 @@
+name: Unit tests on macOS
+
+on:
+  push:
+    branches: [main]
+  # Nothing else proves a change to this workflow before it reaches main.
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/macos-units.yml
+  # release.yml calls this for the commit it ships and publishes nothing unless it passes.
+  workflow_call:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run of the push before it. Pushes to main share one
+# group that cancels nothing in progress: the run under way ends with its verdict, one more waits
+# behind it, and a newer push takes the waiting one's place (GitHub keeps one pending run a group),
+# so a burst of merges leaves two runs for the Mac runners, not one per merge. A release is a tag's
+# push, so it takes a group of its own by its tag (a called workflow sees its caller's github
+# context); a release dispatched by hand is its own group by its run.
+concurrency:
+  group: macos-units-${{ github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# bash by name runs with pipefail, so a maven that fails still fails its step through the tee
+# that keeps its log for the test-evidence action.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # macOS runs the Java unit tests without the coverage, PMD and duplication gates (`--tests-only`):
+  # a release ships a macOS binary and only its own tests see Apple's libraries, while those gates
+  # read the same sources on Linux in ci.yml. Running off main's CI keeps main's Linux verdict out
+  # of the queue for the few macOS runners the app's lanes share.
+  unit:
+    name: Unit tests (${{ matrix.module }}, macos-15)
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [sail-core, sail-harness, sail-infra]
+    # macOS 15, never macos-latest: the oldest macOS the app supports (its
+    # LSMinimumSystemVersion), the image the Clients lanes and the release's darwin build use.
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - uses: graalvm/setup-graalvm@bef4b0e916c7dd079bf60fb95d49139f67e32c5f # v1
+        with:
+          java-version: '25'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: ./.github/actions/maven-cache
+        with:
+          kind: unit-${{ matrix.module }}
+
+      - name: Unit tests
+        run: ci/check unit ${{ matrix.module }} --tests-only 2>&1 | tee "$RUNNER_TEMP/maven.log"
+
+      - name: Leave the test evidence
+        if: always()
+        uses: ./.github/actions/test-evidence
+        with:
+          job-status: ${{ job.status }}
+          label: ${{ matrix.module }}-macos-15
