@@ -46,6 +46,7 @@ class StreamLogTest {
   private StreamLog log;
   private ChannelStore channels;
   private ThreadStore threads;
+  private ThreadMessages threadMessages;
   private String ada;
   private String bob;
   private String carol;
@@ -64,6 +65,7 @@ class StreamLogTest {
     log = new StreamLog(db, (event, audience) -> published.add(new Published(event, audience)));
     channels = new ChannelStore(db, log);
     threads = new ThreadStore(db, log);
+    threadMessages = new ThreadMessages(db, log);
     ada = fdes.add("ada", "Ada", "ada@example.com", "member").id();
     bob = fdes.add("bob", "Bob", "bob@example.com", "member").id();
     carol = fdes.add("carol", "Carol", "carol@example.com", "member").id();
@@ -217,14 +219,14 @@ class StreamLogTest {
                 ThreadStore.Visibility.RESTRICTED,
                 List.of())
             .value();
-    threads.postMessage(
-        ada, secret.id(), "m-s2", "still secret", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, secret.id(), "m-s2", "still secret", ThreadMessages.ReplyWhen.NOW, List.of());
     threads.addParticipant(ada, secret.id(), bob);
-    threads.postMessage(
-        bob, secret.id(), "m-s3", "bob replies", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        bob, secret.id(), "m-s3", "bob replies", ThreadMessages.ReplyWhen.NOW, List.of());
     channels.readThread(bob, openThread.id(), 1L);
-    threads.postMessage(
-        ada, openThread.id(), "m-o2", "more open", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, openThread.id(), "m-o2", "more open", ThreadMessages.ReplyWhen.NOW, List.of());
     channels.readChannel(bob, ch.id(), ChannelStoreTest.position(db));
     threads.removeParticipant(ada, secret.id(), bob);
 
@@ -339,8 +341,8 @@ class StreamLogTest {
     assertEquals(StreamLog.Audience.person(ch.id(), secret.id(), bob), published.get(1).audience());
 
     published.clear();
-    threads.postMessage(
-        bob, secret.id(), "m2", "secret reply", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        bob, secret.id(), "m2", "secret reply", ThreadMessages.ReplyWhen.NOW, List.of());
     assertEquals(
         List.of(StreamLog.EventType.MESSAGE_ADDED, StreamLog.EventType.THREAD_READ),
         published.stream().map(item -> item.event().type()).toList(),
@@ -372,12 +374,12 @@ class StreamLogTest {
         () ->
             db.transaction(
                 () -> {
-                  threads.postMessage(
+                  threadMessages.postMessage(
                       ada,
                       secret.id(),
                       "m-rollback",
                       "never committed",
-                      ThreadStore.ReplyWhen.NOW,
+                      ThreadMessages.ReplyWhen.NOW,
                       List.of());
                   throw new IllegalStateException("abort");
                 }));
@@ -400,13 +402,14 @@ class StreamLogTest {
             .value();
     threads.addParticipant(ada, secret.id(), bob);
     var posted =
-        threads.postMessage(ada, open.id(), "m2", "reply", ThreadStore.ReplyWhen.NOW, List.of());
+        threadMessages.postMessage(
+            ada, open.id(), "m2", "reply", ThreadMessages.ReplyWhen.NOW, List.of());
     db.transaction(
         () ->
             log.append(
                 StreamLog.Audience.thread(ch.id(), open.id(), null),
                 StreamLog.EventType.MESSAGE_CHANGED,
-                StreamLog.messageObject(posted.value()),
+                MessagingObjects.messageObject(posted.value()),
                 DateTimeUtils.now()));
     channels.readThread(bob, open.id(), 2L);
     channels.readChannel(bob, ch.id(), ChannelStoreTest.position(db));
@@ -457,7 +460,7 @@ class StreamLogTest {
                             log.append(
                                 StreamLog.Audience.channel(ch.id()),
                                 StreamLog.EventType.CHANNEL_CHANGED,
-                                StreamLog.channelObject(ch),
+                                MessagingObjects.channelObject(ch),
                                 DateTimeUtils.now())))
             .getMessage());
     assertEquals(
@@ -470,7 +473,7 @@ class StreamLogTest {
                             log.append(
                                 StreamLog.Audience.thread(ch.id(), open.id(), null),
                                 StreamLog.EventType.THREAD_CHANGED,
-                                StreamLog.threadObject(open, true),
+                                MessagingObjects.threadObject(open, true),
                                 DateTimeUtils.now())))
             .getMessage());
     assertNull(
@@ -487,8 +490,8 @@ class StreamLogTest {
                 ada, ch.id(), "t1", "Work", "one", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
     for (var i = 0; i < 8; i++) {
-      threads.postMessage(
-          ada, thread.id(), "m-small-" + i, "msg " + i, ThreadStore.ReplyWhen.NOW, List.of());
+      threadMessages.postMessage(
+          ada, thread.id(), "m-small-" + i, "msg " + i, ThreadMessages.ReplyWhen.NOW, List.of());
     }
 
     var smallPos = log.position();

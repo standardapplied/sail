@@ -69,6 +69,8 @@ class ReadStateModelTest {
   private ProjectStore projects;
   private ChannelStore channels;
   private ThreadStore threads;
+  private ThreadMessages threadMessages;
+  private ThreadAgents threadAgents;
   private int world;
   private StreamLog log;
   private final List<StreamLog.Event> heard = new ArrayList<>();
@@ -82,6 +84,8 @@ class ReadStateModelTest {
     log = new StreamLog(db, (event, audience) -> heard.add(event));
     channels = new ChannelStore(db, log);
     threads = new ThreadStore(db, log);
+    threadMessages = new ThreadMessages(db, log);
+    threadAgents = new ThreadAgents(db, log);
   }
 
   @AfterEach
@@ -150,7 +154,7 @@ class ReadStateModelTest {
     private final Map<String, String> owners = new HashMap<>();
     private final Map<String, Set<String>> participants = new HashMap<>();
     private final Map<String, String> agents = new HashMap<>();
-    private final Map<String, ThreadStore.Direct> directs = new HashMap<>();
+    private final Map<String, ThreadAgents.Direct> directs = new HashMap<>();
     private final Map<String, Long> lengths = new HashMap<>();
     private final Map<String, Map<String, Long>> read = new HashMap<>();
     private final Map<String, List<Long>> events = new HashMap<>();
@@ -267,7 +271,9 @@ class ReadStateModelTest {
             setDirect(
                 actor,
                 pick(random, owned),
-                random.nextBoolean() ? ThreadStore.Direct.OWNER : ThreadStore.Direct.PARTICIPANTS);
+                random.nextBoolean()
+                    ? ThreadAgents.Direct.OWNER
+                    : ThreadAgents.Direct.PARTICIPANTS);
           }
         }
       }
@@ -291,7 +297,7 @@ class ReadStateModelTest {
       restricted.put(thread, visibility == ThreadStore.Visibility.RESTRICTED);
       owners.put(thread, actor);
       participants.put(thread, new HashSet<>(Set.of(actor)));
-      directs.put(thread, ThreadStore.Direct.PARTICIPANTS);
+      directs.put(thread, ThreadAgents.Direct.PARTICIPANTS);
       lengths.put(thread, 1L);
       read.get(actor).put(thread, 1L);
       events.put(thread, new ArrayList<>(List.of(started.answer().value().activity())));
@@ -312,8 +318,8 @@ class ReadStateModelTest {
           channels.flagged(
               actor,
               () ->
-                  threads.postMessage(
-                      actor, thread, clientId, "more", ThreadStore.ReplyWhen.NOW, mentions),
+                  threadMessages.postMessage(
+                      actor, thread, clientId, "more", ThreadMessages.ReplyWhen.NOW, mentions),
               made -> made.value().threadId());
       assertEquals(channel, posted.channelId());
       assertAnswered(actor, posted.unread());
@@ -333,20 +339,20 @@ class ReadStateModelTest {
 
     void addAgent(String actor, String thread, String agent) {
       said.add(name(actor) + " adds agent " + agent + " to thread " + order.indexOf(thread));
-      threads.addAgent(actor, thread, agent);
+      threadAgents.addAgent(actor, thread, agent);
       agents.put(thread, agent);
     }
 
     void removeAgent(String actor, String thread, String agent) {
       said.add(name(actor) + " removes agent " + agent + " from thread " + order.indexOf(thread));
-      threads.removeAgent(actor, thread, agent);
+      threadAgents.removeAgent(actor, thread, agent);
       agents.remove(thread);
     }
 
-    void setDirect(String actor, String thread, ThreadStore.Direct direct) {
+    void setDirect(String actor, String thread, ThreadAgents.Direct direct) {
       said.add(
           name(actor) + " sets direct " + direct.wire() + " on thread " + order.indexOf(thread));
-      threads.setDirect(actor, thread, direct);
+      threadAgents.setDirect(actor, thread, direct);
       directs.put(thread, direct);
     }
 
@@ -425,7 +431,7 @@ class ReadStateModelTest {
     private Map<String, Held> pages(String person, List<String> seen) {
       var pages = new HashMap<String, Held>();
       for (var thread : seen) {
-        var page = threads.messages(person, thread, null, 1);
+        var page = threadMessages.messages(person, thread, null, 1);
         pages.put(thread, new Held(page.seq(), page.value().lastReadSeq()));
       }
       return pages;
@@ -540,7 +546,8 @@ class ReadStateModelTest {
             .forEach(
                 thread ->
                     toldByPage.put(
-                        thread, threads.messages(person, thread, null, 1).value().lastReadSeq()));
+                        thread,
+                        threadMessages.messages(person, thread, null, 1).value().lastReadSeq()));
         assertEquals(
             expected,
             toldByPage,
@@ -563,10 +570,10 @@ class ReadStateModelTest {
                   && sees(owner, thread)
                   && (person.equals(owner)
                       || (!"codex".equals(agent)
-                          && directs.get(thread) == ThreadStore.Direct.PARTICIPANTS));
+                          && directs.get(thread) == ThreadAgents.Direct.PARTICIPANTS));
           assertEquals(
               expectedDirect,
-              threads.mayDirect(person, thread),
+              threadAgents.mayDirect(person, thread),
               when + ": mayDirect for " + name(person) + " on thread " + order.indexOf(thread));
         }
       }

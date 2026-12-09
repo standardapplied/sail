@@ -228,7 +228,7 @@ public final class ChannelStore {
               streamLog.append(
                   StreamLog.Audience.person(channelId, null, personId),
                   StreamLog.EventType.CHANNEL_ADDED,
-                  StreamLog.channelObject(channel),
+                  MessagingObjects.channelObject(channel),
                   now);
           join(channelId, personId, creator.name(), now, created);
           return new Created<>(channel, true, streamLog.position());
@@ -290,7 +290,7 @@ public final class ChannelStore {
           streamLog.append(
               StreamLog.Audience.person(channelId, null, personToAddId),
               StreamLog.EventType.CHANNEL_ADDED,
-              StreamLog.channelObject(
+              MessagingObjects.channelObject(
                   new Channel(channelId, channelAccess.channelName(), false, false)),
               now);
           var joined =
@@ -299,7 +299,7 @@ public final class ChannelStore {
                   existing.isPresent()
                       ? StreamLog.EventType.MEMBER_CHANGED
                       : StreamLog.EventType.MEMBER_ADDED,
-                  StreamLog.memberObject(member),
+                  MessagingObjects.memberObject(member),
                   now);
           if (existing.isPresent()) {
             db.execute(
@@ -356,13 +356,13 @@ public final class ChannelStore {
           streamLog.append(
               StreamLog.Audience.person(channelId, null, memberToRemoveId),
               StreamLog.EventType.CHANNEL_REMOVED,
-              StreamLog.channelObject(
+              MessagingObjects.channelObject(
                   new Channel(channelId, channelAccess.channelName(), false, false)),
               now);
           streamLog.append(
               StreamLog.Audience.channel(channelId),
               StreamLog.EventType.MEMBER_CHANGED,
-              StreamLog.memberObject(leftMember),
+              MessagingObjects.memberObject(leftMember),
               now);
           return streamLog.position();
         });
@@ -399,7 +399,7 @@ public final class ChannelStore {
               streamLog.append(
                   StreamLog.Audience.person(channelId, null, personId),
                   StreamLog.EventType.CHANNEL_CHANGED,
-                  StreamLog.channelReadObject(read.channel(), read.upTo()),
+                  MessagingObjects.channelReadObject(read.channel(), read.upTo()),
                   DateTimeUtils.now()));
         });
   }
@@ -455,7 +455,7 @@ public final class ChannelStore {
               streamLog.append(
                   StreamLog.Audience.person(thread.channelId(), threadId, personId),
                   StreamLog.EventType.THREAD_READ,
-                  StreamLog.threadReadObject(read),
+                  MessagingObjects.threadReadObject(read),
                   DateTimeUtils.now());
           db.execute(ThreadStore.ADVANCE_UNREAD_ABOVE_SQL, thread.channelId(), personId, eventSeq);
           return new Positioned<>(read, streamLog.position());
@@ -486,7 +486,7 @@ public final class ChannelStore {
                 log.append(
                     StreamLog.Audience.channel(member.channelId()),
                     StreamLog.EventType.MEMBER_CHANGED,
-                    StreamLog.memberObject(member),
+                    MessagingObjects.memberObject(member),
                     now));
   }
 

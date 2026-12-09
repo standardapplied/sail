@@ -12,7 +12,7 @@ import ai.singlr.sail.store.Created;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
-import ai.singlr.sail.store.ThreadStore;
+import ai.singlr.sail.store.ThreadMessages;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
@@ -35,7 +35,7 @@ final class ThreadAsks {
       long askSeq,
       String clientId,
       ChatWire.Reply reply,
-      AtomicReference<Created<ThreadStore.Message>> made) {}
+      AtomicReference<Created<ThreadMessages.Message>> made) {}
 
   private static final ScopedValue<Answering> ANSWERING = ScopedValue.newInstance();
 
@@ -55,7 +55,7 @@ final class ThreadAsks {
    * answered as the first was and tells the harness nothing; else the harness is told, which
    * records it. Answers the {@code answer} message with its author's channel flag, as a post's is.
    */
-  ChannelStore.Flagged<Created<ThreadStore.Message>> answer(
+  ChannelStore.Flagged<Created<ThreadMessages.Message>> answer(
       String personId, String threadId, String messageId, String clientId, ChatWire.Reply reply) {
     var seq = ThreadWorkspaces.messageSeqOf(threadId, messageId);
     if (seq.isEmpty()) {
@@ -96,7 +96,7 @@ final class ThreadAsks {
     }
   }
 
-  private static AtomicReference<Created<ThreadStore.Message>> held() {
+  private static AtomicReference<Created<ThreadMessages.Message>> held() {
     return new AtomicReference<>();
   }
 
@@ -105,7 +105,7 @@ final class ThreadAsks {
    * on is refused in the chat's own words; so is an answer the chat logged and its process then did
    * not take, which the thread, as the chat's log, keeps as given, the turn's cut saying why.
    */
-  private Created<ThreadStore.Message> tell(AskStore.Ask ask, Answering answering) {
+  private Created<ThreadMessages.Message> tell(AskStore.Ask ask, Answering answering) {
     if (ask.answered()) {
       throw new MessagingConflictException(ask.ownerName() + " answered this already.");
     }

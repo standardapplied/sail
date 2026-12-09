@@ -24,6 +24,8 @@ import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.ThreadAgents;
+import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
@@ -81,14 +83,14 @@ class ThreadTurnsTest {
     var thread =
         bench.createThread(
             bench.samId, bench.acmeChannel.id(), "th-a", "Build", "Opening note", List.of());
-    bench.stores.threads().addAgent(bench.samId, thread.id(), "claude-code");
+    bench.stores.agents().addAgent(bench.samId, thread.id(), "claude-code");
 
     bench.post(
         bench.tomId,
         thread.id(),
         "msg-a1",
         "Check the build",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
 
@@ -112,15 +114,15 @@ class ThreadTurnsTest {
     var thread =
         bench.createThread(
             bench.samId, bench.acmeChannel.id(), "th-c", "Owner only", "Start", List.of());
-    bench.stores.threads().addAgent(bench.samId, thread.id(), "claude-code");
-    bench.stores.threads().setDirect(bench.samId, thread.id(), ThreadStore.Direct.OWNER);
+    bench.stores.agents().addAgent(bench.samId, thread.id(), "claude-code");
+    bench.stores.agents().setDirect(bench.samId, thread.id(), ThreadAgents.Direct.OWNER);
 
     bench.post(
         bench.tomId,
         thread.id(),
         "msg-c1",
         "Build log looks red",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
 
@@ -132,7 +134,7 @@ class ThreadTurnsTest {
         thread.id(),
         "msg-c2",
         "Please investigate",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
 
@@ -175,14 +177,14 @@ class ThreadTurnsTest {
         thread.id(),
         "msg-e2",
         "While busy",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.post(
         bench.samId,
         thread.id(),
         "msg-e3",
         "Also check this",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
     assertEquals(1, bench.chat.processes.latest().written.size(), "waiting messages not sent yet");
@@ -323,7 +325,7 @@ class ThreadTurnsTest {
             "Now interrupt",
             "Start work",
             List.of("claude-code"));
-    bench.stores.threads().setDirect(bench.samId, thread.id(), ThreadStore.Direct.OWNER);
+    bench.stores.agents().setDirect(bench.samId, thread.id(), ThreadAgents.Direct.OWNER);
     bench.executor.quiesce();
     bench.chat.says(INIT);
 
@@ -332,7 +334,7 @@ class ThreadTurnsTest {
         thread.id(),
         "msg-g-tom",
         "Non-director urgent",
-        ThreadStore.ReplyWhen.NOW,
+        ThreadMessages.ReplyWhen.NOW,
         List.of());
     bench.executor.quiesce();
     assertEquals(1, bench.chat.processes.latest().written.size(), "non-director writes no stop");
@@ -342,7 +344,7 @@ class ThreadTurnsTest {
         thread.id(),
         "msg-g-sam",
         "Director urgent",
-        ThreadStore.ReplyWhen.NOW,
+        ThreadMessages.ReplyWhen.NOW,
         List.of());
     bench.executor.quiesce();
     assertEquals(2, bench.chat.processes.latest().written.size());
@@ -359,7 +361,12 @@ class ThreadTurnsTest {
     bench.executor.quiesce();
 
     bench.post(
-        bench.samId, thread.id(), "msg-g-idle", "Idle now", ThreadStore.ReplyWhen.NOW, List.of());
+        bench.samId,
+        thread.id(),
+        "msg-g-idle",
+        "Idle now",
+        ThreadMessages.ReplyWhen.NOW,
+        List.of());
     bench.executor.quiesce();
     assertEquals(4, bench.chat.processes.latest().written.size());
     assertEquals(
@@ -381,7 +388,7 @@ class ThreadTurnsTest {
               "Stop route",
               "Work",
               List.of("claude-code"));
-      bench.stores.threads().setDirect(bench.samId, thread.id(), ThreadStore.Direct.OWNER);
+      bench.stores.agents().setDirect(bench.samId, thread.id(), ThreadAgents.Direct.OWNER);
       bench.executor.quiesce();
       bench.chat.says(INIT);
 
@@ -432,7 +439,7 @@ class ThreadTurnsTest {
       assertEquals(200, plainStop.statusCode());
       assertEquals(plain.id(), YamlUtil.parseMap(plainStop.body()).get("id"));
 
-      bench.stores.threads().addAgent(bench.samId, plain.id(), "claude-code");
+      bench.stores.agents().addAgent(bench.samId, plain.id(), "claude-code");
       var nowBody =
           Map.<String, Object>of("client_id", "msg-now-retry", "text", "Start now", "when", "now");
       var firstNow =
@@ -489,12 +496,12 @@ class ThreadTurnsTest {
       var msgs = bench.messages(bench.samId, thread.id());
       var stepsMsg =
           msgs.stream()
-              .filter(m -> m.kind() == ThreadStore.MessageKind.STEPS)
+              .filter(m -> m.kind() == ThreadMessages.MessageKind.STEPS)
               .findFirst()
               .orElseThrow();
       var textMsg =
           msgs.stream()
-              .filter(m -> m.kind() == ThreadStore.MessageKind.TEXT)
+              .filter(m -> m.kind() == ThreadMessages.MessageKind.TEXT)
               .findFirst()
               .orElseThrow();
 
@@ -515,7 +522,7 @@ class ThreadTurnsTest {
       assertFalse(body.containsKey("next"));
 
       var outsideNote =
-          bench.turnStore.note(thread.id(), "claude-code", "Outside note.").orElseThrow();
+          bench.stores.messages().note(thread.id(), "claude-code", "Outside note.").orElseThrow();
       var messagesRes =
           http.send("GET", "/v1/threads/" + thread.id() + "/messages", http.tokenFor("sam"), null);
       assertEquals(200, messagesRes.statusCode(), messagesRes.body());
@@ -659,7 +666,7 @@ class ThreadTurnsTest {
     assertEquals(0, bench.chat.chats());
     assertEquals(0, bench.chat.processes.starts.size());
     var msgs = bench.messages(bench.samId, thread.id());
-    var notes = msgs.stream().filter(m -> m.kind() == ThreadStore.MessageKind.NOTE).toList();
+    var notes = msgs.stream().filter(m -> m.kind() == ThreadMessages.MessageKind.NOTE).toList();
     assertEquals(1, notes.size());
     assertNull(notes.getFirst().turn());
     assertEquals("claude-code", notes.getFirst().authorId());
@@ -688,7 +695,7 @@ class ThreadTurnsTest {
         thread.id(),
         "msg-j2",
         "Created it",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
 
@@ -727,7 +734,7 @@ class ThreadTurnsTest {
         joined.id(),
         "msg-b2-2",
         "Before 2",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
     assertEquals(1, bench.chat.processes.starts.size());
@@ -737,7 +744,7 @@ class ThreadTurnsTest {
         joined.id(),
         "msg-b2-3",
         "Join now",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of("claude-code"));
     bench.executor.quiesce();
     assertEquals(2, bench.chat.processes.starts.size());
@@ -749,7 +756,7 @@ class ThreadTurnsTest {
     var added =
         bench.createThread(
             bench.samId, bench.acmeChannel.id(), "th-b3", "Add agent", "Earlier", List.of());
-    bench.stores.threads().addAgent(bench.samId, added.id(), "claude-code");
+    bench.stores.agents().addAgent(bench.samId, added.id(), "claude-code");
     bench.executor.quiesce();
     assertEquals(2, bench.chat.processes.starts.size(), "addAgent alone starts no process");
 
@@ -758,7 +765,7 @@ class ThreadTurnsTest {
         added.id(),
         "msg-b3-2",
         "After add",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
     assertEquals(3, bench.chat.processes.starts.size());
@@ -776,14 +783,14 @@ class ThreadTurnsTest {
         .store(bench.samId, Harnesses.of("codex"), "work", "api-key", "fake-codex-key");
     var thread =
         bench.createThread(bench.samId, bench.betaChannel.id(), "th-d", "Beta", "Start", List.of());
-    bench.stores.threads().addAgent(bench.samId, thread.id(), "codex");
+    bench.stores.agents().addAgent(bench.samId, thread.id(), "codex");
 
     bench.post(
         bench.tomId,
         thread.id(),
         "msg-d1",
         "Participant context",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
     assertEquals(0, bench.chat.processes.starts.size());
@@ -794,7 +801,7 @@ class ThreadTurnsTest {
         thread.id(),
         "msg-d2",
         "Owner go",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
     assertEquals(1, bench.chat.processes.starts.size());
@@ -863,7 +870,7 @@ class ThreadTurnsTest {
     var thread =
         bench.createThread(
             bench.samId, bench.acmeChannel.id(), "th-k-ni", "Not installed", "Hi", List.of());
-    bench.stores.threads().addAgent(bench.samId, thread.id(), "claude-code");
+    bench.stores.agents().addAgent(bench.samId, thread.id(), "claude-code");
     Acting.system(
         () ->
             new ProjectStore(bench.chat.db)
@@ -875,12 +882,12 @@ class ThreadTurnsTest {
         thread.id(),
         "msg-k1",
         "Try run",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
     var niNote =
         bench.messages(bench.samId, thread.id()).stream()
-            .filter(m -> m.kind() == ThreadStore.MessageKind.NOTE)
+            .filter(m -> m.kind() == ThreadMessages.MessageKind.NOTE)
             .findFirst()
             .orElseThrow();
     assertTrue(niNote.text().contains("not installed"), niNote.text());
@@ -898,12 +905,12 @@ class ThreadTurnsTest {
         thread.id(),
         "msg-k2",
         "Second try",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
     assertTrue(
         bench.messages(bench.samId, thread.id()).stream()
-            .filter(m -> m.kind() == ThreadStore.MessageKind.NOTE)
+            .filter(m -> m.kind() == ThreadMessages.MessageKind.NOTE)
             .anyMatch(m -> m.text().contains("did not start")),
         "launch refusal becomes a note and unclaims");
 
@@ -913,7 +920,7 @@ class ThreadTurnsTest {
         thread.id(),
         "msg-k3",
         "Third try",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
     assertEquals(
@@ -935,7 +942,7 @@ class ThreadTurnsTest {
     bench.executor.quiesce();
     var signedOutNote =
         bench.messages(bench.tomId, tomThread.id()).stream()
-            .filter(m -> m.kind() == ThreadStore.MessageKind.NOTE)
+            .filter(m -> m.kind() == ThreadMessages.MessageKind.NOTE)
             .findFirst()
             .orElseThrow();
     assertEquals(
@@ -980,7 +987,7 @@ class ThreadTurnsTest {
 
       var note =
           bench.messages(bench.tomId, thread.id()).stream()
-              .filter(m -> m.kind() == ThreadStore.MessageKind.NOTE)
+              .filter(m -> m.kind() == ThreadMessages.MessageKind.NOTE)
               .findFirst()
               .orElseThrow();
       assertEquals(
@@ -995,13 +1002,13 @@ class ThreadTurnsTest {
           .store(bench.tomId, Harnesses.of("claude-code"), "work", "api-key", "fake-tom-key");
       bench
           .stores
-          .threads()
+          .messages()
           .postMessage(
               bench.tomId,
               thread.id(),
               "msg-k-key2",
               "Stored key now",
-              ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+              ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
               List.of());
       customTurns.posted(thread.id(), bench.tomId, false);
       bench.executor.quiesce();

@@ -27,13 +27,13 @@ public final class MessagingAccess {
       String channelId, long lastSeq, List<String> restrictedTo, String agent, boolean unread) {}
 
   record DirectAccess(
-      String agent, ThreadStore.Direct direct, boolean callerIsOwner, boolean ownerActs) {
+      String agent, ThreadAgents.Direct direct, boolean callerIsOwner, boolean ownerActs) {
 
     /** Whether the caller may direct the thread's agent under the one direction rule. */
     boolean mayDirect() {
       return agent != null
           && ownerActs
-          && (callerIsOwner || direct.effective(agent) == ThreadStore.Direct.PARTICIPANTS);
+          && (callerIsOwner || direct.effective(agent) == ThreadAgents.Direct.PARTICIPANTS);
     }
   }
 
@@ -280,7 +280,7 @@ public final class MessagingAccess {
         row ->
             new DirectAccess(
                 row.text(0),
-                ThreadStore.Direct.of(row.text(1)).orElseThrow(),
+                ThreadAgents.Direct.of(row.text(1)).orElseThrow(),
                 row.integer(2) != 0,
                 row.integer(3) != 0),
         threadId,

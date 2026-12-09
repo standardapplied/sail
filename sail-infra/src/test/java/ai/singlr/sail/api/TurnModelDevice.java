@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.store.MessagingLimits;
+import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.ThreadStore;
 import java.util.HashMap;
@@ -185,8 +186,8 @@ final class TurnModelDevice {
     assertEquals(getWire, localWire, when + " " + label + " GET /v1/threads/" + tid);
 
     var expectedMessages = new TreeMap<Long, Map<String, Object>>();
-    for (var msg : stores.threads().messages(personId, tid, null, 100).value().messages()) {
-      expectedMessages.put(msg.seq(), normalize(StreamLog.messageObject(msg)));
+    for (var msg : stores.messages().messages(personId, tid, null, 100).value().messages()) {
+      expectedMessages.put(msg.seq(), normalize(MessagingObjects.messageObject(msg)));
     }
     assertEquals(
         expectedMessages,
@@ -407,14 +408,14 @@ final class TurnModelDevice {
   @SuppressWarnings("unchecked")
   private long hydrateThread(MessagingRouter.Stores stores, ThreadTurns turns, String tid) {
     var positioned = stores.threads().thread(personId, tid);
-    var msgPos = stores.threads().messages(personId, tid, null, 100);
+    var msgPos = stores.messages().messages(personId, tid, null, 100);
     var thread = positioned.value();
-    var base = normalize(StreamLog.threadObject(thread, true));
+    var base = normalize(MessagingObjects.threadObject(thread, true));
     localThreads.put(tid, base);
 
     var msgs = new TreeMap<Long, Map<String, Object>>();
     for (var msg : msgPos.value().messages()) {
-      var normalized = normalize(StreamLog.messageObject(msg));
+      var normalized = normalize(MessagingObjects.messageObject(msg));
       msgs.put(msg.seq(), normalized);
       if (normalized.get("turn_id") instanceof String turnId
           && !"ask".equals(normalized.get("kind"))) {
@@ -461,7 +462,7 @@ final class TurnModelDevice {
   @SuppressWarnings("unchecked")
   private static Map<String, Object> threadWire(
       ThreadStore.Thread thread, Map<String, Object> turnExtra) {
-    var map = StreamLog.threadObject(thread, true);
+    var map = MessagingObjects.threadObject(thread, true);
     if (!turnExtra.isEmpty() && map.get("turn") instanceof Map<?, ?> rawTurn) {
       ((Map<String, Object>) rawTurn).putAll(turnExtra);
     }

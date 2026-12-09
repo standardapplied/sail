@@ -33,6 +33,8 @@ class MentionsTest {
   private FdeStore fdes;
   private ChannelStore channels;
   private ThreadStore threads;
+  private ThreadMessages threadMessages;
+  private ThreadAgents threadAgents;
   private String ada;
   private String bob;
   private String carol;
@@ -50,6 +52,8 @@ class MentionsTest {
     var log = new StreamLog(db, StreamLog.Listener.NONE);
     channels = new ChannelStore(db, log);
     threads = new ThreadStore(db, log);
+    threadMessages = new ThreadMessages(db, log);
+    threadAgents = new ThreadAgents(db, log);
     ada = fdes.add("ada", "Ada", "ada@example.com", "member").id();
     bob = fdes.add("bob", "Bob", "bob@example.com", "member").id();
     carol = fdes.add("carol", "Carol", "carol@example.com", "member").id();
@@ -88,12 +92,15 @@ class MentionsTest {
     assertFalse(ChannelAgents.ownerDirectsAlone(null));
 
     assertEquals(
-        ThreadStore.Direct.PARTICIPANTS, ThreadStore.Direct.PARTICIPANTS.effective("claude-code"));
+        ThreadAgents.Direct.PARTICIPANTS,
+        ThreadAgents.Direct.PARTICIPANTS.effective("claude-code"));
     assertEquals(
-        ThreadStore.Direct.PARTICIPANTS, ThreadStore.Direct.PARTICIPANTS.effective("antigravity"));
-    assertEquals(ThreadStore.Direct.OWNER, ThreadStore.Direct.PARTICIPANTS.effective("codex"));
-    assertEquals(ThreadStore.Direct.OWNER, ThreadStore.Direct.OWNER.effective("claude-code"));
-    assertEquals(ThreadStore.Direct.PARTICIPANTS, ThreadStore.Direct.PARTICIPANTS.effective(null));
+        ThreadAgents.Direct.PARTICIPANTS,
+        ThreadAgents.Direct.PARTICIPANTS.effective("antigravity"));
+    assertEquals(ThreadAgents.Direct.OWNER, ThreadAgents.Direct.PARTICIPANTS.effective("codex"));
+    assertEquals(ThreadAgents.Direct.OWNER, ThreadAgents.Direct.OWNER.effective("claude-code"));
+    assertEquals(
+        ThreadAgents.Direct.PARTICIPANTS, ThreadAgents.Direct.PARTICIPANTS.effective(null));
   }
 
   @Test
@@ -114,92 +121,102 @@ class MentionsTest {
         Why.TOO_MANY,
         "A message mentions at most 20 ids.",
         () ->
-            threads.postMessage(
-                ada, thread.id(), "m-too-many", "hi", ThreadStore.ReplyWhen.NOW, tooMany));
+            threadMessages.postMessage(
+                ada, thread.id(), "m-too-many", "hi", ThreadMessages.ReplyWhen.NOW, tooMany));
 
     assertMentionRefused(
         Why.UNKNOWN,
         "Mention 'bad/id' is unknown.",
         () ->
-            threads.postMessage(
-                ada, thread.id(), "m-bad-id", "hi", ThreadStore.ReplyWhen.NOW, List.of("bad/id")));
+            threadMessages.postMessage(
+                ada,
+                thread.id(),
+                "m-bad-id",
+                "hi",
+                ThreadMessages.ReplyWhen.NOW,
+                List.of("bad/id")));
 
     for (var malformed : List.of("a".repeat(65), bob + "," + carol, bob + "\0", "", " " + bob)) {
       assertMentionRefused(
           Why.UNKNOWN,
           "Mention '" + malformed + "' is unknown.",
           () ->
-              threads.postMessage(
-                  ada, thread.id(), "m-bad", "hi", ThreadStore.ReplyWhen.NOW, List.of(malformed)));
+              threadMessages.postMessage(
+                  ada,
+                  thread.id(),
+                  "m-bad",
+                  "hi",
+                  ThreadMessages.ReplyWhen.NOW,
+                  List.of(malformed)));
     }
 
     assertMentionRefused(
         Why.DUPLICATE,
         "Mention '" + bob + "' appears more than once.",
         () ->
-            threads.postMessage(
-                ada, thread.id(), "m-dup", "hi", ThreadStore.ReplyWhen.NOW, List.of(bob, bob)));
+            threadMessages.postMessage(
+                ada, thread.id(), "m-dup", "hi", ThreadMessages.ReplyWhen.NOW, List.of(bob, bob)));
 
     assertMentionRefused(
         Why.NOT_IN_CHANNEL,
         "Mention '" + outsider + "' is not in this channel.",
         () ->
-            threads.postMessage(
-                ada, thread.id(), "m-out", "hi", ThreadStore.ReplyWhen.NOW, List.of(outsider)));
+            threadMessages.postMessage(
+                ada, thread.id(), "m-out", "hi", ThreadMessages.ReplyWhen.NOW, List.of(outsider)));
 
     assertMentionRefused(
         Why.NOT_IN_CHANNEL,
         "Mention '" + carol + "' is not in this channel.",
         () ->
-            threads.postMessage(
-                ada, thread.id(), "m-left", "hi", ThreadStore.ReplyWhen.NOW, List.of(carol)));
+            threadMessages.postMessage(
+                ada, thread.id(), "m-left", "hi", ThreadMessages.ReplyWhen.NOW, List.of(carol)));
 
     assertMentionRefused(
         Why.UNKNOWN,
         "Mention '" + disabled + "' is unknown.",
         () ->
-            threads.postMessage(
+            threadMessages.postMessage(
                 ada,
                 thread.id(),
                 "m-disabled",
                 "hi",
-                ThreadStore.ReplyWhen.NOW,
+                ThreadMessages.ReplyWhen.NOW,
                 List.of(disabled)));
 
     assertMentionRefused(
         Why.NOT_IN_CHANNEL,
         "Mention 'antigravity' is not in this channel.",
         () ->
-            threads.postMessage(
+            threadMessages.postMessage(
                 ada,
                 thread.id(),
                 "m-unoffered-harness",
                 "hi",
-                ThreadStore.ReplyWhen.NOW,
+                ThreadMessages.ReplyWhen.NOW,
                 List.of("antigravity")));
 
     assertMentionRefused(
         Why.UNKNOWN,
         "Mention 'fde_nobody' is unknown.",
         () ->
-            threads.postMessage(
+            threadMessages.postMessage(
                 ada,
                 thread.id(),
                 "m-unknown",
                 "hi",
-                ThreadStore.ReplyWhen.NOW,
+                ThreadMessages.ReplyWhen.NOW,
                 List.of("fde_nobody")));
 
     assertMentionRefused(
         Why.TOO_MANY,
         "A message mentions at most one agent.",
         () ->
-            threads.postMessage(
+            threadMessages.postMessage(
                 ada,
                 thread.id(),
                 "m-two-agents",
                 "hi",
-                ThreadStore.ReplyWhen.NOW,
+                ThreadMessages.ReplyWhen.NOW,
                 List.of("claude-code", "codex")));
 
     assertEquals("unknown", Why.UNKNOWN.wire());
@@ -208,7 +225,8 @@ class MentionsTest {
     assertEquals("too_many", Why.TOO_MANY.wire());
 
     assertEquals(eventsBefore, ChannelStoreTest.eventCount(db));
-    assertEquals(1, threads.messages(ada, thread.id(), null, null).value().messages().size());
+    assertEquals(
+        1, threadMessages.messages(ada, thread.id(), null, null).value().messages().size());
   }
 
   @Test
@@ -225,13 +243,13 @@ class MentionsTest {
                 List.of(bob))
             .value();
     assertEquals(List.of(ada), secret.participants());
-    var stored = threads.messages(ada, secret.id(), null, null).value();
+    var stored = threadMessages.messages(ada, secret.id(), null, null).value();
     assertEquals(List.of(bob), stored.messages().getFirst().mentions());
 
     var posted =
-        threads
+        threadMessages
             .postMessage(
-                ada, secret.id(), "m2", "still private", ThreadStore.ReplyWhen.NOW, List.of(bob))
+                ada, secret.id(), "m2", "still private", ThreadMessages.ReplyWhen.NOW, List.of(bob))
             .value();
     assertEquals(List.of(bob), posted.mentions());
     assertEquals(List.of(ada), threads.thread(ada, secret.id()).value().participants());
@@ -249,16 +267,16 @@ class MentionsTest {
                 ada, channelId, "t1", "Work", "opening", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
     assertNull(thread.agent());
-    assertEquals(ThreadStore.Direct.PARTICIPANTS, thread.direct());
+    assertEquals(ThreadAgents.Direct.PARTICIPANTS, thread.direct());
 
     var eventsBeforeJoin = ChannelStoreTest.eventCount(db);
     var joinPost =
-        threads.postMessage(
+        threadMessages.postMessage(
             bob,
             thread.id(),
             "m-join",
             "please check",
-            ThreadStore.ReplyWhen.NOW,
+            ThreadMessages.ReplyWhen.NOW,
             List.of(ada, "claude-code"));
     assertTrue(joinPost.created());
     assertEquals(List.of(ada, "claude-code"), joinPost.value().mentions());
@@ -311,8 +329,8 @@ class MentionsTest {
     assertEquals(msgEvent.get("seq"), afterJoin.activity());
 
     var eventsBeforeSame = ChannelStoreTest.eventCount(db);
-    threads.postMessage(
-        bob, thread.id(), "m-same", "again", ThreadStore.ReplyWhen.NOW, List.of("claude-code"));
+    threadMessages.postMessage(
+        bob, thread.id(), "m-same", "again", ThreadMessages.ReplyWhen.NOW, List.of("claude-code"));
     assertEquals(
         eventsBeforeSame + 1,
         ChannelStoreTest.eventCount(db),
@@ -324,27 +342,28 @@ class MentionsTest {
         assertThrows(
                 MessagingConflictException.class,
                 () ->
-                    threads.postMessage(
+                    threadMessages.postMessage(
                         bob,
                         thread.id(),
                         "m-conflict",
                         "bring codex",
-                        ThreadStore.ReplyWhen.NOW,
+                        ThreadMessages.ReplyWhen.NOW,
                         List.of("codex")))
             .getMessage());
     assertEquals(eventsBeforeConflict, ChannelStoreTest.eventCount(db));
-    assertEquals(3, threads.messages(ada, thread.id(), null, null).value().messages().size());
+    assertEquals(
+        3, threadMessages.messages(ada, thread.id(), null, null).value().messages().size());
 
-    threads.removeAgent(ada, thread.id(), "claude-code");
+    threadAgents.removeAgent(ada, thread.id(), "claude-code");
     assertNull(threads.thread(ada, thread.id()).value().agent());
     var eventsBeforeRetry = ChannelStoreTest.eventCount(db);
     var retried =
-        threads.postMessage(
+        threadMessages.postMessage(
             bob,
             thread.id(),
             "m-join",
             "please check",
-            ThreadStore.ReplyWhen.NOW,
+            ThreadMessages.ReplyWhen.NOW,
             List.of(ada, "claude-code"));
     assertFalse(retried.created());
     assertEquals(joinPost.value(), retried.value());
@@ -353,16 +372,16 @@ class MentionsTest {
         threads.thread(ada, thread.id()).value().agent(),
         "a retried post never re-adds an agent the owner removed since");
 
-    threads.addAgent(ada, thread.id(), "codex");
+    threadAgents.addAgent(ada, thread.id(), "codex");
     assertEquals(
         joinPost.value(),
-        threads
+        threadMessages
             .postMessage(
                 bob,
                 thread.id(),
                 "m-join",
                 "please check",
-                ThreadStore.ReplyWhen.NOW,
+                ThreadMessages.ReplyWhen.NOW,
                 List.of(ada, "claude-code"))
             .value(),
         "a retried post is answered as it was even when another agent takes part now");
@@ -373,12 +392,12 @@ class MentionsTest {
         assertThrows(
                 MessagingConflictException.class,
                 () ->
-                    threads.postMessage(
+                    threadMessages.postMessage(
                         bob,
                         thread.id(),
                         "m-join",
                         "please check",
-                        ThreadStore.ReplyWhen.NOW,
+                        ThreadMessages.ReplyWhen.NOW,
                         List.of(ada)))
             .getMessage());
   }
@@ -397,7 +416,7 @@ class MentionsTest {
             List.of("codex", bob));
     assertTrue(created.created());
     assertEquals("codex", created.value().agent());
-    assertEquals(ThreadStore.Direct.PARTICIPANTS, created.value().direct());
+    assertEquals(ThreadAgents.Direct.PARTICIPANTS, created.value().direct());
     assertEquals(
         eventsBefore + 2,
         ChannelStoreTest.eventCount(db),
@@ -427,7 +446,7 @@ class MentionsTest {
         (Map<String, Object>) YamlUtil.parseMap((String) messageAdded.get("payload")).get("object");
     assertEquals(List.of("codex", bob), messageObj.get("mentions"));
 
-    threads.removeAgent(ada, created.value().id(), "codex");
+    threadAgents.removeAgent(ada, created.value().id(), "codex");
     var eventsBeforeReplay = ChannelStoreTest.eventCount(db);
     var replay =
         threads.createThread(
@@ -456,222 +475,6 @@ class MentionsTest {
                         ThreadStore.Visibility.CHANNEL,
                         List.of(bob)))
             .getMessage());
-  }
-
-  @Test
-  void addAgentRemoveAgentAndSetDirectEnforceOwnershipIdempotencyAndEvents() {
-    var thread =
-        threads
-            .createThread(
-                ada,
-                channelId,
-                "t-ops",
-                "Ops",
-                "open",
-                ThreadStore.Visibility.RESTRICTED,
-                List.of())
-            .value();
-    threads.addParticipant(ada, thread.id(), bob);
-    var activityBefore = threads.thread(ada, thread.id()).value().activity();
-
-    assertEquals(
-        "Agent 'antigravity' is not offered in this channel.",
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> threads.addAgent(bob, thread.id(), "antigravity"))
-            .getMessage());
-
-    var eventsBeforeAdd = ChannelStoreTest.eventCount(db);
-    var added = threads.addAgent(bob, thread.id(), "claude-code");
-    assertEquals("claude-code", added.value().agent());
-    assertEquals(activityBefore, added.value().activity(), "addAgent does not move activity");
-    assertEquals(eventsBeforeAdd + 1, ChannelStoreTest.eventCount(db));
-    assertEquals("thread.changed", ChannelStoreTest.readEvents(db).getLast().get("type"));
-
-    threads.addAgent(ada, thread.id(), "claude-code");
-    assertEquals(
-        eventsBeforeAdd + 1,
-        ChannelStoreTest.eventCount(db),
-        "adding the agent already present writes nothing");
-
-    assertEquals(
-        "The thread already has Claude Code taking part; its owner takes it out first.",
-        assertThrows(
-                MessagingConflictException.class, () -> threads.addAgent(ada, thread.id(), "codex"))
-            .getMessage());
-
-    assertEquals(
-        "Only the thread's owner takes its agent out.",
-        assertThrows(
-                MessagingRefusedException.class,
-                () -> threads.removeAgent(bob, thread.id(), "claude-code"))
-            .getMessage());
-    assertEquals(
-        "Only the thread's owner takes its agent out.",
-        assertThrows(
-                MessagingRefusedException.class,
-                () -> threads.removeAgent(bob, thread.id(), "not-present"))
-            .getMessage(),
-        "ownership is checked before anything about the agent");
-
-    var eventsBeforeDirect = ChannelStoreTest.eventCount(db);
-    assertEquals(
-        "Only the thread's owner says who directs its agent.",
-        assertThrows(
-                MessagingRefusedException.class,
-                () -> threads.setDirect(bob, thread.id(), ThreadStore.Direct.OWNER))
-            .getMessage());
-    assertEquals(
-        "Direct setting is required.",
-        assertThrows(
-                IllegalArgumentException.class, () -> threads.setDirect(ada, thread.id(), null))
-            .getMessage());
-
-    threads.setDirect(ada, thread.id(), ThreadStore.Direct.PARTICIPANTS);
-    assertEquals(eventsBeforeDirect, ChannelStoreTest.eventCount(db), "unchanged writes nothing");
-
-    var ownerOnly = threads.setDirect(ada, thread.id(), ThreadStore.Direct.OWNER);
-    assertEquals(ThreadStore.Direct.OWNER, ownerOnly.value().direct());
-    assertEquals(activityBefore, ownerOnly.value().activity(), "setDirect does not move activity");
-    assertEquals(eventsBeforeDirect + 1, ChannelStoreTest.eventCount(db));
-
-    var eventsBeforeRemove = ChannelStoreTest.eventCount(db);
-    var removedWrong = threads.removeAgent(ada, thread.id(), "codex");
-    assertEquals("claude-code", removedWrong.value().agent());
-    assertEquals(eventsBeforeRemove, ChannelStoreTest.eventCount(db));
-
-    var removed = threads.removeAgent(ada, thread.id(), "claude-code");
-    assertNull(removed.value().agent());
-    assertEquals(
-        ThreadStore.Direct.OWNER, removed.value().direct(), "direct survives agent removal");
-    assertEquals(activityBefore, removed.value().activity(), "removeAgent does not move activity");
-    assertEquals(eventsBeforeRemove + 1, ChannelStoreTest.eventCount(db));
-
-    threads.removeAgent(ada, thread.id(), "claude-code");
-    assertEquals(eventsBeforeRemove + 1, ChannelStoreTest.eventCount(db));
-
-    var backToParticipants = threads.setDirect(ada, thread.id(), ThreadStore.Direct.PARTICIPANTS);
-    assertNull(backToParticipants.value().agent());
-    assertEquals(ThreadStore.Direct.PARTICIPANTS, backToParticipants.value().direct());
-    var reAdded = threads.addAgent(ada, thread.id(), "claude-code");
-    assertEquals(ThreadStore.Direct.PARTICIPANTS, reAdded.value().direct());
-
-    assertEquals(
-        "Thread not found.",
-        assertThrows(
-                MessagingNotFoundException.class,
-                () -> threads.addAgent(carol, thread.id(), "claude-code"))
-            .getMessage());
-    assertEquals(
-        "Thread not found.",
-        assertThrows(
-                MessagingNotFoundException.class,
-                () -> threads.removeAgent(carol, thread.id(), "claude-code"))
-            .getMessage());
-    assertEquals(
-        "Thread not found.",
-        assertThrows(
-                MessagingNotFoundException.class,
-                () -> threads.setDirect(carol, thread.id(), ThreadStore.Direct.OWNER))
-            .getMessage());
-  }
-
-  @Test
-  void mayDirectHoldsAcrossTheFullTruthTable() {
-    var open =
-        threads
-            .createThread(
-                ada, channelId, "t-open", "Open", "hi", ThreadStore.Visibility.CHANNEL, List.of())
-            .value()
-            .id();
-    var secret =
-        threads
-            .createThread(
-                ada,
-                channelId,
-                "t-sec",
-                "Secret",
-                "shh",
-                ThreadStore.Visibility.RESTRICTED,
-                List.of())
-            .value()
-            .id();
-    threads.addParticipant(ada, secret, bob);
-
-    assertFalse(threads.mayDirect(ada, Ids.newId().toString()));
-
-    for (var agent : List.of("none", "claude-code", "codex")) {
-      for (var threadId : List.of(open, secret)) {
-        var current = threads.thread(ada, threadId).value().agent();
-        if (current != null) {
-          threads.removeAgent(ada, threadId, current);
-        }
-        if (!"none".equals(agent)) {
-          threads.addAgent(ada, threadId, agent);
-        }
-      }
-      for (var setting : List.of(ThreadStore.Direct.OWNER, ThreadStore.Direct.PARTICIPANTS)) {
-        threads.setDirect(ada, open, setting);
-        threads.setDirect(ada, secret, setting);
-        var hasAgent = !"none".equals(agent);
-        var effectiveParticipants =
-            "claude-code".equals(agent) && setting == ThreadStore.Direct.PARTICIPANTS;
-
-        assertEquals(hasAgent, threads.mayDirect(ada, open), agent + " " + setting + " ada open");
-        assertEquals(
-            effectiveParticipants,
-            threads.mayDirect(bob, open),
-            agent + " " + setting + " bob open");
-        assertFalse(threads.mayDirect(outsider, open), agent + " " + setting + " outsider open");
-
-        assertEquals(
-            hasAgent, threads.mayDirect(ada, secret), agent + " " + setting + " ada secret");
-        assertEquals(
-            effectiveParticipants,
-            threads.mayDirect(bob, secret),
-            agent + " " + setting + " bob secret");
-        assertFalse(
-            threads.mayDirect(carol, secret),
-            agent + " " + setting + " non-participant carol secret");
-        assertFalse(
-            threads.mayDirect(outsider, secret), agent + " " + setting + " outsider secret");
-      }
-    }
-
-    threads.removeAgent(ada, open, "codex");
-    threads.addAgent(ada, open, "claude-code");
-    threads.setDirect(ada, open, ThreadStore.Direct.PARTICIPANTS);
-    threads.removeAgent(ada, secret, "codex");
-    threads.addAgent(ada, secret, "claude-code");
-    threads.setDirect(ada, secret, ThreadStore.Direct.PARTICIPANTS);
-    assertTrue(threads.mayDirect(bob, secret));
-    assertTrue(threads.mayDirect(ada, open));
-    assertTrue(threads.mayDirect(bob, open));
-
-    channels.removeMember(ada, channelId, ada);
-    assertFalse(threads.mayDirect(ada, open), "owner left channel");
-    assertFalse(threads.mayDirect(bob, open), "nobody directs once owner left channel");
-
-    channels.addMember(bob, channelId, ada);
-    assertTrue(threads.mayDirect(ada, open));
-    assertTrue(threads.mayDirect(bob, open));
-    assertEquals("claude-code", threads.thread(bob, secret).value().agent());
-    assertFalse(
-        threads.mayDirect(bob, secret),
-        "an owner who left and came back takes no part in their restricted thread: nobody directs"
-            + " an agent whose owner cannot see what it is told");
-    assertFalse(threads.mayDirect(ada, secret));
-
-    db.execute("UPDATE fdes SET status = 'disabled' WHERE id = ?", ada);
-    assertFalse(threads.mayDirect(ada, open), "disabled owner cannot direct");
-    assertFalse(threads.mayDirect(bob, open), "nobody directs once owner is disabled on roster");
-
-    db.execute("UPDATE fdes SET status = 'active' WHERE id = ?", ada);
-    assertTrue(threads.mayDirect(bob, open));
-
-    fdes.remove(ada);
-    assertFalse(threads.mayDirect(ada, open), "removed owner cannot direct");
-    assertFalse(threads.mayDirect(bob, open), "nobody directs once owner is removed from roster");
   }
 
   private static void assertMentionRefused(Why expectedWhy, String expectedMessage, Runnable call) {

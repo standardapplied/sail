@@ -7,6 +7,8 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.store.MessagingLimits;
+import ai.singlr.sail.store.ThreadAgents;
+import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -46,7 +48,7 @@ final class MessagingRequest {
   record ReadThread(long seq) {}
 
   record PostMessage(
-      String clientId, String text, ThreadStore.ReplyWhen when, List<String> mentions) {}
+      String clientId, String text, ThreadMessages.ReplyWhen when, List<String> mentions) {}
 
   record AnswerAsk(String clientId, ChatWire.Reply reply) {}
 
@@ -103,7 +105,7 @@ final class MessagingRequest {
     if (!(whenRaw instanceof String word)) {
       throw invalidWhen();
     }
-    var when = ThreadStore.ReplyWhen.of(word).orElseThrow(MessagingRequest::invalidWhen);
+    var when = ThreadMessages.ReplyWhen.of(word).orElseThrow(MessagingRequest::invalidWhen);
     return new PostMessage(clientId, text, when, optionalStringList(body, "mentions"));
   }
 
@@ -115,13 +117,13 @@ final class MessagingRequest {
     return new AnswerAsk(clientId, ChatAnswers.reply(replyBody));
   }
 
-  static ThreadStore.Direct direct(Map<String, Object> body) {
+  static ThreadAgents.Direct direct(Map<String, Object> body) {
     rejectUnknown(body, DIRECT_FIELDS);
     var raw = body.get("direct");
     if (!(raw instanceof String word)) {
       throw invalidDirect();
     }
-    return ThreadStore.Direct.of(word).orElseThrow(MessagingRequest::invalidDirect);
+    return ThreadAgents.Direct.of(word).orElseThrow(MessagingRequest::invalidDirect);
   }
 
   static Integer limit(Map<String, String> query) {

@@ -16,6 +16,7 @@ import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.HostToken;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import com.sun.net.httpserver.HttpServer;
 import java.io.BufferedReader;
@@ -412,13 +413,13 @@ class StreamHandlerTest {
 
         fixture
             .stores()
-            .threads()
+            .messages()
             .postMessage(
                 ada.id(),
                 thread.id(),
                 "m-secret",
                 "after revoke",
-                ThreadStore.ReplyWhen.NOW,
+                ThreadMessages.ReplyWhen.NOW,
                 List.of());
 
         bobTokenStream.awaitEnd(WAIT);
@@ -509,9 +510,14 @@ class StreamHandlerTest {
         for (var i = 0; i < 20; i++) {
           fixture
               .stores()
-              .threads()
+              .messages()
               .postMessage(
-                  ada.id(), thread.id(), "m" + i, "secret", ThreadStore.ReplyWhen.NOW, List.of());
+                  ada.id(),
+                  thread.id(),
+                  "m" + i,
+                  "secret",
+                  ThreadMessages.ReplyWhen.NOW,
+                  List.of());
         }
 
         bobByToken.awaitEnd(WAIT);
@@ -540,9 +546,14 @@ class StreamHandlerTest {
         fixture.tokens().revoke("tok-carol");
         fixture
             .stores()
-            .threads()
+            .messages()
             .postMessage(
-                ada.id(), thread.id(), "last", "for carol", ThreadStore.ReplyWhen.NOW, List.of());
+                ada.id(),
+                thread.id(),
+                "last",
+                "for carol",
+                ThreadMessages.ReplyWhen.NOW,
+                List.of());
 
         carolByToken.awaitEnd(WAIT);
         assertEquals("message.added", carolBySession.nextFrame(WAIT).json().get("type"));
@@ -891,9 +902,14 @@ class StreamHandlerTest {
         for (var i = 0; i < total; i++) {
           fixture
               .stores()
-              .threads()
+              .messages()
               .postMessage(
-                  ada.id(), thread.id(), "f-" + i, bigText, ThreadStore.ReplyWhen.NOW, List.of());
+                  ada.id(),
+                  thread.id(),
+                  "f-" + i,
+                  bigText,
+                  ThreadMessages.ReplyWhen.NOW,
+                  List.of());
           var frame = fast.nextFrame(WAIT);
           assertEquals("change", frame.event());
           fastSeqs.add(Long.parseLong(frame.id()));
@@ -961,13 +977,13 @@ class StreamHandlerTest {
                   for (var i = 0; i < count; i++) {
                     fixture
                         .stores()
-                        .threads()
+                        .messages()
                         .postMessage(
                             ada.id(),
                             thread.id(),
                             "b-" + i,
                             "msg " + i,
-                            ThreadStore.ReplyWhen.NOW,
+                            ThreadMessages.ReplyWhen.NOW,
                             List.of());
                   }
                   return null;
@@ -1030,9 +1046,9 @@ class StreamHandlerTest {
 
         fixture
             .stores()
-            .threads()
+            .messages()
             .postMessage(
-                ada.id(), thread.id(), "m2", "prompt", ThreadStore.ReplyWhen.NOW, List.of());
+                ada.id(), thread.id(), "m2", "prompt", ThreadMessages.ReplyWhen.NOW, List.of());
         var words = TurnWordsTest.unwindowed(fixture.stores(), thread.id(), "turn-1");
         words.say("thinking...");
         words.flush();

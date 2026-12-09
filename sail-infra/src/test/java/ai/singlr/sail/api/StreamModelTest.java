@@ -20,6 +20,8 @@ import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.ThreadAgents;
+import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -64,6 +66,8 @@ class StreamModelTest {
   private StreamLog log;
   private ChannelStore channels;
   private ThreadStore threads;
+  private ThreadMessages threadMessages;
+  private ThreadAgents threadAgents;
   private Clock savedClock;
   private int world;
 
@@ -79,6 +83,8 @@ class StreamModelTest {
     log = new StreamLog(db, hub);
     channels = new ChannelStore(db, log);
     threads = new ThreadStore(db, log);
+    threadMessages = new ThreadMessages(db, log);
+    threadAgents = new ThreadAgents(db, log);
   }
 
   @AfterEach
@@ -847,8 +853,8 @@ class StreamModelTest {
               + threadIds.indexOf(pair.thread())
               + " mentions "
               + mentions);
-      threads.postMessage(
-          pair.person(), pair.thread(), cid, "Msg " + cid, ThreadStore.ReplyWhen.NOW, mentions);
+      threadMessages.postMessage(
+          pair.person(), pair.thread(), cid, "Msg " + cid, ThreadMessages.ReplyWhen.NOW, mentions);
       lengths.merge(pair.thread(), 1L, Long::sum);
     }
 
@@ -868,7 +874,7 @@ class StreamModelTest {
               + agent
               + " to th "
               + threadIds.indexOf(pair.thread()));
-      threads.addAgent(pair.person(), pair.thread(), agent);
+      threadAgents.addAgent(pair.person(), pair.thread(), agent);
       agents.put(pair.thread(), agent);
     }
 
@@ -891,7 +897,7 @@ class StreamModelTest {
               + agent
               + " from th "
               + threadIds.indexOf(pair.thread()));
-      threads.removeAgent(pair.person(), pair.thread(), agent);
+      threadAgents.removeAgent(pair.person(), pair.thread(), agent);
       agents.remove(pair.thread());
     }
 
@@ -905,14 +911,14 @@ class StreamModelTest {
       }
       var pair = pick(random, owned);
       var direct =
-          random.nextBoolean() ? ThreadStore.Direct.OWNER : ThreadStore.Direct.PARTICIPANTS;
+          random.nextBoolean() ? ThreadAgents.Direct.OWNER : ThreadAgents.Direct.PARTICIPANTS;
       ops.add(
           label(pair.person())
               + " setDirect "
               + direct.wire()
               + " on th "
               + threadIds.indexOf(pair.thread()));
-      threads.setDirect(pair.person(), pair.thread(), direct);
+      threadAgents.setDirect(pair.person(), pair.thread(), direct);
     }
 
     private void sayWords(Random random) {

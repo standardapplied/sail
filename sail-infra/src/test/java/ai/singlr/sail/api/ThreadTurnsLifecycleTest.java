@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.LiveStream;
 import ai.singlr.sail.identity.Acting;
-import ai.singlr.sail.store.ThreadStore;
+import ai.singlr.sail.store.ThreadMessages;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -75,7 +75,7 @@ class ThreadTurnsLifecycleTest {
         thread.id(),
         "msg-l1-wait",
         "Waiting across restart",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
 
@@ -93,7 +93,7 @@ class ThreadTurnsLifecycleTest {
           msgsBeforeRecover.stream()
               .anyMatch(
                   m ->
-                      m.kind() == ThreadStore.MessageKind.TEXT
+                      m.kind() == ThreadMessages.MessageKind.TEXT
                           && "claude-code".equals(m.authorId())
                           && Long.valueOf(1L).equals(m.turn())),
           "agent text before restart is kept");
@@ -101,14 +101,14 @@ class ThreadTurnsLifecycleTest {
           msgsBeforeRecover.stream()
               .anyMatch(
                   m ->
-                      m.kind() == ThreadStore.MessageKind.STEPS
+                      m.kind() == ThreadMessages.MessageKind.STEPS
                           && Long.valueOf(1L).equals(m.steps())),
           "tool steps before restart are kept");
       assertTrue(
           msgsBeforeRecover.stream()
               .anyMatch(
                   m ->
-                      m.kind() == ThreadStore.MessageKind.NOTE
+                      m.kind() == ThreadMessages.MessageKind.NOTE
                           && ChatHost.RESTARTED.equals(m.text())),
           "restart note carries ChatHost.RESTARTED");
 
@@ -128,16 +128,16 @@ class ThreadTurnsLifecycleTest {
     var thread =
         bench.createThread(
             bench.samId, bench.acmeChannel.id(), "th-l2", "Unsent claim", "Before", List.of());
-    bench.stores.threads().addAgent(bench.samId, thread.id(), "claude-code");
+    bench.stores.agents().addAgent(bench.samId, thread.id(), "claude-code");
     bench
         .stores
-        .threads()
+        .messages()
         .postMessage(
             bench.samId,
             thread.id(),
             "msg-l2-1",
             "Hand me once",
-            ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+            ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
             List.of());
     var session =
         bench
@@ -153,16 +153,16 @@ class ThreadTurnsLifecycleTest {
     var sentThread =
         bench.createThread(
             bench.samId, bench.acmeChannel.id(), "th-l2-sent", "Sent claim", "Before", List.of());
-    bench.stores.threads().addAgent(bench.samId, sentThread.id(), "claude-code");
+    bench.stores.agents().addAgent(bench.samId, sentThread.id(), "claude-code");
     bench
         .stores
-        .threads()
+        .messages()
         .postMessage(
             bench.samId,
             sentThread.id(),
             "msg-l2-2",
             "Already logged in chat",
-            ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+            ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
             List.of());
     var sentSession =
         bench
@@ -215,16 +215,16 @@ class ThreadTurnsLifecycleTest {
     var thread =
         bench.createThread(
             bench.samId, bench.acmeChannel.id(), "th-held", "Held", "Before", List.of());
-    bench.stores.threads().addAgent(bench.samId, thread.id(), "claude-code");
+    bench.stores.agents().addAgent(bench.samId, thread.id(), "claude-code");
     bench
         .stores
-        .threads()
+        .messages()
         .postMessage(
             bench.samId,
             thread.id(),
             "held-1",
             "Still with its process",
-            ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+            ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
             List.of());
     var session =
         bench
@@ -271,7 +271,7 @@ class ThreadTurnsLifecycleTest {
         thread.id(),
         "swap-m2",
         "Again",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
 
@@ -302,7 +302,7 @@ class ThreadTurnsLifecycleTest {
     var firstSession = bench.chat.store.openForThread(thread.id()).orElseThrow().id();
     var firstFake = bench.chat.says(INIT, TEXT_STARTS, TEXT);
 
-    bench.stores.threads().removeAgent(bench.samId, thread.id(), "claude-code");
+    bench.stores.agents().removeAgent(bench.samId, thread.id(), "claude-code");
     bench.turns.settle();
     bench.executor.quiesce();
     over(firstFake);
@@ -315,18 +315,18 @@ class ThreadTurnsLifecycleTest {
         thread.id(),
         "msg-l3-between",
         "While no agent",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
     assertEquals(1, bench.chat.processes.starts.size());
 
-    bench.stores.threads().addAgent(bench.samId, thread.id(), "claude-code");
+    bench.stores.agents().addAgent(bench.samId, thread.id(), "claude-code");
     bench.post(
         bench.samId,
         thread.id(),
         "msg-l3-after",
         "After re-add",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
 
@@ -363,7 +363,7 @@ class ThreadTurnsLifecycleTest {
         thread.id(),
         "msg-l4-tom",
         "Still here",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
     assertEquals(1, bench.chat.processes.starts.size(), "no later message starts anything");
@@ -393,7 +393,7 @@ class ThreadTurnsLifecycleTest {
         thread.id(),
         "msg-l5a-tom",
         "Anyone?",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
     assertEquals(1, bench.chat.processes.starts.size());
@@ -429,7 +429,7 @@ class ThreadTurnsLifecycleTest {
         thread.id(),
         "msg-l5b-tom",
         "After sweep",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
     assertEquals(1, bench.chat.processes.starts.size());
@@ -462,7 +462,7 @@ class ThreadTurnsLifecycleTest {
         thread.id(),
         "msg-l6-tom",
         "After disable",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
     assertEquals(1, bench.chat.processes.starts.size());
@@ -495,7 +495,7 @@ class ThreadTurnsLifecycleTest {
         bench.messages(bench.samId, thread.id()).stream()
             .anyMatch(
                 m ->
-                    m.kind() == ThreadStore.MessageKind.NOTE
+                    m.kind() == ThreadMessages.MessageKind.NOTE
                         && m.text().contains("process ended before its turn did")));
 
     var stoppedWs =
@@ -509,7 +509,7 @@ class ThreadTurnsLifecycleTest {
         thread.id(),
         "msg-l7-next",
         "Restart workspace",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
 
@@ -544,14 +544,16 @@ class ThreadTurnsLifecycleTest {
     assertTrue(
         bench.messages(bench.samId, thread.id()).stream()
             .anyMatch(
-                m -> m.kind() == ThreadStore.MessageKind.NOTE && m.text().contains("exit code 1")));
+                m ->
+                    m.kind() == ThreadMessages.MessageKind.NOTE
+                        && m.text().contains("exit code 1")));
 
     bench.post(
         bench.samId,
         thread.id(),
         "msg-l8-next",
         "Try again",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
     assertEquals(2, bench.chat.processes.starts.size());
@@ -565,12 +567,12 @@ class ThreadTurnsLifecycleTest {
     var thread =
         bench.createThread(
             bench.samId, bench.acmeChannel.id(), "th-l9", "Dedup", "Opening", List.of());
-    bench.stores.threads().addAgent(bench.samId, thread.id(), "claude-code");
+    bench.stores.agents().addAgent(bench.samId, thread.id(), "claude-code");
 
     bench.post(
-        bench.samId, thread.id(), "dup-id", "Send once", ThreadStore.ReplyWhen.NOW, List.of());
+        bench.samId, thread.id(), "dup-id", "Send once", ThreadMessages.ReplyWhen.NOW, List.of());
     bench.post(
-        bench.samId, thread.id(), "dup-id", "Send once", ThreadStore.ReplyWhen.NOW, List.of());
+        bench.samId, thread.id(), "dup-id", "Send once", ThreadMessages.ReplyWhen.NOW, List.of());
     bench.executor.quiesce();
 
     assertEquals(1, bench.chat.processes.starts.size());
@@ -583,7 +585,7 @@ class ThreadTurnsLifecycleTest {
     var thread =
         bench.createThread(
             bench.samId, bench.acmeChannel.id(), "th-stop", "Stopping", "Start", List.of());
-    bench.stores.threads().addAgent(bench.samId, thread.id(), "claude-code");
+    bench.stores.agents().addAgent(bench.samId, thread.id(), "claude-code");
     bench.turns.close();
 
     bench.post(
@@ -591,13 +593,13 @@ class ThreadTurnsLifecycleTest {
         thread.id(),
         "stop-m1",
         "After the stop",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
 
     assertEquals(0, bench.chat.processes.starts.size());
     assertEquals(0, bench.chat.chats());
-    assertEquals(List.of(thread.id()), bench.turnStore.waitingThreads());
+    assertEquals(List.of(thread.id()), bench.turnStore.unsettled().waitingThreads());
   }
 
   @Test
@@ -626,7 +628,7 @@ class ThreadTurnsLifecycleTest {
       var thread =
           bench.createThread(
               bench.samId, bench.acmeChannel.id(), "th-l10", "Concurrent", "Start", List.of());
-      bench.stores.threads().addAgent(bench.samId, thread.id(), "claude-code");
+      bench.stores.agents().addAgent(bench.samId, thread.id(), "claude-code");
       var go = new CountDownLatch(1);
       var posts =
           List.of(
@@ -670,13 +672,13 @@ class ThreadTurnsLifecycleTest {
               }
               bench
                   .stores
-                  .threads()
+                  .messages()
                   .postMessage(
                       personId,
                       threadId,
                       clientId,
                       text,
-                      ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+                      ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
                       List.of());
               turns.posted(threadId, personId, false);
             });
@@ -744,7 +746,7 @@ class ThreadTurnsLifecycleTest {
         thread.id(),
         "msg-l11-next",
         "Fresh start",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
     var newSession = bench.chat.store.openForThread(thread.id()).orElseThrow().id();

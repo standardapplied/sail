@@ -18,6 +18,7 @@ import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -42,6 +43,7 @@ class TurnWordsTest {
   private StreamLog log;
   private ChannelStore channels;
   private ThreadStore threads;
+  private ThreadMessages threadMessages;
   private String ada;
   private String bob;
   private String carol;
@@ -56,6 +58,7 @@ class TurnWordsTest {
     log = new StreamLog(db, hub);
     channels = new ChannelStore(db, log);
     threads = new ThreadStore(db, log);
+    threadMessages = new ThreadMessages(db, log);
     ada = fdes.add("ada", "Ada", "ada@example.com", "member").id();
     bob = fdes.add("bob", "Bob", "bob@example.com", "member").id();
     carol = fdes.add("carol", "Carol", "carol@example.com", "member").id();
@@ -190,6 +193,7 @@ class TurnWordsTest {
     var smallLog = new StreamLog(db, smallHub);
     var smallChannels = new ChannelStore(db, smallLog);
     var smallThreads = new ThreadStore(db, smallLog);
+    var smallMessages = new ThreadMessages(db, smallLog);
 
     var ch = smallChannels.createChannel(ada, "c-shed", "shed").value();
     var thread =
@@ -215,10 +219,10 @@ class TurnWordsTest {
       words.say("w" + i);
       words.flush();
     }
-    smallThreads.postMessage(
-        ada, thread.id(), "m2", "durable 1", ThreadStore.ReplyWhen.NOW, List.of());
-    smallThreads.postMessage(
-        ada, thread.id(), "m3", "durable 2", ThreadStore.ReplyWhen.NOW, List.of());
+    smallMessages.postMessage(
+        ada, thread.id(), "m2", "durable 1", ThreadMessages.ReplyWhen.NOW, List.of());
+    smallMessages.postMessage(
+        ada, thread.id(), "m3", "durable 2", ThreadMessages.ReplyWhen.NOW, List.of());
 
     var batch = StreamHubTest.next(conn).orElseThrow();
     assertEquals(5, batch.size(), "2 durable changes first, then the 3 retained words");
@@ -414,7 +418,8 @@ class TurnWordsTest {
             .createThread(
                 ada, ch.id(), "t1", "Catchup", "first", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
-    threads.postMessage(ada, thread.id(), "m2", "second", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, thread.id(), "m2", "second", ThreadMessages.ReplyWhen.NOW, List.of());
 
     var conn = hub.open(log, ada, CREDENTIAL, Optional.of("0")).connection();
     var clock = new ManualClock(Instant.parse("2026-12-08T10:00:00Z"), Duration.ofMinutes(1));

@@ -23,6 +23,8 @@ import ai.singlr.sail.store.AskStore;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.ThreadAgents;
+import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import java.io.IOException;
 import java.net.http.HttpResponse;
@@ -125,7 +127,7 @@ class ThreadAsksTest {
           threadId,
           "m-wait",
           "hold on",
-          ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+          ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
           List.of());
       bench.executor.quiesce();
       assertEquals(writtenBefore, fake.written.size());
@@ -390,7 +392,7 @@ class ThreadAsksTest {
       assertEquals(403, refused.statusCode());
       assertEquals("Only Sam answers this.", errorMessage(refused));
     }
-    bench.stores.threads().setDirect(bench.samId, openThread, ThreadStore.Direct.OWNER);
+    bench.stores.agents().setDirect(bench.samId, openThread, ThreadAgents.Direct.OWNER);
     var memberRefused =
         answerAsk(openThread, askId, "tom", Map.of("client_id", "c-tom-mem", "decision", "allow"));
     assertEquals(403, memberRefused.statusCode());
@@ -512,7 +514,7 @@ class ThreadAsksTest {
               threadId,
               "m-now",
               "stop and pivot",
-              ThreadStore.ReplyWhen.NOW,
+              ThreadMessages.ReplyWhen.NOW,
               List.of());
           bench.executor.quiesce();
           fake.says(STOPS);

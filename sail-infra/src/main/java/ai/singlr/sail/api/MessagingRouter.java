@@ -15,6 +15,8 @@ import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.ThreadAgents;
+import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
@@ -50,6 +52,8 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       StreamHub hub,
       ChannelStore channels,
       ThreadStore threads,
+      ThreadMessages messages,
+      ThreadAgents agents,
       InstantSource clock) {
 
     private static final InstantSource SYSTEM_CLOCK = InstantSource.system();
@@ -60,6 +64,8 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       Objects.requireNonNull(hub, "hub");
       Objects.requireNonNull(channels, "channels");
       Objects.requireNonNull(threads, "threads");
+      Objects.requireNonNull(messages, "messages");
+      Objects.requireNonNull(agents, "agents");
       Objects.requireNonNull(clock, "clock");
     }
 
@@ -74,7 +80,14 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       db.streamListener(hub);
       var log = new StreamLog(db, hub);
       return new Stores(
-          new FdeStore(db), log, hub, new ChannelStore(db, log), new ThreadStore(db, log), clock);
+          new FdeStore(db),
+          log,
+          hub,
+          new ChannelStore(db, log),
+          new ThreadStore(db, log),
+          new ThreadMessages(db, log),
+          new ThreadAgents(db, log),
+          clock);
     }
   }
 
@@ -94,7 +107,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
 
     ThreadTurns.Steps steps(String personId, String threadId, String messageId, long after);
 
-    ChannelStore.Flagged<Created<ThreadStore.Message>> answer(
+    ChannelStore.Flagged<Created<ThreadMessages.Message>> answer(
         String personId, String threadId, String messageId, String clientId, ChatWire.Reply reply);
 
     static Turns none(Stores stores) {
@@ -117,7 +130,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
 
     @Override
     public Positioned<ThreadStore.Thread> interrupt(String personId, String threadId) {
-      return TurnRunner.authorizeInterrupt(stores.threads(), personId, threadId);
+      return TurnRunner.authorizeInterrupt(stores, personId, threadId);
     }
 
     @Override
@@ -132,7 +145,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
     }
 
     @Override
-    public ChannelStore.Flagged<Created<ThreadStore.Message>> answer(
+    public ChannelStore.Flagged<Created<ThreadMessages.Message>> answer(
         String personId, String threadId, String messageId, String clientId, ChatWire.Reply reply) {
       stores.threads().thread(personId, threadId);
       throw MessagingNotFoundException.ask();

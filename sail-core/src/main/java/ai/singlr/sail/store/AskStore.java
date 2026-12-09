@@ -50,7 +50,7 @@ public final class AskStore {
 
   private record AskRow(String detail, String session, String ownerName) {}
 
-  private record AskMessageRow(ThreadStore.Message message, String ownerName) {}
+  private record AskMessageRow(ThreadMessages.Message message, String ownerName) {}
 
   static final String OPEN_TURN_BY_SESSION_SQL =
       """
@@ -183,7 +183,7 @@ public final class AskStore {
    * Records one {@code ask} message for {@code session}'s open turn through {@link
    * MessageWrite#into}; writes nothing and returns empty when {@code session} has no open turn.
    */
-  public Optional<ThreadStore.Message> asked(
+  public Optional<ThreadMessages.Message> asked(
       String session,
       String requestId,
       String question,
@@ -209,14 +209,14 @@ public final class AskStore {
           var detail =
               AskDetail.askJson(open.ownerId(), requestId, question, options, requestFields);
           var message =
-              new ThreadStore.Message(
+              new ThreadMessages.Message(
                   new MessageId(open.threadId(), nextSeq),
                   Ids.newId().toString(),
                   open.threadId(),
                   nextSeq,
                   open.agent(),
                   at,
-                  ThreadStore.MessageKind.ASK,
+                  ThreadMessages.MessageKind.ASK,
                   null,
                   List.of(),
                   null,
@@ -251,7 +251,7 @@ public final class AskStore {
           var asked =
               db.query(
                   FIND_OPEN_ASK_BY_REQUEST_SQL,
-                  ThreadStore::mapMessage,
+                  ThreadMessages::mapMessage,
                   open.threadId(),
                   open.handedTo(),
                   open.turn(),
@@ -270,7 +270,7 @@ public final class AskStore {
       OpenTurn open, String requestId, StreamLog.Audience audience, Instant at) {
     db.query(
             FIND_OPEN_ASK_BY_REQUEST_SQL,
-            ThreadStore::mapMessage,
+            ThreadMessages::mapMessage,
             open.threadId(),
             open.handedTo(),
             open.turn(),
@@ -339,7 +339,7 @@ public final class AskStore {
       String words,
       Instant at) {
     var openAsks =
-        db.query(OPEN_ASKS_OF_TURN_SQL, ThreadStore::mapMessage, threadId, handedTo, turn);
+        db.query(OPEN_ASKS_OF_TURN_SQL, ThreadMessages::mapMessage, threadId, handedTo, turn);
     for (var ask : openAsks) {
       withdrawOne(ask, audience, words, at);
     }
@@ -385,7 +385,7 @@ public final class AskStore {
    * target ask and reply match, throws {@link MessagingConflictException} when used for another
    * message or body, and returns empty when {@code clientId} has not been used.
    */
-  public Optional<Created<ThreadStore.Message>> priorAnswer(
+  public Optional<Created<ThreadMessages.Message>> priorAnswer(
       String personId, String threadId, long askSeq, String clientId, ChatWire.Reply reply) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);
@@ -402,7 +402,7 @@ public final class AskStore {
    * person's read state via {@link MessageWrite#markReadByAuthor}, sets {@code detail.ask.answered}
    * on the ask and appends one shared {@code message.changed} after the {@code message.added}.
    */
-  public Created<ThreadStore.Message> answered(
+  public Created<ThreadMessages.Message> answered(
       String personId,
       String threadId,
       long askSeq,
@@ -427,7 +427,7 @@ public final class AskStore {
           var row =
               db.queryOne(
                       ASK_FOR_ANSWER_SQL,
-                      r -> new AskMessageRow(ThreadStore.mapMessage(r), r.text(14)),
+                      r -> new AskMessageRow(ThreadMessages.mapMessage(r), r.text(14)),
                       threadId,
                       askSeq)
                   .orElseThrow(MessagingNotFoundException::ask);
@@ -444,14 +444,14 @@ public final class AskStore {
           var nextSeq = threadAccess.lastSeq() + 1L;
           var answerId = new MessageId(threadId, nextSeq);
           var answerMessage =
-              new ThreadStore.Message(
+              new ThreadMessages.Message(
                   answerId,
                   clientId,
                   threadId,
                   nextSeq,
                   personId,
                   at,
-                  ThreadStore.MessageKind.ANSWER,
+                  ThreadMessages.MessageKind.ANSWER,
                   null,
                   List.of(),
                   null,
@@ -474,7 +474,7 @@ public final class AskStore {
           streamLog.append(
               audience,
               StreamLog.EventType.MESSAGE_CHANGED,
-              StreamLog.messageObject(updatedAsk),
+              MessagingObjects.messageObject(updatedAsk),
               at);
           if (threadAccess.unread()) {
             MessageWrite.tellAuthorsDevicesTheyRead(access, streamLog, personId, threadId, at);
@@ -483,12 +483,12 @@ public final class AskStore {
         });
   }
 
-  private Optional<Created<ThreadStore.Message>> checkExistingClientId(
+  private Optional<Created<ThreadMessages.Message>> checkExistingClientId(
       String personId, String threadId, String clientId, String expectedDetail) {
     var existing =
         db.queryOne(
-            ThreadStore.FIND_MESSAGE_BY_CLIENT_ID_SQL,
-            ThreadStore::mapMessage,
+            ThreadMessages.FIND_MESSAGE_BY_CLIENT_ID_SQL,
+            ThreadMessages::mapMessage,
             threadId,
             personId,
             clientId);
@@ -496,7 +496,7 @@ public final class AskStore {
       return Optional.empty();
     }
     var prior = existing.get();
-    if (prior.kind() == ThreadStore.MessageKind.ANSWER
+    if (prior.kind() == ThreadMessages.MessageKind.ANSWER
         && Objects.equals(prior.detail(), expectedDetail)) {
       return Optional.of(new Created<>(prior, false, streamLog.position()));
     }
@@ -521,13 +521,13 @@ public final class AskStore {
         .orElse(null);
   }
 
-  private ThreadStore.Message withdrawOne(
-      ThreadStore.Message ask, StreamLog.Audience audience, String words, Instant at) {
+  private ThreadMessages.Message withdrawOne(
+      ThreadMessages.Message ask, StreamLog.Audience audience, String words, Instant at) {
     var updatedDetail = AskDetail.withWithdrawn(ask.detail(), words);
     db.execute(UPDATE_DETAIL_SQL, updatedDetail, ask.threadId(), ask.seq());
     var updated = AskDetail.withDetail(ask, updatedDetail);
     streamLog.append(
-        audience, StreamLog.EventType.MESSAGE_CHANGED, StreamLog.messageObject(updated), at);
+        audience, StreamLog.EventType.MESSAGE_CHANGED, MessagingObjects.messageObject(updated), at);
     return updated;
   }
 }

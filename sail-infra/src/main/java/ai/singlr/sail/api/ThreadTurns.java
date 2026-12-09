@@ -11,6 +11,7 @@ import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.Created;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.Sqlite;
+import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TurnStore;
 import java.time.Duration;
@@ -149,7 +150,7 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
 
   @Override
   public Positioned<ThreadStore.Thread> interrupt(String personId, String threadId) {
-    var thread = TurnRunner.authorizeInterrupt(stores.threads(), personId, threadId);
+    var thread = TurnRunner.authorizeInterrupt(stores, personId, threadId);
     if (thread.value().agent() != null) {
       executor.execute(() -> runner.stop(personId, threadId));
     }
@@ -167,7 +168,7 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
   }
 
   @Override
-  public ChannelStore.Flagged<Created<ThreadStore.Message>> answer(
+  public ChannelStore.Flagged<Created<ThreadMessages.Message>> answer(
       String personId, String threadId, String messageId, String clientId, ChatWire.Reply reply) {
     return asks.answer(personId, threadId, messageId, clientId, reply);
   }

@@ -66,8 +66,8 @@ final class AskDetail {
     return new Parsed(to, requestId, answered, withdrawn);
   }
 
-  static ThreadStore.Message withDetail(ThreadStore.Message message, String detail) {
-    return new ThreadStore.Message(
+  static ThreadMessages.Message withDetail(ThreadMessages.Message message, String detail) {
+    return new ThreadMessages.Message(
         message.id(),
         message.clientId(),
         message.threadId(),

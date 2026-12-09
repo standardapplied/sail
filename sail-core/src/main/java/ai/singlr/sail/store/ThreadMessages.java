@@ -1,0 +1,343 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.store;
+
+import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.common.Strings;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * A thread's messages over SQLite: a page of them as their reader sees the thread, a person's post,
+ * and what Sail itself says in a thread outside any turn. Every write runs in one {@code BEGIN
+ * IMMEDIATE} transaction and goes through {@link MessageWrite#into}, as an agent's turn ({@link
+ * TurnStore}) and an ask ({@link AskStore}) do.
+ */
+public final class ThreadMessages {
+
+  public enum MessageKind {
+    TEXT("text"),
+    STEPS("steps"),
+    ASK("ask"),
+    ANSWER("answer"),
+    NOTE("note");
+
+    private final String wire;
+
+    MessageKind(String wire) {
+      this.wire = wire;
+    }
+
+    public String wire() {
+      return wire;
+    }
+
+    public static Optional<MessageKind> of(String wire) {
+      return Arrays.stream(values()).filter(value -> value.wire.equals(wire)).findFirst();
+    }
+  }
+
+  public enum ReplyWhen {
+    NOW("now"),
+    AFTER_THIS_STEP("after_this_step");
+
+    private final String wire;
+
+    ReplyWhen(String wire) {
+      this.wire = wire;
+    }
+
+    public String wire() {
+      return wire;
+    }
+
+    public static Optional<ReplyWhen> of(String wire) {
+      return Arrays.stream(values()).filter(value -> value.wire.equals(wire)).findFirst();
+    }
+  }
+
+  /**
+   * A page of a thread's messages and how far its reader has read the thread as of the page's own
+   * snapshot: the {@code lastReadSeq} the thread itself answers there, the channel's read counted
+   * in.
+   */
+  public record MessagePage(List<Message> messages, long lastReadSeq) {
+    public MessagePage {
+      messages = List.copyOf(messages);
+    }
+  }
+
+  public record Message(
+      MessageId id,
+      String clientId,
+      String threadId,
+      long seq,
+      String authorId,
+      Instant at,
+      MessageKind kind,
+      String text,
+      List<String> mentions,
+      ReplyWhen replyWhen,
+      Long turn,
+      Long steps,
+      Long seconds,
+      String detail,
+      long event) {
+
+    public Message {
+      mentions = mentions == null ? List.of() : List.copyOf(mentions);
+    }
+
+    /** This message as its own {@code message.added} tells it, at the stream position it took. */
+    Message at(long event) {
+      return new Message(
+          id, clientId, threadId, seq, authorId, at, kind, text, mentions, replyWhen, turn, steps,
+          seconds, detail, event);
+    }
+  }
+
+  private record NoteThread(String channelId, long lastSeq, List<String> restrictedTo) {}
+
+  static final String MESSAGES_FIRST_PAGE_SQL =
+      """
+      SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
+             turn, steps, seconds, detail, event
+      FROM messages
+      WHERE thread_id = ?1
+      ORDER BY seq DESC
+      LIMIT ?2""";
+
+  static final String MESSAGES_BEFORE_PAGE_SQL =
+      """
+      SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
+             turn, steps, seconds, detail, event
+      FROM messages
+      WHERE thread_id = ?1 AND seq < ?2
+      ORDER BY seq DESC
+      LIMIT ?3""";
+
+  static final String FIND_MESSAGE_BY_CLIENT_ID_SQL =
+      """
+      SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
+             turn, steps, seconds, detail, event
+      FROM messages
+      WHERE thread_id = ?1 AND author_id = ?2 AND client_id = ?3""";
+
+  static final String INSERT_MESSAGE_SQL =
+      """
+      INSERT INTO messages
+          (thread_id, seq, author_id, kind, text, client_id, reply_when, at, event, mentions,
+           turn, steps, seconds, detail)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)""";
+
+  private static final String NOTE_THREAD_SQL =
+      """
+      SELECT t.channel_id, t.last_seq,
+             CASE WHEN t.visibility = 'restricted'
+                  THEN (SELECT group_concat(p.member_id)
+                        FROM thread_participants p
+                        WHERE p.thread_id = t.id) END
+      FROM threads t
+      WHERE t.id = ?1""";
+
+  private final Sqlite db;
+  private final StreamLog streamLog;
+  private final MessagingAccess access;
+
+  public ThreadMessages(Sqlite db, StreamLog streamLog) {
+    this.db = Objects.requireNonNull(db, "db");
+    this.streamLog = Objects.requireNonNull(streamLog, "streamLog");
+    this.access = new MessagingAccess(db);
+  }
+
+  public Positioned<MessagePage> messages(
+      String personId, String threadId, Long beforeSeq, Integer limit) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireThreadId(threadId);
+    if (beforeSeq != null) {
+      MessagingLimits.requirePositiveSeq(beforeSeq, "before_seq");
+    }
+    var pageLimit = MessagingLimits.requirePageLimit(limit);
+    return db.read(
+        () -> {
+          var thread = access.requireThread(personId, threadId);
+          var position = streamLog.position();
+          var page =
+              beforeSeq == null
+                  ? db.query(
+                      MESSAGES_FIRST_PAGE_SQL, ThreadMessages::mapMessage, threadId, pageLimit)
+                  : db.query(
+                      MESSAGES_BEFORE_PAGE_SQL,
+                      ThreadMessages::mapMessage,
+                      threadId,
+                      beforeSeq,
+                      pageLimit);
+          return new Positioned<>(new MessagePage(page, thread.lastReadSeq()), position);
+        });
+  }
+
+  public Created<Message> postMessage(
+      String personId,
+      String threadId,
+      String clientId,
+      String text,
+      ReplyWhen when,
+      List<String> mentions) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireThreadId(threadId);
+    MessagingLimits.requireClientId(clientId);
+    MessagingLimits.requireText(text);
+    if (when == null) {
+      throw new IllegalArgumentException("Reply when is required.");
+    }
+    var cleanMentions = Mentions.clean(mentions);
+    return db.transaction(
+        () -> {
+          var threadAccess = access.requireThreadAccess(personId, threadId);
+          var existing =
+              db.queryOne(
+                  FIND_MESSAGE_BY_CLIENT_ID_SQL,
+                  ThreadMessages::mapMessage,
+                  threadId,
+                  personId,
+                  clientId);
+          if (existing.isPresent()) {
+            var prior = existing.get();
+            if (Objects.equals(prior.text(), text)
+                && prior.replyWhen() == when
+                && prior.mentions().equals(cleanMentions)) {
+              return new Created<>(prior, false, streamLog.position());
+            }
+            throw new MessagingConflictException(
+                "Client id '" + clientId + "' was already used for another message.");
+          }
+          var mentionedAgent = Mentions.resolveAgent(db, threadAccess.channelId(), cleanMentions);
+          if (mentionedAgent != null
+              && threadAccess.agent() != null
+              && !threadAccess.agent().equals(mentionedAgent)) {
+            throw ChannelAgents.alreadyHas(threadAccess.agent());
+          }
+          var joining = mentionedAgent != null && threadAccess.agent() == null;
+          var nextSeq = threadAccess.lastSeq() + 1;
+          var now = DateTimeUtils.now();
+          var draft =
+              new Message(
+                  new MessageId(threadId, nextSeq),
+                  clientId,
+                  threadId,
+                  nextSeq,
+                  personId,
+                  now,
+                  MessageKind.TEXT,
+                  text,
+                  cleanMentions,
+                  when,
+                  null,
+                  null,
+                  null,
+                  null,
+                  0L);
+          var audience =
+              StreamLog.Audience.thread(
+                  threadAccess.channelId(), threadId, threadAccess.restrictedTo());
+          var message = MessageWrite.into(db, streamLog, audience, draft);
+          var activity = message.event();
+          MessageWrite.markReadByAuthor(
+              db, threadAccess.channelId(), threadId, personId, nextSeq, activity);
+          if (joining) {
+            db.execute(ThreadAgents.SET_AGENT_SQL, mentionedAgent, nextSeq - 1L, threadId);
+            var updated = access.requireThread(personId, threadId);
+            streamLog.append(
+                audience,
+                StreamLog.EventType.THREAD_CHANGED,
+                MessagingObjects.threadObject(updated, false),
+                now);
+          }
+          if (threadAccess.unread()) {
+            MessageWrite.tellAuthorsDevicesTheyRead(access, streamLog, personId, threadId, now);
+          }
+          return new Created<>(message, true, streamLog.position());
+        });
+  }
+
+  /**
+   * Posts one Sail {@code note} authored by {@code agent} outside any turn ({@code turn} NULL),
+   * returning empty when the thread no longer exists.
+   */
+  public Optional<Message> note(String threadId, String agent, String text) {
+    MessagingLimits.requireThreadId(threadId);
+    MessagingLimits.requirePersonId(agent, "Agent id");
+    Strings.requireNonBlank(text, "Note text");
+    var bounded = MessagingLimits.truncateChars(text, MessagingLimits.AGENT_TEXT_MAX);
+    return db.transaction(
+        () -> {
+          var thread =
+              db.queryOne(
+                      NOTE_THREAD_SQL,
+                      row ->
+                          new NoteThread(
+                              row.text(0),
+                              row.integer(1),
+                              row.isNull(2)
+                                  ? null
+                                  : MessagingAccess.parseParticipants(row.text(2))),
+                      threadId)
+                  .orElse(null);
+          if (thread == null) {
+            return Optional.empty();
+          }
+          var nextSeq = thread.lastSeq() + 1L;
+          var now = DateTimeUtils.now();
+          var message =
+              new Message(
+                  new MessageId(threadId, nextSeq),
+                  Ids.newId().toString(),
+                  threadId,
+                  nextSeq,
+                  agent,
+                  now,
+                  MessageKind.NOTE,
+                  bounded,
+                  List.of(),
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  0L);
+          var audience =
+              StreamLog.Audience.thread(thread.channelId(), threadId, thread.restrictedTo());
+          return Optional.of(MessageWrite.into(db, streamLog, audience, message));
+        });
+  }
+
+  static Message mapMessage(Sqlite.Row row) {
+    var threadId = row.text(0);
+    var seq = row.integer(1);
+    var replyWhenRaw = row.text(6);
+    var replyWhen = replyWhenRaw == null ? null : ReplyWhen.of(replyWhenRaw).orElseThrow();
+    return new Message(
+        new MessageId(threadId, seq),
+        row.text(5),
+        threadId,
+        seq,
+        row.text(2),
+        row.instant(7),
+        MessageKind.of(row.text(3)).orElseThrow(),
+        row.text(4),
+        Mentions.decode(row.text(8)),
+        replyWhen,
+        row.isNull(9) ? null : row.integer(9),
+        row.isNull(10) ? null : row.integer(10),
+        row.isNull(11) ? null : row.integer(11),
+        row.text(12),
+        row.integer(13));
+  }
+}

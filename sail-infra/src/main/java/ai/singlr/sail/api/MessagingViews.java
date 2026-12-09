@@ -7,8 +7,10 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.Created;
+import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,28 +33,29 @@ final class MessagingViews {
     var body = new LinkedHashMap<String, Object>();
     body.put("person", person);
     body.put("server", Map.of("id", value.serverId()));
-    body.put("channels", value.channels().stream().map(StreamLog::channelObject).toList());
+    body.put("channels", value.channels().stream().map(MessagingObjects::channelObject).toList());
     body.put("inbox_open", value.inboxOpen());
     return positioned(body, positioned.seq());
   }
 
   static ApiResponse channelRead(Positioned<ChannelStore.ChannelRead> positioned) {
     var read = positioned.value();
-    return positioned(StreamLog.channelReadObject(read.channel(), read.upTo()), positioned.seq());
+    return positioned(
+        MessagingObjects.channelReadObject(read.channel(), read.upTo()), positioned.seq());
   }
 
   static ApiResponse channel(Created<ChannelStore.Channel> result) {
-    return created(StreamLog.channelObject(result.value()), result);
+    return created(MessagingObjects.channelObject(result.value()), result);
   }
 
   static ApiResponse members(Positioned<List<ChannelStore.Member>> positioned) {
     return positioned(
-        Map.of("members", positioned.value().stream().map(StreamLog::memberObject).toList()),
+        Map.of("members", positioned.value().stream().map(MessagingObjects::memberObject).toList()),
         positioned.seq());
   }
 
   static ApiResponse member(Created<ChannelStore.Member> result) {
-    return created(StreamLog.memberObject(result.value()), result);
+    return created(MessagingObjects.memberObject(result.value()), result);
   }
 
   static ApiResponse memberRemoved(long seq) {
@@ -64,7 +67,9 @@ final class MessagingViews {
     var body = new LinkedHashMap<String, Object>();
     body.put(
         "threads",
-        page.threads().stream().map(thread -> StreamLog.threadObject(thread, true)).toList());
+        page.threads().stream()
+            .map(thread -> MessagingObjects.threadObject(thread, true))
+            .toList());
     page.nextToken().ifPresent(next -> body.put("next", next));
     return positioned(body, positioned.seq());
   }
@@ -75,7 +80,7 @@ final class MessagingViews {
 
   static ApiResponse thread(
       Positioned<ThreadStore.Thread> positioned, Map<String, Object> turnExtra) {
-    var body = StreamLog.threadObject(positioned.value(), true);
+    var body = MessagingObjects.threadObject(positioned.value(), true);
     if (!turnExtra.isEmpty() && body.get("turn") instanceof Map<?, ?> rawTurn) {
       @SuppressWarnings("unchecked")
       var turn = (Map<String, Object>) rawTurn;
@@ -86,29 +91,29 @@ final class MessagingViews {
 
   static ApiResponse thread(ChannelStore.Flagged<Created<ThreadStore.Thread>> started) {
     var result = started.answer();
-    return created(flagged(StreamLog.threadObject(result.value(), true), started), result);
+    return created(flagged(MessagingObjects.threadObject(result.value(), true), started), result);
   }
 
   static ApiResponse threadRead(Positioned<ChannelStore.ThreadRead> positioned) {
-    return positioned(StreamLog.threadReadObject(positioned.value()), positioned.seq());
+    return positioned(MessagingObjects.threadReadObject(positioned.value()), positioned.seq());
   }
 
-  static ApiResponse messages(Positioned<ThreadStore.MessagePage> positioned) {
+  static ApiResponse messages(Positioned<ThreadMessages.MessagePage> positioned) {
     var page = positioned.value();
     var body = new LinkedHashMap<String, Object>();
-    body.put("messages", page.messages().stream().map(StreamLog::messageObject).toList());
+    body.put("messages", page.messages().stream().map(MessagingObjects::messageObject).toList());
     body.put("last_read_seq", page.lastReadSeq());
     return positioned(body, positioned.seq());
   }
 
-  static ApiResponse message(ChannelStore.Flagged<Created<ThreadStore.Message>> posted) {
+  static ApiResponse message(ChannelStore.Flagged<Created<ThreadMessages.Message>> posted) {
     var result = posted.answer();
-    return created(flagged(StreamLog.messageObject(result.value()), posted), result);
+    return created(flagged(MessagingObjects.messageObject(result.value()), posted), result);
   }
 
   private static Map<String, Object> flagged(
       Map<String, Object> object, ChannelStore.Flagged<?> flagged) {
-    return StreamLog.withChannel(object, flagged.channelId(), flagged.unread());
+    return MessagingObjects.withChannel(object, flagged.channelId(), flagged.unread());
   }
 
   static ApiResponse steps(ThreadTurns.Steps steps) {

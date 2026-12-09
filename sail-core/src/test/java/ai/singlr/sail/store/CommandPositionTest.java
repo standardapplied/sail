@@ -30,6 +30,8 @@ class CommandPositionTest {
   private StreamLog log;
   private ChannelStore channels;
   private ThreadStore threads;
+  private ThreadMessages threadMessages;
+  private ThreadAgents threadAgents;
   private String ada;
   private String bob;
   private final List<Long> own = new ArrayList<>();
@@ -42,6 +44,8 @@ class CommandPositionTest {
     log = new StreamLog(db, (event, audience) -> anotherWriterCommitsAfter(event));
     channels = new ChannelStore(db, log);
     threads = new ThreadStore(db, log);
+    threadMessages = new ThreadMessages(db, log);
+    threadAgents = new ThreadAgents(db, log);
     ada = fdes.add("ada", "Ada", "ada@example.com", "member").id();
     bob = fdes.add("bob", "Bob", "bob@example.com", "member").id();
     Acting.as(
@@ -68,7 +72,8 @@ class CommandPositionTest {
     var channel = channels.createChannel(ada, "c-setup", "app").value().id();
     var open = thread(channel, "t-open", ThreadStore.Visibility.CHANNEL);
     var secret = thread(channel, "t-secret", ThreadStore.Visibility.RESTRICTED);
-    threads.postMessage(ada, open, "m-setup", "second", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, open, "m-setup", "second", ThreadMessages.ReplyWhen.NOW, List.of());
 
     var commands = new LinkedHashMap<String, LongSupplier>();
     commands.put("createChannel", () -> channels.createChannel(ada, "c-1", "other").seq());
@@ -83,16 +88,17 @@ class CommandPositionTest {
     commands.put(
         "postMessage",
         () ->
-            threads
-                .postMessage(ada, open, "m-1", "third", ThreadStore.ReplyWhen.NOW, List.of())
+            threadMessages
+                .postMessage(ada, open, "m-1", "third", ThreadMessages.ReplyWhen.NOW, List.of())
                 .seq());
     commands.put("readThread", () -> channels.readThread(bob, open, 3L).seq());
     commands.put("readChannel", () -> channels.readChannel(bob, channel, log.position()).seq());
     commands.put("addParticipant", () -> threads.addParticipant(ada, open, bob).seq());
     commands.put("addParticipant restricted", () -> threads.addParticipant(ada, secret, bob).seq());
-    commands.put("addAgent", () -> threads.addAgent(bob, open, "claude-code").seq());
-    commands.put("setDirect", () -> threads.setDirect(ada, open, ThreadStore.Direct.OWNER).seq());
-    commands.put("removeAgent", () -> threads.removeAgent(ada, open, "claude-code").seq());
+    commands.put("addAgent", () -> threadAgents.addAgent(bob, open, "claude-code").seq());
+    commands.put(
+        "setDirect", () -> threadAgents.setDirect(ada, open, ThreadAgents.Direct.OWNER).seq());
+    commands.put("removeAgent", () -> threadAgents.removeAgent(ada, open, "claude-code").seq());
     commands.put("removeParticipant", () -> threads.removeParticipant(ada, secret, bob).seq());
     commands.put("removeMember", () -> channels.removeMember(ada, channel, bob));
 
@@ -106,17 +112,19 @@ class CommandPositionTest {
     own.clear();
 
     var first =
-        threads.postMessage(ada, open, "m-1", "second", ThreadStore.ReplyWhen.NOW, List.of());
+        threadMessages.postMessage(
+            ada, open, "m-1", "second", ThreadMessages.ReplyWhen.NOW, List.of());
     assertEquals(own.getFirst(), first.value().event(), "the cursor of its own message.added");
     assertEquals(first.value().event(), first.seq());
     assertEquals(
         first.value().event(),
-        threads.messages(ada, open, null, 1).value().messages().getFirst().event(),
+        threadMessages.messages(ada, open, null, 1).value().messages().getFirst().event(),
         "a page reads the same cursor");
 
-    threads.postMessage(ada, open, "m-2", "third", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(ada, open, "m-2", "third", ThreadMessages.ReplyWhen.NOW, List.of());
     var again =
-        threads.postMessage(ada, open, "m-1", "second", ThreadStore.ReplyWhen.NOW, List.of());
+        threadMessages.postMessage(
+            ada, open, "m-1", "second", ThreadMessages.ReplyWhen.NOW, List.of());
     assertEquals(first.value(), again.value(), "the first post, its event with it");
     assertEquals(log.position(), again.seq());
     assertTrue(again.seq() > again.value().event());

@@ -6,13 +6,11 @@
 package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.DateTimeUtils;
-import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Strings;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -20,10 +18,9 @@ import java.util.function.Consumer;
 
 /**
  * Agent turns in threads ({@code thread_turns}): waiting batches, atomic turn claim, chat open and
- * close hooks, settlement queries ({@link #unowned}, {@link #orphans}, {@link #unsent}, {@link
- * #waitingThreads}), step detail lookups and Sail notes. Every write runs in one {@code BEGIN
- * IMMEDIATE} transaction (joining an enclosing one when nested) and shares {@link
- * MessageWrite#into} for message rows.
+ * close hooks, and step detail lookups; what of them is left to settle is {@link UnsettledTurns}.
+ * Every write runs in one {@code BEGIN IMMEDIATE} transaction (joining an enclosing one when
+ * nested) and shares {@link MessageWrite#into} for message rows.
  */
 public final class TurnStore {
 
@@ -69,10 +66,6 @@ public final class TurnStore {
 
   public record Closed(String threadId, long turn) {}
 
-  public record Unowned(String session, String threadId) {}
-
-  public record Orphan(String threadId, long turn, boolean neverOpened) {}
-
   public record StepsOf(String session, long firstItem, long lastItem, long seq) {}
 
   private record WaitingHeader(
@@ -112,8 +105,6 @@ public final class TurnStore {
       long lastSeq,
       List<String> restrictedTo,
       String ownerName) {}
-
-  private record NoteThread(String channelId, long lastSeq, List<String> restrictedTo) {}
 
   static final String WAITING_THREAD_SQL =
       """
@@ -193,53 +184,6 @@ public final class TurnStore {
         ON om.channel_id = t.channel_id AND om.member_id = t.owner_id
       WHERE u.session = ?1 AND u.ended_at IS NULL""";
 
-  static final String UNOWNED_TURNS_SQL =
-      "SELECT u.session, u.thread_id FROM thread_turns u"
-          + " JOIN threads t ON t.id = u.thread_id"
-          + " WHERE u.ended_at IS NULL"
-          + " AND (t.agent IS NULL OR t.agent != u.agent OR NOT "
-          + MessagingAccess.OWNER_ACTS
-          + ")";
-
-  static final String UNOWNED_CHATS_SQL =
-      "SELECT s.id, s.thread_id FROM chat_sessions s"
-          + " LEFT JOIN threads t ON t.id = s.thread_id"
-          + " WHERE s.thread_id IS NOT NULL AND s.ended_at IS NULL"
-          + " AND (t.id IS NULL OR t.agent IS NULL OR t.agent != s.harness OR NOT "
-          + MessagingAccess.OWNER_ACTS
-          + ")";
-
-  static final String ORPHANS_SQL =
-      """
-      SELECT u.thread_id, u.turn, u.first_item IS NULL
-      FROM thread_turns u
-      WHERE u.ended_at IS NULL
-        AND NOT EXISTS (SELECT 1 FROM chat_sessions s WHERE s.id = u.session)""";
-
-  static final String UNSENT_SQL =
-      """
-      SELECT u.thread_id, u.turn, u.agent, u.session, u.handed_from, u.handed_to, u.since
-      FROM thread_turns u
-      WHERE u.ended_at IS NULL
-        AND u.first_item IS NULL
-        AND EXISTS (SELECT 1 FROM chat_sessions s WHERE s.id = u.session)""";
-
-  static final String WAITING_THREADS_SQL =
-      """
-      SELECT t.id
-      FROM threads t
-      WHERE t.agent IS NOT NULL
-        AND t.last_seq > t.agent_handed
-        AND NOT EXISTS (
-            SELECT 1 FROM thread_turns u
-            WHERE u.thread_id = t.id AND u.ended_at IS NULL)
-        AND EXISTS (
-            SELECT 1 FROM messages m
-            WHERE m.thread_id = t.id
-              AND m.seq > t.agent_handed
-              AND m.kind = 'text'
-              AND m.turn IS NULL)""";
-
   static final String STEPS_OF_SQL =
       """
       SELECT u.session, u.first_item, u.last_item
@@ -252,16 +196,6 @@ public final class TurnStore {
         AND u.first_item IS NOT NULL
         AND u.last_item IS NOT NULL""";
 
-  private static final String NOTE_THREAD_SQL =
-      """
-      SELECT t.channel_id, t.last_seq,
-             CASE WHEN t.visibility = 'restricted'
-                  THEN (SELECT group_concat(p.member_id)
-                        FROM thread_participants p
-                        WHERE p.thread_id = t.id) END
-      FROM threads t
-      WHERE t.id = ?1""";
-
   private static final String INSERT_TURN_SQL =
       """
       INSERT INTO thread_turns
@@ -273,6 +207,7 @@ public final class TurnStore {
   private final MessagingAccess access;
   private final ChatStore chats;
   private final AskStore asks;
+  private final UnsettledTurns unsettled;
 
   public TurnStore(Sqlite db, StreamLog streamLog) {
     this.db = Objects.requireNonNull(db, "db");
@@ -280,11 +215,17 @@ public final class TurnStore {
     this.access = new MessagingAccess(db);
     this.chats = new ChatStore(db);
     this.asks = new AskStore(db, streamLog);
+    this.unsettled = new UnsettledTurns(db);
   }
 
   /** Storage for agent asks sharing this turn store's database and stream log. */
   public AskStore asks() {
     return asks;
+  }
+
+  /** What of this turn store's turns and thread conversations is left to settle. */
+  public UnsettledTurns unsettled() {
+    return unsettled;
   }
 
   /**
@@ -593,47 +534,6 @@ public final class TurnStore {
   }
 
   /**
-   * Every open turn and every open thread conversation whose thread no longer has that agent or
-   * whose owner no longer acts under {@link MessagingAccess#OWNER_ACTS}, deduplicated in one read.
-   */
-  public List<Unowned> unowned() {
-    return db.read(
-        () -> {
-          var found = new LinkedHashSet<Unowned>();
-          found.addAll(db.query(UNOWNED_TURNS_SQL, row -> new Unowned(row.text(0), row.text(1))));
-          found.addAll(db.query(UNOWNED_CHATS_SQL, row -> new Unowned(row.text(0), row.text(1))));
-          return List.copyOf(found);
-        });
-  }
-
-  /**
-   * Open turn rows whose {@code chat_sessions} row was erased, each with whether it ever opened.
-   */
-  public List<Orphan> orphans() {
-    return db.read(
-        () ->
-            db.query(
-                ORPHANS_SQL, row -> new Orphan(row.text(0), row.integer(1), row.integer(2) != 0)));
-  }
-
-  /** Open turn rows that never saw {@link #opened} whose chat row still exists (asked at start). */
-  public List<Claimed> unsent() {
-    return db.read(
-        () ->
-            db.query(
-                UNSENT_SQL,
-                row ->
-                    new Claimed(
-                        row.text(0),
-                        row.integer(1),
-                        row.text(2),
-                        row.text(3),
-                        row.integer(4),
-                        row.integer(5),
-                        row.instant(6))));
-  }
-
-  /**
    * Closes an orphaned turn that had already opened ({@code first_item IS NOT NULL}) with no
    * messages, {@code steps = 0} and one shared {@code thread.changed}. Does nothing for a turn that
    * never opened, is already closed, or does not exist.
@@ -668,11 +568,6 @@ public final class TurnStore {
         });
   }
 
-  /** Threads with an agent, no open turn, and at least one unhanded human text message. */
-  public List<String> waitingThreads() {
-    return db.read(() -> db.query(WAITING_THREADS_SQL, row -> row.text(0)));
-  }
-
   /**
    * The chat session, item range and stream position (read in the same snapshot) backing a {@code
    * steps} message the person may read; throws {@link MessagingNotFoundException} when the caller
@@ -701,66 +596,6 @@ public final class TurnStore {
         });
   }
 
-  /**
-   * Posts one Sail {@code note} authored by {@code agent} outside any turn ({@code turn} NULL),
-   * returning empty when the thread no longer exists.
-   */
-  public Optional<ThreadStore.Message> note(String threadId, String agent, String text) {
-    MessagingLimits.requireThreadId(threadId);
-    MessagingLimits.requirePersonId(agent, "Agent id");
-    Strings.requireNonBlank(text, "Note text");
-    var bounded = MessagingLimits.truncateChars(text, MessagingLimits.AGENT_TEXT_MAX);
-    return db.transaction(
-        () -> {
-          var thread =
-              db.queryOne(
-                      NOTE_THREAD_SQL,
-                      row ->
-                          new NoteThread(
-                              row.text(0),
-                              row.integer(1),
-                              row.isNull(2)
-                                  ? null
-                                  : MessagingAccess.parseParticipants(row.text(2))),
-                      threadId)
-                  .orElse(null);
-          if (thread == null) {
-            return Optional.empty();
-          }
-          var nextSeq = thread.lastSeq() + 1L;
-          var now = DateTimeUtils.now();
-          var message =
-              new ThreadStore.Message(
-                  new MessageId(threadId, nextSeq),
-                  Ids.newId().toString(),
-                  threadId,
-                  nextSeq,
-                  agent,
-                  now,
-                  ThreadStore.MessageKind.NOTE,
-                  bounded,
-                  List.of(),
-                  null,
-                  null,
-                  null,
-                  null,
-                  null,
-                  0L);
-          var audience =
-              StreamLog.Audience.thread(thread.channelId(), threadId, thread.restrictedTo());
-          return Optional.of(MessageWrite.into(db, streamLog, audience, message));
-        });
-  }
-
-  /** Every chat session id belonging to a thread, loaded once at start to filter tap events. */
-  public List<String> threadSessions() {
-    return db.read(
-        () ->
-            db.query(
-                "SELECT id FROM chat_sessions WHERE thread_id IS NOT NULL ORDER BY id",
-                row -> row.text(0)));
-  }
-
   private boolean anyMayDirect(String threadId, List<String> authors) {
     var seen = new HashSet<String>();
     for (var author : authors) {
@@ -782,7 +617,7 @@ public final class TurnStore {
               streamLog.append(
                   StreamLog.Audience.thread(updated.channelId(), threadId, restrictedTo),
                   StreamLog.EventType.THREAD_CHANGED,
-                  StreamLog.threadObject(updated, false),
+                  MessagingObjects.threadObject(updated, false),
                   at);
             });
   }

@@ -20,6 +20,7 @@ import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TokenStore;
 import java.nio.charset.StandardCharsets;
@@ -81,6 +82,7 @@ class StreamHubTest {
   private StreamLog log;
   private ChannelStore channels;
   private ThreadStore threads;
+  private ThreadMessages threadMessages;
   private String ada;
   private String bob;
   private String carol;
@@ -95,6 +97,7 @@ class StreamHubTest {
     log = new StreamLog(db, hub);
     channels = new ChannelStore(db, log);
     threads = new ThreadStore(db, log);
+    threadMessages = new ThreadMessages(db, log);
     ada = fdes.add("ada", "Ada", "ada@example.com", "member").id();
     bob = fdes.add("bob", "Bob", "bob@example.com", "member").id();
     carol = fdes.add("carol", "Carol", "carol@example.com", "member").id();
@@ -143,16 +146,16 @@ class StreamHubTest {
 
     var offeredBefore = hub.offered();
     var stmtsBeforeOpen = db.statements();
-    threads.postMessage(
-        ada, open.id(), "m-open", "hello open", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, open.id(), "m-open", "hello open", ThreadMessages.ReplyWhen.NOW, List.of());
     assertEquals(POST_MESSAGE_STATEMENTS, db.statements() - stmtsBeforeOpen);
     assertEquals(
         3L, hub.offered() - offeredBefore, "fan-out touches only this channel's 3 streams");
 
     var offeredBeforeSecret = hub.offered();
     var stmtsBeforeSecret = db.statements();
-    threads.postMessage(
-        ada, secret.id(), "m-sec", "hello secret", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, secret.id(), "m-sec", "hello secret", ThreadMessages.ReplyWhen.NOW, List.of());
     assertEquals(POST_MESSAGE_STATEMENTS, db.statements() - stmtsBeforeSecret);
     assertEquals(
         3L,
@@ -165,8 +168,8 @@ class StreamHubTest {
         () ->
             db.transaction(
                 () -> {
-                  threads.postMessage(
-                      ada, open.id(), "m-abort", "abort", ThreadStore.ReplyWhen.NOW, List.of());
+                  threadMessages.postMessage(
+                      ada, open.id(), "m-abort", "abort", ThreadMessages.ReplyWhen.NOW, List.of());
                   throw new IllegalStateException("rollback");
                 }));
     assertEquals(offeredBeforeRollback, hub.offered(), "rolled-back write publishes nothing");
@@ -194,9 +197,12 @@ class StreamHubTest {
                 at);
           }
         });
-    threads.postMessage(ada, open.id(), "r1", "one", ThreadStore.ReplyWhen.NOW, List.of());
-    threads.postMessage(ada, open.id(), "r2", "two", ThreadStore.ReplyWhen.NOW, List.of());
-    threads.postMessage(ada, open.id(), "r3", "three", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, open.id(), "r1", "one", ThreadMessages.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, open.id(), "r2", "two", ThreadMessages.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, open.id(), "r3", "three", ThreadMessages.ReplyWhen.NOW, List.of());
     var pos = log.position();
 
     var beforeReconnect = db.statements();
@@ -266,11 +272,16 @@ class StreamHubTest {
     assertEquals(List.of(StreamLog.EventType.THREAD_CHANGED), drainTypes(adaDev1));
     drainTypes(adaDev2);
 
-    threads.postMessage(
-        ada, secret.id(), "s-queued", "queued before remove", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada,
+        secret.id(),
+        "s-queued",
+        "queued before remove",
+        ThreadMessages.ReplyWhen.NOW,
+        List.of());
     threads.removeParticipant(ada, secret.id(), bob);
-    threads.postMessage(
-        ada, secret.id(), "s-after", "after remove", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, secret.id(), "s-after", "after remove", ThreadMessages.ReplyWhen.NOW, List.of());
 
     assertEquals(
         List.of(StreamLog.EventType.THREAD_REMOVED),
@@ -284,16 +295,16 @@ class StreamHubTest {
         drainTypes(adaDev1));
     drainTypes(adaDev2);
 
-    threads.postMessage(
+    threadMessages.postMessage(
         ada,
         open.id(),
         "c-queued",
         "queued before channel remove",
-        ThreadStore.ReplyWhen.NOW,
+        ThreadMessages.ReplyWhen.NOW,
         List.of());
     channels.removeMember(ada, ch.id(), bob);
-    threads.postMessage(
-        ada, open.id(), "c-after", "after channel remove", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, open.id(), "c-after", "after channel remove", ThreadMessages.ReplyWhen.NOW, List.of());
 
     assertEquals(
         List.of(StreamLog.EventType.CHANNEL_REMOVED),
@@ -302,11 +313,16 @@ class StreamHubTest {
 
     channels.addMember(ada, ch.id(), bob);
     drainTypes(bobDev);
-    threads.postMessage(
-        ada, open.id(), "c-leave-q", "queued before leave", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada,
+        open.id(),
+        "c-leave-q",
+        "queued before leave",
+        ThreadMessages.ReplyWhen.NOW,
+        List.of());
     channels.removeMember(bob, ch.id(), bob);
-    threads.postMessage(
-        ada, open.id(), "c-leave-a", "after leave", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, open.id(), "c-leave-a", "after leave", ThreadMessages.ReplyWhen.NOW, List.of());
     assertEquals(
         List.of(StreamLog.EventType.CHANNEL_REMOVED),
         drainTypes(bobDev),
@@ -334,9 +350,11 @@ class StreamHubTest {
     var replayedLate = hub.open(log, bob, CREDENTIAL, before).connection();
     assertEquals(List.of(), drainTypes(open), "bob takes no part yet");
 
-    threads.postMessage(ada, secret.id(), "m2", "two", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, secret.id(), "m2", "two", ThreadMessages.ReplyWhen.NOW, List.of());
     threads.addParticipant(ada, secret.id(), bob);
-    threads.postMessage(ada, secret.id(), "m3", "three", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, secret.id(), "m3", "three", ThreadMessages.ReplyWhen.NOW, List.of());
 
     var sent =
         List.of(
@@ -366,8 +384,8 @@ class StreamHubTest {
             .value();
 
     for (var i = 0; i < MessagingLimits.STREAM_PAGE + 50; i++) {
-      threads.postMessage(
-          ada, thread.id(), "pre-" + i, "pre " + i, ThreadStore.ReplyWhen.NOW, List.of());
+      threadMessages.postMessage(
+          ada, thread.id(), "pre-" + i, "pre " + i, ThreadMessages.ReplyWhen.NOW, List.of());
     }
 
     var atOpen = log.position();
@@ -377,18 +395,18 @@ class StreamHubTest {
     assertEquals(0L, opened.cursor());
     var heard = new ArrayList<String>();
 
-    threads.postMessage(
-        ada, thread.id(), "live-before-p1", "live 1", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, thread.id(), "live-before-p1", "live 1", ThreadMessages.ReplyWhen.NOW, List.of());
     heard.addAll(heardIn(next(conn).orElseThrow()));
     assertEquals(MessagingLimits.STREAM_PAGE, heard.size(), "the first page, and no live frame");
 
-    threads.postMessage(
-        ada, thread.id(), "live-between", "live 2", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, thread.id(), "live-between", "live 2", ThreadMessages.ReplyWhen.NOW, List.of());
     heard.addAll(heardIn(next(conn).orElseThrow()));
     assertEquals("live " + atOpen, heard.getLast(), "the last page ends in the live frame");
 
-    threads.postMessage(
-        ada, thread.id(), "live-after-p2", "live 3", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, thread.id(), "live-after-p2", "live 3", ThreadMessages.ReplyWhen.NOW, List.of());
     while (conn.pending()) {
       heard.addAll(heardIn(next(conn).orElseThrow()));
     }
@@ -528,6 +546,7 @@ class StreamHubTest {
     var smallLog = new StreamLog(db, smallHub);
     var smallChannels = new ChannelStore(db, smallLog);
     var smallThreads = new ThreadStore(db, smallLog);
+    var smallMessages = new ThreadMessages(db, smallLog);
     var ch = smallChannels.createChannel(ada, "c-small", "small").value();
     smallChannels.addMember(ada, ch.id(), bob);
     var thread =
@@ -546,8 +565,10 @@ class StreamHubTest {
     assertEquals(": keepalive\n\n", new String(hbBatch.getFirst().frame(), StandardCharsets.UTF_8));
     assertEquals(1, next(fast).orElseThrow().size());
 
-    smallThreads.postMessage(ada, thread.id(), "q1", "one", ThreadStore.ReplyWhen.NOW, List.of());
-    smallThreads.postMessage(ada, thread.id(), "q2", "two", ThreadStore.ReplyWhen.NOW, List.of());
+    smallMessages.postMessage(
+        ada, thread.id(), "q1", "one", ThreadMessages.ReplyWhen.NOW, List.of());
+    smallMessages.postMessage(
+        ada, thread.id(), "q2", "two", ThreadMessages.ReplyWhen.NOW, List.of());
     smallHub.heartbeat();
     assertEquals(
         2,
@@ -555,11 +576,13 @@ class StreamHubTest {
         "heartbeat is skipped when the queue is full and does not cause overflow");
     assertEquals(2, next(fast).orElseThrow().size());
 
-    smallThreads.postMessage(ada, thread.id(), "o1", "one", ThreadStore.ReplyWhen.NOW, List.of());
-    smallThreads.postMessage(ada, thread.id(), "o2", "two", ThreadStore.ReplyWhen.NOW, List.of());
+    smallMessages.postMessage(
+        ada, thread.id(), "o1", "one", ThreadMessages.ReplyWhen.NOW, List.of());
+    smallMessages.postMessage(
+        ada, thread.id(), "o2", "two", ThreadMessages.ReplyWhen.NOW, List.of());
     assertEquals(2, next(fast).orElseThrow().size());
-    smallThreads.postMessage(
-        ada, thread.id(), "o3", "overflow", ThreadStore.ReplyWhen.NOW, List.of());
+    smallMessages.postMessage(
+        ada, thread.id(), "o3", "overflow", ThreadMessages.ReplyWhen.NOW, List.of());
     assertEquals(1, next(fast).orElseThrow().size());
     assertFalse(slow.pending());
     assertEquals(Optional.empty(), next(slow));
@@ -575,24 +598,26 @@ class StreamHubTest {
         "overflow drops fan-out indexes but holds the slot until unregister");
 
     var offeredAfterSlowOverflow = smallHub.offered();
-    smallThreads.postMessage(
-        ada, thread.id(), "o4", "only fast", ThreadStore.ReplyWhen.NOW, List.of());
+    smallMessages.postMessage(
+        ada, thread.id(), "o4", "only fast", ThreadMessages.ReplyWhen.NOW, List.of());
     assertEquals(
         1L,
         smallHub.offered() - offeredAfterSlowOverflow,
         "overflowed connection leaves fan-out indexes immediately and is not offered again");
     assertEquals(1, next(fast).orElseThrow().size());
 
-    smallThreads.postMessage(ada, thread.id(), "f1", "one", ThreadStore.ReplyWhen.NOW, List.of());
-    smallThreads.postMessage(ada, thread.id(), "f2", "two", ThreadStore.ReplyWhen.NOW, List.of());
-    smallThreads.postMessage(
-        ada, thread.id(), "f3", "overflow fast", ThreadStore.ReplyWhen.NOW, List.of());
+    smallMessages.postMessage(
+        ada, thread.id(), "f1", "one", ThreadMessages.ReplyWhen.NOW, List.of());
+    smallMessages.postMessage(
+        ada, thread.id(), "f2", "two", ThreadMessages.ReplyWhen.NOW, List.of());
+    smallMessages.postMessage(
+        ada, thread.id(), "f3", "overflow fast", ThreadMessages.ReplyWhen.NOW, List.of());
     assertEquals(0, smallHub.channelIndexSize(), "last overflowed connection removes channel set");
     assertEquals(0, smallHub.personIndexSize(), "last overflowed connection removes person set");
 
     var offeredAfterAllOverflow = smallHub.offered();
-    smallThreads.postMessage(
-        ada, thread.id(), "o5", "nobody", ThreadStore.ReplyWhen.NOW, List.of());
+    smallMessages.postMessage(
+        ada, thread.id(), "o5", "nobody", ThreadMessages.ReplyWhen.NOW, List.of());
     assertEquals(0L, smallHub.offered() - offeredAfterAllOverflow);
 
     smallHub.unregister(slow);
@@ -649,14 +674,16 @@ class StreamHubTest {
     var carolConn = live(hub.open(log, carol, "carol-phone", Optional.empty()));
     var bobPhone = live(hub.open(log, bob, "bob-phone", Optional.empty()));
     var bobLaptop = live(hub.open(log, bob, "bob-laptop", Optional.empty()));
-    threads.postMessage(ada, thread.id(), "m1", "before", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, thread.id(), "m1", "before", ThreadMessages.ReplyWhen.NOW, List.of());
     assertTrue(bobPhone.pending(), "a message committed before the removal is queued for bob");
     assertEquals(1, next(adaConn).orElseThrow().size());
     assertEquals(1, next(carolConn).orElseThrow().size());
 
     var offeredBefore = hub.offered();
     fdes.remove(bob);
-    threads.postMessage(ada, thread.id(), "m2", "after", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, thread.id(), "m2", "after", ThreadMessages.ReplyWhen.NOW, List.of());
 
     assertEquals(
         4L,
@@ -786,8 +813,8 @@ class StreamHubTest {
                 ada, ch.id(), "t1", "Trim", "first", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
     for (var i = 0; i < MessagingLimits.STREAM_PAGE + 50; i++) {
-      threads.postMessage(
-          ada, thread.id(), "pre-" + i, "pre " + i, ThreadStore.ReplyWhen.NOW, List.of());
+      threadMessages.postMessage(
+          ada, thread.id(), "pre-" + i, "pre " + i, ThreadMessages.ReplyWhen.NOW, List.of());
     }
     var position = log.position();
     var conn = hub.open(log, ada, CREDENTIAL, Optional.of("0")).connection();
@@ -797,7 +824,8 @@ class StreamHubTest {
         LongStream.rangeClosed(1L, MessagingLimits.STREAM_PAGE).boxed().toList(),
         seqsOf(firstPage));
     assertEquals(MessagingLimits.STREAM_PAGE + 53, log.trim(Instant.parse("2100-01-01T00:00:00Z")));
-    threads.postMessage(ada, thread.id(), "live", "live", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, thread.id(), "live", "live", ThreadMessages.ReplyWhen.NOW, List.of());
 
     var reset = next(conn).orElseThrow();
     assertEquals(1, reset.size());

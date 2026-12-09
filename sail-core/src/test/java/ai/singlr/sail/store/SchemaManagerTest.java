@@ -308,11 +308,14 @@ class SchemaManagerTest {
             .orElseThrow();
     assertEquals(Optional.empty(), mentions);
     var threads = new ThreadStore(db, new StreamLog(db, StreamLog.Listener.NONE));
+    var threadMessages = new ThreadMessages(db, new StreamLog(db, StreamLog.Listener.NONE));
     var readThread = threads.thread("fde_ada", "00000000-0000-7000-8000-000000000002").value();
     assertNull(readThread.agent());
-    assertEquals(ThreadStore.Direct.PARTICIPANTS, readThread.direct());
+    assertEquals(ThreadAgents.Direct.PARTICIPANTS, readThread.direct());
     var readMessages =
-        threads.messages("fde_ada", "00000000-0000-7000-8000-000000000002", null, null).value();
+        threadMessages
+            .messages("fde_ada", "00000000-0000-7000-8000-000000000002", null, null)
+            .value();
     assertEquals(List.of(), readMessages.messages().getFirst().mentions());
     try (var fresh = Sqlite.open(tempDir.resolve("fresh-1010.db"))) {
       new SchemaManager(fresh).migrate();
@@ -383,12 +386,13 @@ class SchemaManagerTest {
             .orElseThrow();
     assertEquals(Arrays.asList(null, null, null), msgCols);
     var threads = new ThreadStore(db, new StreamLog(db, StreamLog.Listener.NONE));
+    var threadMessages = new ThreadMessages(db, new StreamLog(db, StreamLog.Listener.NONE));
     var readThread = threads.thread("fde_ada", "00000000-0000-7000-8000-000000000002").value();
     assertEquals("claude-code", readThread.agent());
-    assertEquals(ThreadStore.Direct.OWNER, readThread.direct());
+    assertEquals(ThreadAgents.Direct.OWNER, readThread.direct());
     assertFalse(readThread.turnOpen());
     var readMessage =
-        threads
+        threadMessages
             .messages("fde_ada", "00000000-0000-7000-8000-000000000002", null, null)
             .value()
             .messages()
@@ -448,9 +452,9 @@ class SchemaManagerTest {
         List.of(1012L, 1013L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
-    var threads = new ThreadStore(db, new StreamLog(db, StreamLog.Listener.NONE));
+    var threadMessages = new ThreadMessages(db, new StreamLog(db, StreamLog.Listener.NONE));
     var msgs =
-        threads
+        threadMessages
             .messages("fde_ada", "00000000-0000-7000-8000-000000000002", null, null)
             .value()
             .messages();

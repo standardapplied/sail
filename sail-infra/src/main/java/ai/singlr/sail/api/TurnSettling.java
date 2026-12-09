@@ -5,7 +5,9 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.TurnStore;
+import ai.singlr.sail.store.UnsettledTurns;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.function.Function;
@@ -22,6 +24,8 @@ import java.util.function.Supplier;
 final class TurnSettling {
 
   private final TurnStore turnStore;
+  private final UnsettledTurns unsettled;
+  private final ThreadMessages messages;
   private final ChatOfThread seam;
   private final ThreadTurnTap tap;
   private final Supplier<Instant> clock;
@@ -29,19 +33,21 @@ final class TurnSettling {
 
   /**
    * Settles the turns {@code turnStore} holds, over the conversations {@code seam} reaches, on
-   * {@code clock}; a turn is undone under its thread's lock ({@code lockOf}), the one a start of
-   * its turn holds.
+   * {@code stores}' clock; a turn is undone under its thread's lock ({@code lockOf}), the one a
+   * start of its turn holds.
    */
   TurnSettling(
+      MessagingRouter.Stores stores,
       TurnStore turnStore,
       ChatOfThread seam,
       ThreadTurnTap tap,
-      Supplier<Instant> clock,
       Function<String, Object> lockOf) {
     this.turnStore = Objects.requireNonNull(turnStore, "turnStore");
+    this.unsettled = turnStore.unsettled();
+    this.messages = Objects.requireNonNull(stores, "stores").messages();
     this.seam = Objects.requireNonNull(seam, "seam");
     this.tap = Objects.requireNonNull(tap, "tap");
-    this.clock = Objects.requireNonNull(clock, "clock");
+    this.clock = stores.clock()::instant;
     this.lockOf = Objects.requireNonNull(lockOf, "lockOf");
   }
 
@@ -52,11 +58,11 @@ final class TurnSettling {
    * open.
    */
   void settle() {
-    for (var unowned : turnStore.unowned()) {
+    for (var unowned : unsettled.unowned()) {
       seam.end(unowned.session());
     }
     var now = clock.get();
-    for (var orphan : turnStore.orphans()) {
+    for (var orphan : unsettled.orphans()) {
       if (orphan.neverOpened()) {
         turnStore.unclaim(orphan.threadId(), orphan.turn());
       } else {
@@ -64,7 +70,7 @@ final class TurnSettling {
       }
       tap.dropTurn(orphan.threadId() + "." + orphan.turn());
     }
-    turnStore.unsent().forEach(this::settleNeverTaken);
+    unsettled.unsent().forEach(this::settleNeverTaken);
   }
 
   /**
@@ -72,7 +78,7 @@ final class TurnSettling {
    * between the two left. Asked at a start, when no turn is being started.
    */
   void undoUnsaid() {
-    for (var unsent : turnStore.unsent()) {
+    for (var unsent : unsettled.unsent()) {
       synchronized (lockOf.apply(unsent.threadId())) {
         if (!seam.sent(unsent.session(), ThreadWorkspaces.clientIdOf(unsent.turnId()))) {
           turnStore.unclaim(unsent.threadId(), unsent.turn());
@@ -93,7 +99,7 @@ final class TurnSettling {
       if (seam.sent(session, ThreadWorkspaces.clientIdOf(claimed.turnId())) && seam.idle(session)) {
         seam.end(session);
         if (turnStore.unclaim(claimed.threadId(), claimed.turn())) {
-          turnStore.note(
+          messages.note(
               claimed.threadId(), claimed.agent(), ThreadWorkspaces.neverTaken(claimed.agent()));
         }
       }

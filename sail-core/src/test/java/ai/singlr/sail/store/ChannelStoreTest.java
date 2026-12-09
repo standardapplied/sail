@@ -33,6 +33,7 @@ class ChannelStoreTest {
   private FdeStore fdes;
   private ChannelStore channels;
   private ThreadStore threads;
+  private ThreadMessages threadMessages;
   private String ada;
   private String bob;
   private String admin;
@@ -48,6 +49,7 @@ class ChannelStoreTest {
     var log = new StreamLog(db, StreamLog.Listener.NONE);
     channels = new ChannelStore(db, log);
     threads = new ThreadStore(db, log);
+    threadMessages = new ThreadMessages(db, log);
     ada = fdes.add("ada", "Ada Lovelace", "ada@example.com", "member").id();
     bob = fdes.add("bob", null, "bob@example.com", "member").id();
     admin = fdes.add("boss", "Boss Admin", "boss@example.com", "admin").id();
@@ -344,8 +346,8 @@ class ChannelStoreTest {
                 ThreadStore.Visibility.CHANNEL,
                 List.of())
             .value();
-    threads.postMessage(
-        ada, thread.id(), "m2", "still before", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, thread.id(), "m2", "still before", ThreadMessages.ReplyWhen.NOW, List.of());
 
     channels.addMember(ada, channel.id(), bob);
 
@@ -354,8 +356,8 @@ class ChannelStoreTest {
         2L,
         threads.threads(bob, channel.id(), null, null).value().threads().getFirst().lastReadSeq());
 
-    threads.postMessage(
-        ada, thread.id(), "m3", "after bob joined", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, thread.id(), "m3", "after bob joined", ThreadMessages.ReplyWhen.NOW, List.of());
     assertTrue(channels.me(bob).value().channels().getFirst().unread());
     assertEquals(
         2L,
@@ -452,7 +454,8 @@ class ChannelStoreTest {
             .createThread(
                 ada, channel.id(), "t2", "Two", "second", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
-    threads.postMessage(ada, t2.id(), "m2", "reply", ThreadStore.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, t2.id(), "m2", "reply", ThreadMessages.ReplyWhen.NOW, List.of());
     threads.createThread(
         ada, channel.id(), "t3", "Secret", "hidden", ThreadStore.Visibility.RESTRICTED, List.of());
 
@@ -540,7 +543,8 @@ class ChannelStoreTest {
         "Channel not found.",
         assertThrows(MessagingNotFoundException.class, () -> channels.members(bob, channel.id()))
             .getMessage());
-    assertEquals(1, threads.messages(ada, thread.id(), null, null).value().messages().size());
+    assertEquals(
+        1, threadMessages.messages(ada, thread.id(), null, null).value().messages().size());
   }
 
   @Test

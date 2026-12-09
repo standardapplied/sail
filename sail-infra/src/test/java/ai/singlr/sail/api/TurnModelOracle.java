@@ -11,7 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.harness.HarnessChat;
 import ai.singlr.sail.harness.Harnesses;
-import ai.singlr.sail.store.ThreadStore;
+import ai.singlr.sail.store.ThreadAgents;
+import ai.singlr.sail.store.ThreadMessages;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -33,7 +34,7 @@ final class TurnModelOracle {
     private final String authorName;
     private final String clientId;
     private final String text;
-    private final ThreadStore.ReplyWhen when;
+    private final ThreadMessages.ReplyWhen when;
     private final List<String> mentions;
 
     PostedHuman(
@@ -42,7 +43,7 @@ final class TurnModelOracle {
         String authorName,
         String clientId,
         String text,
-        ThreadStore.ReplyWhen when,
+        ThreadMessages.ReplyWhen when,
         List<String> mentions) {
       this.seq = seq;
       this.authorId = authorId;
@@ -73,7 +74,7 @@ final class TurnModelOracle {
       return text;
     }
 
-    ThreadStore.ReplyWhen when() {
+    ThreadMessages.ReplyWhen when() {
       return when;
     }
 
@@ -103,7 +104,7 @@ final class TurnModelOracle {
   private final Set<String> channelMembers = new HashSet<>();
   private final Map<String, Set<String>> participants = new HashMap<>();
   private final Map<String, String> modelAgent = new HashMap<>();
-  private final Map<String, ThreadStore.Direct> modelDirect = new HashMap<>();
+  private final Map<String, ThreadAgents.Direct> modelDirect = new HashMap<>();
   private final Map<String, Long> modelJoinedAt = new HashMap<>();
   private final Map<String, List<PostedHuman>> humanMessages = new HashMap<>();
   private final Map<String, Set<Long>> handedWithoutRestart = new HashMap<>();
@@ -128,7 +129,7 @@ final class TurnModelOracle {
     this.people = Set.copyOf(everyone);
     channelMembers.addAll(everyone);
     for (var tid : threadIds) {
-      modelDirect.put(tid, ThreadStore.Direct.PARTICIPANTS);
+      modelDirect.put(tid, ThreadAgents.Direct.PARTICIPANTS);
       modelJoinedAt.put(tid, Long.MAX_VALUE);
       handedWithoutRestart.put(tid, new HashSet<>());
       lastHandedSeq.put(tid, 0L);
@@ -145,7 +146,7 @@ final class TurnModelOracle {
                 "Sam",
                 "th-open",
                 "Opening open",
-                ThreadStore.ReplyWhen.NOW,
+                ThreadMessages.ReplyWhen.NOW,
                 List.of()));
     humanMessages
         .get(restrictedThread)
@@ -156,7 +157,7 @@ final class TurnModelOracle {
                 "Sam",
                 "th-secret",
                 "Opening secret",
-                ThreadStore.ReplyWhen.NOW,
+                ThreadMessages.ReplyWhen.NOW,
                 List.of()));
   }
 
@@ -195,7 +196,7 @@ final class TurnModelOracle {
     }
   }
 
-  void setDirect(String tid, ThreadStore.Direct direct) {
+  void setDirect(String tid, ThreadAgents.Direct direct) {
     modelDirect.put(tid, direct);
   }
 
@@ -266,7 +267,7 @@ final class TurnModelOracle {
       return true;
     }
     var asks = Harnesses.of(agent).chat().map(HarnessChat::asks).orElse(false);
-    return asks && modelDirect.get(tid) == ThreadStore.Direct.PARTICIPANTS;
+    return asks && modelDirect.get(tid) == ThreadAgents.Direct.PARTICIPANTS;
   }
 
   void snapshotStoppedOwners() {

@@ -236,7 +236,7 @@ class AskStoreTest {
 
     assertEquals(2L, recorded.seq());
     assertEquals("claude-code", recorded.authorId());
-    assertEquals(ThreadStore.MessageKind.ASK, recorded.kind());
+    assertEquals(ThreadMessages.MessageKind.ASK, recorded.kind());
     assertEquals(1L, recorded.turn());
     assertNull(recorded.text());
     assertEquals(1, events.size());
@@ -470,7 +470,7 @@ class AskStoreTest {
     assertEquals(3L, answerMsg.seq());
     assertEquals("c-allow", answerMsg.clientId());
     assertEquals(ada, answerMsg.authorId());
-    assertEquals(ThreadStore.MessageKind.ANSWER, answerMsg.kind());
+    assertEquals(ThreadMessages.MessageKind.ANSWER, answerMsg.kind());
     assertNull(answerMsg.text());
     assertNull(answerMsg.turn());
 
@@ -533,7 +533,8 @@ class AskStoreTest {
         MessagingConflictException.class,
         () -> asks.answered(ada, thread.id(), ask.seq(), "c-1", deny, AT.plusSeconds(2)));
 
-    threads.postMessage(ada, thread.id(), "c-text", "hello", ThreadStore.ReplyWhen.NOW, List.of());
+    new ThreadMessages(db, log)
+        .postMessage(ada, thread.id(), "c-text", "hello", ThreadMessages.ReplyWhen.NOW, List.of());
     assertThrows(
         MessagingConflictException.class,
         () -> asks.priorAnswer(ada, thread.id(), ask.seq(), "c-text", allow));
@@ -611,7 +612,7 @@ class AskStoreTest {
     var denyMsg = asks.answered(ada, thread.id(), a1.seq(), "c-deny", denyReply, AT).value();
     assertEquals(
         Map.of("ask", a1.id().format(), "decision", "deny", "message", "Not in prod."),
-        StreamLog.messageObject(denyMsg).get("answer"));
+        MessagingObjects.messageObject(denyMsg).get("answer"));
 
     var qReply =
         new ChatWire.Reply(
@@ -632,7 +633,7 @@ class AskStoreTest {
             List.of(
                 Map.of("question", "Which colors?", "chosen", List.of("Red", "Blue")),
                 Map.of("question", "Which size?", "chosen", List.of(), "own", "small"))),
-        StreamLog.messageObject(qMsg).get("answer"));
+        MessagingObjects.messageObject(qMsg).get("answer"));
     @SuppressWarnings("unchecked")
     var updatedAsk = (Map<String, Object>) objectOf(events.get(1)).get("ask");
     assertEquals(

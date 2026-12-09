@@ -288,13 +288,14 @@ class MessagingLimitsTest {
         log.append(
             StreamLog.Audience.person(channelId, null, "fde_a"),
             StreamLog.EventType.CHANNEL_ADDED,
-            StreamLog.channelObject(new ChannelStore.Channel(channelId, "app", false, false)),
+            MessagingObjects.channelObject(
+                new ChannelStore.Channel(channelId, "app", false, false)),
             at);
     var second =
         log.append(
             StreamLog.Audience.person(channelId, null, "fde_a"),
             StreamLog.EventType.CHANNEL_CHANGED,
-            StreamLog.channelObject(new ChannelStore.Channel(channelId, "app", false, true)),
+            MessagingObjects.channelObject(new ChannelStore.Channel(channelId, "app", false, true)),
             at);
     assertEquals(1L, first);
     assertEquals(2L, second);
@@ -316,23 +317,23 @@ class MessagingLimitsTest {
     assertEquals(Optional.of(ChannelStore.MemberKind.AGENT), ChannelStore.MemberKind.of("agent"));
     assertEquals(
         Optional.of(ThreadStore.Visibility.RESTRICTED), ThreadStore.Visibility.of("restricted"));
-    assertEquals(Optional.of(ThreadStore.Direct.OWNER), ThreadStore.Direct.of("owner"));
+    assertEquals(Optional.of(ThreadAgents.Direct.OWNER), ThreadAgents.Direct.of("owner"));
     assertEquals(
-        Optional.of(ThreadStore.Direct.PARTICIPANTS), ThreadStore.Direct.of("participants"));
-    assertEquals(Optional.empty(), ThreadStore.Direct.of("bogus"));
-    assertEquals(Optional.of(ThreadStore.MessageKind.ASK), ThreadStore.MessageKind.of("ask"));
+        Optional.of(ThreadAgents.Direct.PARTICIPANTS), ThreadAgents.Direct.of("participants"));
+    assertEquals(Optional.empty(), ThreadAgents.Direct.of("bogus"));
+    assertEquals(Optional.of(ThreadMessages.MessageKind.ASK), ThreadMessages.MessageKind.of("ask"));
     assertEquals(
-        Optional.of(ThreadStore.ReplyWhen.AFTER_THIS_STEP),
-        ThreadStore.ReplyWhen.of("after_this_step"));
+        Optional.of(ThreadMessages.ReplyWhen.AFTER_THIS_STEP),
+        ThreadMessages.ReplyWhen.of("after_this_step"));
     var msgNoText =
-        new ThreadStore.Message(
+        new ThreadMessages.Message(
             new MessageId(Ids.newId().toString(), 1L),
             null,
             Ids.newId().toString(),
             1L,
             "fde_a",
             DateTimeUtils.ofMillis(1_000L),
-            ThreadStore.MessageKind.NOTE,
+            ThreadMessages.MessageKind.NOTE,
             null,
             null,
             null,
@@ -341,42 +342,42 @@ class MessagingLimitsTest {
             null,
             null,
             0L);
-    var encoded = YamlUtil.parseMap(YamlUtil.dumpJson(StreamLog.messageObject(msgNoText)));
+    var encoded = YamlUtil.parseMap(YamlUtil.dumpJson(MessagingObjects.messageObject(msgNoText)));
     assertEquals(false, encoded.containsKey("client_id"));
     assertEquals(false, encoded.containsKey("text"));
     assertEquals(false, encoded.containsKey("mentions"));
     assertEquals(false, encoded.containsKey("turn_id"));
     assertEquals(false, encoded.containsKey("steps"));
     var msgWithMentions =
-        new ThreadStore.Message(
+        new ThreadMessages.Message(
             new MessageId(Ids.newId().toString(), 2L),
             "c-1",
             Ids.newId().toString(),
             2L,
             "fde_a",
             DateTimeUtils.ofMillis(1_000L),
-            ThreadStore.MessageKind.TEXT,
+            ThreadMessages.MessageKind.TEXT,
             "hi",
             List.of("fde_b", "claude-code"),
-            ThreadStore.ReplyWhen.NOW,
+            ThreadMessages.ReplyWhen.NOW,
             null,
             null,
             null,
             null,
             0L);
     var encodedWithMentions =
-        YamlUtil.parseMap(YamlUtil.dumpJson(StreamLog.messageObject(msgWithMentions)));
+        YamlUtil.parseMap(YamlUtil.dumpJson(MessagingObjects.messageObject(msgWithMentions)));
     assertEquals(List.of("fde_b", "claude-code"), encodedWithMentions.get("mentions"));
     var stepsThreadId = Ids.newId().toString();
     var stepsMsg =
-        new ThreadStore.Message(
+        new ThreadMessages.Message(
             new MessageId(stepsThreadId, 3L),
             null,
             stepsThreadId,
             3L,
             "claude-code",
             DateTimeUtils.ofMillis(2_000L),
-            ThreadStore.MessageKind.STEPS,
+            ThreadMessages.MessageKind.STEPS,
             "ignored",
             List.of(),
             null,
@@ -385,19 +386,20 @@ class MessagingLimitsTest {
             19L,
             null,
             0L);
-    var encodedSteps = YamlUtil.parseMap(YamlUtil.dumpJson(StreamLog.messageObject(stepsMsg)));
+    var encodedSteps =
+        YamlUtil.parseMap(YamlUtil.dumpJson(MessagingObjects.messageObject(stepsMsg)));
     assertEquals(stepsThreadId + ".4", encodedSteps.get("turn_id"));
     assertEquals(false, encodedSteps.containsKey("text"));
     assertEquals(Map.of("count", 7, "seconds", 19), encodedSteps.get("steps"));
     var clippedMsg =
-        new ThreadStore.Message(
+        new ThreadMessages.Message(
             new MessageId(stepsThreadId, 4L),
             "c-clip",
             stepsThreadId,
             4L,
             "claude-code",
             DateTimeUtils.ofMillis(3_000L),
-            ThreadStore.MessageKind.TEXT,
+            ThreadMessages.MessageKind.TEXT,
             "cut",
             List.of(),
             null,
@@ -406,7 +408,8 @@ class MessagingLimitsTest {
             null,
             TurnItems.CLIPPED_DETAIL,
             0L);
-    var encodedClipped = YamlUtil.parseMap(YamlUtil.dumpJson(StreamLog.messageObject(clippedMsg)));
+    var encodedClipped =
+        YamlUtil.parseMap(YamlUtil.dumpJson(MessagingObjects.messageObject(clippedMsg)));
     assertEquals(Boolean.TRUE, encodedClipped.get("clipped"));
     var threadNoClient =
         new ThreadStore.Thread(
@@ -418,7 +421,7 @@ class MessagingLimitsTest {
             "fde_a",
             List.of("fde_a"),
             null,
-            ThreadStore.Direct.PARTICIPANTS,
+            ThreadAgents.Direct.PARTICIPANTS,
             0L,
             null,
             null,
@@ -427,7 +430,7 @@ class MessagingLimitsTest {
             42L,
             at);
     var encodedThread =
-        YamlUtil.parseMap(YamlUtil.dumpJson(StreamLog.threadObject(threadNoClient, false)));
+        YamlUtil.parseMap(YamlUtil.dumpJson(MessagingObjects.threadObject(threadNoClient, false)));
     assertEquals(false, encodedThread.containsKey("client_id"));
     assertEquals(false, encodedThread.containsKey("last_read_seq"));
     assertEquals(false, encodedThread.containsKey("agent"));
@@ -447,7 +450,7 @@ class MessagingLimitsTest {
             "fde_a",
             List.of("fde_a"),
             "codex",
-            ThreadStore.Direct.PARTICIPANTS,
+            ThreadAgents.Direct.PARTICIPANTS,
             2L,
             "codex",
             at,
@@ -455,7 +458,7 @@ class MessagingLimitsTest {
             1L,
             99L,
             at);
-    var codexMap = StreamLog.threadObject(threadWithCodex, true);
+    var codexMap = MessagingObjects.threadObject(threadWithCodex, true);
     var codexKeys = List.copyOf(codexMap.keySet());
     assertEquals(codexKeys.indexOf("agent") + 1, codexKeys.indexOf("turn"), "turn follows agent");
     var encodedCodexThread = YamlUtil.parseMap(YamlUtil.dumpJson(codexMap));
@@ -479,12 +482,12 @@ class MessagingLimitsTest {
             "turn_id", codexThreadId + ".2", "agent", "codex", "since", DateTimeUtils.format(at)),
         encodedCodexThread.get("turn"));
     var personMember =
-        StreamLog.memberObject(
+        MessagingObjects.memberObject(
             new ChannelStore.Member(
                 channelId, ChannelStore.MemberKind.PERSON, "fde_a", "Ada", false));
     assertEquals(false, personMember.containsKey("harness"));
     var agentMember =
-        StreamLog.memberObject(
+        MessagingObjects.memberObject(
             new ChannelStore.Member(
                 channelId, ChannelStore.MemberKind.AGENT, "claude-code", "Claude Code", false));
     assertEquals("claude-code", agentMember.get("harness"));

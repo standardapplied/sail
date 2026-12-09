@@ -44,8 +44,7 @@ final class TurnRunner {
     this.workspaces = Objects.requireNonNull(workspaces, "workspaces");
     this.tap = Objects.requireNonNull(tap, "tap");
     this.closing = Objects.requireNonNull(closing, "closing");
-    this.settling =
-        new TurnSettling(turnStore, seam, tap, stores.clock()::instant, this::threadLock);
+    this.settling = new TurnSettling(stores, turnStore, seam, tap, this::threadLock);
   }
 
   void settle() {
@@ -55,7 +54,7 @@ final class TurnRunner {
   void recover(Consumer<String> wake) {
     settling.settle();
     settling.undoUnsaid();
-    for (var threadId : turnStore.waitingThreads()) {
+    for (var threadId : turnStore.unsettled().waitingThreads()) {
       wake.accept(threadId);
     }
   }
@@ -98,9 +97,9 @@ final class TurnRunner {
   }
 
   static Positioned<ThreadStore.Thread> authorizeInterrupt(
-      ThreadStore threads, String personId, String threadId) {
-    var thread = threads.thread(personId, threadId);
-    if (thread.value().agent() != null && !threads.mayDirect(personId, threadId)) {
+      MessagingRouter.Stores stores, String personId, String threadId) {
+    var thread = stores.threads().thread(personId, threadId);
+    if (thread.value().agent() != null && !stores.agents().mayDirect(personId, threadId)) {
       throw new MessagingRefusedException("Only someone who directs this thread's agent stops it.");
     }
     return thread;
@@ -111,7 +110,7 @@ final class TurnRunner {
    * what was true when they asked may not be by the time the thread's lock is theirs.
    */
   private void stopFor(String personId, String threadId) {
-    if (stores.threads().mayDirect(personId, threadId)) {
+    if (stores.agents().mayDirect(personId, threadId)) {
       seam.stopThread(threadId);
     }
   }
@@ -142,7 +141,7 @@ final class TurnRunner {
       seam.say(session, ThreadWorkspaces.batch(waiting.messages()), clientId);
     } catch (ApiException | IllegalArgumentException refused) {
       if (!seam.sent(session, clientId) && turnStore.unclaim(threadId, claimed.turn())) {
-        turnStore.note(threadId, waiting.agent(), refused.getMessage());
+        stores.messages().note(threadId, waiting.agent(), refused.getMessage());
       }
     }
   }
@@ -159,15 +158,17 @@ final class TurnRunner {
     try {
       workspace = workspaces.find(waiting.ownerId(), waiting.channelName()).orElse(null);
     } catch (ApiException | IllegalArgumentException refused) {
-      turnStore.note(waiting.threadId(), waiting.agent(), refused.getMessage());
+      stores.messages().note(waiting.threadId(), waiting.agent(), refused.getMessage());
       return null;
     }
     if (workspace == null) {
-      turnStore.note(
-          waiting.threadId(),
-          waiting.agent(),
-          ThreadWorkspaces.noWorkspaceSentence(
-              stores.fdes(), waiting.ownerId(), waiting.channelName(), waiting.agent()));
+      stores
+          .messages()
+          .note(
+              waiting.threadId(),
+              waiting.agent(),
+              ThreadWorkspaces.noWorkspaceSentence(
+                  stores.fdes(), waiting.ownerId(), waiting.channelName(), waiting.agent()));
       return null;
     }
     try {
@@ -182,7 +183,7 @@ final class TurnRunner {
       tap.track(session);
       return session;
     } catch (ApiException | IllegalArgumentException refused) {
-      turnStore.note(waiting.threadId(), waiting.agent(), refused.getMessage());
+      stores.messages().note(waiting.threadId(), waiting.agent(), refused.getMessage());
       return null;
     }
   }

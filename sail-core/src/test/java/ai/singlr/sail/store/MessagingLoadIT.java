@@ -79,6 +79,7 @@ class MessagingLoadIT {
       var log = new StreamLog(db, StreamLog.Listener.NONE);
       var channels = new ChannelStore(db, log);
       var threads = new ThreadStore(db, log);
+      var threadMessages = new ThreadMessages(db, log);
       var channel = channelId(1);
 
       var posts = new ArrayList<Long>();
@@ -90,8 +91,8 @@ class MessagingLoadIT {
                 db,
                 MessagingCeilingsTest.POST_MESSAGE_STATEMENTS,
                 () ->
-                    threads.postMessage(
-                        ada, thread, client, TEXT, ThreadStore.ReplyWhen.NOW, List.of())));
+                    threadMessages.postMessage(
+                        ada, thread, client, TEXT, ThreadMessages.ReplyWhen.NOW, List.of())));
       }
       say(
           "POST messages: %d statements each, one transaction; %s",
@@ -128,7 +129,7 @@ class MessagingLoadIT {
             counted(
                 db,
                 MessagingCeilingsTest.MESSAGES_PAGE_STATEMENTS,
-                () -> threads.messages(bob, thread, before, 100)));
+                () -> threadMessages.messages(bob, thread, before, 100)));
       }
       say(
           "GET messages (up to 100 rows): %d statements; %s",
@@ -177,12 +178,12 @@ class MessagingLoadIT {
     assertTrue(threadsPlan.contains("idx_threads_channel_activity"), threadsPlan);
     assertFalse(threadsPlan.contains("SCAN"), threadsPlan);
     assertFalse(threadsPlan.contains("USE TEMP B-TREE"), threadsPlan);
-    var messagesPlan = explain(db, ThreadStore.MESSAGES_BEFORE_PAGE_SQL, threadId(1), 50L, 100);
+    var messagesPlan = explain(db, ThreadMessages.MESSAGES_BEFORE_PAGE_SQL, threadId(1), 50L, 100);
     assertTrue(messagesPlan.contains("PRIMARY KEY"), messagesPlan);
     assertFalse(messagesPlan.contains("SCAN"), messagesPlan);
     assertFalse(messagesPlan.contains("USE TEMP B-TREE"), messagesPlan);
     var probePlan =
-        explain(db, ThreadStore.FIND_MESSAGE_BY_CLIENT_ID_SQL, threadId(1), person, "load-1");
+        explain(db, ThreadMessages.FIND_MESSAGE_BY_CLIENT_ID_SQL, threadId(1), person, "load-1");
     assertTrue(probePlan.contains("idx_messages_thread_client"), probePlan);
     var mePlan = explain(db, ChannelStore.ME_CHANNELS_SQL, person);
     assertTrue(mePlan.contains("idx_threads_channel_activity"), mePlan);

@@ -8,6 +8,7 @@ package ai.singlr.sail.api;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.store.ChannelStore;
+import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TurnStore;
 import java.nio.file.Path;
@@ -164,15 +165,15 @@ final class ThreadBench implements AutoCloseable {
     return created.value();
   }
 
-  ThreadStore.Message post(
+  ThreadMessages.Message post(
       String authorId,
       String threadId,
       String clientId,
       String text,
-      ThreadStore.ReplyWhen when,
+      ThreadMessages.ReplyWhen when,
       List<String> mentions) {
-    var posted = stores.threads().postMessage(authorId, threadId, clientId, text, when, mentions);
-    turns.posted(threadId, authorId, posted.created() && when == ThreadStore.ReplyWhen.NOW);
+    var posted = stores.messages().postMessage(authorId, threadId, clientId, text, when, mentions);
+    turns.posted(threadId, authorId, posted.created() && when == ThreadMessages.ReplyWhen.NOW);
     return posted.value();
   }
 
@@ -197,8 +198,8 @@ final class ThreadBench implements AutoCloseable {
         .toList();
   }
 
-  List<ThreadStore.Message> messages(String personId, String threadId) {
-    return stores.threads().messages(personId, threadId, null, 100).value().messages();
+  List<ThreadMessages.Message> messages(String personId, String threadId) {
+    return stores.messages().messages(personId, threadId, null, 100).value().messages();
   }
 
   Runnable registeredPass() {

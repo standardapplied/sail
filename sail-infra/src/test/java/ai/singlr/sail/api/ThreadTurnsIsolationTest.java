@@ -17,6 +17,7 @@ import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.Role;
 import ai.singlr.sail.pty.PtyIdentity;
+import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -184,16 +185,16 @@ class ThreadTurnsIsolationTest {
                   ThreadStore.Visibility.CHANNEL,
                   List.of())
               .value();
-      bench.stores.threads().addAgent(bench.samId, thread.id(), "claude-code");
+      bench.stores.agents().addAgent(bench.samId, thread.id(), "claude-code");
       bench
           .stores
-          .threads()
+          .messages()
           .postMessage(
               bench.samId,
               thread.id(),
               "wired-1",
               "Go",
-              ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+              ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
               List.of());
 
       wired.posted(thread.id(), bench.samId, false);
@@ -270,7 +271,7 @@ class ThreadTurnsIsolationTest {
           threadId,
           "direct-m3",
           "Ceiling check",
-          ThreadStore.ReplyWhen.NOW,
+          ThreadMessages.ReplyWhen.NOW,
           List.of());
       assertEquals(
           11L,
@@ -402,7 +403,7 @@ class ThreadTurnsIsolationTest {
     var wsErrThread =
         bench.createThread(
             bench.samId, bench.acmeChannel.id(), "th-wserr", "WS failure", "Opening", List.of());
-    bench.stores.threads().addAgent(bench.samId, wsErrThread.id(), "claude-code");
+    bench.stores.agents().addAgent(bench.samId, wsErrThread.id(), "claude-code");
     try (var failingTurns =
         new ThreadTurns(
             bench.stores,
@@ -416,13 +417,13 @@ class ThreadTurnsIsolationTest {
             (pass, interval) -> () -> {})) {
       bench
           .stores
-          .threads()
+          .messages()
           .postMessage(
               bench.samId,
               wsErrThread.id(),
               "msg-wserr",
               "Try now",
-              ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+              ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
               List.of());
       failingTurns.posted(wsErrThread.id(), bench.samId, false);
       bench.executor.quiesce();
@@ -430,14 +431,14 @@ class ThreadTurnsIsolationTest {
           bench.messages(bench.samId, wsErrThread.id()).stream()
               .anyMatch(
                   m ->
-                      m.kind() == ThreadStore.MessageKind.NOTE
+                      m.kind() == ThreadMessages.MessageKind.NOTE
                           && "Incus unreachable".equals(m.text())));
     }
 
     var raceThread =
         bench.createThread(
             bench.samId, bench.acmeChannel.id(), "th-race", "Claim race", "Opening", List.of());
-    bench.stores.threads().addAgent(bench.samId, raceThread.id(), "claude-code");
+    bench.stores.agents().addAgent(bench.samId, raceThread.id(), "claude-code");
     try (var racingTurns =
         new ThreadTurns(
             bench.stores,
@@ -445,20 +446,20 @@ class ThreadTurnsIsolationTest {
             bench.chat.host.forThreads(),
             bench.executor,
             (owner, project) -> {
-              bench.stores.threads().removeAgent(bench.samId, raceThread.id(), "claude-code");
+              bench.stores.agents().removeAgent(bench.samId, raceThread.id(), "claude-code");
               return Optional.of("try");
             },
             duration -> {},
             (pass, interval) -> () -> {})) {
       bench
           .stores
-          .threads()
+          .messages()
           .postMessage(
               bench.samId,
               raceThread.id(),
               "msg-race",
               "Racing",
-              ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+              ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
               List.of());
       racingTurns.posted(raceThread.id(), bench.samId, false);
       bench.executor.quiesce();
@@ -468,16 +469,16 @@ class ThreadTurnsIsolationTest {
     var thread =
         bench.createThread(
             bench.samId, bench.acmeChannel.id(), "th-open", "Wiring", "Opening", List.of());
-    bench.stores.threads().addAgent(bench.samId, thread.id(), "claude-code");
+    bench.stores.agents().addAgent(bench.samId, thread.id(), "claude-code");
     bench
         .stores
-        .threads()
+        .messages()
         .postMessage(
             bench.samId,
             thread.id(),
             "msg-open-1",
             "Orphan me",
-            ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+            ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
             List.of());
     var session =
         bench
@@ -511,7 +512,7 @@ class ThreadTurnsIsolationTest {
     var alreadySentThread =
         bench.createThread(
             bench.samId, bench.acmeChannel.id(), "th-sent", "Already sent", "Opening", List.of());
-    bench.stores.threads().addAgent(bench.samId, alreadySentThread.id(), "claude-code");
+    bench.stores.agents().addAgent(bench.samId, alreadySentThread.id(), "claude-code");
     var alreadySession =
         bench
             .chat
@@ -531,7 +532,7 @@ class ThreadTurnsIsolationTest {
         alreadySentThread.id(),
         "msg-sent-1",
         "Conflict after sent",
-        ThreadStore.ReplyWhen.AFTER_THIS_STEP,
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
     assertTrue(
@@ -539,6 +540,6 @@ class ThreadTurnsIsolationTest {
         "when chat already recorded clientId, refusal leaves the turn claimed");
     assertTrue(
         bench.messages(bench.samId, alreadySentThread.id()).stream()
-            .noneMatch(m -> m.kind() == ThreadStore.MessageKind.NOTE));
+            .noneMatch(m -> m.kind() == ThreadMessages.MessageKind.NOTE));
   }
 }

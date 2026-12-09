@@ -19,6 +19,8 @@ import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
+import ai.singlr.sail.store.ThreadAgents;
+import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TurnStore;
 import java.nio.file.Path;
@@ -349,7 +351,9 @@ class ThreadTurnsModelTest {
         return;
       }
       var when =
-          random.nextBoolean() ? ThreadStore.ReplyWhen.NOW : ThreadStore.ReplyWhen.AFTER_THIS_STEP;
+          random.nextBoolean()
+              ? ThreadMessages.ReplyWhen.NOW
+              : ThreadMessages.ReplyWhen.AFTER_THIS_STEP;
       var mentioned = random.nextInt(3) == 0 ? pick(random, AGENTS) : null;
       var mentions = mentioned != null ? List.of(mentioned) : List.<String>of();
       var cid = "m" + (++opCounter);
@@ -374,10 +378,10 @@ class ThreadTurnsModelTest {
       if (mentioned != null && currentAgent != null && !mentioned.equals(currentAgent)) {
         assertThrows(
             MessagingConflictException.class,
-            () -> stores.threads().postMessage(author, tid, cid, text, when, mentions));
+            () -> stores.messages().postMessage(author, tid, cid, text, when, mentions));
         return;
       }
-      var posted = stores.threads().postMessage(author, tid, cid, text, when, mentions);
+      var posted = stores.messages().postMessage(author, tid, cid, text, when, mentions);
       assertTrue(posted.created());
       var msg = posted.value();
       oracle.recordPost(
@@ -388,9 +392,9 @@ class ThreadTurnsModelTest {
         oracle.setAgent(tid, mentioned, msg.seq() - 1L);
       }
       var mayDirectNow = oracle.mayDirect(author, tid);
-      turns.posted(tid, author, when == ThreadStore.ReplyWhen.NOW);
+      turns.posted(tid, author, when == ThreadMessages.ReplyWhen.NOW);
       settleAll();
-      if (when == ThreadStore.ReplyWhen.NOW && !mayDirectBefore && !mayDirectNow) {
+      if (when == ThreadMessages.ReplyWhen.NOW && !mayDirectBefore && !mayDirectNow) {
         assertEquals(
             interruptsBefore,
             oracle.interruptsFor(tid),
@@ -420,7 +424,7 @@ class ThreadTurnsModelTest {
       ops.add(names.get(author) + " retryPost " + retry.clientId() + " on " + oracle.thName(tid));
       var posted =
           stores
-              .threads()
+              .messages()
               .postMessage(
                   author, tid, retry.clientId(), retry.text(), retry.when(), retry.mentions());
       assertFalse(posted.created(), "retried client_id must return created=false");
@@ -444,7 +448,7 @@ class ThreadTurnsModelTest {
       var actor = pick(random, visible);
       var agent = pick(random, AGENTS);
       ops.add(names.get(actor) + " addAgent " + agent + " on " + oracle.thName(tid));
-      var updated = stores.threads().addAgent(actor, tid, agent);
+      var updated = stores.agents().addAgent(actor, tid, agent);
       oracle.setAgent(tid, agent, updated.value().last().seq());
     }
 
@@ -455,7 +459,7 @@ class ThreadTurnsModelTest {
         return;
       }
       ops.add("Sam removeAgent " + current + " on " + oracle.thName(tid));
-      stores.threads().removeAgent(ownerId, tid, current);
+      stores.agents().removeAgent(ownerId, tid, current);
       oracle.setAgent(tid, null, Long.MAX_VALUE);
       turns.settle();
     }
@@ -468,11 +472,11 @@ class ThreadTurnsModelTest {
       }
       var other = "claude-code".equals(current) ? "codex" : "claude-code";
       ops.add("Sam swapAgent " + current + "->" + other + " on " + oracle.thName(tid));
-      stores.threads().removeAgent(ownerId, tid, current);
+      stores.agents().removeAgent(ownerId, tid, current);
       oracle.setAgent(tid, null, Long.MAX_VALUE);
       turns.settle();
       settleAll();
-      var updated = stores.threads().addAgent(ownerId, tid, other);
+      var updated = stores.agents().addAgent(ownerId, tid, other);
       oracle.setAgent(tid, other, updated.value().last().seq());
     }
 
@@ -482,9 +486,9 @@ class ThreadTurnsModelTest {
         return;
       }
       var direct =
-          random.nextBoolean() ? ThreadStore.Direct.OWNER : ThreadStore.Direct.PARTICIPANTS;
+          random.nextBoolean() ? ThreadAgents.Direct.OWNER : ThreadAgents.Direct.PARTICIPANTS;
       ops.add("Sam setDirect " + direct.wire() + " on " + oracle.thName(tid));
-      stores.threads().setDirect(ownerId, tid, direct);
+      stores.agents().setDirect(ownerId, tid, direct);
       oracle.setDirect(tid, direct);
     }
 

@@ -9,8 +9,8 @@ import java.time.Instant;
 
 /**
  * The one way a message is written into a thread that exists: a person's post ({@link
- * ThreadStore#postMessage}) and what an agent's turn leaves ({@link TurnStore}) are the same three
- * writes.
+ * ThreadMessages#postMessage}) and what an agent's turn leaves ({@link TurnStore}) are the same
+ * three writes.
  */
 final class MessageWrite {
 
@@ -23,14 +23,14 @@ final class MessageWrite {
    * {@code event} and the thread's new {@code activity}. Whoever acts for a person writes that
    * person's read state beside it; an agent has none.
    */
-  static ThreadStore.Message into(
-      Sqlite db, StreamLog streamLog, StreamLog.Audience audience, ThreadStore.Message message) {
+  static ThreadMessages.Message into(
+      Sqlite db, StreamLog streamLog, StreamLog.Audience audience, ThreadMessages.Message message) {
     var preview = message.text() == null ? null : MessagingLimits.preview(message.text());
     var activity =
         streamLog.appendMoving(
             audience,
             StreamLog.EventType.MESSAGE_ADDED,
-            event -> StreamLog.messageObject(message.at(event)),
+            event -> MessagingObjects.messageObject(message.at(event)),
             message.at());
     db.execute(
         ThreadStore.UPDATE_THREAD_LAST_SQL,
@@ -41,7 +41,7 @@ final class MessageWrite {
         activity,
         message.threadId());
     db.execute(
-        ThreadStore.INSERT_MESSAGE_SQL,
+        ThreadMessages.INSERT_MESSAGE_SQL,
         message.threadId(),
         message.seq(),
         message.authorId(),
@@ -62,7 +62,7 @@ final class MessageWrite {
   /**
    * Advances {@code personId}'s thread read row and channel {@code unread_above} bound for a
    * message they just wrote at {@code seq} / {@code activity}. Shared by {@link
-   * ThreadStore#postMessage} and {@link AskStore#answered}.
+   * ThreadMessages#postMessage} and {@link AskStore#answered}.
    */
   static void markReadByAuthor(
       Sqlite db, String channelId, String threadId, String personId, long seq, long activity) {
@@ -81,8 +81,8 @@ final class MessageWrite {
     streamLog.append(
         StreamLog.Audience.person(read.channelId(), threadId, personId),
         StreamLog.EventType.THREAD_READ,
-        StreamLog.withChannel(
-            StreamLog.threadObject(read, true),
+        MessagingObjects.withChannel(
+            MessagingObjects.threadObject(read, true),
             read.channelId(),
             access.channelUnread(read.channelId(), personId)),
         now);
