@@ -37,8 +37,12 @@ package final class DescriptorWatch: Sendable {
 
     private let state = Mutex(State())
     private let sink: Mutex<@Sendable (String) -> Void>
+    private let look: @Sendable (Int32) -> Identity?
 
-    package init(report: @escaping @Sendable (String) -> Void = { _ in }) {
+    /// `look` is what the kernel says of a descriptor at one asking: `fstat`, but for the test of
+    /// a kernel this machine is not.
+    init(look: @escaping @Sendable (Int32) -> Identity? = DescriptorWatch.fstatLook, report: @escaping @Sendable (String) -> Void = { _ in }) {
+        self.look = look
         sink = Mutex(report)
     }
 
@@ -53,7 +57,7 @@ package final class DescriptorWatch: Sendable {
     }
 
     package func opened(_ descriptor: Int32, as label: String) {
-        guard let identity = Self.identity(of: descriptor) else { return say("descriptor \(descriptor) was made as \(label) but the kernel does not know it") }
+        guard let identity = identity(of: descriptor) else { return say("descriptor \(descriptor) was made as \(label) but the kernel does not know it") }
         let stack = CallStack.here()
         let before = state.withLock { state in
             state.closed[descriptor] = nil
@@ -70,9 +74,9 @@ package final class DescriptorWatch: Sendable {
                 ?? "descriptor \(descriptor) was closed by \(label) and the kit never made it")
             return false
         }
-        guard Self.identity(of: descriptor) == owner.identity else {
-            let now = Self.identity(of: descriptor).map { "\($0)" } ?? "closed"
-            say("descriptor \(descriptor) was made as \(owner.label) at\n\(owner.stack.named)\nand is now \(now), so \(label) did not close it")
+        let now = identity(of: descriptor)
+        guard now == owner.identity else {
+            say("descriptor \(descriptor) was made as \(owner.label), then \(owner.identity), at\n\(owner.stack.named)\nand is now \(now.map { "\($0)" } ?? "closed"), so \(label) did not close it")
             state.withLock { $0.open[descriptor] = nil }
             return false
         }
@@ -94,7 +98,16 @@ package final class DescriptorWatch: Sendable {
         sink.withLock { $0 }(full)
     }
 
-    static func identity(of descriptor: Int32) -> Identity? {
+    /// What `descriptor` is, the same at every asking while it is open. xnu numbers a unix socket
+    /// when it is first asked, from a count that starts at 0 with the machine, and reads 0 as not
+    /// numbered yet: the one socket a boot hands 0 is numbered again at its next asking and keeps
+    /// that number. So a socket numbered 0 is asked once more; a TCP socket's stays 0.
+    private func identity(of descriptor: Int32) -> Identity? {
+        guard let first = look(descriptor) else { return nil }
+        return first.kind == UInt32(S_IFSOCK) && first.node == 0 ? look(descriptor) : first
+    }
+
+    static let fstatLook: @Sendable (Int32) -> Identity? = { descriptor in
         var status = stat()
         guard fstat(descriptor, &status) == 0 else { return nil }
         return Identity(device: Int(truncatingIfNeeded: status.st_dev), node: UInt64(status.st_ino), kind: UInt32(truncatingIfNeeded: status.st_mode) & UInt32(truncatingIfNeeded: S_IFMT))
