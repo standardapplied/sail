@@ -68,6 +68,8 @@ public final class FakeRunnerDoor: Sendable {
         var attached: [String: [Int32]] = [:]
         /// How many attaches to each session were accepted, and every size each was told, in order.
         var attaches: [String: Int] = [:]
+        /// How many connections attached to each session the door saw go.
+        var left: [String: Int] = [:]
         var resizes: [String: [TerminalSize]] = [:]
         /// What every ListSessions is refused with, as this Mac's host refuses one it cannot answer.
         var listingRefused: HostRefusal?
@@ -984,6 +986,12 @@ public final class FakeRunnerDoor: Sendable {
         state.withLock { $0.attaches[session] ?? 0 }
     }
 
+    /// How many connections attached to `session` the door saw go, in all: it learns of each on that
+    /// connection's own thread, after whatever closed or cut it, and one gone never comes back.
+    public func left(_ session: String) -> Int {
+        state.withLock { $0.left[session] ?? 0 }
+    }
+
     /// Every size the connections of `session` told the door, in order.
     public func resizes(of session: String) -> [TerminalSize] {
         state.withLock { $0.resizes[session] ?? [] }
@@ -1085,8 +1093,9 @@ public final class FakeRunnerDoor: Sendable {
                 for (session, writer) in state.writers where writer == number {
                     state.writers[session] = nil
                 }
-                for session in state.attached.keys {
+                for session in state.attached.keys where state.attached[session]?.contains(connection) == true {
                     state.attached[session]?.removeAll { $0 == connection }
+                    state.left[session, default: 0] += 1
                 }
                 Descriptors.close(connection, as: "FakeRunnerDoor.converse")
             }
