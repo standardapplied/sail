@@ -110,6 +110,16 @@ final class FakeHost: Sendable {
             return token
         }
 
+        /// Answers as a host that refuses who connected does, before it reads a `Hello`: the
+        /// client's magic read, the host's magic and `refusal` written, the connection closed.
+        /// Nothing for `refusal` is the host that left after the magic saying nothing.
+        func refuse(_ refusal: HostRefusal?) async throws {
+            let theirs = try await inbox.magic()
+            guard theirs == Handshake.magic else { throw HostError("the client sent \(theirs) for the magic") }
+            try socket.send(Handshake.magic + (try refusal.map { try FrameCodec.encode(.refused($0)) } ?? []))
+            close()
+        }
+
         /// The next frame the client sent.
         func read() async throws -> Frame {
             try await inbox.frame()

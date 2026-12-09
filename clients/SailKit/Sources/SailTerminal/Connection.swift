@@ -27,33 +27,49 @@ package final class Connection: Sendable {
     }
 
     /// Is admitted with `token`: the boot id of the run of the host that welcomed it. Refused in
-    /// the host's words, or as another protocol when the magic differs, a peer that wrote its
-    /// magic and left before this one's arrived included: what it wrote is read either way.
+    /// the host's words, or as another protocol when the magic differs. A host may answer and leave
+    /// before it reads what this side sends (another protocol's magic; a refusal of who connected,
+    /// given before the `Hello`), so a write that found the connection closed is no answer: what
+    /// the host wrote is read either way, and the write's failure is said only when the host said
+    /// nothing.
     package func admit(token: String) throws(TerminalError) -> String {
-        var unsent: TerminalError?
-        do throws(TerminalError) {
-            try socket.send(Handshake.magic)
-        } catch {
-            unsent = error
-        }
-        let peer: [UInt8]
-        do throws(TerminalError) {
-            peer = try reading.withLock { (reading: inout Reading) throws(TerminalError) in try reading.magic(from: socket) }
-        } catch {
-            throw unsent ?? error
+        var unsent = Self.failure { () throws(TerminalError) in try socket.send(Handshake.magic) }
+        let peer = try Self.heard(after: unsent) { () throws(TerminalError) in
+            try reading.withLock { (reading: inout Reading) throws(TerminalError) in try reading.magic(from: socket) }
         }
         do throws(TerminalWireError) {
             try Handshake.check(peer: peer)
         } catch {
             throw Self.violation(error)
         }
+        if unsent == nil { unsent = Self.failure { () throws(TerminalError) in try send(.hello(token: token)) } }
+        let answer = try Self.heard(after: unsent) { () throws(TerminalError) in try next() }
+        if case let .refused(refusal) = answer { throw .refused(refusal) }
         if let unsent { throw unsent }
-        try send(.hello(token: token))
-        switch try next() {
+        switch answer {
         case let .welcome(hostBootID): return hostBootID
-        case let .refused(refusal): throw .refused(refusal)
         case nil: throw .closed
         case let other?: throw .protocolViolation("it answered a hello with \(other.name)")
+        }
+    }
+
+    /// What `write` failed with, nil when it was written.
+    private static func failure(of write: () throws(TerminalError) -> Void) -> TerminalError? {
+        do throws(TerminalError) {
+            try write()
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    /// What `read` reads. When it fails after a write did, with `unsent`, the write's failure is
+    /// the one said: it came first.
+    private static func heard<Value>(after unsent: TerminalError?, _ read: () throws(TerminalError) -> Value) throws(TerminalError) -> Value {
+        do throws(TerminalError) {
+            return try read()
+        } catch {
+            throw unsent ?? error
         }
     }
 
