@@ -37,6 +37,13 @@ final class PeriodicPass implements AutoCloseable {
             Thread.ofVirtual().name("sail-" + name + "-", 0).factory());
   }
 
+  /** Starts a periodic pass named {@code name} on {@code interval} and returns how to stop it. */
+  static Runnable start(String name, Runnable pass, Duration interval) {
+    var scheduled = new PeriodicPass(name, pass);
+    scheduled.start(interval);
+    return scheduled::close;
+  }
+
   void start(Duration interval) {
     scheduler.scheduleAtFixedRate(
         this::runIfIdle, interval.toMillis(), interval.toMillis(), TimeUnit.MILLISECONDS);

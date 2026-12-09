@@ -5,9 +5,11 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.ThreadStore;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -24,6 +26,8 @@ final class MessagingRequest {
   private static final Set<String> POST_MESSAGE_FIELDS =
       Set.of("client_id", "text", "when", "mentions");
   private static final Set<String> DIRECT_FIELDS = Set.of("direct");
+  private static final Set<String> ANSWER_ASK_FIELDS =
+      Set.of("client_id", "decision", "message", "answers");
   private static final Set<String> STEPS_QUERY = Set.of("after");
 
   record CreateChannel(String clientId, String name) {}
@@ -43,6 +47,8 @@ final class MessagingRequest {
 
   record PostMessage(
       String clientId, String text, ThreadStore.ReplyWhen when, List<String> mentions) {}
+
+  record AnswerAsk(String clientId, ChatWire.Reply reply) {}
 
   private MessagingRequest() {}
 
@@ -99,6 +105,14 @@ final class MessagingRequest {
     }
     var when = ThreadStore.ReplyWhen.of(word).orElseThrow(MessagingRequest::invalidWhen);
     return new PostMessage(clientId, text, when, optionalStringList(body, "mentions"));
+  }
+
+  static AnswerAsk answerAsk(Map<String, Object> body) {
+    rejectUnknown(body, ANSWER_ASK_FIELDS);
+    var clientId = requireString(body, "client_id");
+    var replyBody = new LinkedHashMap<>(body);
+    replyBody.remove("client_id");
+    return new AnswerAsk(clientId, ChatAnswers.reply(replyBody));
   }
 
   static ThreadStore.Direct direct(Map<String, Object> body) {

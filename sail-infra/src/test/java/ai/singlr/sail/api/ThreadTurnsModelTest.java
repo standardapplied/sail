@@ -14,7 +14,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.engine.BoxInstances;
+import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.identity.Acting;
+import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.ThreadStore;
@@ -39,9 +41,14 @@ import org.junit.jupiter.api.io.TempDir;
  * Seeded, deterministic model test of agent turns in threads ({@link ThreadTurns}, {@link
  * ThreadTurnTap}, {@link ChatHost}, {@link TurnStore}, {@link StreamHub}) across 3 people (owner,
  * participant, channel member outside the restricted thread) with 2 devices each, a channel-visible
- * thread and a restricted thread, and random messaging, direction, membership, owner-disable,
- * harness, reconnect and server-restart operations. Every failure prints its seed and operations
- * ({@code -Dsail.thread-turns-model.seed=<seed>}).
+ * thread and a restricted thread, both Claude Code (which asks) and Codex (which never asks and is
+ * owner-directed alone regardless of {@code direct}), and random messaging, agent addition/removal/
+ * swapping, direction, membership, owner-disable, harness, reconnect and server-restart operations.
+ * The model disables {@link TurnWords}'s background window thread with a throwing delay so tests
+ * never race a timer; instead, mid-turn words are flushed synchronously by advancing the manual
+ * clock by {@link LiveMembers#DELTA_WINDOW} and calling {@link ThreadTurnTap#ending}, while closing
+ * words are flushed by {@link ChatLog} immediately before {@link ThreadTurnTap#closed}. Every
+ * failure prints its seed and operations ({@code -Dsail.thread-turns-model.seed=<seed>}).
  */
 @Timeout(value = 180)
 class ThreadTurnsModelTest {
@@ -51,19 +58,25 @@ class ThreadTurnsModelTest {
   private static final String TEXT = line("01-baseline-live-flags", 21);
   private static final String CALLS = line("01-baseline-live-flags", 13);
   private static final String RETURNS = line("01-baseline-live-flags", 17);
+  private static final String CANCELLABLE = line("04a-cancel-request-by-interrupt", 16);
+  private static final String CANCELS = line("04a-cancel-request-by-interrupt", 20);
   private static final String ENDS = line("02b-relay-stdio", 138);
-  private static final String AGENT = "claude-code";
+  private static final List<String> AGENTS = List.of("claude-code", "codex");
   private static final int OPS = 26;
   private static final List<Long> PINNED = LongStream.rangeClosed(1, 1_000).boxed().toList();
 
   @TempDir Path dir;
   private ChatBench chat;
+  private CodexModelHarness codex;
   private Clock savedClock;
 
   @BeforeEach
   void setUp() {
     savedClock = DateTimeUtils.clock;
     chat = new ChatBench(dir);
+    CodexModelHarness.install(chat);
+    codex = new CodexModelHarness();
+    codex.attachTo(chat);
     DateTimeUtils.clock = chat.clock.withZone(ZoneOffset.UTC);
   }
 
@@ -75,7 +88,21 @@ class ThreadTurnsModelTest {
 
   @Test
   void everyInvariantHoldsAcrossAllPinnedSeeds() {
-    PINNED.forEach(this::runSeed);
+    var totals = new int[2];
+    for (var seed : PINNED) {
+      var counts = runSeed(seed);
+      totals[0] += counts[0];
+      totals[1] += counts[1];
+    }
+    System.out.println(
+        "  [thread-turns-model] pinned seeds codexOwnerTurns="
+            + totals[0]
+            + " codexParticipantRefusals="
+            + totals[1]);
+    assertTrue(
+        totals[0] > 0, "pinned seeds must start at least one Codex turn directed by the owner");
+    assertTrue(
+        totals[1] > 0, "pinned seeds must refuse at least one participant's message under Codex");
   }
 
   @Test
@@ -87,15 +114,16 @@ class ThreadTurnsModelTest {
     }
   }
 
-  private void runSeed(long seed) {
+  private int[] runSeed(long seed) {
     var ops = new ArrayList<String>();
     var random = new Random(seed);
-    var world = new ModelWorld(chat, ops);
+    var world = new ModelWorld(chat, codex, ops);
     try {
       for (var step = 0; step < OPS; step++) {
         world.step(random, step);
       }
       world.verifyQuiescence();
+      return new int[] {world.codexOwnerTurns(), world.codexParticipantRefusals()};
     } catch (AssertionError | RuntimeException e) {
       throw new AssertionError(
           "seed " + seed + " after:\n  " + String.join("\n  ", ops) + "\n" + e.getMessage(), e);
@@ -106,6 +134,7 @@ class ThreadTurnsModelTest {
   }
 
   private void resetBench() {
+    codex.clear();
     chat.processes.starts.clear();
     chat.processes.processes.clear();
     Acting.system(() -> chat.fdes.replicate("sam", null, "Sam", null, "member", "active", null));
@@ -127,6 +156,7 @@ class ThreadTurnsModelTest {
   private static final class ModelWorld {
     private final List<String> ops;
     private final ChatBench chat;
+    private final CodexModelHarness codex;
     private final StreamHub hub;
     private final MessagingRouter.Stores stores;
     private final TurnStore turnStore;
@@ -139,15 +169,31 @@ class ThreadTurnsModelTest {
     private final List<String> threadIds;
     private final List<TurnModelDevice> devices = new ArrayList<>();
     private final Map<String, FakeAgentProcess.Fake> activeProcess = new HashMap<>();
+    private final Map<String, List<String>> openRequests = new HashMap<>();
+    private final Map<String, List<AnswerAttempt>> priorAnswers = new HashMap<>();
     private final TurnModelOracle oracle;
 
     private ChatHost host;
     private ThreadTurns turns;
     private int opCounter;
+    private int codexParticipantRefusals;
 
-    ModelWorld(ChatBench chat, List<String> ops) {
+    private static final class AnswerAttempt {
+      final String askId;
+      final String clientId;
+      final ChatWire.Reply reply;
+
+      AnswerAttempt(String askId, String clientId, ChatWire.Reply reply) {
+        this.askId = askId;
+        this.clientId = clientId;
+        this.reply = reply;
+      }
+    }
+
+    ModelWorld(ChatBench chat, CodexModelHarness codex, List<String> ops) {
       this.ops = ops;
       this.chat = chat;
+      this.codex = codex;
       this.ownerId = chat.samId;
       var participantId = chat.fdes.byHandle("tom").orElseThrow().id();
       var outsiderId = chat.fdes.byHandle("ada").orElseThrow().id();
@@ -216,28 +262,41 @@ class ThreadTurnsModelTest {
               ThreadWorkspaces.finder(new BoxInstances(chat.incus)),
               duration -> {
                 throw new InterruptedException("model test flushes words synchronously");
-              });
+              },
+              (pass, interval) -> () -> {});
       targetHost.logs().setTap(built.tap());
       hub.onPersonEnded(built::settle);
       return built;
     }
 
+    int codexOwnerTurns() {
+      return oracle.codexOwnerTurns();
+    }
+
+    int codexParticipantRefusals() {
+      return codexParticipantRefusals;
+    }
+
     void step(Random random, int stepIndex) {
       var when = "step " + stepIndex;
       oracle.snapshotStoppedOwners();
-      switch (random.nextInt(15)) {
+      switch (random.nextInt(19)) {
         case 0, 1, 2 -> postMessage(random);
         case 3 -> addAgent(random);
         case 4 -> removeAgent(random);
-        case 5 -> setDirect(random);
-        case 6 -> addOrRemoveParticipant(random);
-        case 7 -> leaveOrRejoinChannel(random);
-        case 8 -> toggleOwnerActive();
-        case 9 -> harnessText(random);
-        case 10 -> harnessTool(random);
-        case 11 -> harnessEnd(random);
-        case 12 -> harnessDie(random);
-        case 13 -> interruptThread(random);
+        case 5 -> swapAgent(random);
+        case 6 -> setDirect(random);
+        case 7 -> addOrRemoveParticipant(random);
+        case 8 -> leaveOrRejoinChannel(random);
+        case 9 -> toggleOwnerActive();
+        case 10 -> harnessText(random);
+        case 11 -> harnessTool(random);
+        case 12 -> harnessAsk(random);
+        case 13 -> answerAsk(random);
+        case 14 -> harnessWithdraw(random);
+        case 15 -> harnessEnd(random);
+        case 16 -> harnessDie(random);
+        case 17 -> interruptThread(random);
         default -> {
           if (random.nextInt(3) == 0) {
             restartServer();
@@ -291,12 +350,16 @@ class ThreadTurnsModelTest {
       }
       var when =
           random.nextBoolean() ? ThreadStore.ReplyWhen.NOW : ThreadStore.ReplyWhen.AFTER_THIS_STEP;
-      var mentionAgent = random.nextInt(3) == 0;
-      var mentions = mentionAgent ? List.of(AGENT) : List.<String>of();
+      var mentioned = random.nextInt(3) == 0 ? pick(random, AGENTS) : null;
+      var mentions = mentioned != null ? List.of(mentioned) : List.<String>of();
       var cid = "m" + (++opCounter);
       var text = "msg-" + opCounter + " by " + names.get(author);
       var mayDirectBefore = oracle.mayDirect(author, tid);
       var interruptsBefore = oracle.interruptsFor(tid);
+      var startsBefore = oracle.totalStartsFor(tid);
+      var writtenBefore = oracle.totalWrittenFor(tid);
+      var openBefore = hasOpenTurn(tid);
+      var ownerWaitsBefore = ownerWaits(tid);
       ops.add(
           names.get(author)
               + " post "
@@ -304,9 +367,16 @@ class ThreadTurnsModelTest {
               + " when="
               + when.wire()
               + " mention="
-              + mentionAgent
+              + mentioned
               + " on "
               + oracle.thName(tid));
+      var currentAgent = oracle.agent(tid);
+      if (mentioned != null && currentAgent != null && !mentioned.equals(currentAgent)) {
+        assertThrows(
+            MessagingConflictException.class,
+            () -> stores.threads().postMessage(author, tid, cid, text, when, mentions));
+        return;
+      }
       var posted = stores.threads().postMessage(author, tid, cid, text, when, mentions);
       assertTrue(posted.created());
       var msg = posted.value();
@@ -314,8 +384,8 @@ class ThreadTurnsModelTest {
           tid,
           new TurnModelOracle.PostedHuman(
               msg.seq(), author, names.get(author), cid, text, when, mentions));
-      if (mentionAgent && oracle.agent(tid) == null) {
-        oracle.setAgent(tid, AGENT, msg.seq() - 1L);
+      if (mentioned != null && oracle.agent(tid) == null) {
+        oracle.setAgent(tid, mentioned, msg.seq() - 1L);
       }
       var mayDirectNow = oracle.mayDirect(author, tid);
       turns.posted(tid, author, when == ThreadStore.ReplyWhen.NOW);
@@ -325,6 +395,23 @@ class ThreadTurnsModelTest {
             interruptsBefore,
             oracle.interruptsFor(tid),
             "when:now by one who may not direct must write no interrupt");
+      }
+      if (!author.equals(ownerId)
+          && "codex".equals(oracle.agent(tid))
+          && oracle.ownerActs(tid)
+          && !openBefore
+          && !ownerWaitsBefore) {
+        assertFalse(mayDirectNow, "non-owner must never direct Codex");
+        assertEquals(
+            startsBefore,
+            oracle.totalStartsFor(tid),
+            "participant post under Codex must not start a process");
+        assertEquals(
+            writtenBefore,
+            oracle.totalWrittenFor(tid),
+            "participant post under Codex must not start a turn");
+        assertFalse(hasOpenTurn(tid), "participant post under Codex must not open a turn");
+        codexParticipantRefusals++;
       }
     }
 
@@ -355,20 +442,38 @@ class ThreadTurnsModelTest {
         return;
       }
       var actor = pick(random, visible);
-      ops.add(names.get(actor) + " addAgent on " + oracle.thName(tid));
-      var updated = stores.threads().addAgent(actor, tid, AGENT);
-      oracle.setAgent(tid, AGENT, updated.value().last().seq());
+      var agent = pick(random, AGENTS);
+      ops.add(names.get(actor) + " addAgent " + agent + " on " + oracle.thName(tid));
+      var updated = stores.threads().addAgent(actor, tid, agent);
+      oracle.setAgent(tid, agent, updated.value().last().seq());
     }
 
     private void removeAgent(Random random) {
       var tid = pick(random, threadIds);
-      if (oracle.agent(tid) == null || !oracle.ownerActs(tid)) {
+      var current = oracle.agent(tid);
+      if (current == null || !oracle.ownerActs(tid)) {
         return;
       }
-      ops.add("Sam removeAgent on " + oracle.thName(tid));
-      stores.threads().removeAgent(ownerId, tid, AGENT);
+      ops.add("Sam removeAgent " + current + " on " + oracle.thName(tid));
+      stores.threads().removeAgent(ownerId, tid, current);
       oracle.setAgent(tid, null, Long.MAX_VALUE);
       turns.settle();
+    }
+
+    private void swapAgent(Random random) {
+      var tid = pick(random, threadIds);
+      var current = oracle.agent(tid);
+      if (current == null || !oracle.ownerActs(tid)) {
+        return;
+      }
+      var other = "claude-code".equals(current) ? "codex" : "claude-code";
+      ops.add("Sam swapAgent " + current + "->" + other + " on " + oracle.thName(tid));
+      stores.threads().removeAgent(ownerId, tid, current);
+      oracle.setAgent(tid, null, Long.MAX_VALUE);
+      turns.settle();
+      settleAll();
+      var updated = stores.threads().addAgent(ownerId, tid, other);
+      oracle.setAgent(tid, other, updated.value().last().seq());
     }
 
     private void setDirect(Random random) {
@@ -478,9 +583,11 @@ class ThreadTurnsModelTest {
         return;
       }
       var track = oracle.track(fake);
-      ops.add("harness text on " + oracle.thName(tid));
+      ops.add("harness text (" + track.agent + ") on " + oracle.thName(tid));
       chat.clock.advance(LiveMembers.DELTA_WINDOW);
-      if (!track.initSent) {
+      if ("codex".equals(track.agent)) {
+        fake.says(codex.textLine(++opCounter));
+      } else if (!track.initSent) {
         fake.says(INIT, TEXT_STARTS, TEXT);
         track.initSent = true;
       } else {
@@ -497,8 +604,10 @@ class ThreadTurnsModelTest {
         return;
       }
       var track = oracle.track(fake);
-      ops.add("harness tool on " + oracle.thName(tid));
-      if (!track.initSent) {
+      ops.add("harness tool (" + track.agent + ") on " + oracle.thName(tid));
+      if ("codex".equals(track.agent)) {
+        fake.says(codex.toolLines(++opCounter));
+      } else if (!track.initSent) {
         fake.says(INIT, CALLS, RETURNS);
         track.initSent = true;
       } else {
@@ -514,14 +623,141 @@ class ThreadTurnsModelTest {
         return;
       }
       var track = oracle.track(fake);
-      ops.add("harness end on " + oracle.thName(tid));
-      if (!track.initSent) {
+      ops.add("harness end (" + track.agent + ") on " + oracle.thName(tid));
+      if ("codex".equals(track.agent)) {
+        fake.says(codex.endLine(fake));
+      } else if (!track.initSent) {
         fake.says(INIT, ENDS);
       } else {
         fake.says(ENDS);
       }
       track.initSent = false;
+      openRequests.remove(tid);
       fake.settle();
+    }
+
+    private void harnessAsk(Random random) {
+      var tid = pickOpenTurnThread(random);
+      var fake = tid == null ? null : activeProcess.get(tid);
+      if (fake == null) {
+        return;
+      }
+      var track = oracle.track(fake);
+      if ("codex".equals(track.agent)) {
+        return;
+      }
+      var reqId = "req-" + (++opCounter);
+      var askLine = CANCELLABLE.replace("dc0b76a9-43c6-4484-a47b-1b7c1e5a4b10", reqId);
+      ops.add("harness ask " + reqId + " on " + oracle.thName(tid));
+      if (!track.initSent) {
+        fake.says(INIT, askLine);
+        track.initSent = true;
+      } else {
+        fake.says(askLine);
+      }
+      openRequests.computeIfAbsent(tid, ignored -> new ArrayList<>()).add(reqId);
+      fake.settle();
+    }
+
+    private void harnessWithdraw(Random random) {
+      var withAsk =
+          threadIds.stream()
+              .filter(
+                  tid ->
+                      activeProcess.get(tid) != null
+                          && !openRequests.getOrDefault(tid, List.of()).isEmpty())
+              .toList();
+      if (withAsk.isEmpty()) {
+        return;
+      }
+      var tid = pick(random, withAsk);
+      var fake = activeProcess.get(tid);
+      var list = openRequests.get(tid);
+      var reqId = list.remove(random.nextInt(list.size()));
+      var cancelLine = CANCELS.replace("dc0b76a9-43c6-4484-a47b-1b7c1e5a4b10", reqId);
+      ops.add("harness withdraw " + reqId + " on " + oracle.thName(tid));
+      fake.says(cancelLine);
+      fake.settle();
+    }
+
+    private void answerAsk(Random random) {
+      var asks =
+          chat.db.query(
+              "SELECT thread_id, seq, json_extract(detail, '$.ask.request_id') FROM messages"
+                  + " WHERE kind = 'ask' ORDER BY thread_id, seq",
+              row -> List.of(row.text(0), Long.toString(row.integer(1)), row.text(2)));
+      if (asks.isEmpty()) {
+        return;
+      }
+      var picked = pick(random, asks);
+      var tid = picked.get(0);
+      var askId = tid + "." + picked.get(1);
+      var reqId = picked.get(2);
+      var activePeople = everyone.stream().filter(this::canConnect).toList();
+      var actor = pick(random, activePeople);
+      var linesBefore = oracle.answerLinesFor(tid);
+
+      if (!oracle.seesThread(actor, tid)) {
+        ops.add(names.get(actor) + " answer(invisible) " + askId);
+        assertThrows(
+            MessagingNotFoundException.class,
+            () ->
+                turns.answer(
+                    actor,
+                    tid,
+                    askId,
+                    "a-" + (++opCounter),
+                    new ChatWire.Reply(ChatWire.Decision.ALLOW, null, List.of())));
+        assertEquals(linesBefore, oracle.answerLinesFor(tid));
+        return;
+      }
+      if (!actor.equals(ownerId)) {
+        ops.add(names.get(actor) + " answer(non-owner) " + askId);
+        assertThrows(
+            MessagingRefusedException.class,
+            () ->
+                turns.answer(
+                    actor,
+                    tid,
+                    askId,
+                    "a-" + (++opCounter),
+                    new ChatWire.Reply(ChatWire.Decision.ALLOW, null, List.of())));
+        assertEquals(linesBefore, oracle.answerLinesFor(tid));
+        return;
+      }
+
+      var prior = priorAnswers.getOrDefault(tid, List.of());
+      if (!prior.isEmpty() && random.nextInt(3) == 0) {
+        var attempt = pick(random, prior);
+        ops.add("Sam retryAnswer " + attempt.clientId + " on " + attempt.askId);
+        var repeated = turns.answer(ownerId, tid, attempt.askId, attempt.clientId, attempt.reply);
+        assertFalse(
+            repeated.answer().created(), "retried answer client_id must return created=false");
+        assertEquals(linesBefore, oracle.answerLinesFor(tid));
+        return;
+      }
+
+      var decision = random.nextBoolean() ? ChatWire.Decision.ALLOW : ChatWire.Decision.DENY;
+      var reply =
+          decision == ChatWire.Decision.DENY
+              ? new ChatWire.Reply(decision, "no", List.of())
+              : new ChatWire.Reply(decision, null, List.of());
+      var cid = "a-" + (++opCounter);
+      ops.add("Sam answer " + decision.wire() + " " + reqId + " cid=" + cid);
+      oracle.allowOwnerAnswer(reqId);
+      try {
+        var created = turns.answer(ownerId, tid, askId, cid, reply);
+        assertTrue(created.answer().created());
+        priorAnswers
+            .computeIfAbsent(tid, ignored -> new ArrayList<>())
+            .add(new AnswerAttempt(askId, cid, reply));
+        var list = openRequests.get(tid);
+        if (list != null) {
+          list.remove(reqId);
+        }
+      } catch (MessagingConflictException expected) {
+        assertTrue(expected.getMessage() != null && !expected.getMessage().isBlank());
+      }
     }
 
     private void harnessDie(Random random) {
@@ -539,6 +775,7 @@ class ThreadTurnsModelTest {
       fake.exits(1);
       over(fake);
       activeProcess.remove(tid);
+      openRequests.remove(tid);
     }
 
     private void interruptThread(Random random) {
@@ -577,6 +814,7 @@ class ThreadTurnsModelTest {
       ops.add("restart server");
       turns.close();
       activeProcess.clear();
+      openRequests.clear();
       oracle.onRestart();
       var nextHost = chat.restarted();
       allHosts.add(nextHost);
@@ -604,6 +842,7 @@ class ThreadTurnsModelTest {
             over(fake);
             activeProcess.remove(tid);
           } else {
+            codex.awaitReady(fake, chat.processes.container());
             fake.settle();
           }
         }
@@ -633,20 +872,36 @@ class ThreadTurnsModelTest {
       return !personId.equals(ownerId) || oracle.ownerActive();
     }
 
+    /**
+     * Whether a message of the owner's still waits to be handed: it starts the next turn whoever
+     * posts next, since the agent is handed everything since its last turn once someone who may
+     * direct is among those waiting.
+     */
+    private boolean ownerWaits(String tid) {
+      return chat.db
+              .queryOne(
+                  "SELECT COUNT(*) FROM messages m JOIN threads t ON t.id = m.thread_id"
+                      + " WHERE m.thread_id = ? AND m.author_id = ? AND m.kind = 'text'"
+                      + " AND m.turn IS NULL AND m.seq > t.agent_handed",
+                  row -> row.integer(0),
+                  tid,
+                  ownerId)
+              .orElse(0L)
+          > 0L;
+    }
+
+    private boolean hasOpenTurn(String tid) {
+      return chat.db
+              .queryOne(
+                  "SELECT COUNT(*) FROM thread_turns WHERE thread_id = ? AND ended_at IS NULL",
+                  row -> row.integer(0),
+                  tid)
+              .orElse(0L)
+          > 0L;
+    }
+
     private String pickOpenTurnThread(Random random) {
-      var open =
-          threadIds.stream()
-              .filter(
-                  tid ->
-                      chat.db
-                              .queryOne(
-                                  "SELECT COUNT(*) FROM thread_turns"
-                                      + " WHERE thread_id = ? AND ended_at IS NULL",
-                                  row -> row.integer(0),
-                                  tid)
-                              .orElse(0L)
-                          > 0L)
-              .toList();
+      var open = threadIds.stream().filter(this::hasOpenTurn).toList();
       return open.isEmpty() ? null : pick(random, open);
     }
 

@@ -12,10 +12,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.identity.Acting;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -58,9 +60,14 @@ class MessagingCeilingsTest {
   static final long TURN_WAITING_STATEMENTS = 5L;
   static final long TURN_CLAIM_STATEMENTS = 9L;
   static final long TURN_OPENED_STATEMENTS = 4L;
-  static final long TURN_CLOSED_TEXT_AND_STEPS_STATEMENTS = 19L;
+  static final long TURN_CLOSED_TEXT_AND_STEPS_STATEMENTS = 20L;
   static final long TURN_UNOWNED_STATEMENTS = 4L;
   static final long TURN_STEPS_OF_STATEMENTS = 5L;
+  static final long ASK_ASKED_STATEMENTS = 8L;
+  static final long ASK_WITHDRAWN_STATEMENTS = 6L;
+  static final long ASK_WITHDRAW_OPEN_STATEMENTS = 6L;
+  static final long ASK_READ_STATEMENTS = 4L;
+  static final long ASK_ANSWERED_STATEMENTS = 17L;
 
   private Sqlite db;
   private StreamLog log;
@@ -118,6 +125,7 @@ class MessagingCeilingsTest {
                 null,
                 Instant.ofEpochMilli(seq),
                 seq,
+                null,
                 null,
                 null,
                 null,
@@ -670,6 +678,7 @@ class MessagingCeilingsTest {
                 null,
                 null,
                 null,
+                null,
                 null);
           }
           db.execute(
@@ -945,6 +954,139 @@ class MessagingCeilingsTest {
     assertTrue(waitingThreadsPlan.contains("idx_thread_turns_open"), waitingThreadsPlan);
     assertTrue(waitingThreadsPlan.contains("SEARCH m USING PRIMARY KEY"), waitingThreadsPlan);
     assertFalse(waitingThreadsPlan.contains("USE TEMP B-TREE"), waitingThreadsPlan);
+  }
+
+  @Test
+  void askOperationsHaveFixedStatementCountsAndIndexedPlansRegardlessOfHistory() {
+    Acting.as(
+        "ada",
+        () ->
+            new ProjectStore(db)
+                .upsert(
+                    TestDefinitions.yaml(
+                        """
+                        name: app
+                        agent:
+                          type: claude-code
+                          install: [claude-code]
+                        """)));
+    var channel = channels.createChannel(ada, "c-ask", "app").value();
+    var thread =
+        threads
+            .createThread(
+                ada,
+                channel.id(),
+                "t-ask",
+                "Ask",
+                "first",
+                ThreadStore.Visibility.CHANNEL,
+                List.of("claude-code"))
+            .value();
+    threads.postMessage(ada, thread.id(), "m2", "second", ThreadStore.ReplyWhen.NOW, List.of());
+
+    var chats = new ChatStore(db);
+    var turns = new TurnStore(db, log);
+    var at = Instant.parse("2026-12-08T12:00:00Z");
+    chats.open(
+        new ChatStore.Chat(
+            "s-ask",
+            ada,
+            "app",
+            "main",
+            "claude-code",
+            "default",
+            false,
+            null,
+            false,
+            false,
+            0,
+            at,
+            null,
+            thread.id()));
+
+    assertAskCeilings(thread.id(), "s-ask", turns, at, 0L, 2L, 1L, "small");
+
+    bulk(thread.id(), threads.thread(ada, thread.id()).value().last().seq() + 1L, 5_000L);
+    db.execute("UPDATE threads SET agent_handed = 5000 WHERE id = ?", thread.id());
+    threads.postMessage(ada, thread.id(), "m-5001", "latest", ThreadStore.ReplyWhen.NOW, List.of());
+
+    assertAskCeilings(thread.id(), "s-ask", turns, at, 5_000L, 5_001L, 2L, "large");
+
+    var openBySessionPlan = explain(AskStore.OPEN_TURN_BY_SESSION_SQL, "s-ask");
+    assertTrue(openBySessionPlan.contains("idx_thread_turns_session"), openBySessionPlan);
+    assertFalse(openBySessionPlan.contains("SCAN"), openBySessionPlan);
+    assertFalse(openBySessionPlan.contains("USE TEMP B-TREE"), openBySessionPlan);
+
+    var findAskPlan = explain(AskStore.FIND_OPEN_ASK_BY_REQUEST_SQL, thread.id(), 5_001L, 2L, "r1");
+    assertTrue(findAskPlan.contains("USING PRIMARY KEY (thread_id=? AND seq>?)"), findAskPlan);
+    assertFalse(findAskPlan.contains("SCAN"), findAskPlan);
+    assertFalse(findAskPlan.contains("USE TEMP B-TREE"), findAskPlan);
+
+    var openAsksPlan = explain(AskStore.OPEN_ASKS_OF_TURN_SQL, thread.id(), 5_001L, 2L);
+    assertTrue(openAsksPlan.contains("USING PRIMARY KEY (thread_id=? AND seq>?)"), openAsksPlan);
+    assertFalse(openAsksPlan.contains("SCAN"), openAsksPlan);
+    assertFalse(openAsksPlan.contains("USE TEMP B-TREE"), openAsksPlan);
+
+    var turnScopePlan = explain(AskStore.TURN_SCOPE_SQL, thread.id(), 2L);
+    assertFalse(turnScopePlan.contains("SCAN"), turnScopePlan);
+    assertFalse(turnScopePlan.contains("USE TEMP B-TREE"), turnScopePlan);
+
+    var askLookupPlan = explain(AskStore.ASK_LOOKUP_SQL, thread.id(), 5_002L);
+    assertFalse(askLookupPlan.contains("SCAN"), askLookupPlan);
+    assertFalse(askLookupPlan.contains("USE TEMP B-TREE"), askLookupPlan);
+
+    var askForAnswerPlan = explain(AskStore.ASK_FOR_ANSWER_SQL, thread.id(), 5_002L);
+    assertFalse(askForAnswerPlan.contains("SCAN"), askForAnswerPlan);
+    assertFalse(askForAnswerPlan.contains("USE TEMP B-TREE"), askForAnswerPlan);
+
+    var updateDetailPlan = explain(AskStore.UPDATE_DETAIL_SQL, "{}", thread.id(), 5_002L);
+    assertFalse(updateDetailPlan.contains("SCAN"), updateDetailPlan);
+    assertFalse(updateDetailPlan.contains("USE TEMP B-TREE"), updateDetailPlan);
+  }
+
+  private void assertAskCeilings(
+      String threadId,
+      String session,
+      TurnStore turns,
+      Instant at,
+      long handedFrom,
+      long handedTo,
+      long expectedTurn,
+      String tag) {
+    var asks = turns.asks();
+    var claimed = turns.claim(threadId, "claude-code", session, handedFrom, handedTo).orElseThrow();
+    assertEquals(expectedTurn, claimed.turn(), tag);
+    var reqFields = Map.<String, Object>of("type", "permission", "id", "r1-" + tag);
+
+    var beforeAsked = db.statements();
+    var ask1 =
+        asks.asked(session, "r1-" + tag, "Run?", List.of("allow", "deny"), reqFields, at)
+            .orElseThrow();
+    assertEquals(ASK_ASKED_STATEMENTS, db.statements() - beforeAsked, tag);
+
+    var beforeRead = db.statements();
+    assertEquals("r1-" + tag, asks.ask(ada, threadId, ask1.seq()).requestId(), tag);
+    assertEquals(ASK_READ_STATEMENTS, db.statements() - beforeRead, tag);
+
+    var beforeAnswered = db.statements();
+    var reply = new ChatWire.Reply(ChatWire.Decision.ALLOW, null, List.of());
+    asks.answered(ada, threadId, ask1.seq(), "c-ans-" + tag, reply, at);
+    assertEquals(ASK_ANSWERED_STATEMENTS, db.statements() - beforeAnswered, tag);
+
+    asks.asked(session, "r2-" + tag, "Run 2?", List.of("allow", "deny"), reqFields, at)
+        .orElseThrow();
+    var sentence = AskStore.withdrawnSentence("claude-code");
+    var beforeWithdrawn = db.statements();
+    assertEquals(1, asks.withdrawn(session, "r2-" + tag, sentence, at), tag);
+    assertEquals(ASK_WITHDRAWN_STATEMENTS, db.statements() - beforeWithdrawn, tag);
+
+    asks.asked(session, "r3-" + tag, "Run 3?", List.of("allow", "deny"), reqFields, at)
+        .orElseThrow();
+    var beforeWithdrawOpen = db.statements();
+    assertEquals(1, asks.withdrawOpen(threadId, claimed.turn(), sentence, at), tag);
+    assertEquals(ASK_WITHDRAW_OPEN_STATEMENTS, db.statements() - beforeWithdrawOpen, tag);
+
+    turns.closed(session, expectedTurn, null, at.plusSeconds(1), null);
   }
 
   private void assertTurnCeilings(

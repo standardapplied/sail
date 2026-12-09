@@ -30,6 +30,7 @@ public final class MessagingLimits {
   public static final int AGENT_TEXT_MAX = 200_000;
   public static final int TURN_WAITING_MAX = 500;
   public static final int TURN_ITEMS_MAX = 20_000;
+  public static final int DETAIL_MAX = 2 * ChatStore.MAX_PAYLOAD_CHARS;
   public static final int STREAMS_PER_PERSON_MAX = 32;
   public static final int STREAMS_MAX = 10_000;
   public static final Duration STREAM_HEARTBEAT = Duration.ofSeconds(15);

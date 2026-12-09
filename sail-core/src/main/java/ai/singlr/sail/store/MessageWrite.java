@@ -5,6 +5,8 @@
 
 package ai.singlr.sail.store;
 
+import java.time.Instant;
+
 /**
  * The one way a message is written into a thread that exists: a person's post ({@link
  * ThreadStore#postMessage}) and what an agent's turn leaves ({@link TurnStore}) are the same three
@@ -52,7 +54,37 @@ final class MessageWrite {
         Mentions.encode(message.mentions()),
         message.turn(),
         message.steps(),
-        message.seconds());
+        message.seconds(),
+        message.detail());
     return message.at(activity);
+  }
+
+  /**
+   * Advances {@code personId}'s thread read row and channel {@code unread_above} bound for a
+   * message they just wrote at {@code seq} / {@code activity}. Shared by {@link
+   * ThreadStore#postMessage} and {@link AskStore#answered}.
+   */
+  static void markReadByAuthor(
+      Sqlite db, String channelId, String threadId, String personId, long seq, long activity) {
+    db.execute(ThreadStore.UPSERT_THREAD_READ_SQL, threadId, personId, seq);
+    db.execute(ThreadStore.ADVANCE_UNREAD_ABOVE_SQL, channelId, personId, activity);
+  }
+
+  /**
+   * A message reads its thread for its author. When that read more than the message itself, their
+   * other devices are told as a read of the thread tells them, with what their channel is now; when
+   * they had read to the end, the shared {@code message.added} they wrote says all there is.
+   */
+  static void tellAuthorsDevicesTheyRead(
+      MessagingAccess access, StreamLog streamLog, String personId, String threadId, Instant now) {
+    var read = access.requireThread(personId, threadId);
+    streamLog.append(
+        StreamLog.Audience.person(read.channelId(), threadId, personId),
+        StreamLog.EventType.THREAD_READ,
+        StreamLog.withChannel(
+            StreamLog.threadObject(read, true),
+            read.channelId(),
+            access.channelUnread(read.channelId(), personId)),
+        now);
   }
 }

@@ -478,6 +478,9 @@ class WireGoldensTest {
     }
 
     for (var type : StreamLog.EventType.values()) {
+      if (type == StreamLog.EventType.MESSAGE_CHANGED) {
+        continue;
+      }
       var frame = recorded.get(type.wire());
       if (frame == null) {
         throw new AssertionError("Missing stream golden for " + type.wire());

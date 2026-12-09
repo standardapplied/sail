@@ -1,0 +1,50 @@
+{
+  "data": {
+    "channel_id": "00000000-0000-7000-8000-000000000008",
+    "object": {
+      "ask": {
+        "answered": {
+          "answer": "00000000-0000-7000-8000-000000000014.3",
+          "by": "fde_00000000000000000000000000000001",
+          "decision": "allow"
+        },
+        "options": [
+          "allow",
+          "deny"
+        ],
+        "question": "Write current date into stamp.txt",
+        "request": {
+          "always": [],
+          "call": "toolu_01C2VMe9ubaU1aFMnnUS5nxC",
+          "clipped": false,
+          "detail": {
+            "background": false,
+            "clipped": false,
+            "line": "date > stamp.txt",
+            "type": "command"
+          },
+          "id": "00000000-0000-7000-8000-000000000016",
+          "kind": "command",
+          "type": "permission",
+          "words": "Write current date into stamp.txt"
+        },
+        "request_id": "00000000-0000-7000-8000-000000000016",
+        "to": "fde_00000000000000000000000000000001"
+      },
+      "at": "2026-11-27T09:00:12.000Z",
+      "author": "claude-code",
+      "client_id": "00000000-0000-7000-8000-000000000015",
+      "event": 22,
+      "id": "00000000-0000-7000-8000-000000000014.2",
+      "kind": "ask",
+      "seq": 2,
+      "thread_id": "00000000-0000-7000-8000-000000000014",
+      "turn_id": "00000000-0000-7000-8000-000000000014.1"
+    },
+    "schema_version": 1,
+    "thread_id": "00000000-0000-7000-8000-000000000014",
+    "type": "message.changed"
+  },
+  "event": "change",
+  "id": 24
+}

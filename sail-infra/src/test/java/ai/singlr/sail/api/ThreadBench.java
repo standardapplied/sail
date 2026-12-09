@@ -63,6 +63,8 @@ final class ThreadBench implements AutoCloseable {
   final ChannelStore.Channel betaChannel;
 
   private final Clock savedClock;
+  private volatile Runnable registeredPass;
+  private volatile boolean passStopped;
 
   /**
    * A bench whose words window never ends by itself: the words gathered leave with the next piece
@@ -106,7 +108,12 @@ final class ThreadBench implements AutoCloseable {
             chat.host.forThreads(),
             executor,
             ThreadWorkspaces.finder(new BoxInstances(chat.incus)),
-            wordsDelay);
+            wordsDelay,
+            (pass, interval) -> {
+              registeredPass = pass;
+              passStopped = false;
+              return () -> passStopped = true;
+            });
     chat.host.logs().setTap(turns.tap());
     hub.onPersonEnded(turns::settle);
 
@@ -126,7 +133,8 @@ final class ThreadBench implements AutoCloseable {
             newHost.forThreads(),
             executor,
             ThreadWorkspaces.finder(new BoxInstances(chat.incus)),
-            duration -> {});
+            duration -> {},
+            (pass, interval) -> () -> {});
     newHost.logs().setTap(newTurns.tap());
     hub.onPersonEnded(newTurns::settle);
     return new Restarted(newHost, newTurns);
@@ -191,6 +199,14 @@ final class ThreadBench implements AutoCloseable {
 
   List<ThreadStore.Message> messages(String personId, String threadId) {
     return stores.threads().messages(personId, threadId, null, 100).value().messages();
+  }
+
+  Runnable registeredPass() {
+    return registeredPass;
+  }
+
+  boolean passStopped() {
+    return passStopped;
   }
 
   @Override

@@ -959,7 +959,8 @@ class ThreadTurnsTest {
                 customHost.forThreads(),
                 bench.executor,
                 ThreadWorkspaces.finder(new BoxInstances(bench.chat.incus)),
-                duration -> {})) {
+                duration -> {},
+                (pass, interval) -> () -> {})) {
       customHost.logs().setTap(customTurns.tap());
       var thread =
           bench

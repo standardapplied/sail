@@ -10,6 +10,7 @@ import static ai.singlr.sail.api.ChatBench.over;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.engine.BoxInstances;
@@ -416,10 +417,11 @@ class ThreadTurnsLifecycleTest {
     Acting.system(() -> bench.chat.fdes.remove(bench.samId));
     assertFalse(fake.stdinClosed(), "hub hook disabled so process still runs before periodic pass");
 
-    bench.turns.start(Duration.ofMillis(10));
+    bench.turns.start(Duration.ofMinutes(5));
+    var pass = bench.registeredPass();
+    assertTrue(pass != null, "start registered the periodic pass");
+    pass.run();
     over(fake);
-    bench.turns.close();
-    bench.turns.settleNow();
 
     assertFalse(bench.stores.threads().thread(bench.tomId, thread.id()).value().turnOpen());
     bench.post(
@@ -431,6 +433,9 @@ class ThreadTurnsLifecycleTest {
         List.of());
     bench.executor.quiesce();
     assertEquals(1, bench.chat.processes.starts.size());
+
+    bench.turns.close();
+    assertTrue(bench.passStopped(), "closing ThreadTurns stops the periodic pass");
   }
 
   /** l.(6) Owner disabled mid-turn: process ended and no later message starts anything. */
@@ -595,6 +600,15 @@ class ThreadTurnsLifecycleTest {
     assertEquals(List.of(thread.id()), bench.turnStore.waitingThreads());
   }
 
+  @Test
+  void aPassAskedForOnceSailIsStoppingIsNeverStarted() {
+    bench.turns.close();
+
+    bench.turns.start(Duration.ofMinutes(5));
+
+    assertNull(bench.registeredPass());
+  }
+
   /** l.(10) Two concurrent posts start one process and hand each message exactly once. */
   @Test
   void concurrentPostsStartOneProcessAndHandEachMessageOnce() throws Exception {
@@ -606,7 +620,8 @@ class ThreadTurnsLifecycleTest {
             bench.chat.host.forThreads(),
             each,
             ThreadWorkspaces.finder(new BoxInstances(bench.chat.incus)),
-            duration -> {})) {
+            duration -> {},
+            (pass, interval) -> () -> {})) {
       bench.chat.host.logs().setTap(concurrentTurns.tap());
       var thread =
           bench.createThread(

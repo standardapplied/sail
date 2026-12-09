@@ -8,7 +8,6 @@ package ai.singlr.sail.store;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Strings;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -106,6 +105,7 @@ public final class TurnStore {
       String threadId,
       long turn,
       String agent,
+      long handedTo,
       Long firstItem,
       Instant since,
       String channelId,
@@ -179,7 +179,7 @@ public final class TurnStore {
 
   static final String CLOSED_LOOKUP_SQL =
       """
-      SELECT u.thread_id, u.turn, u.agent, u.first_item, u.since,
+      SELECT u.thread_id, u.turn, u.agent, u.handed_to, u.first_item, u.since,
              t.channel_id, t.last_seq,
              CASE WHEN t.visibility = 'restricted'
                   THEN (SELECT group_concat(p.member_id)
@@ -272,12 +272,19 @@ public final class TurnStore {
   private final StreamLog streamLog;
   private final MessagingAccess access;
   private final ChatStore chats;
+  private final AskStore asks;
 
   public TurnStore(Sqlite db, StreamLog streamLog) {
     this.db = Objects.requireNonNull(db, "db");
     this.streamLog = Objects.requireNonNull(streamLog, "streamLog");
     this.access = new MessagingAccess(db);
     this.chats = new ChatStore(db);
+    this.asks = new AskStore(db, streamLog);
+  }
+
+  /** Storage for agent asks sharing this turn store's database and stream log. */
+  public AskStore asks() {
+    return asks;
   }
 
   /**
@@ -425,6 +432,8 @@ public final class TurnStore {
           if (claimed.isEmpty()) {
             return false;
           }
+          asks.withdrawAsksOf(
+              threadId, turn, claimed.get().handedTo(), claimed.get().agent(), DateTimeUtils.now());
           db.execute(
               "UPDATE threads SET agent_handed = ?1"
                   + " WHERE id = ?2 AND agent = ?3 AND agent_handed = ?4",
@@ -523,21 +532,42 @@ public final class TurnStore {
                               row.text(0),
                               row.integer(1),
                               row.text(2),
-                              row.isNull(3) ? null : row.integer(3),
-                              row.instant(4),
-                              row.text(5),
-                              row.integer(6),
-                              row.isNull(7) ? null : MessagingAccess.parseParticipants(row.text(7)),
-                              row.text(8)),
+                              row.integer(3),
+                              row.isNull(4) ? null : row.integer(4),
+                              row.instant(5),
+                              row.text(6),
+                              row.integer(7),
+                              row.isNull(8) ? null : MessagingAccess.parseParticipants(row.text(8)),
+                              row.text(9)),
                       session)
                   .orElse(null);
           if (open == null) {
             return Optional.empty();
           }
+          var audience =
+              StreamLog.Audience.thread(open.channelId(), open.threadId(), open.restrictedTo());
+          asks.withdrawOpenInTurn(
+              open.threadId(),
+              open.turn(),
+              open.handedTo(),
+              audience,
+              AskStore.withdrawnSentence(open.agent()),
+              at);
           var from = open.firstItem() != null ? open.firstItem() : item;
           var folded =
               TurnItems.fold(chats.items(), session, from, item, open.agent(), open.ownerName());
-          writeClosedMessages(open, folded, usage, at);
+          TurnItems.writeClosed(
+              db,
+              streamLog,
+              audience,
+              open.threadId(),
+              open.turn(),
+              open.agent(),
+              open.lastSeq(),
+              open.since(),
+              folded,
+              usage,
+              at);
           db.execute(
               "UPDATE thread_turns SET first_item = COALESCE(first_item, ?1), last_item = ?2,"
                   + " ended_at = ?3, steps = ?4, tokens_in = ?5, tokens_out = ?6,"
@@ -614,6 +644,19 @@ public final class TurnStore {
     Objects.requireNonNull(at, "at");
     db.transaction(
         () -> {
+          var agent =
+              db.queryOne(
+                      "SELECT agent FROM thread_turns"
+                          + " WHERE thread_id = ?1 AND turn = ?2"
+                          + " AND ended_at IS NULL AND first_item IS NOT NULL",
+                      row -> row.text(0),
+                      threadId,
+                      turn)
+                  .orElse(null);
+          if (agent == null) {
+            return;
+          }
+          asks.withdrawOpen(threadId, turn, AskStore.withdrawnSentence(agent), at);
           db.execute(
               "UPDATE thread_turns SET ended_at = ?1, steps = 0"
                   + " WHERE thread_id = ?2 AND turn = ?3"
@@ -621,9 +664,7 @@ public final class TurnStore {
               at,
               threadId,
               turn);
-          if (db.changes() > 0) {
-            announceThreadChanged(threadId, at);
-          }
+          announceThreadChanged(threadId, at);
         });
   }
 
@@ -703,6 +744,7 @@ public final class TurnStore {
                   null,
                   null,
                   null,
+                  null,
                   0L);
           var audience =
               StreamLog.Audience.thread(thread.channelId(), threadId, thread.restrictedTo());
@@ -717,83 +759,6 @@ public final class TurnStore {
             db.query(
                 "SELECT id FROM chat_sessions WHERE thread_id IS NOT NULL ORDER BY id",
                 row -> row.text(0)));
-  }
-
-  private void writeClosedMessages(
-      ClosingRow open, TurnItems.Folded folded, Usage usage, Instant at) {
-    var audience =
-        StreamLog.Audience.thread(open.channelId(), open.threadId(), open.restrictedTo());
-    var nextSeq = open.lastSeq();
-    if (!Strings.isBlank(folded.text())) {
-      nextSeq++;
-      MessageWrite.into(
-          db,
-          streamLog,
-          audience,
-          new ThreadStore.Message(
-              new MessageId(open.threadId(), nextSeq),
-              Ids.newId().toString(),
-              open.threadId(),
-              nextSeq,
-              open.agent(),
-              at,
-              ThreadStore.MessageKind.TEXT,
-              folded.text(),
-              List.of(),
-              null,
-              open.turn(),
-              null,
-              null,
-              0L));
-    }
-    if (folded.steps() > 0L) {
-      nextSeq++;
-      var seconds =
-          usage != null
-              ? Math.max(0L, usage.durationMs() / 1_000L)
-              : Math.max(0L, Duration.between(open.since(), at).toSeconds());
-      MessageWrite.into(
-          db,
-          streamLog,
-          audience,
-          new ThreadStore.Message(
-              new MessageId(open.threadId(), nextSeq),
-              Ids.newId().toString(),
-              open.threadId(),
-              nextSeq,
-              open.agent(),
-              at,
-              ThreadStore.MessageKind.STEPS,
-              null,
-              List.of(),
-              null,
-              open.turn(),
-              folded.steps(),
-              seconds,
-              0L));
-    }
-    for (var noteText : folded.notes()) {
-      nextSeq++;
-      MessageWrite.into(
-          db,
-          streamLog,
-          audience,
-          new ThreadStore.Message(
-              new MessageId(open.threadId(), nextSeq),
-              Ids.newId().toString(),
-              open.threadId(),
-              nextSeq,
-              open.agent(),
-              at,
-              ThreadStore.MessageKind.NOTE,
-              noteText,
-              List.of(),
-              null,
-              open.turn(),
-              null,
-              null,
-              0L));
-    }
   }
 
   private boolean anyMayDirect(String threadId, List<String> authors) {

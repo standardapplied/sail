@@ -632,7 +632,12 @@ class MessagingRouterTest {
                 "POST",
                 "/v1/threads/" + thread + "/messages",
                 viewer.token(),
-                Map.of("client_id", "v", "text", "hi", "when", "now")));
+                Map.of("client_id", "v", "text", "hi", "when", "now")),
+            fixture.send(
+                "POST",
+                "/v1/threads/" + thread + "/messages/" + thread + ".1:answer",
+                viewer.token(),
+                Map.of("client_id", "v-ans", "decision", "allow")));
     for (var refused : writes) {
       assertEquals(403, refused.statusCode(), refused.body());
       assertEquals("read_only_credential", errorCode(refused));
@@ -713,11 +718,13 @@ class MessagingRouterTest {
   }
 
   /**
-   * The one route this server cannot answer: it has no chat engine, so no thread here has steps.
-   * {@code ThreadTurnsTest.stepsRouteReturnsItemsPagesByAfterAndRefusesInvalidOrErased} holds its
-   * answer to the cursor, on a server that has one.
+   * Routes this server cannot answer with 2xx: it has no chat engine, so no thread here has steps
+   * or asks. {@code ThreadTurnsTest} and {@code ThreadAsksTest} hold their answers to the cursor on
+   * a server that has one.
    */
   private static final String STEPS_DETAIL = "GET /v1/threads/{thread}/steps/{message}";
+
+  private static final String ANSWER_ASK = "POST /v1/threads/{thread}/messages/{message}:answer";
 
   @Test
   void everyRouteAnswersTheCursorItsAnswerIsTrueAtAndACommandSentAgainTheCurrentOne()
@@ -780,7 +787,17 @@ class MessagingRouterTest {
         null);
     positioned(asked, "DELETE", inChannel + "/members/{id}", members + "/" + bob.id(), ada, null);
 
+    var noAsk =
+        fixture.send(
+            "POST",
+            thread + "/messages/" + thread.substring("/v1/threads/".length()) + ".1:answer",
+            ada.token(),
+            Map.of("client_id", "no-ask", "decision", "allow"));
+    assertEquals(404, noAsk.statusCode());
+    assertEquals("That message is not an agent's ask in this thread.", errorMessage(noAsk));
+
     asked.add(STEPS_DETAIL);
+    asked.add(ANSWER_ASK);
     assertEquals(messagingRoutes(), asked);
   }
 

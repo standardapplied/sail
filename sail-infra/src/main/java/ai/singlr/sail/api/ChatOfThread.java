@@ -40,11 +40,12 @@ final class ChatOfThread {
   private final Hand hand;
   private final Predicate<String> stop;
   private final Consumer<String> finish;
+  private final ChatAnswers answers;
 
   /**
    * The conversations among the chats {@code store} holds, admitted through {@code launch}, handed
-   * a message by {@code hand}, their turn stopped by {@code stop} and ended by {@code finish}: each
-   * the host's own way for any chat.
+   * a message by {@code hand}, their turn stopped by {@code stop}, ended by {@code finish} and
+   * requests answered through {@code answers}: each the host's own way for any chat.
    */
   ChatOfThread(
       ChatStore store,
@@ -52,13 +53,15 @@ final class ChatOfThread {
       ChatTiming timing,
       Hand hand,
       Predicate<String> stop,
-      Consumer<String> finish) {
+      Consumer<String> finish,
+      ChatAnswers answers) {
     this.store = Objects.requireNonNull(store, "store");
     this.launch = Objects.requireNonNull(launch, "launch");
     this.timing = Objects.requireNonNull(timing, "timing");
     this.hand = Objects.requireNonNull(hand, "hand");
     this.stop = Objects.requireNonNull(stop, "stop");
     this.finish = Objects.requireNonNull(finish, "finish");
+    this.answers = Objects.requireNonNull(answers, "answers");
   }
 
   /** Thread {@code thread}'s open conversation, if it has one. */
@@ -127,16 +130,7 @@ final class ChatOfThread {
    * @throws ApiException as a chat's start is refused, or when the conversation has ended
    */
   void say(String session, String text, String clientId) {
-    var chat =
-        store
-            .find(session)
-            .filter(found -> found.thread() != null)
-            .orElseThrow(
-                () ->
-                    new ApiException(
-                        ErrorCode.NOT_FOUND,
-                        "This thread's conversation is gone; the next message here starts a new"
-                            + " one."));
+    var chat = threadChat(session);
     launch.asPerson(
         chat.opener(),
         () ->
@@ -146,6 +140,35 @@ final class ChatOfThread {
                 ChatWire.clientId(clientId),
                 List.of(),
                 ChatAnswers.ended(chat, "message")));
+  }
+
+  /**
+   * Answers request {@code requestId} of thread conversation {@code session} with {@code reply}, as
+   * its owner, through {@link ChatAnswers#answerThread}.
+   *
+   * @throws ApiException when the conversation is gone or ended, or the harness no longer waits
+   * @throws IllegalArgumentException when {@code reply} is not a decision the request takes
+   */
+  void answer(String session, String requestId, ChatWire.Reply reply) {
+    var chat = threadChat(session);
+    launch.asPerson(chat.opener(), () -> answers.answerThread(session, requestId, reply));
+  }
+
+  /** Stops thread {@code thread}'s open conversation, if one is open and has a live process. */
+  void stopThread(String thread) {
+    openSession(thread).map(ChatStore.Chat::id).ifPresent(this::stop);
+  }
+
+  private ChatStore.Chat threadChat(String session) {
+    return store
+        .find(session)
+        .filter(found -> found.thread() != null)
+        .orElseThrow(
+            () ->
+                new ApiException(
+                    ErrorCode.NOT_FOUND,
+                    "This thread's conversation is gone; the next message here starts a new"
+                        + " one."));
   }
 
   /** Stops conversation {@code session}'s open turn; whether one is stopping. */

@@ -5,14 +5,18 @@
 
 package ai.singlr.sail.store;
 
+import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.ChatItem;
 import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.harness.Harnesses;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Folds a finished or cut turn's chat items into the thread messages {@link TurnStore#closed}
@@ -27,15 +31,19 @@ final class TurnItems {
   static final String TOLD_KIND = ChatWire.kind(ChatWire.Told.class);
   static final String FAILED_KIND = ChatWire.kind(ChatItem.Failed.class);
   static final String SIGNED_OUT_KIND = ChatWire.kind(ChatItem.SignedOut.class);
+  static final String CLIPPED_DETAIL = YamlUtil.dumpJson(Map.of("clipped", true));
 
-  record Folded(String text, long steps, List<String> notes) {}
+  record Folded(String text, boolean clipped, long steps, List<String> notes) {}
+
+  private record Joined(String text, boolean clipped) {}
 
   private TurnItems() {}
 
   static Folded fold(
       ChatStore.Items items, String session, long from, long to, String agent, String ownerName) {
-    var textItems = items.between(session, TEXT_KIND, from, to, MessagingLimits.TURN_ITEMS_MAX);
-    var text = joinText(textItems);
+    var textItems = items.between(session, TEXT_KIND, from, to, MessagingLimits.TURN_ITEMS_MAX + 1);
+    var more = textItems.size() > MessagingLimits.TURN_ITEMS_MAX;
+    var joined = joinText(more ? textItems.subList(0, MessagingLimits.TURN_ITEMS_MAX) : textItems);
     var steps = items.countBetween(session, TOOL_KIND, from, to);
     var noticeItems = new ArrayList<ChatStore.Item>();
     noticeItems.addAll(items.between(session, TOLD_KIND, from, to, MessagingLimits.TURN_ITEMS_MAX));
@@ -51,12 +59,102 @@ final class TurnItems {
         notes.add(noteText);
       }
     }
-    return new Folded(text, steps, List.copyOf(notes));
+    var clipped = joined.clipped() || more;
+    return new Folded(joined.text(), clipped, steps, List.copyOf(notes));
   }
 
-  private static String joinText(List<ChatStore.Item> textItems) {
+  static void writeClosed(
+      Sqlite db,
+      StreamLog streamLog,
+      StreamLog.Audience audience,
+      String threadId,
+      long turn,
+      String agent,
+      long lastSeq,
+      Instant since,
+      Folded folded,
+      TurnStore.Usage usage,
+      Instant at) {
+    var nextSeq = lastSeq;
+    if (!Strings.isBlank(folded.text())) {
+      nextSeq++;
+      MessageWrite.into(
+          db,
+          streamLog,
+          audience,
+          new ThreadStore.Message(
+              new MessageId(threadId, nextSeq),
+              Ids.newId().toString(),
+              threadId,
+              nextSeq,
+              agent,
+              at,
+              ThreadStore.MessageKind.TEXT,
+              folded.text(),
+              List.of(),
+              null,
+              turn,
+              null,
+              null,
+              folded.clipped() ? CLIPPED_DETAIL : null,
+              0L));
+    }
+    if (folded.steps() > 0L) {
+      nextSeq++;
+      var seconds =
+          usage != null
+              ? Math.max(0L, usage.durationMs() / 1_000L)
+              : Math.max(0L, Duration.between(since, at).toSeconds());
+      MessageWrite.into(
+          db,
+          streamLog,
+          audience,
+          new ThreadStore.Message(
+              new MessageId(threadId, nextSeq),
+              Ids.newId().toString(),
+              threadId,
+              nextSeq,
+              agent,
+              at,
+              ThreadStore.MessageKind.STEPS,
+              null,
+              List.of(),
+              null,
+              turn,
+              folded.steps(),
+              seconds,
+              null,
+              0L));
+    }
+    for (var noteText : folded.notes()) {
+      nextSeq++;
+      MessageWrite.into(
+          db,
+          streamLog,
+          audience,
+          new ThreadStore.Message(
+              new MessageId(threadId, nextSeq),
+              Ids.newId().toString(),
+              threadId,
+              nextSeq,
+              agent,
+              at,
+              ThreadStore.MessageKind.NOTE,
+              noteText,
+              List.of(),
+              null,
+              turn,
+              null,
+              null,
+              null,
+              0L));
+    }
+  }
+
+  private static Joined joinText(List<ChatStore.Item> textItems) {
     var words = new StringBuilder();
     var turn = new TurnText();
+    var clipped = false;
     for (var item : textItems) {
       var fields = YamlUtil.parseJsonLine(item.payload(), ChatStore.MAX_PAYLOAD_CHARS);
       if (fields.get("under") != null) {
@@ -73,10 +171,11 @@ final class TurnItems {
         words.append(piece);
       } else {
         words.append(MessagingLimits.truncateChars(piece, room));
+        clipped = true;
         break;
       }
     }
-    return words.toString();
+    return new Joined(words.toString(), clipped);
   }
 
   private static String noteTextOf(ChatStore.Item item, String agent, String ownerName) {

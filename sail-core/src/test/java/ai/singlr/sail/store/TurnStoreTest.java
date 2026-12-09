@@ -206,6 +206,11 @@ class TurnStoreTest {
     assertEquals(Optional.empty(), turns.claim(thread.id(), "codex", "s1", 0L, 1L));
     assertTrue(published.isEmpty());
 
+    chats.ended("s1", AT);
+    var codexSession = openThreadChat("s-codex-chg", thread.id(), "codex");
+    assertEquals(Optional.empty(), turns.claim(thread.id(), "codex", codexSession, 0L, 1L));
+    assertTrue(published.isEmpty());
+
     threads.removeAgent(ada, thread.id(), "claude-code");
     published.clear();
     assertEquals(Optional.empty(), turns.claim(thread.id(), "claude-code", "s1", 0L, 1L));
@@ -671,6 +676,40 @@ class TurnStoreTest {
   }
 
   @Test
+  void aTurnOfExactlyAsManyTextRowsAsAreReadIsWhole() {
+    var text = textOfATurnOf("t-rows-all", MessagingLimits.TURN_ITEMS_MAX);
+
+    assertEquals(MessagingLimits.TURN_ITEMS_MAX, text.text().length());
+    assertNull(text.detail());
+  }
+
+  @Test
+  void aTurnOfMoreTextRowsThanAreReadIsSaidToBeCut() {
+    var text = textOfATurnOf("t-rows", MessagingLimits.TURN_ITEMS_MAX + 1);
+
+    assertEquals(MessagingLimits.TURN_ITEMS_MAX, text.text().length());
+    assertEquals(TurnItems.CLIPPED_DETAIL, text.detail());
+  }
+
+  /** The text a turn leaves whose agent said {@code rows} one-letter fragments, a row each. */
+  private ThreadStore.Message textOfATurnOf(String clientId, int rows) {
+    var thread = createAgentThread(clientId, "claude-code", ThreadStore.Visibility.CHANNEL);
+    var session = openThreadChat("s-" + clientId, thread.id(), "claude-code");
+    turns.claim(thread.id(), "claude-code", session, 0L, 1L).orElseThrow();
+    var start = chats.append(session, "message", "{\"text\":\"go\"}", AT);
+    turns.opened(session, start, AT);
+    db.transaction(
+        () -> {
+          for (var row = 0; row < rows; row++) {
+            chats.append(session, "text", "{\"text\":\"x\"}", AT);
+          }
+        });
+    var end = chats.append(session, "turn_ended", "{}", AT.plusSeconds(1));
+    turns.closed(session, end, new TurnStore.Usage(1L, 1L, null, 1_000L), AT.plusSeconds(1), null);
+    return threads.messages(ada, thread.id(), null, 10).value().messages().getFirst();
+  }
+
+  @Test
   void
       closedSkipsBlankTextAndZeroStepsComputesCutSecondsFromSinceAndTruncatesSafelyAtAgentTextMax() {
     var thread = createAgentThread("t-cut", "claude-code", ThreadStore.Visibility.CHANNEL);
@@ -929,6 +968,106 @@ class TurnStoreTest {
     assertEquals(second.clientId(), listed.get(2).clientId());
 
     assertEquals(Optional.empty(), turns.note(Ids.newId().toString(), "claude-code", "gone"));
+  }
+
+  @Test
+  void closedMarksTextClippedOnlyWhenCutBeyondAgentTextMaxOnStoredMessageStreamAndPage() {
+    var exact = createAgentThread("t-exact", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var sExact = openThreadChat("s-exact", exact.id(), "claude-code");
+    turns.claim(exact.id(), "claude-code", sExact, 0L, 1L).orElseThrow();
+    var startExact = chats.append(sExact, "message", "{\"text\":\"go\"}", AT);
+    turns.opened(sExact, startExact, AT);
+    var exactText = "a".repeat(MessagingLimits.AGENT_TEXT_MAX);
+    chats.append(sExact, "text", "{\"text\":\"" + exactText + "\"}", AT);
+    var endExact = chats.append(sExact, "turn_ended", "{}", AT.plusSeconds(1));
+    published.clear();
+
+    turns.closed(
+        sExact, endExact, new TurnStore.Usage(1L, 1L, null, 1_000L), AT.plusSeconds(1), null);
+
+    var exactMsg = threads.messages(ada, exact.id(), null, 10).value().messages().getFirst();
+    assertEquals(exactText, exactMsg.text());
+    assertNull(exactMsg.detail());
+    var exactStreamObj = objectOf(published.getFirst());
+    assertFalse(exactStreamObj.containsKey("clipped"));
+    assertFalse(StreamLog.messageObject(exactMsg).containsKey("clipped"));
+
+    var over = createAgentThread("t-over", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var sOver = openThreadChat("s-over", over.id(), "claude-code");
+    turns.claim(over.id(), "claude-code", sOver, 0L, 1L).orElseThrow();
+    var startOver = chats.append(sOver, "message", "{\"text\":\"go\"}", AT);
+    turns.opened(sOver, startOver, AT);
+    chats.append(sOver, "text", "{\"text\":\"" + exactText + "z\"}", AT);
+    var endOver = chats.append(sOver, "turn_ended", "{}", AT.plusSeconds(2));
+    published.clear();
+
+    turns.closed(
+        sOver, endOver, new TurnStore.Usage(1L, 1L, null, 2_000L), AT.plusSeconds(2), null);
+
+    var overMsg = threads.messages(ada, over.id(), null, 10).value().messages().getFirst();
+    assertEquals(exactText, overMsg.text());
+    assertEquals(TurnItems.CLIPPED_DETAIL, overMsg.detail());
+    var overStreamObj = objectOf(published.getFirst());
+    assertEquals(Boolean.TRUE, overStreamObj.get("clipped"));
+    assertEquals(Boolean.TRUE, StreamLog.messageObject(overMsg).get("clipped"));
+  }
+
+  @Test
+  void closedAndAbandonWithdrawEveryOpenAskOfTheTurn() {
+    var closedThread = createAgentThread("t-wclose", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var sClose = openThreadChat("s-wclose", closedThread.id(), "claude-code");
+    turns.claim(closedThread.id(), "claude-code", sClose, 0L, 1L).orElseThrow();
+    var start = chats.append(sClose, "message", "{\"text\":\"go\"}", AT);
+    turns.opened(sClose, start, AT);
+    var ask =
+        turns
+            .asks()
+            .asked(
+                sClose,
+                "req-1",
+                "Run echo?",
+                List.of("allow", "deny"),
+                Map.of("type", "permission", "id", "req-1"),
+                AT)
+            .orElseThrow();
+    var end = chats.append(sClose, "turn_ended", "{}", AT.plusSeconds(3));
+    published.clear();
+
+    turns.closed(sClose, end, new TurnStore.Usage(1L, 1L, null, 3_000L), AT.plusSeconds(3), null);
+
+    assertEquals(
+        List.of(StreamLog.EventType.MESSAGE_CHANGED, StreamLog.EventType.THREAD_CHANGED),
+        published.stream().map(StreamLog.Event::type).toList());
+    assertEquals(
+        AskStore.withdrawnSentence("claude-code"),
+        turns.asks().ask(ada, closedThread.id(), ask.seq()).withdrawn());
+
+    var abThread = createAgentThread("t-wabandon", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var sAb = openThreadChat("s-wabandon", abThread.id(), "claude-code");
+    turns.claim(abThread.id(), "claude-code", sAb, 0L, 1L).orElseThrow();
+    turns.opened(sAb, 1L, AT);
+    var abAsk =
+        turns
+            .asks()
+            .asked(
+                sAb,
+                "req-2",
+                "Run echo?",
+                List.of("allow", "deny"),
+                Map.of("type", "permission", "id", "req-2"),
+                AT)
+            .orElseThrow();
+    chats.eraseWorkspace("app", "main");
+    published.clear();
+
+    turns.abandon(abThread.id(), 1L, AT.plusSeconds(5));
+
+    assertEquals(
+        List.of(StreamLog.EventType.MESSAGE_CHANGED, StreamLog.EventType.THREAD_CHANGED),
+        published.stream().map(StreamLog.Event::type).toList());
+    assertEquals(
+        AskStore.withdrawnSentence("claude-code"),
+        turns.asks().ask(ada, abThread.id(), abAsk.seq()).withdrawn());
   }
 
   private static List<Object> openTurnOf(ThreadStore.Thread thread) {

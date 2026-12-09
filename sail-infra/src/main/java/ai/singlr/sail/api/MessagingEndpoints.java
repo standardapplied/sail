@@ -216,6 +216,15 @@ final class MessagingEndpoints {
     return MessagingViews.message(posted);
   }
 
+  ApiResponse answerAsk(String personId, HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    var body = MessagingRequest.answerAsk(JsonBody.readMap(exchange));
+    return MessagingViews.message(
+        turns.answer(
+            personId, params.get("thread"), params.get("message"), body.clientId(), body.reply()));
+  }
+
   static String personId(FdeStore fdes) {
     return Access.attendee(Actor.current())
         .flatMap(fdes::byHandle)

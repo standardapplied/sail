@@ -1,0 +1,122 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000014/messages?limit=50"
+  },
+  "response": {
+    "body": {
+      "last_read_seq": 3,
+      "messages": [
+        {
+          "ask": {
+            "options": [
+              "allow",
+              "deny"
+            ],
+            "question": "Write current date into c.txt",
+            "request": {
+              "always": [],
+              "call": "toolu_01R3SmtEvaz5G8nyrbNmWyt2",
+              "clipped": false,
+              "detail": {
+                "background": false,
+                "clipped": false,
+                "line": "date > c.txt",
+                "type": "command"
+              },
+              "id": "00000000-0000-7000-8000-000000000018",
+              "kind": "command",
+              "type": "permission",
+              "words": "Write current date into c.txt"
+            },
+            "request_id": "00000000-0000-7000-8000-000000000018",
+            "to": "fde_00000000000000000000000000000001",
+            "withdrawn": "Claude Code no longer waits for this answer."
+          },
+          "at": "2026-11-27T09:00:16.000Z",
+          "author": "claude-code",
+          "client_id": "00000000-0000-7000-8000-000000000017",
+          "event": 26,
+          "id": "00000000-0000-7000-8000-000000000014.4",
+          "kind": "ask",
+          "seq": 4,
+          "thread_id": "00000000-0000-7000-8000-000000000014",
+          "turn_id": "00000000-0000-7000-8000-000000000014.1"
+        },
+        {
+          "answer": {
+            "ask": "00000000-0000-7000-8000-000000000014.2",
+            "decision": "allow"
+          },
+          "at": "2026-11-27T09:00:14.000Z",
+          "author": "fde_00000000000000000000000000000001",
+          "client_id": "ans-sam-1",
+          "event": 23,
+          "id": "00000000-0000-7000-8000-000000000014.3",
+          "kind": "answer",
+          "seq": 3,
+          "thread_id": "00000000-0000-7000-8000-000000000014"
+        },
+        {
+          "ask": {
+            "answered": {
+              "answer": "00000000-0000-7000-8000-000000000014.3",
+              "by": "fde_00000000000000000000000000000001",
+              "decision": "allow"
+            },
+            "options": [
+              "allow",
+              "deny"
+            ],
+            "question": "Write current date into stamp.txt",
+            "request": {
+              "always": [],
+              "call": "toolu_01C2VMe9ubaU1aFMnnUS5nxC",
+              "clipped": false,
+              "detail": {
+                "background": false,
+                "clipped": false,
+                "line": "date > stamp.txt",
+                "type": "command"
+              },
+              "id": "00000000-0000-7000-8000-000000000016",
+              "kind": "command",
+              "type": "permission",
+              "words": "Write current date into stamp.txt"
+            },
+            "request_id": "00000000-0000-7000-8000-000000000016",
+            "to": "fde_00000000000000000000000000000001"
+          },
+          "at": "2026-11-27T09:00:12.000Z",
+          "author": "claude-code",
+          "client_id": "00000000-0000-7000-8000-000000000015",
+          "event": 22,
+          "id": "00000000-0000-7000-8000-000000000014.2",
+          "kind": "ask",
+          "seq": 2,
+          "thread_id": "00000000-0000-7000-8000-000000000014",
+          "turn_id": "00000000-0000-7000-8000-000000000014.1"
+        },
+        {
+          "at": "2026-11-27T09:00:11.000Z",
+          "author": "fde_00000000000000000000000000000001",
+          "client_id": "th-ask-1",
+          "event": 20,
+          "id": "00000000-0000-7000-8000-000000000014.1",
+          "kind": "text",
+          "mentions": [
+            "claude-code"
+          ],
+          "seq": 1,
+          "text": "Write the release timestamp.",
+          "thread_id": "00000000-0000-7000-8000-000000000014"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "28"
+    },
+    "status": 200
+  }
+}

@@ -120,8 +120,10 @@ public final class ChatHost implements AutoCloseable {
     this.logs = new ChatLogs(store, timing);
     this.answers =
         new ChatAnswers(
-            (session, work) -> {
-              yours(session);
+            (session, ownOnly, work) -> {
+              if (ownOnly) {
+                yours(session);
+              }
               Supplier<Mappable> done;
               synchronized (lock(session)) {
                 done =
@@ -154,7 +156,7 @@ public final class ChatHost implements AutoCloseable {
    * chats answers for ({@link #yours}), handed a message, stopped and ended this host's one way.
    */
   ChatOfThread forThreads() {
-    return new ChatOfThread(store, launch, timing, this::hand, this::stop, this::finish);
+    return new ChatOfThread(store, launch, timing, this::hand, this::stop, this::finish, answers);
   }
 
   /**

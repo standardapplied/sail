@@ -37,7 +37,8 @@ public final class StreamLog {
     THREAD_CHANGED("thread.changed"),
     THREAD_REMOVED("thread.removed"),
     THREAD_READ("thread.read"),
-    MESSAGE_ADDED("message.added");
+    MESSAGE_ADDED("message.added"),
+    MESSAGE_CHANGED("message.changed");
 
     private final String wire;
 
@@ -489,6 +490,9 @@ public final class StreamLog {
       steps.put("count", message.steps());
       steps.put("seconds", message.seconds());
       map.put("steps", steps);
+    }
+    if (message.detail() != null) {
+      map.putAll(YamlUtil.parseJsonLine(message.detail(), MessagingLimits.DETAIL_MAX));
     }
     if (!message.mentions().isEmpty()) {
       map.put("mentions", message.mentions());

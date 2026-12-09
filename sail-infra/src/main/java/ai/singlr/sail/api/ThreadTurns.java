@@ -6,9 +6,9 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.engine.BoxInstances;
-import ai.singlr.sail.store.ChatStore;
-import ai.singlr.sail.store.MessagingNotFoundException;
-import ai.singlr.sail.store.MessagingRefusedException;
+import ai.singlr.sail.engine.ChatWire;
+import ai.singlr.sail.store.ChannelStore;
+import ai.singlr.sail.store.Created;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.ThreadStore;
@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 
 /**
@@ -38,15 +37,21 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
     Optional<String> find(String ownerId, String project);
   }
 
+  /**
+   * Starts the periodic settlement pass on {@code interval}, returning the action that stops it.
+   */
+  @FunctionalInterface
+  interface PassRunner {
+    Runnable start(Runnable pass, Duration interval);
+  }
+
   private final MessagingRouter.Stores stores;
-  private final TurnStore turnStore;
-  private final ChatOfThread seam;
   private final Executor executor;
-  private final WorkspaceFinder workspaces;
   private final ThreadTurnTap tap;
-  private final TurnSettling settling;
-  private final ConcurrentHashMap<String, Object> threadLocks = new ConcurrentHashMap<>();
-  private final PeriodicPass sweepPass;
+  private final TurnRunner runner;
+  private final ThreadAsks asks;
+  private final PassRunner passRunner;
+  private Runnable stopPass = () -> {};
   private volatile boolean closing;
 
   /**
@@ -66,7 +71,8 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
             chats.forThreads(),
             task -> Thread.ofVirtual().name("sail-thread-turn").start(task),
             ThreadWorkspaces.finder(instances),
-            Thread::sleep);
+            Thread::sleep,
+            (pass, interval) -> PeriodicPass.start("thread-turns", pass, interval));
     chats.logs().setTap(turns.tap());
     stores.hub().onPersonEnded(turns::settle);
     return turns;
@@ -78,17 +84,18 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
       ChatOfThread seam,
       Executor executor,
       WorkspaceFinder workspaces,
-      RoomWakeReactor.Delay wordsDelay) {
+      RoomWakeReactor.Delay wordsDelay,
+      PassRunner passRunner) {
     this.stores = Objects.requireNonNull(stores, "stores");
-    this.turnStore = Objects.requireNonNull(turnStore, "turnStore");
-    this.seam = Objects.requireNonNull(seam, "seam");
+    Objects.requireNonNull(turnStore, "turnStore");
+    Objects.requireNonNull(seam, "seam");
     this.executor = Objects.requireNonNull(executor, "executor");
-    this.workspaces = Objects.requireNonNull(workspaces, "workspaces");
+    this.passRunner = Objects.requireNonNull(passRunner, "passRunner");
+    this.asks = new ThreadAsks(stores, turnStore.asks(), seam);
     this.tap =
-        new ThreadTurnTap(stores, turnStore, this::wake, stores.clock()::instant, wordsDelay);
-    this.settling =
-        new TurnSettling(turnStore, seam, tap, stores.clock()::instant, this::threadLock);
-    this.sweepPass = new PeriodicPass("thread-turns", this::settleNow);
+        new ThreadTurnTap(
+            stores, turnStore, this::wake, stores.clock()::instant, wordsDelay, asks::record);
+    this.runner = new TurnRunner(stores, turnStore, seam, workspaces, tap, () -> closing);
   }
 
   ThreadTurnTap tap() {
@@ -96,8 +103,11 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
   }
 
   /** Starts the periodic settlement pass catching roster or membership changes made out-of-band. */
-  public void start(Duration interval) {
-    sweepPass.start(interval);
+  public synchronized void start(Duration interval) {
+    if (!closing) {
+      stopPass.run();
+      stopPass = passRunner.start(this::settleNow, interval);
+    }
   }
 
   /**
@@ -106,19 +116,20 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
    * would start and abandon.
    */
   @Override
-  public void close() {
+  public synchronized void close() {
     closing = true;
-    sweepPass.close();
+    stopPass.run();
+    stopPass = () -> {};
   }
 
   @Override
   public void posted(String threadId, String authorId, boolean now) {
-    executor.execute(() -> onPost(threadId, authorId, now));
+    executor.execute(() -> runner.onPost(threadId, authorId, now));
   }
 
   /** Schedules a turn start attempt for {@code threadId} on the executor. */
   public void wake(String threadId) {
-    executor.execute(() -> start(threadId));
+    executor.execute(() -> runner.start(threadId));
   }
 
   @Override
@@ -133,23 +144,14 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
    * should have ended (its agent taken out, its owner gone) is delivered.
    */
   public void recover() {
-    settling.settle();
-    settling.undoUnsaid();
-    for (var threadId : turnStore.waitingThreads()) {
-      wake(threadId);
-    }
+    runner.recover(this::wake);
   }
 
   @Override
   public Positioned<ThreadStore.Thread> interrupt(String personId, String threadId) {
-    var thread = authorizeInterrupt(stores.threads(), personId, threadId);
+    var thread = TurnRunner.authorizeInterrupt(stores.threads(), personId, threadId);
     if (thread.value().agent() != null) {
-      executor.execute(
-          () -> {
-            synchronized (threadLock(threadId)) {
-              stopFor(personId, threadId);
-            }
-          });
+      executor.execute(() -> runner.stop(personId, threadId));
     }
     return thread;
   }
@@ -161,131 +163,17 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
 
   @Override
   public Steps steps(String personId, String threadId, String messageId, long after) {
-    var seq = ThreadWorkspaces.messageSeqOf(threadId, messageId);
-    if (seq.isEmpty()) {
-      stores.threads().thread(personId, threadId);
-      throw MessagingNotFoundException.steps();
-    }
-    var ref =
-        turnStore
-            .stepsOf(personId, threadId, seq.getAsLong())
-            .orElseThrow(MessagingNotFoundException::steps);
-    var page =
-        seam.items(ref.session(), ref.firstItem(), ref.lastItem(), after)
-            .orElseThrow(MessagingNotFoundException::stepsGone);
-    return new Steps(page.items(), page.next(), ref.seq());
+    return runner.steps(personId, threadId, messageId, after);
+  }
+
+  @Override
+  public ChannelStore.Flagged<Created<ThreadStore.Message>> answer(
+      String personId, String threadId, String messageId, String clientId, ChatWire.Reply reply) {
+    return asks.answer(personId, threadId, messageId, clientId, reply);
   }
 
   /** One settling pass, now ({@link TurnSettling#settle}). */
   void settleNow() {
-    settling.settle();
-  }
-
-  private void onPost(String threadId, String authorId, boolean now) {
-    synchronized (threadLock(threadId)) {
-      if (now) {
-        stopFor(authorId, threadId);
-      }
-      startLocked(threadId);
-    }
-  }
-
-  /**
-   * Stops the thread's open turn for {@code personId}, asked again here whether they may direct:
-   * what was true when they asked may not be by the time the thread's lock is theirs.
-   */
-  private void stopFor(String personId, String threadId) {
-    if (stores.threads().mayDirect(personId, threadId)) {
-      seam.openSession(threadId).map(ChatStore.Chat::id).ifPresent(seam::stop);
-    }
-  }
-
-  private void start(String threadId) {
-    synchronized (threadLock(threadId)) {
-      startLocked(threadId);
-    }
-  }
-
-  private void startLocked(String threadId) {
-    var waitingOpt = closing ? Optional.<TurnStore.Waiting>empty() : turnStore.waiting(threadId);
-    if (waitingOpt.isEmpty()) {
-      return;
-    }
-    var waiting = waitingOpt.get();
-    if (waiting.messages().stream().noneMatch(TurnStore.WaitingMessage::mayDirect)) {
-      return;
-    }
-    var session = ensureSession(waiting);
-    if (session == null || closing) {
-      return;
-    }
-    var handedTo = waiting.messages().getLast().seq();
-    var claimedOpt =
-        turnStore.claim(threadId, waiting.agent(), session, waiting.agentHanded(), handedTo);
-    if (claimedOpt.isEmpty()) {
-      return;
-    }
-    var claimed = claimedOpt.get();
-    var clientId = ThreadWorkspaces.clientIdOf(claimed.turnId());
-    try {
-      seam.say(session, ThreadWorkspaces.batch(waiting.messages()), clientId);
-    } catch (ApiException | IllegalArgumentException refused) {
-      if (!seam.sent(session, clientId) && turnStore.unclaim(threadId, claimed.turn())) {
-        turnStore.note(threadId, waiting.agent(), refused.getMessage());
-      }
-    }
-  }
-
-  private String ensureSession(TurnStore.Waiting waiting) {
-    var existing = seam.openSession(waiting.threadId()).orElse(null);
-    if (existing != null && existing.harness().equals(waiting.agent())) {
-      return existing.id();
-    }
-    if (existing != null) {
-      seam.end(existing.id());
-    }
-    String workspace;
-    try {
-      workspace = workspaces.find(waiting.ownerId(), waiting.channelName()).orElse(null);
-    } catch (ApiException | IllegalArgumentException refused) {
-      turnStore.note(waiting.threadId(), waiting.agent(), refused.getMessage());
-      return null;
-    }
-    if (workspace == null) {
-      turnStore.note(
-          waiting.threadId(),
-          waiting.agent(),
-          ThreadWorkspaces.noWorkspaceSentence(
-              stores.fdes(), waiting.ownerId(), waiting.channelName(), waiting.agent()));
-      return null;
-    }
-    try {
-      var session =
-          seam.open(
-              waiting.threadId(),
-              waiting.ownerId(),
-              waiting.channelName(),
-              workspace,
-              waiting.agent(),
-              ThreadWorkspaces.hasStoredLogin(stores.fdes(), waiting.ownerId(), waiting.agent()));
-      tap.track(session);
-      return session;
-    } catch (ApiException | IllegalArgumentException refused) {
-      turnStore.note(waiting.threadId(), waiting.agent(), refused.getMessage());
-      return null;
-    }
-  }
-
-  private Object threadLock(String threadId) {
-    return threadLocks.computeIfAbsent(threadId, ignored -> new Object());
-  }
-
-  static Positioned<ThreadStore.Thread> authorizeInterrupt(
-      ThreadStore threads, String personId, String threadId) {
-    var thread = threads.thread(personId, threadId);
-    if (thread.value().agent() != null && !threads.mayDirect(personId, threadId)) {
-      throw new MessagingRefusedException("Only someone who directs this thread's agent stops it.");
-    }
-    return thread;
+    runner.settle();
   }
 }

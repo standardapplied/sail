@@ -45,11 +45,11 @@ final class ChatAnswers {
   interface Held {
 
     /**
-     * {@code work} on the caller's chat {@code session}, once it is theirs (refused as no chat of
-     * theirs otherwise), under the chat's lock, with its log and the process its host holds for it,
-     * null for none; then what it answers, once the lock is let go.
+     * {@code work} on chat {@code session}, verified as the caller's own chat when {@code ownOnly}
+     * is true, under the chat's lock, with its log and the process its host holds for it, null for
+     * none; then what it answers, once the lock is let go.
      */
-    Mappable under(String session, Work work);
+    Mappable under(String session, boolean ownOnly, Work work);
   }
 
   /**
@@ -94,10 +94,23 @@ final class ChatAnswers {
     if (!Harness.isSafeSessionId(request)) {
       throw new IllegalArgumentException("A request's id is the one its item in the chat names.");
     }
-    var reply = reply(body);
+    return deliver(session, request, reply(body), true);
+  }
+
+  /**
+   * Answers request {@code request} of thread conversation {@code session} with {@code reply},
+   * skipping the per-person {@code yours} check while using the exact lock, delivery and refusal
+   * path of {@link #answer}.
+   */
+  Mappable answerThread(String session, String request, ChatWire.Reply reply) {
+    return deliver(session, request, reply, false);
+  }
+
+  private Mappable deliver(String session, String request, ChatWire.Reply reply, boolean ownOnly) {
     var by = Actor.current().handle();
     return held.under(
         session,
+        ownOnly,
         (chat, log, process) -> {
           if (chat.ended()) {
             throw ended(chat, "answer");
@@ -124,6 +137,7 @@ final class ChatAnswers {
   Mappable interrupt(String session) {
     return held.under(
         session,
+        true,
         (chat, log, process) -> {
           var stopping = new Stopping(process != null && process.stop());
           return () -> written(process, stopping);
@@ -145,6 +159,7 @@ final class ChatAnswers {
     var by = Actor.current().handle();
     return held.under(
         session,
+        true,
         (chat, log, process) -> {
           if (chat.ended()) {
             throw ended(chat, "change of mode");
@@ -174,6 +189,7 @@ final class ChatAnswers {
     var by = Actor.current().handle();
     return held.under(
         session,
+        true,
         (chat, log, process) -> {
           if (chat.ended()) {
             throw ended(chat, "change of model");
@@ -206,7 +222,7 @@ final class ChatAnswers {
    *
    * @throws IllegalArgumentException for a field it does not name, or one not of its shape
    */
-  private static ChatWire.Reply reply(Map<String, Object> body) {
+  static ChatWire.Reply reply(Map<String, Object> body) {
     if (!ANSWER.containsAll(body.keySet())) {
       throw new IllegalArgumentException("An answer names only decision, message and answers.");
     }
@@ -231,13 +247,14 @@ final class ChatAnswers {
           "answers name each question by its text, each with what was chosen or said.");
     }
     var given = new ArrayList<ChatWire.Answer>();
-    named.forEach((question, answer) -> given.add(answer((String) question, answer)));
+    named.forEach((question, answer) -> given.add(answer(question, answer)));
     return given;
   }
 
   /** The answer {@code answer} gives {@code question}: its labels chosen, or own words. */
-  private static ChatWire.Answer answer(String question, Object answer) {
-    if (!(answer instanceof Map<?, ?> one)
+  private static ChatWire.Answer answer(Object question, Object answer) {
+    if (!(question instanceof String asked)
+        || !(answer instanceof Map<?, ?> one)
         || !ONE_ANSWER.containsAll(one.keySet())
         || !(one.get("own") == null || one.get("own") instanceof String)
         || !(one.get("chosen") == null || one.get("chosen") instanceof List<?>)) {
@@ -249,7 +266,7 @@ final class ChatAnswers {
       throw new IllegalArgumentException("Each label chosen is text, as its choice names it.");
     }
     return new ChatWire.Answer(
-        question, chosen.stream().map(String.class::cast).toList(), (String) one.get("own"));
+        asked, chosen.stream().map(String.class::cast).toList(), (String) one.get("own"));
   }
 
   /**

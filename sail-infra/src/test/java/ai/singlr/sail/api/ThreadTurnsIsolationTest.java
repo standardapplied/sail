@@ -19,6 +19,7 @@ import ai.singlr.sail.identity.Role;
 import ai.singlr.sail.pty.PtyIdentity;
 import ai.singlr.sail.store.ThreadStore;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -411,7 +412,8 @@ class ThreadTurnsIsolationTest {
             (owner, project) -> {
               throw new ApiException(ErrorCode.CONTAINER_ERROR, "Incus unreachable");
             },
-            duration -> {})) {
+            duration -> {},
+            (pass, interval) -> () -> {})) {
       bench
           .stores
           .threads()
@@ -446,7 +448,8 @@ class ThreadTurnsIsolationTest {
               bench.stores.threads().removeAgent(bench.samId, raceThread.id(), "claude-code");
               return Optional.of("try");
             },
-            duration -> {})) {
+            duration -> {},
+            (pass, interval) -> () -> {})) {
       bench
           .stores
           .threads()
@@ -488,6 +491,7 @@ class ThreadTurnsIsolationTest {
     try (var opened =
         ThreadTurns.open(
             bench.stores, bench.chat.host, bench.chat.db, new BoxInstances(bench.chat.incus))) {
+      opened.start(Duration.ofHours(1));
       opened.settleNow();
       assertEquals(
           1L,

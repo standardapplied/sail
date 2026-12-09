@@ -1,0 +1,21 @@
+{
+  "request": {
+    "body": {
+      "client_id": "ans-sam-2",
+      "decision": "allow"
+    },
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000014/messages/00000000-0000-7000-8000-000000000014.2:answer"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "Sam answered this already."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

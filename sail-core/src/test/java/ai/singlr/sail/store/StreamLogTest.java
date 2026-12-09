@@ -399,7 +399,15 @@ class StreamLogTest {
                 ada, ch.id(), "t2", "Secret", "shh", ThreadStore.Visibility.RESTRICTED, List.of())
             .value();
     threads.addParticipant(ada, secret.id(), bob);
-    threads.postMessage(ada, open.id(), "m2", "reply", ThreadStore.ReplyWhen.NOW, List.of());
+    var posted =
+        threads.postMessage(ada, open.id(), "m2", "reply", ThreadStore.ReplyWhen.NOW, List.of());
+    db.transaction(
+        () ->
+            log.append(
+                StreamLog.Audience.thread(ch.id(), open.id(), null),
+                StreamLog.EventType.MESSAGE_CHANGED,
+                StreamLog.messageObject(posted.value()),
+                DateTimeUtils.now()));
     channels.readThread(bob, open.id(), 2L);
     channels.readChannel(bob, ch.id(), ChannelStoreTest.position(db));
     threads.removeParticipant(ada, secret.id(), bob);

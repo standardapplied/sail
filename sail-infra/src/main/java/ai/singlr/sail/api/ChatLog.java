@@ -89,6 +89,14 @@ final class ChatLog {
 
           @Override
           public void closed(String session, long item, ChatItem.TurnEnded ended) {}
+
+          @Override
+          public boolean hears(String session, Record entry) {
+            return false;
+          }
+
+          @Override
+          public void told(String session, Record entry, long item) {}
         };
 
     void said(String session, ChatItem.Text fragment);
@@ -102,6 +110,15 @@ final class ChatLog {
     void ending(String session);
 
     void closed(String session, long item, ChatItem.TurnEnded ended);
+
+    /**
+     * Whether {@code entry}, about to be appended to {@code session}'s log, is one this tap makes
+     * something of in the write that logs it: then the two are one write.
+     */
+    boolean hears(String session, Record entry);
+
+    /** {@code entry} was appended to {@code session}'s log at {@code item}. */
+    void told(String session, Record entry, long item);
   }
 
   private final ChatStore store;
@@ -202,15 +219,31 @@ final class ChatLog {
             pending.clipped() || next.clipped()));
   }
 
+  /**
+   * Appends {@code entry} and tells the tap of it. An entry the tap hears ({@link Tap#hears}: a
+   * request of a thread's conversation, its withdrawal, its answer) is logged and told in one
+   * write, so what the chat's log says of a request and what its thread shows of the ask are kept,
+   * or undone, together; any other is appended as with no tap at all.
+   */
   private long append(Record entry) {
-    var seq =
-        store.append(
-            session,
-            ChatWire.kind(entry.getClass()),
-            YamlUtil.dumpJson(ChatWire.fields(entry)),
-            timing.clock().get());
-    arrived.run();
-    return seq;
+    var seq = new AtomicLong();
+    Runnable write =
+        () -> {
+          seq.set(
+              store.append(
+                  session,
+                  ChatWire.kind(entry.getClass()),
+                  YamlUtil.dumpJson(ChatWire.fields(entry)),
+                  timing.clock().get()));
+          arrived.run();
+          tap.told(session, entry, seq.get());
+        };
+    if (tap.hears(session, entry)) {
+      store.together(write);
+    } else {
+      write.run();
+    }
+    return seq.get();
   }
 
   /**

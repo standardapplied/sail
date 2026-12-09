@@ -6,8 +6,10 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.api.RouteTable.Served;
+import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.ChannelStore;
+import ai.singlr.sail.store.Created;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.Positioned;
@@ -92,6 +94,9 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
 
     ThreadTurns.Steps steps(String personId, String threadId, String messageId, long after);
 
+    ChannelStore.Flagged<Created<ThreadStore.Message>> answer(
+        String personId, String threadId, String messageId, String clientId, ChatWire.Reply reply);
+
     static Turns none(Stores stores) {
       return new NoTurns(stores);
     }
@@ -112,7 +117,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
 
     @Override
     public Positioned<ThreadStore.Thread> interrupt(String personId, String threadId) {
-      return ThreadTurns.authorizeInterrupt(stores.threads(), personId, threadId);
+      return TurnRunner.authorizeInterrupt(stores.threads(), personId, threadId);
     }
 
     @Override
@@ -124,6 +129,13 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
     public ThreadTurns.Steps steps(String personId, String threadId, String messageId, long after) {
       stores.threads().thread(personId, threadId);
       throw MessagingNotFoundException.steps();
+    }
+
+    @Override
+    public ChannelStore.Flagged<Created<ThreadStore.Message>> answer(
+        String personId, String threadId, String messageId, String clientId, ChatWire.Reply reply) {
+      stores.threads().thread(personId, threadId);
+      throw MessagingNotFoundException.ask();
     }
   }
 
@@ -195,6 +207,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
         route(GET, THREAD, membership, endpoints::thread),
         route(GET, THREAD + "/messages", membership, endpoints::messages),
         route(POST, THREAD + "/messages", writes, endpoints::postMessage),
+        route(POST, THREAD + "/messages/{message}:answer", writes, endpoints::answerAsk),
         route(GET, THREAD + "/steps/{message}", membership, endpoints::steps));
   }
 

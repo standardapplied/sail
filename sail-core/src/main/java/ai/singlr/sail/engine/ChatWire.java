@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * An entry of a chat's log as the log keeps it and a client reads it: a {@link ChatItem} the
@@ -43,6 +44,11 @@ public final class ChatWire {
     DENY,
     ANSWER;
 
+    /** Lower-case wire name of this decision. */
+    public String wire() {
+      return name().toLowerCase(Locale.ROOT);
+    }
+
     /**
      * The decision a client names {@code name}.
      *
@@ -50,7 +56,7 @@ public final class ChatWire {
      */
     public static Decision named(String name) {
       for (var decision : values()) {
-        if (decision.name().toLowerCase(Locale.ROOT).equals(name)) {
+        if (decision.wire().equals(name)) {
           return decision;
         }
       }
@@ -194,6 +200,72 @@ public final class ChatWire {
   /** The kind an entry of {@code type}, a {@link ChatItem} or one of Sail's {@link Own}, is. */
   public static String kind(Class<? extends Record> type) {
     return snake(type.getSimpleName());
+  }
+
+  /**
+   * Plain-words {@code question} and allowed {@code options} (wire names of {@link Decision}) for a
+   * {@link ChatItem.Request}.
+   */
+  public record Prompt(String question, List<String> options) {
+    public Prompt {
+      Objects.requireNonNull(question, "question");
+      options = List.copyOf(options);
+    }
+  }
+
+  /** Maps a {@link ChatItem.Request} to its plain-words question and allowed decision options. */
+  public static Prompt prompt(ChatItem.Request request) {
+    Objects.requireNonNull(request, "request");
+    return switch (request) {
+      case ChatItem.Permission permission ->
+          new Prompt(
+              Objects.requireNonNullElse(permission.words(), ""),
+              permission.always().isEmpty()
+                  ? List.of(Decision.ALLOW.wire(), Decision.DENY.wire())
+                  : List.of(
+                      Decision.ALLOW.wire(), Decision.ALLOW_ALWAYS.wire(), Decision.DENY.wire()));
+      case ChatItem.Question question ->
+          new Prompt(
+              question.questions().stream()
+                  .map(ChatItem.Asked::question)
+                  .collect(Collectors.joining("\n")),
+              List.of(Decision.ANSWER.wire()));
+      case ChatItem.Plan plan ->
+          new Prompt(
+              Objects.requireNonNullElse(plan.plan(), ""),
+              List.of(Decision.ALLOW.wire(), Decision.DENY.wire()));
+    };
+  }
+
+  /**
+   * The wire object of {@code request}: its {@link #TYPE} followed by its own {@link #fields}, as a
+   * chat reader is given for that item.
+   */
+  public static Map<String, Object> requestObject(ChatItem.Request request) {
+    Objects.requireNonNull(request, "request");
+    Record entry =
+        switch (request) {
+          case ChatItem.Permission permission -> permission;
+          case ChatItem.Question question -> question;
+          case ChatItem.Plan plan -> plan;
+        };
+    var map = new LinkedHashMap<String, Object>();
+    map.put(TYPE, kind(entry.getClass()));
+    map.putAll(fields(entry));
+    return map;
+  }
+
+  /**
+   * The wire fields of {@code reply}: {@code decision}, plus {@code message} or {@code answers}
+   * only when present, matching {@link Answered}.
+   */
+  public static Map<String, Object> replyFields(Reply reply) {
+    Objects.requireNonNull(reply, "reply");
+    var map = fields(reply);
+    if (reply.answers().isEmpty()) {
+      map.remove("answers");
+    }
+    return map;
   }
 
   /**

@@ -309,6 +309,9 @@ class MessagingLimitsTest {
     assertEquals(StreamLog.EventType.CHANNEL_ADDED, event.type());
     assertEquals(
         Optional.of(StreamLog.EventType.MESSAGE_ADDED), StreamLog.EventType.of("message.added"));
+    assertEquals(
+        Optional.of(StreamLog.EventType.MESSAGE_CHANGED),
+        StreamLog.EventType.of("message.changed"));
     assertEquals(Optional.empty(), StreamLog.EventType.of("bogus"));
     assertEquals(Optional.of(ChannelStore.MemberKind.AGENT), ChannelStore.MemberKind.of("agent"));
     assertEquals(
@@ -330,6 +333,7 @@ class MessagingLimitsTest {
             "fde_a",
             DateTimeUtils.ofMillis(1_000L),
             ThreadStore.MessageKind.NOTE,
+            null,
             null,
             null,
             null,
@@ -358,6 +362,7 @@ class MessagingLimitsTest {
             null,
             null,
             null,
+            null,
             0L);
     var encodedWithMentions =
         YamlUtil.parseMap(YamlUtil.dumpJson(StreamLog.messageObject(msgWithMentions)));
@@ -378,11 +383,31 @@ class MessagingLimitsTest {
             4L,
             7L,
             19L,
+            null,
             0L);
     var encodedSteps = YamlUtil.parseMap(YamlUtil.dumpJson(StreamLog.messageObject(stepsMsg)));
     assertEquals(stepsThreadId + ".4", encodedSteps.get("turn_id"));
     assertEquals(false, encodedSteps.containsKey("text"));
     assertEquals(Map.of("count", 7, "seconds", 19), encodedSteps.get("steps"));
+    var clippedMsg =
+        new ThreadStore.Message(
+            new MessageId(stepsThreadId, 4L),
+            "c-clip",
+            stepsThreadId,
+            4L,
+            "claude-code",
+            DateTimeUtils.ofMillis(3_000L),
+            ThreadStore.MessageKind.TEXT,
+            "cut",
+            List.of(),
+            null,
+            4L,
+            null,
+            null,
+            TurnItems.CLIPPED_DETAIL,
+            0L);
+    var encodedClipped = YamlUtil.parseMap(YamlUtil.dumpJson(StreamLog.messageObject(clippedMsg)));
+    assertEquals(Boolean.TRUE, encodedClipped.get("clipped"));
     var threadNoClient =
         new ThreadStore.Thread(
             Ids.newId().toString(),

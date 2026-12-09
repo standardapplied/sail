@@ -28,6 +28,9 @@ final class TurnWireGoldens {
   private static final String TEXT = line("01-baseline-live-flags", 21);
   private static final String CALLS = line("01-baseline-live-flags", 13);
   private static final String RETURNS = line("01-baseline-live-flags", 17);
+  private static final String ASKS = line("02b-relay-stdio", 16);
+  private static final String CANCELLABLE = line("04a-cancel-request-by-interrupt", 16);
+  private static final String CANCELS = line("04a-cancel-request-by-interrupt", 20);
   private static final String ENDS = line("02b-relay-stdio", 138);
   private static final Duration WAIT = Duration.ofSeconds(10);
 
@@ -176,7 +179,108 @@ final class TurnWireGoldens {
             "/v1/threads/" + threadId + "/steps/" + stepsMsgId,
             sam,
             null);
+
+        recordAsks(bench, http, live, recorder, sam, tom);
       }
     }
+  }
+
+  private static void recordAsks(
+      ThreadBench bench,
+      ThreadHttp http,
+      MessagingServerFixture.SseStream live,
+      WireGoldensTest.Recorder recorder,
+      String sam,
+      String tom)
+      throws Exception {
+    bench.chat.clock.advance(Duration.ofSeconds(2));
+    var created =
+        YamlUtil.parseMap(
+            http.send(
+                    "POST",
+                    "/v1/channels/" + bench.acmeChannel.id() + "/threads",
+                    sam,
+                    Map.of(
+                        "client_id",
+                        "th-ask-1",
+                        "title",
+                        "Stamp release",
+                        "text",
+                        "Write the release timestamp.",
+                        "visibility",
+                        "channel",
+                        "mentions",
+                        List.of("claude-code")))
+                .body());
+    var askThread = created.get("id").toString();
+    bench.executor.quiesce();
+    assertEquals("thread.added", live.nextFrame(WAIT).json().get("type"));
+    assertEquals("message.added", live.nextFrame(WAIT).json().get("type"));
+    assertEquals("thread.changed", live.nextFrame(WAIT).json().get("type"));
+
+    bench.chat.clock.advance(Duration.ofSeconds(1));
+    bench.chat.says(INIT, ASKS);
+    var askFrame = live.nextFrame(WAIT);
+    assertEquals("message.added", askFrame.json().get("type"));
+    recorder.recordFrame("stream-message-added-ask", askFrame);
+    var askId = ((Map<?, ?>) askFrame.json().get("object")).get("id").toString();
+
+    recorder.record(
+        http::send,
+        "refusal-answer-not-owner",
+        "POST",
+        "/v1/threads/" + askThread + "/messages/" + askId + ":answer",
+        tom,
+        Map.of("client_id", "ans-tom-1", "decision", "allow"));
+
+    bench.chat.clock.advance(Duration.ofSeconds(2));
+    recorder.record(
+        http::send,
+        "ask-answered",
+        "POST",
+        "/v1/threads/" + askThread + "/messages/" + askId + ":answer",
+        sam,
+        Map.of("client_id", "ans-sam-1", "decision", "allow"));
+
+    var answerFrame = live.nextFrame(WAIT);
+    var changedAnsweredFrame = live.nextFrame(WAIT);
+    assertEquals("message.added", answerFrame.json().get("type"));
+    assertEquals("message.changed", changedAnsweredFrame.json().get("type"));
+    recorder.recordFrame("stream-message-added-answer", answerFrame);
+    recorder.recordFrame("stream-message-changed-answered", changedAnsweredFrame);
+    assertEquals("thread.read", live.nextFrame(WAIT).json().get("type"));
+
+    recorder.record(
+        http::send,
+        "refusal-answer-already",
+        "POST",
+        "/v1/threads/" + askThread + "/messages/" + askId + ":answer",
+        sam,
+        Map.of("client_id", "ans-sam-2", "decision", "allow"));
+
+    bench.chat.clock.advance(Duration.ofSeconds(2));
+    bench.chat.says(CANCELLABLE);
+    assertEquals("message.added", live.nextFrame(WAIT).json().get("type"));
+
+    bench.chat.clock.advance(Duration.ofSeconds(1));
+    bench.chat.says(CANCELS);
+    var changedWithdrawnFrame = live.nextFrame(WAIT);
+    assertEquals("message.changed", changedWithdrawnFrame.json().get("type"));
+    recorder.recordFrame("stream-message-changed-withdrawn", changedWithdrawnFrame);
+
+    bench.chat.clock.advance(Duration.ofSeconds(1));
+    bench.chat.says(ENDS);
+    bench.executor.quiesce();
+    assertEquals("thread.changed", live.nextFrame(WAIT).json().get("type"));
+
+    var page =
+        recorder.record(
+            http::send,
+            "thread-messages-ask",
+            "GET",
+            "/v1/threads/" + askThread + "/messages?limit=50",
+            sam,
+            null);
+    assertEquals(4, ((List<?>) page.get("messages")).size());
   }
 }

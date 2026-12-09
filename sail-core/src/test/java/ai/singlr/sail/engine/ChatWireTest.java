@@ -157,4 +157,68 @@ class ChatWireTest {
         Map.of("tokens_in", 0L, "tokens_out", 0L, "duration_ms", 286L),
         ChatWire.fields(new ChatItem.TurnEnded(null, 0, 0, 286)));
   }
+
+  @Test
+  void promptMapsEveryRequestKindToPlainQuestionAndAllowedDecisionOptions() {
+    var withoutAlways =
+        new ChatItem.Permission(
+            "r1",
+            "c1",
+            null,
+            ChatItem.ToolKind.COMMAND,
+            "Run date",
+            null,
+            new ChatItem.Detail.Command("date", false, false),
+            List.of(),
+            false);
+    var withAlways =
+        new ChatItem.Permission(
+            "r2",
+            "c2",
+            null,
+            ChatItem.ToolKind.COMMAND,
+            "Run echo",
+            null,
+            new ChatItem.Detail.Command("echo hi", false, false),
+            List.of(new ChatItem.Always(List.of("Allow echo"))),
+            false);
+    var question =
+        new ChatItem.Question(
+            "r3",
+            "c3",
+            List.of(
+                new ChatItem.Asked("First?", "H1", List.of(), false, false),
+                new ChatItem.Asked("Second?", "H2", List.of(), false, false)));
+    var plan = new ChatItem.Plan("r4", "c4", "Write hello.txt", false);
+
+    assertEquals(
+        new ChatWire.Prompt("Run date", List.of("allow", "deny")), ChatWire.prompt(withoutAlways));
+    assertEquals(
+        new ChatWire.Prompt("Run echo", List.of("allow", "allow_always", "deny")),
+        ChatWire.prompt(withAlways));
+    assertEquals(
+        new ChatWire.Prompt("First?\nSecond?", List.of("answer")), ChatWire.prompt(question));
+    assertEquals(
+        new ChatWire.Prompt("Write hello.txt", List.of("allow", "deny")), ChatWire.prompt(plan));
+
+    var reqObj = ChatWire.requestObject(plan);
+    assertEquals("plan", reqObj.get("type"));
+    assertEquals("Write hello.txt", reqObj.get("plan"));
+
+    assertEquals(
+        Map.of("decision", "allow"),
+        ChatWire.replyFields(new ChatWire.Reply(ChatWire.Decision.ALLOW, null, List.of())));
+    assertEquals(
+        Map.of("decision", "deny", "message", "No"),
+        ChatWire.replyFields(new ChatWire.Reply(ChatWire.Decision.DENY, "No", List.of())));
+    var answered =
+        ChatWire.replyFields(
+            new ChatWire.Reply(
+                ChatWire.Decision.ANSWER,
+                null,
+                List.of(new ChatWire.Answer("First?", List.of("A"), null))));
+    assertEquals("answer", answered.get("decision"));
+    assertEquals(
+        List.of(Map.of("question", "First?", "chosen", List.of("A"))), answered.get("answers"));
+  }
 }

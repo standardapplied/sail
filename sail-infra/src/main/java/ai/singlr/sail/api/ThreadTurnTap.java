@@ -6,6 +6,8 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.engine.ChatItem;
+import ai.singlr.sail.engine.ChatWire;
+import ai.singlr.sail.store.AskStore;
 import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TurnStore;
 import java.time.Instant;
@@ -13,7 +15,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -31,7 +32,8 @@ final class ThreadTurnTap implements ChatLog.Tap {
   private final Consumer<String> wake;
   private final Supplier<Instant> clock;
   private final RoomWakeReactor.Delay wordsDelay;
-  private final Set<String> sessions = ConcurrentHashMap.newKeySet();
+  private final Consumer<Instant> answered;
+  private final ConcurrentHashMap<String, String> sessionAgents = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, TurnWords> words = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, TurnWords> byTurn = new ConcurrentHashMap<>();
 
@@ -40,18 +42,20 @@ final class ThreadTurnTap implements ChatLog.Tap {
       TurnStore turnStore,
       Consumer<String> wake,
       Supplier<Instant> clock,
-      RoomWakeReactor.Delay wordsDelay) {
+      RoomWakeReactor.Delay wordsDelay,
+      Consumer<Instant> answered) {
     this.stores = Objects.requireNonNull(stores, "stores");
     this.turnStore = Objects.requireNonNull(turnStore, "turnStore");
     this.wake = Objects.requireNonNull(wake, "wake");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.wordsDelay = Objects.requireNonNull(wordsDelay, "wordsDelay");
-    this.sessions.addAll(turnStore.threadSessions());
+    this.answered = Objects.requireNonNull(answered, "answered");
+    this.sessionAgents.putAll(turnStore.asks().threadSessionAgents());
   }
 
   /** Records {@code session} as belonging to a thread so future log events are observed. */
   void track(String session) {
-    sessions.add(session);
+    turnStore.asks().sessionAgent(session).ifPresent(agent -> sessionAgents.put(session, agent));
   }
 
   /** Drops any live words tracker held for {@code turnId} (used when abandoning an orphan). */
@@ -79,8 +83,27 @@ final class ThreadTurnTap implements ChatLog.Tap {
   }
 
   @Override
+  public boolean hears(String session, Record entry) {
+    return sessionAgents.containsKey(session)
+        && (entry instanceof ChatItem.Request
+            || entry instanceof ChatItem.Withdrawn
+            || entry instanceof ChatWire.Answered);
+  }
+
+  @Override
+  public void told(String session, Record entry, long item) {
+    if (hears(session, entry)) {
+      switch (entry) {
+        case ChatItem.Request request -> asked(session, request);
+        case ChatItem.Withdrawn withdrawn -> withdrawn(session, withdrawn.id());
+        default -> answered.accept(clock.get());
+      }
+    }
+  }
+
+  @Override
   public void said(String session, ChatItem.Text fragment) {
-    if (!sessions.contains(session) || fragment.under() != null) {
+    if (!sessionAgents.containsKey(session) || fragment.under() != null) {
       return;
     }
     var active = words.get(session);
@@ -91,7 +114,7 @@ final class ThreadTurnTap implements ChatLog.Tap {
 
   @Override
   public void opened(String session, long item) {
-    if (!sessions.contains(session)) {
+    if (!sessionAgents.containsKey(session)) {
       return;
     }
     turnStore
@@ -116,7 +139,7 @@ final class ThreadTurnTap implements ChatLog.Tap {
 
   @Override
   public void ending(String session) {
-    var saying = sessions.contains(session) ? words.get(session) : null;
+    var saying = sessionAgents.containsKey(session) ? words.get(session) : null;
     if (saying != null) {
       saying.flush();
     }
@@ -124,7 +147,7 @@ final class ThreadTurnTap implements ChatLog.Tap {
 
   @Override
   public void closed(String session, long item, ChatItem.TurnEnded ended) {
-    if (!sessions.contains(session)) {
+    if (!sessionAgents.containsKey(session)) {
       return;
     }
     var usage =
@@ -145,6 +168,24 @@ final class ThreadTurnTap implements ChatLog.Tap {
     if (closed.isEmpty()) {
       drop(session);
     }
+  }
+
+  private void asked(String session, ChatItem.Request request) {
+    var prompt = ChatWire.prompt(request);
+    turnStore
+        .asks()
+        .asked(
+            session,
+            request.id(),
+            prompt.question(),
+            prompt.options(),
+            ChatWire.requestObject(request),
+            clock.get());
+  }
+
+  private void withdrawn(String session, String requestId) {
+    var words = AskStore.withdrawnSentence(sessionAgents.get(session));
+    turnStore.asks().withdrawn(session, requestId, words, clock.get());
   }
 
   private void drop(String session) {

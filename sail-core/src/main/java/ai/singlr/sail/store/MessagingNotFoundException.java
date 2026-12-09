@@ -34,4 +34,8 @@ public final class MessagingNotFoundException extends RuntimeException {
   public static MessagingNotFoundException stepsGone() {
     return new MessagingNotFoundException("The detail of these steps is no longer kept.");
   }
+
+  public static MessagingNotFoundException ask() {
+    return new MessagingNotFoundException("That message is not an agent's ask in this thread.");
+  }
 }

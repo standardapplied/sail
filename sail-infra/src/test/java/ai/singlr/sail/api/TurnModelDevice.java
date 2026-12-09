@@ -14,10 +14,12 @@ import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.ThreadStore;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -47,6 +49,7 @@ final class TurnModelDevice {
   private final Map<String, Map<String, Object>> localThreads = new HashMap<>();
   private final Map<String, TreeMap<Long, Map<String, Object>>> localMessages = new HashMap<>();
   private final Map<String, LiveWords> openWords = new HashMap<>();
+  private final Set<String> appliedTurnMessages = new HashSet<>();
   private StreamConnection connection;
   private long cursor;
   private boolean initialized;
@@ -172,6 +175,11 @@ final class TurnModelDevice {
   private void verifyThread(
       String when, MessagingRouter.Stores stores, ThreadTurns turns, String tid) {
     var actual = stores.threads().thread(personId, tid).value();
+    if (!actual.turnOpen()) {
+      assertFalse(
+          openWords.containsKey(tid),
+          when + " " + label + ": openWords still held for thread with no open turn " + tid);
+    }
     var getWire = threadWire(actual, turns.turnOf(actual));
     var localWire = copyWithOpenWords(tid, localThreads.get(tid), getWire);
     assertEquals(getWire, localWire, when + " " + label + " GET /v1/threads/" + tid);
@@ -231,6 +239,7 @@ final class TurnModelDevice {
       case THREAD_READ -> applyThreadObject(obj, true);
       case THREAD_REMOVED -> dropThread(event.threadId());
       case MESSAGE_ADDED -> applyMessage(event, obj);
+      case MESSAGE_CHANGED -> applyMessageChanged(obj);
       case MEMBER_CHANGED -> applyMemberLeft(chId, obj);
       case MEMBER_ADDED, CHANNEL_CHANGED -> {}
       case CHANNEL_ADDED, CHANNEL_REMOVED -> throw new AssertionError("unreachable");
@@ -314,12 +323,24 @@ final class TurnModelDevice {
     }
     localThreads.put(tid, updated);
 
-    if (normalized.get("turn_id") instanceof String turnId) {
+    if (normalized.get("turn_id") instanceof String turnId
+        && !"ask".equals(normalized.get("kind"))) {
+      appliedTurnMessages.add(turnId);
       var live = openWords.get(tid);
       if (live != null && live.turnId.equals(turnId)) {
         openWords.remove(tid);
       }
     }
+  }
+
+  private void applyMessageChanged(Map<String, Object> obj) {
+    var tid = obj.get("thread_id").toString();
+    if (!localThreads.containsKey(tid)) {
+      return;
+    }
+    var normalized = normalize(obj);
+    var seq = ((Number) normalized.get("seq")).longValue();
+    localMessages.computeIfAbsent(tid, ignored -> new TreeMap<>()).put(seq, normalized);
   }
 
   @SuppressWarnings("unchecked")
@@ -349,6 +370,14 @@ final class TurnModelDevice {
     assertTrue(thread != null, when + " " + label + ": received words for invisible thread " + tid);
     var turn = (Map<String, Object>) thread.get("turn");
     var turnId = frame.get("turn_id").toString();
+    assertFalse(
+        appliedTurnMessages.contains(turnId),
+        when
+            + " "
+            + label
+            + ": received words frame for turn "
+            + turnId
+            + " after its message.added was already applied");
     if (turn == null || !turnId.equals(turn.get("turn_id"))) {
       return;
     }
@@ -385,7 +414,12 @@ final class TurnModelDevice {
 
     var msgs = new TreeMap<Long, Map<String, Object>>();
     for (var msg : msgPos.value().messages()) {
-      msgs.put(msg.seq(), normalize(StreamLog.messageObject(msg)));
+      var normalized = normalize(StreamLog.messageObject(msg));
+      msgs.put(msg.seq(), normalized);
+      if (normalized.get("turn_id") instanceof String turnId
+          && !"ask".equals(normalized.get("kind"))) {
+        appliedTurnMessages.add(turnId);
+      }
     }
     localMessages.put(tid, msgs);
 

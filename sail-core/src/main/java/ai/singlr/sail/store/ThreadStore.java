@@ -249,6 +249,7 @@ public final class ThreadStore {
       Long turn,
       Long steps,
       Long seconds,
+      String detail,
       long event) {
 
     public Message {
@@ -259,7 +260,7 @@ public final class ThreadStore {
     Message at(long event) {
       return new Message(
           id, clientId, threadId, seq, authorId, at, kind, text, mentions, replyWhen, turn, steps,
-          seconds, event);
+          seconds, detail, event);
     }
   }
 
@@ -280,7 +281,7 @@ public final class ThreadStore {
   static final String MESSAGES_FIRST_PAGE_SQL =
       """
       SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
-             turn, steps, seconds, event
+             turn, steps, seconds, detail, event
       FROM messages
       WHERE thread_id = ?1
       ORDER BY seq DESC
@@ -289,7 +290,7 @@ public final class ThreadStore {
   static final String MESSAGES_BEFORE_PAGE_SQL =
       """
       SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
-             turn, steps, seconds, event
+             turn, steps, seconds, detail, event
       FROM messages
       WHERE thread_id = ?1 AND seq < ?2
       ORDER BY seq DESC
@@ -298,7 +299,7 @@ public final class ThreadStore {
   static final String FIND_MESSAGE_BY_CLIENT_ID_SQL =
       """
       SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
-             turn, steps, seconds, event
+             turn, steps, seconds, detail, event
       FROM messages
       WHERE thread_id = ?1 AND author_id = ?2 AND client_id = ?3""";
 
@@ -316,8 +317,8 @@ public final class ThreadStore {
       """
       INSERT INTO messages
           (thread_id, seq, author_id, kind, text, client_id, reply_when, at, event, mentions,
-           turn, steps, seconds)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)""";
+           turn, steps, seconds, detail)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)""";
 
   /** {@code since} is the position at which the person began to take part in the thread. */
   private static final String INSERT_PARTICIPANT_SQL =
@@ -506,6 +507,7 @@ public final class ThreadStore {
                   null,
                   null,
                   null,
+                  null,
                   0L);
           var activity =
               streamLog.appendMoving(
@@ -544,6 +546,7 @@ public final class ThreadStore {
               now,
               activity,
               Mentions.encode(cleanMentions),
+              null,
               null,
               null,
               null);
@@ -816,14 +819,15 @@ public final class ThreadStore {
                   null,
                   null,
                   null,
+                  null,
                   0L);
           var audience =
               StreamLog.Audience.thread(
                   threadAccess.channelId(), threadId, threadAccess.restrictedTo());
           var message = MessageWrite.into(db, streamLog, audience, draft);
           var activity = message.event();
-          db.execute(UPSERT_THREAD_READ_SQL, threadId, personId, nextSeq);
-          db.execute(ADVANCE_UNREAD_ABOVE_SQL, threadAccess.channelId(), personId, activity);
+          MessageWrite.markReadByAuthor(
+              db, threadAccess.channelId(), threadId, personId, nextSeq, activity);
           if (joining) {
             db.execute(SET_AGENT_SQL, mentionedAgent, nextSeq - 1L, threadId);
             var updated = access.requireThread(personId, threadId);
@@ -834,27 +838,10 @@ public final class ThreadStore {
                 now);
           }
           if (threadAccess.unread()) {
-            tellAuthorsDevicesTheyRead(personId, threadId, now);
+            MessageWrite.tellAuthorsDevicesTheyRead(access, streamLog, personId, threadId, now);
           }
           return new Created<>(message, true, streamLog.position());
         });
-  }
-
-  /**
-   * A post reads its thread for its author. When that read more than the post itself, their other
-   * devices are told as a read of the thread tells them, with what their channel is now; when they
-   * had read to the end, the shared {@code message.added} they wrote says all there is.
-   */
-  private void tellAuthorsDevicesTheyRead(String personId, String threadId, Instant now) {
-    var read = access.requireThread(personId, threadId);
-    streamLog.append(
-        StreamLog.Audience.person(read.channelId(), threadId, personId),
-        StreamLog.EventType.THREAD_READ,
-        StreamLog.withChannel(
-            StreamLog.threadObject(read, true),
-            read.channelId(),
-            access.channelUnread(read.channelId(), personId)),
-        now);
   }
 
   private Thread announceThreadChanged(String personId, String threadId) {
@@ -905,7 +892,7 @@ public final class ThreadStore {
         row.instant(11));
   }
 
-  private static Message mapMessage(Sqlite.Row row) {
+  static Message mapMessage(Sqlite.Row row) {
     var threadId = row.text(0);
     var seq = row.integer(1);
     var replyWhenRaw = row.text(6);
@@ -924,6 +911,7 @@ public final class ThreadStore {
         row.isNull(9) ? null : row.integer(9),
         row.isNull(10) ? null : row.integer(10),
         row.isNull(11) ? null : row.integer(11),
-        row.integer(12));
+        row.text(12),
+        row.integer(13));
   }
 }

@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.harness.HarnessChat;
 import ai.singlr.sail.harness.Harnesses;
-import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.ThreadStore;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -20,7 +19,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.LongStream;
 
 /**
  * Independent model oracle and invariant verifier for {@link ThreadTurnsModelTest}: tracks
@@ -87,18 +85,21 @@ final class TurnModelOracle {
   static final class ProcessTrack {
     final String threadId;
     final String session;
+    final String agent;
     int seenWritten;
     boolean initSent;
 
-    ProcessTrack(String threadId, String session) {
+    ProcessTrack(String threadId, String session, String agent) {
       this.threadId = threadId;
       this.session = session;
+      this.agent = agent;
     }
   }
 
   private final String ownerId;
   private final String openThread;
   private final List<String> threadIds;
+  private final Set<String> people;
   private final Set<String> channelMembers = new HashSet<>();
   private final Map<String, Set<String>> participants = new HashMap<>();
   private final Map<String, String> modelAgent = new HashMap<>();
@@ -110,7 +111,10 @@ final class TurnModelOracle {
   private final Map<FakeAgentProcess.Fake, ProcessTrack> tracks = new HashMap<>();
   private final Map<String, Integer> linesWhileStopped = new HashMap<>();
   private final Map<String, Integer> startsWhileStopped = new HashMap<>();
+  private final Set<String> ownerAnsweredRequests = new HashSet<>();
+  private final Set<String> harnessAnsweredRequests = new HashSet<>();
   private boolean ownerActive = true;
+  private int codexOwnerTurns;
 
   TurnModelOracle(
       String ownerId,
@@ -121,6 +125,7 @@ final class TurnModelOracle {
     this.ownerId = ownerId;
     this.openThread = openThread;
     this.threadIds = List.of(openThread, restrictedThread);
+    this.people = Set.copyOf(everyone);
     channelMembers.addAll(everyone);
     for (var tid : threadIds) {
       modelDirect.put(tid, ThreadStore.Direct.PARTICIPANTS);
@@ -194,6 +199,10 @@ final class TurnModelOracle {
     modelDirect.put(tid, direct);
   }
 
+  int codexOwnerTurns() {
+    return codexOwnerTurns;
+  }
+
   void recordPost(String tid, PostedHuman msg) {
     humanMessages.get(tid).add(msg);
   }
@@ -225,10 +234,10 @@ final class TurnModelOracle {
       }
       var started = chat.processes.starts.get(i);
       var session = Path.of(started.pidFile()).getParent().getFileName().toString();
-      var threadId = chat.store.find(session).orElseThrow().thread();
-      tracks.put(fake, new ProcessTrack(threadId, session));
+      var found = chat.store.find(session).orElseThrow();
+      tracks.put(fake, new ProcessTrack(found.thread(), session, found.harness()));
       if (!fake.stdinClosed() && chat.processes.container().alive(fake.runId)) {
-        activeProcess.put(threadId, fake);
+        activeProcess.put(found.thread(), fake);
       }
     }
   }
@@ -288,6 +297,25 @@ final class TurnModelOracle {
     }
   }
 
+  void allowOwnerAnswer(String requestId) {
+    ownerAnsweredRequests.add(requestId);
+  }
+
+  int answerLinesFor(String tid) {
+    var count = 0;
+    for (var entry : tracks.entrySet()) {
+      if (!entry.getValue().threadId.equals(tid)) {
+        continue;
+      }
+      for (var line : entry.getKey().written) {
+        if ("control_response".equals(YamlUtil.parseMap(line).get("type"))) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
   @SuppressWarnings("unchecked")
   void inspectAllWritten(String when) {
     for (var entry : tracks.entrySet()) {
@@ -296,7 +324,26 @@ final class TurnModelOracle {
       while (track.seenWritten < fake.written.size()) {
         var raw = fake.written.get(track.seenWritten++);
         var parsed = YamlUtil.parseMap(raw);
-        if (!"user".equals(String.valueOf(parsed.get("type")))) {
+        var type = String.valueOf(parsed.get("type"));
+        if ("control_response".equals(type)) {
+          var response = (Map<String, Object>) parsed.get("response");
+          var reqId = String.valueOf(response.get("request_id"));
+          assertTrue(
+              ownerAnsweredRequests.contains(reqId),
+              when + ": harness received answer for " + reqId + " without owner answer");
+          assertTrue(
+              harnessAnsweredRequests.add(reqId),
+              when + ": harness received more than one answer for " + reqId);
+          continue;
+        }
+        if ("turn/start".equals(parsed.get("method"))) {
+          var params = (Map<String, Object>) parsed.get("params");
+          var input = (List<Map<String, Object>>) params.get("input");
+          verifyHandedBatch(
+              when, track.threadId, track.agent, String.valueOf(input.getFirst().get("text")));
+          continue;
+        }
+        if (!"user".equals(type)) {
           continue;
         }
         var message = (Map<String, Object>) parsed.get("message");
@@ -305,7 +352,7 @@ final class TurnModelOracle {
             content instanceof List<?> blocks
                 ? ((Map<String, Object>) blocks.getFirst()).get("text").toString()
                 : content.toString();
-        verifyHandedBatch(when, track.threadId, text);
+        verifyHandedBatch(when, track.threadId, track.agent, text);
       }
     }
   }
@@ -317,7 +364,9 @@ final class TurnModelOracle {
         continue;
       }
       for (var line : entry.getKey().written) {
-        if ("control_request".equals(YamlUtil.parseMap(line).get("type"))) {
+        var parsed = YamlUtil.parseMap(line);
+        if ("control_request".equals(parsed.get("type"))
+            || "turn/interrupt".equals(parsed.get("method"))) {
           count++;
         }
       }
@@ -327,7 +376,7 @@ final class TurnModelOracle {
 
   void verifyStoreAndProcessInvariants(String when, ChatBench chat) {
     for (var tid : threadIds) {
-      verifyThreadStoreState(when, chat.db, tid);
+      TurnModelStoreChecks.verifyThread(when, chat.db, tid, thName(tid), ownerId, people);
       var liveProcesses =
           tracks.entrySet().stream()
               .filter(e -> e.getValue().threadId.equals(tid))
@@ -340,64 +389,7 @@ final class TurnModelOracle {
     }
   }
 
-  private void verifyThreadStoreState(String when, Sqlite db, String tid) {
-    var seqs =
-        db.query(
-            "SELECT seq FROM messages WHERE thread_id = ? ORDER BY seq ASC",
-            row -> row.integer(0),
-            tid);
-    assertEquals(
-        LongStream.rangeClosed(1L, seqs.size()).boxed().toList(),
-        seqs,
-        when + ": non-dense seqs on " + thName(tid));
-
-    var openCount =
-        db.queryOne(
-                "SELECT COUNT(*) FROM thread_turns WHERE thread_id = ? AND ended_at IS NULL",
-                row -> row.integer(0),
-                tid)
-            .orElseThrow();
-    assertTrue(openCount <= 1L, when + ": more than one open turn on " + thName(tid));
-
-    var closedTurns =
-        db.query(
-            "SELECT turn FROM thread_turns WHERE thread_id = ? AND ended_at IS NOT NULL",
-            row -> row.integer(0),
-            tid);
-    for (var turnNum : closedTurns) {
-      verifyClosedTurn(when, db, tid, turnNum);
-    }
-  }
-
-  private void verifyClosedTurn(String when, Sqlite db, String tid, long turnNum) {
-    var msgs =
-        db.query(
-            "SELECT seq, kind FROM messages WHERE thread_id = ? AND turn = ? ORDER BY seq ASC",
-            row -> Map.entry(row.integer(0), row.text(1)),
-            tid,
-            turnNum);
-    var textCount = 0;
-    var stepsCount = 0;
-    var lastTextSeq = -1L;
-    var firstStepsSeq = Long.MAX_VALUE;
-    for (var m : msgs) {
-      if ("text".equals(m.getValue())) {
-        textCount++;
-        lastTextSeq = m.getKey();
-      } else if ("steps".equals(m.getValue())) {
-        stepsCount++;
-        firstStepsSeq = Math.min(firstStepsSeq, m.getKey());
-      }
-    }
-    assertTrue(textCount <= 1, when + ": turn " + turnNum + " left " + textCount + " text msgs");
-    assertTrue(stepsCount <= 1, when + ": turn " + turnNum + " left " + stepsCount + " steps msgs");
-    if (textCount == 1 && stepsCount == 1) {
-      assertTrue(
-          lastTextSeq < firstStepsSeq, when + ": text must precede steps on turn " + turnNum);
-    }
-  }
-
-  private void verifyHandedBatch(String when, String tid, String content) {
+  private void verifyHandedBatch(String when, String tid, String agent, String content) {
     assertTrue(
         ownerActs(tid),
         when + ": batch written to " + thName(tid) + " while owner cannot act: " + content);
@@ -441,6 +433,9 @@ final class TurnModelOracle {
     assertTrue(
         anyMayDirect,
         when + ": batch on " + thName(tid) + " contained no message from a director: " + content);
+    if ("codex".equals(agent)) {
+      codexOwnerTurns++;
+    }
     lastHandedSeq.put(tid, prevSeq);
   }
 
@@ -453,14 +448,14 @@ final class TurnModelOracle {
     return null;
   }
 
-  private int totalWrittenFor(String tid) {
+  int totalWrittenFor(String tid) {
     return tracks.entrySet().stream()
         .filter(e -> e.getValue().threadId.equals(tid))
         .mapToInt(e -> e.getKey().written.size())
         .sum();
   }
 
-  private int totalStartsFor(String tid) {
+  int totalStartsFor(String tid) {
     return (int) tracks.values().stream().filter(t -> t.threadId.equals(tid)).count();
   }
 
