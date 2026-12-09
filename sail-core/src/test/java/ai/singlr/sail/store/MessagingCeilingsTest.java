@@ -53,7 +53,7 @@ class MessagingCeilingsTest {
   static final long MESSAGES_PAGE_STATEMENTS = 5L;
   static final long ME_STATEMENTS = 5L;
   static final long READ_THREAD_STATEMENTS = 8L;
-  static final long READ_CHANNEL_STATEMENTS = 7L;
+  static final long READ_CHANNEL_STATEMENTS = 8L;
   static final long REMOVE_PERSON_STATEMENTS = 12L;
   static final long TURN_WAITING_STATEMENTS = 5L;
   static final long TURN_CLAIM_STATEMENTS = 9L;
@@ -440,8 +440,9 @@ class MessagingCeilingsTest {
     channels.readThread(bob, t1.id(), 1L);
     assertEquals(READ_THREAD_STATEMENTS, db.statements() - beforeReadThread);
 
+    var seen = ChannelStoreTest.position(db);
     var beforeReadChannel = db.statements();
-    channels.readChannel(bob, channel.id());
+    channels.readChannel(bob, channel.id(), seen);
     assertEquals(READ_CHANNEL_STATEMENTS, db.statements() - beforeReadChannel);
 
     for (var i = 3; i <= 202; i++) {
@@ -477,8 +478,9 @@ class MessagingCeilingsTest {
     channels.readThread(bob, t3.id(), 1L);
     assertEquals(READ_THREAD_STATEMENTS, db.statements() - beforeReadThreadAdvance);
 
+    var seenLarge = ChannelStoreTest.position(db);
     var beforeReadChannelLarge = db.statements();
-    channels.readChannel(bob, channel.id());
+    channels.readChannel(bob, channel.id(), seenLarge);
     assertEquals(READ_CHANNEL_STATEMENTS, db.statements() - beforeReadChannelLarge);
 
     assertFalse(explain(MessagingAccess.THREAD_DETAIL_SQL, t1.id(), bob).contains("SCAN"));
@@ -502,7 +504,7 @@ class MessagingCeilingsTest {
                 ada, channel.id(), "t1", "Long", "first", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
     bulk(thread.id(), 2, 4_997);
-    channels.readChannel(bob, channel.id());
+    channels.readChannel(bob, channel.id(), ChannelStoreTest.position(db));
     assertEquals(4_997L, seenBy(bob, channel.id()).lastReadSeq());
     assertEquals(0L, rowsOf("thread_reads", bob), "reading the channel stores a mark and no row");
 
@@ -627,9 +629,10 @@ class MessagingCeilingsTest {
 
   /** The statements bob's channel-read ran and the rows it wrote: the event and the mark. */
   private List<Long> costOfReadingTheChannel(String channelId) {
+    var seen = ChannelStoreTest.position(db);
     var written = changes();
     var statements = db.statements();
-    channels.readChannel(bob, channelId);
+    channels.readChannel(bob, channelId, seen);
     return List.of(db.statements() - statements, changes() - written);
   }
 

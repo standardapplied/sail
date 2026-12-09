@@ -163,7 +163,11 @@ class WireGoldensTest {
           bob.token(),
           Map.of("seq", 1));
       recorder.record(
-          "channel-read", "POST", "/v1/channels/" + channelId + ":read", bob.token(), null);
+          "channel-read",
+          "POST",
+          "/v1/channels/" + channelId + ":read",
+          bob.token(),
+          Map.of("up_to", fixture.stores().streamLog().position()));
 
       recorder.record(
           "thread-participant-removed",
@@ -461,7 +465,11 @@ class WireGoldensTest {
           "/v1/threads/" + secretId + "/messages",
           ada.token(),
           Map.of("client_id", "msg-s2", "text", "Second secret.", "when", "now"));
-      fixture.send("POST", "/v1/channels/" + channelId + ":read", bob.token(), null);
+      fixture.send(
+          "POST",
+          "/v1/channels/" + channelId + ":read",
+          bob.token(),
+          Map.of("up_to", fixture.stores().streamLog().position()));
       collectUntil(bobReplay, fixture.stores().streamLog().position(), recorded, wait);
 
       fixture.send(

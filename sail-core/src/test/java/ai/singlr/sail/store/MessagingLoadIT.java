@@ -156,11 +156,12 @@ class MessagingLoadIT {
           "POST thread:read: %d statements; %s",
           MessagingCeilingsTest.READ_THREAD_STATEMENTS, spread(reads));
 
+      var seen = ChannelStoreTest.position(db);
       var wholeChannel =
           counted(
               db,
               MessagingCeilingsTest.READ_CHANNEL_STATEMENTS,
-              () -> channels.readChannel(bob, channelId(2)));
+              () -> channels.readChannel(bob, channelId(2), seen));
       say(
           "POST channel:read with %,d unread threads: one mark and one event, %d statements; %s",
           THREADS / CHANNELS, MessagingCeilingsTest.READ_CHANNEL_STATEMENTS, millis(wholeChannel));

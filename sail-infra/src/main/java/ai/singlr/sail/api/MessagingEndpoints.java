@@ -74,8 +74,9 @@ final class MessagingEndpoints {
 
   ApiResponse readChannel(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
-    MessagingRequest.requireEmpty(JsonBody.readMap(exchange));
-    return MessagingViews.channel(channels.readChannel(personId, params.get("channel")));
+    var body = MessagingRequest.readChannel(JsonBody.readMap(exchange));
+    return MessagingViews.channelRead(
+        channels.readChannel(personId, params.get("channel"), body.upTo()));
   }
 
   ApiResponse members(String personId, HttpExchange exchange, Map<String, String> params) {

@@ -514,7 +514,7 @@ class ThreadStoreTest {
     threads.addParticipant(ada, secret.id(), bob);
     assertTrue(unreadFor(bob), "a restricted thread bob is added to is unread for him");
 
-    channels.readChannel(bob, channelId);
+    channels.readChannel(bob, channelId, ChannelStoreTest.position(db));
     assertFalse(unreadFor(bob), "readChannel clears unread including the restricted thread");
   }
 
@@ -627,7 +627,7 @@ class ThreadStoreTest {
             .createThread(
                 ada, channelId, "t2", "Open", "hello", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
-    channels.readChannel(bob, channelId);
+    channels.readChannel(bob, channelId, ChannelStoreTest.position(db));
     channels.readThread(bob, open.id(), 1);
     assertFalse(unreadFor(bob));
 
@@ -653,8 +653,8 @@ class ThreadStoreTest {
     threads.postMessage(ada, secret.id(), "m2", "two", ThreadStore.ReplyWhen.NOW, List.of());
     threads.addParticipant(ada, secret.id(), bob);
     threads.addParticipant(ada, secret.id(), admin);
-    channels.readChannel(bob, channelId);
-    channels.readChannel(admin, channelId);
+    channels.readChannel(bob, channelId, ChannelStoreTest.position(db));
+    channels.readChannel(admin, channelId, ChannelStoreTest.position(db));
 
     threads.removeParticipant(ada, secret.id(), bob);
     channels.removeMember(admin, channelId, admin);
@@ -681,7 +681,7 @@ class ThreadStoreTest {
                 ada, channelId, "t1", "Secret", "one", ThreadStore.Visibility.RESTRICTED, List.of())
             .value();
     threads.addParticipant(ada, secret.id(), bob);
-    channels.readChannel(bob, channelId);
+    channels.readChannel(bob, channelId, ChannelStoreTest.position(db));
     assertFalse(unreadFor(bob));
 
     threads.addParticipant(ada, secret.id(), admin);

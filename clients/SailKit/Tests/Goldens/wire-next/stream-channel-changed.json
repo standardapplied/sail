@@ -5,6 +5,7 @@
       "agents_paused": false,
       "id": "00000000-0000-7000-8000-000000000001",
       "name": "app",
+      "read_up_to": 20,
       "unread": false
     },
     "schema_version": 1,

@@ -319,13 +319,8 @@ class StreamModelTest {
                 Boolean.TRUE.equals(obj.get("agents_paused")));
         case CHANNEL_REMOVED -> dropChannel(chId);
         case CHANNEL_CHANGED -> {
-          if (Boolean.FALSE.equals(obj.get("unread"))) {
-            for (var entry : localThreads.entrySet()) {
-              var t = entry.getValue();
-              if (t.channelId().equals(chId)) {
-                entry.setValue(t.withLastReadSeq(t.last().seq()));
-              }
-            }
+          if (obj.containsKey("read_up_to")) {
+            applyChannelRead(chId, ((Number) obj.get("read_up_to")).longValue());
           }
         }
         case MEMBER_ADDED, MEMBER_CHANGED -> applyMember(chId, obj);
@@ -368,11 +363,30 @@ class StreamModelTest {
     }
 
     /**
+     * The person read the channel up to {@code upTo} on some device: a thread last active by then
+     * is read to its end, and one active since is read only as far as it had come by then, which
+     * the device learns by reading the thread.
+     */
+    private void applyChannelRead(String chId, long upTo) {
+      for (var entry : localThreads.entrySet()) {
+        var t = entry.getValue();
+        if (!t.channelId().equals(chId)) {
+          continue;
+        }
+        if (t.activity() <= upTo) {
+          entry.setValue(t.withLastReadSeq(t.last().seq()));
+        } else if (allThreads(personId, chId).stream().anyMatch(now -> now.id().equals(t.id()))) {
+          entry.setValue(localThreadOf(threads.thread(personId, t.id()).value()));
+        }
+      }
+    }
+
+    /**
      * What the device is told of its channel's flag without holding every thread of it: a read of
-     * the channel clears it; a {@code thread.read} and a personal {@code thread.removed} carry it;
-     * a message someone else wrote, and a thread the person is added to with messages unread, raise
-     * it. The person's own message changes nothing: when it read more than itself, the {@code
-     * thread.read} that follows says what the channel is.
+     * the channel says what it left; a {@code thread.read} and a personal {@code thread.removed}
+     * carry it; a message someone else wrote, and a thread the person is added to with messages
+     * unread, raise it. The person's own message changes nothing: when it read more than itself,
+     * the {@code thread.read} that follows says what the channel is.
      */
     @SuppressWarnings("unchecked")
     private void applyChannelFlag(StreamLog.Event event, Map<String, Object> obj) {
@@ -388,9 +402,8 @@ class StreamModelTest {
       if (raised) {
         toldUnread.put(event.channelId(), true);
       }
-      if (event.type() == StreamLog.EventType.CHANNEL_CHANGED
-          && Boolean.FALSE.equals(obj.get("unread"))) {
-        toldUnread.put(event.channelId(), false);
+      if (event.type() == StreamLog.EventType.CHANNEL_CHANGED && obj.containsKey("read_up_to")) {
+        toldUnread.put(event.channelId(), (Boolean) obj.get("unread"));
       }
       if (event.type() == StreamLog.EventType.THREAD_READ
           || event.type() == StreamLog.EventType.THREAD_REMOVED) {
@@ -1003,7 +1016,7 @@ class StreamModelTest {
       var ch = pick(random, channelIds);
       var actor = pick(random, List.copyOf(members.get(ch)));
       ops.add(label(actor) + " readChannel ch " + channelIds.indexOf(ch));
-      channels.readChannel(actor, ch);
+      channels.readChannel(actor, ch, 1L + random.nextLong(log.position()));
     }
 
     private void toggleDevice(Random random) {

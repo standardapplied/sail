@@ -378,6 +378,16 @@ public final class StreamLog {
     return map;
   }
 
+  /**
+   * What the person who read a channel is told, in the answer and in their {@code channel.changed}:
+   * {@code channel} with {@code read_up_to}, the position everything they see in it is read up to.
+   */
+  public static Map<String, Object> channelReadObject(ChannelStore.Channel channel, long upTo) {
+    var map = channelObject(channel);
+    map.put("read_up_to", upTo);
+    return map;
+  }
+
   public static Map<String, Object> memberObject(ChannelStore.Member member) {
     var map = new LinkedHashMap<String, Object>();
     map.put("channel_id", member.channelId());

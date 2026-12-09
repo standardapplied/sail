@@ -6326,7 +6326,7 @@ whose thread carries `activity` (`channel-threads`, `thread-created`, `thread-pa
 |---|---|
 | `GET /v1/me` | the person, the server's id (the database's catalog id), their channels each with `unread`, `inbox_open` 0 |
 | `POST /v1/channels` `{client_id, name}` | `201` the channel; the creator is its first member |
-| `POST /v1/channels/{c}:read` | the channel; every thread the caller sees in it is read, stored as one mark |
+| `POST /v1/channels/{c}:read` `{up_to}` | the channel, with `read_up_to`; everything the caller sees in it that was told at or before the stream position `up_to` is read, and nothing told after, stored as one mark (`read_through`) that only rises: what the person had seen when they read it, so a read sent late or after one that named a later position reads no more. `up_to` is required (`422` when missing, not an integer, below 1, or past where the stream stands). A read at or below the mark, or of a channel that holds nothing unread, writes nothing and answers the channel as it is. `unread` is true when something told after `up_to` is unread |
 | `GET` · `POST {id}` · `DELETE …/{id}` `/v1/channels/{c}/members` | the members, those who left included (`left`), followed by one `kind: "agent"` member (`harness: <id>`, `left: false`) for each agent the channel offers; `201` the member; `204`. Any member adds a person; a person removes themself and only the channel's creator removes someone else (`403`), until channels have admins. A removal marks, never deletes; the last member cannot leave (`409`) |
 | `GET /v1/channels/{c}/threads?before=&limit=` | a page, newest activity first, and `next` when there is more |
 | `POST /v1/channels/{c}/threads` `{client_id, title?, text, visibility?, mentions?}` | `201` the thread, with `channel: {id, unread}` as a post answers it; it, its first message and any agent joined by a mention are one transaction |
@@ -6568,7 +6568,10 @@ page reads of each thread, and a device that keeps the answer of the newest `Seq
 read in whichever of the six orders the three answers arrive. The `channel.unread` a call
 carried, in the answer to a thread's read and in every `thread.read` and `thread.removed` it sent,
 is held to a fresh read of that person's channels, and so is the flag a post and a new thread
-answer. A post sends its author a `thread.read` exactly when they had more of the thread to read
+answer. A channel is read up to a position one of the person's two devices had seen, at once, late,
+again, or after the other device read further: the model reads what was told by then and nothing
+after, a read that reads nothing sends no event, and one that does sends one whose `read_up_to` is
+the mark. A post sends its author a `thread.read` exactly when they had more of the thread to read
 than the post itself. `StreamModelTest` holds every device of every person to the same: each keeps
 its channels' flags only from what the stream tells it (it never works one out from its threads),
 and at the end of every seed they are what a fresh read gives. A failure prints its seed and the
@@ -6645,7 +6648,9 @@ connections in `byPerson`.
 As the stores write `stream_events`, shared rows (no `person_id`, carrying neither `last_read_seq`
 nor `unread`) are `message.added`, `thread.added` for a new thread, `thread.changed`,
 `member.added` and `member.changed`; personal rows (carrying `person_id` and sent only to that
-person's devices) are `thread.read`, the channel-read's `channel.changed` (`unread: false`),
+person's devices) are `thread.read`, the channel-read's `channel.changed` (the channel with the
+`unread` it left and `read_up_to`, the position the mark now stands at: a thread last active by
+then is read to its end, and one active since only as far as it had come by then),
 `channel.added`, `channel.removed`, the `thread.added` sent to a person added to a restricted
 thread (carrying their `last_read_seq`), and the `thread.removed` sent to a person removed from
 one. Every message object carries `event`, the position of its own `message.added` (stored as
@@ -6858,7 +6863,7 @@ read from the plans of the very SQL the stores run (`MessagingCeilingsTest`, `St
 | a page of messages | 5 | the same for 1 row and 100; one range read of the table's key, and the thread as its reader sees it (`MessagingAccess.THREAD_DETAIL_SQL`, which admits the reader and gives the page its `last_read_seq`) |
 | `GET /v1/me` | 5 | the same for 1 channel and 200; over HTTP, where the credential and the person are read first, the same count for 1 and 200 too (`MessagingRouterTest`) |
 | read a thread | 8, and 5 when it is already read | one of them asks whether the reader's channel is still unread (`ChannelStore.CHANNEL_UNREAD_SQL`, from their bound, by `(channel_id, activity)`); the same on a thread of 2 messages and of 5,001; no scan, no sort |
-| read a channel | 7, and 2 rows written (the mark, the event) | the same for 1 unread thread and 100,000 |
+| read a channel | 8, and 2 rows written (the mark, the event); 5 and none when it reads nothing | one reads where the stream stands, which `up_to` may not pass, and the channel's flag is asked before the mark moves and after; the same for 1 unread thread and 100,000 |
 | `last_read_seq` of a thread active above the mark | inside the page's one query | on a thread of 5,000 messages with 3 unread: a walk of the thread's own key from its newest message; no scan, no sort |
 | `StreamLog.open` | 5 | the same on a log of 10 and of 5,000 rows; reads position, floor and active channels in one read snapshot; no scan (`StreamLogTest`) |
 | `StreamLog.page` | 1 | the same on a log of 10 and of 5,000 rows; searches `stream_events` by integer primary key range (`STREAM_PAGE` span) and checks `channel_members`, `threads` and `thread_participants` by key; no scan, no sort (`StreamLogTest`) |

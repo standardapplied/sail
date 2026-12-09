@@ -36,8 +36,9 @@ final class MessagingViews {
     return positioned(body, positioned.seq());
   }
 
-  static ApiResponse channel(Positioned<ChannelStore.Channel> positioned) {
-    return positioned(StreamLog.channelObject(positioned.value()), positioned.seq());
+  static ApiResponse channelRead(Positioned<ChannelStore.ChannelRead> positioned) {
+    var read = positioned.value();
+    return positioned(StreamLog.channelReadObject(read.channel(), read.upTo()), positioned.seq());
   }
 
   static ApiResponse channel(Created<ChannelStore.Channel> result) {

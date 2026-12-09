@@ -23,8 +23,14 @@ import java.util.concurrent.TimeUnit;
  */
 public final class Child {
 
-  /** How long {@link #run(ProcessBuilder)} waits for a child to end. */
-  public static final Duration PATIENCE = Duration.ofSeconds(60);
+  /**
+   * The ceiling on a child that never ends, and no measure of how long one may take: a test waits
+   * for its child's own exit, however slow the machine it shares, and a child that has hung is
+   * still ended with what it started and reported with what it wrote. Half the unit job's own limit
+   * (20 minutes in {@code ci.yml}), so that report is made before the job is cancelled with nothing
+   * said; a child that ends takes seconds, so nothing that works comes near it.
+   */
+  public static final Duration PATIENCE = Duration.ofMinutes(10);
 
   /** A child's stdin with nothing to read: no pipe for anyone to close. */
   public static final ProcessBuilder.Redirect NO_INPUT = ShellExecutor.NO_INPUT;
@@ -41,10 +47,10 @@ public final class Child {
 
   /**
    * Starts {@code builder}'s child, gives it {@code input} and closes its stdin, reads its stdout
-   * and stderr to their ends on threads of their own, closing each, and waits for it within {@code
-   * patience}; a child still running then is ended with every process it started, which would
-   * otherwise hold its streams open, and fails the test. A child that ends without taking its input
-   * says so itself, by its status or its words.
+   * and stderr to their ends on threads of their own, closing each, and waits for it to end; a
+   * child that has not ended after {@code patience} never will, and is ended with every process it
+   * started, which would otherwise hold its streams open, and fails the test. A child that ends
+   * without taking its input says so itself, by its status or its words.
    */
   public static Ended run(ProcessBuilder builder, String input, Duration patience)
       throws IOException, InterruptedException {
@@ -65,7 +71,7 @@ public final class Child {
     if (!ended) {
       throw new AssertionError(
           String.join(" ", builder.command())
-              + " was still running after "
+              + " never ended, and was ended after "
               + patience
               + ":\n"
               + said.stdout()

@@ -27,9 +27,11 @@ import org.junit.jupiter.api.Test;
 /**
  * The read state of the stores, held to a model that cannot be wrong: one bit a person and a
  * message, "read". A bit is set by reading a thread up to a seq, by posting (which reads the thread
- * for its author), by reading a channel (every thread the person sees in it) and by joining a
- * channel (what its channel-visible threads hold then). Who sees a thread is who is a member of its
- * channel and, when it is restricted, takes part in it. Nothing clears a bit.
+ * for its author), by reading a channel up to a position one of the person's devices had seen
+ * (every message they see that was told by then, and none told after: a device may send its read
+ * late, again, or after another device read further) and by joining a channel (what its
+ * channel-visible threads hold then). Who sees a thread is who is a member of its channel and, when
+ * it is restricted, takes part in it. Nothing clears a bit.
  *
  * <p>Random sequences of every call that touches the state are run against both, and after every
  * call, for every person and every thread they see, the store's {@code last_read_seq} is the
@@ -42,6 +44,7 @@ class ReadStateModelTest {
 
   private static final int PEOPLE = 3;
   private static final int CALLS = 18;
+  private static final int DEVICES = 2;
   private static final List<String> AGENTS = List.of("claude-code", "codex");
   private static final List<Long> PINNED = LongStream.rangeClosed(1, 1_000).boxed().toList();
   private static final List<List<Integer>> ARRIVALS =
@@ -67,6 +70,7 @@ class ReadStateModelTest {
   private ChannelStore channels;
   private ThreadStore threads;
   private int world;
+  private StreamLog log;
   private final List<StreamLog.Event> heard = new ArrayList<>();
 
   @BeforeEach
@@ -75,7 +79,7 @@ class ReadStateModelTest {
     new SchemaManager(db).migrate();
     fdes = new FdeStore(db);
     projects = new ProjectStore(db);
-    var log = new StreamLog(db, (event, audience) -> heard.add(event));
+    log = new StreamLog(db, (event, audience) -> heard.add(event));
     channels = new ChannelStore(db, log);
     threads = new ThreadStore(db, log);
   }
@@ -149,6 +153,10 @@ class ReadStateModelTest {
     private final Map<String, ThreadStore.Direct> directs = new HashMap<>();
     private final Map<String, Long> lengths = new HashMap<>();
     private final Map<String, Map<String, Long>> read = new HashMap<>();
+    private final Map<String, List<Long>> events = new HashMap<>();
+    private final Map<String, Map<String, Long>> since = new HashMap<>();
+    private final Map<String, Long> marks = new HashMap<>();
+    private final Map<String, long[]> sawUpTo = new HashMap<>();
     private int names;
 
     World(List<String> said) {
@@ -171,6 +179,7 @@ class ReadStateModelTest {
                           + "\nagent:\n  type: claude-code\n  install: [claude-code, codex]\n")));
       channel = channels.createChannel(creator, "c", channelName).value().id();
       members.add(creator);
+      marks.put(creator, log.position());
     }
 
     void call(Random random) {
@@ -200,7 +209,19 @@ class ReadStateModelTest {
           var thread = pick(random, visible);
           readThread(actor, thread, 1 + random.nextLong(lengths.get(thread)));
         }
-        case 7 -> readChannel(actor);
+        case 7 -> {
+          var device = sawUpTo.computeIfAbsent(actor, none -> new long[DEVICES]);
+          var which = random.nextInt(DEVICES);
+          var how = random.nextInt(3);
+          if (how < 2) {
+            device[which] = log.position();
+          }
+          if (how == 1) {
+            readChannelNow(actor);
+          } else if (how == 2 && device[which] > 0) {
+            readChannel(actor, device[which]);
+          }
+        }
         case 8 -> {
           var thread = pick(random, visible);
           var absent = members.stream().filter(m -> !participants.get(thread).contains(m)).toList();
@@ -273,6 +294,8 @@ class ReadStateModelTest {
       directs.put(thread, ThreadStore.Direct.PARTICIPANTS);
       lengths.put(thread, 1L);
       read.get(actor).put(thread, 1L);
+      events.put(thread, new ArrayList<>(List.of(started.answer().value().activity())));
+      since.put(thread, new HashMap<>(Map.of(actor, started.answer().value().activity() - 1L)));
       return thread;
     }
 
@@ -296,6 +319,7 @@ class ReadStateModelTest {
       assertAnswered(actor, posted.unread());
       lengths.merge(thread, 1L, Long::sum);
       read.get(actor).put(thread, lengths.get(thread));
+      events.get(thread).add(posted.answer().value().event());
       var sent = heard.subList(heardBefore, heard.size());
       assertEquals(
           sent.getFirst().seq(),
@@ -333,19 +357,18 @@ class ReadStateModelTest {
     }
 
     /**
-     * Reads the channel between two reads of a page of each thread the actor sees, and holds a
-     * device that keeps, for a thread, the answer of the newest {@code Seq} to showing the thread
-     * read whatever order the three answers reach it in: a page read at or after the channel's read
-     * carries a mark that counts it, and one read before it is the older answer.
+     * Reads the channel up to where the stream stands, between two reads of a page of each thread
+     * the actor sees, and holds a device that keeps, for a thread, the answer of the newest {@code
+     * Seq} to showing the thread read whatever order the three answers reach it in: a page read at
+     * or after the channel's read carries a mark that counts it, and one read before it is the
+     * older answer.
      */
-    void readChannel(String actor) {
-      said.add(name(actor) + " reads the channel");
-      var seen = order.stream().filter(thread -> sees(actor, thread)).toList();
-      var before = pages(actor, seen);
-      var readAt = channels.readChannel(actor, channel).seq();
-      var after = pages(actor, seen);
-      seen.forEach(thread -> read.get(actor).put(thread, lengths.get(thread)));
-      for (var thread : seen) {
+    void readChannelNow(String actor) {
+      var sees = order.stream().filter(thread -> sees(actor, thread)).toList();
+      var before = pages(actor, sees);
+      var readAt = readChannel(actor, log.position());
+      var after = pages(actor, sees);
+      for (var thread : sees) {
         var answers =
             List.of(before.get(thread), new Held(readAt, lengths.get(thread)), after.get(thread));
         for (var arrival : ARRIVALS) {
@@ -365,6 +388,40 @@ class ReadStateModelTest {
       }
     }
 
+    /**
+     * Reads the channel up to {@code upTo}, a position one of the actor's devices had seen, however
+     * long ago and whatever another device has read since: every message they see that was told at
+     * or before it is read, a restricted thread's only when they took part in it by then, and
+     * nothing told after it. Answers the {@code Seq} of the read.
+     */
+    long readChannel(String actor, long upTo) {
+      said.add(name(actor) + " reads the channel up to " + upTo + " of " + log.position());
+      var markBefore = marks.get(actor);
+      var written = upTo > markBefore && unreadInModel(actor);
+      var heardBefore = heard.size();
+      var answer = channels.readChannel(actor, channel, upTo);
+      if (written) {
+        marks.put(actor, upTo);
+      }
+      for (var thread : order) {
+        if (sees(actor, thread)
+            && (!restricted.get(thread) || since.get(thread).get(actor) <= upTo)) {
+          var told = events.get(thread).stream().filter(event -> event <= upTo).count();
+          read.get(actor).merge(thread, told, Math::max);
+        }
+      }
+      assertAnswered(actor, answer.value().channel().unread());
+      assertEquals(
+          Math.max(markBefore, upTo),
+          answer.value().upTo(),
+          "how far the channel is read, answered to " + name(actor));
+      assertEquals(
+          written ? 1 : 0,
+          heard.size() - heardBefore,
+          "a read that reads nothing tells no one, and one that does tells the other devices once");
+      return answer.seq();
+    }
+
     private Map<String, Held> pages(String person, List<String> seen) {
       var pages = new HashMap<String, Held>();
       for (var thread : seen) {
@@ -378,6 +435,7 @@ class ReadStateModelTest {
       said.add(name(actor) + " adds " + name(target) + " to the channel");
       channels.addMember(actor, channel, target);
       members.add(target);
+      marks.put(target, log.position());
       order.stream()
           .filter(thread -> !restricted.get(thread))
           .forEach(thread -> read.get(target).put(thread, lengths.get(thread)));
@@ -388,18 +446,21 @@ class ReadStateModelTest {
       channels.removeMember(actor, channel, target);
       members.remove(target);
       participants.values().forEach(taking -> taking.remove(target));
+      since.values().forEach(began -> began.remove(target));
     }
 
     void addParticipant(String actor, String thread, String target) {
       said.add(name(actor) + " adds " + name(target) + " to thread " + order.indexOf(thread));
       threads.addParticipant(actor, thread, target);
       participants.get(thread).add(target);
+      since.get(thread).put(target, log.position() - (restricted.get(thread) ? 1L : 0L));
     }
 
     void removeParticipant(String actor, String thread, String target) {
       said.add(name(actor) + " takes " + name(target) + " out of thread " + order.indexOf(thread));
       threads.removeParticipant(actor, thread, target);
       participants.get(thread).remove(target);
+      since.get(thread).remove(target);
     }
 
     /**
@@ -410,6 +471,16 @@ class ReadStateModelTest {
     @SuppressWarnings("unchecked")
     private void checkCarried(String when) {
       for (var event : heard) {
+        if (event.type() == StreamLog.EventType.CHANNEL_CHANGED) {
+          var told = (Map<String, Object>) YamlUtil.parseMap(event.payload()).get("object");
+          assertEquals(
+              Map.of(
+                  "unread", unreadNow(event.personId()), "read_up_to", marks.get(event.personId())),
+              Map.of(
+                  "unread", told.get("unread"),
+                  "read_up_to", ((Number) told.get("read_up_to")).longValue()),
+              when + ": the channel.changed sent to " + name(event.personId()));
+        }
         if (event.type() != StreamLog.EventType.THREAD_READ
             && event.type() != StreamLog.EventType.THREAD_REMOVED) {
           continue;
@@ -427,6 +498,14 @@ class ReadStateModelTest {
             when + ": the " + event.type().wire() + " sent to " + name(event.personId()));
       }
       heard.clear();
+    }
+
+    private boolean unreadInModel(String person) {
+      return order.stream()
+          .anyMatch(
+              thread ->
+                  sees(person, thread)
+                      && read.get(person).getOrDefault(thread, 0L) < lengths.get(thread));
     }
 
     private void assertAnswered(String person, boolean unread) {

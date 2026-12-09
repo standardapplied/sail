@@ -268,9 +268,10 @@ class MessagingRouterTest {
     assertEquals("method_not_allowed", errorCode(deleteThread));
 
     var readChannel =
-        fixture.send("POST", "/v1/channels/" + channelId + ":read", bob.token(), null);
+        fixture.send("POST", "/v1/channels/" + channelId + ":read", bob.token(), upToNow());
     assertEquals(200, readChannel.statusCode());
     assertEquals(false, YamlUtil.parseMap(readChannel.body()).get("unread"));
+    assertEquals(11, YamlUtil.parseMap(readChannel.body()).get("read_up_to"));
 
     var meAfter = fixture.send("GET", "/v1/me", bob.token(), null);
     assertEquals(200, meAfter.statusCode());
@@ -416,6 +417,20 @@ class MessagingRouterTest {
     assert422(
         "Unknown field 'extra'.",
         fixture.send("POST", "/v1/channels/" + chId + ":read", ada.token(), Map.of("extra", 1)));
+    assert422(
+        "up_to must be an integer.",
+        fixture.send("POST", "/v1/channels/" + chId + ":read", ada.token(), null));
+    assert422(
+        "up_to must be an integer.",
+        fixture.send("POST", "/v1/channels/" + chId + ":read", ada.token(), Map.of("up_to", "9")));
+    assert422(
+        "up_to must be at least 1.",
+        fixture.send("POST", "/v1/channels/" + chId + ":read", ada.token(), Map.of("up_to", 0)));
+    var stands = fixture.stores().streamLog().position();
+    assert422(
+        "up_to must be at most " + stands + ", where the stream stands.",
+        fixture.send(
+            "POST", "/v1/channels/" + chId + ":read", ada.token(), Map.of("up_to", stands + 1)));
 
     assert422(
         "name must be a string.",
@@ -573,7 +588,7 @@ class MessagingRouterTest {
     assertEquals(
         200,
         fixture
-            .send("POST", "/v1/channels/" + channel + ":read", viewer.token(), null)
+            .send("POST", "/v1/channels/" + channel + ":read", viewer.token(), upToNow())
             .statusCode());
     var writes =
         List.of(
@@ -743,7 +758,7 @@ class MessagingRouterTest {
     positioned(asked, "POST", inThread + "/messages", thread + "/messages", ada, post);
     positioned(asked, "GET", inThread + "/messages", thread + "/messages", bob, null);
     positioned(asked, "POST", inThread + ":read", thread + ":read", bob, Map.of("seq", 1));
-    positioned(asked, "POST", inChannel + ":read", channel + ":read", bob, null);
+    positioned(asked, "POST", inChannel + ":read", channel + ":read", bob, upToNow());
     var bobId = Map.<String, Object>of("id", bob.id());
     positioned(asked, "POST", inThread + "/participants", thread + "/participants", ada, bobId);
     var agent = Map.<String, Object>of("id", "claude-code");
@@ -767,6 +782,60 @@ class MessagingRouterTest {
 
     asked.add(STEPS_DETAIL);
     assertEquals(messagingRoutes(), asked);
+  }
+
+  @Test
+  void aChannelReadSentLateReadsWhatWasSeenByThenAndNothingAfter() throws Exception {
+    var channel =
+        "/v1/channels/"
+            + YamlUtil.parseMap(
+                    fixture
+                        .send(
+                            "POST",
+                            "/v1/channels",
+                            ada.token(),
+                            Map.of("client_id", "c1", "name", "app"))
+                        .body())
+                .get("id");
+    fixture.send("POST", channel + "/members", ada.token(), Map.of("id", bob.id()));
+    var seenThread = startedBy(ada, channel, "t1");
+    var seen = fixture.stores().streamLog().position();
+    var laterThread = startedBy(ada, channel, "t2");
+
+    var late = fixture.send("POST", channel + ":read", bob.token(), Map.of("up_to", seen));
+    assertEquals(200, late.statusCode());
+    assertEquals(true, YamlUtil.parseMap(late.body()).get("unread"), "the later thread is unread");
+    assertEquals((int) seen, YamlUtil.parseMap(late.body()).get("read_up_to"));
+    assertEquals(1, lastReadSeq(bob, seenThread));
+    assertEquals(0, lastReadSeq(bob, laterThread));
+
+    var earlier = fixture.send("POST", channel + ":read", bob.token(), Map.of("up_to", seen - 1));
+    assertEquals(seq(late), seq(earlier), "behind the mark already held: nothing written");
+    assertEquals(late.body(), earlier.body(), "and the channel answered as it is");
+
+    var whole = fixture.send("POST", channel + ":read", bob.token(), upToNow());
+    assertEquals(false, YamlUtil.parseMap(whole.body()).get("unread"));
+    assertEquals(1, lastReadSeq(bob, laterThread));
+  }
+
+  private String startedBy(MessagingServerFixture.Caller caller, String channel, String clientId)
+      throws Exception {
+    var started =
+        fixture.send(
+            "POST",
+            channel + "/threads",
+            caller.token(),
+            Map.of("client_id", clientId, "title", clientId, "text", "first"));
+    return "/v1/threads/" + YamlUtil.parseMap(started.body()).get("id");
+  }
+
+  private Object lastReadSeq(MessagingServerFixture.Caller caller, String thread) throws Exception {
+    return YamlUtil.parseMap(fixture.send("GET", thread, caller.token(), null).body())
+        .get("last_read_seq");
+  }
+
+  private Map<String, Object> upToNow() {
+    return Map.of("up_to", fixture.stores().streamLog().position());
   }
 
   /**
@@ -1067,7 +1136,7 @@ class MessagingRouterTest {
       throws Exception {
     for (var call :
         List.of(
-            fixture.send("POST", "/v1/channels/" + channelId + ":read", token, null),
+            fixture.send("POST", "/v1/channels/" + channelId + ":read", token, upToNow()),
             fixture.send("GET", "/v1/channels/" + channelId + "/members", token, null),
             fixture.send(
                 "POST", "/v1/channels/" + channelId + "/members", token, Map.of("id", ada.id())),

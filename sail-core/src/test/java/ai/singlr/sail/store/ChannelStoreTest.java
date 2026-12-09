@@ -281,7 +281,7 @@ class ChannelStoreTest {
         "a member can remove themselves");
 
     channels.addMember(ada, channel.id(), bob);
-    channels.readChannel(bob, channel.id());
+    channels.readChannel(bob, channel.id(), position(db));
     channels.removeMember(bob, channel.id(), bob);
     channels.addMember(ada, channel.id(), bob);
     var afterReAdd = readEvents();
@@ -433,7 +433,8 @@ class ChannelStoreTest {
     assertEquals(
         "Channel not found.",
         assertThrows(
-                MessagingNotFoundException.class, () -> channels.readChannel(admin, channel.id()))
+                MessagingNotFoundException.class,
+                () -> channels.readChannel(admin, channel.id(), position(db)))
             .getMessage());
   }
 
@@ -457,8 +458,8 @@ class ChannelStoreTest {
 
     assertTrue(channels.me(bob).value().channels().getFirst().unread());
     var eventsBefore = eventCount();
-    var marked = channels.readChannel(bob, channel.id());
-    assertFalse(marked.value().unread());
+    var marked = channels.readChannel(bob, channel.id(), position(db));
+    assertFalse(marked.value().channel().unread());
     assertEquals(eventsBefore + 1, eventCount());
     assertFalse(channels.me(bob).value().channels().getFirst().unread());
 
@@ -481,11 +482,21 @@ class ChannelStoreTest {
             "channel_id",
             channel.id(),
             "object",
-            Map.of("id", channel.id(), "name", "app", "agents_paused", false, "unread", false)),
+            Map.of(
+                "id",
+                channel.id(),
+                "name",
+                "app",
+                "agents_paused",
+                false,
+                "unread",
+                false,
+                "read_up_to",
+                (int) marked.value().upTo())),
         YamlUtil.parseMap((String) lastEvent.get("payload")));
 
     var eventsAfter = eventCount();
-    channels.readChannel(bob, channel.id());
+    channels.readChannel(bob, channel.id(), position(db));
     assertEquals(eventsAfter, eventCount(), "reading an already-read channel writes nothing");
   }
 
@@ -588,6 +599,11 @@ class ChannelStoreTest {
 
   private List<Map<String, Object>> readEvents() {
     return readEvents(db);
+  }
+
+  /** Where the stream stands: what a channel read names when it reads everything there is. */
+  static long position(Sqlite db) {
+    return new StreamLog(db, StreamLog.Listener.NONE).position();
   }
 
   static long eventCount(Sqlite db) {

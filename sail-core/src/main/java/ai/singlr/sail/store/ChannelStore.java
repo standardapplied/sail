@@ -124,8 +124,13 @@ public final class ChannelStore {
       WHERE m.member_id = ?1 AND m.left_at IS NULL
       ORDER BY m.channel_id ASC""";
 
+  /**
+   * Raises the member's mark to {@code ?3}, and their search bound with it: the unread check takes
+   * every channel-visible thread above the bound as active since the mark, so the bound is never
+   * below it.
+   */
   static final String UPDATE_READ_THROUGH_SQL =
-      "UPDATE channel_members SET read_through = ?3, unread_above = ?3"
+      "UPDATE channel_members SET read_through = ?3, unread_above = MAX(unread_above, ?3)"
           + " WHERE channel_id = ?1 AND member_id = ?2";
 
   /**
@@ -133,6 +138,13 @@ public final class ChannelStore {
    * something they have not read, both as they are once the read is stored.
    */
   public record ThreadRead(ThreadStore.Thread thread, boolean channelUnread) {}
+
+  /**
+   * A channel as the person who read it is answered it and their other devices are told: {@code
+   * upTo} is the stream position their mark stands at, everything in the channel they see up to it
+   * read, and the channel's {@code unread} is whether something later is not.
+   */
+  public record ChannelRead(Channel channel, long upTo) {}
 
   /**
    * What a command answered, with its caller's own flag of the channel it was made in as the flag
@@ -356,25 +368,46 @@ public final class ChannelStore {
         });
   }
 
-  public Positioned<Channel> readChannel(String personId, String channelId) {
+  /**
+   * Reads everything in the channel that {@code personId} sees up to the stream position {@code
+   * upTo}, what they had seen when they read it, and nothing after it: a read sent late, or after
+   * one that named a later position, reads no more than they saw. The mark only rises, so a read at
+   * or below it writes nothing and answers the channel as it is; so does a read of a channel that
+   * holds nothing unread, where every message told by {@code upTo} is read already.
+   */
+  public Positioned<ChannelRead> readChannel(String personId, String channelId, long upTo) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireChannelId(channelId);
+    MessagingLimits.requirePositiveSeq(upTo, "up_to");
     return db.transaction(
         () -> {
           var channelAccess = access.requireChannelMember(personId, channelId);
-          var channel = new Channel(channelId, channelAccess.channelName(), false, false);
-          if (!access.channelUnread(channelId, personId)) {
-            return new Positioned<>(channel, streamLog.position());
+          var position = streamLog.position();
+          if (upTo > position) {
+            throw new IllegalArgumentException(
+                "up_to must be at most " + position + ", where the stream stands.");
           }
-          var eventSeq =
+          var held = channelAccess.readThrough();
+          var unread = access.channelUnread(channelId, personId);
+          if (upTo <= held || !unread) {
+            return new Positioned<>(readOf(channelAccess, unread, Math.max(held, upTo)), position);
+          }
+          db.execute(UPDATE_READ_THROUGH_SQL, channelId, personId, upTo);
+          var read = readOf(channelAccess, access.channelUnread(channelId, personId), upTo);
+          return new Positioned<>(
+              read,
               streamLog.append(
                   StreamLog.Audience.person(channelId, null, personId),
                   StreamLog.EventType.CHANNEL_CHANGED,
-                  StreamLog.channelObject(channel),
-                  DateTimeUtils.now());
-          db.execute(UPDATE_READ_THROUGH_SQL, channelId, personId, eventSeq);
-          return new Positioned<>(channel, streamLog.position());
+                  StreamLog.channelReadObject(read.channel(), read.upTo()),
+                  DateTimeUtils.now()));
         });
+  }
+
+  private static ChannelRead readOf(
+      MessagingAccess.ChannelAccess channel, boolean unread, long upTo) {
+    return new ChannelRead(
+        new Channel(channel.channelId(), channel.channelName(), false, unread), upTo);
   }
 
   /**

@@ -19,6 +19,7 @@ final class MessagingRequest {
   private static final Set<String> ID_FIELDS = Set.of("id");
   private static final Set<String> CREATE_THREAD_FIELDS =
       Set.of("client_id", "title", "text", "visibility", "mentions");
+  private static final Set<String> READ_CHANNEL_FIELDS = Set.of("up_to");
   private static final Set<String> READ_THREAD_FIELDS = Set.of("seq");
   private static final Set<String> POST_MESSAGE_FIELDS =
       Set.of("client_id", "text", "when", "mentions");
@@ -36,6 +37,8 @@ final class MessagingRequest {
       ThreadStore.Visibility visibility,
       List<String> mentions) {}
 
+  record ReadChannel(long upTo) {}
+
   record ReadThread(long seq) {}
 
   record PostMessage(
@@ -50,6 +53,11 @@ final class MessagingRequest {
 
   static void requireEmpty(Map<String, Object> body) {
     rejectUnknown(body, Set.of());
+  }
+
+  static ReadChannel readChannel(Map<String, Object> body) {
+    rejectUnknown(body, READ_CHANNEL_FIELDS);
+    return new ReadChannel(requireLong(body, "up_to"));
   }
 
   static MemberId memberId(Map<String, Object> body) {
