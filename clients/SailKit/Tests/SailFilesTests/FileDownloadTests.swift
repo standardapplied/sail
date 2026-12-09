@@ -161,14 +161,19 @@ import Testing
         let door = try FakeRunnerDoor(), disk = try DropDisk()
         door.setFile("\(Self.home)/big.bin", FileDropTests.bytes(250_000, seed: 5))
         let download = Self.download(door, Self.request(disk, ["big.bin"]))
-        let left = Mutex<[String]?>(nil), root = disk.root.path
+        let root = disk.root.path
+        let (stopped, sink) = AsyncStream.makeStream(of: (under: [String], left: [String]).self)
         door.beforeRead { number in
             guard number == 2 else { return }
+            let under = (try? Self.held(at: root)) ?? []
             download.cancel()
-            left.withLock { $0 = try? Self.held(at: root) }
+            sink.yield((under, (try? Self.held(at: root)) ?? []))
         }
         #expect(await download.run() == .cancelled(landed: []))
-        #expect(left.withLock { $0 } == [], "the temporary file outlived the stop: an app that quits then leaves it")
+        var seen = stopped.makeAsyncIterator()
+        let stop = try #require(await seen.next())
+        #expect(stop.under.count == 1, "the temporary file was not there to be removed: the stop came before the second read")
+        #expect(stop.left == [], "the temporary file outlived the stop: an app that quits then leaves it")
         #expect(try Self.held(disk).isEmpty)
     }
 
