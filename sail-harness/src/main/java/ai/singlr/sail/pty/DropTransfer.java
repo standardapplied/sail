@@ -150,9 +150,9 @@ final class DropTransfer {
   }
 
   /**
-   * Its connection lost while it was served, not cut: true, and it is parked, though a resume waits
-   * until {@link #parked(CompletableFuture)} lets it in; false when its idle watch or its run's end
-   * cut it first.
+   * Its connection lost while it was served, not cut: true, and it is parked, so its expiry may cut
+   * it from now, though a resume waits until {@link #parked(CompletableFuture)} lets it in; false
+   * when its idle watch or its run's end cut it first.
    */
   synchronized boolean parking() {
     if (state != State.SERVING) {
@@ -168,9 +168,14 @@ final class DropTransfer {
     letGo();
   }
 
-  /** Whether it waits to be resumed, and so its expiry may cut it. */
+  /**
+   * Whether it waits to be resumed, and so its expiry may cut it: from {@link #parking}, not from
+   * {@link #parked(CompletableFuture)}, which is given an expiry already under way, so one that
+   * looks before it is still an expiry of this wait and cuts it, never one that found nothing to
+   * cut and left the drop its slot and its stage for good.
+   */
   synchronized boolean parked() {
-    return state == State.PARKED && serving == null;
+    return state == State.PARKED;
   }
 
   /** Its client or its workspace moved bytes at {@code now}, in nanoseconds. */

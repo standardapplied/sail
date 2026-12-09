@@ -60,6 +60,9 @@ import org.junit.jupiter.api.io.TempDir;
 @Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class DropResumeTest {
 
+  /** A wait to be resumed shorter than the idle bound, so a later tells an expiry from a watch. */
+  private static final Duration WAIT = Duration.ofMinutes(1);
+
   @TempDir Path dir;
   private DropBench bench;
 
@@ -194,19 +197,61 @@ class DropResumeTest {
     assertEquals("bbbbbb", Files.readString(bench.workspace.resolve("b.txt")));
   }
 
+  /**
+   * A parked drop's expiry cuts it: its stage and its slot are gone, and a resume after it is
+   * answered as not resumable. The expiry is run by the test, as the drops' later would once the
+   * wait passed.
+   */
   @Test
   void aDropNotResumedInTimeIsCutAndLeavesNothing() throws Exception {
-    bench.drops = bench.drops(Duration.ofMillis(1), System::nanoTime);
+    var later = new Later();
+    bench.drops = bench.drops(WAIT, Drops.IDLE, System::nanoTime, later);
+    var transfer = lost();
+    bench.awaitLine("drop-lost uday acme-dock bytes=0");
+    later.runNext(WAIT);
+    assertExpired(transfer);
+  }
+
+  /**
+   * An expiry that looks as soon as it is asked for, before the drop's reader went on to let a
+   * resume in, still cuts the drop: it is parked from the moment its lost connection was found, so
+   * no order of the two leaves it parked with no expiry to come.
+   */
+  @Test
+  void anExpiryThatLooksBeforeTheParkingEndedStillCutsTheDrop() throws Exception {
+    DropSlots.Later atOnce =
+        (after, then) -> {
+          if (after.equals(WAIT)) {
+            then.run();
+          }
+          return CompletableFuture.completedFuture(null);
+        };
+    bench.drops = bench.drops(WAIT, Drops.IDLE, System::nanoTime, atOnce);
+    assertExpired(lost());
+  }
+
+  /** A drop of uday's whose connection is lost with a file under way: its transfer. */
+  private String lost() throws Exception {
     var client = bench.client("uday", "");
     client.begin(into(bench.workspace, 1, 4, "a.txt"));
     var transfer = assertInstanceOf(PtyMessage.DropReady.class, client.next()).transfer();
     client.send(file("a.txt", "aaaa"));
     client.lose();
+    return transfer;
+  }
+
+  /** The lost drop {@code transfer} was cut by its expiry, once, and left nothing. */
+  private void assertExpired(String transfer) throws Exception {
     bench.awaitLine("drop-expired uday acme-dock bytes=0");
+    assertEquals(
+        List.of("drop-lost uday acme-dock bytes=0", "drop-expired uday acme-dock bytes=0"),
+        List.copyOf(bench.lines));
     assertEquals(List.of(), bench.stages());
     var again = bench.client("uday", "");
     again.resume(transfer);
-    assertEquals(FilesRefusal.NOT_RESUMABLE, ((PtyMessage.FilesRefused) again.next()).kind());
+    assertEquals(
+        new PtyMessage.FilesRefused(0, FilesRefusal.NOT_RESUMABLE, Drops.UNRESUMABLE),
+        again.next());
     assertEquals(0, bench.drops.underWay());
   }
 
@@ -385,7 +430,9 @@ class DropResumeTest {
    */
   @Test
   void aDropThatMovesNoBytesForTheIdleBoundIsEndedAndLeavesNothing() throws Exception {
-    bench.drops = bench.drops(Drops.RESUMABLE, Duration.ofMillis(300), System::nanoTime);
+    bench.drops =
+        bench.drops(
+            Drops.RESUMABLE, Duration.ofMillis(300), System::nanoTime, DropSlots.Later.REAL);
     var idled =
         new PtyMessage.FilesRefused(
             0,

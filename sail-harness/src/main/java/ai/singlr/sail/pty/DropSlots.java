@@ -136,7 +136,9 @@ final class DropSlots {
   }
 
   /**
-   * Parks {@code transfer} for its person to resume, {@code expired} run once it waited too long.
+   * Parks {@code transfer} for its person to resume, {@code expired} run once it waited too long:
+   * it may run before this returns, and still finds the transfer parked ({@link
+   * DropTransfer#parked()}).
    */
   void park(DropTransfer transfer, Runnable expired) {
     transfer.parked(later.after(resumable, expired));

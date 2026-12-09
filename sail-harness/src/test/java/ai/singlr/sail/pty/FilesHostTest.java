@@ -229,7 +229,10 @@ class FilesHostTest {
         public void room(String room, String project, PtyIdentity.Person who) {}
       };
 
-  /** Files read in {@code home} as {@code acme-dock}, with this test's knobs. */
+  /**
+   * Files read in {@code home} as {@code acme-dock}, with this test's knobs; a drop's landing syncs
+   * no disk, as this host's flush bound runs on the real clock ({@link DropBench#unsynced}).
+   */
   private FileScripts files() {
     var place =
         new FileScripts.Place(
@@ -247,6 +250,9 @@ class FilesHostTest {
           var kind = kindOf(script);
           if (edits.containsKey(kind)) {
             inner.set(at, edits.get(kind).apply(script));
+          }
+          if (script.equals(FileScripts.DROP_LAND)) {
+            inner.set(at, DropBench.unsynced(inner.get(at)));
           }
           if (stall.contains(kind)) {
             inner.set(at, "exec sleep 30");

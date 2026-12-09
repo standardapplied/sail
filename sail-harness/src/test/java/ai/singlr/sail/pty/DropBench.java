@@ -49,8 +49,9 @@ import java.util.stream.Stream;
 /**
  * The drop tests' shared bench: a home and its workspace in a test's folder, the files scripts run
  * there for real (each script started passing through {@link #edit} first, one {@link #unstartable}
- * refused as an unreachable workspace), a {@link Drops} logging into {@link #lines}, and clients
- * that serve a drop as a host does; what they started is ended by {@link #close}.
+ * refused as an unreachable workspace), a {@link Drops} logging into {@link #lines} whose bounds
+ * only a test passes ({@link #drops(Duration, Duration, LongSupplier)}), and clients that serve a
+ * drop as a host does; what they started is ended by {@link #close}.
  */
 final class DropBench {
 
@@ -71,6 +72,15 @@ final class DropBench {
   /** The landing's sync, which a test holds the landing at once it said every name. */
   static final String SYNC = "sync -f -- \"$dir\" 2>/dev/null";
 
+  /**
+   * The landing {@code script} with its sync left out, for a test of the host itself, whose flush
+   * bound runs on the real clock: a disk slow to sync never cuts its landings.
+   */
+  static String unsynced(String script) {
+    assertTrue(script.contains(SYNC), "the landing syncs its folder's disk");
+    return script.replace(SYNC, ":");
+  }
+
   final Path dir;
   Path home;
   Path workspace;
@@ -83,6 +93,7 @@ final class DropBench {
   final List<Process> runs = new CopyOnWriteArrayList<>();
   final List<Thread> serving = new CopyOnWriteArrayList<>();
   final List<Pipe> pipes = new CopyOnWriteArrayList<>();
+  final DropSlots.Later later = new Later();
   FileScripts files;
   Drops drops;
 
@@ -118,8 +129,13 @@ final class DropBench {
     return drops(resumable, Drops.IDLE, clock);
   }
 
+  /**
+   * Drops whose work for later is left on {@link #later}, which a test runs or none does: no bound
+   * of the host's, a landing's flush among them, is held against the real disk on the real clock,
+   * so no drop here is cut because the disk was slow.
+   */
   Drops drops(Duration resumable, Duration idle, LongSupplier clock) {
-    return drops(resumable, idle, clock, DropSlots.Later.REAL);
+    return drops(resumable, idle, clock, later);
   }
 
   Drops drops(Duration resumable, Duration idle, LongSupplier clock, DropSlots.Later later) {

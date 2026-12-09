@@ -4655,7 +4655,9 @@ ticket for the person's own running workspace. The control plane carries no byte
   `aRuntimeErrorInADropsReadingEndsItAndLeavesNothing`), `DropLinksTest`.
 - **D4. Bounds.** At most 8 drops under way on a host (`DropSlots.UNDER_WAY`) and 2 for one
   person (`DropSlots.PER_PERSON`), parked ones among them; a parked drop is cut after 2 minutes
-  (`Drops.RESUMABLE`); a drop that moves no bytes, from its client or into its workspace, for 2
+  (`Drops.RESUMABLE`), parked from the moment its lost connection is found, so its expiry cuts
+  it in whichever order that expiry's look and the end of its parking come; a drop that moves no
+  bytes, from its client or into its workspace, for 2
   minutes (`Drops.IDLE`) is cut and refused saying so, the refusal sent on its own connection,
   whose input alone the host shuts to wake its reading, its slot, platform thread, exec and stage
   released and a resume waiting on it answered the same. The stream's end is taken under that
@@ -4670,6 +4672,8 @@ ticket for the person's own running workspace. The control plane carries no byte
   carriers terminals' virtual threads run on. The client's writes on a drop connection have no
   send timeout: a slow disk is backpressure through TCP, and loss is TCP's retransmit bound.
   `DropResumeTest` (`aCancelledDropLeavesNothingAndTheHostTakesEightAtOnceAndAPersonTwoParkedOnesAmongThem`,
+  `aDropNotResumedInTimeIsCutAndLeavesNothing`,
+  `anExpiryThatLooksBeforeTheParkingEndedStillCutsTheDrop`,
   `aDropThatMovesNoBytesForTheIdleBoundIsEndedAndLeavesNothing`,
   `aWorkspaceThatStopsReadingAfterTheLastFrameIsCutAtTheIdleBound`,
   `aWorkspaceTakingTheLastBytesSlowlyIsNotCutWhileTheyMove`, `aDropThatKeepsMovingIsNeverCut`,

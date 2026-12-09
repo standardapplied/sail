@@ -348,6 +348,25 @@ class DropLandingTest {
         bench.lines.toString());
   }
 
+  /**
+   * A landing on the bench is held to no real clock: its bound's look is left for a test to run, so
+   * its sync of the real disk is waited for however long the disk takes, and it lands.
+   */
+  @Test
+  void aLandingOnTheBenchIsLookedAtOnlyWhenATestSays() throws Exception {
+    var client = bench.client("uday", "");
+    client.begin(into(bench.workspace, 1, 1, "a.txt"));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    client.send(sent(file("a.txt", "a"), "a"));
+    client.send(new PtyMessage.DropEnd());
+    assertEquals(new PtyMessage.DropLanded(List.of("a.txt")), client.answer());
+    var later = assertInstanceOf(DropBench.Later.class, bench.later);
+    assertEquals(
+        List.of(Drops.IDLE, Drops.LANDING, Drops.RESUMABLE),
+        later.due.stream().map(DropBench.Later.Task::after).toList(),
+        "its idle watch, its landing's look and its answer's end all wait for a test");
+  }
+
   /** A sync that fails is no landing: the items are answered in place, not saved. */
   @Test
   void aLandingWhoseSyncFailsIsAnsweredInPlaceButNotSaved() throws Exception {
