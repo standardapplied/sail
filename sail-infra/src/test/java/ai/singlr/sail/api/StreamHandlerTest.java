@@ -16,6 +16,7 @@ import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.HostToken;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.TaskStore;
 import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import com.sun.net.httpserver.HttpServer;
@@ -307,6 +308,46 @@ class StreamHandlerTest {
               .orElseThrow());
     } finally {
       DateTimeUtils.clock = saved;
+    }
+  }
+
+  @Test
+  @Timeout(value = 30, unit = TimeUnit.SECONDS)
+  void lapseTaskClaimsRepeatsWhileBatchesComeBackFullWithInjectedClock() throws Exception {
+    var clock = new ManualClock(Instant.parse("2026-12-08T10:00:00Z"), Duration.ofDays(7));
+    try (var fixture =
+        MessagingServerFixture.start(
+            new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
+      var ada = fixture.addPerson("ada", "Ada", "member");
+      var ch = fixture.stores().channels().createChannel(ada.id(), "c1", "app").value();
+      var total = MessagingLimits.TASK_LAPSE_BATCH + 7;
+      for (var i = 0; i < total; i++) {
+        var thread =
+            fixture
+                .stores()
+                .threads()
+                .createThread(
+                    ada.id(),
+                    ch.id(),
+                    "t-" + i,
+                    "T" + i,
+                    "hi",
+                    ThreadStore.Visibility.CHANNEL,
+                    List.of())
+                .value();
+        fixture
+            .stores()
+            .tasks()
+            .put(ada.id(), thread.id(), new TaskStore.Change(null, null, null, null, null, null));
+        fixture.stores().tasks().claim(ada.id(), thread.id(), "cl-" + i, false);
+      }
+      clock.advance(MessagingLimits.TASK_CLAIM_LAPSE);
+      try (var handler =
+          new StreamHandler(
+              fixture.stores(), TestAuth.sessions(fixture.db()), new RateLimitGate())) {
+        assertEquals(total, handler.lapseTaskClaims());
+        assertEquals(0, handler.lapseTaskClaims());
+      }
     }
   }
 

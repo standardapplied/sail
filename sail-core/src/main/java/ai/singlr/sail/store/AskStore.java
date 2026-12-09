@@ -56,9 +56,9 @@ public final class AskStore {
       """
       SELECT u.thread_id, u.turn, u.agent, u.handed_to, t.owner_id, t.channel_id, t.last_seq,
              CASE WHEN t.visibility = 'restricted'
-                  THEN (SELECT group_concat(p.member_id)
-                        FROM thread_participants p
-                        WHERE p.thread_id = t.id) END
+                  THEN COALESCE((SELECT group_concat(p.member_id)
+                         FROM thread_participants p
+                         WHERE p.thread_id = t.id), '') END
       FROM thread_turns u
       JOIN threads t ON t.id = u.thread_id
       WHERE u.session = ?1 AND u.ended_at IS NULL""";
@@ -94,9 +94,9 @@ public final class AskStore {
       """
       SELECT u.handed_to, t.channel_id,
              CASE WHEN t.visibility = 'restricted'
-                  THEN (SELECT group_concat(p.member_id)
-                        FROM thread_participants p
-                        WHERE p.thread_id = t.id) END
+                  THEN COALESCE((SELECT group_concat(p.member_id)
+                         FROM thread_participants p
+                         WHERE p.thread_id = t.id), '') END
       FROM thread_turns u
       JOIN threads t ON t.id = u.thread_id
       WHERE u.thread_id = ?1 AND u.turn = ?2""";
@@ -129,9 +129,9 @@ public final class AskStore {
       """
       SELECT t.channel_id,
              CASE WHEN t.visibility = 'restricted'
-                  THEN (SELECT group_concat(p.member_id)
-                        FROM thread_participants p
-                        WHERE p.thread_id = t.id) END
+                  THEN COALESCE((SELECT group_concat(p.member_id)
+                         FROM thread_participants p
+                         WHERE p.thread_id = t.id), '') END
       FROM threads t
       WHERE t.id = ?1""";
 

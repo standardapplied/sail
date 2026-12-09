@@ -125,15 +125,15 @@ final class MessagingViews {
     return positioned(body, steps.seq());
   }
 
-  private static ApiResponse positioned(Map<String, Object> body, long seq) {
+  static ApiResponse positioned(Map<String, Object> body, long seq) {
     return at(ApiResponse.ok(body), seq);
   }
 
-  private static ApiResponse created(Map<String, Object> body, Created<?> result) {
+  static ApiResponse created(Map<String, Object> body, Created<?> result) {
     return at(result.created() ? ApiResponse.created(body) : ApiResponse.ok(body), result.seq());
   }
 
-  private static ApiResponse at(ApiResponse response, long seq) {
+  static ApiResponse at(ApiResponse response, long seq) {
     return response.withHeader(ChangeFeed.SEQ_HEADER, Long.toString(seq));
   }
 }

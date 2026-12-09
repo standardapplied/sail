@@ -87,11 +87,33 @@ public final class MessagingObjects {
     if (includeLastReadSeq) {
       map.put("last_read_seq", thread.lastReadSeq());
     }
+    if (thread.task() != null) {
+      map.put("task", taskObject(thread.task()));
+    }
     var computer = new LinkedHashMap<String, Object>();
     computer.put("kind", "none");
     computer.put("state", "none");
     map.put("computer", computer);
     map.put("created_at", DateTimeUtils.format(thread.createdAt()));
+    return map;
+  }
+
+  public static Map<String, Object> taskObject(Task task) {
+    var map = new LinkedHashMap<String, Object>();
+    map.put("stage", task.stage().wire());
+    map.put("needs", task.needs() == null ? MessagingLimits.TASK_NEEDS_NOBODY : task.needs());
+    map.put("accountable", task.accountable());
+    if (task.claimant() != null) {
+      map.put("claimant", task.claimant());
+      map.put("claimed_at", DateTimeUtils.format(task.claimedAt()));
+    }
+    map.put("waits_for", task.waitsFor());
+    if (task.limit() != null) {
+      var limit = new LinkedHashMap<String, Object>();
+      limit.put("usd", task.limit().cents() / 100.0);
+      limit.put("seconds", task.limit().seconds());
+      map.put("limit", limit);
+    }
     return map;
   }
 

@@ -425,6 +425,7 @@ class MessagingLimitsTest {
             0L,
             null,
             null,
+            null,
             new ThreadStore.LastMessage(1L, "fde_a", "hi", at),
             0L,
             42L,
@@ -454,6 +455,7 @@ class MessagingLimitsTest {
             2L,
             "codex",
             at,
+            null,
             new ThreadStore.LastMessage(1L, "fde_a", "hi", at),
             1L,
             99L,
@@ -491,6 +493,63 @@ class MessagingLimitsTest {
             new ChannelStore.Member(
                 channelId, ChannelStore.MemberKind.AGENT, "claude-code", "Claude Code", false));
     assertEquals("claude-code", agentMember.get("harness"));
+
+    var waitId = Ids.newId().toString();
+    var withTask =
+        threadWithCodex.withTask(
+            new Task(
+                Task.Stage.IN_PROGRESS,
+                "fde_a",
+                null,
+                "fde_b",
+                at,
+                List.of(waitId),
+                new Task.Limit(1250L, 3600L)));
+    var taskThreadMap = MessagingObjects.threadObject(withTask, true);
+    var taskThreadKeys = List.copyOf(taskThreadMap.keySet());
+    assertEquals(
+        taskThreadKeys.indexOf("last_read_seq") + 1,
+        taskThreadKeys.indexOf("task"),
+        "task follows last_read_seq");
+    assertEquals(
+        taskThreadKeys.indexOf("task") + 1,
+        taskThreadKeys.indexOf("computer"),
+        "task precedes computer");
+    assertEquals(
+        Map.of(
+            "stage",
+            "in_progress",
+            "needs",
+            "nobody",
+            "accountable",
+            "fde_a",
+            "claimant",
+            "fde_b",
+            "claimed_at",
+            DateTimeUtils.format(at),
+            "waits_for",
+            List.of(waitId),
+            "limit",
+            Map.of("usd", 12.5, "seconds", 3600L)),
+        taskThreadMap.get("task"));
+    assertEquals(false, encodedThread.containsKey("task"));
+
+    var encodedId = PageToken.encodeId(codexThreadId);
+    assertEquals(codexThreadId, PageToken.decodeId(encodedId));
+    assertThrows(IllegalArgumentException.class, () -> PageToken.decodeId(null));
+    assertThrows(IllegalArgumentException.class, () -> PageToken.decodeId(""));
+    assertThrows(IllegalArgumentException.class, () -> PageToken.decodeId("!!!"));
+    assertThrows(IllegalArgumentException.class, () -> PageToken.decodeId(encodedId + "="));
+    assertThrows(IllegalArgumentException.class, () -> PageToken.decodeId(PageToken.encode(1L)));
+    assertThrows(IllegalArgumentException.class, () -> MessagingLimits.requireClaimToken("bad"));
+    assertThrows(IllegalArgumentException.class, () -> MessagingLimits.requireLimitCents(0L));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> MessagingLimits.requireLimitCents(MessagingLimits.TASK_LIMIT_CENTS_MAX + 1L));
+    assertThrows(IllegalArgumentException.class, () -> MessagingLimits.requireLimitSeconds(0L));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> MessagingLimits.requireLimitSeconds(MessagingLimits.TASK_LIMIT_SECONDS_MAX + 1L));
   }
 
   @Test

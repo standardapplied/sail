@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000019/task"
+  },
+  "response": {
+    "body": {
+      "activity": 16,
+      "channel_id": "00000000-0000-7000-8000-000000000021",
+      "client_id": "th-task-2",
+      "computer": {
+        "kind": "none",
+        "state": "none"
+      },
+      "created_at": "2026-11-11T09:00:00.656Z",
+      "id": "00000000-0000-7000-8000-000000000019",
+      "last": {
+        "at": "2026-11-12T10:00:00.656Z",
+        "author": "fde_00000000000000000000000000000002",
+        "seq": 2,
+        "text": "The claim on this task lapsed: it is ready again."
+      },
+      "last_read_seq": 1,
+      "owner": "fde_00000000000000000000000000000001",
+      "participants": [
+        "fde_00000000000000000000000000000001"
+      ],
+      "schema_version": 1,
+      "title": "Wire tests",
+      "visibility": "channel"
+    },
+    "headers": {
+      "seq": "18"
+    },
+    "status": 200
+  }
+}

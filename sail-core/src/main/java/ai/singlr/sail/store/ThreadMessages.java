@@ -141,9 +141,9 @@ public final class ThreadMessages {
       """
       SELECT t.channel_id, t.last_seq,
              CASE WHEN t.visibility = 'restricted'
-                  THEN (SELECT group_concat(p.member_id)
-                        FROM thread_participants p
-                        WHERE p.thread_id = t.id) END
+                  THEN COALESCE((SELECT group_concat(p.member_id)
+                         FROM thread_participants p
+                         WHERE p.thread_id = t.id), '') END
       FROM threads t
       WHERE t.id = ?1""";
 

@@ -44,6 +44,27 @@ public final class PageToken {
     }
   }
 
+  public static String encodeId(String id) {
+    MessagingLimits.requireThreadId(id);
+    return ENCODER.encodeToString(id.getBytes(StandardCharsets.US_ASCII));
+  }
+
+  public static String decodeId(String token) {
+    if (token == null || token.isEmpty()) {
+      throw invalid();
+    }
+    try {
+      var decoded = new String(DECODER.decode(token), StandardCharsets.US_ASCII);
+      MessagingLimits.requireThreadId(decoded);
+      if (!encodeId(decoded).equals(token)) {
+        throw invalid();
+      }
+      return decoded;
+    } catch (IllegalArgumentException e) {
+      throw invalid(e);
+    }
+  }
+
   private static IllegalArgumentException invalid() {
     return new IllegalArgumentException("Page token must be a valid opaque cursor.");
   }

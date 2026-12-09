@@ -404,6 +404,9 @@ class StreamLogTest {
     var posted =
         threadMessages.postMessage(
             ada, open.id(), "m2", "reply", ThreadMessages.ReplyWhen.NOW, List.of());
+    var tasks = new TaskStore(db, log, DateTimeUtils::now);
+    tasks.put(ada, open.id(), new TaskStore.Change(null, null, null, null, null, null));
+    tasks.remove(ada, open.id());
     db.transaction(
         () ->
             log.append(

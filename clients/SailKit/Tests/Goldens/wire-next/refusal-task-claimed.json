@@ -1,0 +1,20 @@
+{
+  "request": {
+    "body": {
+      "client_id": "claim-2"
+    },
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000020/task:claim"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "Bob holds this task."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}
