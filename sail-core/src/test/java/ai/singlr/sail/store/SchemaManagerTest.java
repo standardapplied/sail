@@ -312,7 +312,7 @@ class SchemaManagerTest {
     assertEquals(ThreadStore.Direct.PARTICIPANTS, readThread.direct());
     var readMessages =
         threads.messages("fde_ada", "00000000-0000-7000-8000-000000000002", null, null).value();
-    assertEquals(List.of(), readMessages.getFirst().mentions());
+    assertEquals(List.of(), readMessages.messages().getFirst().mentions());
     try (var fresh = Sqlite.open(tempDir.resolve("fresh-1010.db"))) {
       new SchemaManager(fresh).migrate();
       assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");

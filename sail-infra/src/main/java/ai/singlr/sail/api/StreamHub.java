@@ -43,12 +43,8 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
     }
   }
 
-  /**
-   * A newly opened stream connection with the cursor it starts after, whether the cursor it asked
-   * for was refused, and {@code liveAt}, the log's position read as the connection was registered:
-   * its replay runs to there and everything later is offered to it live.
-   */
-  public record Opened(StreamConnection connection, long cursor, boolean reset, long liveAt) {}
+  /** A newly opened stream connection and the cursor it starts after. */
+  public record Opened(StreamConnection connection, long cursor) {}
 
   private final Limits limits;
   private final ConcurrentHashMap<String, Set<StreamConnection>> byChannel =
@@ -93,15 +89,13 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
           var connection =
               register(
                   new StreamConnection(
-                      log,
+                      new StreamReplay(log, personId, start, opening.position(), reset),
                       personId,
                       credential,
-                      start,
-                      opening.position(),
                       limits.queueMax(),
                       limits.wordsMax()),
                   opening.channels());
-          return new Opened(connection, start, reset, opening.position());
+          return new Opened(connection, start);
         });
   }
 

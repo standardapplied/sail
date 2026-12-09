@@ -133,13 +133,13 @@ class StreamHubTest {
     for (var i = 0; i < 500; i++) {
       var person = fdes.add("o" + i, "Other " + i, null, "member").id();
       channels.addMember(carol, other.id(), person);
-      otherConns.add(hub.open(log, person, CREDENTIAL, Optional.empty()).connection());
+      otherConns.add(live(hub.open(log, person, CREDENTIAL, Optional.empty())));
     }
     var targetConns =
         List.of(
-            hub.open(log, ada, CREDENTIAL, Optional.empty()).connection(),
-            hub.open(log, ada, CREDENTIAL, Optional.empty()).connection(),
-            hub.open(log, bob, CREDENTIAL, Optional.empty()).connection());
+            live(hub.open(log, ada, CREDENTIAL, Optional.empty())),
+            live(hub.open(log, ada, CREDENTIAL, Optional.empty())),
+            live(hub.open(log, bob, CREDENTIAL, Optional.empty())));
 
     var offeredBefore = hub.offered();
     var stmtsBeforeOpen = db.statements();
@@ -212,10 +212,10 @@ class StreamHubTest {
   @Test
   void liveAndCatchUpDeliveryEnforceScopeAndPurgeQueuedEventsOnRemoval() {
     var ch = channels.createChannel(ada, "c1", "app").value();
-    var adaDev1 = hub.open(log, ada, CREDENTIAL, Optional.empty()).connection();
-    var adaDev2 = hub.open(log, ada, CREDENTIAL, Optional.empty()).connection();
-    var bobDev = hub.open(log, bob, CREDENTIAL, Optional.empty()).connection();
-    var carolDev = hub.open(log, carol, CREDENTIAL, Optional.empty()).connection();
+    var adaDev1 = live(hub.open(log, ada, CREDENTIAL, Optional.empty()));
+    var adaDev2 = live(hub.open(log, ada, CREDENTIAL, Optional.empty()));
+    var bobDev = live(hub.open(log, bob, CREDENTIAL, Optional.empty()));
+    var carolDev = live(hub.open(log, carol, CREDENTIAL, Optional.empty()));
 
     channels.addMember(ada, ch.id(), bob);
     assertEquals(
@@ -357,7 +357,7 @@ class StreamHubTest {
   }
 
   @Test
-  void everySeqUpToLiveAtArrivesByReplayAndEveryLaterOneLiveWithNoGapAndNoneTwice() {
+  void aReplayEndsInOneLiveFrameAfterEverySeqItReplayedAndBeforeEveryLiveOne() {
     var ch = channels.createChannel(ada, "c1", "app").value();
     var thread =
         threads
@@ -375,45 +375,100 @@ class StreamHubTest {
     var opened = hub.open(log, ada, CREDENTIAL, Optional.of("0"));
     var conn = opened.connection();
     assertEquals(0L, opened.cursor());
-    assertEquals(atOpen, opened.liveAt(), "the replay runs to the position read at the open");
-    assertEquals(2L, replayPages(opened));
-    var replayed = new ArrayList<Long>();
-    var live = new ArrayList<Long>();
+    var heard = new ArrayList<String>();
 
     threads.postMessage(
         ada, thread.id(), "live-before-p1", "live 1", ThreadStore.ReplyWhen.NOW, List.of());
-    replayed.addAll(seqsOf(next(conn).orElseThrow()));
+    heard.addAll(heardIn(next(conn).orElseThrow()));
+    assertEquals(MessagingLimits.STREAM_PAGE, heard.size(), "the first page, and no live frame");
 
     threads.postMessage(
         ada, thread.id(), "live-between", "live 2", ThreadStore.ReplyWhen.NOW, List.of());
-    replayed.addAll(seqsOf(next(conn).orElseThrow()));
+    heard.addAll(heardIn(next(conn).orElseThrow()));
+    assertEquals("live " + atOpen, heard.getLast(), "the last page ends in the live frame");
 
     threads.postMessage(
         ada, thread.id(), "live-after-p2", "live 3", ThreadStore.ReplyWhen.NOW, List.of());
     while (conn.pending()) {
-      live.addAll(seqsOf(next(conn).orElseThrow()));
+      heard.addAll(heardIn(next(conn).orElseThrow()));
     }
 
-    assertEquals(LongStream.rangeClosed(1L, opened.liveAt()).boxed().toList(), replayed);
-    assertEquals(
-        LongStream.rangeClosed(opened.liveAt() + 1L, log.position()).boxed().toList(), live);
+    var expected = new ArrayList<String>();
+    LongStream.rangeClosed(1L, atOpen).forEach(seq -> expected.add(Long.toString(seq)));
+    expected.add("live " + atOpen);
+    LongStream.rangeClosed(atOpen + 1L, log.position())
+        .forEach(seq -> expected.add(Long.toString(seq)));
+    assertEquals(expected, heard);
     assertEquals(3L, hub.offered() - offeredAtOpen, "only what came after the open was offered");
     hub.unregister(conn);
+  }
 
-    var caughtUp = hub.open(log, ada, CREDENTIAL, Optional.of(Long.toString(log.position())));
-    assertEquals(caughtUp.cursor(), caughtUp.liveAt(), "nothing to replay: live at once");
-    assertEquals(0L, replayPages(caughtUp));
-    assertFalse(caughtUp.connection().pending());
-    hub.unregister(caughtUp.connection());
+  @Test
+  void anOpenWithNothingToReplayIsToldItIsLiveAtOnceAndOnce() {
+    var ch = channels.createChannel(ada, "c1", "app").value();
+    var position = log.position();
+    var statements = db.statements();
+    var conn = hub.open(log, ada, CREDENTIAL, Optional.of(Long.toString(position))).connection();
+
+    assertTrue(conn.pending(), "the live frame is owed");
+    assertEquals(List.of("live " + position), heardIn(next(conn).orElseThrow()));
+    assertEquals(OPEN_STATEMENTS, db.statements() - statements, "the open, and no read after it");
+    assertFalse(conn.pending());
+
+    channels.addMember(ada, ch.id(), bob);
+    assertEquals(
+        List.of(Long.toString(position + 2L)),
+        heardIn(next(conn).orElseThrow()),
+        "what came after is live, and no second live frame");
+    hub.unregister(conn);
+  }
+
+  @Test
+  void aCursorThatIsRefusedEndsInAResetAndNoLiveFrame() {
+    channels.createChannel(ada, "c1", "app");
+    var position = log.position();
+    var conn = hub.open(log, ada, CREDENTIAL, Optional.of("999999")).connection();
+
+    assertEquals(List.of("reset " + position), heardIn(next(conn).orElseThrow()));
+    assertFalse(conn.pending());
+    hub.unregister(conn);
+  }
+
+  /** The connection of an open that had nothing to replay, told so and nothing else. */
+  static StreamConnection live(StreamHub.Opened opened) {
+    assertEquals(
+        List.of("live " + opened.cursor()), heardIn(opened.connection().next().orElseThrow()));
+    return opened.connection();
   }
 
   /**
-   * How many of {@code opened}'s first batches are pages of its replay: {@code next()} reads one
-   * page of at most {@link MessagingLimits#STREAM_PAGE} positions a call until the replay has run
-   * from the cursor to {@code liveAt}, and only then hands out what was offered live.
+   * What a batch says, in its order: a change by its seq, and {@code live} or {@code reset} with
+   * the cursor it carries.
    */
-  static long replayPages(StreamHub.Opened opened) {
-    return Math.ceilDiv(opened.liveAt() - opened.cursor(), (long) MessagingLimits.STREAM_PAGE);
+  static List<String> heardIn(List<StreamConnection.Delivery> batch) {
+    return batch.stream()
+        .map(
+            delivery ->
+                delivery.event() != null
+                    ? Long.toString(delivery.event().seq())
+                    : control(delivery, "live").or(() -> control(delivery, "reset")).orElseThrow())
+        .toList();
+  }
+
+  /** The cursor of the {@code live} frame {@code delivery} is, when it is one. */
+  static Optional<Long> liveCursor(StreamConnection.Delivery delivery) {
+    return control(delivery, "live").map(said -> Long.parseLong(said.substring("live ".length())));
+  }
+
+  private static Optional<String> control(StreamConnection.Delivery delivery, String name) {
+    var raw = new String(delivery.frame(), StandardCharsets.UTF_8);
+    var opening = "event: " + name + "\ndata: ";
+    if (delivery.event() != null || !raw.startsWith(opening)) {
+      return Optional.empty();
+    }
+    var data = YamlUtil.parseMap(raw.substring(opening.length()).strip());
+    assertEquals(1, data.get("schema_version"), raw);
+    return Optional.of(name + " " + data.get("cursor"));
   }
 
   @Test
@@ -434,8 +489,8 @@ class StreamHubTest {
 
     var smallHub = new StreamHub(new StreamHub.Limits(2, 3, 2, 4));
     var smallLog = new StreamLog(db, smallHub);
-    var c1 = smallHub.open(smallLog, ada, CREDENTIAL, Optional.empty()).connection();
-    var c2 = smallHub.open(smallLog, ada, CREDENTIAL, Optional.empty()).connection();
+    var c1 = live(smallHub.open(smallLog, ada, CREDENTIAL, Optional.empty()));
+    var c2 = live(smallHub.open(smallLog, ada, CREDENTIAL, Optional.empty()));
     assertEquals(
         "Too many open streams for this person (limit 2).",
         assertThrows(
@@ -443,7 +498,7 @@ class StreamHubTest {
                 () -> smallHub.open(smallLog, ada, CREDENTIAL, Optional.empty()))
             .getMessage());
 
-    var c3 = smallHub.open(smallLog, bob, CREDENTIAL, Optional.empty()).connection();
+    var c3 = live(smallHub.open(smallLog, bob, CREDENTIAL, Optional.empty()));
     assertEquals(
         "Too many open streams on this server (limit 3).",
         assertThrows(
@@ -459,7 +514,7 @@ class StreamHubTest {
     c1.offerWords("c", "t", StreamConnection.Delivery.HEARTBEAT);
     assertFalse(c1.pending());
 
-    var c4 = smallHub.open(smallLog, carol, CREDENTIAL, Optional.empty()).connection();
+    var c4 = live(smallHub.open(smallLog, carol, CREDENTIAL, Optional.empty()));
     smallHub.unregister(c2);
     smallHub.unregister(c3);
     smallHub.unregister(c4);
@@ -481,8 +536,8 @@ class StreamHubTest {
                 ada, ch.id(), "t1", "Small", "hi", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
 
-    var slow = smallHub.open(smallLog, ada, CREDENTIAL, Optional.empty()).connection();
-    var fast = smallHub.open(smallLog, bob, CREDENTIAL, Optional.empty()).connection();
+    var slow = live(smallHub.open(smallLog, ada, CREDENTIAL, Optional.empty()));
+    var fast = live(smallHub.open(smallLog, bob, CREDENTIAL, Optional.empty()));
 
     smallHub.heartbeat();
     assertTrue(slow.pending());
@@ -549,7 +604,7 @@ class StreamHubTest {
   void interruptAndHubCloseEndWaitersCleanly() throws Exception {
     var smallHub = new StreamHub(new StreamHub.Limits(2, 3, 2, 4));
     var smallLog = new StreamLog(db, smallHub);
-    var waiting = smallHub.open(smallLog, bob, CREDENTIAL, Optional.empty()).connection();
+    var waiting = live(smallHub.open(smallLog, bob, CREDENTIAL, Optional.empty()));
     assertFalse(waiting.pending());
 
     var done = new CountDownLatch(1);
@@ -571,7 +626,7 @@ class StreamHubTest {
     assertTrue(interrupted.get());
     smallHub.unregister(waiting);
 
-    var beforeClose = smallHub.open(smallLog, ada, CREDENTIAL, Optional.empty()).connection();
+    var beforeClose = live(smallHub.open(smallLog, ada, CREDENTIAL, Optional.empty()));
     smallHub.close();
     assertEquals(Optional.empty(), next(beforeClose));
     var afterClose = smallHub.open(smallLog, ada, CREDENTIAL, Optional.empty()).connection();
@@ -590,10 +645,10 @@ class StreamHubTest {
             .createThread(
                 ada, ch.id(), "t1", "Work", "hi", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
-    var adaConn = hub.open(log, ada, "ada-phone", Optional.empty()).connection();
-    var carolConn = hub.open(log, carol, "carol-phone", Optional.empty()).connection();
-    var bobPhone = hub.open(log, bob, "bob-phone", Optional.empty()).connection();
-    var bobLaptop = hub.open(log, bob, "bob-laptop", Optional.empty()).connection();
+    var adaConn = live(hub.open(log, ada, "ada-phone", Optional.empty()));
+    var carolConn = live(hub.open(log, carol, "carol-phone", Optional.empty()));
+    var bobPhone = live(hub.open(log, bob, "bob-phone", Optional.empty()));
+    var bobLaptop = live(hub.open(log, bob, "bob-laptop", Optional.empty()));
     threads.postMessage(ada, thread.id(), "m1", "before", ThreadStore.ReplyWhen.NOW, List.of());
     assertTrue(bobPhone.pending(), "a message committed before the removal is queued for bob");
     assertEquals(1, next(adaConn).orElseThrow().size());
@@ -638,10 +693,10 @@ class StreamHubTest {
     var session = sessions.create(bob, Duration.ofHours(1)).token();
     var ch = channels.createChannel(ada, "c1", "app").value();
     channels.addMember(ada, ch.id(), bob);
-    var byToken = hub.open(log, bob, Secrets.hash(token), Optional.empty()).connection();
-    var byTokenToo = hub.open(log, bob, Secrets.hash(token), Optional.empty()).connection();
-    var bySession = hub.open(log, bob, Secrets.hash(session), Optional.empty()).connection();
-    var adaConn = hub.open(log, ada, CREDENTIAL, Optional.empty()).connection();
+    var byToken = live(hub.open(log, bob, Secrets.hash(token), Optional.empty()));
+    var byTokenToo = live(hub.open(log, bob, Secrets.hash(token), Optional.empty()));
+    var bySession = live(hub.open(log, bob, Secrets.hash(session), Optional.empty()));
+    var adaConn = live(hub.open(log, ada, CREDENTIAL, Optional.empty()));
 
     tokens.revoke("tok-bob");
     channels.addMember(ada, ch.id(), carol);
@@ -670,8 +725,8 @@ class StreamHubTest {
     var token = tokens.create("tok-bob", "member", bob, null).token();
     var ch = channels.createChannel(ada, "c1", "app").value();
     channels.addMember(ada, ch.id(), bob);
-    var bobConn = hub.open(log, bob, Secrets.hash(token), Optional.empty()).connection();
-    var adaConn = hub.open(log, ada, CREDENTIAL, Optional.empty()).connection();
+    var bobConn = live(hub.open(log, bob, Secrets.hash(token), Optional.empty()));
+    var adaConn = live(hub.open(log, ada, CREDENTIAL, Optional.empty()));
 
     assertThrows(
         IllegalStateException.class,
@@ -692,7 +747,7 @@ class StreamHubTest {
   }
 
   @Test
-  void replayAcrossEmptyPagesReturnsOneEmptyBatchPerPage() {
+  void aReplayThatHoldsNothingForItsReaderIsOneEmptyBatchAPageAndStillEndsInTheLiveFrame() {
     var ch = channels.createChannel(ada, "c1", "app").value();
     var at = DateTimeUtils.now();
     db.transaction(
@@ -709,11 +764,16 @@ class StreamHubTest {
     assertEquals(MessagingLimits.STREAM_PAGE * 3L, log.position());
 
     var bobConn = hub.open(log, bob, CREDENTIAL, Optional.of("0")).connection();
-    for (var page = 0; page < 3; page++) {
+    for (var page = 0; page < 2; page++) {
       assertTrue(bobConn.pending(), "replay page " + page + " is still pending");
       assertEquals(Optional.of(List.of()), next(bobConn));
     }
-    assertFalse(bobConn.pending(), "pending becomes false once all replay pages have been read");
+    assertTrue(bobConn.pending(), "the last page is still pending");
+    assertEquals(
+        List.of("live " + MessagingLimits.STREAM_PAGE * 3L),
+        heardIn(next(bobConn).orElseThrow()),
+        "1,500 positions of a channel bob is not in: nothing to send, and the replay still ends");
+    assertFalse(bobConn.pending(), "pending becomes false once the replay has ended");
     hub.unregister(bobConn);
   }
 
@@ -764,6 +824,6 @@ class StreamHubTest {
   }
 
   private static List<Long> seqsOf(List<StreamConnection.Delivery> batch) {
-    return batch.stream().map(d -> d.event().seq()).toList();
+    return batch.stream().filter(d -> d.event() != null).map(d -> d.event().seq()).toList();
   }
 }

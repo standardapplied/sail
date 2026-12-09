@@ -208,7 +208,7 @@ class MentionsTest {
     assertEquals("too_many", Why.TOO_MANY.wire());
 
     assertEquals(eventsBefore, ChannelStoreTest.eventCount(db));
-    assertEquals(1, threads.messages(ada, thread.id(), null, null).value().size());
+    assertEquals(1, threads.messages(ada, thread.id(), null, null).value().messages().size());
   }
 
   @Test
@@ -226,7 +226,7 @@ class MentionsTest {
             .value();
     assertEquals(List.of(ada), secret.participants());
     var stored = threads.messages(ada, secret.id(), null, null).value();
-    assertEquals(List.of(bob), stored.getFirst().mentions());
+    assertEquals(List.of(bob), stored.messages().getFirst().mentions());
 
     var posted =
         threads
@@ -324,7 +324,7 @@ class MentionsTest {
                         List.of("codex")))
             .getMessage());
     assertEquals(eventsBeforeConflict, ChannelStoreTest.eventCount(db));
-    assertEquals(3, threads.messages(ada, thread.id(), null, null).value().size());
+    assertEquals(3, threads.messages(ada, thread.id(), null, null).value().messages().size());
 
     threads.removeAgent(ada, thread.id(), "claude-code");
     assertNull(threads.thread(ada, thread.id()).value().agent());

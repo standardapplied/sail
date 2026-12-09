@@ -332,7 +332,7 @@ class WireGoldensTest {
     var plainId = plain.get("id").toString();
 
     try (var live = fixture.openStream("/v1/stream", ada.token())) {
-      live.nextFrame(wait);
+      live.live(wait);
 
       recorder.record(
           "message-posted-mentions",
@@ -428,6 +428,9 @@ class WireGoldensTest {
 
       var pos = fixture.stores().streamLog().position();
       collectUntil(adaReplay, pos, recorded, wait);
+      var replayEnded = adaReplay.nextFrame(wait);
+      assertEquals("live", replayEnded.event());
+      recorder.recordFrame("stream-live", replayEnded);
 
       bobReplay.nextFrame(wait);
       var bobRemoved = bobReplay.nextFrame(wait);

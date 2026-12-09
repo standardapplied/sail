@@ -231,7 +231,7 @@ class MessagingCeilingsTest {
     var beforeOneMsg = db.statements();
     var oneMsgPage = threads.messages(ada, firstThread.id(), null, 100);
     assertEquals(MESSAGES_PAGE_STATEMENTS, db.statements() - beforeOneMsg);
-    assertEquals(1, oneMsgPage.value().size());
+    assertEquals(1, oneMsgPage.value().messages().size());
 
     for (var i = 2; i <= 105; i++) {
       threads.createThread(
@@ -262,13 +262,13 @@ class MessagingCeilingsTest {
     var before100Msgs = db.statements();
     var hundredMsgs = threads.messages(ada, firstThread.id(), null, 100);
     assertEquals(MESSAGES_PAGE_STATEMENTS, db.statements() - before100Msgs);
-    assertEquals(100, hundredMsgs.value().size());
+    assertEquals(100, hundredMsgs.value().messages().size());
 
-    var nextSeq = hundredMsgs.value().getLast().seq();
+    var nextSeq = hundredMsgs.value().messages().getLast().seq();
     var beforeNextMsgs = db.statements();
     var tailMsgs = threads.messages(ada, firstThread.id(), nextSeq, 100);
     assertEquals(MESSAGES_PAGE_STATEMENTS, db.statements() - beforeNextMsgs);
-    assertEquals(5, tailMsgs.value().size());
+    assertEquals(5, tailMsgs.value().messages().size());
 
     var threadsFirstPlan = explain(ThreadStore.THREADS_FIRST_PAGE_SQL, channel.id(), ada, 101);
     assertTrue(threadsFirstPlan.contains("idx_threads_channel_activity"), threadsFirstPlan);

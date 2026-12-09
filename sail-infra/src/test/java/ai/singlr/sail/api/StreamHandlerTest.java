@@ -130,11 +130,14 @@ class StreamHandlerTest {
                 meServerId,
                 "cursor",
                 (int) pos,
-                "live_at",
-                (int) pos,
                 "heartbeat_seconds",
                 15),
             hello.json());
+        var caughtUp = live.nextFrame(WAIT);
+        assertEquals("live", caughtUp.event());
+        assertEquals(null, caughtUp.id());
+        assertEquals("schema_version", caughtUp.json().keySet().iterator().next());
+        assertEquals(Map.of("schema_version", 1, "cursor", (int) pos), caughtUp.json());
 
         fixture.stores().hub().heartbeat();
         var hb = live.nextFrame(WAIT);
@@ -158,11 +161,13 @@ class StreamHandlerTest {
         var hello = resumed.nextFrame(WAIT);
         assertEquals("hello", hello.event());
         assertEquals((int) (latestPos - 2L), hello.json().get("cursor"));
-        assertEquals((int) latestPos, hello.json().get("live_at"), "the replay runs to here");
         var f1 = resumed.nextFrame(WAIT);
         var f2 = resumed.nextFrame(WAIT);
         assertEquals(Long.toString(latestPos - 1L), f1.id());
         assertEquals(Long.toString(latestPos), f2.id());
+        var replayEnded = resumed.nextFrame(WAIT);
+        assertEquals("live", replayEnded.event(), "after the last replayed change");
+        assertEquals(Map.of("schema_version", 1, "cursor", (int) latestPos), replayEnded.json());
       }
 
       try (var preferred =
@@ -321,8 +326,8 @@ class StreamHandlerTest {
       try (var s1 = fixture.openStream("/v1/stream", adaSecondToken);
           var s2 = fixture.openStream("/v1/stream", ada.token());
           var s3 = fixture.openStream("/v1/stream", bob.token())) {
-        assertEquals("hello", s1.nextFrame(WAIT).event());
-        assertEquals("hello", s2.nextFrame(WAIT).event());
+        s1.live(WAIT);
+        s2.live(WAIT);
 
         var overPerson = fixture.send("GET", "/v1/stream", ada.token(), null);
         assertEquals(429, overPerson.statusCode());
@@ -330,7 +335,7 @@ class StreamHandlerTest {
         assertEquals(
             "Too many open streams for this person (limit 2).", errorMessage(overPerson.body()));
 
-        assertEquals("hello", s3.nextFrame(WAIT).event());
+        s3.live(WAIT);
 
         var overTotal = fixture.send("GET", "/v1/stream", carol.token(), null);
         assertEquals(429, overTotal.statusCode());
@@ -343,7 +348,7 @@ class StreamHandlerTest {
 
         try (var replacement = fixture.openStream("/v1/stream", ada.token())) {
           assertEquals(200, replacement.statusCode());
-          assertEquals("hello", replacement.nextFrame(WAIT).event());
+          replacement.live(WAIT);
         }
       }
     }
@@ -357,7 +362,7 @@ class StreamHandlerTest {
       var ada = fixture.addPerson("ada", "Ada", "member");
       try (var first = fixture.openStream("/v1/stream", ada.token())) {
         assertEquals(200, first.statusCode());
-        assertEquals("hello", first.nextFrame(WAIT).event());
+        first.live(WAIT);
         var second = fixture.send("GET", "/v1/stream", ada.token(), null);
         assertEquals(429, second.statusCode());
         assertEquals("rate_limited", errorCode(second.body()));
@@ -395,10 +400,10 @@ class StreamHandlerTest {
           var carolSessionStream = fixture.openStream("/v1/stream", carolSession);
           var daveTokenStream = fixture.openStream("/v1/stream", dave.token());
           var adaStream = fixture.openStream("/v1/stream", ada.token())) {
-        assertEquals("hello", bobTokenStream.nextFrame(WAIT).event());
-        assertEquals("hello", carolSessionStream.nextFrame(WAIT).event());
-        assertEquals("hello", daveTokenStream.nextFrame(WAIT).event());
-        assertEquals("hello", adaStream.nextFrame(WAIT).event());
+        bobTokenStream.live(WAIT);
+        carolSessionStream.live(WAIT);
+        daveTokenStream.live(WAIT);
+        adaStream.live(WAIT);
 
         fixture.db().execute("DELETE FROM api_tokens WHERE name = 'tok-bob'");
         removeAsAnotherProcessWould(fixture, carol.id());
@@ -440,14 +445,14 @@ class StreamHandlerTest {
       var hostToken = fixture.tokens().create(HostToken.NAME, "admin").token();
 
       try (var s1 = fixture.openStream("/v1/stream", hostToken)) {
-        assertEquals("hello", s1.nextFrame(WAIT).event());
+        s1.live(WAIT);
         fixture.fdes().remove(ada.id());
         s1.awaitEnd(WAIT);
       }
 
       var ada2 = fixture.addPerson("ada", "Ada Two", "admin");
       try (var s2 = fixture.openStream("/v1/stream", hostToken)) {
-        assertEquals("hello", s2.nextFrame(WAIT).event());
+        s2.live(WAIT);
         removeAsAnotherProcessWould(fixture, ada2.id());
         fixture.addPerson("ada", "Ada Three", "admin");
         clock.advance(Duration.ofSeconds(2));
@@ -497,7 +502,7 @@ class StreamHandlerTest {
           var carolBySession = fixture.openStream("/v1/stream", carolSession)) {
         for (var stream :
             List.of(adaStream, bobByToken, bobBySession, carolByToken, carolBySession)) {
-          assertEquals("hello", stream.nextFrame(WAIT).event());
+          stream.live(WAIT);
         }
 
         fixture.fdes().remove(bob.id());
@@ -650,13 +655,17 @@ class StreamHandlerTest {
 
         var hello = chunk(in);
         assertTrue(hello.startsWith("event: hello\n"), hello);
+        var replayEnded = chunk(in);
+        assertTrue(
+            replayEnded.startsWith("event: live\ndata: "),
+            "the empty pages between hello and the replay's end put nothing on the wire: "
+                + replayEnded);
         var channel =
             fixture.stores().channels().createChannel(bob.id(), "c-bob", "bob-ch").value();
         var live = chunk(in);
         assertTrue(
             live.startsWith("event: change\nid: " + fixture.stores().streamLog().position() + "\n"),
-            "the three empty pages between hello and the live event put nothing on the wire: "
-                + live);
+            live);
         assertTrue(live.contains(channel.id()), live);
 
         fixture.tokens().revoke("tok-bob");
@@ -756,7 +765,7 @@ class StreamHandlerTest {
 
           try (var nextStream = fixture.openStream("/v1/stream?after=" + afterBad, ada.token())) {
             assertEquals(200, nextStream.statusCode());
-            assertEquals("hello", nextStream.nextFrame(WAIT).event());
+            nextStream.live(WAIT);
           }
         } finally {
           rawHandler.close();
@@ -873,7 +882,7 @@ class StreamHandlerTest {
         assertTrue(slowIn.readLine().startsWith("data: "));
         assertEquals("", slowIn.readLine());
 
-        assertEquals("hello", fast.nextFrame(WAIT).event());
+        fast.live(WAIT);
 
         var beforePos = fixture.stores().streamLog().position();
         var total = 400;
@@ -906,7 +915,7 @@ class StreamHandlerTest {
     var ada = fixture.addPerson("ada", "Ada", "member");
     var stream = fixture.openStream("/v1/stream", ada.token());
     try {
-      assertEquals("hello", stream.nextFrame(WAIT).event());
+      stream.live(WAIT);
       fixture.server().close();
       stream.awaitEnd(WAIT);
     } finally {
@@ -1017,7 +1026,7 @@ class StreamHandlerTest {
                   List.of())
               .value();
       try (var stream = fixture.openStream("/v1/stream", ada.token())) {
-        assertEquals("hello", stream.nextFrame(WAIT).event());
+        stream.live(WAIT);
 
         fixture
             .stores()

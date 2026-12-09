@@ -23,10 +23,10 @@ import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * One subscriber to {@link StreamHub}. Holds the catch-up cursor up to the snapshot position read
- * at open, a bounded {@link ArrayDeque} of live {@code change} deliveries and a second bounded,
- * sheddable {@link ArrayDeque} of transient uncursored {@code words} frames guarded by the same
- * {@link ReentrantLock} and {@link Condition} and drained by the same writer after the durable
+ * One subscriber to {@link StreamHub}. Holds its {@link StreamReplay} up to the snapshot position
+ * read at open, a bounded {@link ArrayDeque} of live {@code change} deliveries and a second
+ * bounded, sheddable {@link ArrayDeque} of transient uncursored {@code words} frames guarded by the
+ * same {@link ReentrantLock} and {@link Condition} and drained by the same writer after the durable
  * changes.
  */
 public final class StreamConnection {
@@ -56,14 +56,21 @@ public final class StreamConnection {
       return control("words", data);
     }
 
-    static Delivery hello(String serverId, long cursor, long liveAt) {
+    static Delivery hello(String serverId, long cursor) {
       var data = new LinkedHashMap<String, Object>();
       data.put(WireSchema.FIELD, WireSchema.VERSION);
       data.put("server_id", serverId);
       data.put("cursor", cursor);
-      data.put("live_at", liveAt);
       data.put("heartbeat_seconds", MessagingLimits.STREAM_HEARTBEAT.toSeconds());
       return control("hello", data);
+    }
+
+    /** The replay ran to {@code cursor}: every change after this frame is one made after it. */
+    static Delivery live(long cursor) {
+      var data = new LinkedHashMap<String, Object>();
+      data.put(WireSchema.FIELD, WireSchema.VERSION);
+      data.put("cursor", cursor);
+      return control("live", data);
     }
 
     static Delivery reset(long cursor) {
@@ -82,14 +89,11 @@ public final class StreamConnection {
 
   private record QueuedWords(String channelId, String threadId, Delivery frame) {}
 
-  private final StreamLog log;
+  private final StreamReplay replay;
   private final String personId;
   private final String credential;
-  private final long startCursor;
-  private final long liveAfter;
   private final int queueMax;
   private final int wordsMax;
-  private long catchUpCursor;
   private final ReentrantLock lock = new ReentrantLock();
   private final Condition available = lock.newCondition();
   private final ArrayDeque<Delivery> changes = new ArrayDeque<>();
@@ -102,19 +106,10 @@ public final class StreamConnection {
   private boolean released;
 
   StreamConnection(
-      StreamLog log,
-      String personId,
-      String credential,
-      long startCursor,
-      long liveAfter,
-      int queueMax,
-      int wordsMax) {
-    this.log = Objects.requireNonNull(log, "log");
+      StreamReplay replay, String personId, String credential, int queueMax, int wordsMax) {
+    this.replay = Objects.requireNonNull(replay, "replay");
     this.personId = Objects.requireNonNull(personId, "personId");
     this.credential = Objects.requireNonNull(credential, "credential");
-    this.startCursor = startCursor;
-    this.catchUpCursor = startCursor;
-    this.liveAfter = liveAfter;
     this.queueMax = queueMax;
     this.wordsMax = wordsMax;
   }
@@ -129,8 +124,8 @@ public final class StreamConnection {
   }
 
   /**
-   * Whether replay still has pages to read or a live delivery is queued, without blocking or
-   * touching the database, so single-threaded tests can drain the connection deterministically.
+   * Whether the replay has yet to end or a live delivery is queued, without blocking or touching
+   * the database, so single-threaded tests can drain the connection deterministically.
    */
   public boolean pending() {
     lock.lock();
@@ -138,28 +133,24 @@ public final class StreamConnection {
       if (overflowed || closed) {
         return false;
       }
-      return catchUpCursor < liveAfter
-          || !changes.isEmpty()
-          || !words.isEmpty()
-          || heartbeatPending;
+      return !replay.ended() || !changes.isEmpty() || !words.isEmpty() || heartbeatPending;
     } finally {
       lock.unlock();
     }
   }
 
   /**
-   * Returns the next batch of deliveries to write and flush: at most one catch-up page of up to
-   * {@link MessagingLimits#STREAM_PAGE} seqs (possibly empty so the caller can recheck between
-   * pages, or a {@code reset} frame after the last page when a trim passed the start cursor), then
-   * live deliveries queued after the opening snapshot. Returns empty when the connection
-   * overflowed, the hub closed, or the thread was interrupted.
+   * Returns the next batch of deliveries to write and flush: one batch of the replay ({@link
+   * StreamReplay#next}) until it has ended in its {@code live} or {@code reset} frame, then live
+   * deliveries queued after the opening snapshot. Returns empty when the connection overflowed, the
+   * hub closed, or the thread was interrupted.
    */
   public Optional<List<Delivery>> next() {
     if (isEnded()) {
       return Optional.empty();
     }
-    if (catchUpCursor < liveAfter) {
-      return Optional.of(readReplayPage());
+    if (!replay.ended()) {
+      return Optional.of(replay.next());
     }
     lock.lock();
     try {
@@ -294,22 +285,6 @@ public final class StreamConnection {
     }
     released = true;
     return true;
-  }
-
-  /**
-   * One page of the replay. The cursor was at or above the floor when the stream opened, but a trim
-   * may run between two pages and take rows this replay had yet to read: after the last page the
-   * floor is asked once more, and a replay it passed ends in a {@code reset}, so the client reads
-   * afresh instead of going on without rows it was never sent.
-   */
-  private List<Delivery> readReplayPage() {
-    var pageEnd = Math.min(liveAfter, catchUpCursor + MessagingLimits.STREAM_PAGE);
-    var rows = log.page(personId, catchUpCursor, pageEnd);
-    catchUpCursor = pageEnd;
-    if (pageEnd == liveAfter && log.floor() > startCursor) {
-      return List.of(Delivery.reset(liveAfter));
-    }
-    return rows.stream().map(Delivery::change).toList();
   }
 
   private boolean isEnded() {

@@ -423,12 +423,15 @@ class ThreadStoreTest {
     threads.postMessage(ada, t1.id(), "m4", "four", ThreadStore.ReplyWhen.NOW, List.of());
 
     var mp1 = threads.messages(ada, t1.id(), null, 2);
-    assertEquals(List.of(4L, 3L), mp1.value().stream().map(ThreadStore.Message::seq).toList());
+    assertEquals(
+        List.of(4L, 3L), mp1.value().messages().stream().map(ThreadStore.Message::seq).toList());
 
     var mp2 = threads.messages(ada, t1.id(), 3L, 2);
-    assertEquals(List.of(2L, 1L), mp2.value().stream().map(ThreadStore.Message::seq).toList());
+    assertEquals(
+        List.of(2L, 1L), mp2.value().messages().stream().map(ThreadStore.Message::seq).toList());
 
-    assertEquals(List.of(), threads.messages(ada, t1.id(), 1L, 10).value());
+    assertEquals(
+        new ThreadStore.MessagePage(List.of(), 4L), threads.messages(ada, t1.id(), 1L, 10).value());
     assertEquals(
         "Page token must be a valid opaque cursor.",
         assertThrows(

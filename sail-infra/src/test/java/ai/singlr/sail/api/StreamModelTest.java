@@ -178,7 +178,7 @@ class StreamModelTest {
     private StreamConnection connection;
     private long cursor;
     private long liveAt;
-    private long replayPages;
+    private boolean live;
     private boolean initialized;
     private boolean offTheRoster;
     private final Map<String, LocalChannel> localChannels = new HashMap<>();
@@ -210,11 +210,9 @@ class StreamModelTest {
         initialized = true;
       }
       var opened = hub.open(log, personId, CREDENTIAL, Optional.of(Long.toString(cursor)));
-      assertEquals(false, opened.reset(), label + " should never reset within the test window");
       assertEquals(cursor, opened.cursor(), label + " starts after the cursor it asked for");
-      assertEquals(log.position(), opened.liveAt(), label + " replays to the log's position");
-      liveAt = opened.liveAt();
-      replayPages = StreamHubTest.replayPages(opened);
+      liveAt = log.position();
+      live = false;
       connection = opened.connection();
     }
 
@@ -241,10 +239,16 @@ class StreamModelTest {
       }
       var receivedWords = new ArrayList<WordsKey>();
       while (connection.pending()) {
-        var replaying = replayPages-- > 0;
         var batch = connection.next().orElseThrow();
         for (var delivery : batch) {
           var event = delivery.event();
+          var replayEnd = StreamHubTest.liveCursor(delivery);
+          if (replayEnd.isPresent()) {
+            assertFalse(live, when + " " + label + ": told twice that its replay ended");
+            assertEquals(liveAt, replayEnd.get(), when + " " + label + ": where its replay ended");
+            live = true;
+            continue;
+          }
           if (event == null) {
             var parsed = TurnWordsTest.parseWords(delivery);
             receivedWords.add(
@@ -257,15 +261,16 @@ class StreamModelTest {
               event.seq() > cursor,
               when + " " + label + ": seq " + event.seq() + " must exceed cursor " + cursor);
           assertEquals(
-              replaying,
-              event.seq() <= liveAt,
-              when + " " + label + ": seq " + event.seq() + " against live_at " + liveAt);
+              live,
+              event.seq() > liveAt,
+              when + " " + label + ": seq " + event.seq() + " and a replay ending at " + liveAt);
           checkAccessInvariant(when, event);
           cursor = event.seq();
           apply(event);
           assertGaplessMessages(when);
         }
       }
+      assertTrue(live, when + " " + label + ": drained, and never told its replay ended");
       assertEquals(expectedWords, receivedWords, when + " " + label + ": words delivered");
       expectedWords.clear();
     }

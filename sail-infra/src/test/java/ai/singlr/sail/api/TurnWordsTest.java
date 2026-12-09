@@ -89,7 +89,7 @@ class TurnWordsTest {
                 ada, ch.id(), "t-of", "Hi", "first", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
     var stores = MessagingRouter.Stores.open(db, hub, clock);
-    var conn = hub.open(stores.streamLog(), ada, CREDENTIAL, Optional.empty()).connection();
+    var conn = StreamHubTest.live(hub.open(stores.streamLog(), ada, CREDENTIAL, Optional.empty()));
     var words = TurnWords.of(stores, thread.id(), "claude-code", "turn-factory");
     words.say(null);
     words.say("");
@@ -108,7 +108,7 @@ class TurnWordsTest {
             .createThread(
                 ada, ch.id(), "t1", "Work", "first", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
-    var conn = hub.open(log, ada, CREDENTIAL, Optional.empty()).connection();
+    var conn = StreamHubTest.live(hub.open(log, ada, CREDENTIAL, Optional.empty()));
 
     var clock = new ManualClock(Instant.parse("2026-12-08T10:00:00Z"), Duration.ofMinutes(1));
     var entered = new CountDownLatch(1);
@@ -177,7 +177,7 @@ class TurnWordsTest {
     assertEquals(wordsOfferedBefore + 2L, hub.wordsOffered());
 
     var reconnected = hub.open(log, ada, CREDENTIAL, Optional.of(Long.toString(eventsBefore)));
-    assertFalse(reconnected.connection().pending(), "reconnect replays no words");
+    assertFalse(StreamHubTest.live(reconnected).pending(), "reconnect replays no words");
     hub.unregister(conn);
     hub.unregister(reconnected.connection());
   }
@@ -197,7 +197,7 @@ class TurnWordsTest {
             .createThread(
                 ada, ch.id(), "t1", "Shed", "start", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
-    var conn = smallHub.open(smallLog, ada, CREDENTIAL, Optional.empty()).connection();
+    var conn = StreamHubTest.live(smallHub.open(smallLog, ada, CREDENTIAL, Optional.empty()));
 
     var clock = new ManualClock(Instant.parse("2026-12-08T10:00:00Z"), Duration.ofMinutes(1));
     var hold = new CountDownLatch(1);
@@ -263,9 +263,9 @@ class TurnWordsTest {
                 ThreadStore.Visibility.RESTRICTED,
                 List.of())
             .value();
-    var adaConn = hub.open(log, ada, CREDENTIAL, Optional.empty()).connection();
-    var bobConn = hub.open(log, bob, CREDENTIAL, Optional.empty()).connection();
-    var carolConn = hub.open(log, carol, CREDENTIAL, Optional.empty()).connection();
+    var adaConn = StreamHubTest.live(hub.open(log, ada, CREDENTIAL, Optional.empty()));
+    var bobConn = StreamHubTest.live(hub.open(log, bob, CREDENTIAL, Optional.empty()));
+    var carolConn = StreamHubTest.live(hub.open(log, carol, CREDENTIAL, Optional.empty()));
 
     var clock = new ManualClock(Instant.parse("2026-12-08T10:00:00Z"), Duration.ofMinutes(1));
     var hold = new CountDownLatch(1);
@@ -346,7 +346,7 @@ class TurnWordsTest {
             .createThread(
                 ada, ch.id(), "t1", "Mem", "hi", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
-    var conn = hub.open(log, ada, CREDENTIAL, Optional.empty()).connection();
+    var conn = StreamHubTest.live(hub.open(log, ada, CREDENTIAL, Optional.empty()));
 
     var clock = new ManualClock(Instant.parse("2026-12-08T10:00:00Z"), Duration.ofMinutes(1));
     var hold = new CountDownLatch(1);
@@ -432,9 +432,10 @@ class TurnWordsTest {
     words.flush();
 
     var replayBatch = StreamHubTest.next(conn).orElseThrow();
-    assertTrue(
-        replayBatch.stream().allMatch(delivery -> delivery.event() != null),
-        "catch-up page delivers only durable changes");
+    assertEquals(
+        List.of("1", "2", "3", "4", "live 4"),
+        StreamHubTest.heardIn(replayBatch),
+        "the replay delivers only durable changes, and ends");
     var liveBatch = StreamHubTest.next(conn).orElseThrow();
     assertEquals(1, liveBatch.size());
     assertEquals("during-catchup", parseWords(liveBatch.getFirst()).get("text"));

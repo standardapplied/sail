@@ -6312,7 +6312,7 @@ whose thread carries `activity` (`channel-threads`, `thread-created`, `thread-pa
 | `PUT /v1/threads/{t}/direct` `{direct}` | the thread; only the thread's owner sets `direct` (`owner` or `participants`, `403` otherwise); does not move `activity` |
 | `POST /v1/threads/{t}:read` `{seq}` | the thread; the mark never moves back |
 | `GET /v1/threads/{t}` | one thread as the caller sees it, with their `last_read_seq` and `Seq` header |
-| `GET /v1/threads/{t}/messages?before_seq=&limit=` | a page, newest first |
+| `GET /v1/threads/{t}/messages?before_seq=&limit=` | a page, newest first, and the caller's `last_read_seq` of the thread: the value `GET /v1/threads/{t}` answers, the channel's read counted in, read in the page's snapshot with its `Seq` |
 | `POST /v1/threads/{t}/messages` `{client_id, text, when, mentions?}` | `201` the message; any agent joined by a mention joins in the same transaction |
 
 Every answer but a refusal carries the header `Seq`, the newest `stream_events.seq`
@@ -6426,7 +6426,10 @@ Three things are always true:
 `ReadStateModelTest` holds the stores to them: a model of one bit a person and a message, random
 sequences of every call that touches the state (a thousand pinned seeds and a hundred from a seed
 it logs), and after every call the store's answers for every person and thread against the
-model's. A failure prints its seed and the calls made.
+model's, a page of the thread's messages among them. Every channel read in it is made between two
+page reads of each thread, and a device that keeps the answer of the newest `Seq` holds the thread
+read in whichever of the six orders the three answers arrive. A failure prints its seed and the
+calls made.
 
 ### The stream
 
@@ -6436,10 +6439,13 @@ and resolving the calling person through the same `MessagingEndpoints.personId`.
 where to resume with the `Last-Event-ID` header when present, otherwise the `after` query
 parameter; with neither, the stream starts at the current position with no reset. Every accepted
 connection sends `event: hello` first
-(`{"schema_version": 1, "server_id", "cursor", "live_at", "heartbeat_seconds": 15}`, with the same
-`server_id` `GET /v1/me` answers). `live_at` is the cursor the connection's replay runs to
-(`StreamHub.Opened.liveAt`, the position `StreamLog.open` read as it registered the connection),
-and equals `cursor` when there is nothing to replay. Only `scope: "all"` resets are sent: nothing
+(`{"schema_version": 1, "server_id", "cursor", "heartbeat_seconds": 15}`, with the same
+`server_id` `GET /v1/me` answers). The replay of a connection ends in one frame with no `id:`
+(`StreamReplay`): `event: live` (`{"schema_version": 1, "cursor": <position>}`, the position
+`StreamLog.open` read as it registered the connection), or `event: reset` and then no `live`. It is
+in the batch of the last replay page, after that page's changes and before anything offered live;
+a connection with nothing to replay is sent it right after `hello`; and a replay whose positions
+are all another channel's sends nothing but it. Only `scope: "all"` resets are sent: nothing
 produces one for a channel or a thread. A cursor that is not a plain non-negative decimal integer, is greater than
 the current position, or is below the log's floor is answered with `event: reset`
 (`{"schema_version": 1, "scope": "all", "cursor": <position>}`) and continues from the position;
@@ -6465,9 +6471,10 @@ offered to: a person-targeted row goes to `byPerson.get(person)`, a restricted t
 one `db.read` snapshot and calls `StreamHub.register` before releasing the connection lock, so no
 commit or publication can fall between reading the position and subscribing: catch-up reads
 `<= position` and live offers arrive strictly `> position`, with no gap and no duplicate
-(`StreamHubTest.everySeqUpToLiveAtArrivesByReplayAndEveryLaterOneLiveWithNoGapAndNoneTwice`, and
-`StreamModelTest` on every delivery of every seed). That position is what `hello` sends as
-`live_at`.
+(`StreamHubTest.aReplayEndsInOneLiveFrameAfterEverySeqItReplayedAndBeforeEveryLiveOne`, and
+`StreamModelTest` on every delivery of every seed: one `live` a connection, every change before it
+at or below that position and every one after it above). That position is the `live` frame's
+`cursor`.
 
 #### The delivery rule
 
@@ -6584,7 +6591,7 @@ is trimmed empty) and a hole above the floor would hide rows a cursor was never 
 row stamped later than one after it (if the wall clock stepped back) is trimmed with the older rows
 above it. Trimming never moves `StreamLog.position()`, which reads `sqlite_sequence`. Any client
 resuming below the floor receives `event: reset` (`scope: "all"`) and continues from `position`;
-after the last catch-up page, `StreamConnection` asks `StreamLog.floor()` once more so a replay
+after the last catch-up page, `StreamReplay` asks `StreamLog.floor()` once more so a replay
 that a concurrent trim passed ends in `event: reset` instead of continuing past deleted rows.
 
 #### Words
@@ -6634,7 +6641,7 @@ is trimmed empty) and a hole above the floor would hide rows a cursor was never 
 row stamped later than one after it (if the wall clock stepped back) is trimmed with the older rows
 above it. Trimming never moves `StreamLog.position()`, which reads `sqlite_sequence`. Any client
 resuming below the floor receives `event: reset` (`scope: "all"`) and continues from `position`;
-after the last catch-up page, `StreamConnection` asks `StreamLog.floor()` once more so a replay
+after the last catch-up page, `StreamReplay` asks `StreamLog.floor()` once more so a replay
 that a concurrent trim passed ends in `event: reset` instead of continuing past deleted rows.
 
 #### Words
@@ -6692,7 +6699,7 @@ read from the plans of the very SQL the stores run (`MessagingCeilingsTest`, `St
 | `StreamLog.whoReads` | 3 | one read snapshot, one query (`MessagingAccess.THREAD_AUDIENCE_SQL`); the same for channel-visible and restricted threads on 2 and 5,001 messages; no scan |
 | a page of threads | 5 | the same for 1 row and 100; one query for the page, by `(channel_id, activity)`, with no scan and no sort |
 | `GET /v1/threads/{t}` | 4 | the same on a thread of 2 and of 5,001 messages; one query (`MessagingAccess.THREAD_DETAIL_SQL`) plus position in one read snapshot; no scan, no sort |
-| a page of messages | 5 | the same for 1 row and 100; one range read of the table's key |
+| a page of messages | 5 | the same for 1 row and 100; one range read of the table's key, and the thread as its reader sees it (`MessagingAccess.THREAD_DETAIL_SQL`, which admits the reader and gives the page its `last_read_seq`) |
 | `GET /v1/me` | 5 | the same for 1 channel and 200; over HTTP, where the credential and the person are read first, the same count for 1 and 200 too (`MessagingRouterTest`) |
 | read a thread | 7, and 4 when it is already read | no scan, no sort |
 | read a channel | 7, and 2 rows written (the mark, the event) | the same for 1 unread thread and 100,000 |

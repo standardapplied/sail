@@ -207,6 +207,17 @@ public final class ThreadStore {
 
   public record ThreadPage(List<Thread> threads, Optional<String> nextToken) {}
 
+  /**
+   * A page of a thread's messages and how far its reader has read the thread as of the page's own
+   * snapshot: the {@code lastReadSeq} the thread itself answers there, the channel's read counted
+   * in.
+   */
+  public record MessagePage(List<Message> messages, long lastReadSeq) {
+    public MessagePage {
+      messages = List.copyOf(messages);
+    }
+  }
+
   public record Message(
       MessageId id,
       String clientId,
@@ -602,7 +613,7 @@ public final class ThreadStore {
         });
   }
 
-  public Positioned<List<Message>> messages(
+  public Positioned<MessagePage> messages(
       String personId, String threadId, Long beforeSeq, Integer limit) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);
@@ -612,7 +623,7 @@ public final class ThreadStore {
     var pageLimit = MessagingLimits.requirePageLimit(limit);
     return db.read(
         () -> {
-          access.requireThreadAccess(personId, threadId);
+          var thread = access.requireThread(personId, threadId);
           var position = streamLog.position();
           var page =
               beforeSeq == null
@@ -623,7 +634,7 @@ public final class ThreadStore {
                       threadId,
                       beforeSeq,
                       pageLimit);
-          return new Positioned<>(page, position);
+          return new Positioned<>(new MessagePage(page, thread.lastReadSeq()), position);
         });
   }
 

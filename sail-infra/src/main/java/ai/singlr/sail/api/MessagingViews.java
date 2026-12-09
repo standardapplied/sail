@@ -76,10 +76,12 @@ final class MessagingViews {
     return created(StreamLog.threadObject(result.value(), true), result);
   }
 
-  static ApiResponse messages(Positioned<List<ThreadStore.Message>> positioned) {
-    return positioned(
-        Map.of("messages", positioned.value().stream().map(StreamLog::messageObject).toList()),
-        positioned.seq());
+  static ApiResponse messages(Positioned<ThreadStore.MessagePage> positioned) {
+    var page = positioned.value();
+    var body = new LinkedHashMap<String, Object>();
+    body.put("messages", page.messages().stream().map(StreamLog::messageObject).toList());
+    body.put("last_read_seq", page.lastReadSeq());
+    return positioned(body, positioned.seq());
   }
 
   static ApiResponse message(Created<ThreadStore.Message> result) {

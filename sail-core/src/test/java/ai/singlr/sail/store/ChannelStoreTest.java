@@ -529,7 +529,7 @@ class ChannelStoreTest {
         "Channel not found.",
         assertThrows(MessagingNotFoundException.class, () -> channels.members(bob, channel.id()))
             .getMessage());
-    assertEquals(1, threads.messages(ada, thread.id(), null, null).value().size());
+    assertEquals(1, threads.messages(ada, thread.id(), null, null).value().messages().size());
   }
 
   @Test

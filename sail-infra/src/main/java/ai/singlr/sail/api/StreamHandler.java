@@ -103,7 +103,10 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
     var recheck = new StreamRecheck(() -> refusal(exchange, personId), stores.clock());
     try (var out = exchange.getResponseBody()) {
       try {
-        writeOpening(out, opened);
+        writeBatch(
+            out,
+            List.of(
+                StreamConnection.Delivery.hello(stores.channels().serverId(), opened.cursor())));
         while (true) {
           var next = opened.connection().next();
           if (next.isEmpty()) {
@@ -151,17 +154,6 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
     headers.set("Connection", "keep-alive");
     headers.set("X-Accel-Buffering", "no");
     exchange.sendResponseHeaders(200, 0);
-  }
-
-  private void writeOpening(OutputStream out, StreamHub.Opened opened) throws IOException {
-    var hello =
-        StreamConnection.Delivery.hello(
-            stores.channels().serverId(), opened.cursor(), opened.liveAt());
-    if (opened.reset()) {
-      writeBatch(out, List.of(hello, StreamConnection.Delivery.reset(opened.liveAt())));
-    } else {
-      writeBatch(out, List.of(hello));
-    }
   }
 
   /**

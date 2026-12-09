@@ -43,6 +43,22 @@ class ReadStateModelTest {
   private static final int CALLS = 18;
   private static final List<String> AGENTS = List.of("claude-code", "codex");
   private static final List<Long> PINNED = LongStream.rangeClosed(1, 1_000).boxed().toList();
+  private static final List<List<Integer>> ARRIVALS =
+      List.of(
+          List.of(0, 1, 2),
+          List.of(0, 2, 1),
+          List.of(1, 0, 2),
+          List.of(1, 2, 0),
+          List.of(2, 0, 1),
+          List.of(2, 1, 0));
+
+  /** What a device holds of a thread's read mark: the mark, and the cursor it was true at. */
+  private record Held(long at, long mark) {
+
+    Held taking(Held answer) {
+      return answer.at() >= at ? answer : this;
+    }
+  }
 
   private Sqlite db;
   private FdeStore fdes;
@@ -290,12 +306,46 @@ class ReadStateModelTest {
       read.get(actor).merge(thread, seq, Math::max);
     }
 
+    /**
+     * Reads the channel between two reads of a page of each thread the actor sees, and holds a
+     * device that keeps, for a thread, the answer of the newest {@code Seq} to showing the thread
+     * read whatever order the three answers reach it in: a page read at or after the channel's read
+     * carries a mark that counts it, and one read before it is the older answer.
+     */
     void readChannel(String actor) {
       said.add(name(actor) + " reads the channel");
-      channels.readChannel(actor, channel);
-      order.stream()
-          .filter(thread -> sees(actor, thread))
-          .forEach(thread -> read.get(actor).put(thread, lengths.get(thread)));
+      var seen = order.stream().filter(thread -> sees(actor, thread)).toList();
+      var before = pages(actor, seen);
+      var readAt = channels.readChannel(actor, channel).seq();
+      var after = pages(actor, seen);
+      seen.forEach(thread -> read.get(actor).put(thread, lengths.get(thread)));
+      for (var thread : seen) {
+        var answers =
+            List.of(before.get(thread), new Held(readAt, lengths.get(thread)), after.get(thread));
+        for (var arrival : ARRIVALS) {
+          var held = new Held(0L, 0L);
+          for (var index : arrival) {
+            held = held.taking(answers.get(index));
+          }
+          assertEquals(
+              lengths.get(thread),
+              held.mark(),
+              name(actor)
+                  + " holds thread "
+                  + order.indexOf(thread)
+                  + " read after a page, the channel's read and a page arrive as "
+                  + arrival);
+        }
+      }
+    }
+
+    private Map<String, Held> pages(String person, List<String> seen) {
+      var pages = new HashMap<String, Held>();
+      for (var thread : seen) {
+        var page = threads.messages(person, thread, null, 1);
+        pages.put(thread, new Held(page.seq(), page.value().lastReadSeq()));
+      }
+      return pages;
     }
 
     void addMember(String actor, String target) {
@@ -343,6 +393,17 @@ class ReadStateModelTest {
             .threads()
             .forEach(thread -> told.put(thread.id(), thread.lastReadSeq()));
         assertEquals(expected, told, when + ": what " + name(person) + " has read of each thread");
+        var toldByPage = new TreeMap<String, Long>();
+        expected
+            .keySet()
+            .forEach(
+                thread ->
+                    toldByPage.put(
+                        thread, threads.messages(person, thread, null, 1).value().lastReadSeq()));
+        assertEquals(
+            expected,
+            toldByPage,
+            when + ": what a page of each thread says " + name(person) + " read");
         var unread =
             expected.entrySet().stream()
                 .anyMatch(thread -> thread.getValue() < lengths.get(thread.getKey()));

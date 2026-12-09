@@ -100,6 +100,16 @@ final class MessagingServerFixture implements AutoCloseable {
       return frame;
     }
 
+    /** The {@code hello} of a stream that had nothing to replay, told at once that it is live. */
+    SseFrame live(Duration timeout) throws InterruptedException {
+      var hello = nextFrame(timeout);
+      var live = nextFrame(timeout);
+      if (!"hello".equals(hello.event()) || !"live".equals(live.event())) {
+        throw new AssertionError("Expected hello and then live but got: " + hello + ", " + live);
+      }
+      return hello;
+    }
+
     void awaitEnd(Duration timeout) throws InterruptedException {
       var frame = nextFrame(timeout);
       if (!frame.eof()) {
