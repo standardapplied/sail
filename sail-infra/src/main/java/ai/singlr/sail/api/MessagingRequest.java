@@ -178,7 +178,7 @@ final class MessagingRequest {
     }
   }
 
-  private static void rejectUnknown(Map<String, Object> body, Set<String> allowed) {
+  static void rejectUnknown(Map<?, ?> body, Set<String> allowed) {
     for (Object key : body.keySet()) {
       if (!(key instanceof String) || !allowed.contains(key)) {
         throw new IllegalArgumentException("Unknown field '" + key + "'.");
@@ -186,7 +186,7 @@ final class MessagingRequest {
     }
   }
 
-  private static String requireString(Map<String, Object> body, String field) {
+  static String requireString(Map<String, Object> body, String field) {
     var raw = body.get(field);
     if (raw == null) {
       throw new IllegalArgumentException(field + " is required.");
@@ -197,7 +197,7 @@ final class MessagingRequest {
     return value;
   }
 
-  private static String optionalString(Map<String, Object> body, String field) {
+  static String optionalString(Map<String, Object> body, String field) {
     var raw = body.get(field);
     if (raw == null) {
       return null;

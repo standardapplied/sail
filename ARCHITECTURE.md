@@ -161,6 +161,8 @@ The `*Store` classes plus the sync, journal and messaging machinery, all over `S
 | `ThreadStore` | `threads`, `thread_participants` and `thread_reads`: threads, their participants and per-thread read state | Local |
 | `ThreadMessages` | `messages`: a thread's history, a person's post and Sail's notes | Local |
 | `ThreadAgents` | `threads.agent`, `agent_handed` and `direct`: the agent taking part in a thread and who directs it | Local |
+| `TaskStore` | `thread_tasks` and `task_waits`: a thread's task, its claim and the claim's lapse (`TaskLapse`); the rules of a change are `TaskChange`, what a task waits for `TaskWaits` | Local |
+| `TaskBoard` | the read of a channel's board over `thread_tasks` | Local |
 | `StreamLog` | `stream_events`, the strictly monotonic per-box messaging change log and `sqlite_sequence` position | Local |
 
 The sync and journal support classes live in the same package: `ChangeLog` (the append-only
@@ -6287,9 +6289,9 @@ and shared; each view keeps its own command queue, atlases and display link.
 The server side of the model Sail is becoming (channels, threads, a board, an inbox), built beside
 rooms and specs and sharing nothing with them: no `ChangeLog`, no `EventBus`, no sync. Built so
 far: the tables, the stores, the access rule, the HTTP calls, the change stream (`GET /v1/stream`),
-agents in a thread and their turns. No screen uses it yet.
+agents in a thread, their turns, asks, and tasks and the board for people. No screen uses it yet.
 
-### Tables (migrations 1010 to 1013)
+### Tables (migrations 1010 to 1014)
 
 | Table | Holds | Key and indexes, and what each is for |
 |---|---|---|
@@ -6300,6 +6302,8 @@ agents in a thread and their turns. No screen uses it yet.
 | `thread_reads` | how far a person has read a thread | `(thread_id, person_id)`, no rowid |
 | `messages` | a message: author, `kind`, text, `client_id`, `reply_when`, `event` (the position of its own row in the log), `mentions` (comma-joined ids in the order sent, nullable), `turn` (nullable turn number for messages written by a turn), `steps`/`seconds` (set only on `steps` messages), and `detail` (nullable JSON object holding `ask`, `answer`, or `clipped: true`) | `(thread_id, seq)`, no rowid: the table is stored in that order, so a page of a thread is one short range read; unique `(thread_id, author_id, client_id)` where there is one, for a retried post: a client id is its own author's. No id column and no other index |
 | `thread_turns` | each agent turn of a thread: `agent`, `session` (`chat_sessions.id`, no foreign key because a chat is erased with its workspace), `handed_from`, `handed_to`, `first_item`, `last_item`, `since`, `ended_at`, `steps`, `tokens_in`, `tokens_out`, `cost_usd`, `duration_ms` | `(thread_id, turn)`, no rowid; unique partial `idx_thread_turns_open` on `(thread_id) WHERE ended_at IS NULL`, enforcing at most one open turn per thread and serving thread reads and settlement sweeps; partial `idx_thread_turns_session` on `(session) WHERE ended_at IS NULL`, serving `TurnStore.closed` by chat session |
+| `thread_tasks` | one task per thread on a channel's board: `channel_id`, `stage` (`ready`, `in_progress`, `in_review`, `done`, `dropped`), `accountable`, `needs` (nullable; `"nobody"` on the wire), `limit_cents`/`limit_seconds` (nullable), and the live claim (`claimant`, `claim_token`, `claim_client_id`, `claimed_at`, `claim_lapses_at`, all non-null iff `stage = 'in_progress'`) | `thread_id`, no rowid, cascade-deleted with `threads`; `idx_thread_tasks_channel` on `(channel_id, thread_id)` driving board reads; partial `idx_thread_tasks_lapse` on `(claim_lapses_at) WHERE claimant IS NOT NULL AND needs IS NULL` serving `TaskStore.lapse()` |
+| `task_waits` | directed acyclic dependency edges between channel-visible tasks of the same channel | `(thread_id, waits_for)`, no rowid, cascade-deleted with `thread_tasks`; `idx_task_waits_target` on `(waits_for)` refusing removal of a task waited on by others |
 | `stream_events` | the log the stream reads: one row for every stored change | `seq`, `AUTOINCREMENT`: one sequence for the whole server. Catch-up pages range-read this key (`STREAM_PAGE` seqs at a time) and check each row against current membership and thread visibility |
 
 Migration 1012 also adds `chat_sessions.thread_id` and its unique partial index
@@ -6373,9 +6377,15 @@ whose thread carries `activity` (`channel-threads`, `thread-created`, `thread-pa
 | `GET` · `POST {id}` · `DELETE …/{id}` `/v1/channels/{c}/members` | the members, those who left included (`left`), followed by one `kind: "agent"` member (`harness: <id>`, `left: false`) for each agent the channel offers; `201` the member; `204`. Any member adds a person; a person removes themself and only the channel's creator removes someone else (`403`), until channels have admins. A removal marks, never deletes; the last member cannot leave (`409`) |
 | `GET /v1/channels/{c}/threads?before=&limit=` | a page, newest activity first, and `next` when there is more |
 | `POST /v1/channels/{c}/threads` `{client_id, title?, text, visibility?, mentions?}` | `201` the thread, with `channel: {id, unread}` as a post answers it; it, its first message and any agent joined by a mention are one transaction |
+| `GET /v1/channels/{c}/board?before=&limit=` | a page of cards (`{thread, blocked_by}`), newest thread id first, driving from `idx_thread_tasks_channel` under `MessagingAccess.VISIBLE`, with `next` (`PageToken.encodeId`) when there is more |
 | `POST {id}` · `DELETE …/{id}` `/v1/threads/{t}/participants` | the thread; its owner cannot be removed (`409`) |
 | `POST {id}` · `DELETE …/{id}` `/v1/threads/{t}/agents` | the thread; anyone who may post adds an offered agent (`409` if another is already taking part), and only the thread's owner removes its agent (`403`); neither moves `activity` |
 | `PUT /v1/threads/{t}/direct` `{direct}` | the thread; only the thread's owner sets `direct` (`owner` or `participants`, `403` otherwise); does not move `activity` |
+| `PUT /v1/threads/{t}/task` `{stage?, accountable?, needs?, waits_for?, limit?, claim_token?}` | `201` when putting the thread on the board (default `ready`, caller accountable), `200` on a change or no-op; the thread object with its `task` |
+| `DELETE /v1/threads/{t}/task` | `200` the thread with its task removed (idempotent when none); accountable person only (or anyone who can post once accountable no longer acts), refused `409` while another task waits for it |
+| `POST /v1/threads/{t}/task:claim` `{client_id, take_over?}` | `201` (or `200` on a retried `client_id`) the thread with top-level `claim_token` and `claim_lapses_at`; `take_over: true` is accountable-only on a claimed task and mints a new token |
+| `POST /v1/threads/{t}/task:renew` `{claim_token}` | `200` the thread with updated top-level `claim_lapses_at`; writes no stream event; `409` on a wrong or dead token |
+| `POST /v1/threads/{t}/task:release` `{claim_token}` | `200` the thread back in `ready` with its claim cleared and `needs` kept; `409` on a wrong or dead token |
 | `POST /v1/threads/{t}:read` `{seq}` | the thread, with `channel: {id, unread}`: whether the caller's channel still holds something unread once this read is stored; the mark never moves back |
 | `POST /v1/threads/{t}:interrupt` | the thread; stops the open turn asynchronously when the caller may direct (`403` otherwise while an agent is taking part; no-op with no agent or no open turn); no body or query |
 | `GET /v1/threads/{t}` | one thread as the caller sees it, with their `last_read_seq`, its open `turn` (with `words` and `next_index` while this server holds them) and `Seq` header |
@@ -6641,6 +6651,72 @@ withdrawn in place with one `message.changed`.
 so the stored message, its `message.added` stream event and `GET /v1/threads/{t}/messages` carry
 `"clipped": true`; messages at or below `AGENT_TEXT_MAX` store `detail = NULL` and omit `clipped`.
 
+### Tasks and the board
+
+Any thread may be placed on its channel's board (`TaskStore`, migration 1014). Every task read
+joins `thread_tasks` into `MessagingAccess.threadsSeen` and `THREAD_SHARED_SQL` (`Task.map`) so
+`GET /v1/threads/{t}`, `GET /v1/channels/{c}/threads`, `GET /v1/channels/{c}/board` and
+`thread.changed` events all carry `"task"` (between `last`/`activity`/`last_read_seq` and
+`computer`) whenever a thread is on the board. `TaskStore` reads time exclusively from its injected
+`InstantSource` truncated to milliseconds.
+
+**Storage and the claim.** `thread_tasks` holds one row per task, and its `CHECK`
+constraints hold that a claimant and a `claim_token` exist if and only if `stage = 'in_progress'`
+(`TaskStore` writes `claim_client_id`, `claimed_at` and `claim_lapses_at` with them). `claim_token` is a UUID fencing
+token, never a credential: the caller is always authenticated as a person and must also be the
+claimant. Neither `claim_token` nor `claim_lapses_at` ever appears in `Task`, thread objects or
+`stream_events`; only `task:claim` and `task:renew` return them at top level. Retrying `task:claim`
+with the same `(claimant, client_id)` answers `200` with the same token and deadline without writing
+anything; `take_over: true` (accountable person only, on an `in_progress` task) moves the claim with
+a fresh token and kills the old one. `Task.Limit(cents, seconds)` stores optional budget bounds
+(`usd` > 0 up to 100,000 with at most 2 decimals, `seconds` 1..2,592,000) and nothing enforces it yet.
+
+**Lapse.** A claim lapses once `clock >= claim_lapses_at` and `needs IS NULL` (`TASK_CLAIM_LAPSE` =
+24 hours for people). Every `TaskStore` write settles that task's own lapse inside its single write
+transaction before checking the command, so expiry is decided by the clock rather than by whether
+the periodic pass has run; reads never write, so between the bound and the next pass or write a read
+may still show `in_progress`. `StreamHandler` runs a third `PeriodicPass` (`task-claims`, every
+`TASK_LAPSE_PASS` = 1 minute) calling `TaskStore.lapse()` in batches of `TASK_LAPSE_BATCH` (100)
+through `idx_thread_tasks_lapse` until a batch comes back short. Lapsing a task sets `stage =
+'ready'`, clears the claim, posts one `note` message through `MessageWrite.into` authored by the
+lapsed claimant (`"The claim on this task lapsed: it is ready again."`, without moving their read
+mark), and appends one shared `task.changed`. Clearing `needs` on a claimed task restarts
+`claim_lapses_at = now + TASK_CLAIM_LAPSE`. Nothing is written to tasks when a person leaves a
+channel or a restricted thread: a departed claimant can no longer renew and lapses at the bound, and
+a departed accountable person may be replaced or have the task removed by anyone who can post.
+
+**Stage moves and who may do what.** Access is `MessagingAccess.requireThread` (every invisible
+thread answers `404`), and "still acts in the thread" is `MessagingAccess.acts(person)`. A wrong or
+dead `claim_token` on `PUT /task`, `task:renew` or `task:release` is always refused `409 "The claim
+was lost."` before anything else. No-op fields require no authority. Leaving `in_progress` clears
+the claim; moving to `done` or `dropped` clears `needs`.
+
+| Move / field | Who may do it | Notes |
+|---|---|---|
+| put on board | anyone who can post | `stage` absent or `ready`, no `claim_token`; `accountable` defaults to caller |
+| `in_progress -> in_review`, `in_progress -> done` | claimant (with live `claim_token`) or accountable | ends the claim; `-> done` clears `needs` |
+| `in_review -> done`, `in_review -> ready`, `done -> ready`, `dropped -> ready`, `any -> dropped` | accountable person | `-> dropped` ends any claim and clears `needs` |
+| `-> in_progress`, `in_progress -> ready`, other stage jumps | never via `PUT` | `409` (`task:claim` enters `in_progress`; `task:release` returns to `ready`) |
+| `accountable` | accountable person, or anyone who can post once accountable no longer acts | new accountable must act in the thread (`422`) |
+| `waits_for`, `limit` | accountable person | `waits_for` cap `TASK_WAITS_MAX` (20), channel-visible tasks of same channel only, restricted tasks wait for nothing, cycles refused `409` via one recursive CTE |
+| `needs` | claimant (with token) or accountable | person must act in the thread (`422`); refused `409` on `done`/`dropped`; `"nobody"` clears |
+| `DELETE /task` | accountable person, or anyone who can post once accountable no longer acts | refused `409` while any `task_waits` row targets it |
+
+**The board read and events.** `TaskBoard.page` (`GET /v1/channels/{c}/board`) checks
+`requireChannelMember` and runs one query (`MessagingAccess.boardSeen`) driving from
+`idx_thread_tasks_channel` (`k.channel_id = ?` and `k.thread_id < ?`, `ORDER BY k.thread_id DESC`),
+applying `MessagingAccess.VISIBLE` and computing `blocked_by` (waited-for tasks whose stage is not
+`done`) in the same snapshot with keyset cursor `PageToken.encodeId`. Every task mutation appends
+one shared `task.changed` (or `task.removed` on delete) to the thread's own `Audience.thread`
+without moving `threads.activity` or `last`; `task:renew` appends nothing. `TaskBoardModelTest`
+holds `TaskStore`, `StreamHub` and `StreamConnection` to their invariants against an independent
+rule oracle across 500 pinned seeds and 50 random seeds.
+
+A restricted thread nobody takes part in any more (its last participant left the channel) is told to
+nobody: every query that reads whom a thread's events are for (`TaskLapse`, `ThreadMessages.note`,
+`TurnStore`, `AskStore`, `MessagingAccess`) answers the empty list for it, never the NULL that means
+the whole channel.
+
 ### The log
 
 Every write appends its rows to `stream_events` in its own transaction: the type, the channel, the
@@ -6777,7 +6853,8 @@ connections in `byPerson`.
 As the stores write `stream_events`, shared rows (no `person_id`, carrying neither `last_read_seq`
 nor `unread`) are `message.added`, `message.changed` (whole updated message object; moves neither
 `last` nor `activity`), `thread.added` for a new thread, `thread.changed`,
-`member.added` and `member.changed`; personal rows (carrying `person_id` and sent only to that
+`member.added`, `member.changed`, `task.changed` (whole task object; moves neither `last` nor
+`activity`) and `task.removed`; personal rows (carrying `person_id` and sent only to that
 person's devices) are `thread.read`, the channel-read's `channel.changed` (the channel with the
 `unread` it left and `read_up_to`, the position the mark now stands at: a thread last active by
 then is read to its end, and one active since only as far as it had come by then),
@@ -6960,7 +7037,7 @@ disconnected or cost a durable `change` event. `next()` drains durable `changes`
 
 #### Not built
 
-Tasks and the inbox are not built yet. Also still
+The inbox is not built yet. Also still
 open for later: a write to the roster or to `stream_events` made by another process (the CLI) is
 not announced to the server's hub, so it reaches open streams only through `StreamRecheck` and
 catch-up; and the unread check of
@@ -7010,6 +7087,14 @@ read from the plans of the very SQL the stores run (`MessagingCeilingsTest`, `St
 | `AskStore.withdrawOpen` | 6 | one write transaction (for 1 open ask); walks `messages` by primary key `(thread_id=? AND seq>?)` strictly above `handed_to`; the same on 2 and 5,001 messages; no scan, no sort |
 | `AskStore.ask` | 4 | one read snapshot (visibility check and primary-key lookup of the ask); the same on 2 and 5,001 messages; no scan, no sort |
 | `AskStore.answered` | 17 | three of them tell the owner's other devices (`thread.read`) when the answer read more than itself; one write transaction (visibility, `client_id` idempotency check, ask lookup, `MessageWrite.into`, `MessageWrite.markReadByAuthor`, detail update, `message.changed` and `position()`); the same on 2 and 5,001 messages; no scan, no sort |
+| `TaskStore.put` (put on board) | 6 | one write transaction (`requireThread`, `INSERT INTO thread_tasks`, `task.changed` and `position()`); no scan |
+| `TaskStore.put` (change) | 7 | one write transaction (`requireThread`, `acts` check, `UPDATE thread_tasks`, `task.changed` and `position()`); no scan |
+| `TaskStore.claim` | 6 | one write transaction (`requireThread`, conditional `UPDATE ... WHERE stage = 'ready'`, `task.changed` and `position()`); no scan |
+| `TaskStore.renew` | 6 | one write transaction (`requireThread`, claim lookup, `UPDATE thread_tasks`, `position()`); writes no stream event; no scan |
+| `TaskStore.release` | 7 | one write transaction (`requireThread`, claim lookup, `UPDATE thread_tasks`, `task.changed` and `position()`); no scan |
+| `TaskStore.remove` | 7 | one write transaction (`requireThread`, waiter lookup via `idx_task_waits_target`, `DELETE FROM thread_tasks`, `task.removed` and `position()`); no scan |
+| `TaskStore.lapse` (1 due claim) | 9 | one write transaction (due claims via `idx_thread_tasks_lapse`, clear claim, `MessageWrite.into` note, `task.changed`); no scan, no sort |
+| `TaskBoard.page` | 5 | one read snapshot (`requireChannelMember`, `position()`, one `MessagingAccess.boardSeen` query driving from `idx_thread_tasks_channel`); the same at 2 and 2,000 tasks; no scan, no sort |
 
 `MessagingLoadIT` fills a database (1,000,000 messages in 20,000 threads in CI; 10,000,000 in
 200,000 by hand, the command in its Javadoc) and holds the same counts and plans on it, reporting

@@ -34,12 +34,13 @@ import java.util.stream.Collectors;
  * workspace or its project), {@code preferences} (the form each person starts a session in here,
  * erased with them), {@code commit_emails} (the email a person commits with in one project here,
  * erased with them or the project), {@code channels}, {@code channel_members}, {@code threads},
- * {@code thread_participants}, {@code thread_reads}, {@code thread_turns}, {@code messages} and
- * {@code stream_events} (the channels this server keeps, which no box syncs), {@code session_usage}
- * session's highest running total here and what its runs were given of it, which retention never
- * touches) and {@code uncounted_runs} (the runs main erased before this box saw them finish). A
- * spec's kept sums of its runs ({@code runs_total} through {@code run_cost_usd}) are box-local
- * columns: each box folds the run rows it holds, so they never join a snapshot either.
+ * {@code thread_participants}, {@code thread_reads}, {@code thread_tasks}, {@code task_waits},
+ * {@code thread_turns}, {@code messages} and {@code stream_events} (the channels this server keeps,
+ * which no box syncs), {@code session_usage} session's highest running total here and what its runs
+ * were given of it, which retention never touches) and {@code uncounted_runs} (the runs main erased
+ * before this box saw them finish). A spec's kept sums of its runs ({@code runs_total} through
+ * {@code run_cost_usd}) are box-local columns: each box folds the run rows it holds, so they never
+ * join a snapshot either.
  */
 public final class SchemaManager {
 
@@ -47,7 +48,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1013;
+  public static final int CURRENT_VERSION = 1014;
 
   /** The version {@link #BASELINE} is: the oldest database this release walks forward. */
   public static final int BASELINE_VERSION = 1008;
@@ -923,7 +924,37 @@ public final class SchemaManager {
                       + " WHERE ended_at IS NULL",
                   "CREATE INDEX idx_thread_turns_session ON thread_turns(session)"
                       + " WHERE ended_at IS NULL")),
-          new Migration(1013, List.of("ALTER TABLE messages ADD COLUMN detail TEXT")));
+          new Migration(1013, List.of("ALTER TABLE messages ADD COLUMN detail TEXT")),
+          new Migration(
+              1014,
+              List.of(
+                  """
+                  CREATE TABLE thread_tasks (
+                      thread_id TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
+                      channel_id TEXT NOT NULL,
+                      stage TEXT NOT NULL CHECK (stage IN ('ready','in_progress','in_review','done','dropped')),
+                      accountable TEXT NOT NULL,
+                      needs TEXT,
+                      limit_cents INTEGER,
+                      limit_seconds INTEGER,
+                      claimant TEXT,
+                      claim_token TEXT,
+                      claim_client_id TEXT,
+                      claimed_at INTEGER,
+                      claim_lapses_at INTEGER,
+                      CHECK ((claimant IS NULL) = (stage <> 'in_progress')),
+                      CHECK ((claimant IS NULL) = (claim_token IS NULL))
+                  ) WITHOUT ROWID""",
+                  "CREATE INDEX idx_thread_tasks_channel ON thread_tasks(channel_id, thread_id)",
+                  "CREATE INDEX idx_thread_tasks_lapse ON thread_tasks(claim_lapses_at)"
+                      + " WHERE claimant IS NOT NULL AND needs IS NULL",
+                  """
+                  CREATE TABLE task_waits (
+                      thread_id TEXT NOT NULL REFERENCES thread_tasks(thread_id) ON DELETE CASCADE,
+                      waits_for TEXT NOT NULL REFERENCES thread_tasks(thread_id) ON DELETE CASCADE,
+                      PRIMARY KEY (thread_id, waits_for)
+                  ) WITHOUT ROWID""",
+                  "CREATE INDEX idx_task_waits_target ON task_waits(waits_for)")));
 
   private final Sqlite db;
 

@@ -242,7 +242,7 @@ final class TurnModelDevice {
       case MESSAGE_ADDED -> applyMessage(event, obj);
       case MESSAGE_CHANGED -> applyMessageChanged(obj);
       case MEMBER_CHANGED -> applyMemberLeft(chId, obj);
-      case MEMBER_ADDED, CHANNEL_CHANGED -> {}
+      case MEMBER_ADDED, CHANNEL_CHANGED, TASK_CHANGED, TASK_REMOVED -> {}
       case CHANNEL_ADDED, CHANNEL_REMOVED -> throw new AssertionError("unreachable");
     }
   }

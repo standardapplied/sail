@@ -83,6 +83,7 @@ public final class ThreadStore {
       long turn,
       String turnAgent,
       Instant turnSince,
+      Task task,
       LastMessage last,
       long lastReadSeq,
       long activity,
@@ -107,6 +108,7 @@ public final class ThreadStore {
           turn,
           turnAgent,
           turnSince,
+          task,
           last,
           lastReadSeq,
           activity,
@@ -127,6 +129,7 @@ public final class ThreadStore {
           turn,
           turnAgent,
           turnSince,
+          task,
           last,
           updated,
           activity,
@@ -147,9 +150,31 @@ public final class ThreadStore {
           turn,
           turnAgent,
           turnSince,
+          task,
           last,
           lastReadSeq,
           updated,
+          createdAt);
+    }
+
+    Thread withTask(Task updated) {
+      return new Thread(
+          id,
+          clientId,
+          channelId,
+          title,
+          visibility,
+          ownerId,
+          participants,
+          agent,
+          direct,
+          turn,
+          turnAgent,
+          turnSince,
+          updated,
+          last,
+          lastReadSeq,
+          activity,
           createdAt);
     }
   }
@@ -334,6 +359,7 @@ public final class ThreadStore {
                   agent,
                   ThreadAgents.Direct.PARTICIPANTS,
                   0L,
+                  null,
                   null,
                   null,
                   last,
@@ -550,6 +576,7 @@ public final class ThreadStore {
         row.integer(16),
         row.text(17),
         row.instant(18),
+        Task.map(row, 19),
         new LastMessage(row.integer(6), row.text(7), row.text(8), row.instant(9)),
         row.integer(13),
         row.integer(10),

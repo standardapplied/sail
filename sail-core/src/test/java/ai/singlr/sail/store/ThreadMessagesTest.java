@@ -40,6 +40,7 @@ class ThreadMessagesTest {
   private ThreadStore threads;
   private ThreadMessages threadMessages;
   private List<StreamLog.Event> published;
+  private List<StreamLog.Audience> told;
   private String ada;
   private String bob;
   private String channelId;
@@ -53,7 +54,14 @@ class ThreadMessagesTest {
     new SchemaManager(db).migrate();
     fdes = new FdeStore(db);
     published = new ArrayList<>();
-    log = new StreamLog(db, (event, audience) -> published.add(event));
+    told = new ArrayList<>();
+    log =
+        new StreamLog(
+            db,
+            (event, audience) -> {
+              published.add(event);
+              told.add(audience);
+            });
     channels = new ChannelStore(db, log);
     threads = new ThreadStore(db, log);
     threadMessages = new ThreadMessages(db, log);
@@ -155,6 +163,17 @@ class ThreadMessagesTest {
                 IllegalArgumentException.class,
                 () -> threadMessages.postMessage(ada, thread.id(), "m-4", "x", null, List.of()))
             .getMessage());
+  }
+
+  @Test
+  void aNoteInARestrictedThreadNobodyTakesPartInAnyMoreIsToldToNobody() {
+    var thread = createAgentThread("t-emptied", "claude-code", ThreadStore.Visibility.RESTRICTED);
+    channels.removeMember(ada, channelId, ada);
+    told.clear();
+
+    threadMessages.note(thread.id(), "claude-code", "Its owner left.").orElseThrow();
+
+    assertEquals(List.of(List.of()), told.stream().map(StreamLog.Audience::participants).toList());
   }
 
   @Test
