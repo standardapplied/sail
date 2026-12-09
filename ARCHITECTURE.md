@@ -6176,16 +6176,19 @@ server merge saves the binary minutes after the merge, whatever main's Clients r
 the same commit's Clients run on main drives it (a release does not wait for that run), and the drive's timing judgements must not cost a release its
 app; the bundled `sail`'s own check under the hardened runtime still runs. Every macOS job runs on
 macOS 15, never `macos-latest`: a binary takes its build image's macOS as its minimum, and 15 is
-the oldest the app supports. `host-build` runs on Blacksmith's `blacksmith-6vcpu-macos-15` (an M4 whose
-macOS 15 image follows GitHub's), where the native image builds in about 70 s instead of 5 to 6.5
-minutes, only on `darwin-sail.yml`'s own run after a push to main; called by Clients, which is every
-pull request's build, it runs on GitHub's `macos-15` and spends nothing there. It does not run in a release. Blacksmith's is the workflow's one paid runner ($0.08 a minute), so
-the darwin `sail` is built once per set of its inputs, not once per run, as CI's Linux image is.
-`host-lookup`, on Linux, names the key, everything the binary is built from: the runner's label
-and the build command (both named in that job's `env` alone, the one place to change either), the
-GraalVM build (what `java -version` prints, hashed), the poms, every module's `src/main` and the
-app's `Info.plist`, whose minimum macOS the build is checked against; it then asks whether the
-cache holds a binary under that key. `host-build` runs only when it holds none (the change
+the oldest the app supports. On a cache miss, `host-lookup` asks `ci/blacksmith` whether
+`host-build` runs on Blacksmith's `blacksmith-6vcpu-macos-15` ($0.08 a minute, where the native
+image builds in about 70 s instead of 5 to 6.5 minutes) or on GitHub's `macos-15`, inside the
+$5.00 UTC daily ceiling (see "Continuous integration"); only `darwin-sail.yml`'s own run after a
+push to main ever builds on Blacksmith, while `darwin-sail.yml` called by `clients.yml` always
+builds on GitHub's `macos-15`, as a release's darwin binary does. The darwin `sail` is built once per set of its
+inputs, not once per run, as CI's Linux image is. `host-lookup`, on Linux, names the key,
+everything the binary is built from: the macOS image (`DARWIN_SAIL_MACOS`, `macos-15`, shared by
+both runners; `-march=compatibility` makes the binary independent of the building CPU) and the
+build command (both named in that job's `env` alone, the one place to change either), the GraalVM
+build (what `java -version` prints, hashed), the poms, every module's `src/main` and the app's
+`Info.plist`, whose minimum macOS the build is checked against; it then asks whether the cache
+holds a binary under that key. `host-build` runs only when it holds none (the change
 touches one of those inputs, or main has not built them yet): it builds, smoke-tests and uploads
 the binary with its sha256 beside it. `host`, on Linux, when called by Clients (`artifact: true`),
 ends with the artifact `sail-darwin-arm64` in place either way: on a hit it restores the binary
@@ -7094,6 +7097,30 @@ jobs:
   share, so on a pull request these jobs queued for longer than every other job ran. A release
   waits for main's run, macOS included, so nothing ships that macOS has not tested; a failure only
   macOS shows is seen on main, after the merge.
+- **Blacksmith builds the darwin `sail` in rotation with GitHub's runner, inside a $5 UTC daily ceiling.** `ci/blacksmith`
+  answers Blacksmith for one job only: `darwin-sail.yml`'s `host-build` on that workflow's own
+  run after a push to main (called by `clients.yml` the run is a `clients.yml` run, which it
+  answers with GitHub's runner after one call). A release's darwin binary is built and signed on
+  GitHub's own runner. The job goes to
+  `blacksmith-6vcpu-macos-15` ($0.08 a minute) only when the asking `GITHUB_RUN_ID` is in today's
+  (UTC, by run creation date) runs of `darwin-sail.yml`, in its first attempt, today's spend plus the
+  job's worst-case cost is within 500 cents (or a lower whole number in the
+  `BLACKSMITH_CENTS_A_DAY` repository variable; `0` switches Blacksmith off, and any invalid value
+  or number above 500 means `0`), and every API response was read completely. The spend comes from
+  the GitHub REST API with `GITHUB_TOKEN` (`actions: read`, no Blacksmith API and no secret):
+  today's runs of that workflow (100 runs or `total_count` above returned items is unreadable),
+  then each listed run's jobs (`filter=all`). Each completed job with a `blacksmith-6vcpu-macos-*`
+  label costs its minutes from `started_at` to `completed_at` rounded up per job (none for a job
+  that never started; monthly free minutes are not deducted); any other `blacksmith-*` label is unreadable.
+  The most a paid job may take is its timeout (10 minutes; the build takes 2 to 3) and the 5
+  minutes GitHub gives a job to stop once cancelled. Every other listed run that has not ended adds
+  that much on top of its finished jobs and the asking run adds it once, so two runs that decide at
+  once each count the other; the paid job takes `timeout-minutes` from `ci/blacksmith`'s output,
+  which is what the count leans on. A re-run of failed jobs keeps the first attempt's answer and
+  counts nothing anew, so `host-build` reads `github.run_attempt` itself and any attempt after the
+  first builds on GitHub's runner. Any API, JSON, truncation or label error fails safe to GitHub's `macos-15` and exits
+  0; a non-blocking `paid` job (`continue-on-error: true`) writes `ci/blacksmith summary` to the
+  job summary when Blacksmith ran.
 - **One native build per commit.** The `Native binaries` job builds the candidate once and every
   native suite downloads it. The build is cached under its inputs (the poms, every module's
   `src/main`, the `native-binaries` action, the optimization level and the GraalVM build), so a

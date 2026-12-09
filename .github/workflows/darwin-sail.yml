@@ -29,22 +29,26 @@ concurrency:
 jobs:
   # The darwin sail of this commit, for the macOS lanes' own local host: a client and the host it
   # is tested against always speak one protocol. It is built once per set of inputs, not once per
-  # run, as CI's Linux image is (.github/actions/native-binaries), in three jobs.
+  # run, as CI's Linux image is (.github/actions/native-binaries), in three jobs (a fourth, `paid`,
+  # only reports).
   #
   # `host-lookup`, on Linux, names the key, which is everything the binary is built from: the
-  # runner that builds it and the build command (both named in that job alone), the GraalVM build,
-  # the poms, the Java modules' main sources and resources, and the app's Info.plist, whose minimum
-  # macOS the build is checked against. It asks whether the cache holds a binary under that key.
-  # `host-build` builds it on macOS, smoke-tests it and uploads it with its sha256, as before, only
-  # when the cache holds none: the change touches one of those inputs, or main has not built them
-  # yet. `host`, on Linux, when called with artifact: true, ends with the artifact
-  # sail-darwin-arm64 in place either way: on a hit it restores the binary and uploads it, so no
-  # Mac is used to obtain it; on a miss the build uploaded it. On this workflow's own push run
-  # nothing takes the artifact, so on a hit `host` does not run and on a miss it checks the binary
-  # and saves it. Before uploading or saving, it checks the file: not empty, a Mach-O for arm64 by
-  # its first eight bytes, and of the sha256 recorded on the Mac that built and smoke-tested it,
-  # since no smoke test of a darwin binary runs on Linux. Clients' macOS lanes need its `host` job
-  # alone, as they did.
+  # macOS image (`DARWIN_SAIL_MACOS`, shared by GitHub's runner and Blacksmith's; `-march=compatibility`
+  # in sail-infra/pom.xml makes the binary independent of the building CPU) and the build command
+  # (both named in that job alone), the GraalVM build, the poms, the Java modules' main sources
+  # and resources, and the app's Info.plist, whose minimum macOS the build is checked against. It
+  # asks whether the cache holds a binary under that key, and on a miss asks `ci/blacksmith`
+  # whether today's budget leaves room for Blacksmith's macOS 15 runner or whether GitHub's
+  # `macos-15` builds it. `host-build` builds it on the chosen macOS runner, smoke-tests it and
+  # uploads it with its sha256, as before, only when the cache holds none: the change touches one
+  # of those inputs, or main has not built them yet. `host`, on Linux, when called with
+  # artifact: true, ends with the artifact sail-darwin-arm64 in place either way: on a hit it
+  # restores the binary and uploads it, so no Mac is used to obtain it; on a miss the build
+  # uploaded it. On this workflow's own push run nothing takes the artifact, so on a hit `host`
+  # does not run and on a miss it checks the binary and saves it. Before uploading or saving, it
+  # checks the file: not empty, a Mach-O for arm64 by its first eight bytes, and of the sha256
+  # recorded on the Mac that built and smoke-tested it, since no smoke test of a darwin binary
+  # runs on Linux. Clients' macOS lanes need its `host` job alone, as they did.
   #
   # Only a push to main saves, and only from `host`, on this workflow's own push run and in main's
   # Clients run alike (a called workflow has its caller's github context). The two can build the
@@ -55,23 +59,26 @@ jobs:
   # and the cache grows by one binary per change of an input on main, never per pull request. Both
   # cache steps run on GitHub's own Linux runner on purpose: a Blacksmith runner sends
   # actions/cache to Blacksmith's store, which GitHub's runners do not read (the build's Maven
-  # cache lives there), so a binary saved from the Mac would never be found.
+  # cache lives there when the build runs there), so a binary saved from that Mac would never be
+  # found.
   host-lookup:
     name: The darwin sail, looked for in the cache
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # The one paid runner of this workflow ($0.08 a minute) and the command it runs, named here
-    # alone: `host-build` takes both from this job's outputs and the key holds both, so another
-    # label or another command builds afresh. Only the workflow's own run after a push to main
-    # builds on the paid runner, once per change of the key on main: called by Clients, which is
-    # every pull request's build, it builds on GitHub's own macOS 15, the image the paid runner
-    # follows, so no pull request spends there. Either machine's binary is the same to its users
-    # (`-march=compatibility` in sail-infra/pom.xml), and main keeps it under the one key.
+    # actions: read, for ci/blacksmith to count today's Blacksmith spend from the GitHub API.
+    permissions:
+      actions: read
+      contents: read
+    # The one macOS image both GitHub's and Blacksmith's runners provide, and the build command,
+    # named here alone: the key holds both, so another image or another command builds afresh, and
+    # either runner's binary is stored under the same key.
     env:
-      DARWIN_SAIL_RUNNER: blacksmith-6vcpu-macos-15
+      DARWIN_SAIL_MACOS: macos-15
       DARWIN_SAIL_BUILD: mvn -B package -Pnative -pl sail-infra -am -DskipTests -Djacoco.skip=true -Dspotless.check.skip=true
     outputs:
-      runner: ${{ inputs.artifact && 'macos-15' || env.DARWIN_SAIL_RUNNER }}
+      macos: ${{ env.DARWIN_SAIL_MACOS }}
+      runner: ${{ steps.runner.outputs.runner }}
+      minutes: ${{ steps.runner.outputs.minutes }}
       build: ${{ env.DARWIN_SAIL_BUILD }}
       graalvm: ${{ steps.inputs.outputs.graalvm }}
       key: ${{ steps.cached.outputs.cache-primary-key }}
@@ -99,26 +106,40 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: sail-darwin-arm64
-          key: darwin-sail-${{ env.DARWIN_SAIL_RUNNER }}-${{ steps.inputs.outputs.graalvm }}-${{ steps.inputs.outputs.command }}-${{ hashFiles('**/pom.xml', 'sail-*/src/main/**', 'clients/SailApp/ci/Info.plist') }}
+          key: darwin-sail-${{ env.DARWIN_SAIL_MACOS }}-${{ steps.inputs.outputs.graalvm }}-${{ steps.inputs.outputs.command }}-${{ hashFiles('**/pom.xml', 'sail-*/src/main/**', 'clients/SailApp/ci/Info.plist') }}
           lookup-only: true
+
+      - name: Which Mac builds it
+        id: runner
+        if: steps.cached.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BLACKSMITH_CENTS_A_DAY: ${{ vars.BLACKSMITH_CENTS_A_DAY }}
+        run: ci/blacksmith runner "blacksmith-6vcpu-$DARWIN_SAIL_MACOS" 10 "$DARWIN_SAIL_MACOS" 30 >> "$GITHUB_OUTPUT"
 
       - name: Found or to build
         env:
           KEY: ${{ steps.cached.outputs.cache-primary-key }}
           HIT: ${{ steps.cached.outputs.cache-hit }}
+          RUNNER: ${{ steps.runner.outputs.runner }}
         run: |
           if [[ $HIT == true ]]; then
             echo "The darwin sail: found in the cache under $KEY, so no Mac builds it."
           else
-            echo "The darwin sail: none in the cache under $KEY, so a Mac builds it."
+            echo "The darwin sail: none in the cache under $KEY, so $RUNNER builds it."
           fi
 
   host-build:
     name: The darwin sail, built on macOS
     needs: host-lookup
     if: needs.host-lookup.outputs.hit != 'true'
-    runs-on: ${{ needs.host-lookup.outputs.runner }}
-    timeout-minutes: 30
+    # A re-run of failed jobs keeps the lookup's answer of the first attempt and counts nothing
+    # anew, so any attempt after the first builds on GitHub's runner. On Blacksmith the build takes
+    # 2 to 3 minutes and may take 10; on GitHub's runner 30, as it always could. ci/blacksmith
+    # counts a paid build under way at its timeout, so the day's ceiling holds only while this
+    # timeout is the `minutes` it answered with.
+    runs-on: ${{ github.run_attempt == 1 && needs.host-lookup.outputs.runner || needs.host-lookup.outputs.macos }}
+    timeout-minutes: ${{ github.run_attempt == 1 && fromJSON(needs.host-lookup.outputs.minutes || '30') || 30 }}
     outputs:
       graalvm: ${{ steps.graalvm.outputs.build }}
     steps:
@@ -251,3 +272,24 @@ jobs:
         with:
           path: sail-darwin-arm64
           key: ${{ needs.host-lookup.outputs.key }}
+
+  # Reports this run's Blacksmith minutes and cost beside today's total in the job summary; never
+  # fails this workflow or any workflow that called it.
+  paid:
+    name: What Blacksmith took
+    needs: [host-lookup, host-build]
+    if: ${{ always() && startsWith(needs.host-lookup.outputs.runner, 'blacksmith-') }}
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Today's Blacksmith minutes and cost
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BLACKSMITH_CENTS_A_DAY: ${{ vars.BLACKSMITH_CENTS_A_DAY }}
+        run: ci/blacksmith summary | tee -a "$GITHUB_STEP_SUMMARY"

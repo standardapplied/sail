@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+
+# Which Mac builds a darwin sail, Blacksmith's or GitHub's, inside a ceiling of $5 a day that this
+# script holds (Blacksmith's own spending limit sends an email and stops nothing), and what
+# Blacksmith took, for the job summary.
+#
+#   ci/blacksmith runner <paid-label> <paid-minutes> <free-label> <free-minutes>
+#     prints, for GITHUB_OUTPUT, runner (the label to run on) and minutes (that runner's timeout),
+#     and on stderr which it chose and why, with the figures.
+#   ci/blacksmith summary
+#     prints one line of Markdown: the Blacksmith minutes of this run and of the day so far.
+#     Nothing when this run used none.
+#
+# The paid runner is chosen only when all of this holds, and GitHub's own otherwise:
+# 1. The asking run (GITHUB_RUN_ID) is one of today's runs of WORKFLOW itself, in its first
+#    attempt. Any other run never asks for Blacksmith, which includes that workflow called by
+#    Clients: the run is a clients.yml run, so a pull request's build stays on GitHub's runner. A
+#    re-run of failed jobs runs no new decision, so an attempt after the first (GITHUB_RUN_ATTEMPT)
+#    builds on GitHub's runner, here and in the workflow, which reads the attempt itself.
+# 2. What Blacksmith took today in this repository, and what this job may take at most, are
+#    within the day's budget. Today is the UTC day, and a run belongs to the day it was created.
+#    The spend is counted here, from GitHub's API with the workflow's own token (actions: read):
+#    every finished job of those runs, in any attempt, that ran on a Blacksmith label costs its
+#    minutes from start to end, rounded up to a whole one, at CENTS_A_MINUTE (the monthly free
+#    minutes are not counted). The most a paid job may take is its timeout, <paid-minutes>, and
+#    the CANCEL_MINUTES GitHub gives a job to stop once it is cancelled. A run that has not ended,
+#    the asking one aside, is charged that much more: it may be building on Blacksmith now or be
+#    about to, and two runs that decide at the same moment each see the other in the list. That
+#    holds only while the paid job's timeout is <paid-minutes> (the workflows take it from this
+#    script's output) and a run starts one paid job at most.
+# 3. All of it was read: a failed call, an answer that is not the JSON expected, a list that may
+#    be cut short (a full page of runs, or a total_count that is not what was listed), a
+#    Blacksmith job still running in a run that has ended, and a Blacksmith label this script
+#    has no price for each end with GitHub's runner. Nothing here fails the job.
+#
+# The budget is CENTS_A_DAY. BLACKSMITH_CENTS_A_DAY (the repository variable of that name) can
+# only lower it: 0 switches Blacksmith off with no commit; a value that is no whole number from 0
+# to CENTS_A_DAY means GitHub's runner. Every value the API answers with is counted or compared,
+# never run.
+
+readonly WORKFLOW=darwin-sail.yml
+readonly PRICED='^blacksmith-6vcpu-macos-[A-Za-z0-9.]+$'
+readonly CENTS_A_MINUTE=8
+readonly CENTS_A_DAY=500
+readonly CANCEL_MINUTES=5
+readonly PAGE=100
+
+usage() {
+  cat >&2 << 'EOF'
+usage: ci/blacksmith runner <paid-label> <paid-minutes> <free-label> <free-minutes>
+       ci/blacksmith summary
+GITHUB_REPOSITORY and GITHUB_RUN_ID name the run that asks. <paid-label> is a
+blacksmith-6vcpu-macos-* runner, the only kind this script has a price for; the minutes are
+whole numbers from 1 to 999.
+EOF
+  exit 2
+}
+
+api() {
+  timeout 60 gh api "repos/$GITHUB_REPOSITORY/actions/$1" < /dev/null 2> /dev/null
+}
+
+budget() {
+  local asked=${BLACKSMITH_CENTS_A_DAY:-$CENTS_A_DAY}
+  [[ $asked =~ ^(0|[1-9][0-9]{0,2})$ ]] && ((asked <= CENTS_A_DAY)) && echo "$asked"
+}
+
+# Today's runs of WORKFLOW, one "id status" a line. Fails unless the list was read whole.
+runs() {
+  local today
+  today=$(date -u +%F) || return 1
+  api "workflows/$WORKFLOW/runs?created=%3E%3D$today&per_page=$PAGE" \
+    | jq -r -s --argjson page "$PAGE" '
+        if length == 1 then .[0] else error("not one answer") end
+        | .workflow_runs as $runs
+        | if ($runs | type) != "array" or ($runs | length) >= $page or .total_count != ($runs | length)
+          then error("the list may be cut short") else $runs[] end
+        | if (.id | type) == "number" and (.status | type) == "string" and (.status | test("^[a-z_]+$"))
+          then "\(.id) \(.status)" else error("no run") end' 2> /dev/null
+}
+
+# The whole minutes Blacksmith ran for in run $1, whose status is $2. Fails unless its jobs were
+# read whole, every Blacksmith label among them has a price, and none of them still runs in a run
+# that has ended (the two answers disagree: one is stale). A job that never started ends at or
+# before its start and costs nothing.
+minutes() {
+  api "runs/$1/jobs?filter=all&per_page=$PAGE" \
+    | jq -r -s --arg priced "$PRICED" --arg run "${2:-}" '
+        if length == 1 then .[0] else error("not one answer") end
+        | if (.jobs | type) != "array" or .total_count != (.jobs | length)
+          then error("the list may be cut short") else .jobs end
+        | map(
+            if (.labels | type) == "array" then . else error("no labels") end
+            | select(any(.labels[]; startswith("blacksmith-")))
+            | if all(.labels[] | select(startswith("blacksmith-")); test($priced)) then . else error("a label with no price") end
+            | if .status == "completed" then . elif $run == "completed" then error("a stale answer") else empty end
+            | (.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601)
+            | if . > 0 then (. + 59) / 60 | floor else 0 end)
+        | add // 0' 2> /dev/null
+}
+
+# Of the runs listed on stdin: the Blacksmith minutes of their finished jobs, and how many of
+# them, the asking run aside, have not ended, as "minutes runs". Fails with the first run whose
+# minutes cannot be read.
+tally() {
+  local id status took finished=0 unended=0
+  while read -r id status; do
+    [[ -n $id ]] || continue
+    took=$(minutes "$id" "$status") || return 1
+    finished=$((finished + took))
+    if [[ $id != "$GITHUB_RUN_ID" && $status != completed ]]; then
+      unended=$((unended + 1))
+    fi
+  done
+  echo "$finished $unended"
+}
+
+minutes_said() {
+  if (($1 == 1)); then echo "1 minute"; else echo "$1 minutes"; fi
+}
+
+dollars() {
+  printf '$%d.%02d' $(($1 / 100)) $(($1 % 100))
+}
+
+chosen() {
+  echo "ci/blacksmith: $3" >&2
+  echo "runner=$1"
+  echo "minutes=$2"
+  exit 0
+}
+
+runner() {
+  [[ $# == 4 && $1 =~ $PRICED && $2 =~ ^[1-9][0-9]{0,2}$ && $3 =~ ^[A-Za-z0-9.-]+$ && $4 =~ ^[1-9][0-9]{0,2}$ ]] || usage
+  local paid=$1 paid_minutes=$2 free=$3 free_minutes=$4 most=$(($2 + CANCEL_MINUTES))
+  local budget listed tallied finished unended reserved spent may said
+  free() {
+    chosen "$free" "$free_minutes" "$1: GitHub's $free builds it."
+  }
+  [[ ${GITHUB_RUN_ATTEMPT:-1} == 1 ]] || free "attempt ${GITHUB_RUN_ATTEMPT} of run $GITHUB_RUN_ID is a re-run"
+  budget=$(budget) || free "BLACKSMITH_CENTS_A_DAY is no whole number from 0 to $CENTS_A_DAY"
+  ((budget > 0)) || free "the day's budget is 0 cents"
+  listed=$(runs) || free "today's (UTC) runs of $WORKFLOW could not be read whole"
+  grep -q "^$GITHUB_RUN_ID " <<< "$listed" \
+    || free "run $GITHUB_RUN_ID is none of today's (UTC) runs of $WORKFLOW"
+  tallied=$(tally <<< "$listed") || free "the jobs of today's (UTC) runs could not be read whole and priced"
+  read -r finished unended <<< "$tallied"
+  reserved=$((unended * most))
+  spent=$(((finished + reserved) * CENTS_A_MINUTE))
+  may=$((most * CENTS_A_MINUTE))
+  said="$spent of $budget cents spent today (UTC) in $(minutes_said $((finished + reserved)))"
+  if ((unended > 0)); then
+    said+=" ($finished finished, $reserved reserved for $unended running)"
+  fi
+  said+="; this job may take $most more minutes ($may cents)"
+  ((spent + may <= budget)) || free "$said"
+  chosen "$paid" "$paid_minutes" "$said: $paid builds it."
+}
+
+summary() {
+  [[ $# == 0 ]] || usage
+  local mine budget listed tallied day
+  if ! mine=$(minutes "$GITHUB_RUN_ID"); then
+    echo "ci/blacksmith: the jobs of run $GITHUB_RUN_ID could not be read whole and priced." >&2
+    return 0
+  fi
+  ((mine > 0)) || return 0
+  budget=$(budget) || budget=0
+  if listed=$(runs) && tallied=$(tally <<< "$listed"); then
+    day=${tallied% *}
+    day="$(minutes_said "$day"), $(dollars $((day * CENTS_A_MINUTE))) of $(dollars "$budget")"
+  else
+    day="could not be read"
+  fi
+  echo "Blacksmith built in this run for $(minutes_said "$mine") ($(dollars $((mine * CENTS_A_MINUTE))) at $(dollars "$CENTS_A_MINUTE") a minute). Today (UTC): $day."
+}
+
+[[ ${GITHUB_REPOSITORY:-} =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ && ${GITHUB_RUN_ID:-} =~ ^[1-9][0-9]*$ ]] || usage
+case ${1:-} in
+  runner) shift; runner "$@" ;;
+  summary) shift; summary "$@" ;;
+  *) usage ;;
+esac

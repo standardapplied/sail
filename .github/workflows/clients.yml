@@ -53,6 +53,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.mac == 'true' && !inputs.release
     permissions:
+      actions: read
       contents: read
     uses: ./.github/workflows/darwin-sail.yml
     with:

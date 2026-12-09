@@ -221,10 +221,6 @@ class CiChangesTest {
         darwinSail);
     assertEquals(
         1L, darwinSail.lines().filter(line -> line.contains("actions/cache/save@")).count());
-    assertTrue(
-        darwinSail.contains(
-            "      runner: ${{ inputs.artifact && 'macos-15' || env.DARWIN_SAIL_RUNNER }}\n"),
-        darwinSail);
   }
 
   private List<String> lanes(String event, String from) throws Exception {

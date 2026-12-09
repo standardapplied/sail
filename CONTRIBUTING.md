@@ -37,7 +37,11 @@ integration tests in sixteen shards. A server change is driven against the Mac a
 the merge: read main's Clients run after every server merge. The three jobs that look up, build
 and save the darwin `sail` live in `.github/workflows/darwin-sail.yml`, which `clients.yml` calls
 and which also runs on its own on every push to main so the binary is saved minutes after a server
-merge, whatever main's Clients runs are waiting for. A pull request whose head commit
+merge, whatever main's Clients runs are waiting for. Its build job, on that run alone, rotates
+between Blacksmith's macOS 15 runner and GitHub's `macos-15` through `ci/blacksmith`, staying inside a $5 UTC daily ceiling and failing safe to GitHub's runner
+whenever the GitHub API cannot be read. Setting the `BLACKSMITH_CENTS_A_DAY` repository variable to
+`0` (or any lower whole number of cents) switches Blacksmith off or lowers the ceiling without a
+commit. A pull request whose head commit
 carries the commit status `clients/vm-proof` (the whole client proof, run in a throwaway VM on the
 owner's Mac) skips the hosted Mac jobs that proof covers. Only a `success` posted by the owner's
 own account (`VM_PROOF_LOGIN` in `clients.yml`) counts, and never on a fork's pull request or one
