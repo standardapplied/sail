@@ -81,12 +81,13 @@ public final class LocalCopy {
     public enum Scope: Equatable, Sendable {
         case all
         case channel(String)
-        case thread(String)
+        /// A thread, named with its channel as the stream names it.
+        case thread(String, in: String)
     }
 
     /// The format of the file. A file of any other, older or newer, is deleted and made again: the
     /// client carries nothing of an older one.
-    public nonisolated static let format = 1
+    public nonisolated static let format = 3
     /// A page of messages or of threads, and what a thread keeps when it is trimmed.
     public static let page = 50
 

@@ -25,6 +25,19 @@ public enum Goldens {
             .sorted()
     }
 
+    /// The files of `wire/` that are frames of the stream, not a request and its answer, start with this.
+    public static let streamFramePrefix = "stream-"
+
+    /// The recorded examples the kit does not know yet, which the server records in `wire-next/`:
+    /// none when the folder is not there. A file the kit reads moves to `wire/` in the pull request
+    /// that teaches it.
+    public static var namesWaiting: [String] {
+        get throws {
+            guard FileManager.default.fileExists(atPath: root.appending(path: "wire-next").path) else { return [] }
+            return try names(in: "wire-next")
+        }
+    }
+
     /// The object `path` holds.
     public static func object(_ path: String) throws -> [String: Any] {
         guard let object = try JSONSerialization.jsonObject(with: Data(bytes(path))) as? [String: Any] else {

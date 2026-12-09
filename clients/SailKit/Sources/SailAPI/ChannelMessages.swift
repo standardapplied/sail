@@ -11,10 +11,25 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
     public let at: Date
     public let kind: Open<Kind>
     public let text: String?
+    /// Member ids and at most one agent, in the order sent; absent when none.
+    public let mentions: [String]?
+    /// The agent turn it is the whole text of, when it is one's; never the `client_id`.
+    public let turnID: String?
+    /// What a `steps` message stands for: the tool calls of a turn and how long it took.
+    public let steps: Steps?
+    /// True on an agent's `text` that was cut at 200,000 characters; the whole is in the steps' detail. Absent otherwise.
+    public let clipped: Bool?
+    /// What an `ask` message asks of the thread's owner, and where it stands.
+    public let ask: Ask?
+    /// What an `answer` message answers.
+    public let answer: Answer?
+    /// The cursor of the message's own `message.added`, wherever the message is written: a page, an event, an answer.
+    public let event: Int
 
     public init(
         id: String, clientID: ClientID? = nil, threadID: String, seq: Int, author: String, at: Date, kind: Open<Kind>,
-        text: String? = nil
+        text: String? = nil, mentions: [String]? = nil, turnID: String? = nil, steps: Steps? = nil, clipped: Bool? = nil, ask: Ask? = nil,
+        answer: Answer? = nil, event: Int = 0
     ) {
         self.id = id
         self.clientID = clientID
@@ -24,6 +39,87 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         self.at = at
         self.kind = kind
         self.text = text
+        self.mentions = mentions
+        self.turnID = turnID
+        self.steps = steps
+        self.clipped = clipped
+        self.ask = ask
+        self.answer = answer
+        self.event = event
+    }
+
+    public struct Steps: Codable, Equatable, Sendable {
+        public let count: Int
+        public let seconds: Int
+
+        public init(count: Int, seconds: Int) {
+            self.count = count
+            self.seconds = seconds
+        }
+    }
+
+    /// An agent's permission request, question or plan, put to the thread's owner (`to`). It is open (neither `answered` nor
+    /// `withdrawn`), answered, or withdrawn with Sail's sentence why nobody is asked any more: the same for everyone who reads the thread.
+    public struct Ask: Codable, Equatable, Sendable {
+        public let to: String
+        public let requestID: String
+        public let question: String
+        /// The decisions its answer may name.
+        public let options: [Open<ChatDecision>]
+        /// The chat's own item for it (`type` and its fields), kept as the server sent it for the card a screen draws.
+        public let request: JSONValue
+        public let answered: Answered?
+        public let withdrawn: String?
+
+        public init(
+            to: String, requestID: String, question: String, options: [Open<ChatDecision>], request: JSONValue,
+            answered: Answered? = nil, withdrawn: String? = nil
+        ) {
+            self.to = to
+            self.requestID = requestID
+            self.question = question
+            self.options = options
+            self.request = request
+            self.answered = answered
+            self.withdrawn = withdrawn
+        }
+
+        /// Who answered the ask, what they decided, and the `answer` message that says so.
+        public struct Answered: Codable, Equatable, Sendable {
+            public let by: String
+            public let decision: Open<ChatDecision>
+            public let message: String?
+            public let answers: JSONValue?
+            public let answer: String
+
+            public init(by: String, decision: Open<ChatDecision>, message: String? = nil, answers: JSONValue? = nil, answer: String) {
+                self.by = by
+                self.decision = decision
+                self.message = message
+                self.answers = answers
+                self.answer = answer
+            }
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case to, question, options, request, answered, withdrawn
+            case requestID = "request_id"
+        }
+    }
+
+    /// What an `answer` message says: the ask it answers and the decision made.
+    public struct Answer: Codable, Equatable, Sendable {
+        public let ask: String
+        public let decision: Open<ChatDecision>
+        public let message: String?
+        public let answers: JSONValue?
+
+        public init(ask: String, decision: Open<ChatDecision>, message: String? = nil, answers: JSONValue? = nil) {
+            self.ask = ask
+            self.decision = decision
+            self.message = message
+            self.answers = answers
+        }
     }
 
     public enum Kind: String, CaseIterable, Sendable {
@@ -31,18 +127,54 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, seq, author, at, kind, text
+        case id, seq, author, at, kind, text, mentions, steps, clipped, ask, answer, event
+        case turnID = "turn_id"
         case clientID = "client_id"
         case threadID = "thread_id"
     }
 }
 
-/// A page of a thread's messages, newest first.
+/// What posting a message answers (WIRE.md draft 13): the message, whose `event` is the cursor of its own `message.added`, and the
+/// caller's channel as the post leaves it. A post sent again answers the first one's.
+public struct PostAnswer: Codable, Equatable, Sendable {
+    public let message: ChannelMessage
+    public let channel: ChannelThread.ChannelUnread
+
+    public init(message: ChannelMessage, channel: ChannelThread.ChannelUnread) {
+        self.message = message
+        self.channel = channel
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case channel
+    }
+
+    public init(from decoder: any Decoder) throws {
+        message = try ChannelMessage(from: decoder)
+        channel = try decoder.container(keyedBy: CodingKeys.self).decode(ChannelThread.ChannelUnread.self, forKey: .channel)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        try message.encode(to: encoder)
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(channel, forKey: .channel)
+    }
+}
+
+/// A page of a thread's messages, newest first, with the caller's own `last_read_seq` for the thread, read
+/// in the same snapshot as the page's `Seq`.
 public struct MessagePage: Codable, Equatable, Sendable {
     public let messages: [ChannelMessage]
+    public let lastReadSeq: Int
 
-    public init(messages: [ChannelMessage]) {
+    public init(messages: [ChannelMessage], lastReadSeq: Int) {
         self.messages = messages
+        self.lastReadSeq = lastReadSeq
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case messages
+        case lastReadSeq = "last_read_seq"
     }
 }
 
@@ -78,7 +210,7 @@ extension Endpoint where Response == MessagePage {
     }
 }
 
-extension Endpoint where Response == ChannelMessage {
+extension Endpoint where Response == PostAnswer {
     /// A reply in `thread`. Send it again after a failure with the same `clientID` and text, and
     /// it is stored once: the server answers the message it already made.
     public static func postMessage(

@@ -1,5 +1,5 @@
-/// A JSON value whose shape the server leaves open: an event's `data`, which each type fills its own
-/// way. A number written without a fraction or an exponent that an `Int64` holds is an `integer`,
+/// A JSON value whose shape the server leaves open: an event's `data`, which each type fills its own way, or an ask's `request`,
+/// the chat's own item, which a screen reads by its `type`. A number written without a fraction or an exponent that an `Int64` holds is an `integer`,
 /// exactly; any other is a `number`.
 public enum JSONValue: Hashable, Sendable, Codable {
     case null

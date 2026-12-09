@@ -130,7 +130,7 @@ private struct Server {
         return ChannelThread(
             id: name, channelID: truth.channel, title: newest(truth.titles, at: cursor) ?? "T", visibility: .known(truth.restricted ? .restricted : .channel),
             owner: bob, participants: [bob], last: .init(seq: last, author: line?.author ?? bob, text: line?.text ?? "", at: line?.at ?? at(0)),
-            activity: newest(truth.activity, at: cursor), lastReadSeq: personal ? truth.read(at: cursor) : 0,
+            activity: newest(truth.activity, at: cursor), lastReadSeq: personal ? truth.read(at: cursor) : nil,
             computer: .init(kind: .known(.none), state: .known(.none)), createdAt: at(0)
         )
     }
@@ -500,7 +500,7 @@ private final class Run {
             run.lastRead = [:]
             run.heardUnheld = []
             run.unchanged = []
-            let scope: LocalCopy.Scope = run.chance(15) ? .all : event.what.thread.map { _ in .thread(event.what.thread ?? "") } ?? .channel(event.what.channel ?? "c1")
+            let scope: LocalCopy.Scope = run.chance(15) ? .all : event.what.thread.map { _ in .thread(event.what.thread ?? "", in: server.threads[event.what.thread ?? ""]?.channel ?? "c1") } ?? .channel(event.what.channel ?? "c1")
             if case .thread = scope, let name = event.what.thread, let channel = server.threads[name]?.channel, run.chance(40) {
                 try copy.write { try $0.reset(.channel(channel), at: cursor) }
                 try readMe(run, at: event.cursor)
@@ -533,7 +533,7 @@ private final class Run {
             case let .threadRemoved(name): try writer.removeThread(name, at: cursor)
             case let .threadRead(name):
                 if let object = server.object(name, at: event.cursor, personal: true) {
-                    if run.chance(50) { try writer.readThread(name, through: object.lastReadSeq, at: cursor) } else { try writer.put(object, at: cursor) }
+                    if run.chance(50) { try writer.readThread(name, through: object.lastReadSeq ?? 0, at: cursor) } else { try writer.put(object, at: cursor) }
                 }
             case let .messageAdded(name, seq), let .messageChanged(name, seq):
                 guard let message = server.threads[name]?.message(seq, in: name, at: event.cursor) else { break }
@@ -706,8 +706,8 @@ private final class Run {
             let held = run.disk.copy.thread(name)
             if let removed = run.dead[name], let held { #expect(held.cursor.value > removed, "\(name) removed at \(removed) but held at \(held.cursor.value); \(context)") }
             if let row = held?.value {
-                #expect(row.lastReadSeq >= (run.lastRead[name] ?? 0), "\(name) read mark went back; \(context)")
-                run.lastRead[name] = row.lastReadSeq
+                #expect((row.lastReadSeq ?? 0) >= (run.lastRead[name] ?? 0), "\(name) read mark went back; \(context)")
+                run.lastRead[name] = row.lastReadSeq ?? 0
             } else {
                 run.lastRead[name] = nil
             }

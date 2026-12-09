@@ -72,7 +72,7 @@ import Testing
         _ = disk.copy.messages(in: "c0-t0")
         #expect(disk.copy.database.statements == statements + 1)
         let before = disk.copy.usedBytes()
-        try disk.copy.setCeiling(Ceiling(bytes: before * 8 / 10))
+        try disk.copy.setCeiling(Ceiling(bytes: before * 85 / 100))
         #expect(disk.copy.held(in: "c0-t0")?.value == HeldRange(lo: 1, hi: 120))
         #expect(disk.copy.held(in: "c0-t1")?.value == HeldRange(lo: 71, hi: 120))
     }
@@ -125,7 +125,7 @@ import Testing
         try disk.copy.setCeiling(Ceiling(bytes: disk.copy.usedBytes() * 98 / 100))
         #expect(disk.copy.usedBytes() <= ceiling * 9 / 10)
         let costs = try (101 ... 105).map { try statementsOfAMessage(disk, $0) }
-        #expect(costs == [8, 8, 8, 8, 8])
+        #expect(costs == [9, 9, 9, 9, 9])
     }
 
     @Test func whenNothingMayGoAWriteAsksOnlyWhatIsHeldAndNeverReclaims() throws {
@@ -135,7 +135,7 @@ import Testing
         try disk.copy.setCeiling(Ceiling(bytes: 1))
         disk.forget()
         let costs = try (101 ... 105).map { try statementsOfAMessage(disk, $0) }
-        #expect(costs == [10, 10, 10, 10, 10])
+        #expect(costs == [11, 11, 11, 11, 11])
         #expect(!disk.told.contains(.everything))
     }
 }

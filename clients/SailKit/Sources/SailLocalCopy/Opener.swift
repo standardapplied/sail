@@ -59,9 +59,10 @@ struct Opener {
         }
     }
 
-    /// What the person sent in a session kept in memory goes into the file, as it was, a message
+    /// What the person sent in a session kept in memory, and the reads it owes the server, go into the file, as they were, a message
     /// the file holds already staying as it is.
     static func carryOutbox(from session: Database, to file: Database) throws {
+        let owed = try session.rows(SQL.owedAll) { ($0.text(0), $0.text(1), $0.int(2)) }
         let unsent = try session.rows(SQL.allOutbox) { row in
             (row.text(0), row.text(1), row.text(2), row.text(3), row.real(4), row.optionalText(5))
         }
@@ -69,6 +70,7 @@ struct Opener {
             for (id, thread, text, delivery, at, failure) in unsent {
                 try file.run(SQL.carryOutbox, [.text(id), .text(thread), .text(text), .text(delivery), .real(at), Bind(failure)])
             }
+            for (kind, id, seq) in owed { try file.run(SQL.owe, [.text(kind), .text(id), .int(seq)]) }
         }
     }
 }

@@ -1,7 +1,8 @@
 import Foundation
 
 /// A post in a channel and everything under it. `lastReadSeq` is the caller's own: 0 when they
-/// have read nothing, and the thread is unread when `last.seq` is greater.
+/// have read nothing, and the thread is unread when `last.seq` is greater. An object an event sent
+/// to everyone carries has none, so it is nil there and only there.
 public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public let clientID: ClientID?
@@ -15,13 +16,21 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
     /// everyone who sees the thread, and it never goes back. It orders a channel's threads. Absent
     /// until the server sends it.
     public let activity: Int?
-    public let lastReadSeq: Int
+    public let lastReadSeq: Int?
     public let computer: Computer
     public let createdAt: Date
+    /// The agent that takes part, present only while one does.
+    public let agent: Agent?
+    /// The thread's channel as the caller's own reading leaves it: carried by the answer to a thread read and by a personal
+    /// `thread.read` and `thread.removed`, where the channel's `unread` may go false with no channel read.
+    public let channel: ChannelUnread?
+    /// The agent's open turn, present only while one is open. Its `words` and `nextIndex` come in the answer to a read of
+    /// the thread alone.
+    public let turn: Turn?
 
     public init(
         id: String, clientID: ClientID? = nil, channelID: String, title: String, visibility: Open<Visibility>, owner: String,
-        participants: [String], last: Last, activity: Int? = nil, lastReadSeq: Int, computer: Computer, createdAt: Date
+        participants: [String], last: Last, activity: Int? = nil, lastReadSeq: Int?, computer: Computer, createdAt: Date, agent: Agent? = nil, channel: ChannelUnread? = nil, turn: Turn? = nil
     ) {
         self.id = id
         self.clientID = clientID
@@ -35,11 +44,77 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         self.lastReadSeq = lastReadSeq
         self.computer = computer
         self.createdAt = createdAt
+        self.agent = agent
+        self.channel = channel
+        self.turn = turn
     }
 
-    /// Whether the caller has not read the newest message.
+    /// Whether the caller has not read the newest message. A thread with no mark of theirs counts
+    /// as nothing read.
     public var isUnread: Bool {
-        last.seq > lastReadSeq
+        last.seq > (lastReadSeq ?? 0)
+    }
+
+    /// A turn of the thread's agent that is open: `turnID` is the one its `words` frames and its messages carry. `words`, what
+    /// the agent has said so far, and `nextIndex`, the `index` of the next frame, are absent when this server no longer holds
+    /// them.
+    public struct Turn: Codable, Equatable, Sendable {
+        public let turnID: String
+        public let agent: String
+        public let since: Date
+        public let words: String?
+        public let nextIndex: Int?
+
+        public init(turnID: String, agent: String, since: Date, words: String? = nil, nextIndex: Int? = nil) {
+            self.turnID = turnID
+            self.agent = agent
+            self.since = since
+            self.words = words
+            self.nextIndex = nextIndex
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case agent, since, words
+            case turnID = "turn_id"
+            case nextIndex = "next_index"
+        }
+    }
+
+    /// A channel's `unread`, the caller's own, as it is after what carries it.
+    public struct ChannelUnread: Codable, Equatable, Sendable {
+        public let id: String
+        public let unread: Bool
+
+        public init(id: String, unread: Bool) {
+            self.id = id
+            self.unread = unread
+        }
+    }
+
+    /// An agent taking part, for the thread's owner. `direct` is the owner's setting and `directEffective`
+    /// what holds: the app shows the effective one.
+    public struct Agent: Codable, Equatable, Sendable {
+        public let id: String
+        public let forPerson: String
+        public let direct: Open<Direct>
+        public let directEffective: Open<Direct>
+
+        public init(id: String, forPerson: String, direct: Open<Direct>, directEffective: Open<Direct>) {
+            self.id = id
+            self.forPerson = forPerson
+            self.direct = direct
+            self.directEffective = directEffective
+        }
+
+        public enum Direct: String, CaseIterable, Sendable {
+            case owner, participants
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id, direct
+            case forPerson = "for_person"
+            case directEffective = "direct_effective"
+        }
     }
 
     public enum Visibility: String, CaseIterable, Sendable, Codable {
@@ -88,7 +163,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, visibility, owner, participants, last, activity, computer
+        case id, title, visibility, owner, participants, last, activity, computer, agent, channel, turn
         case clientID = "client_id"
         case channelID = "channel_id"
         case lastReadSeq = "last_read_seq"
@@ -148,6 +223,11 @@ extension Endpoint where Response == ThreadPage {
 }
 
 extension Endpoint where Response == ChannelThread {
+    /// One thread as the caller sees it, with their `last_read_seq`.
+    public static func thread(_ id: String) -> Self {
+        Self(.get, Route.thread(id))
+    }
+
     /// A thread in `channel` that begins with `text`. Sent again with the same `clientID` and
     /// body it answers the thread it made.
     public static func startThread(

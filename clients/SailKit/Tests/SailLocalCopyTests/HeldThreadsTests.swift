@@ -111,15 +111,15 @@ import Testing
         #expect(disk.copy.messages(in: "b").map(\.seq) == [1, 2])
     }
 
-    @Test func aResetOfAThreadNotHeldMakesEveryListUnknownForItsChannelIsNotKnown() throws {
+    @Test func aResetOfAThreadNotHeldMakesItsChannelsListUnknownAndNoOtherChannelsFor() throws {
         let disk = try held(["c1", "c2"])
         try disk.copy.write {
             try $0.put(channelPage([]), in: "c1", after: nil, at: Cursor(2))
             try $0.put(channelPage([]), in: "c2", after: nil, at: Cursor(2))
-            try $0.reset(.thread("nobody"), at: Cursor(5))
+            try $0.reset(.thread("nobody", in: "c1"), at: Cursor(5))
         }
         #expect(disk.copy.threads(in: "c1") == nil)
-        #expect(disk.copy.threads(in: "c2") == nil)
+        #expect(disk.copy.threads(in: "c2") != nil)
     }
 
     @Test func aResetOfAChannelDropsItsThreadsMembersAndMessagesButNotTheChannelOrTheOthers() throws {
@@ -146,7 +146,7 @@ import Testing
             try $0.put(channelPage([thread("a", lastAt: 2), thread("b", lastAt: 1)]), in: "c1", after: nil, at: Cursor(2))
             try $0.put(page(1 ... 2, in: "a"), in: "a", at: Cursor(2))
             try $0.put(page(1 ... 2, in: "b"), in: "b", at: Cursor(2))
-            try $0.reset(.thread("a"), at: Cursor(50))
+            try $0.reset(.thread("a", in: "c1"), at: Cursor(50))
         }
         #expect(disk.copy.threads(in: "c1") == nil)
         #expect(disk.copy.thread("b") != nil)

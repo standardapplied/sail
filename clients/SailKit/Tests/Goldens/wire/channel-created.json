@@ -15,6 +15,9 @@
       "schema_version": 1,
       "unread": false
     },
+    "headers": {
+      "seq": "1"
+    },
     "status": 201
   }
 }

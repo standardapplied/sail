@@ -60,6 +60,11 @@ extension LocalCopy {
         }
     }
 
+    /// The threads the copy holds with an agent's turn open, as the last thing it was told of them.
+    public func threadsWithOpenTurn() -> [String] {
+        read([]) { try database.rows(SQL.turnThreads) { $0.text(0) } }
+    }
+
     /// Whether the person's own read state of the thread is known: a thread first met in a change
     /// sent to everyone has none, and is not shown unread until a read of their own fills it.
     public func readIsKnown(thread id: String) -> Bool {
@@ -78,20 +83,27 @@ extension LocalCopy {
     /// The messages the person sent in the thread that the server has not confirmed, in the order
     /// they were sent.
     public func pending(in thread: String) -> [PendingMessage] {
-        read([]) {
-            try database.rows(SQL.pending, [.text(thread)]) { row in
-                PendingMessage(
-                    clientID: ClientID(rawValue: row.text(0)), threadID: row.text(1), text: row.text(2),
-                    delivery: Delivery(rawValue: row.text(3)) ?? .now, at: Date(timeIntervalSince1970: row.real(4)),
-                    notSent: row.optionalText(5)
-                )
-            }
-        }
+        read([]) { try database.rows(SQL.pending, [.text(thread)]) { PendingMessage($0) } }
+    }
+
+    /// Every message the person sent that the server has not confirmed and that is not marked not
+    /// sent, in the order they were sent: what a session that ended unsent still owes the server.
+    public func unsent() -> [PendingMessage] {
+        read([]) { try database.rows(SQL.unsent) { PendingMessage($0) } }
     }
 
     /// The earliest cursor anything held is true at: where the stream is opened after.
     public func earliestCursor() -> Cursor? {
         read(nil) { try database.first(SQL.earliest) { $0.optionalInt(0).map(Cursor.init) } ?? nil }
+    }
+
+    /// The reads the person made that the server has not answered, in a fixed order.
+    public func owed() -> [Owed] {
+        read([]) {
+            try database.rows(SQL.owedAll) { row in
+                row.text(0) == "thread" ? Owed.thread(row.text(1), through: row.int(2)) : Owed.channel(row.text(1), upTo: row.int(2))
+            }
+        }
     }
 
     /// What the file holds: its pages in use, as the ceiling is measured.

@@ -135,7 +135,7 @@ private final class Box {
     @Test func aMessageSentInAThreadNotHeldAnymoreIsStillConfirmed() throws {
         let disk = try held()
         try disk.copy.write { try $0.send("hi", in: "t1", clientID: ClientID(rawValue: "x"), delivery: .now, at: at(1)) }
-        try disk.copy.write { try $0.reset(.thread("t1"), at: Cursor(3)) }
+        try disk.copy.write { try $0.reset(.thread("t1", in: "c1"), at: Cursor(3)) }
         try disk.copy.write { try $0.messageAdded(message(4, by: ada, clientID: "x", text: "hi"), in: "c1", at: Cursor(4)) }
         #expect(disk.copy.pending(in: "t1").isEmpty)
     }

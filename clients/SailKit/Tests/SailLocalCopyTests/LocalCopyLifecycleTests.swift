@@ -54,7 +54,7 @@ private struct Boom: Error {}
         #expect(disk.copy.messages(in: "t1").map(\.seq) == [1, 2, 3])
     }
 
-    @Test(arguments: [2, 41])
+    @Test(arguments: [LocalCopy.format - 1, LocalCopy.format + 38])
     func aFileOfAnotherFormatIsDroppedNotReadAndNotMigrated(format: Int) throws {
         let disk = Disk()
         try fill(disk.copy)

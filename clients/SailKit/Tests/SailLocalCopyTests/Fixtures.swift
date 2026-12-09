@@ -3,6 +3,13 @@ import Foundation
 import SailAPI
 @testable import SailLocalCopy
 
+extension MessagePage {
+    /// A page that says the person has read nothing: what a test of the pages wants, the mark being another's.
+    init(messages: [ChannelMessage]) {
+        self.init(messages: messages, lastReadSeq: 0)
+    }
+}
+
 let ada = "fde_00000000000000000000000000000001"
 let bob = "fde_00000000000000000000000000000002"
 let epoch = Date(timeIntervalSince1970: 1_800_000_000)

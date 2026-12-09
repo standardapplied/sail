@@ -8,6 +8,11 @@
   },
   "response": {
     "body": {
+      "activity": 7,
+      "channel": {
+        "id": "00000000-0000-7000-8000-000000000001",
+        "unread": true
+      },
       "channel_id": "00000000-0000-7000-8000-000000000001",
       "client_id": "th-1",
       "computer": {
@@ -31,6 +36,9 @@
       "schema_version": 1,
       "title": "Launch checklist",
       "visibility": "channel"
+    },
+    "headers": {
+      "seq": "8"
     },
     "status": 200
   }

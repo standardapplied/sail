@@ -26,10 +26,18 @@ public struct SailClient: Sendable {
         let answer = try await transport.send(authorized(endpoint.request))
         do throws(SailError) {
             return (try endpoint.decode(answer), answer.position)
-        } catch let .refused(refusal) where Self.endsTheSession.contains(refusal.code) {
-            ended()
-            throw .signIn(.ended)
+        } catch {
+            try sessionEnded(by: error)
+            throw error
         }
+    }
+
+    /// Where a refusal that says the session has ended becomes ``SignIn/ended``, once, for every
+    /// call and the stream; any other error passes.
+    package func sessionEnded(by error: SailError) throws(SailError) {
+        guard case let .refused(refusal) = error, Self.endsTheSession.contains(refusal.code) else { return }
+        ended()
+        throw .signIn(.ended)
     }
 
     /// The codes with which the server says the session a call was asked with has ended.

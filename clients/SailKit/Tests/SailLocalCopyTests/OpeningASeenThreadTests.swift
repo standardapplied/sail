@@ -76,7 +76,7 @@ import Testing
         let (_, statements) = counted(disk) { try? disk.copy.write { try $0.messageAdded(message(51, in: "c3-t3", by: bob), in: "c1", at: Cursor(4)) } }
         let (_, again) = counted(disk) { try? disk.copy.write { try $0.messageAdded(message(51, in: "c150-t90", by: bob), in: "c1", at: Cursor(5)) } }
         #expect(statements == again)
-        #expect(statements == 8)
+        #expect(statements == 9)
     }
 }
 #endif

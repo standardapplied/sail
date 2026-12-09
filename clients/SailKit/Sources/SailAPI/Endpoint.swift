@@ -110,7 +110,7 @@ package enum SailJSON {
         guard let envelope = try? decoder().decode(Envelope.self, from: response.body) else {
             return .unexpected(route: route, status: response.status)
         }
-        return .refused(envelope.error)
+        return .refused(envelope.error.asked(toWait: RetryAfter.seconds(response.headers["retry-after"])))
     }
 
     private struct NewerWire: Error {

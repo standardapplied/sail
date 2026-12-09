@@ -147,7 +147,7 @@ import Testing
             try writer.put(thread("new", last: 9, lastAt: 3), at: Cursor(12))
         }
         try disk.copy.write { try $0.readChannel("c1", at: Cursor(10)) }
-        #expect(disk.copy.channel("c1")?.value.unread == false)
+        #expect(disk.copy.channel("c1")?.value.unread == true, "a thread unread at 12 keeps the channel unread past a read at 10")
         #expect(disk.copy.thread("old")?.value.lastReadSeq == 4)
         #expect(disk.copy.thread("new")?.value.lastReadSeq == 0)
     }

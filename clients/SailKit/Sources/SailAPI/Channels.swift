@@ -41,23 +41,28 @@ public struct Me: Codable, Equatable, Sendable {
     }
 }
 
-/// A channel as the caller sees it: `unread` is theirs alone, true when any thread of it is.
+/// A channel as the caller sees it: `unread` is theirs alone, true when any thread of it is. An
+/// object an event sent to everyone carries has none, so it is nil there and only there.
 public struct Channel: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public let name: String
     public let agentsPaused: Bool
-    public let unread: Bool
+    public let unread: Bool?
+    /// The cursor the caller's own read mark of the channel stands at, in what is told to them alone and absent from what goes to everyone.
+    public let readUpTo: Int?
 
-    public init(id: String, name: String, agentsPaused: Bool, unread: Bool) {
+    public init(id: String, name: String, agentsPaused: Bool, unread: Bool?, readUpTo: Int? = nil) {
         self.id = id
         self.name = name
         self.agentsPaused = agentsPaused
         self.unread = unread
+        self.readUpTo = readUpTo
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, unread
         case agentsPaused = "agents_paused"
+        case readUpTo = "read_up_to"
     }
 }
 
@@ -140,6 +145,14 @@ private struct NewChannel: Encodable {
     }
 }
 
+private struct ChannelReadMark: Encodable {
+    let upTo: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case upTo = "up_to"
+    }
+}
+
 extension Endpoint where Response == Channel {
     /// A channel named `name`, with the caller its first member. Sent again with the same
     /// `clientID` and name it answers the channel it made.
@@ -147,9 +160,11 @@ extension Endpoint where Response == Channel {
         Self(.post, Route.channels, body: try SailJSON.encode(NewChannel(clientID: clientID, name: name)))
     }
 
-    /// Every thread of the channel is read as of now; answers the channel.
-    public static func readChannel(_ id: String) -> Self {
-        Self(.post, Route.channel(id), action: "read")
+    /// Every thread of the channel is read up to the cursor `upTo` and nothing after it, so a read sent late reads no more
+    /// than the person saw; answers the channel, whose `unread` is true when something newer is unread. Sent again, it
+    /// carries the same cursor.
+    public static func readChannel(_ id: String, upTo cursor: Cursor) throws(SailError) -> Self {
+        Self(.post, Route.channel(id), action: "read", body: try SailJSON.encode(ChannelReadMark(upTo: cursor.value)))
     }
 }
 

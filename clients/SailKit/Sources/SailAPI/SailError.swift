@@ -52,16 +52,20 @@ public struct Refusal: Codable, Equatable, Sendable {
     public let action: String?
     public let remedy: [RemedyPart]
     public let fieldErrors: [FieldError]
+    /// The seconds the answer's `Retry-After` header asked to be waited for, when it sent one: not part of the body, so nil from
+    /// a decoded body alone and never encoded.
+    public let retryAfter: Int?
 
     public init(
         code: Open<ErrorCode>, message: String, action: String? = nil, remedy: [RemedyPart] = [],
-        fieldErrors: [FieldError] = []
+        fieldErrors: [FieldError] = [], retryAfter: Int? = nil
     ) {
         self.code = code
         self.message = message
         self.action = action
         self.remedy = remedy
         self.fieldErrors = fieldErrors
+        self.retryAfter = retryAfter
     }
 
     public init(from decoder: any Decoder) throws {
@@ -71,6 +75,12 @@ public struct Refusal: Codable, Equatable, Sendable {
         action = try fields.decodeIfPresent(String.self, forKey: .action)
         remedy = try fields.decodeIfPresent([RemedyPart].self, forKey: .remedy) ?? []
         fieldErrors = try fields.decodeIfPresent([FieldError].self, forKey: .fieldErrors) ?? []
+        retryAfter = nil
+    }
+
+    /// This refusal as the answer that carried it sent it, with its `Retry-After`.
+    func asked(toWait seconds: Int?) -> Self {
+        Self(code: code, message: message, action: action, remedy: remedy, fieldErrors: fieldErrors, retryAfter: seconds)
     }
 
     private enum CodingKeys: String, CodingKey {

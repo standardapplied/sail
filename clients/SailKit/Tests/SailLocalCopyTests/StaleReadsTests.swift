@@ -116,7 +116,7 @@ import Testing
         let disk = try held()
         disk.copy.tombstoneLimit = 2
         try disk.copy.write { writer in
-            for number in 0 ..< 5 { try writer.reset(.thread("r-\(number)"), at: Cursor(100 + number)) }
+            for number in 0 ..< 5 { try writer.reset(.thread("r-\(number)", in: "c1"), at: Cursor(100 + number)) }
         }
         let remembered = try disk.copy.database.rows("SELECT COUNT(*) FROM gone WHERE kind = 'thread'") { $0.int(0) }
         #expect(remembered == [2])
@@ -127,7 +127,7 @@ import Testing
     @Test func aMessagePageReadBeforeAThreadWasResetIsNotKeptAfterItIsHeldAgain() throws {
         let disk = try held()
         try disk.copy.write { try $0.put(channelPage([thread("t1", last: 3)]), in: "c1", after: nil, at: Cursor(2)) }
-        try disk.copy.write { try $0.reset(.thread("t1"), at: Cursor(10)) }
+        try disk.copy.write { try $0.reset(.thread("t1", in: "c1"), at: Cursor(10)) }
         try disk.copy.write { try $0.put(thread("t1", last: 3), at: Cursor(10)) }
         try disk.copy.write { try $0.put(page(1 ... 3, in: "t1"), in: "t1", at: Cursor(8)) }
         #expect(disk.copy.held(in: "t1") == nil)
@@ -252,7 +252,7 @@ import Testing
     @Test func aResetOfAThreadRefusesAnOlderReadOfItAndOneOfEverythingRefusesAnyOlderRead() throws {
         let disk = try held()
         try disk.copy.write { try $0.put(channelPage([thread("a")]), in: "c1", after: nil, at: Cursor(2)) }
-        try disk.copy.write { try $0.reset(.thread("a"), at: Cursor(20)) }
+        try disk.copy.write { try $0.reset(.thread("a", in: "c1"), at: Cursor(20)) }
         try disk.copy.write { try $0.put(thread("a"), at: Cursor(19)) }
         #expect(disk.copy.thread("a") == nil)
         try disk.copy.write { try $0.put(thread("a"), at: Cursor(20)) }
@@ -334,7 +334,7 @@ import Testing
         let channel = try #require(disk.copy.channel("c1")?.value)
         #expect(channel.name == "renamed")
         #expect(channel.agentsPaused)
-        #expect(channel.unread)
+        #expect(channel.unread == true)
         let row = try #require(disk.copy.thread("t1")?.value)
         #expect(row.title == "Renamed")
         #expect(row.lastReadSeq == 2)
@@ -405,6 +405,17 @@ import Testing
 
     /// A read made while the stream is replayed holds every event at or below its `Seq`: the event
     /// whose id equals it is behind it too, so at a tie the read wins.
+    @Test func aMessageToldBeforeTheReadOfAChannelThatCameBeforeTheChannelDoesNotTurnItUnread() throws {
+        let disk = Disk()
+        try disk.copy.write { try $0.readChannel("c1", at: Cursor(10)) }
+        try disk.copy.write { try $0.put(Me(person: .init(id: ada, name: "Ada"), server: .init(id: "s"), channels: [Channel(id: "c1", name: "c1", agentsPaused: false, unread: true)], inboxOpen: 0), at: Cursor(5)) }
+        #expect(disk.copy.channel("c1")?.value.unread == false, "read at 10, told unread at 5")
+        try disk.copy.write { try $0.messageAdded(ChannelMessage(id: "t1.1", threadID: "t1", seq: 1, author: bob, at: at(1), kind: .known(.text), text: "old"), in: "c1", at: Cursor(7)) }
+        #expect(disk.copy.channel("c1")?.value.unread == false, "told at 7, read at 10")
+        try disk.copy.write { try $0.messageAdded(ChannelMessage(id: "t1.2", threadID: "t1", seq: 2, author: bob, at: at(2), kind: .known(.text), text: "new"), in: "c1", at: Cursor(11)) }
+        #expect(disk.copy.channel("c1")?.value.unread == true)
+    }
+
     @Test func aReadWinsTheTieWithAnEventAtItsCursorForTheFieldsAndTheLineOfAThread() throws {
         let disk = try held()
         try disk.copy.write { try $0.put(channelPage([thread("t1", last: 4, lastAt: 4, title: "New")]), in: "c1", after: nil, at: Cursor(10)) }

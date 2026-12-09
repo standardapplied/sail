@@ -24,14 +24,20 @@ private func wrote(_ value: some Encodable) throws -> Data {
 /// The call this client makes for each recorded exchange of the wire, by the golden's name, and
 /// the answer it read written back as JSON: a key the answer holds and the model does not is a key
 /// this does not write back.
+private let turned = "00000000-0000-7000-8000-000000000009"
+private let asked = "00000000-0000-7000-8000-000000000014"
+
 private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "me": { try wrote(try await $0.send(.me)) },
     "channel-created": { try wrote(try await $0.send(.createChannel("app", clientID: ClientID(rawValue: "ch-app")))) },
-    "channel-read": { try wrote(try await $0.send(.readChannel(channel))) },
+    "channel-read": { try wrote(try await $0.send(.readChannel(channel, upTo: Cursor(8)))) },
     "channel-members": { try wrote(try await $0.send(.members(channel: channel))) },
     "channel-member-added": { try wrote(try await $0.send(.addMember(bob, channel: channel))) },
     "channel-member-removed": { _ = try await $0.send(.removeMember(bob, channel: channel)); return Data() },
     "channel-threads": { try wrote(try await $0.send(.threads(channel: channel, limit: 50))) },
+    "channel-threads-first-page": { try wrote(try await $0.send(.threads(channel: channel, limit: 1))) },
+    "channel-threads-next-page": { try wrote(try await $0.send(.threads(channel: channel, before: "MjU", limit: 1))) },
+    "thread": { try wrote(try await $0.send(.thread(thread))) },
     "thread-created": {
         try wrote(try await $0.send(.startThread(
             channel: channel, clientID: ClientID(rawValue: "th-1"), title: "Launch checklist", text: "Ready to ship.", visibility: .channel
@@ -40,6 +46,9 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "thread-participant-added": { try wrote(try await $0.send(.addParticipant(bob, thread: thread))) },
     "thread-participant-removed": { try wrote(try await $0.send(.removeParticipant(bob, thread: thread))) },
     "thread-read": { try wrote(try await $0.send(.readThread(thread, through: 1))) },
+    "thread-turn-open": { try wrote(try await $0.send(.thread(turned))) },
+    "thread-messages-turn": { try wrote(try await $0.send(.messages(thread: turned, limit: 50))) },
+    "thread-messages-ask": { try wrote(try await $0.send(.messages(thread: asked, limit: 50))) },
     "thread-messages": { try wrote(try await $0.send(.messages(thread: thread, limit: 50))) },
     "message-posted": { try wrote(try await $0.send(.postMessage("Tests are green.", thread: thread, clientID: ClientID(rawValue: "msg-2"), when: .now))) },
     "message-posted-again": { try wrote(try await $0.send(.postMessage("Tests are green.", thread: thread, clientID: ClientID(rawValue: "msg-2"), when: .now))) },
@@ -50,11 +59,11 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
     "refusal-not-found": (.notFound, { _ = try await $0.send(.members(channel: channel)) }),
 ]
 
-private func the(_ thread: ChannelThread.Last, read: Int, participants: [String]) -> ChannelThread {
+private func the(_ thread: ChannelThread.Last, read: Int, participants: [String], activity: Int, channel unread: ChannelThread.ChannelUnread? = nil) -> ChannelThread {
     ChannelThread(
         id: "00000000-0000-7000-8000-000000000002", clientID: ClientID(rawValue: "th-1"), channelID: channel, title: "Launch checklist",
-        visibility: .known(.channel), owner: ada, participants: participants, last: thread, lastReadSeq: read,
-        computer: .init(kind: .known(.none), state: .known(.none)), createdAt: instant
+        visibility: .known(.channel), owner: ada, participants: participants, last: thread, activity: activity, lastReadSeq: read,
+        computer: .init(kind: .known(.none), state: .known(.none)), createdAt: instant, channel: unread
     )
 }
 
@@ -65,13 +74,29 @@ private let app = Channel(id: channel, name: "app", agentsPaused: false, unread:
 private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMessage {
     ChannelMessage(
         id: "\(thread).\(seq)", clientID: ClientID(rawValue: clientID), threadID: thread, seq: seq, author: ada, at: instant,
-        kind: .known(.text), text: text
+        kind: .known(.text), text: text, event: seq == 1 ? 5 : 7
     )
 }
 
 @Suite struct ChannelWireTests {
     @Test func everyRecordedExampleOfTheWireIsOneThisClientMakes() throws {
-        #expect(Set(wireCalls.keys).union(refusals.keys) == Set(try Goldens.names(in: "wire")))
+        let exchanges = try Goldens.names(in: "wire").filter { !$0.hasPrefix(Goldens.streamFramePrefix) }
+        #expect(Set(wireCalls.keys).union(refusals.keys) == Set(exchanges))
+    }
+
+    /// Draft 11: every answer carries `Seq`, a command's too. The examples are recorded before the server sends it on
+    /// a command's answer (server item S36), so this cannot pass until they are recorded again.
+    @Test func everyRecordedAnswerCarriesItsSeqACommandsToo() throws {
+        for name in wireCalls.keys.sorted() {
+            let exchange = try recorded(name)
+            guard !exchange.body.isEmpty else { continue }
+            #expect(exchange.headers["seq"] != nil, "\(name) has no Seq")
+        }
+    }
+
+    @Test func nothingThisClientMakesIsLeftAmongTheExamplesItDoesNotKnowYet() throws {
+        let waiting = Set(try Goldens.namesWaiting)
+        #expect(waiting.isDisjoint(with: Set(wireCalls.keys).union(refusals.keys)), "\(waiting): a file the kit reads moves to wire/")
     }
 
     @Test(arguments: wireCalls.keys.sorted())
@@ -130,8 +155,8 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
             let (_, client) = served(try recorded(name))
             let made = try await name == "channel-created"
                 ? client.send(.createChannel("app", clientID: ClientID(rawValue: "ch-app")))
-                : client.send(.readChannel(channel))
-            #expect(made == app, "\(name)")
+                : client.send(.readChannel(channel, upTo: Cursor(8)))
+            #expect(made == (name == "channel-read" ? Channel(id: channel, name: "app", agentsPaused: false, unread: false, readUpTo: 8) : app), "\(name)")
         }
     }
 
@@ -159,7 +184,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
     @Test func aPageOfThreadsIsReadWithItsLastAndWhatTheCallerHasRead() async throws {
         let (_, client) = served(try recorded("channel-threads"))
         let (page, cursor) = try await client.read(.threads(channel: channel, limit: 50))
-        #expect(page == ThreadPage(threads: [the(green, read: 0, participants: [ada, bob])]))
+        #expect(page == ThreadPage(threads: [the(green, read: 0, participants: [ada, bob], activity: 7)]))
         #expect(try #require(page.threads.first).isUnread)
         #expect(cursor == Cursor(7))
     }
@@ -176,38 +201,86 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         let started = try await client.send(.startThread(
             channel: channel, clientID: ClientID(rawValue: "th-1"), title: "Launch checklist", text: "Ready to ship.", visibility: .channel
         ))
-        #expect(started == the(ready, read: 1, participants: [ada]))
+        #expect(started == the(ready, read: 1, participants: [ada], activity: 5, channel: .init(id: channel, unread: false)))
         #expect(!started.isUnread)
     }
 
     @Test func theParticipantsOfAThreadAreWhatTheAnswerSays() async throws {
         let (_, adding) = served(try recorded("thread-participant-added"))
-        #expect(try await adding.send(.addParticipant(bob, thread: thread)) == the(ready, read: 1, participants: [ada, bob]))
+        #expect(try await adding.send(.addParticipant(bob, thread: thread)) == the(ready, read: 1, participants: [ada, bob], activity: 5))
         let (_, removing) = served(try recorded("thread-participant-removed"))
-        #expect(try await removing.send(.removeParticipant(bob, thread: thread)) == the(green, read: 2, participants: [ada]))
+        #expect(try await removing.send(.removeParticipant(bob, thread: thread)) == the(green, read: 2, participants: [ada], activity: 7))
     }
 
     @Test func aThreadReadThroughAMessageAnswersWhatIsLeftUnread() async throws {
         let (_, client) = served(try recorded("thread-read"))
         let read = try await client.send(.readThread(thread, through: 1))
-        #expect(read == the(green, read: 1, participants: [ada, bob]))
-        #expect(read.isUnread)
+        #expect(read.channel == .init(id: channel, unread: true))
+        #expect(read.lastReadSeq == 1 && read.isUnread && read.participants == [ada, bob] && read.activity == 7)
     }
 
     @Test func aPageOfMessagesIsReadInTheOrderSentWithNoHoleInItsSeq() async throws {
         let (_, client) = served(try recorded("thread-messages"))
         let (page, cursor) = try await client.read(.messages(thread: thread, limit: 50))
-        #expect(page == MessagePage(messages: [message(2, "Tests are green.", clientID: "msg-2"), message(1, "Ready to ship.", clientID: "th-1")]))
+        #expect(page == MessagePage(messages: [message(2, "Tests are green.", clientID: "msg-2"), message(1, "Ready to ship.", clientID: "th-1")], lastReadSeq: 0))
         let seqs = page.messages.map(\.seq)
         #expect(zip(seqs, seqs.dropFirst()).allSatisfy { $0 - $1 == 1 } && seqs.last == 1)
         #expect(cursor == Cursor(7))
+    }
+
+    @Test func aThreadReadMidTurnCarriesTheTurnWithItsWordsAndTheIndexOfTheNextFrame() async throws {
+        let (_, client) = served(try recorded("thread-turn-open"))
+        let (read, cursor) = try await client.read(.thread(turned))
+        #expect(read.turn == .init(turnID: "\(turned).1", agent: "claude-code", since: read.turn?.since ?? .distantPast, words: "done", nextIndex: 1))
+        #expect(cursor == Cursor(10))
+    }
+
+    @Test func aTurnsMessagesAreItsTextItsStepsAndItsNoteEachWithItsTurnAndAServerMadeClientID() async throws {
+        let (_, client) = served(try recorded("thread-messages-turn"))
+        let page = try await client.send(.messages(thread: turned, limit: 50))
+        #expect(page.messages.map(\.kind) == [.known(.note), .known(.text), .known(.steps), .known(.text), .known(.text)])
+        let steps = page.messages[2]
+        #expect(steps.steps == .init(count: 1, seconds: 0) && steps.text == nil && steps.turnID == "\(turned).1")
+        #expect(page.messages[3].turnID == "\(turned).1" && page.messages[3].author == "claude-code" && page.messages[3].clientID?.rawValue != "\(turned).1")
+        #expect(page.messages[0].turnID == "\(turned).2" && page.messages[1].turnID == nil)
+    }
+
+    @Test func anAskIsPutToTheOwnerAndIsOpenAnsweredOrWithdrawnTheSameForEveryoneWhoReadsTheThread() async throws {
+        let (_, client) = served(try recorded("thread-messages-ask"))
+        let page = try await client.send(.messages(thread: asked, limit: 50))
+        #expect(page.messages.map(\.kind) == [.known(.ask), .known(.answer), .known(.ask), .known(.text)])
+        let withdrawn = try #require(page.messages[0].ask)
+        #expect(withdrawn.withdrawn == "Claude Code no longer waits for this answer." && withdrawn.answered == nil)
+        #expect(withdrawn.to == ada && withdrawn.options == [.known(.allow), .known(.deny)] && withdrawn.question == "Write current date into c.txt")
+        #expect(page.messages[0].text == nil && page.messages[0].turnID == "\(asked).1" && page.messages[0].clientID != nil)
+        let answered = try #require(page.messages[2].ask)
+        #expect(answered.answered == .init(by: ada, decision: .known(.allow), answer: "\(asked).3") && answered.withdrawn == nil)
+        #expect(page.messages[1].answer == .init(ask: "\(asked).2", decision: .known(.allow)) && page.messages[1].turnID == nil && page.messages[1].text == nil)
+        #expect(page.messages[3].ask == nil && page.messages[3].answer == nil)
+    }
+
+    @Test func anAsksRequestIsKeptAsTheServerSentItForTheCardAScreenDraws() async throws {
+        let (_, client) = served(try recorded("thread-messages-ask"))
+        let request = try #require(try await client.send(.messages(thread: asked, limit: 50)).messages[2].ask?.request)
+        guard case let .object(fields) = request else { Issue.record("the request is not an object"); return }
+        #expect(fields["type"] == .string("permission") && fields["kind"] == .string("command") && fields["always"] == .array([]))
+        #expect(fields["clipped"] == .bool(false) && fields["call"] == .string("toolu_01C2VMe9ubaU1aFMnnUS5nxC"))
+    }
+
+    @Test func aTextThatWasCutAtTheLimitSaysSoAndOneThatWasNotSaysNothing() throws {
+        let cut = ChannelMessage(id: "m", threadID: thread, seq: 1, author: "claude-code", at: instant, kind: .known(.text), text: "x", clipped: true, event: 1)
+        let written = try #require(try JSONSerialization.jsonObject(with: wrote(cut)) as? [String: Any])
+        #expect(written["clipped"] as? Bool == true)
+        #expect(try SailJSON.decode(ChannelMessage.self, from: wrote(cut), route: "test").clipped == true)
+        let whole = ChannelMessage(id: "m", threadID: thread, seq: 1, author: "claude-code", at: instant, kind: .known(.text), text: "x", event: 1)
+        #expect(try SailJSON.decode(ChannelMessage.self, from: wrote(whole), route: "test").clipped == nil)
     }
 
     @Test func aPostedMessageIsTheSameMessageWhenItIsSentAgain() async throws {
         let sent = message(2, "Tests are green.", clientID: "msg-2")
         for name in ["message-posted", "message-posted-again"] {
             let (_, client) = served(try recorded(name))
-            #expect(try await client.send(.postMessage("Tests are green.", thread: thread, clientID: ClientID(rawValue: "msg-2"), when: .now)) == sent)
+            #expect(try await client.send(.postMessage("Tests are green.", thread: thread, clientID: ClientID(rawValue: "msg-2"), when: .now)).message == sent)
         }
     }
 

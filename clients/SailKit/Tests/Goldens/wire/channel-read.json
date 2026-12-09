@@ -1,5 +1,8 @@
 {
   "request": {
+    "body": {
+      "up_to": 8
+    },
     "method": "POST",
     "path": "/v1/channels/00000000-0000-7000-8000-000000000001:read"
   },
@@ -8,8 +11,12 @@
       "agents_paused": false,
       "id": "00000000-0000-7000-8000-000000000001",
       "name": "app",
+      "read_up_to": 8,
       "schema_version": 1,
       "unread": false
+    },
+    "headers": {
+      "seq": "9"
     },
     "status": 200
   }

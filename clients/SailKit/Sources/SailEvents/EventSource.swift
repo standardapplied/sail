@@ -28,7 +28,7 @@ public struct EventSource: AsyncSequence, Sendable {
     /// The reconnection time until a stream sets its own.
     public static let defaultReconnectionTime = Duration.seconds(3)
     /// The longest a stream or a server may make this client wait before it asks again.
-    public static let longestReconnectionTime = Duration.seconds(60)
+    public static let longestReconnectionTime = RetryAfter.longest
 
     private let transport: any Transport
     private let request: HTTPRequest
@@ -84,7 +84,7 @@ public struct EventSource: AsyncSequence, Sendable {
                     continue
                 }
                 pending += parser.feed(chunk).map(ServerSentUpdate.event)
-                reconnectionTime = Self.bounded(parser.retry ?? reconnectionTime)
+                reconnectionTime = RetryAfter.bounded(parser.retry ?? reconnectionTime)
                 body = parser.hasOverflowed ? nil : connection
             }
             return ended || Task.isCancelled ? nil : pending.removeFirst()
@@ -109,7 +109,7 @@ public struct EventSource: AsyncSequence, Sendable {
         /// Opens a connection and announces it, or announces why not when asking again may help.
         private mutating func connect() async throws(SailError) {
             var request = source.request
-            request.headers["Accept"] = Self.eventStream
+            request.headers["Accept"] = HTTPStream.eventStream
             if !parser.lastEventID.isEmpty {
                 request.headers["Last-Event-ID"] = parser.lastEventID
             }
@@ -122,46 +122,17 @@ public struct EventSource: AsyncSequence, Sendable {
             }
             switch stream.status {
             case 200:
-                let contentType = stream.headers["content-type"]
-                guard Self.mediaType(contentType) == Self.eventStream else {
-                    throw .notAnEventStream(route: request.route, contentType: contentType)
-                }
+                try stream.requireEventStream(route: request.route)
                 parser = EventStreamParser(lastEventID: parser.lastEventID)
                 body = stream.body.makeAsyncIterator()
                 pending.append(.connected(lastEventID: parser.lastEventID))
             case 503:
-                askedToWait = stream.headers["retry-after"].flatMap { Int($0) }.map { Self.bounded(.seconds($0)) }
+                askedToWait = RetryAfter.duration(stream.headers["retry-after"])
                 pending.append(.connectFailed(.unexpected(route: request.route, status: 503)))
             default:
-                let body = await Self.collect(stream.body, upTo: 64 * 1024)
+                let body = await stream.collected(upTo: 64 * 1024)
                 throw SailJSON.refusal(HTTPResponse(status: stream.status, headers: stream.headers, body: body), route: request.route)
             }
-        }
-
-        private static let eventStream = "text/event-stream"
-
-        /// The media type `contentType` names, without its parameters, in lower case.
-        private static func mediaType(_ contentType: String?) -> String? {
-            contentType?.split(separator: ";").first?.trimmingCharacters(in: .whitespaces).lowercased()
-        }
-
-        /// `wait`, never negative and never longer than a stream or a server may ask for.
-        private static func bounded(_ wait: Duration) -> Duration {
-            Swift.min(Swift.max(wait, .zero), EventSource.longestReconnectionTime)
-        }
-
-        /// A refusal's body, read to its end or `limit` bytes, whichever comes first.
-        private static func collect(_ body: AsyncThrowingStream<[UInt8], any Error>, upTo limit: Int) async -> Data {
-            var data = Data()
-            do {
-                for try await chunk in body {
-                    data.append(contentsOf: chunk.prefix(limit - data.count))
-                    if data.count >= limit { break }
-                }
-            } catch {
-                return data
-            }
-            return data
         }
     }
 }

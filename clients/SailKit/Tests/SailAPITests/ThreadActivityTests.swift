@@ -9,7 +9,7 @@ import Testing
     }
 
     @Test func aThreadWithNoActivityIsReadWithoutAndWrittenBackWithout() async throws {
-        let read = try await page(try Exchange("channel-threads", in: "wire")).threads[0]
+        let read = try await page(try Exchange("channel-threads", in: "wire").altered(at: ["threads", 0, "activity"], to: nil)).threads[0]
         #expect(read.activity == nil)
         let written = try String(decoding: SailJSON.encode(read), as: UTF8.self)
         #expect(!written.contains("activity"))

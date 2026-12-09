@@ -109,6 +109,28 @@ actor AnsweringAll: Transport {
         #expect(error == .unreachable("GET /v1/projects") && told == 0)
     }
 
+    /// A sign-in the server answers 429 `rate_limited` is said in the server's words, decoded by the real path: it stays the refusal
+    /// every consumer has always had, with a `Retry-After` kept apart from what two refusals are.
+    @Test func aRateLimitedSignInSaysTheServersWords() throws {
+        let words = "Rate limit exceeded. Slow down and retry shortly."
+        let body = try JSONSerialization.data(withJSONObject: ["schema_version": 1, "error": ["code": "rate_limited", "message": words, "field_errors": [Any]()]] as [String: Any])
+        func answered(_ headers: [String: String]) -> SailError? {
+            do {
+                _ = try Endpoint.whoami.decode(HTTPResponse(status: 429, headers: headers, body: body))
+                return nil
+            } catch {
+                return error
+            }
+        }
+        let error = answered([:])
+        guard case let .refused(refusal)? = error else { Issue.record("\(String(describing: error))"); return }
+        #expect(refusal.code == .known(.rateLimited) && refusal.retryAfter == nil)
+        let said = AccountRefusal(try #require(error), at: try ControlPlane(address: "sail.standardapplied.com"), step: .signingIn)
+        #expect(said.lines(on: .mac).contains(words), "\(said.lines(on: .mac))")
+        guard case let .refused(waiting)? = answered(["retry-after": "7"]) else { Issue.record("no refusal"); return }
+        #expect(waiting.retryAfter == 7 && waiting != refusal)
+    }
+
     /// The check of who is signed in reads the ended sign-in as the welcome says it.
     @Test func theCheckReadsAnEndedSignInAsEnded() throws {
         let refusal = AccountRefusal(.signIn(.ended), at: try ControlPlane(address: "sail.standardapplied.com"), step: .asking)

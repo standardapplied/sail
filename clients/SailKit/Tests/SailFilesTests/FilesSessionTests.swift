@@ -127,6 +127,22 @@ import Testing
         #expect(desk.requests.count == 2 && heard.phases.contains { if case .reconnecting = $0 { true } else { false } })
     }
 
+    /// The cap on files connections as the API answers it, through the real client and its decoding: a 429 `rate_limited` is the
+    /// refusal the session says as `.limited`, and is not tried again on its own.
+    @Test func aTicketRefusedAs429RateLimitedByTheRealClientEndsLimited() async throws {
+        let words = "You have 16 files connections open; close one to open another."
+        let body = try JSONSerialization.data(withJSONObject: ["schema_version": 1, "error": ["code": "rate_limited", "message": words, "field_errors": [Any]()]] as [String: Any])
+        let server = RecordedServer([Exchange(method: "POST", path: "/v1/terminal/tickets", status: 429, body: body)])
+        let session = FilesSession(project: "harbor", workspace: "dock", door: .runner(SailClient(transport: server, token: "tok")), waits: Self.waits, timeout: Patience.answer) { _ in
+            try Task.checkCancellation()
+        }
+        let heard = Heard(session)
+        session.start()
+        defer { session.close() }
+        #expect(await heard.until { heard.phases.last == .limited(words) }, "\(heard.phases)")
+        #expect(await server.requests.count == 1)
+    }
+
     /// A files ticket the API refuses because the session ended is said in the line in the welcome's
     /// words, nothing of the server's, and nothing is tried again on its own.
     @Test(arguments: ["refusal-missing-bearer-token", "refusal-invalid-bearer-token"])

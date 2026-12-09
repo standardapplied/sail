@@ -87,7 +87,9 @@ extension Writer {
     private func store(_ thread: ChannelThread, at cursor: Cursor, perPerson: Bool, added: Bool) throws {
         if !perPerson, !added, try database.first(SQL.threadChannel, [.text(thread.id)], { $0.text(0) }) == nil { return }
         guard try !refused(thread: thread.id, channel: thread.channelID, at: cursor) else { return }
-        try database.run(SQL.putThread, thread.binds(at: cursor, perPerson: perPerson, person: person))
+        let first = !perPerson && added && thread.last.seq == 1
+        try database.run(SQL.putThread, thread.binds(at: cursor, perPerson: perPerson, person: person, newest: first ? Cursor(cursor.value + 1) : cursor))
+        if perPerson, thread.isUnread { try database.run(SQL.channelUnread, [.text(thread.channelID), Bind(cursor)]) }
         try applyHeard()
         touched(.thread(thread.id))
         touched(.threads(channel: thread.channelID))
@@ -99,6 +101,7 @@ extension Writer {
         let held = try database.first(SQL.threadChannel, [.text(id)]) { (channel: $0.text(0), cursor: $0.int(1)) }
         if let held, held.cursor > cursor.value { return }
         try database.run(SQL.failInThread, [.text(id), .text(Self.goneWords)])
+        try database.run(SQL.forgetOwedThread, [.text(id)])
         try dropThread(id)
         try bury(.thread, id, in: held?.channel ?? "", at: cursor)
         touched(.thread(id))
@@ -124,18 +127,20 @@ extension Writer {
     /// The person has read the channel as of `cursor`: it is no longer unread, and every thread of
     /// it whose newest message is true at that cursor or before is read through it. A message that
     /// came after was not read.
-    public func readChannel(_ id: String, at cursor: Cursor) throws {
-        try database.run(SQL.readChannel, [.text(id), Bind(cursor)])
+    ///
+    /// With `inclusive` the person read what was told at `cursor` too: a read of their own, up to the cursor they held.
+    public func readChannel(_ id: String, at cursor: Cursor, inclusive: Bool = false) throws {
+        let including = Bind(inclusive ? 1 : 0)
+        try database.run(SQL.readChannel, [.text(id), Bind(cursor), including])
         if try database.changed == 0 { try bury(.channelRead, id, in: "", at: cursor) }
-        try database.run(SQL.readChannelThreads, [.text(id), Bind(cursor)])
+        try database.run(SQL.readChannelThreads, [.text(id), Bind(cursor), including])
         touched(.channels)
         touched(.threads(channel: id))
     }
 
     /// Drop what a `reset` of the stream says may no longer be true, and refuse what was read
     /// before the reset's `cursor`. A thread reset also makes its channel's list unknown: the thread may
-    /// belong in it. The stream's `reset` of a thread names no channel (`{ thread_id }`), so when the
-    /// thread is not held every channel's list is made unknown.
+    /// belong in it, held or not.
     public func reset(_ scope: LocalCopy.Scope, at cursor: Cursor) throws {
         switch scope {
         case .all:
@@ -152,15 +157,13 @@ extension Writer {
             try bury(.channelReset, id, in: "", at: cursor)
             touched(.threads(channel: id))
             touched(.members(channel: id))
-        case let .thread(id):
-            let channel = try database.first(SQL.threadChannel, [.text(id)]) { $0.text(0) }
+        case let .thread(id, channel):
             try dropThread(id)
-            try bury(.threadReset, id, in: channel ?? "", at: cursor)
-            try database.run(SQL.forgetThreadLists, [channel.map { Bind.text($0) } ?? .null, Bind(cursor)])
+            try bury(.threadReset, id, in: channel, at: cursor)
+            try database.run(SQL.forgetThreadLists, [.text(channel), Bind(cursor)])
             try database.run(SQL.forgetWantedThread, [.text(id)])
-            if channel == nil { try database.run(SQL.forgetWantedAll) }
             touched(.thread(id))
-            if let channel { touched(.threads(channel: channel)) } else { touched(.everything) }
+            touched(.threads(channel: channel))
         }
     }
 }

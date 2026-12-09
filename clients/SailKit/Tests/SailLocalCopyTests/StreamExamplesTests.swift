@@ -5,7 +5,7 @@ import SailKitTestSupport
 @testable import SailLocalCopy
 import Testing
 
-/// The stream's recorded events of `Goldens/wire-next`, laid in the copy as the stream will: a
+/// The stream's recorded events of `Goldens/wire`, laid in the copy as the stream will: a
 /// shared event has no `last_read_seq` in its thread, a personal one has it.
 @MainActor
 @Suite struct StreamExamplesTests {
@@ -21,7 +21,7 @@ import Testing
     }
 
     private func heard(_ name: String) throws -> Heard {
-        let frame = try Goldens.object("wire-next/stream-\(name).json")
+        let frame = try Goldens.object("wire/stream-\(name).json")
         let data = try #require(frame["data"] as? [String: Any])
         let object = try #require(data["object"] as? [String: Any])
         return Heard(

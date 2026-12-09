@@ -9,7 +9,7 @@ set -euo pipefail
 # Both fail when a suite or a test started and never ended, read from the test library's own event
 # stream (scripts/ends).
 # `names` prints the exhaustive suites one a line, which the iOS lane runs the same way.
-readonly EXHAUSTIVE='SailWorkbenchTests.WholenessTests SailWorkbenchTests.ReviewPropertyTests SailEventsTests.EventStreamParserTests SailTerminalWireTests.FrameReaderTests SailVTTests.FixtureTests SailLocalCopyTests.LocalCopyModelTests SailLocalCopyTests.OpeningASeenThreadTests'
+readonly EXHAUSTIVE='SailWorkbenchTests.WholenessTests SailWorkbenchTests.ReviewPropertyTests SailEventsTests.EventStreamParserTests SailTerminalWireTests.FrameReaderTests SailVTTests.FixtureTests SailLocalCopyTests.LocalCopyModelTests SailLocalCopyTests.OpeningASeenThreadTests SailSyncTests.StreamModelTests'
 FILTER="^($(echo "$EXHAUSTIVE" | tr ' ' '|' | sed 's/\./\\./g'))/"
 readonly FILTER
 
@@ -39,6 +39,7 @@ case $1 in
     grep -q 'ReviewPropertyTests ran 20000 sequences' "$log"
     grep -q 'LocalCopyModelTests ran 500 seeds' "$log"
     grep -q 'OpeningASeenThreadTests filled 1000000 messages' "$log"
+    grep -q 'StreamModelTests ran 320 seeds' "$log"
     cuts=$(grep -oE 'EventStreamParserTests cut [^ ]+ at [0-9]+ of [0-9]+ offsets' "$log" | awk '$5 == $7' | wc -l)
     endings=$(grep -oE 'EventStreamParserTests ended [A-Z]+ at [0-9]+ of [0-9]+ offsets and in [0-9]+ of 500 seeded' "$log" | awk '$5 == $7 && $11 == 500' | wc -l)
     frames=$(grep -oE "FrameReaderTests (cut the host's frames at [0-9]+ of [0-9]+ offsets|read the host's frames in [0-9]+ of 500 seeded)" "$log" | awk '$7 == $9' | wc -l)

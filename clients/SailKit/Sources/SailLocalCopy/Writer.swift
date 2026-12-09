@@ -50,7 +50,7 @@ public final class Writer {
     }
 
     static func json(_ ids: [String]) -> Bind {
-        .text(ChannelThread.names(ids))
+        .text(Stored.json(ids))
     }
 
     /// The person and their channels, true at `cursor`. Another server, or another person on this
@@ -109,10 +109,18 @@ public final class Writer {
         touched(.channels)
     }
 
+    /// The channel's `unread` is `unread`, as it is after something true at `cursor`: a read of a thread, or the removal of one,
+    /// that no channel read tells. A value known at a later cursor stays.
+    public func setUnread(channel id: String, to unread: Bool, at cursor: Cursor) throws {
+        try database.run(SQL.setUnread, [.text(id), Bind(unread), Bind(cursor)])
+        touched(.channels)
+    }
+
     /// The channel and everything held under it is gone, as a `channel.removed` says, and what
     /// was read before `cursor` cannot bring it back. Messages unsent in it are marked so.
     public func removeChannel(_ id: String, at cursor: Cursor) throws {
         try database.run(SQL.failInChannel, [.text(id), .text(Self.goneWords)])
+        try database.run(SQL.forgetOwedChannel, [.text(id)])
         for thread in try database.rows(SQL.threadsInChannel, [.text(id)], { $0.text(0) }) {
             try dropThread(thread)
             try bury(.thread, thread, in: id, at: cursor)

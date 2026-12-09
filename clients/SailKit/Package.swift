@@ -46,6 +46,7 @@ let package = Package(
         .library(name: "SailChat", targets: ["SailChat"]),
         .library(name: "SailAccount", targets: ["SailAccount"]),
         .library(name: "SailLocalCopy", targets: ["SailLocalCopy"]),
+        .library(name: "SailSync", targets: ["SailSync"]),
         .library(name: "SailKitTestSupport", targets: ["SailKitTestSupport"]),
         .executable(name: "sail-term-probe", targets: ["sail-term-probe"]),
     ],
@@ -86,6 +87,7 @@ let package = Package(
             dependencies: ["SailAPI"] + (sqliteOnLinux ? [.target(name: "CSQLite", condition: .when(platforms: [.linux]))] : []),
             swiftSettings: localCopy
         ),
+        .target(name: "SailSync", dependencies: ["SailAPI", "SailEvents", "SailLocalCopy"], swiftSettings: localCopy),
         .executableTarget(
             name: "sail-term-probe",
             dependencies: ["SailAPI", "SailMeasures", "SailSurface", "SailTerminal", "SailVT", "SailWorkbench"],
@@ -105,6 +107,11 @@ let package = Package(
         .testTarget(
             name: "SailLocalCopyTests",
             dependencies: ["SailLocalCopy", "SailAPI", "SailKitTestSupport"],
+            swiftSettings: localCopy
+        ),
+        .testTarget(
+            name: "SailSyncTests",
+            dependencies: ["SailSync", "SailLocalCopy", "SailEvents", "SailAPI", "SailKitTestSupport"],
             swiftSettings: localCopy
         ),
         .testTarget(

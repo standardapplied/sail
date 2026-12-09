@@ -10,7 +10,7 @@ enum SQL {
             id TEXT PRIMARY KEY, name TEXT NOT NULL, agents_paused INTEGER NOT NULL, unread INTEGER NOT NULL,
             position INTEGER NOT NULL, cursor INTEGER NOT NULL, opened_at REAL NOT NULL DEFAULT 0,
             members_held INTEGER NOT NULL DEFAULT 0, members_cursor INTEGER NOT NULL DEFAULT 0,
-            unread_cursor INTEGER NOT NULL DEFAULT 0, read_cursor INTEGER NOT NULL DEFAULT 0, lists_after INTEGER NOT NULL DEFAULT 0, since INTEGER NOT NULL DEFAULT 0,
+            unread_cursor INTEGER NOT NULL DEFAULT 0, read_cursor INTEGER NOT NULL DEFAULT 0, read_through INTEGER NOT NULL DEFAULT -1, lists_after INTEGER NOT NULL DEFAULT 0, since INTEGER NOT NULL DEFAULT 0,
             threads_held INTEGER NOT NULL DEFAULT 0, threads_cursor INTEGER NOT NULL DEFAULT 0,
             threads_next TEXT, floor_rank INTEGER, floor_at REAL, floor_id TEXT
         ) WITHOUT ROWID
@@ -26,7 +26,7 @@ enum SQL {
             id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, client_id TEXT, title TEXT NOT NULL, visibility TEXT NOT NULL,
             owner TEXT NOT NULL, participants TEXT NOT NULL, last_seq INTEGER NOT NULL, last_author TEXT NOT NULL,
             last_text TEXT NOT NULL, last_at REAL NOT NULL, last_read_seq INTEGER NOT NULL, computer_kind TEXT NOT NULL,
-            computer_state TEXT NOT NULL, template_version TEXT, created_at REAL NOT NULL, cursor INTEGER NOT NULL,
+            computer_state TEXT NOT NULL, template_version TEXT, created_at REAL NOT NULL, cursor INTEGER NOT NULL, agent TEXT, turn TEXT,
             last_cursor INTEGER NOT NULL, line_cursor INTEGER NOT NULL, rank INTEGER NOT NULL, read_known INTEGER NOT NULL, heard_cursor INTEGER NOT NULL DEFAULT 0, read_cursor INTEGER NOT NULL DEFAULT 0, lo INTEGER, hi INTEGER, held_cursor INTEGER, opened_at REAL NOT NULL DEFAULT 0
         ) WITHOUT ROWID
         """,
@@ -34,7 +34,13 @@ enum SQL {
         """
         CREATE TABLE messages (
             thread_id TEXT NOT NULL, seq INTEGER NOT NULL, id TEXT NOT NULL, client_id TEXT, author TEXT NOT NULL,
-            at REAL NOT NULL, kind TEXT NOT NULL, text TEXT, cursor INTEGER NOT NULL, PRIMARY KEY (thread_id, seq)
+            at REAL NOT NULL, kind TEXT NOT NULL, text TEXT, cursor INTEGER NOT NULL, mentions TEXT, turn_id TEXT, steps TEXT,
+            clipped INTEGER, ask TEXT, answer TEXT, event INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (thread_id, seq)
+        ) WITHOUT ROWID
+        """,
+        """
+        CREATE TABLE owed (
+            kind TEXT NOT NULL, id TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (kind, id)
         ) WITHOUT ROWID
         """,
         """
@@ -47,7 +53,7 @@ enum SQL {
         """
         CREATE TABLE heard (
             thread_id TEXT PRIMARY KEY, cursor INTEGER NOT NULL, seq INTEGER NOT NULL DEFAULT 0, author TEXT NOT NULL DEFAULT '',
-            text TEXT NOT NULL DEFAULT '', at REAL NOT NULL DEFAULT 0, added_cursor INTEGER NOT NULL DEFAULT 0,
+            text TEXT, at REAL NOT NULL DEFAULT 0, added_cursor INTEGER NOT NULL DEFAULT 0,
             line_cursor INTEGER NOT NULL DEFAULT 0, read_through INTEGER NOT NULL DEFAULT 0, channel_id TEXT NOT NULL DEFAULT ''
         ) WITHOUT ROWID
         """,
@@ -63,7 +69,7 @@ enum SQL {
         """,
     ]
 
-    static let tables = ["outbox", "messages", "threads", "members", "channels", "meta", "gone", "heard", "wanted"]
+    static let tables = ["outbox", "owed", "messages", "threads", "members", "channels", "meta", "gone", "heard", "wanted"]
 
     static let format = "PRAGMA user_version"
     static let connection = ["PRAGMA journal_mode = WAL", "PRAGMA synchronous = NORMAL"]
@@ -106,15 +112,18 @@ enum SQL {
     static func newer(_ column: String, _ table: String) -> String {
         "CASE WHEN excluded.cursor > \(table).cursor THEN excluded.\(column) ELSE \(table).\(column) END"
     }
+    static let channelUnread = "UPDATE channels SET unread = 1, unread_cursor = ?2 WHERE id = ?1 AND ?2 > unread_cursor AND ?2 > read_cursor"
+    static let setUnread = "UPDATE channels SET unread = ?2, unread_cursor = ?3 WHERE id = ?1 AND ?3 >= unread_cursor"
     static let nextPosition = "SELECT COALESCE(MAX(position) + 1, 0) FROM channels"
     static let channelPosition = "SELECT position FROM channels WHERE id = ?1"
     static let openChannel = "UPDATE channels SET opened_at = MAX(opened_at, ?2) WHERE id = ?1"
     static let readChannel = """
-        UPDATE channels SET unread = CASE WHEN ?2 > unread_cursor THEN 0 ELSE unread END,
-            unread_cursor = MAX(unread_cursor, ?2), read_cursor = MAX(read_cursor, ?2) WHERE id = ?1
+        UPDATE channels SET unread = CASE WHEN ?2 + ?3 > unread_cursor THEN 0 ELSE unread END,
+            unread_cursor = MAX(unread_cursor, ?2), read_cursor = MAX(read_cursor, ?2),
+            read_through = CASE WHEN ?3 = 1 THEN MAX(read_through, ?2) ELSE read_through END WHERE id = ?1
         """
     static let readChannelThreads = """
-        UPDATE threads SET last_read_seq = MAX(last_read_seq, last_seq), read_known = 1 WHERE channel_id = ?1 AND last_cursor < ?2
+        UPDATE threads SET last_read_seq = MAX(last_read_seq, last_seq), read_known = 1 WHERE channel_id = ?1 AND last_cursor < ?2 + ?3
         """
 
     static let channelLists = """
@@ -159,19 +168,20 @@ enum SQL {
 
     static let threadColumns = """
         id, channel_id, client_id, title, visibility, owner, participants, last_seq, last_author, last_text, last_at,
-        last_read_seq, computer_kind, computer_state, template_version, created_at, cursor
+        last_read_seq, computer_kind, computer_state, template_version, created_at, cursor, agent, turn
         """
     static let thread = "SELECT \(threadColumns), rank, read_known FROM threads WHERE id = ?1"
     static let threadsOfChannel = """
         SELECT \(threadColumns), rank, read_known FROM threads WHERE channel_id = ?1 AND (rank, last_at, id) >= (?5, ?2, ?3)
         ORDER BY rank DESC, last_at DESC, id DESC LIMIT ?4
         """
-    static let threadFields = ["channel_id", "client_id", "title", "visibility", "owner", "participants", "computer_kind", "computer_state", "template_version", "created_at"]
+    static let threadFields = ["channel_id", "client_id", "title", "visibility", "owner", "participants", "computer_kind", "computer_state", "template_version", "created_at", "agent", "turn"]
     /// Whether a `last` true at cursor `?` is at or before the read of its channel.
     static func readThrough(_ cursor: String, channel: String) -> String {
         """
-        \(cursor) < MAX(COALESCE((SELECT read_cursor FROM channels WHERE id = \(channel)), 0),
+        (\(cursor) < MAX(COALESCE((SELECT read_cursor FROM channels WHERE id = \(channel)), 0),
             COALESCE((SELECT cursor FROM gone WHERE kind = '\(Gone.channelRead.rawValue)' AND id = \(channel)), 0))
+            OR \(cursor) <= COALESCE((SELECT read_through FROM channels WHERE id = \(channel)), -1))
         """
     }
 
@@ -181,8 +191,8 @@ enum SQL {
     static let putThread = """
         INSERT INTO threads (\(threadColumns), last_cursor, line_cursor, rank, read_known, read_cursor)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11,
-            MAX(?12, CASE WHEN \(readThrough("?17", channel: "?2")) THEN ?8 ELSE 0 END),
-            ?13, ?14, ?15, ?16, ?17, ?17, ?17, ?18, ?19, CASE WHEN ?19 THEN ?17 ELSE 0 END)
+            MAX(?12, CASE WHEN \(readThrough("?22", channel: "?2")) THEN ?8 ELSE 0 END),
+            ?13, ?14, ?15, ?16, ?17, ?20, ?21, ?22, ?22, ?18, ?19, CASE WHEN ?19 THEN ?17 ELSE 0 END)
         ON CONFLICT (id) DO UPDATE SET \(threadFields.map { "\($0) = \(newer($0, "threads"))" }.joined(separator: ", ")),
             last_author = CASE WHEN \(lastWins) THEN excluded.last_author ELSE threads.last_author END,
             last_text = CASE WHEN \(lastWins) THEN excluded.last_text ELSE threads.last_text END,
@@ -233,14 +243,15 @@ enum SQL {
     static let heldThreads = "SELECT id, opened_at, hi - lo + 1 FROM threads WHERE lo IS NOT NULL"
     static let openedChannels = "SELECT id, opened_at FROM channels WHERE threads_held = 1"
 
-    static let messageColumns = "id, client_id, thread_id, seq, author, at, kind, text, cursor"
+    static let messageColumns = "id, client_id, thread_id, seq, author, at, kind, text, cursor, mentions, turn_id, steps, clipped, ask, answer, event"
     static let newestMessages = """
         SELECT \(messageColumns) FROM messages WHERE thread_id = ?1 AND seq < ?2 ORDER BY seq DESC LIMIT ?3
         """
     static let putMessage = """
-        INSERT INTO messages (\(messageColumns)) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        INSERT INTO messages (\(messageColumns)) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
         ON CONFLICT (thread_id, seq) DO UPDATE SET id = excluded.id, client_id = excluded.client_id, author = excluded.author,
-            at = excluded.at, kind = excluded.kind, text = excluded.text, cursor = excluded.cursor
+            at = excluded.at, kind = excluded.kind, text = excluded.text, cursor = excluded.cursor, mentions = excluded.mentions, turn_id = excluded.turn_id, steps = excluded.steps,
+            clipped = excluded.clipped, ask = excluded.ask, answer = excluded.answer, event = excluded.event
         WHERE excluded.cursor > messages.cursor
         """
     static let clearMessages = "DELETE FROM messages WHERE thread_id = ?1"
@@ -258,6 +269,14 @@ enum SQL {
 
     static let send = "INSERT INTO outbox (client_id, thread_id, text, delivery, at) VALUES (?1, ?2, ?3, ?4, ?5)"
     static let pending = "SELECT client_id, thread_id, text, delivery, at, failure FROM outbox WHERE thread_id = ?1 ORDER BY rowid"
+    static let owe = "INSERT INTO owed (kind, id, seq) VALUES (?1, ?2, ?3) ON CONFLICT (kind, id) DO UPDATE SET seq = MAX(owed.seq, excluded.seq)"
+    static let turnThreads = "SELECT id FROM threads WHERE turn IS NOT NULL ORDER BY id"
+    static let owedAmount = "SELECT seq FROM owed WHERE kind = ?1 AND id = ?2"
+    static let owedAll = "SELECT kind, id, seq FROM owed ORDER BY kind, id"
+    static let settle = "DELETE FROM owed WHERE kind = ?1 AND id = ?2 AND seq <= ?3"
+    static let forgetOwedThread = "DELETE FROM owed WHERE kind = 'thread' AND id = ?1"
+    static let forgetOwedChannel = "DELETE FROM owed WHERE kind = 'channel' AND id = ?1 OR (kind = 'thread' AND id IN (SELECT id FROM threads WHERE channel_id = ?1))"
+    static let unsent = "SELECT client_id, thread_id, text, delivery, at, failure FROM outbox WHERE failure IS NULL ORDER BY rowid"
     static let fail = "UPDATE outbox SET failure = ?2 WHERE client_id = ?1"
     static let failInThread = "UPDATE outbox SET failure = ?2 WHERE thread_id = ?1 AND failure IS NULL"
     static let failInChannel = """
@@ -277,7 +296,7 @@ enum SQL {
             UNION ALL SELECT MIN(held_cursor) FROM threads WHERE lo IS NOT NULL
         )
         """
-    static let wipe = tables.filter { $0 != "meta" && $0 != "outbox" }.map { "DELETE FROM \($0)" } + ["DELETE FROM meta WHERE key = 'cursor'"]
+    static let wipe = tables.filter { $0 != "meta" && $0 != "outbox" && $0 != "owed" }.map { "DELETE FROM \($0)" } + ["DELETE FROM meta WHERE key = 'cursor'"]
     static let wipeAll = tables.map { "DELETE FROM \($0)" }
 
     static let putGone = """
@@ -313,7 +332,7 @@ enum SQL {
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, CASE WHEN ?7 THEN ?2 ELSE 0 END, ?2, ?8)
         ON CONFLICT (thread_id) DO UPDATE SET
             author = CASE WHEN \(heardLine) THEN excluded.author ELSE heard.author END,
-            text = CASE WHEN \(heardLine) THEN excluded.text ELSE heard.text END,
+            text = CASE WHEN \(heardLine) THEN COALESCE(excluded.text, heard.text) ELSE heard.text END,
             at = CASE WHEN \(heardLine) THEN excluded.at ELSE heard.at END,
             line_cursor = CASE WHEN \(heardLine) THEN excluded.line_cursor ELSE heard.line_cursor END,
             channel_id = CASE WHEN excluded.channel_id <> '' THEN excluded.channel_id ELSE heard.channel_id END,
@@ -336,7 +355,7 @@ enum SQL {
     static let applyHeard = """
         UPDATE threads SET
             last_author = CASE WHEN \(heardWins) THEN heard.author ELSE threads.last_author END,
-            last_text = CASE WHEN \(heardWins) THEN heard.text ELSE threads.last_text END,
+            last_text = CASE WHEN \(heardWins) THEN COALESCE(heard.text, threads.last_text) ELSE threads.last_text END,
             last_at = CASE WHEN \(heardWins) THEN heard.at ELSE threads.last_at END,
             line_cursor = CASE WHEN \(heardWins) THEN heard.line_cursor ELSE threads.line_cursor END,
             last_cursor = CASE WHEN heard.seq > threads.last_seq THEN CASE WHEN heard.added_cursor > 0 THEN heard.added_cursor ELSE heard.line_cursor END
@@ -359,7 +378,6 @@ enum SQL {
     static let wantedIn = "SELECT thread_id FROM wanted WHERE channel_id = ?1 ORDER BY cursor DESC, thread_id"
     static let forgetWanted = "DELETE FROM wanted WHERE thread_id IN (SELECT id FROM threads)"
     static let forgetWantedIn = "DELETE FROM wanted WHERE channel_id = ?1 AND cursor <= ?2"
-    static let forgetWantedAll = "DELETE FROM wanted"
     static let forgetWantedThread = "DELETE FROM wanted WHERE thread_id = ?1"
     static let pruneWantedCut = "SELECT cursor FROM wanted ORDER BY cursor DESC LIMIT 1 OFFSET ?1"
     static let pruneWanted = "DELETE FROM wanted WHERE cursor <= ?1"

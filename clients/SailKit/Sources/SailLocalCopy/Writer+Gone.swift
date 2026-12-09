@@ -28,8 +28,8 @@ extension Writer {
     /// leaves a mark that refuses an older read of what is not held.
     func hear(_ thread: String, _ message: ChannelMessage?, in channel: String? = nil, moved: Bool, readThrough: Int = 0, at cursor: Cursor) throws {
         if let message {
-            let preview = Self.preview(of: message.text) ?? ""
-            try database.run(SQL.hear, [.text(thread), Bind(cursor), .int(message.seq), .text(message.author), .text(preview), Bind(message.at), Bind(moved), .text(channel ?? "")])
+            let preview = Self.preview(of: message.text)
+            try database.run(SQL.hear, [.text(thread), Bind(cursor), .int(message.seq), .text(message.author), Bind(preview), Bind(message.at), Bind(moved), .text(channel ?? "")])
         } else {
             try database.run(SQL.hearRead, [.text(thread), Bind(cursor), .int(readThrough)])
         }
