@@ -4601,11 +4601,19 @@ ticket for the person's own running workspace. The control plane carries no byte
   to be in place yet; …", without "yet" once it has ended, when none was said), and the kit offers
   none of it again (`DropLandingTest`: `aStageThatLostMoreItemsThanItsLandingSaidIsAnsweredUnsure`,
   `aCutLandingWhoseStageCannotBeCountedSaysTheRestMayBeInPlace`). One that put nothing in place is
-  refused, nothing added. Once it said every name it lets go of the write lock, so the folder's
-  filesystem is synced once (`sync -f`) under no lock, bounded by the bytes it landed:
-  `Drops.flush`, 10 s plus 10 s per GiB, at most 5 minutes (the fleet measured 6.1 s after 1 GiB).
-  **`DropLanded` promises the items are in place under the names it gives and that `sync -f` of
-  their filesystem returned with status 0: they are on disk.** A flush that fails or is cut at its
+  refused, nothing added. Once it said every name it lets go of the write lock, so what it landed
+  is synced under no lock, and nothing else on the filesystem is waited for: `fsync` (coreutils'
+  `sync FILE…`) of every file it landed, which saves its bytes, of every folder it landed, which
+  saves the entries in it, and last of the folder they were renamed into, which saves their names
+  there, the rename of each top-level item being that folder's entry. A link is never opened, and
+  is saved as an entry of its folder. The paths reach `find` and `sync` through `xargs`, a command
+  line's worth at a time, so no count of items is too many (`FileScripts.SAVE_LANDED`). It is
+  bounded by the bytes it landed: `Drops.flush`, 10 s plus 10 s per GiB, at most 5 minutes; on a
+  builder's ZFS the flush took 3 ms for an empty file, half a second for 1 GiB, 0.7 s for 10,000
+  files and up to 3 s for 100,000, where `sync -f` of the filesystem took 2 to 10 s for any of
+  them, as it waits for everything written to the pool.
+  **`DropLanded` promises the items are in place under the names it gives and that each of those
+  syncs returned with status 0: they are on disk.** A flush that fails or is cut at its
   bound is answered `DropInPlace` of kind `unflushed` (logged `sync=cut`), the items in place and
   the disk not saying it saved them, never landed and never "nothing was added". The bound covers
   the sync alone: the run says `synced` once it returned, then removes its stage; a removal cut at
@@ -4642,6 +4650,10 @@ ticket for the person's own running workspace. The control plane carries no byte
   `aLandingWhoseSyncOutlastsItsFlushBoundIsAnsweredInPlaceButNotSaved`,
   `aLandingWhoseSyncFailsIsAnsweredInPlaceButNotSaved`,
   `aLandingsFlushBoundGrowsWithItsBytesUpToFiveMinutes`,
+  `DropLandingSyncTest.aLandingSyncsEachFileAndFolderItLandedAndTheFolderTheyLandedIn`,
+  `DropLandingSyncTest.aLandingOfTenThousandFilesSyncsEachACommandLinesWorthAtATime`,
+  `DropLandingSyncTest.aLandingOfMoreNamesThanACommandLineHoldsSyncsEach`,
+  `DropLandingSyncTest.aLandingThatCouldNotSyncOrWalkWhatItLandedIsNotLanded`,
   `aLandingHungBeforeItsLastItemIsEndedAtItsBoundAndRefusedNamingWhatIsInPlace`,
   `aLandingCutBeforeTheRenameItSaidNamesOnlyWhatIsInPlace`, `aLandingCutBeforeAnyItemAddsNothing`,
   `aLandingCutBetweenItsLastItemsRenameAndItsNameCountsThatItemInPlace`,

@@ -1953,7 +1953,8 @@ else:
 
 # Run as root on the box holding WORKSPACE: how fast bytes pass each stage a drop goes through
 # there, with no network: incus exec's input into cat, into tar -x of one 1 GiB file and of 10,000
-# files of 4 KiB in 400 folders (each then synced once and hashed by sha256sum where it landed), and
+# files of 4 KiB in 400 folders (each file and folder then synced, as a landing syncs what it landed,
+# and hashed by sha256sum where it landed), and
 # OpenSSL's SHA-256 on the box. Each script prints the time after each of its stages.
 readonly DROP_STAGES='import hashlib, os, subprocess, sys, tarfile, tempfile, time
 workspace = sys.argv[1]
@@ -1969,7 +1970,7 @@ def rate(size, start, end):
     return "%.0f MB/s (%.0f ms)" % (size / ((end - start) / 1e9) / 1e6, (end - start) / 1e6)
 def took(start, end):
     return "%.0f ms" % ((end - start) / 1e6)
-LAND = "d=$(mktemp -d /home/dev/.sail-drop-stagesXXXXXXXX); tar -x -f - -C \"$d\" --no-same-owner --no-same-permissions; date +%s%N; sync -f \"$d\"; date +%s%N; find \"$d\" -type f -print0 | xargs -0 sha256sum > /dev/null; date +%s%N; rm -rf \"$d\""
+LAND = "d=$(mktemp -d /home/dev/.sail-drop-stagesXXXXXXXX); tar -x -f - -C \"$d\" --no-same-owner --no-same-permissions; date +%s%N; find \"$d\" \\( -type f -o -type d \\) -print0 | xargs -0 sync --; date +%s%N; find \"$d\" -type f -print0 | xargs -0 sha256sum > /dev/null; date +%s%N; rm -rf \"$d\""
 with open("/proc/cpuinfo") as cpu:
     info = cpu.read()
 model = [line.split(": ", 1)[1] for line in info.splitlines() if line.startswith("model name")][0]
@@ -1989,7 +1990,7 @@ print("incus exec input into cat: %s" % rate(GIB, start, end))
 with tarfile.open(os.path.join(work, "big.tar"), "w", format=tarfile.PAX_FORMAT) as tar:
     tar.add(big, arcname="big")
 start, extracted, synced, summed = inside(LAND, os.path.join(work, "big.tar"))
-print("one 1 GiB file: into tar -x %s, then sync -f %s, then sha256sum %s; whole %s; tar -x and sync %s" % (rate(GIB, start, extracted), took(extracted, synced), took(synced, summed), rate(GIB, start, summed), rate(GIB, start, synced)))
+print("one 1 GiB file: into tar -x %s, then the sync of each file and folder %s, then sha256sum %s; whole %s; tar -x and sync %s" % (rate(GIB, start, extracted), took(extracted, synced), took(synced, summed), rate(GIB, start, summed), rate(GIB, start, synced)))
 print("exact one=%r" % (GIB / ((synced - start) / 1e9) / 1e6))
 small = os.path.join(work, "small")
 for folder in range(400):
@@ -2000,7 +2001,7 @@ for folder in range(400):
 with tarfile.open(os.path.join(work, "small.tar"), "w", format=tarfile.PAX_FORMAT) as tar:
     tar.add(small, arcname="small")
 start, extracted, synced, summed = inside(LAND, os.path.join(work, "small.tar"))
-print("10,000 files of 4 KiB: into tar -x %s, then sync -f %s, then sha256sum %s; whole %s; tar -x and sync %s" % (took(start, extracted), took(extracted, synced), took(synced, summed), took(start, summed), took(start, synced)))
+print("10,000 files of 4 KiB: into tar -x %s, then the sync of each file and folder %s, then sha256sum %s; whole %s; tar -x and sync %s" % (took(start, extracted), took(extracted, synced), took(synced, summed), took(start, summed), took(start, synced)))
 print("exact many=%r" % ((synced - start) / 1e6))
 subprocess.run(["rm", "-rf", work], check=True)'
 

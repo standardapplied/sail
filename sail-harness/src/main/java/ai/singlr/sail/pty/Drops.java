@@ -47,8 +47,10 @@ final class Drops {
 
   /**
    * A landing's flush bound, {@link #flush}: this, then {@link #FLUSH_PER_GIB} for each GiB it
-   * landed, at most {@link #FLUSH_MOST}. The fleet measured 6.1 s for {@code sync -f} after a 1 GiB
-   * {@code tar -x}, so a healthy flush is never cut and only a frozen disk meets it.
+   * landed, at most {@link #FLUSH_MOST}. The flush syncs what the landing landed and nothing else
+   * ({@link FileScripts#DROP_LAND}): on a builder's ZFS it took 3 ms for an empty file, half a
+   * second for 1 GiB, 0.7 s for 10,000 files and up to 3 s for 100,000, so a healthy disk is well
+   * inside it and what others write to the same disk is not counted against a drop.
    */
   static final Duration FLUSH_BASE = Duration.ofSeconds(10);
 

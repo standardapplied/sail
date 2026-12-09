@@ -69,15 +69,18 @@ final class DropBench {
   /** How the stage's run holds its stage once it is staged, until the host lets it go. */
   static final String HOLDING = "while printf '\\0' 2>/dev/null; do sleep 1; done";
 
-  /** The landing's sync, which a test holds the landing at once it said every name. */
-  static final String SYNC = "sync -f -- \"$dir\" 2>/dev/null";
+  /**
+   * The landing's sync of what it landed, which a test holds the landing at once it said every
+   * name.
+   */
+  static final String SYNC = "save_landed 2>/dev/null";
 
   /**
    * The landing {@code script} with its sync left out, for a test of the host itself, whose flush
    * bound runs on the real clock: a disk slow to sync never cuts its landings.
    */
   static String unsynced(String script) {
-    assertTrue(script.contains(SYNC), "the landing syncs its folder's disk");
+    assertTrue(script.contains(SYNC), "the landing syncs what it landed");
     return script.replace(SYNC, ":");
   }
 

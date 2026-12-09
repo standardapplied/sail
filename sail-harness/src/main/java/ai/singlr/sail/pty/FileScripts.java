@@ -861,6 +861,25 @@ final class FileScripts {
               .formatted(SAVING);
 
   /**
+   * Saves what a landing landed, {@code save_landed}: {@code fsync} of every file and every folder
+   * under the paths in {@code landed}, those paths among them, a link never followed nor opened,
+   * then of {@code dir}, the folder they were renamed into, whose entry for each is the rename
+   * itself. Nothing else on the filesystem is waited for, so what other processes wrote there costs
+   * a landing nothing. The paths reach {@code find} and {@code sync} through {@code xargs}, a
+   * command line's worth at a time, so no count of items or length of names is too many for one; it
+   * fails when any path could not be walked or synced.
+   */
+  private static final String SAVE_LANDED =
+      """
+      save_landed() (
+        set -o pipefail
+        { printf '%s\\0' "${landed[@]}" \\
+            | xargs -0 -r sh -c 'exec find "$@" \\( -type f -o -type d \\) -print0' find \\
+            && printf '%s\\0' "$dir"; } | xargs -0 -r sync --
+      )
+      """;
+
+  /**
    * Lands a staged drop: the folder, its stage and then each top-level item's name read on standard
    * input. It works in the stage's {@code d}, entered only when it is that folder itself, never a
    * link in its place, and holds the stage open while it renames, as a save holds its temporary, so
@@ -872,13 +891,14 @@ final class FileScripts {
    * each rename it prints the name it is about to take, and once the item is in place an empty
    * field, so an item cut between the two is known by the name it has; it ends at its first
    * failure, the rest left in the stage, with {@link #EXISTS} when every name an item may take is
-   * taken. Once the last name is said it lets go of the stage, syncs the folder's filesystem once
-   * and says {@code synced}, or ends when the sync fails, then removes the stage, which nothing
-   * waits for.
+   * taken. Once the last name is said it lets go of the stage, saves what it landed ({@link
+   * #SAVE_LANDED}) and says {@code synced}, or ends when that fails, then removes the stage, which
+   * nothing waits for.
    */
   static final String DROP_LAND =
       RESOLVE
           + BESIDE
+          + SAVE_LANDED
           + """
           IFS= read -r -d '' path || exit 1
           IFS= read -r -d '' stage || exit 1
@@ -887,6 +907,7 @@ final class FileScripts {
           dir=$at
           case $stage in "$dir"/%1$s) ;; *) exit 1 ;; esac
           cd -P -- "$stage/d" 2>/dev/null && [ "$PWD" = "$stage/d" ] && exec 5< .. || exit 1
+          landed=()
           while IFS= read -r -d '' name; do
             there "$name" || exit 1
             final=$name n=1
@@ -897,9 +918,10 @@ final class FileScripts {
               beside "$name" "$n" "$name" || exit 40
             done
             printf '\\0'
+            landed+=("$dir/$final")
           done
           exec 5<&-
-          sync -f -- "$dir" 2>/dev/null || exit 1
+          save_landed 2>/dev/null || exit 1
           printf 'synced\\0'
           cd / && rm -rf --one-file-system -- "$stage"
           exit 0
