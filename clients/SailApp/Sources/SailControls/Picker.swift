@@ -160,6 +160,12 @@ package final class Picker: NSObject {
         return room >= leastHeight ? (side, min(needed, room)) : nil
     }
 
+    /// The box's size where the room shows all of `list`: its rows' width inside its padding,
+    /// between ``least`` and ``most``, or `width` where it is given one; and its resting height.
+    package static func size(of list: PickerList, width: Double? = nil) -> NSSize {
+        NSSize(width: width ?? min(max(list.fittingWidth + 2 * Popover.padding, least), most), height: list.restingHeight + 2 * Popover.padding)
+    }
+
     /// The box on screen: `gap` from `anchor` on the side ``hang(_:preferring:over:under:)`` says,
     /// its leading edge on the anchor's (its trailing one, ``trailing``), inside the content of
     /// `window` by `margin`; nil where
@@ -169,9 +175,9 @@ package final class Picker: NSObject {
         let opener = own.convertToScreen(anchor.convert(anchor.alignmentRect(forFrame: anchor.bounds), to: nil))
         let within = window.convertToScreen(window.contentLayoutRect).insetBy(dx: Self.margin, dy: Self.margin)
         let over = Double(within.maxY - opener.maxY) - Self.gap, under = Double(opener.minY - within.minY) - Self.gap
-        guard let (hung, height) = Self.hang(list.restingHeight + 2 * Popover.padding, preferring: side, over: over, under: under) else { return nil }
-        let fitting = width ?? min(max(list.fittingWidth + 2 * Popover.padding, Self.least), Self.most)
-        let width = min(fitting, Double(within.width))
+        let fitting = Self.size(of: list, width: width)
+        guard let (hung, height) = Self.hang(Double(fitting.height), preferring: side, over: over, under: under) else { return nil }
+        let width = min(Double(fitting.width), Double(within.width))
         let fromTheRight = (anchor.userInterfaceLayoutDirection == .rightToLeft) != trailing
         let leading = fromTheRight ? Double(opener.maxX) - width : Double(opener.minX)
         let y = hung == .over ? Double(opener.maxY) + Self.gap : Double(opener.minY) - Self.gap - height

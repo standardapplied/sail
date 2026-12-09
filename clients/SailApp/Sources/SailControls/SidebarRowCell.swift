@@ -2,8 +2,9 @@ import AppKit
 import SailLook
 
 /// A project's tile (`TilePaint`): its lower-case initial in mono, or its icon, in an outlined well,
-/// 20 pt square; the chosen project's in full ink. A bare one is its icon alone, 15 pt, in no well,
-/// as a workspace of this Mac's leads its row; a quiet one is in the tertiary ink, as a gone one's.
+/// 20 pt square; the chosen project's in full ink. A bare one is in no well: its icon alone, 15 pt,
+/// as a workspace of this Mac's or This Mac leads its row, or its initial alone, as a channel's
+/// `#` does; a quiet one is in the tertiary ink, as a gone one's.
 @MainActor
 public final class Tile: NSView {
     static let bareIcon = 15.0
@@ -52,7 +53,7 @@ public final class Tile: NSView {
             let inset = (TilePaint.side - Self.bareIcon) / 2
             return Draw.icon(icon, in: NSRect(x: inset, y: inset, width: Self.bareIcon, height: Self.bareIcon), ink: ink)
         }
-        Draw.box(bounds, radius: TilePaint.radius, fill: paint.fill, edge: paint.ring)
+        if !bare { Draw.box(bounds, radius: TilePaint.radius, fill: paint.fill, edge: paint.ring) }
         if let icon {
             let inset = (TilePaint.side - TilePaint.icon) / 2
             return Draw.icon(icon, in: NSRect(x: inset, y: inset, width: TilePaint.icon, height: TilePaint.icon), ink: ink)
@@ -74,9 +75,11 @@ public final class Tile: NSView {
 /// has one), a workspace's state mark, or nothing before quiet words; the
 /// name: a project's in medium ink (the secondary ink while what the panel shows is stale, as the
 /// design's stale frame draws it), a workspace's in regular ink, cut in its middle with its tooltip
-/// whole, each semibold while chosen or under the pointer; quiet words in 12 pt tertiary ink; and at
+/// whole, a place's as ``ChannelRow`` says, cut at its end with its tooltip whole, each semibold
+/// while chosen or under the pointer; quiet words in 12 pt tertiary ink; and at
 /// the trailing edge a workspace's state or the template's in words when not ready, or its +, one
-/// at a time; a note it was given (Not found, Removing) stays, 7 pt before the +. The + is the row's
+/// at a time; a note it was given (Not found, Removing, Agents paused) stays whole, the name cut
+/// first, 7 pt before the +. The + is the row's
 /// under the pointer, else the chosen row's, and drawn pressed, shown whatever the pointer does,
 /// while what it opened is open (``held``).
 @MainActor
@@ -88,6 +91,9 @@ public final class SidebarRowCell: NSView {
         /// glyph and name in the tertiary ink (its folder gone).
         case glyph(LineIcon, quiet: Bool = false)
         case state(RunState)
+        /// A place the person works in: a channel, its `#`, or This Mac, its laptop, each a bare
+        /// tile.
+        case channel(ChannelRow)
         /// Nothing: the row is quiet words.
         case words
     }
@@ -156,6 +162,7 @@ public final class SidebarRowCell: NSView {
         switch lead {
         case let .tile(icon): tile = Tile(name, icon: icon, look: look, mono: mono)
         case let .glyph(icon, quiet): tile = Tile(name, icon: icon, bare: true, quiet: quiet, look: look, mono: mono)
+        case let .channel(row): tile = Tile(ChannelRow.sign, icon: row.icon, bare: true, look: look, mono: mono)
         case .state, .words: tile = nil
         }
         let stated = if case .state = lead { true } else { false }
@@ -176,7 +183,7 @@ public final class SidebarRowCell: NSView {
         label.lineBreakMode = lead.cutInTheMiddle ? .byTruncatingMiddle : .byTruncatingTail
         label.maximumNumberOfLines = 1
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        if lead.cutInTheMiddle { label.tipWhenCut(name) }
+        if lead.saysWhenCut { label.tipWhenCut(name) }
         let leading: NSView? = tile.map { $0 as NSView } ?? square
         let ends: [NSView] = [self.note, self.plus].compactMap { $0 }
         let views: [NSView] = [disclosure, leading, label].compactMap { $0 } + ends
@@ -184,7 +191,7 @@ public final class SidebarRowCell: NSView {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
-        let start = indent + RowStyle.disclosure + RowStyle.gap
+        let start = indent + (lead.keepsDisclosureSlot ? RowStyle.disclosure + RowStyle.gap : 0)
         var constraints = [label.centerYAnchor.constraint(equalTo: centerYAnchor), heightAnchor.constraint(equalToConstant: TilePaint.side)]
         if let disclosure {
             constraints += [
@@ -264,6 +271,8 @@ public final class SidebarRowCell: NSView {
             words = Draw.text(name, .interface(strong ? .labelStrong : .label.weighted(.medium)), ink).cut(.byTruncatingTail)
         case .state:
             words = Draw.text(name, .interface(strong ? .labelStrong : .label), look.text).cut(.byTruncatingMiddle)
+        case let .channel(row):
+            words = Draw.text(name, .interface(row.style(strong: strong)), row.ink(strong: strong, look: look)).cut(.byTruncatingTail)
         case .words:
             words = Draw.text(name, .interface(.small), look.textTertiary).cut(.byTruncatingTail)
         }
@@ -281,6 +290,32 @@ extension SidebarRowCell.Lead {
     /// A workspace's name yields in its middle, as a host does: its two ends tell workspaces apart.
     var cutInTheMiddle: Bool {
         if case .state = self { true } else { false }
+    }
+
+    /// A place never opens, so its row keeps no disclosure slot: its sign stands at the row's inset.
+    var keepsDisclosureSlot: Bool {
+        if case .channel = self { false } else { true }
+    }
+
+    /// Its name is said whole on hover while it is cut: a workspace's, and a place's.
+    var saysWhenCut: Bool {
+        switch self {
+        case .state, .channel: true
+        case .tile, .glyph, .words: false
+        }
+    }
+}
+
+extension SidebarRowCell {
+    /// A place's row (``ChannelRow``): its sign or icon, its name, and its agents paused said at
+    /// its end.
+    public static func channel(_ row: ChannelRow, look: Look, mono: LabelFont) -> SidebarRowCell {
+        SidebarRowCell(row.name, lead: .channel(row), note: row.note, look: look, mono: mono)
+    }
+
+    /// The sidebar's item for a place, as `id`.
+    public static func item(id: String, _ row: ChannelRow, look: Look, mono: LabelFont) -> SailList.Item {
+        SailList.Item(id: id, name: row.name, voice: row.name, content: channel(row, look: look, mono: mono))
     }
 }
 
