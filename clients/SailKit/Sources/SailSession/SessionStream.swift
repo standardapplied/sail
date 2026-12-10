@@ -51,6 +51,7 @@ extension SessionStore {
         members = [:]
         next = [:]
         listsAt = [:]
+        recent = [:]
         if let channel = openChannel {
             do throws(SailError) {
                 let (read, at) = try await readChannel(channel)
@@ -162,7 +163,7 @@ extension SessionStore {
         switch change.type {
         case "channel.added", "channel.changed":
             let channel = try change.object(Channel.self)
-            if fresh(&meAt, change.id) { place(channel) }
+            if fresh(&meAt, change.id, channel.id) { place(channel) }
             return .me
         case "channel.removed":
             guard let id = change.channelID, fresh(&meAt, change.id) else { return [] }
@@ -171,6 +172,7 @@ extension SessionStore {
             members[id] = nil
             next[id] = nil
             listsAt[id] = nil
+            recent = recent.filter { $0.value.thread.channelID != id }
             if openChannel == id { openChannel = nil }
             if thread?.channelID == id { show(thread: nil) }
         case "thread.added", "thread.changed", "thread.read":
@@ -186,10 +188,14 @@ extension SessionStore {
         return .held
     }
 
-    /// Whether what is held at `held` is older than `cursor`; if it is, it is now true at it.
-    func fresh(_ held: inout Cursor?, _ cursor: Cursor) -> Bool {
+    /// Whether a change at `cursor` is news to the piece held at `held` and to its `object`, a thread or a channel, when one is named.
+    /// An event newer than the piece moves it, and changes the object unless a command's answer at or above it set it; a command's
+    /// `answer` newer than the piece moves nothing and is kept as the object's (the class's rule).
+    func fresh(_ held: inout Cursor?, _ cursor: Cursor, _ object: String? = nil, answer: Bool = false) -> Bool {
         guard let at = held, cursor > at else { return false }
-        held = cursor
+        if !answer { held = cursor }
+        if let floor = object.flatMap({ answeredAt[$0] }), answer ? cursor < floor : cursor <= floor { return false }
+        if answer, let object { answeredAt[object] = cursor }
         return true
     }
 
@@ -199,22 +205,25 @@ extension SessionStore {
         self.me = me.replacing(held == nil ? me.channels + [channel] : me.channels.map { $0.id == channel.id ? channel.marked(channel.unread ?? held?.unread) : $0 })
     }
 
-    /// A thread as the server tells it now: a row held is replaced, and a new one is added only when the thread was added.
-    func place(_ thread: ChannelThread, at cursor: Cursor, adds: Bool = false) {
+    /// A thread as the server tells it now: a row held is replaced, and a new one is added only when the thread was added, in place of
+    /// the person's own row for it while it was being started.
+    func place(_ thread: ChannelThread, at cursor: Cursor, adds: Bool = false, answer: Bool = false) {
+        if adds { pending.removeAll { $0.clientID == thread.clientID } }
         let list = threads[thread.channelID] ?? []
         let held = list.first { $0.id == thread.id }
-        if held != nil || adds, fresh(&listsAt[thread.channelID], cursor) {
+        if held != nil || adds, fresh(&listsAt[thread.channelID], cursor, thread.id, answer: answer) {
             threads[thread.channelID] = (list.filter { $0.id != thread.id } + [thread.keeping(held)]).sorted(by: Self.newest)
         }
-        if openThread == thread.id, fresh(&threadAt, cursor) {
+        if openThread == thread.id, fresh(&threadAt, cursor, thread.id, answer: answer) {
             self.thread = thread.keeping(self.thread)
+            refusals[thread.id] = nil
             if let turn = thread.turn {
                 if spoken?.turnID != turn.turnID { spoken = Spoken(turnID: turn.turnID, text: "", next: 0) }
             } else {
                 spoken = nil
             }
         }
-        if let channel = thread.channel, fresh(&meAt, cursor), let held = me?.channels.first(where: { $0.id == channel.id }) {
+        if let channel = thread.channel, fresh(&meAt, cursor, channel.id, answer: answer), let held = me?.channels.first(where: { $0.id == channel.id }) {
             place(held.marked(channel.unread))
         }
     }
@@ -223,9 +232,10 @@ extension SessionStore {
     /// is read again when the channel shows unread.
     private func remove(_ thread: ChannelThread, at cursor: Cursor) {
         if fresh(&listsAt[thread.channelID], cursor) { threads[thread.channelID]?.removeAll { $0.id == thread.id } }
+        recent[thread.id] = nil
         if openThread == thread.id, fresh(&threadAt, cursor) { show(thread: nil) }
         if let channel = thread.channel {
-            if fresh(&meAt, cursor), let held = me?.channels.first(where: { $0.id == channel.id }) { place(held.marked(channel.unread)) }
+            if fresh(&meAt, cursor, channel.id), let held = me?.channels.first(where: { $0.id == channel.id }) { place(held.marked(channel.unread)) }
         } else if me?.channels.first(where: { $0.id == thread.channelID })?.unread == true {
             readMe()
         }
@@ -238,22 +248,24 @@ extension SessionStore {
         }
     }
 
-    func place(_ message: ChannelMessage, in channel: String?, at cursor: Cursor, added: Bool) {
-        if openThread == message.threadID, added || messages.contains(where: { $0.id == message.id }), fresh(&threadAt, cursor) {
+    /// A message as the server tells it now, in place of the person's own row for it while it was being posted; a changed one lets go
+    /// of what was refused of an answer to it.
+    func place(_ message: ChannelMessage, in channel: String?, at cursor: Cursor, added: Bool, answer: Bool = false) {
+        pending.removeAll { $0.clientID == message.clientID }
+        if !added { (refusals[message.id], pressed[message.id]) = (nil, nil) }
+        if openThread == message.threadID, added || messages.contains(where: { $0.id == message.id }), fresh(&threadAt, cursor, answer: answer) {
             messages = (messages.filter { $0.id != message.id } + [message]).sorted { $0.seq < $1.seq }
-            outgoing.removeAll { $0.clientID == message.clientID }
             if added {
                 thread = thread?.moved(by: message)
                 if message.turnID == spoken?.turnID, message.kind == .known(.text) { spoken = nil }
             }
         }
         guard added, let channel else { return }
-        if fresh(&listsAt[channel], cursor) {
+        if fresh(&listsAt[channel], cursor, answer: answer) {
             threads[channel] = threads[channel]?.map { $0.id == message.threadID ? $0.moved(by: message) : $0 }.sorted(by: Self.newest)
         }
-        if message.author != me?.person.id, fresh(&meAt, cursor), let held = me?.channels.first(where: { $0.id == channel }) {
+        if message.author != me?.person.id, fresh(&meAt, cursor, channel), let held = me?.channels.first(where: { $0.id == channel }) {
             place(held.marked(true))
         }
     }
-
 }

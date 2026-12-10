@@ -6,10 +6,15 @@ import SailAPI
 /// keeps all of it true. Nothing is kept on disk or owed across launches. After any break in the stream it reads again what it
 /// holds and replaces it with the answers.
 ///
-/// Every piece it holds is true at a cursor: the answer's `Seq`, then the `id` of each event applied to it. An event is applied to a
-/// piece only when its `id` is greater, so nothing is applied twice; the stream opens after the cursor the person was read at, which
-/// is never above any other piece's, and the events heard while a read is in flight are kept and applied to its answer, so nothing
-/// is missed.
+/// Every piece it holds is true at a cursor, and only two things move it: a read that replaces the piece, to the read's `Seq`, and each
+/// stream event applied to it, to the event's `id`. An event is applied to a piece only when its `id` is greater, so nothing is applied
+/// twice; the stream opens after the cursor the person was read at, which is never above any other piece's, and the events heard while
+/// a read is in flight are kept and applied to its answer, so nothing is missed. A command's answer (a post, a new thread, an answer to
+/// an ask, a stop, a read mark) moves no cursor: events below its `Seq` may not have been heard yet, and each must still be applied.
+/// It places the object it carries when its `Seq` is above the piece's cursor, by the object's id, and is kept as that object's: a
+/// thread's or a channel's, at its `Seq`, which an event at or below it, heard later, does not take back; a message, which never
+/// changes but by `message.changed`, replaced by its id. What was held of a thread seen before is shown again at once when it is opened, true at no cursor, so no event is applied
+/// to it until its read answers.
 @MainActor
 public final class SessionStore {
     /// After `signedOut` (the server ended the sign-in) and `needsUpdate` (it speaks a newer wire) nothing more is asked.
@@ -17,11 +22,17 @@ public final class SessionStore {
         case connecting, live, reconnecting, stopped, signedOut, needsUpdate
     }
 
-    /// A message the person posted that the server has not answered yet, or did not take.
+    /// A message the person posted, or a thread they started, that the server has not answered yet, or did not take.
     public struct Outgoing: Equatable, Sendable {
         public let clientID: ClientID
         public let text: String
+        public let into: Into
         public internal(set) var failed: SailError?
+
+        public enum Into: Equatable, Sendable {
+            case thread(String, when: Delivery)
+            case channel(String, title: String?)
+        }
     }
 
     /// What a change touched, so a screen redraws only what shows it: `threads` is a channel's list, its members and its pages;
@@ -70,7 +81,14 @@ public final class SessionStore {
     public internal(set) var thread: ChannelThread?
     /// The open thread's messages, oldest first.
     public internal(set) var messages: [ChannelMessage] = []
-    public internal(set) var outgoing: [Outgoing] = []
+    /// Every post and new thread not answered yet, in the order made, whichever thread or channel shows.
+    public internal(set) var pending: [Outgoing] = []
+    /// The decision of each ask whose answer is on its way.
+    public internal(set) var answering: [String: ChatDecision] = [:]
+    /// What the server refused of an answer to an ask, by the ask's id, or of a stop of a turn, by the thread's.
+    public internal(set) var refusals: [String: SailError] = [:]
+    /// The first message of the open thread the person had not read when it was opened; it stays while the thread is open.
+    public internal(set) var unreadFrom: Int?
     public internal(set) var spoken: Spoken?
     public internal(set) var connection = Connection.stopped
     /// The `id` of the last event heard: how far the person has seen.
@@ -96,6 +114,13 @@ public final class SessionStore {
     /// The token of each held list's next page; none after its last.
     var next: [String: String] = [:]
     var threadAt: Cursor?
+    /// The `Seq` of the command's answer that last set each thread and channel, by its id.
+    var answeredAt: [String: Cursor] = [:]
+    /// The answer last pressed on each ask and its client id, sent again as it was when the same answer is pressed again.
+    var pressed: [String: (answer: ChatAnswer, clientID: ClientID)] = [:]
+    /// What was held of each thread opened before, as another was opened; the threads last opened, the oldest first, the open one last.
+    var recent: [String: (thread: ChannelThread, messages: [ChannelMessage])] = [:]
+    var order: [String] = []
     var heard = Duration.zero
     var failures = 0
     var generation = 0
@@ -151,30 +176,18 @@ public final class SessionStore {
         }
     }
 
-    /// A screen shows the thread: it and its newest messages are read, and what was held of another is let go.
+    /// A screen shows the thread: what was held of it shows at once, it and its newest messages are read, and what is held of the one
+    /// open before is remembered, with the 20 opened last before it.
     public func open(thread id: String) {
+        if let thread, threadAt != nil { recent[thread.id] = (thread, messages) }
         show(thread: id)
+        (thread, messages) = recent[id] ?? (nil, [])
+        order = order.filter { $0 != id } + [id]
+        if order.count > 21 { recent[order.removeFirst()] = nil }
         onChange(Scope.thread(id).changed)
         fetch(.thread(id), { [self] () async throws(SailError) in try await readThread(id) }, still: { [self] in openThread == id }) { [self] read, at in
             hold(read.0, read.1, at: at)
         }
-    }
-
-    /// Posts `text` in the open thread: it shows at once, and is replaced by the server's message when it is answered.
-    @discardableResult
-    public func post(_ text: String) -> ClientID? {
-        guard openThread != nil else { return nil }
-        let outgoing = Outgoing(clientID: ClientID(), text: text)
-        self.outgoing.append(outgoing)
-        send(outgoing)
-        return outgoing.clientID
-    }
-
-    /// Posts again, under the same client id, a message the server did not take.
-    public func retry(_ clientID: ClientID) {
-        guard let index = outgoing.firstIndex(where: { $0.clientID == clientID }), outgoing[index].failed != nil else { return }
-        outgoing[index].failed = nil
-        send(outgoing[index])
     }
 
     /// Asks again the read of `scope` that failed: the person's (the wait before the next connection is cut, or they are read
@@ -194,14 +207,14 @@ public final class SessionStore {
     /// The person has read the thread up to message `seq`.
     public func read(thread id: String, through seq: Int) {
         fetch(nil, { [client] () async throws(SailError) in try await client.read(try .readThread(id, through: seq)) }, still: { true }) { [self] thread, at in
-            place(thread, at: at)
+            place(thread, at: at, answer: true)
         }
     }
 
     /// The person has read every thread of the channel up to `cursor`, the stream's as they saw it.
     public func read(channel id: String, upTo cursor: Cursor) {
         fetch(nil, { [client] () async throws(SailError) in try await client.read(try .readChannel(id, upTo: cursor)) }, still: { true }) { [self] channel, at in
-            if fresh(&meAt, at) { place(channel) }
+            if fresh(&meAt, at, channel.id, answer: true) { place(channel) }
         }
     }
 
@@ -259,6 +272,7 @@ public final class SessionStore {
     func moveOn() {
         generation += 1
         kept = []
+        answeredAt = [:]
         asking = []
         failed = [:]
     }
@@ -268,7 +282,7 @@ public final class SessionStore {
         openThread = id
         thread = nil
         messages = []
-        outgoing = []
+        unreadFrom = nil
         spoken = nil
         threadAt = nil
     }
@@ -297,29 +311,11 @@ public final class SessionStore {
     }
 
     func hold(_ thread: ChannelThread, _ page: MessagePage, at: Cursor) {
+        if threadAt == nil { unreadFrom = page.messages.map(\.seq).filter { $0 > page.lastReadSeq }.min() }
         self.thread = thread
         messages = page.messages.sorted { $0.seq < $1.seq }
         threadAt = at
         spoken = Spoken(thread.turn)
-    }
-
-    private func send(_ outgoing: Outgoing) {
-        guard let id = openThread else { return }
-        let asked = generation
-        onChange(.messages)
-        spawn { [self] in
-            do throws(SailError) {
-                let (answer, at) = try await client.read(try .postMessage(outgoing.text, thread: id, clientID: outgoing.clientID, when: .now))
-                guard asked == generation, openThread == id else { return }
-                place(answer.message, in: answer.channel.id, at: Cursor(answer.message.event), added: true)
-                if fresh(&meAt, at), let held = me?.channels.first(where: { $0.id == answer.channel.id }) { place(held.marked(answer.channel.unread)) }
-                onChange(.held)
-            } catch {
-                guard asked == generation, !ends(error), let index = self.outgoing.firstIndex(where: { $0.clientID == outgoing.clientID }) else { return }
-                self.outgoing[index].failed = error
-                onChange(.messages)
-            }
-        }
     }
 
     /// An error that ends what the store can do: the sign-in ended, or the wire is newer.

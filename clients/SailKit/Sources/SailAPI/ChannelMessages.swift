@@ -210,7 +210,36 @@ extension Endpoint where Response == MessagePage {
     }
 }
 
+/// An answer to an ask: the chat's own answer body, under the caller's `client_id`.
+private struct AskAnswer: Encodable {
+    let clientID: ClientID
+    let answer: ChatAnswer
+
+    private enum CodingKeys: String, CodingKey {
+        case clientID = "client_id"
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        try answer.encode(to: encoder)
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(clientID, forKey: .clientID)
+    }
+}
+
+extension Endpoint where Response == ChannelThread {
+    /// Stops the agent's open turn in `thread`; answers the thread, its turn still open until the harness has stopped.
+    public static func interrupt(thread id: String) -> Self {
+        Self(.post, Route.thread(id), action: "interrupt")
+    }
+}
+
 extension Endpoint where Response == PostAnswer {
+    /// The thread owner's answer to the ask `message` of `thread`; answers the `answer` message as a post is answered. Sent again
+    /// with the same `clientID` and answer it answers the same message.
+    public static func answer(ask message: String, thread id: String, clientID: ClientID, with answer: ChatAnswer) throws(SailError) -> Self {
+        Self(.post, Route.messages(thread: id) + [message], action: "answer", body: try SailJSON.encode(AskAnswer(clientID: clientID, answer: answer)))
+    }
+
     /// A reply in `thread`. Send it again after a failure with the same `clientID` and text, and
     /// it is stored once: the server answers the message it already made.
     public static func postMessage(

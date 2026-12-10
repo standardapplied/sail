@@ -13,4 +13,16 @@ extension SessionStore {
             listsAt[id] = min(listsAt[id] ?? at, at)
         }
     }
+
+    /// The page of the open thread's messages before the oldest held joins them, unless message 1 is held. As with a channel's next
+    /// page, the thread is then held at the older of its cursor and the page's, and the events after that are applied again.
+    public func older() {
+        guard let id = openThread, threadAt != nil, let oldest = messages.first?.seq, oldest > 1 else { return }
+        let page = Endpoint<MessagePage>.messages(thread: id, beforeSeq: oldest, limit: Self.page)
+        fetch(.thread(id), { [client] () async throws(SailError) in try await client.read(page) }, still: { [self] in openThread == id && threadAt != nil }) {
+            [self] page, at in
+            messages = (page.messages.filter { row in !messages.contains { $0.id == row.id } } + messages).sorted { $0.seq < $1.seq }
+            threadAt = min(threadAt ?? at, at)
+        }
+    }
 }

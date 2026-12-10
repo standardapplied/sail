@@ -206,9 +206,9 @@ public enum Wire {
         sse("live", ["cursor": cursor, "schema_version": 1])
     }
 
-    /// The recorded answer `name`, true at `seq`, its body as `change` leaves it.
-    public static func answer(_ name: String, seq: Int, _ change: (inout [String: Any]) -> Void = { _ in }) throws -> HTTPResponse {
-        let exchange = try Exchange(name, in: "wire")
+    /// The recorded answer `name` of `folder`, true at `seq`, its body as `change` leaves it.
+    public static func answer(_ name: String, in folder: String = "wire", seq: Int, _ change: (inout [String: Any]) -> Void = { _ in }) throws -> HTTPResponse {
+        let exchange = try Exchange(name, in: folder)
         var body = try JSONSerialization.jsonObject(with: exchange.body) as? [String: Any] ?? [:]
         change(&body)
         return HTTPResponse(status: exchange.status, headers: ["seq": String(seq)], body: try JSONSerialization.data(withJSONObject: body))
