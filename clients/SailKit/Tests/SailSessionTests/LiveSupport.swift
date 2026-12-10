@@ -126,10 +126,8 @@ final class LiveTransport: Transport {
     }
 }
 
-/// One person's app: a ``SessionStore`` over the real client and transport, and a way to wait for what it does by what it does.
-/// The store is handed `Task.sleep` as its waits, which is what its default says: made with the default itself
-/// (`SAIL_LIVE_DEFAULT_SLEEP` set), its process ends in `swift_task_dealloc` ("freed pointer was not the last allocation") as soon
-/// as its stream's silence watch is cancelled, at the first stop or the first end of a stream, so nothing past that could be checked.
+/// One person's app: a ``SessionStore`` made as the app makes it, over the real client and transport, and a way to wait for what
+/// it does by what it does.
 @MainActor
 final class LiveApp {
     let name: String
@@ -141,7 +139,7 @@ final class LiveApp {
         self.name = name
         transport = LiveTransport(base: try #require(Live.url))
         let client = SailClient(transport: transport, token: try Live.value("TOKEN_\(token)"))
-        store = Live.environment["SAIL_LIVE_DEFAULT_SLEEP"] == nil ? SessionStore(client: client, sleep: { try await Task.sleep(for: $0) }) : SessionStore(client: client)
+        store = SessionStore(client: client)
         store.onChange = { [changes] _ in changes.put(0) }
     }
 

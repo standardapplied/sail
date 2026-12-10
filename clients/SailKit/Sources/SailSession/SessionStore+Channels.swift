@@ -13,7 +13,7 @@ extension SessionStore {
     /// The server's answer to the channel created under `clientID`, placed by its id as a command's answer is; a create its screen
     /// let go is done with.
     func created(_ channel: Channel, as clientID: ClientID, at: Cursor) {
-        if fresh(&meAt, at, channel.id, answer: true) { place(channel) }
+        if fresh(&meAt, at, .me(channel.id), answer: true) { place(channel) }
         guard let index = pending.firstIndex(where: { $0.clientID == clientID }) else { return }
         if pending[index].unattended { pending.remove(at: index) } else { pending[index].made = channel.id }
     }

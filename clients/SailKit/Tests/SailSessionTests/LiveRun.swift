@@ -6,10 +6,9 @@ import Testing
 /// The differential check's run: random valid operations by Ada's and Bob's apps (post now or after the step, start a thread, read
 /// a thread or a channel, open and close channels and threads, older messages, the next page of threads, a dropped connection),
 /// by their other devices and by Carol over plain HTTP (post, start, read, a channel made, a person added), chosen by a seeded
-/// generator; at quiet points each app's store is set beside the server's view of its person. The first difference not already
-/// reported (``LiveView/known(_:)``) ends the run, said with the seed, every operation since the last quiet point and both sides;
-/// those already reported are counted, and the first few of each said, at the end. The same seed asks the same operations; the
-/// network's timing, which the run does not hold, may still order their answers otherwise.
+/// generator; at quiet points each app's store is set beside the server's view of its person. The first difference ends the run,
+/// said with the seed, every operation since the last quiet point and both sides: none is tolerated. The same seed asks the same
+/// operations; the network's timing, which the run does not hold, may still order their answers otherwise.
 @MainActor
 final class LiveRun {
     private let world: LiveWorld
@@ -22,9 +21,6 @@ final class LiveRun {
     private var since: [String] = []
     private var done: [String: Int] = [:]
     private var quiets = 0
-    /// How many times each difference already reported was met at a quiet point, and the first few of each.
-    private var known: [String: Int] = [:]
-    private var samples: [String: [String]] = [:]
 
     init(_ world: LiveWorld, seed: UInt64) async throws {
         self.world = world
@@ -39,11 +35,8 @@ final class LiveRun {
     }
 
     var summary: String {
-        let counted = known.sorted { $0.key < $1.key }.map { "\($0.value) times \($0.key)" }.joined(separator: "; ")
-        let met = samples.sorted { $0.key < $1.key }.flatMap { $0.value }.map { "  \($0)" }.joined(separator: "\n")
-        return """
-        \(quiets) quiet points matched the server (requests answered 429 and asked again: Ada's app \(world.a.transport.limited), Bob's \(world.b.transport.limited)) but for what was already reported (\(counted.isEmpty ? "none" : counted)); operations done: \(done.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
-        \(met)
+        """
+        \(quiets) quiet points matched the server exactly (requests answered 429 and asked again: Ada's app \(world.a.transport.limited), Bob's \(world.b.transport.limited)); operations done: \(done.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
         """
     }
 
@@ -64,21 +57,15 @@ final class LiveRun {
         quiets += 1
         for app in world.apps {
             let found = try await world.differences(app)
-            let unknown = found.filter { LiveView.known($0) == nil }
-            for line in found {
-                guard let kind = LiveView.known(line) else { continue }
-                known[kind, default: 0] += 1
-                if (samples[kind]?.count ?? 0) < 6 { samples[kind, default: []].append("quiet point \(quiets + 0), \(app.name): \(line)") }
-            }
-            guard unknown.isEmpty else {
+            guard found.isEmpty else {
                 let said = """
                 SessionLiveTests: MISMATCH at operation \(index), seed \(seed), quiet point \(quiets): \(app.name)'s store differs from the server.
                 The operations since the last quiet point:
                 \(since.joined(separator: "\n"))
-                The differences (those already reported, counted and not stopped on, are among them):
+                The differences:
                 \(LiveView.summary(found))
                 What \(app.name)'s store holds of each thread named:
-                \(held(app, named: unknown))
+                \(held(app, named: found))
                 """
                 print(said)
                 Issue.record(Comment(rawValue: said))

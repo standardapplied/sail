@@ -103,10 +103,13 @@ public final class LocalHost: Sendable {
         stopped.withLock { $0 }
     }
 
+    /// What `ensureServing` tells no one: a value, as a public default argument must name (``WallClock/sleep`` says why).
+    public static let saysNothing: @Sendable (String) async -> Void = { _ in }
+
     /// Returns once a host answers: the one serving, as the design note's rule leaves it (used, handed
     /// over to this build's copy, or ended), or else this build's, started from its copy. That the
     /// copy could not be made and the host already serving is used is passed to `say`.
-    public func ensureServing(telling say: @escaping @Sendable (String) async -> Void = { _ in }) async throws(ShellError) {
+    public func ensureServing(telling say: @escaping @Sendable (String) async -> Void = LocalHost.saysNothing) async throws(ShellError) {
         var copy: String?
         var copyFailure: ShellError?
         if let binary {

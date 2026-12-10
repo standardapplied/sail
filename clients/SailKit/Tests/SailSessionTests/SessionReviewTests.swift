@@ -182,8 +182,8 @@ import Testing
         #expect(bench.store.post("Ready.") == nil)
         bench.store.interrupt()
         #expect(bench.store.pending.isEmpty && bench.store.answering.isEmpty)
-        _ = try await bench.asked("GET /v1/threads/\(askingThread)")
-        _ = try await bench.asked("GET /v1/threads/\(turnThread)")
+        let reads = [try #require(await bench.desk.asked.next()).line, try #require(await bench.desk.asked.next()).line]
+        #expect(Set(reads) == ["GET /v1/threads/\(askingThread)", "GET /v1/threads/\(turnThread)"], "each opened thread is read, in either order: two tasks ask")
         #expect(bench.desk.requests.withLock { $0.filter { $0.hasPrefix("POST") } }.isEmpty)
     }
 

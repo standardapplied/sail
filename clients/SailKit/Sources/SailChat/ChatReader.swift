@@ -22,7 +22,7 @@ public struct ChatReader: Sendable {
     private let client: SailClient
     private let pause: @Sendable (Duration) async throws -> Void
 
-    public init(_ chat: String, on client: SailClient, pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+    public init(_ chat: String, on client: SailClient, pause: @escaping @Sendable (Duration) async throws -> Void = WallClock.sleep) {
         self.chat = chat
         self.client = client
         self.pause = pause
@@ -72,7 +72,7 @@ public final class ChatReaders: Sendable {
     private let state = Mutex(State())
     private let pause: @Sendable (Duration) async throws -> Void
 
-    public init(pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+    public init(pause: @escaping @Sendable (Duration) async throws -> Void = WallClock.sleep) {
         self.pause = pause
     }
 

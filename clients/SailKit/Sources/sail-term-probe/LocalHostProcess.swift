@@ -26,7 +26,7 @@ final class LocalHostProcess: OwnedHost {
 
     /// `sleep` waits out the start's deadline; `spawn` starts the host.
     init(
-        binary: String, sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        binary: String, sleep: @escaping @Sendable (Duration) async throws -> Void = WallClock.sleep,
         spawn: @escaping Spawning = { executable, arguments, errors throws(SpawnRefused) in try Spawn.process(executable, arguments, errors: errors) }
     ) {
         self.binary = binary

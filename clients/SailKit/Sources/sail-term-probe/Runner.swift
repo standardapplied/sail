@@ -31,7 +31,7 @@ struct Runner {
     /// `sleep`, and ``Door/endLimit`` for a close, which the session times itself.
     init(
         session: TerminalSession, host: (any OwnedHost)?, echoBudget: Double, patience: Int? = 5, ending: Duration = Door.endLimit,
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        sleep: @escaping @Sendable (Duration) async throws -> Void = Door.wallClock,
         progress: @escaping @Sendable (StepResult) -> Void
     ) {
         self.session = session

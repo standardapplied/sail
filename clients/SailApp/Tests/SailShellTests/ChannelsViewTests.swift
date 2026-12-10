@@ -494,7 +494,11 @@ import Testing
         stream.write(try Wire.frame("channel-changed"))
         await bench.until { bench.view.sidebar.rows.first?.row.unread == false }
         let asked = bench.desk.gets, threads = bench.view.draws.threads
-        stream.write(try Wire.frame("message-added", id: 30))
+        stream.write(try Wire.frame("message-added", id: 30) { frame in
+            var message = frame["object"] as? [String: Any] ?? [:]
+            message["event"] = 30
+            frame["object"] = message
+        })
         await bench.until { bench.view.threads.said.first == "Checklist, new" }
         #expect(bench.view.threads.said == ["Checklist, new", "Top"] && bench.view.sidebar.rows.first?.row.unread == true)
         #expect(bench.desk.gets == asked && bench.view.draws.threads > threads)

@@ -66,7 +66,7 @@ extension Door {
 
     /// The wall clock's sleep: how an end waits out its limit, and a session every pause of its own
     /// (a reconnect's, a resize's hold), unless a test hands one of its own.
-    public static let wallClock: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    public static let wallClock = WallClock.sleep
 
     /// Ends `session` at the host this door reaches, on a connection of its own, waiting
     /// `limit` in all, the ticket included: a call still under way then is left to finish on its

@@ -13,7 +13,8 @@
 # commands to a box must never have one run here. Sail writes ~/.sail/config.yaml of the account's
 # home (not of HOME) as it serves, so the one this run's server wrote is removed on the way out, and
 # the next run in the same clone starts as this one did. SAIL_LIVE_SEED and SAIL_LIVE_OPS pass through to
-# the differential check; SAIL_LIVE_PORT picks the port (7990 by default).
+# the differential check and SAIL_LIVE_ROUNDS to the cut-as-started test; SAIL_LIVE_PORT picks the port
+# (7990 by default).
 set -euo pipefail
 
 [[ $# -eq 1 && -x $1 ]] || { echo "usage: scripts/live-check SAIL (an executable darwin sail)" >&2; exit 2; }

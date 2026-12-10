@@ -196,6 +196,11 @@ public struct SessionsSweep: Equatable, Sendable {
         }
     }
 
+    /// What `listed` and `rounded` are unless a caller listens: values, as a public default argument must name (``WallClock/sleep``
+    /// says why).
+    public static let unheard: @Sendable (WorkspaceList) async -> Void = { _ in }
+    public static let untold: @Sendable () async -> Void = {}
+
     /// One sweep for `person` through `source`, no more than `inFlight` requests in flight at a
     /// time: each project's workspaces are handed to `listed` and each workspace's sessions to
     /// `found` as they land, `rounded` told once every project's workspaces listing answered or
@@ -206,7 +211,7 @@ public struct SessionsSweep: Equatable, Sendable {
     @discardableResult
     public static func run(
         for person: String, through source: some SessionsSource, first: Place? = nil, inFlight: Int = inFlight,
-        listed: @escaping @Sendable (WorkspaceList) async -> Void = { _ in }, rounded: @escaping @Sendable () async -> Void = {},
+        listed: @escaping @Sendable (WorkspaceList) async -> Void = SessionsSweep.unheard, rounded: @escaping @Sendable () async -> Void = SessionsSweep.untold,
         found: @escaping @Sendable (Place, RunnerSessions) async -> Void
     ) async -> Bool {
         guard !Task.isCancelled, let projects = try? await source.projects() else { return false }

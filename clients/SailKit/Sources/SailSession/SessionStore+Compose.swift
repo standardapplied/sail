@@ -60,7 +60,7 @@ extension SessionStore {
     /// The message a post or an answer made, and the person's channel as it leaves it.
     func placed(_ answer: PostAnswer, at: Cursor) {
         place(answer.message, in: answer.channel.id, at: at, added: true, answer: true)
-        if fresh(&meAt, at, answer.channel.id, answer: true), let held = me?.channels.first(where: { $0.id == answer.channel.id }) {
+        if let held = me?.channels.first(where: { $0.id == answer.channel.id }), fresh(&meAt, at, .me(answer.channel.id), answer: true) {
             place(held.marked(answer.channel.unread))
         }
     }

@@ -147,7 +147,7 @@ final class FilesPanel: NSView {
     /// attempts by `reconnectWait`.
     convenience init(
         project: String, workspace: String, root: FileName? = nil, tickets: (any TicketSource)?, look: Look, mono: LabelFont, titleFont: TitleFont,
-        clock: @escaping @MainActor () -> Double = FilesPanel.monotonic, reconnectWait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        clock: @escaping @MainActor () -> Double = FilesPanel.monotonic, reconnectWait: @escaping @Sendable (Duration) async throws -> Void = WallClock.sleep
     ) {
         self.init(
             project: project, workspace: workspace, place: .runner(project: project, name: workspace),

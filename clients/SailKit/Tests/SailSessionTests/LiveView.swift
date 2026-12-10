@@ -54,10 +54,7 @@ struct LiveView {
             found += list(channel, held, view.threads[channel] ?? [])
             let members = store.members[channel] ?? []
             let theirs = view.members[channel] ?? []
-            if members != theirs {
-                let order = members.count == theirs.count && Set(members.map(\.id)) == Set(theirs.map(\.id)) && members.allSatisfy(theirs.contains)
-                found.append("members of \(channel): store \(members.map(Self.member)), server \(theirs.map(Self.member))\(order ? Self.orderOnly : "")")
-            }
+            if members != theirs { found.append("members of \(channel): store \(members.map(Self.member)), server \(theirs.map(Self.member))") }
         }
         found += open(store, view)
         for outgoing in store.pending { found.append("pending: \(outgoing.clientID.rawValue) \(outgoing.into) failed \(String(describing: outgoing.failed))") }
@@ -77,33 +74,6 @@ struct LiveView {
         return kinds.map { kind in
             (kind.lines.count > 1 ? ["\(kind.lines.count) of: \(kind.kind)"] : []) + kind.lines.prefix(2).map { "  \($0)" }
         }.flatMap(\.self).joined(separator: "\n")
-    }
-
-    /// The differences the live check has already reported, which a run counts and goes on past unless `SAIL_LIVE_STRICT` is
-    /// set: a thread's `last_read_seq` the store holds behind the server's (a message the person wrote, on this device or
-    /// another, or a channel read, does not raise it), a thread's `activity` one short (its first message does not raise it), and a
-    /// preview cut at 280 characters where the server cuts at 280 Unicode scalars, a member who joined while the list was held
-    /// put last where the server lists members by id, and a thread beyond the pages held that a message moved up, which the list
-    /// does not show (a thread of one message, new, missing from the list is not among them).
-    static func known(_ line: String) -> String? {
-        guard Live.environment["SAIL_LIVE_STRICT"] == nil else { return nil }
-        if let match = line.firstMatch(of: /: last_read_seq store ([0-9]+), server ([0-9]+)$/), Int(match.1)! < Int(match.2)! {
-            return "a thread's read mark behind the server's"
-        }
-        if let match = line.firstMatch(of: /the server's newest [0-9]+ include .* \(activity [0-9]+, last ([0-9]+)\), which the store does not hold$/),
-           Int(match.1)! > 1 {
-            return "a thread beyond the pages held, moved up by a message, not listed"
-        }
-        if line.hasSuffix(orderOnly) {
-            return "a channel's members in another order than the server's"
-        }
-        if line.hasSuffix(cutByCharacters) {
-            return "a thread's preview cut at 280 characters, not 280 scalars"
-        }
-        if let match = line.firstMatch(of: /: activity store ([0-9]+), server ([0-9]+)$/), Int(match.1)! + 1 == Int(match.2)! {
-            return "a thread's activity one short of the server's"
-        }
-        return nil
     }
 
     private static func channels(_ held: [Channel], _ theirs: [Channel]) -> [String] {
@@ -168,17 +138,9 @@ struct LiveView {
     private static func thread(_ what: String, _ held: ChannelThread, _ server: ChannelThread) -> [String] {
         let mine = fields(held), theirs = fields(server)
         return mine.indices.compactMap { index in
-            guard mine[index].1 != theirs[index].1 else { return nil }
-            let cut = mine[index].0 == "last.text" && String(String.UnicodeScalarView(held.last.text.unicodeScalars.prefix(280))) == server.last.text
-            return "\(what): \(mine[index].0) store \(mine[index].1), server \(theirs[index].1)\(cut ? Self.cutByCharacters : "")"
+            mine[index].1 == theirs[index].1 ? nil : "\(what): \(mine[index].0) store \(mine[index].1), server \(theirs[index].1)"
         }
     }
-
-    /// Said of members the store holds as the server does, in another order.
-    static let orderOnly = " (the same members, in another order)"
-
-    /// Said of a preview the store cut at 280 characters where the server cut at 280 Unicode scalars.
-    static let cutByCharacters = " (the store's preview is 280 characters, the server's 280 scalars)"
 
     /// The thread's fields the check compares, by name; `last_read_seq` unknown is 0.
     private static func fields(_ thread: ChannelThread) -> [(String, String)] {

@@ -251,7 +251,7 @@ public final class Drops {
 
     public init(
         quiet: Duration, start: @escaping @MainActor (DropRequest) -> FileDrop, fetch: @escaping @MainActor (DownloadRequest) -> FileDownload,
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        sleep: @escaping @Sendable (Duration) async throws -> Void = Door.wallClock
     ) {
         self.quiet = quiet
         self.start = start

@@ -104,8 +104,10 @@ struct SessionLiveTests {
     }
 
     /// Ada starts a thread and her stream is cut at once, before its answer or its event can come, again and again: each time she
-    /// reads again, and then lists the thread she started (seed 6 of the differential run lost one so, at its operation 572).
-    @Test(.timeLimit(.minutes(10))) func aThreadStartedAsTheStreamIsCutIsListed() async throws {
+    /// reads again, and then lists the thread she started (seed 6 of the differential run lost one so, at its operation 572, and
+    /// this test 1 round in 60). 300 rounds, unless `SAIL_LIVE_ROUNDS` says otherwise: a loss as frequent as that one goes unseen
+    /// in all 300 less than once in 150 runs ((59/60)^300 < 0.007).
+    @Test(.timeLimit(.minutes(40))) func aThreadStartedAsTheStreamIsCutIsListed() async throws {
         let world = try await LiveWorld.make()
         defer { world.stop() }
         let a = world.a
@@ -114,7 +116,7 @@ struct SessionLiveTests {
         a.store.open(channel: channel)
         try await a.until("hold the channel") { a.store.threads[channel] != nil && a.settled }
         var lost: [String] = []
-        for round in 1 ... 20 {
+        for round in 1 ... (Live.environment["SAIL_LIVE_ROUNDS"].flatMap(Int.init) ?? 300) {
             let started = try #require(a.store.startThread(in: channel, text: "started as the stream is cut, \(round)"))
             for _ in 0 ..< round % 4 { await Task.yield() }
             #expect(a.transport.cut() == 1)
@@ -124,7 +126,7 @@ struct SessionLiveTests {
             if a.store.threads[channel]?.contains(where: { $0.clientID == started }) != true {
                 lost.append("round \(round) (\(round % 4) yields): \(started.rawValue)")
             }
-            let found = try await world.differences(a).filter { LiveView.known($0) == nil }
+            let found = try await world.differences(a)
             #expect(found.isEmpty, "round \(round): Ada's store differs from the server:\n\(LiveView.summary(found))")
         }
         #expect(lost.isEmpty, "threads Ada started and does not list: \(lost)")
@@ -155,6 +157,19 @@ struct SessionLiveTests {
         try await a.until("show the channel read") { a.store.me?.channels.first { $0.id == channel }?.unread == false && a.settled }
         print("SessionLiveTests: after Ada read the channel: her thread's mark \(a.store.thread?.lastReadSeq ?? -1), last \(a.store.thread?.last.seq ?? -1)")
         try await world.expectSameAsServer("after Ada read the channel up to her cursor")
+        print("SessionLiveTests: walk: a channel read up to a new thread's own thread.added, five times")
+        let started = try await world.bDevice.startThread(in: channel, text: "Bob starts a thread")
+        let added = Cursor(try #require(started.activity) - 1)
+        try await a.until("hear Bob's thread and its first message") { a.store.threads[channel]?.first { $0.id == started.id }?.activity == started.activity && a.settled }
+        let before = a.transport.sent.count
+        for _ in 1 ... 5 {
+            a.store.read(channel: channel, upTo: added)
+            try await a.until("hold the channel read") { a.settled }
+        }
+        let reads = a.gets(since: before)
+        print("SessionLiveTests: five channel reads up to \(added.value) asked \(reads.count) GETs: \(reads)")
+        #expect(reads == ["GET /v1/threads/\(started.id)"], "the thread active past the cursor is read once for its mark, however often the cursor is told")
+        try await world.expectSameAsServer("after Ada read the channel up to a thread.added's own event, five times")
         print("SessionLiveTests: walk: a preview cut")
         let long = String(repeating: "👩‍👩‍👧 ", count: 100)
         _ = try await world.bDevice.post(long, in: thread)

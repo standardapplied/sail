@@ -1,3 +1,13 @@
+/// The wall clock, for the kit's own pauses unless a test hands in its own.
+public enum WallClock {
+    /// The task's sleep. A value, which a public default argument names: an async closure written as the default itself is
+    /// compiled by Swift 6.2.3 into every module that calls by the default as well as its own, the copies size its async context
+    /// differently (0x80 bytes in a caller's, 0x90 in `SessionStore`'s module), and the linker paired one copy's body with another's
+    /// size, so each cancelled sleep wrote its error past its context and the process ended in `swift_task_dealloc` ("freed pointer
+    /// was not the last allocation").
+    public static let sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+}
+
 /// How a connection to a runner is tried again after a drop: the waits before each attempt, and
 /// how long the attempts may go on in all before they stop and wait to be asked. A terminal session
 /// and a workspace's files connection ride out the same drops the same way.

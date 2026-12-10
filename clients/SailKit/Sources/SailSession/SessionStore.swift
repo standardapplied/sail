@@ -11,9 +11,14 @@ import SailAPI
 /// twice; the stream opens after the cursor the person was read at, which is never above any other piece's, and the events heard while
 /// a read is in flight are kept and applied to its answer, so nothing is missed. A command's answer (a post, a new thread, an answer to
 /// an ask, a stop, a read mark) moves no cursor: events below its `Seq` may not have been heard yet, and each must still be applied.
-/// It places the object it carries when its `Seq` is above the piece's cursor, by the object's id, and is kept as that object's: a
-/// thread's, at its `Seq`, which an event at or below it, heard later, does not take back; a channel's `unread`, the only part of a
-/// channel a command sets, likewise; a message, which never changes but by `message.changed`, replaced by its id.
+/// It places the object it carries in each piece whose cursor its `Seq` is above, by the object's id, and is kept as that object's
+/// floor in that piece alone (a list's row, the open thread, the person's channel): a thread's, at its `Seq`, which an event at or
+/// below it, heard later, does not take back there; a channel's `unread`, the only part of a channel a command sets, likewise; a
+/// message, which never changes but by `message.changed`, replaced by its id. A piece the answer did not reach keeps no floor, so
+/// the events below the answer still mend it. A read that replaces a piece, taken before such an answer, keeps what the answer
+/// placed there: the thread it placed whole, and the channel's `unread`. So an answer's floor never outlives what it protects. A
+/// channel read is kept as a cursor of the channel's, until what is held is let go: a read taken before it, and an event heard
+/// after it, are read as far as it reaches, and a thread such a read holds unread past it is read again, once a rise.
 ///
 /// A piece may be held at no cursor: a thread seen before, shown again at once when it is opened, and a piece whose read again after a
 /// break failed, which stays as it was with its failure said. No event is applied to it and nothing is written from it, and the
@@ -60,12 +65,14 @@ public final class SessionStore {
         static let held: Self = [.me, .threads, .thread, .messages, .spoken]
     }
 
-    /// What is asked of the server one at a time: a read, whose failure a screen says and asks again, or a thread's read mark, quietly.
+    /// What is asked of the server one at a time: a read, whose failure a screen says and asks again, or, quietly, a thread's read
+    /// mark or a thread read alone for its row.
     public enum Scope: Hashable, Sendable {
         case me
         case channel(String)
         case thread(String)
         case mark(String)
+        case row(String)
 
         var changed: Changed {
             switch self {
@@ -73,6 +80,7 @@ public final class SessionStore {
             case .channel: .threads
             case .thread: [.thread, .messages, .spoken]
             case .mark: .held
+            case .row: [.threads, .thread]
             }
         }
     }
@@ -82,6 +90,12 @@ public final class SessionStore {
         public let turnID: String
         public internal(set) var text: String
         var next: Int
+    }
+
+    /// An object a command's answer placed, by the piece it placed it in: the person's channels (a channel's `unread`), a list's
+    /// row, or the open thread.
+    enum Placed: Hashable {
+        case me(String), list(String), thread(String)
     }
 
     public internal(set) var me: Me?
@@ -133,8 +147,18 @@ public final class SessionStore {
     var marked: [String: Int] = [:]
     /// The newest message each thread's read mark failed through, and whether reading the thread again may mend it.
     var unmarked: [String: (seq: Int, again: Bool)] = [:]
-    /// The `Seq` of the command's answer that last set each thread, and each channel's `unread`, by its id.
-    var answeredAt: [String: Cursor] = [:]
+    /// How far the person read each channel, as a channel read said it: what is heard later at or below it is read. Let go with what
+    /// is held, as every piece read again after is read above it.
+    var readTo: [String: Int] = [:]
+    /// The cursor of the answer or event that last raised each channel's ``readTo``, and the rise each thread was last read again
+    /// for its mark at: a read taken before the rise that holds a thread still unread past it asks once more, once a rise.
+    var readRise: [String: Cursor] = [:]
+    var remarked: [String: Cursor] = [:]
+    /// A thread held as its shared `thread.added` at `at` left it: its first message is the next event, so until then its activity
+    /// is the event before that message's, and a channel read up to it reads none of it.
+    var firstUnheard: (thread: String, at: Cursor)?
+    /// The `Seq` of the command's answer that last set each object, in the one piece it placed it in.
+    var answeredAt: [Placed: Cursor] = [:]
     /// The answer last pressed on each ask and its client id, sent again as it was when the same answer is pressed again.
     var pressed: [String: (answer: ChatAnswer, clientID: ClientID)] = [:]
     /// What was held of each thread opened before, as another was opened; the threads last opened, the oldest first, the open one last.
@@ -151,9 +175,10 @@ public final class SessionStore {
     private var made = 0
     private var started = false
 
-    /// With the waits and the clock handed in, as a test plays them; else the task's own sleep and the time since it was made.
+    /// With the waits and the clock handed in, as a test plays them; else the wall clock's sleep (``WallClock/sleep``, a value: why,
+    /// it says) and the time since it was made.
     public init(
-        client: SailClient, sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        client: SailClient, sleep: @escaping @Sendable (Duration) async throws -> Void = WallClock.sleep,
         uptime: @escaping @Sendable () -> Duration = { [start = ContinuousClock.now] in start.duration(to: .now) }
     ) {
         self.client = client
@@ -244,7 +269,7 @@ public final class SessionStore {
         case let .channel(id): open(channel: id)
         case let .thread(id) where openThread == id && threadAt != nil && (messages.first?.seq ?? 1) > 1: older(id)
         case let .thread(id) where openThread == id: open(thread: id)
-        case .thread, .mark: break
+        case .thread, .mark, .row: break
         }
     }
 
@@ -270,7 +295,8 @@ public final class SessionStore {
     public func read(channel id: String, upTo cursor: Cursor) {
         fetch(nil, { [client] () async throws(SailError) in try await client.read(try .readChannel(id, upTo: cursor)) }, still: { true }) {
             [self] channel, at in
-            if fresh(&meAt, at, channel.id, answer: true) { place(channel) }
+            if fresh(&meAt, at, .me(channel.id), answer: true) { place(channel) }
+            read(threadsOf: channel, at: at)
         }
     }
 
@@ -345,11 +371,12 @@ public final class SessionStore {
         failed = [:]
         refusals = [:]
         unmarked = unmarked.filter { !$0.value.again }
+        (readTo, readRise, remarked, firstUnheard) = ([:], [:], [:], nil)
     }
 
     /// The threads, members and pages held of channel `id` are let go.
     func letGo(channel id: String) {
-        (threads[id], members[id], next[id], listsAt[id]) = (nil, nil, nil, nil)
+        (threads[id], members[id], next[id], listsAt[id], readTo[id]) = (nil, nil, nil, nil, nil)
     }
 
     /// The thread `id` is the open one, and nothing of another is held.
@@ -379,9 +406,14 @@ public final class SessionStore {
         return ((one, two), min(at, then))
     }
 
-    /// A read's answer in place of what was held; the person's own rows it holds are let go.
+    /// A read's answer in place of what was held, but for what a command answered above it placed, and read as far as the channel's
+    /// read reaches (the class's rule); the person's own rows it holds are let go.
     func hold(_ page: ThreadPage, _ list: MemberList, of channel: String, at: Cursor) {
-        threads[channel] = page.threads.sorted(by: Self.newest)
+        let held = threads[channel] ?? []
+        let placed = listsAt[channel] == nil ? [] : held.filter { answered(.list($0.id), after: at) }
+        let read = page.threads.filter { row in !placed.contains { $0.id == row.id } }.map { $0.read(upTo: readTo[channel]) }
+        reread(read, of: channel, at: at)
+        threads[channel] = (placed + read).sorted(by: Self.newest)
         members[channel] = list.members
         next[channel] = page.next
         listsAt[channel] = at
@@ -391,12 +423,26 @@ public final class SessionStore {
     /// As a channel's; what was pressed on each ask it says is settled is let go too.
     func hold(_ thread: ChannelThread, _ page: MessagePage, at: Cursor) {
         if threadAt == nil { unreadFrom = page.messages.map(\.seq).filter { $0 > page.lastReadSeq }.min() }
-        self.thread = thread
+        self.thread = (threadAt != nil && answered(.thread(thread.id), after: at) ? self.thread ?? thread : thread).read(upTo: readTo[thread.channelID])
+        reread([thread], of: thread.channelID, at: at)
         messages = page.messages.sorted { $0.seq < $1.seq }
         threadAt = at
-        spoken = Spoken(thread.turn)
+        spoken = Spoken(self.thread?.turn?.turnID == thread.turn?.turnID ? thread.turn : self.thread?.turn)
         pending.removeAll { outgoing in page.messages.contains { $0.clientID == outgoing.clientID } }
         for message in page.messages where message.ask?.answered != nil || message.ask?.withdrawn != nil { pressed[message.id] = nil }
+    }
+
+    /// The person as a read at `at` tells them, but for what a command answered above it placed: a channel's `unread`, the only part
+    /// of a channel a command sets, or a channel it placed whole (the class's rule).
+    func hold(_ me: Me, at: Cursor) {
+        let placed = self.me?.channels.filter { answered(.me($0.id), after: at) } ?? []
+        let read = me.channels.map { channel in placed.first { $0.id == channel.id }.map { channel.marked($0.unread) } ?? channel }
+        self.me = me.replacing(read + placed.filter { held in !me.channels.contains { $0.id == held.id } })
+    }
+
+    /// Whether a command's answer above a read at `at` placed `object` in its piece: the read does not show it yet.
+    func answered(_ object: Placed, after at: Cursor) -> Bool {
+        answeredAt[object].map { $0 > at } ?? false
     }
 
     /// An error that ends what the store can do: the sign-in ended, or the wire is newer.

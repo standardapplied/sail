@@ -16,7 +16,7 @@ final class Follower: Sendable {
 
     init(
         _ session: TerminalSession, patience: Int? = nil,
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        sleep: @escaping @Sendable (Duration) async throws -> Void = Door.wallClock
     ) {
         self.session = session
         self.patience = patience

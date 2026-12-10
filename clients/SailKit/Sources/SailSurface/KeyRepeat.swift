@@ -1,3 +1,5 @@
+import SailTerminal
+
 /// A key pressing itself again while it is held, where the system does not: an arrow of the row
 /// over a phone's keyboard under a resting finger, and a key of a keyboard with keys that the
 /// text system never sees. It waits, then presses at a steady pace until told the key was let go.
@@ -12,7 +14,7 @@ public final class KeyRepeat {
     private var held: Task<Void, Never>?
 
     /// `sleep` waits; a test gives its own.
-    public init(sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+    public init(sleep: @escaping @Sendable (Duration) async throws -> Void = Door.wallClock) {
         self.sleep = sleep
     }
 

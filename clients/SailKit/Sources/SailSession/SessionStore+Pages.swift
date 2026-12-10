@@ -19,7 +19,9 @@ extension SessionStore {
             still: { [self] in listsAt[id] != nil }
         ) { [self] page, at in
             let held = threads[id] ?? []
-            threads[id] = (held + page.threads.filter { row in !held.contains { $0.id == row.id } }).sorted(by: Self.newest)
+            let read = page.threads.filter { row in !held.contains { $0.id == row.id } }.map { $0.read(upTo: readTo[id]) }
+            threads[id] = (held + read).sorted(by: Self.newest)
+            reread(read, of: id, at: at)
             next[id] = page.next
             listsAt[id] = min(listsAt[id] ?? at, at)
         }

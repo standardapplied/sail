@@ -44,17 +44,44 @@ struct Change {
 }
 
 extension ChannelThread {
-    /// This thread as a shared event tells it, keeping the caller's own mark that such an event leaves out.
-    func keeping(_ held: ChannelThread?) -> ChannelThread {
-        guard lastReadSeq == nil, let mark = held?.lastReadSeq else { return self }
-        return moved(last: last, activity: activity, lastReadSeq: mark)
+    /// This thread as a shared event tells it, keeping the caller's own mark that such an event leaves out: the one held, or, for a
+    /// thread first met in its `thread.added`, its first message when `person` wrote it and none otherwise (WIRE.md section 4); a
+    /// channel read reaches it with that first message, the next event.
+    func keeping(_ held: ChannelThread?, met person: String?) -> ChannelThread {
+        guard lastReadSeq == nil else { return self }
+        return marked(held.map(\.lastReadSeq) ?? (last.author == person ? last.seq : 0))
     }
 
-    /// This thread with `message` as its newest line: `last` and `activity` move, never back.
-    func moved(by message: ChannelMessage) -> ChannelThread {
-        guard message.seq > last.seq else { return self }
-        let line = Last(seq: message.seq, author: message.author, text: String((message.text ?? last.text).prefix(280)), at: message.at)
-        return moved(last: line, activity: max(activity ?? 0, message.event), lastReadSeq: lastReadSeq)
+    /// This thread with `message` heard: `last` moves to a newer message, cut as the server cuts a preview (WIRE.md section 2),
+    /// `activity` to the message's event, the first message's too, and a message `person` wrote, or one at or below their channel
+    /// read `readTo`, reads the thread to it (sections 2 and 3); none moves back.
+    func moved(by message: ChannelMessage, reader person: String?, readTo: Int?) -> ChannelThread {
+        let line = message.seq > last.seq ? Last(seq: message.seq, author: message.author, text: Self.preview(message.text ?? last.text), at: message.at) : last
+        let read = message.author == person || readTo.map { message.event <= $0 } == true
+        let mark = read ? max(lastReadSeq ?? 0, message.seq) : lastReadSeq
+        return moved(last: line, activity: max(activity ?? 0, message.event), lastReadSeq: mark)
+    }
+
+    /// This thread as a channel read up to `cursor`, if any, leaves it: read to its last message when its newest activity is at or
+    /// below the cursor (WIRE.md section 3), else as it was.
+    func read(upTo cursor: Int?) -> ChannelThread {
+        guard let cursor, (activity ?? .max) <= cursor else { return self }
+        return reading(marked(last.seq))
+    }
+
+    /// This thread read no less far than `other` is: a mark never moves back (WIRE.md section 3).
+    func reading(_ other: ChannelThread?) -> ChannelThread {
+        guard let mark = other?.lastReadSeq, mark > lastReadSeq ?? 0 else { return self }
+        return marked(mark)
+    }
+
+    /// The first 280 Unicode scalars of `text`, as the server's preview is (`Strings.clip`, which counts code points).
+    static func preview(_ text: String) -> String {
+        String(text.unicodeScalars.prefix(280))
+    }
+
+    private func marked(_ mark: Int?) -> ChannelThread {
+        moved(last: last, activity: activity, lastReadSeq: mark)
     }
 
     private func moved(last: Last, activity: Int?, lastReadSeq: Int?) -> ChannelThread {

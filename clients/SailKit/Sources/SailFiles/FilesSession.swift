@@ -87,7 +87,7 @@ public final class FilesSession: Sendable {
     /// the time its attempts took, so whoever owns the waits owns how long "can't reach" takes.
     public init(
         project: String, workspace: String, door: Door, waits: ReconnectWaits = .standard, timeout: Int = FilesSession.timeout, quiet: Duration = FilesSession.quiet,
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        sleep: @escaping @Sendable (Duration) async throws -> Void = WallClock.sleep
     ) {
         self.project = project
         self.workspace = workspace
