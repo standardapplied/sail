@@ -65,30 +65,28 @@ public final class AskStore {
 
   static final String FIND_OPEN_ASK_BY_REQUEST_SQL =
       """
-      SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
-             turn, steps, seconds, detail, event
-      FROM messages
-      WHERE thread_id = ?1
-        AND seq > ?2
-        AND turn = ?3
-        AND kind = 'ask'
-        AND json_extract(detail, '$.ask.request_id') = ?4
-        AND json_extract(detail, '$.ask.answered') IS NULL
-        AND json_extract(detail, '$.ask.withdrawn') IS NULL
-      ORDER BY seq ASC""";
+      SELECT m.thread_id, m.seq, m.author_id, m.kind, m.text, m.client_id, m.reply_when, m.at,
+             m.mentions, m.turn, m.steps, m.seconds, m.detail, m.event
+      FROM messages m
+      WHERE m.thread_id = ?1
+        AND m.seq > ?2
+        AND m.turn = ?3
+        AND json_extract(m.detail, '$.ask.request_id') = ?4
+        AND %s
+      ORDER BY m.seq ASC"""
+          .formatted(AskDetail.open("m"));
 
   static final String OPEN_ASKS_OF_TURN_SQL =
       """
-      SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
-             turn, steps, seconds, detail, event
-      FROM messages
-      WHERE thread_id = ?1
-        AND seq > ?2
-        AND turn = ?3
-        AND kind = 'ask'
-        AND json_extract(detail, '$.ask.answered') IS NULL
-        AND json_extract(detail, '$.ask.withdrawn') IS NULL
-      ORDER BY seq ASC""";
+      SELECT m.thread_id, m.seq, m.author_id, m.kind, m.text, m.client_id, m.reply_when, m.at,
+             m.mentions, m.turn, m.steps, m.seconds, m.detail, m.event
+      FROM messages m
+      WHERE m.thread_id = ?1
+        AND m.seq > ?2
+        AND m.turn = ?3
+        AND %s
+      ORDER BY m.seq ASC"""
+          .formatted(AskDetail.open("m"));
 
   static final String TURN_SCOPE_SQL =
       """
@@ -181,7 +179,8 @@ public final class AskStore {
 
   /**
    * Records one {@code ask} message for {@code session}'s open turn through {@link
-   * MessageWrite#into}; writes nothing and returns empty when {@code session} has no open turn.
+   * MessageWrite#into}, then the thread's {@code thread.changed} with its open ask; writes nothing
+   * and returns empty when {@code session} has no open turn.
    */
   public Optional<ThreadMessages.Message> asked(
       String session,
@@ -225,15 +224,17 @@ public final class AskStore {
                   null,
                   detail,
                   0L);
-          return Optional.of(MessageWrite.into(db, streamLog, audience, message));
+          var written = MessageWrite.into(db, streamLog, audience, message);
+          TurnStore.announceThreadChanged(db, streamLog, open.threadId(), at);
+          return Optional.of(written);
         });
   }
 
   /**
    * Withdraws every open ask of {@code session}'s open turn that the harness asked as {@code
-   * requestId}, one shared {@code message.changed} each; returns how many. A harness may ask again
-   * under an id it still has open: the chat then holds only the later request, so every ask of that
-   * id goes together.
+   * requestId}, one shared {@code message.changed} each and then, when there was one, the thread's
+   * {@code thread.changed}; returns how many. A harness may ask again under an id it still has
+   * open: the chat then holds only the later request, so every ask of that id goes together.
    */
   public int withdrawn(String session, String requestId, String words, Instant at) {
     Objects.requireNonNull(session, "session");
@@ -257,6 +258,9 @@ public final class AskStore {
                   open.turn(),
                   requestId);
           asked.forEach(ask -> withdrawOne(ask, audience, words, at));
+          if (!asked.isEmpty()) {
+            TurnStore.announceThreadChanged(db, streamLog, open.threadId(), at);
+          }
           return asked.size();
         });
   }
@@ -280,7 +284,8 @@ public final class AskStore {
 
   /**
    * Withdraws every open ask of {@code (threadId, turn)}, appending one shared {@code
-   * message.changed} each. Returns how many asks were withdrawn.
+   * message.changed} each; the turn's end that asks it tells the thread. Returns how many asks were
+   * withdrawn.
    */
   public int withdrawOpen(String threadId, long turn, String words, Instant at) {
     MessagingLimits.requireThreadId(threadId);
@@ -400,7 +405,8 @@ public final class AskStore {
    * Records {@code personId}'s answer to the ask at {@code (threadId, askSeq)} in one write
    * transaction: writes the {@code answer} message through {@link MessageWrite#into}, advances the
    * person's read state via {@link MessageWrite#markReadByAuthor}, sets {@code detail.ask.answered}
-   * on the ask and appends one shared {@code message.changed} after the {@code message.added}.
+   * on the ask and appends one shared {@code message.changed} after the {@code message.added}, then
+   * the thread's {@code thread.changed}.
    */
   public Created<ThreadMessages.Message> answered(
       String personId,
@@ -476,6 +482,7 @@ public final class AskStore {
               StreamLog.EventType.MESSAGE_CHANGED,
               MessagingObjects.messageObject(updatedAsk),
               at);
+          TurnStore.announceThreadChanged(db, streamLog, threadId, at);
           if (threadAccess.unread()) {
             MessageWrite.tellAuthorsDevicesTheyRead(access, streamLog, personId, threadId, at);
           }

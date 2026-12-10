@@ -77,6 +77,12 @@ public final class MessagingObjects {
       turn.put("since", DateTimeUtils.format(thread.turnSince()));
       map.put("turn", turn);
     }
+    if (thread.ask() != null) {
+      var ask = new LinkedHashMap<String, Object>();
+      ask.put("message", thread.ask().message().format());
+      ask.put("to", thread.ask().to());
+      map.put("ask", ask);
+    }
     var last = new LinkedHashMap<String, Object>();
     last.put("seq", thread.last().seq());
     last.put("author", thread.last().authorId());

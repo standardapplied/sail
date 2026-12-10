@@ -27,10 +27,16 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
     /// The agent's open turn, present only while one is open. Its `words` and `nextIndex` come in the answer to a read of
     /// the thread alone.
     public let turn: Turn?
+    /// The oldest of the agent's asks that is open (neither answered nor withdrawn), present only while one is: which message
+    /// it is and whom it asks, so the thread's row says who it waits on without its messages.
+    public let ask: Ask?
+    /// The thread's task on its channel's board, present only while it is on the board.
+    public let task: BoardTask?
 
     public init(
         id: String, clientID: ClientID? = nil, channelID: String, title: String, visibility: Open<Visibility>, owner: String,
-        participants: [String], last: Last, activity: Int? = nil, lastReadSeq: Int?, computer: Computer, createdAt: Date, agent: Agent? = nil, channel: ChannelUnread? = nil, turn: Turn? = nil
+        participants: [String], last: Last, activity: Int? = nil, lastReadSeq: Int?, computer: Computer, createdAt: Date, agent: Agent? = nil, channel: ChannelUnread? = nil, turn: Turn? = nil,
+        ask: Ask? = nil, task: BoardTask? = nil
     ) {
         self.id = id
         self.clientID = clientID
@@ -47,6 +53,8 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         self.agent = agent
         self.channel = channel
         self.turn = turn
+        self.ask = ask
+        self.task = task
     }
 
     /// Whether the caller has not read the newest message. A thread with no mark of theirs counts
@@ -77,6 +85,68 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
             case agent, since, words
             case turnID = "turn_id"
             case nextIndex = "next_index"
+        }
+    }
+
+    /// An open ask of the thread's agent: `message` is the ask's message id, `to` the person it asks.
+    public struct Ask: Codable, Equatable, Sendable {
+        public let message: String
+        public let to: String
+
+        public init(message: String, to: String) {
+            self.message = message
+            self.to = to
+        }
+    }
+
+    /// A thread's task on its channel's board (WIRE.md section 2, `task`). `needs` is the person it waits on, or "nobody".
+    public struct BoardTask: Codable, Equatable, Sendable {
+        public let stage: Open<TaskStage>
+        public let needs: String
+        public let accountable: String
+        public let claimant: String?
+        public let claimLapsesAt: Date?
+        public let waitsFor: [String]
+        public let spent: Budget
+        public let limit: Budget
+
+        /// What `needs` says when the task waits on nobody.
+        public static let nobody = "nobody"
+
+        public init(
+            stage: Open<TaskStage>, needs: String, accountable: String, claimant: String? = nil, claimLapsesAt: Date? = nil, waitsFor: [String] = [],
+            spent: Budget, limit: Budget
+        ) {
+            self.stage = stage
+            self.needs = needs
+            self.accountable = accountable
+            self.claimant = claimant
+            self.claimLapsesAt = claimLapsesAt
+            self.waitsFor = waitsFor
+            self.spent = spent
+            self.limit = limit
+        }
+
+        /// The person the task waits on; nil when it waits on nobody.
+        public var waitsOn: String? {
+            needs == Self.nobody ? nil : needs
+        }
+
+        /// Money and time, spent or allowed.
+        public struct Budget: Codable, Equatable, Sendable {
+            public let usd: Double
+            public let seconds: Int
+
+            public init(usd: Double, seconds: Int) {
+                self.usd = usd
+                self.seconds = seconds
+            }
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case stage, needs, accountable, claimant, spent, limit
+            case claimLapsesAt = "claim_lapses_at"
+            case waitsFor = "waits_for"
         }
     }
 
@@ -163,7 +233,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, visibility, owner, participants, last, activity, computer, agent, channel, turn
+        case id, title, visibility, owner, participants, last, activity, computer, agent, channel, turn, ask, task
         case clientID = "client_id"
         case channelID = "channel_id"
         case lastReadSeq = "last_read_seq"

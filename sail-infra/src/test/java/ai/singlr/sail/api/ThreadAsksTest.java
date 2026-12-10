@@ -258,6 +258,11 @@ class ThreadAsksTest {
       samDev2.nextFrame(WAIT);
       tomDev.nextFrame(WAIT);
       var askId = objectOf(askFrame).get("id").toString();
+      var opened = samDev1.nextFrame(WAIT);
+      assertEquals("thread.changed", opened.json().get("type"));
+      assertEquals(Map.of("message", askId, "to", bench.samId), mapOf(objectOf(opened), "ask"));
+      assertEquals(opened.json(), samDev2.nextFrame(WAIT).json());
+      assertEquals(opened.json(), tomDev.nextFrame(WAIT).json());
 
       var res =
           answerAsk(tAllow, askId, "sam", Map.of("client_id", "c-allow", "decision", "allow"));
@@ -269,10 +274,18 @@ class ThreadAsksTest {
 
       var s1Added = samDev1.nextFrame(WAIT);
       var s1Changed = samDev1.nextFrame(WAIT);
+      var s1Settled = samDev1.nextFrame(WAIT);
       var s2Added = samDev2.nextFrame(WAIT);
       var s2Changed = samDev2.nextFrame(WAIT);
+      var s2Settled = samDev2.nextFrame(WAIT);
       var tAdded = tomDev.nextFrame(WAIT);
       var tChanged = tomDev.nextFrame(WAIT);
+      var tSettled = tomDev.nextFrame(WAIT);
+
+      assertEquals("thread.changed", s1Settled.json().get("type"));
+      assertFalse(objectOf(s1Settled).containsKey("ask"));
+      assertEquals(s1Settled.json(), s2Settled.json());
+      assertEquals(s1Settled.json(), tSettled.json());
 
       assertEquals("message.added", s1Added.json().get("type"));
       assertEquals("message.changed", s1Changed.json().get("type"));

@@ -26,6 +26,7 @@ private func wrote(_ value: some Encodable) throws -> Data {
 /// this does not write back.
 private let turned = "00000000-0000-7000-8000-000000000009"
 private let asked = "00000000-0000-7000-8000-000000000014"
+private let agents = "00000000-0000-7000-8000-000000000008"
 
 private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "me": { try wrote(try await $0.send(.me)) },
@@ -49,6 +50,8 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "thread-turn-open": { try wrote(try await $0.send(.thread(turned))) },
     "thread-messages-turn": { try wrote(try await $0.send(.messages(thread: turned, limit: 50))) },
     "thread-messages-ask": { try wrote(try await $0.send(.messages(thread: asked, limit: 50))) },
+    "thread-ask-open": { try wrote(try await $0.send(.thread(asked))) },
+    "channel-threads-ask": { try wrote(try await $0.send(.threads(channel: agents, limit: 50))) },
     "thread-messages": { try wrote(try await $0.send(.messages(thread: thread, limit: 50))) },
     "message-posted": { try wrote(try await $0.send(.postMessage("Tests are green.", thread: thread, clientID: ClientID(rawValue: "msg-2"), when: .now))) },
     "message-posted-again": { try wrote(try await $0.send(.postMessage("Tests are green.", thread: thread, clientID: ClientID(rawValue: "msg-2"), when: .now))) },
@@ -257,6 +260,37 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         #expect(answered.answered == .init(by: ada, decision: .known(.allow), answer: "\(asked).3") && answered.withdrawn == nil)
         #expect(page.messages[1].answer == .init(ask: "\(asked).2", decision: .known(.allow)) && page.messages[1].turnID == nil && page.messages[1].text == nil)
         #expect(page.messages[3].ask == nil && page.messages[3].answer == nil)
+    }
+
+    /// A thread says on its own object that an ask is open and whom it asks, in its channel's list and in its own read alike.
+    @Test func aThreadWithAnOpenAskSaysWhichAskAndWhomItAsks() async throws {
+        let open = ChannelThread.Ask(message: "\(asked).2", to: ada)
+        let (_, listing) = served(try recorded("channel-threads-ask"))
+        let page = try await listing.send(.threads(channel: agents, limit: 50))
+        #expect(page.threads.map(\.id) == [asked, turned] && page.threads.map(\.ask) == [open, nil])
+        let (_, reading) = served(try recorded("thread-ask-open"))
+        let read = try await reading.send(.thread(asked))
+        #expect(read.ask == open && read.turn?.turnID == "\(asked).1" && read.task == nil)
+    }
+
+    /// A thread on its channel's board carries its task as WIRE.md section 2 says it; a stage this client does not know is kept.
+    @Test func aThreadsTaskIsReadAsTheContractSaysAndWrittenBackWhole() async throws {
+        let task: [String: Any] = [
+            "stage": "in_review", "needs": bob, "accountable": ada, "claimant": "claude-code", "claim_lapses_at": "2026-11-11T09:05:00.656Z",
+            "waits_for": [thread], "spent": ["usd": 1.25, "seconds": 90], "limit": ["usd": 5, "seconds": 3600],
+        ]
+        let exchange = try recorded("thread-ask-open").altered(at: ["task"], to: task)
+        let (_, client) = served(exchange)
+        let read = try await client.send(.thread(asked))
+        let lapses = try #require(read.task?.claimLapsesAt)
+        #expect(read.task == .init(
+            stage: .known(.inReview), needs: bob, accountable: ada, claimant: "claude-code", claimLapsesAt: lapses, waitsFor: [thread],
+            spent: .init(usd: 1.25, seconds: 90), limit: .init(usd: 5, seconds: 3600)
+        ))
+        #expect(lapses == instant.addingTimeInterval(300) && read.task?.waitsOn == bob)
+        #expect(try json(wrote(read))?["task"] as? NSDictionary == task as NSDictionary)
+        let nobody = try await served(try exchange.altered(at: ["task", "needs"], to: "nobody").altered(at: ["task", "stage"], to: "parked")).1.send(.thread(asked))
+        #expect(nobody.task?.waitsOn == nil && nobody.task?.stage == .unknown("parked"))
     }
 
     @Test func anAsksRequestIsKeptAsTheServerSentItForTheCardAScreenDraws() async throws {

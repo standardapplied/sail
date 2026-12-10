@@ -70,6 +70,9 @@ public final class ThreadStore {
 
   public record LastMessage(long seq, String authorId, String text, Instant at) {}
 
+  /** The oldest ask of the thread's open turn that nobody has answered or withdrawn. */
+  public record OpenAsk(MessageId message, String to) {}
+
   public record Thread(
       String id,
       String clientId,
@@ -83,6 +86,7 @@ public final class ThreadStore {
       long turn,
       String turnAgent,
       Instant turnSince,
+      OpenAsk ask,
       LastMessage last,
       long lastReadSeq,
       long activity,
@@ -107,6 +111,7 @@ public final class ThreadStore {
           turn,
           turnAgent,
           turnSince,
+          ask,
           last,
           lastReadSeq,
           activity,
@@ -127,6 +132,7 @@ public final class ThreadStore {
           turn,
           turnAgent,
           turnSince,
+          ask,
           last,
           updated,
           activity,
@@ -147,6 +153,7 @@ public final class ThreadStore {
           turn,
           turnAgent,
           turnSince,
+          ask,
           last,
           lastReadSeq,
           updated,
@@ -334,6 +341,7 @@ public final class ThreadStore {
                   agent,
                   ThreadAgents.Direct.PARTICIPANTS,
                   0L,
+                  null,
                   null,
                   null,
                   last,
@@ -550,6 +558,9 @@ public final class ThreadStore {
         row.integer(16),
         row.text(17),
         row.instant(18),
+        row.isNull(19)
+            ? null
+            : new OpenAsk(new MessageId(row.text(0), row.integer(19)), row.text(20)),
         new LastMessage(row.integer(6), row.text(7), row.text(8), row.instant(9)),
         row.integer(13),
         row.integer(10),

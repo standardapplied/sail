@@ -20,7 +20,7 @@
         "unread": true
       },
       "client_id": "ans-sam-1",
-      "event": 23,
+      "event": 24,
       "id": "00000000-0000-7000-8000-000000000014.3",
       "kind": "answer",
       "schema_version": 1,
@@ -28,7 +28,7 @@
       "thread_id": "00000000-0000-7000-8000-000000000014"
     },
     "headers": {
-      "seq": "25"
+      "seq": "27"
     },
     "status": 201
   }

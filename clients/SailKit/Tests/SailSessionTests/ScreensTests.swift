@@ -107,7 +107,65 @@ import Testing
         await bench.until { bench.store.threads[channelID] != nil }
         #expect(bench.store.channelScreen(channelID, now: Self.now)?.rows?.first?.row.state == state)
     }
+
+    /// Whom a thread waits on, from its own object: an open ask to the person needs them and one to someone else waits on them by
+    /// name, read before its task's wait; with no ask open, the task's wait says the same; a done task is done; one that waits on
+    /// nobody is quiet.
+    @Test(arguments: [
+        (bob as String?, nil as String?, nil as String?, ThreadState.needsYou),
+        (ada, nil, nil, .waiting(on: "Ada Lovelace")),
+        (ada, bob, "in_progress", .waiting(on: "Ada Lovelace")),
+        (bob, ada, "in_progress", .needsYou),
+        (nil, bob, "in_review", .needsYou),
+        (nil, ada, "ready", .waiting(on: "Ada Lovelace")),
+        (nil, "nobody", "done", .done),
+        (nil, "nobody", "in_progress", .quiet),
+        (nil, "nobody", "shelved", .quiet),
+    ])
+    func aRowSaysWhomItsOpenAskOrItsTaskWaitsOn(askTo: String?, needs: String?, stage: String?, state: ThreadState) async throws {
+        let bench = Bench()
+        try await start(bench, channels: [channel(channelID, "app", unread: false)])
+        var thread = try recordedThread()
+        if let askTo { thread["ask"] = ["message": "\(threadID).2", "to": askTo] }
+        if let needs, let stage {
+            thread["task"] = [
+                "stage": stage, "needs": needs, "accountable": ada, "waits_for": [] as [String], "spent": ["usd": 0, "seconds": 0],
+                "limit": ["usd": 5, "seconds": 3600],
+            ] as [String: Any]
+        }
+        bench.store.open(channel: channelID)
+        try await bench.answerChannel { [thread] page in page["threads"] = [thread] }
+        await bench.until { bench.store.threads[channelID] != nil && bench.store.members[channelID] != nil }
+        let row = try #require(bench.store.channelScreen(channelID, now: Self.now)?.rows?.first?.row)
+        #expect(row.state == state)
+    }
+
+    /// A shared `thread.changed` tells the list an ask opened, was answered or was withdrawn: the row says so with nothing read.
+    @Test func theRecordedAskEventsMoveTheRowWithNothingRead() async throws {
+        let bench = Bench()
+        let stream = try await start(bench, channels: [channel(elsewhere, "agents", unread: false)])
+        bench.store.open(channel: elsewhere)
+        try await bench.asked("GET /v1/channels/\(elsewhere)/threads?limit=50").answer(try Wire.answer("channel-threads-ask", seq: 0) { page in
+            page["threads"] = (page["threads"] as? [[String: Any]] ?? []).map { $0.filter { $0.key != "ask" } }
+        })
+        try await bench.asked("GET /v1/channels/\(elsewhere)/members").answer(try Wire.answer("channel-members", seq: 0))
+        await bench.until { bench.store.threads[elsewhere] != nil && bench.store.members[elsewhere] != nil }
+        let state = { bench.store.channelScreen(elsewhere, now: Self.now)?.rows?.first { $0.id == askThread }?.row.state }
+        #expect(state() == .working)
+        let asked = bench.gets
+        for (frame, id, said) in [
+            ("ask-opened", 23, ThreadState.waiting(on: "Ada Lovelace")), ("ask-answered", 26, .working), ("ask-opened", 30, .waiting(on: "Ada Lovelace")),
+            ("ask-withdrawn", 31, .working),
+        ] {
+            stream.write(try Wire.frame("thread-changed-\(frame)", id: id))
+            await bench.until { bench.store.cursor == Cursor(id) }
+            #expect(state() == said, "\(frame) at \(id)")
+        }
+        #expect(bench.gets == asked)
+    }
 }
+
+private let askThread = "00000000-0000-7000-8000-000000000014"
 
 /// MODEL.md section 5's bar for the channels screens, as counted requests.
 @MainActor
@@ -187,14 +245,16 @@ func channel(_ id: String, _ name: String, unread: Bool?) -> [String: Any] {
     return channel
 }
 
-/// Starts the store with the person in `channels`, live.
+/// Starts the store with the person in `channels`, live, and answers the stream it opened.
 @MainActor
-func start(_ bench: Bench, channels: [[String: Any]]) async throws {
+@discardableResult
+func start(_ bench: Bench, channels: [[String: Any]]) async throws -> StreamDesk.Opened {
     bench.store.start()
     try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 0) { $0["channels"] = channels })
     let opened = try #require(await bench.desk.opened.next())
     opened.write(Wire.hello(), Wire.live(cursor: 0))
     await bench.until { bench.store.connection == .live }
+    return opened
 }
 
 /// The thread of the recorded page of a channel's threads, `name`.

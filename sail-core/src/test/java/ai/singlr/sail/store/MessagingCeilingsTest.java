@@ -63,11 +63,17 @@ class MessagingCeilingsTest {
   static final long TURN_CLOSED_TEXT_AND_STEPS_STATEMENTS = 20L;
   static final long TURN_UNOWNED_STATEMENTS = 4L;
   static final long TURN_STEPS_OF_STATEMENTS = 5L;
-  static final long ASK_ASKED_STATEMENTS = 8L;
-  static final long ASK_WITHDRAWN_STATEMENTS = 6L;
+
+  /**
+   * An ask opening, answered and withdrawn while its turn goes on each end with the thread's {@code
+   * thread.changed}: the thread read as it now stands and its event, two statements.
+   */
+  static final long ASK_ASKED_STATEMENTS = 10L;
+
+  static final long ASK_WITHDRAWN_STATEMENTS = 8L;
   static final long ASK_WITHDRAW_OPEN_STATEMENTS = 6L;
   static final long ASK_READ_STATEMENTS = 4L;
-  static final long ASK_ANSWERED_STATEMENTS = 17L;
+  static final long ASK_ANSWERED_STATEMENTS = 19L;
 
   private Sqlite db;
   private StreamLog log;
@@ -1057,6 +1063,88 @@ class MessagingCeilingsTest {
     var updateDetailPlan = explain(AskStore.UPDATE_DETAIL_SQL, "{}", thread.id(), 5_002L);
     assertFalse(updateDetailPlan.contains("SCAN"), updateDetailPlan);
     assertFalse(updateDetailPlan.contains("USE TEMP B-TREE"), updateDetailPlan);
+  }
+
+  /**
+   * A thread's open ask is read with it: a page of threads each with an open ask takes the
+   * statements a page of quiet threads takes, and the ask is found by a walk of the open turn's own
+   * messages and a lookup of one by its key.
+   */
+  @Test
+  void aPageOfThreadsWithOpenAsksTakesTheStatementsOfAQuietPageAndWalksOnlyTheOpenTurns() {
+    Acting.as(
+        "ada",
+        () ->
+            new ProjectStore(db)
+                .upsert(
+                    TestDefinitions.yaml(
+                        """
+                        name: app
+                        agent:
+                          type: claude-code
+                        """)));
+    var channel = channels.createChannel(ada, "c-asks", "app").value();
+    var chats = new ChatStore(db);
+    var turns = new TurnStore(db, log);
+    var at = Instant.parse("2026-12-08T12:00:00Z");
+    var asked = new ArrayList<String>();
+    for (var i = 0; i < 20; i++) {
+      var thread =
+          threads
+              .createThread(
+                  ada,
+                  channel.id(),
+                  "t-asks-" + i,
+                  "Asks " + i,
+                  "go",
+                  ThreadStore.Visibility.CHANNEL,
+                  List.of("claude-code"))
+              .value();
+      var session = "s-asks-" + i;
+      chats.open(
+          new ChatStore.Chat(
+              session,
+              ada,
+              "app",
+              "main",
+              "claude-code",
+              "default",
+              false,
+              null,
+              false,
+              false,
+              0,
+              at,
+              null,
+              thread.id()));
+      turns.claim(thread.id(), "claude-code", session, 0L, 1L).orElseThrow();
+      var ask =
+          turns
+              .asks()
+              .asked(session, "r-" + i, "Run?", List.of("allow"), Map.of("type", "permission"), at)
+              .orElseThrow();
+      asked.add(ask.id().format());
+    }
+
+    var before = db.statements();
+    var page = threads.threads(ada, channel.id(), null, 50).value().threads();
+    assertEquals(THREADS_PAGE_STATEMENTS, db.statements() - before);
+    assertEquals(
+        asked.reversed(), page.stream().map(thread -> thread.ask().message().format()).toList());
+
+    var expectedWalks =
+        List.of(
+            "SEARCH o USING PRIMARY KEY (thread_id=? AND seq>?)",
+            "SEARCH a USING PRIMARY KEY (thread_id=? AND seq=?)");
+    for (var plan :
+        List.of(
+            explain(ThreadStore.THREADS_FIRST_PAGE_SQL, channel.id(), ada, 51),
+            explain(MessagingAccess.THREAD_DETAIL_SQL, page.getFirst().id(), ada),
+            explain(MessagingAccess.THREAD_SHARED_SQL, page.getFirst().id()))) {
+      expectedWalks.forEach(walk -> assertTrue(plan.contains(walk), plan));
+      assertFalse(plan.contains("SCAN"), plan);
+      assertFalse(plan.contains("USE TEMP B-TREE"), plan);
+    }
   }
 
   private void assertAskCeilings(

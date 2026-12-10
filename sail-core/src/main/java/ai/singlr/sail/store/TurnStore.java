@@ -343,7 +343,7 @@ public final class TurnStore {
           db.execute(
               INSERT_TURN_SQL, threadId, turn, agent, session, handedFrom, handedTo, null, now);
           db.execute("UPDATE threads SET agent_handed = ?1 WHERE id = ?2", handedTo, threadId);
-          announceThreadChanged(threadId, now);
+          announceThreadChanged(db, streamLog, threadId, now);
           return Optional.of(
               new Claimed(threadId, turn, agent, session, handedFrom, handedTo, now));
         });
@@ -383,7 +383,7 @@ public final class TurnStore {
               claimed.get().agent(),
               claimed.get().handedTo());
           var waitAgain = db.changes() > 0;
-          announceThreadChanged(threadId, DateTimeUtils.now());
+          announceThreadChanged(db, streamLog, threadId, DateTimeUtils.now());
           return waitAgain;
         });
   }
@@ -446,7 +446,7 @@ public final class TurnStore {
           var handed = found.agentHanded();
           db.execute(
               INSERT_TURN_SQL, found.threadId(), turn, agent, session, handed, handed, item, at);
-          announceThreadChanged(found.threadId(), at);
+          announceThreadChanged(db, streamLog, found.threadId(), at);
           return Optional.of(new Open(found.threadId(), turn, agent));
         });
   }
@@ -524,7 +524,7 @@ public final class TurnStore {
               usage == null ? null : usage.durationMs(),
               open.threadId(),
               open.turn());
-          announceThreadChanged(open.threadId(), at);
+          announceThreadChanged(db, streamLog, open.threadId(), at);
           var result = new Closed(open.threadId(), open.turn());
           if (afterCommit != null) {
             db.afterCommit(() -> afterCommit.accept(result));
@@ -564,7 +564,7 @@ public final class TurnStore {
               at,
               threadId,
               turn);
-          announceThreadChanged(threadId, at);
+          announceThreadChanged(db, streamLog, threadId, at);
         });
   }
 
@@ -606,7 +606,13 @@ public final class TurnStore {
     return false;
   }
 
-  private void announceThreadChanged(String threadId, Instant at) {
+  /**
+   * The one shared {@code thread.changed} of what an agent's work leaves on its thread: its open
+   * turn and its open ask, both read with the thread as it now stands. A turn opening or closing
+   * sends it, and so does an ask opening, answered or withdrawn while its turn goes on; an ask
+   * withdrawn as its turn ends is told by the turn's own.
+   */
+  static void announceThreadChanged(Sqlite db, StreamLog streamLog, String threadId, Instant at) {
     db.queryOne(MessagingAccess.THREAD_SHARED_SQL, ThreadStore::mapThread, threadId)
         .ifPresent(
             updated -> {

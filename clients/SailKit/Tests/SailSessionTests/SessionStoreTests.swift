@@ -303,7 +303,8 @@ import Testing
             object["thread_id"] = turnThread
             message["object"] = object
         })
-        await bench.until { bench.store.cursor == Cursor(24) }
+        let answered = try #require(try Goldens.object("wire/stream-message-changed-answered.json")["id"] as? Int)
+        await bench.until { bench.store.cursor == Cursor(answered) }
         #expect(bench.store.threads[channelID]?.isEmpty == true && bench.store.messages.isEmpty)
     }
 

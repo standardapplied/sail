@@ -425,6 +425,7 @@ class MessagingLimitsTest {
             0L,
             null,
             null,
+            null,
             new ThreadStore.LastMessage(1L, "fde_a", "hi", at),
             0L,
             42L,
@@ -438,6 +439,7 @@ class MessagingLimitsTest {
     var threadKeys = List.copyOf(encodedThread.keySet());
     assertEquals(threadKeys.indexOf("last") + 1, threadKeys.indexOf("activity"));
     assertEquals(false, encodedThread.containsKey("turn"));
+    assertEquals(false, encodedThread.containsKey("ask"));
     assertEquals(Map.of("kind", "none", "state", "none"), encodedThread.get("computer"));
     var codexThreadId = Ids.newId().toString();
     var threadWithCodex =
@@ -454,6 +456,7 @@ class MessagingLimitsTest {
             2L,
             "codex",
             at,
+            new ThreadStore.OpenAsk(new MessageId(codexThreadId, 3L), "fde_a"),
             new ThreadStore.LastMessage(1L, "fde_a", "hi", at),
             1L,
             99L,
@@ -461,6 +464,8 @@ class MessagingLimitsTest {
     var codexMap = MessagingObjects.threadObject(threadWithCodex, true);
     var codexKeys = List.copyOf(codexMap.keySet());
     assertEquals(codexKeys.indexOf("agent") + 1, codexKeys.indexOf("turn"), "turn follows agent");
+    assertEquals(codexKeys.indexOf("turn") + 1, codexKeys.indexOf("ask"), "ask follows turn");
+    assertEquals(Map.of("message", codexThreadId + ".3", "to", "fde_a"), codexMap.get("ask"));
     var encodedCodexThread = YamlUtil.parseMap(YamlUtil.dumpJson(codexMap));
     assertEquals(99, encodedCodexThread.get("activity"));
     assertEquals(1, encodedCodexThread.get("last_read_seq"));

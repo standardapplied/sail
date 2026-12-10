@@ -18,6 +18,18 @@ final class AskDetail {
 
   private AskDetail() {}
 
+  /**
+   * Whether the message row {@code m} names is an ask neither answered nor withdrawn: the one
+   * reading of an ask's state in SQL, over the keys {@link #withAnswered} and {@link
+   * #withWithdrawn} write.
+   */
+  static String open(String m) {
+    return ("%1$s.kind = 'ask'"
+            + " AND json_extract(%1$s.detail, '$.ask.answered') IS NULL"
+            + " AND json_extract(%1$s.detail, '$.ask.withdrawn') IS NULL")
+        .formatted(m);
+  }
+
   static String askJson(
       String to,
       String requestId,

@@ -224,6 +224,18 @@ final class TurnWireGoldens {
     assertEquals("message.added", askFrame.json().get("type"));
     recorder.recordFrame("stream-message-added-ask", askFrame);
     var askId = ((Map<?, ?>) askFrame.json().get("object")).get("id").toString();
+    var askOpenedFrame = live.nextFrame(WAIT);
+    assertEquals("thread.changed", askOpenedFrame.json().get("type"));
+    recorder.recordFrame("stream-thread-changed-ask-opened", askOpenedFrame);
+
+    recorder.record(
+        http::send,
+        "channel-threads-ask",
+        "GET",
+        "/v1/channels/" + bench.acmeChannel.id() + "/threads?limit=50",
+        sam,
+        null);
+    recorder.record(http::send, "thread-ask-open", "GET", "/v1/threads/" + askThread, sam, null);
 
     recorder.record(
         http::send,
@@ -248,6 +260,9 @@ final class TurnWireGoldens {
     assertEquals("message.changed", changedAnsweredFrame.json().get("type"));
     recorder.recordFrame("stream-message-added-answer", answerFrame);
     recorder.recordFrame("stream-message-changed-answered", changedAnsweredFrame);
+    var askAnsweredFrame = live.nextFrame(WAIT);
+    assertEquals("thread.changed", askAnsweredFrame.json().get("type"));
+    recorder.recordFrame("stream-thread-changed-ask-answered", askAnsweredFrame);
     assertEquals("thread.read", live.nextFrame(WAIT).json().get("type"));
 
     recorder.record(
@@ -261,12 +276,16 @@ final class TurnWireGoldens {
     bench.chat.clock.advance(Duration.ofSeconds(2));
     bench.chat.says(CANCELLABLE);
     assertEquals("message.added", live.nextFrame(WAIT).json().get("type"));
+    assertEquals("thread.changed", live.nextFrame(WAIT).json().get("type"));
 
     bench.chat.clock.advance(Duration.ofSeconds(1));
     bench.chat.says(CANCELS);
     var changedWithdrawnFrame = live.nextFrame(WAIT);
     assertEquals("message.changed", changedWithdrawnFrame.json().get("type"));
     recorder.recordFrame("stream-message-changed-withdrawn", changedWithdrawnFrame);
+    var askWithdrawnFrame = live.nextFrame(WAIT);
+    assertEquals("thread.changed", askWithdrawnFrame.json().get("type"));
+    recorder.recordFrame("stream-thread-changed-ask-withdrawn", askWithdrawnFrame);
 
     bench.chat.clock.advance(Duration.ofSeconds(1));
     bench.chat.says(ENDS);

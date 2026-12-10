@@ -1,0 +1,44 @@
+{
+  "data": {
+    "channel_id": "00000000-0000-7000-8000-000000000008",
+    "object": {
+      "activity": 28,
+      "agent": {
+        "direct": "participants",
+        "direct_effective": "participants",
+        "for_person": "fde_00000000000000000000000000000001",
+        "id": "claude-code"
+      },
+      "channel_id": "00000000-0000-7000-8000-000000000008",
+      "client_id": "th-ask-1",
+      "computer": {
+        "kind": "none",
+        "state": "none"
+      },
+      "created_at": "2026-11-27T09:00:11.000Z",
+      "id": "00000000-0000-7000-8000-000000000014",
+      "last": {
+        "at": "2026-11-27T09:00:16.000Z",
+        "author": "claude-code",
+        "seq": 4,
+        "text": "Write the release timestamp."
+      },
+      "owner": "fde_00000000000000000000000000000001",
+      "participants": [
+        "fde_00000000000000000000000000000001"
+      ],
+      "title": "Stamp release",
+      "turn": {
+        "agent": "claude-code",
+        "since": "2026-11-27T09:00:11.000Z",
+        "turn_id": "00000000-0000-7000-8000-000000000014.1"
+      },
+      "visibility": "channel"
+    },
+    "schema_version": 1,
+    "thread_id": "00000000-0000-7000-8000-000000000014",
+    "type": "thread.changed"
+  },
+  "event": "change",
+  "id": 31
+}

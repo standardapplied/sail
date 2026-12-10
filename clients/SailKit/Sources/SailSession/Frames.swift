@@ -86,7 +86,8 @@ extension ChannelThread {
     private func moved(last: Last, activity: Int?, lastReadSeq: Int?) -> ChannelThread {
         ChannelThread(
             id: id, clientID: clientID, channelID: channelID, title: title, visibility: visibility, owner: owner, participants: participants,
-            last: last, activity: activity, lastReadSeq: lastReadSeq, computer: computer, createdAt: createdAt, agent: agent, channel: channel, turn: turn
+            last: last, activity: activity, lastReadSeq: lastReadSeq, computer: computer, createdAt: createdAt, agent: agent, channel: channel, turn: turn,
+            ask: ask, task: task
         )
     }
 }

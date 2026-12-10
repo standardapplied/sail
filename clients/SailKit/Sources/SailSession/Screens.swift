@@ -47,11 +47,21 @@ extension SessionStore {
         guard let me, let channel = me.channels.first(where: { $0.id == id }) else { return nil }
         let named = { [self] (member: String) in name(of: member, in: id) ?? Self.someone }
         let rows = threads[id]?.map { thread in
-            let facts = ThreadState.Facts(turn: thread.turn != nil, agent: thread.agent != nil, agentsPaused: channel.agentsPaused)
+            let facts = ThreadState.Facts(
+                turn: thread.turn != nil, askTo: thread.ask?.to, needs: thread.task?.waitsOn, stage: thread.task?.known, agent: thread.agent != nil,
+                agentsPaused: channel.agentsPaused
+            )
             let state = ThreadState(facts, me: me.person.id, name: named)
             return ThreadRowFacts(id: thread.id, row: .thread(thread, author: named(thread.last.author), state: state, now: now))
         }
         let people = members[id]?.filter { $0.kind == .known(.person) && !$0.left }.count ?? 0
         return ChannelScreen(name: channel.name, rows: rows, failed: failed[.channel(id)], people: people, more: next[id] != nil, connection: connection)
+    }
+}
+
+extension ChannelThread.BoardTask {
+    /// Its stage when this client knows the word.
+    var known: TaskStage? {
+        if case let .known(stage) = stage { stage } else { nil }
     }
 }

@@ -101,6 +101,28 @@ public final class MessagingAccess {
   static final String VISIBLE = visible("?2");
 
   /**
+   * Joins {@code a}, the oldest ask of thread {@code t}'s open turn {@code u} that is neither
+   * answered nor withdrawn, to the thread it is in: a walk of that turn's own messages, from above
+   * what it was handed, and none when no turn is open. An ask is withdrawn as its turn ends, so no
+   * other is open.
+   */
+  private static final String OPEN_ASK =
+      """
+      LEFT JOIN messages a
+        ON a.thread_id = t.id
+       AND a.seq = (SELECT o.seq
+                    FROM messages o
+                    WHERE o.thread_id = t.id AND o.seq > u.handed_to AND o.turn = u.turn
+                      AND %s
+                    ORDER BY o.seq ASC
+                    LIMIT 1)"""
+          .formatted(AskDetail.open("o"));
+
+  /** The columns of {@link #OPEN_ASK}'s ask: its seq and whom it asks. */
+  private static final String OPEN_ASK_COLUMNS =
+      "a.seq AS open_ask, json_extract(a.detail, '$.ask.to') AS open_ask_to";
+
+  /**
    * The threads the person {@code ?2} names sees among those {@code where} picks, each as {@code
    * ThreadStore#mapThread} reads it. How far they have read one is the greater of their own row and
    * what their channel mark covers: the whole thread when it has not been active since, and
@@ -123,7 +145,8 @@ public final class MessagingAccess {
                              LIMIT 1), 0)
                    END) AS last_read_seq,
                s.agent, s.direct,
-               s.open_turn, s.open_turn_agent, s.open_turn_since
+               s.open_turn, s.open_turn_agent, s.open_turn_since,
+               s.open_ask, s.open_ask_to
         FROM (SELECT t.id, t.client_id, t.channel_id, t.title, t.visibility, t.owner_id,
                      t.last_seq, t.last_author_id, t.last_text, t.last_at, t.activity,
                      t.created_at,
@@ -139,15 +162,17 @@ public final class MessagingAccess {
                                WHERE p.thread_id = t.id AND p.member_id = ?2), 0)
                      END AS covers,
                      t.agent, t.direct,
-                     u.turn AS open_turn, u.agent AS open_turn_agent, u.since AS open_turn_since
+                     u.turn AS open_turn, u.agent AS open_turn_agent, u.since AS open_turn_since,
+                     %s
               FROM threads t
               JOIN channel_members m
                 ON m.channel_id = t.channel_id AND m.member_id = ?2 AND m.left_at IS NULL
               LEFT JOIN thread_turns u
                 ON u.thread_id = t.id AND u.ended_at IS NULL
+              %s
               WHERE %s AND %s
               %s) s"""
-        .formatted(ownRead("?2"), where, VISIBLE, tail);
+        .formatted(ownRead("?2"), OPEN_ASK_COLUMNS, OPEN_ASK, where, VISIBLE, tail);
   }
 
   /**
@@ -233,11 +258,14 @@ public final class MessagingAccess {
               WHERE p.thread_id = t.id) AS participants,
              0 AS last_read_seq,
              t.agent, t.direct,
-             u.turn, u.agent, u.since
+             u.turn, u.agent, u.since,
+             %s
       FROM threads t
       LEFT JOIN thread_turns u
         ON u.thread_id = t.id AND u.ended_at IS NULL
-      WHERE t.id = ?1""";
+      %s
+      WHERE t.id = ?1"""
+          .formatted(OPEN_ASK_COLUMNS, OPEN_ASK);
 
   static final String THREAD_DETAIL_SQL = threadsSeen("t.id = ?1", "");
 
