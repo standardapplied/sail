@@ -66,9 +66,10 @@ public final class AccountFlow {
     private var shown = 0
     /// What ``shown`` was when the check under way, or the last one, began.
     private var asked: Int?
-    /// How many times a person signed in here: a call tells of its session's end only while the
-    /// sign-in it was asked under stands.
-    private var signIns = 0
+    /// How many times a person signed in here, each with a session of its own; a check keeps the
+    /// session it found. A call tells of its session's end only while the sign-in it was asked
+    /// under stands.
+    public private(set) var signIns = 0
     /// The sign-in a call found ended while a check (which may have asked before the end) or a
     /// person's action was under way: once it ends, who is signed in is asked while it still stands.
     private var endedMeanwhile: Int?

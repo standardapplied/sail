@@ -132,6 +132,66 @@ import Testing
         #expect(desk.requests.withLock { $0 } == asked && desk.asked.count == 0, "asked after the sign-out: \(desk.requests.withLock { $0 })")
     }
 
+    /// Sign In Again holds the channels under the new session: the old store stopped, nothing more
+    /// asked of it, and a new one started that asks as the new session.
+    @Test func signingInAgainStartsAStoreOnTheNewSession() async throws {
+        let (shell, desk, _) = try Self.shell(channels: true, others: try Desk(Self.signingIn), vault: MemoryVaultOf(Self.held))
+        shell.flow.show(AccountPaneTests.someone)
+        let old = try #require(shell.sessions)
+        let me = try #require(await desk.asked.next())
+        #expect(me.line == "GET /v1/me" && me.request.headers["Authorization"] == "Bearer tok-uday")
+        me.answer(try Wire.answer("me", seq: 0))
+        _ = try #require(await desk.opened.next())
+        try #require(shell.flow.signInAgain { _ in })
+        await shell.flow.underWay?.value
+        let new = try #require(shell.sessions)
+        try #require(new !== old, "Sign In Again kept the store of the session it replaced")
+        #expect(old.connection == .stopped && shell.channels.store === new && new.connection == .connecting)
+        let again = try #require(await desk.asked.next())
+        #expect(again.line == "GET /v1/me" && again.request.headers["Authorization"] == "Bearer sess_golden14")
+        await Task.yield()
+        #expect(desk.requests.withLock { $0 } == ["GET /v1/me", "OPEN /v1/stream?after=0", "GET /v1/me"] && desk.asked.count == 0)
+    }
+
+    /// A store the server signed out while the account still stands (who is signed in cannot be
+    /// asked) is not started again on the same session, which would only be refused again: the
+    /// person is read once a sign-in. The threads' place says the sign-in ended and offers Sign In
+    /// Again, which signs in again from Account; that new sign-in starts a store on its session.
+    @Test func aSignedOutStoreWaitsForANewSignIn() async throws {
+        let (shell, desk, _) = try Self.shell(channels: true, others: try Desk(["passkey-login-start", "passkey-login-finish"]), vault: MemoryVaultOf(Self.held))
+        shell.flow.memory.reached(AccountFlowTests.plane)
+        shell.flow.show(AccountPaneTests.someone)
+        let old = try #require(shell.sessions)
+        try await Self.refuseEveryRead(desk)
+        let reads = { desk.requests.withLock { $0 }.filter { $0 == "GET /v1/me" }.count }
+        #expect(reads() == 1 && old.connection == .signedOut && shell.sessions === old && shell.flow.standing != nil, "\(reads()) reads of the person on one session")
+        let threads = shell.channels.threads
+        #expect(threads.body == .failed(.signIn(.ended)) && threads.said == [ThreadsPane.failed] && threads.header?.connection == nil)
+        let signIn = try #require(threads.state?.actions.first)
+        #expect(signIn.title == "Sign In Again")
+        signIn.performClick(nil)
+        #expect(shell.rail.selected == .account)
+        await shell.flow.underWay?.value
+        let new = try #require(shell.sessions)
+        try #require(new !== old, "the new sign-in kept the signed-out store")
+        let again = try #require(await desk.asked.next())
+        #expect(again.line == "GET /v1/me" && again.request.headers["Authorization"] == "Bearer sess_golden14")
+        again.answer(try Wire.answer("refusal-invalid-bearer-token", in: "http", seq: 0))
+        try await Self.refuseEveryRead(desk)
+        #expect(reads() == 2 && new.connection == .signedOut && shell.sessions === new, "\(reads()) reads of the person on two sessions")
+    }
+
+    /// Lets the main actor run until quiet, a bounded number of turns, refusing every read of the
+    /// person as a session the server ended.
+    static func refuseEveryRead(_ desk: StreamDesk) async throws {
+        for _ in 0 ..< 500 {
+            await Task.yield()
+            while desk.asked.count > 0, let asked = await desk.asked.next() {
+                asked.answer(try Wire.answer("refusal-invalid-bearer-token", in: "http", seq: 0))
+            }
+        }
+    }
+
     /// The network back ends the wait before the next connection: the person is read again at once,
     /// the clock not moved.
     @Test func theNetworkBackReconnectsAtOnce() async throws {
@@ -227,6 +287,144 @@ import Testing
         #expect(bench.view.threads.said == ["Launch checklist, new"] && bench.view.threads.state == nil)
     }
 
+    /// The person's read failed: the list's place says why, in the error's own words, in place of
+    /// skeleton rows, and Try Again reads the person again, then their channel.
+    @Test func aFailedReadOfThePersonSaysWhyAndTriesAgain() async throws {
+        let bench = try Bench()
+        bench.store.start()
+        try await bench.asked("GET /v1/me").reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.failed[.me] != nil }
+        #expect(bench.view.threads.body == .failed(.unreachable("gone")) && bench.view.threads.said == [ThreadsPane.failed] && bench.view.threads.skeleton.isHidden)
+        let again = try #require(bench.view.threads.state?.actions.first)
+        #expect(again.title == "Try Again")
+        again.performClick(nil)
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 0))
+        try await bench.answerChannel()
+        #expect(bench.view.threads.said == ["Launch checklist, new"] && bench.view.threads.state == nil)
+    }
+
+    /// A person with no channel is told so, not shown skeleton rows. Regression cover: the first
+    /// read tells the threads too, so this held before the person's read drew them.
+    @Test func noChannelSaysSo() async throws {
+        let bench = try Bench()
+        try await bench.launch(channels: [])
+        #expect(bench.view.threads.body == .noChannels && bench.view.threads.said == [ThreadsPane.noChannels] && bench.view.threads.skeleton.isHidden)
+        #expect(bench.view.threads.header == nil && bench.desk.gets == ["GET /v1/me"])
+    }
+
+    /// The last channel taken away while it shows, whether the stream says so or the person is read
+    /// again without it: the list says there is no channel, and none of its rows stays. The stream's
+    /// removal (`readAgain` false) is regression cover, as it tells the threads too; the read again
+    /// tells only the person, which drew nothing here before.
+    @Test(arguments: [false, true])
+    func theLastChannelGoneSaysThereIsNone(readAgain: Bool) async throws {
+        let bench = try Bench()
+        let stream = try await bench.launch()
+        try await bench.answerChannel()
+        if readAgain {
+            stream.write(try Wire.frame("thread-removed") { data in
+                var object = data["object"] as? [String: Any] ?? [:]
+                object["channel"] = nil
+                data["object"] = object
+            })
+            try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 30) { $0["channels"] = [] })
+        } else {
+            stream.write(try Wire.frame("channel-removed"))
+        }
+        await bench.until { bench.store.me?.channels.isEmpty == true }
+        #expect(bench.view.threads.body == .noChannels && bench.view.threads.said == [ThreadsPane.noChannels] && bench.view.threads.header == nil)
+        #expect(bench.view.chosen == nil && bench.view.sidebar.rows.map(\.id) == [ChannelsSidebar.thisMac])
+    }
+
+    /// The channel chosen stays chosen when the store is made again for a new sign-in, and gives way
+    /// to the first when the new store's person has no such channel.
+    @Test(arguments: [true, false])
+    func theChosenChannelOutlivesTheStore(kept: Bool) async throws {
+        let bench = try Bench()
+        let web = "00000000-0000-7000-8000-000000000008", other: [String: Any] = ["id": web, "name": "web", "agents_paused": false]
+        try await bench.launch(channels: [Self.app, other])
+        try await bench.answerChannel()
+        bench.view.sidebar.list.choose(web)
+        _ = try await bench.asked("GET /v1/channels/\(web)/threads?limit=50")
+        bench.store.stop()
+        let clock = HeldClock()
+        let next = SessionStore(client: SailClient(transport: bench.desk, token: "tok"), sleep: { try await clock.sleep($0) }, uptime: { clock.now })
+        bench.view.store = next
+        next.start()
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 0) { $0["channels"] = kept ? [Self.app, other] : [Self.app] })
+        await Self.until(next) { next.openChannel != nil }
+        let opened = kept ? web : Wire.channel
+        #expect(next.openChannel == opened && bench.view.chosen == opened && bench.view.sidebar.list.chosen == opened)
+        #expect(try #require(await bench.desk.asked.next()).line == "GET /v1/channels/\(opened)/threads?limit=50")
+    }
+
+    /// The rows' times are said again only while the section is in a window: taken out of it, its
+    /// timer ends; released while it showed, its timer ends at its next tick.
+    @Test func theTimesTimerEndsWhenTheSectionLeavesItsWindowOrGoes() throws {
+        let bench = try Bench()
+        let ticking = try #require(bench.view.ages)
+        bench.window.contentView = nil
+        #expect(bench.view.ages == nil && !ticking.isValid)
+        weak var gone: ChannelsView?
+        let orphan = try autoreleasepool {
+            let view = ChannelsView(look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts))
+            view.shown()
+            gone = view
+            return try #require(view.ages)
+        }
+        try #require(gone == nil, "the section was not released")
+        orphan.fire()
+        #expect(!orphan.isValid)
+    }
+
+    /// A thread the store opens, not the list, is the list's chosen and the rest gives way to it,
+    /// and choosing it so opens nothing again; the open thread taken away, nothing is chosen and
+    /// the rest says to choose one.
+    @Test func theThreadTheStoreOpensIsChosen() async throws {
+        let bench = try Bench()
+        let stream = try await bench.launch(at: 2)
+        try await bench.answerChannel(at: 2)
+        var chosen = 0
+        let open = bench.view.threads.onChoose
+        bench.view.threads.onChoose = { id in
+            chosen += 1
+            open(id)
+        }
+        bench.store.open(thread: Wire.thread)
+        #expect(bench.view.threads.list.chosen == Wire.thread && bench.view.rest.isHidden && chosen == 0)
+        try await bench.asked("GET /v1/threads/\(Wire.thread)").answer(try Wire.answer("thread", seq: 2))
+        try await bench.asked("GET /v1/threads/\(Wire.thread)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 2))
+        await bench.until { bench.store.thread != nil }
+        stream.write(try Wire.frame("thread-removed") { data in
+            var object = data["object"] as? [String: Any] ?? [:]
+            object["id"] = Wire.thread
+            data["object"] = object
+            data["thread_id"] = Wire.thread
+        })
+        await bench.until { bench.store.openThread == nil }
+        #expect(bench.view.threads.list.chosen == nil && !bench.view.rest.isHidden && chosen == 0)
+        #expect(bench.desk.gets.filter { $0.hasPrefix("GET /v1/threads/") }.count == 2 && bench.desk.asked.count == 0)
+    }
+
+    /// The list read again after a break, and failing, keeps its rows and ends in a row that says
+    /// the read failed; choosing it reads the list again, and its rows come back whole.
+    @Test func aListReadAgainThatFailsKeepsItsRowsAndTriesAgain() async throws {
+        let bench = try Bench()
+        let stream = try await bench.launch()
+        try await bench.answerChannel()
+        stream.writer.finish()
+        await bench.until { bench.store.connection == .reconnecting }
+        bench.store.reconnectNow()
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 0))
+        try await bench.asked(Self.threads).reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.failed[.channel(Wire.channel)] != nil }
+        #expect(bench.view.threads.said == ["Launch checklist, new", ThreadsPane.readFailed])
+        bench.view.threads.list.choose(ThreadsPane.more)
+        #expect(bench.store.failed[.channel(Wire.channel)] == nil, "choosing the failed row asked nothing again")
+        try await bench.answerChannel()
+        await bench.until { bench.view.threads.said == ["Launch checklist, new"] }
+    }
+
     /// While older threads are left, the list ends in the row that reads them; choosing it reads the
     /// next page, and the chosen thread stays chosen.
     @Test func theRowAtTheEndReadsOlderThreads() async throws {
@@ -272,7 +470,8 @@ import Testing
     }
 
     /// Each part is drawn again only for what touched it: an agent's words, an open thread's or its
-    /// messages draw nothing here.
+    /// messages draw nothing here; the person's read draws the sidebar and the threads' place, and
+    /// the connection the header and the threads' place, which says a sign-in the server ended.
     @Test func eachPartIsDrawnForWhatTouchedItAlone() throws {
         let bench = try Bench()
         let view = bench.view, before = view.draws
@@ -281,11 +480,11 @@ import Testing
         }
         #expect(view.draws == before)
         view.changed(.connection)
-        #expect(view.draws.header == before.header + 1 && view.draws.threads == before.threads && view.draws.sidebar == before.sidebar)
+        #expect(view.draws.header == before.header + 1 && view.draws.threads == before.threads + 1 && view.draws.sidebar == before.sidebar)
         view.changed(.threads)
-        #expect(view.draws.threads == before.threads + 1 && view.draws.sidebar == before.sidebar)
+        #expect(view.draws.threads == before.threads + 2 && view.draws.sidebar == before.sidebar)
         view.changed(.me)
-        #expect(view.draws.sidebar == before.sidebar + 1 && view.draws.threads == before.threads + 1)
+        #expect(view.draws.sidebar == before.sidebar + 1 && view.draws.threads == before.threads + 3)
     }
 
     /// The sidebar's drag edge, and its hairline, are on its trailing side: its left right to left.
@@ -407,15 +606,34 @@ import Testing
         while try #require(await clock.sleeps.next()) != .milliseconds(500) {}
     }
 
+    /// The recorded passkey sign-in, which keeps the session `sess_golden14` for uday, and who it is.
+    static let signingIn = ["passkey-login-start", "passkey-login-finish", "whoami"]
+    /// The session held before a test signs in again.
+    static let held = PasskeySession(sessionToken: "tok-uday", fde: "uday", expiresAt: Date(timeIntervalSinceNow: AccountPaneTests.month))
+
+    /// Waits, as `store` tells each change, until `condition` holds.
+    static func until(_ store: SessionStore, _ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async {
+        let changes = WaitQueue<Int>(), drawn = store.onChange
+        store.onChange = { changed in
+            drawn(changed)
+            changes.put(0)
+        }
+        while !condition() {
+            guard await changes.next() != nil else {
+                Issue.record("what the test waited for never happened", sourceLocation: sourceLocation)
+                return
+            }
+        }
+    }
+
     /// The shell, Channels offered or not, signed in by a test with ``AccountPaneTests/someone``:
-    /// the channels' calls reach the desk returned, every other call is refused; its store waits on
-    /// the clock returned.
-    static func shell(channels: Bool) throws -> (ShellApp, StreamDesk, HeldClock) {
+    /// the channels' calls reach the desk returned, every other call `others`, or is refused without;
+    /// its store waits on the clock returned.
+    static func shell(channels: Bool, others: Desk? = nil, vault: any TokenVault = OneSession(fde: "uday", lasts: AccountPaneTests.month)) throws -> (ShellApp, StreamDesk, HeldClock) {
         let desk = StreamDesk(), defaults = ReattachTests.defaults()
         defaults.set(channels, forKey: ShellApp.channelsKey)
         let shell = try ShellApp(
-            fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { _ in Signs() }, connect: { _ in ChannelsOnly(desk: desk) }, vault: OneSession(fde: "uday", lasts: AccountPaneTests.month),
-            defaults: defaults
+            fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { _ in Signs() }, connect: { _ in ChannelsOnly(desk: desk, others: others) }, vault: vault, defaults: defaults
         )
         let clock = HeldClock()
         shell.makeSessions = { SessionStore(client: $0, sleep: { try await clock.sleep($0) }, uptime: { clock.now }) }
@@ -424,12 +642,17 @@ import Testing
 }
 
 /// A control plane that hands the channels' calls and stream to the desk a test answers, and
-/// refuses every other call as unreached: no other part of the app is under test.
+/// every other call to `others`, or refuses it as unreached without: no other part of the app is
+/// under test.
 struct ChannelsOnly: Transport {
     let desk: StreamDesk
+    var others: Desk?
 
     func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
-        guard request.path == "/v1/me" || ["/v1/channels/", "/v1/threads/"].contains(where: request.path.hasPrefix) else { throw .unreachable("not a channels call") }
+        guard request.path == "/v1/me" || ["/v1/channels/", "/v1/threads/"].contains(where: request.path.hasPrefix) else {
+            guard let others else { throw .unreachable("not a channels call") }
+            return try await others.send(request)
+        }
         return try await desk.send(request)
     }
 

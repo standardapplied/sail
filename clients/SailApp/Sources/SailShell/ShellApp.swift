@@ -54,8 +54,11 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// What the app holds of the channels of the person signed in, while the rail offers them: one
     /// at a time, started at their sign-in and stopped when they sign out or another signs in.
     package private(set) var sessions: SessionStore?
-    /// Whose sessions are held: the control plane and the person.
-    private var sessionsOf: (plane: ControlPlane, fde: String)?
+    /// Whose sessions are held: the control plane, the person and the sign-in whose session asks.
+    private var sessionsOf: Holder?
+    private struct Holder: Equatable {
+        let plane: ControlPlane, fde: String, signIn: Int
+    }
     /// Makes the store of a person's channels over the API as them: a test's own waits in its place.
     package var makeSessions: @MainActor (SailClient) -> SessionStore = { SessionStore(client: $0) }
     public private(set) var look: Look
@@ -569,16 +572,19 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// The channels of `signedIn` held while the rail offers them: theirs kept while they stay signed
     /// in, as each check finds them; stopped, nothing asked after, when they sign out; another
-    /// person's, or another control plane's, started in their place.
+    /// person's, another control plane's, or a sign-in's again with its new session, started in
+    /// their place. One the server signed out waits for that new sign-in: on its own session it
+    /// would only be refused again.
     private func holdSessions(of signedIn: SignedIn?) {
-        guard rail.items.contains(.channels), signedIn?.controlPlane != sessionsOf?.plane || signedIn?.fde != sessionsOf?.fde else { return }
+        let holder = signedIn.map { Holder(plane: $0.controlPlane, fde: $0.fde, signIn: flow.signIns) }
+        guard rail.items.contains(.channels), holder != sessionsOf else { return }
         sessions?.stop()
         sessions = nil
         sessionsOf = nil
-        if let signedIn, let client = flow.client() {
+        if let holder, let client = flow.client() {
             let store = makeSessions(client)
             sessions = store
-            sessionsOf = (signedIn.controlPlane, signedIn.fde)
+            sessionsOf = holder
             store.start()
         }
         channels.store = sessions
@@ -957,6 +963,10 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         welcome.onTerminals = { [weak self] in self?.select(.sessions) }
         channels.onThisMac = { [weak self] in self?.select(.sessions) }
+        channels.onSignInAgain = { [weak self] in
+            self?.select(.account)
+            self?.account.signInAgainNow(nil)
+        }
         userMenu.popover.fallback = { [weak self] in self?.restingResponder }
         thisMac.signedIn = { [weak self] in self?.signedIn() }
         thisMac.chatClient = { [weak self] in self?.flow.client() }

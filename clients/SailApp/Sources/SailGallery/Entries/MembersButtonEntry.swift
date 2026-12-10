@@ -38,24 +38,25 @@ extension GalleryEntry {
                 $0.highlight(true)
             },
             members("focus", everyone, look: look, mono: mono) { $0.holdsKeys = true },
-            members("open", everyone, look: look, mono: mono, open: true),
-            members("open, just you", justYou, look: look, mono: mono, open: true),
-            members("open, right to left", everyone, look: look, mono: mono, open: true, rightToLeft: true),
+            members("open", everyone, look: look, mono: mono, open: .leftToRight),
+            members("open, just you", justYou, look: look, mono: mono, open: .leftToRight),
+            members("open, right to left", everyone, look: look, mono: mono, open: .rightToLeft),
         ]
     }
 
-    /// The button alone, put in its state by `put`; or `open`, held down over its list.
+    /// The button alone, put in its state by `put`; or `open` in a direction, held down over its list.
     static func members(
-        _ label: String, _ members: ChannelMembers, look: Look, mono: LabelFont, open: Bool = false, rightToLeft: Bool = false,
+        _ label: String, _ members: ChannelMembers, look: Look, mono: LabelFont, open: NSUserInterfaceLayoutDirection? = nil,
         put: @escaping @MainActor (SailButton) -> Void = { _ in }
     ) -> Specimen {
         let button = MembersButton(members, look: look, mono: mono).button
         let size = button.intrinsicContentSize, frame = button.frame(forAlignmentRect: NSRect(origin: .zero, size: size))
-        guard open else {
+        guard let open else {
             button.frame = NSRect(origin: .zero, size: frame.size)
             put(button)
             return Specimen(label: label, view: button, size: frame.size)
         }
+        let rightToLeft = open == .rightToLeft
         button.held = true
         let list = PickerList(look: look, mono: mono)
         list.show(MembersButton.items(members), highlightingOne: false)

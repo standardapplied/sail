@@ -9,9 +9,10 @@ import SailSession
 /// (``ThreadsPane``), and beside them the room a thread opens in, which says to choose one while
 /// none is. The first channel is opened when the section is first shown, then the one chosen last
 /// this launch. Each part is drawn again only for what touched it: the sidebar for the person and
-/// their channels, the threads and the header's members for the channel's list, the header's word
-/// for the connection, the room after them for the open thread; an agent's words draw nothing
-/// here. The rows' times are said again every ``Look/Timing/ages`` while the section is shown. Its
+/// their channels, the threads for them too and, with the header's members, for the channel's
+/// list, the header's word for the connection, the row chosen and the room after them for the open
+/// thread; an agent's words draw nothing here. The rows' times are said again every
+/// ``Look/Timing/ages`` while the section is shown and in its window. Its
 /// three columns are laid by arithmetic (``columns(_:sidebar:)``), so the threads keep their least
 /// width at the window's least size.
 @MainActor
@@ -32,13 +33,14 @@ public final class ChannelsView: NSView {
             guard store !== oldValue else { return }
             oldValue?.onChange = { _ in }
             store?.onChange = { [weak self] changed in self?.changed(changed) }
-            chosen = nil
             changed([.me, .threads, .connection])
         }
     }
 
     /// This Mac chosen in the sidebar.
     var onThisMac: @MainActor () -> Void = {}
+    /// Sign In Again pressed where the server ended the store's sign-in.
+    var onSignInAgain: @MainActor () -> Void = {}
     /// The time the rows' times are said as of.
     var now: @MainActor () -> Date = { Date() }
     var look: Look {
@@ -52,10 +54,11 @@ public final class ChannelsView: NSView {
     package let rest: EmptyState
     private let room = NSView()
     package private(set) var draws = Draws()
-    /// The channel chosen last this launch.
+    /// The channel chosen last this launch, kept across a store made again for a new sign-in; one
+    /// not among the person's channels gives way to their first.
     package private(set) var chosen: String?
     /// Says the rows' times again while the section is shown.
-    private var ages: Timer? {
+    package private(set) var ages: Timer? {
         didSet { oldValue?.invalidate() }
     }
 
@@ -74,12 +77,13 @@ public final class ChannelsView: NSView {
         sidebar.onThisMac = { [weak self] in self?.onThisMac() }
         threads.onChoose = { [weak self] id in self?.store?.open(thread: id) }
         threads.onMore = { [weak self] in
-            guard let self, let chosen else { return }
-            store?.more(channel: chosen)
+            guard let self, let store, let chosen else { return }
+            if store.failed[.channel(chosen)] != nil { store.retry(.channel(chosen)) } else { store.more(channel: chosen) }
             drawThreads()
         }
         threads.onTryAgain = { [weak self] in
             guard let self, let store else { return }
+            if store.connection == .signedOut { return onSignInAgain() }
             if store.failed[.me] != nil { return store.retry(.me) }
             if let chosen { store.retry(.channel(chosen)) }
         }
@@ -95,12 +99,14 @@ public final class ChannelsView: NSView {
         true
     }
 
-    /// The section shown: its channel opened, and its rows' times said again while it shows.
+    /// The section shown: its channel opened, and its rows' times said again while it shows. A
+    /// timer whose section is gone ends at its next tick.
     func shown() {
         openTheChosen()
         drawThreads()
-        ages = Timer.scheduledTimer(withTimeInterval: Look.Timing.ages, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.drawThreads() }
+        ages = Timer.scheduledTimer(withTimeInterval: Look.Timing.ages, repeats: true) { [weak self] timer in
+            guard let self else { return timer.invalidate() }
+            MainActor.assumeIsolated { self.drawThreads() }
         }
     }
 
@@ -109,24 +115,35 @@ public final class ChannelsView: NSView {
         ages = nil
     }
 
-    /// What a change of the store's touched, drawn again.
+    override public func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { ages = nil }
+    }
+
+    /// What a change of the store's touched, drawn again. The person's read touches the threads'
+    /// place too (its failure, no channel, the channel chosen), drawn here unless opening the
+    /// chosen channel just drew it.
     package func changed(_ changed: SessionStore.Changed) {
-        if changed.contains(.me) {
-            drawSidebar()
-            openTheChosen()
+        if changed.contains(.me) { drawSidebar() }
+        let opened = changed.contains(.me) && openTheChosen()
+        if !opened, !changed.isDisjoint(with: [.me, .threads, .connection]) { drawThreads() }
+        if changed.contains(.thread) {
+            threads.choose(store?.openThread)
+            showTheRest()
         }
-        if changed.contains(.threads) { drawThreads() }
-        if changed.contains(.thread) { showTheRest() }
         if !changed.isDisjoint(with: [.me, .threads, .connection]) { drawHeader() }
     }
 
-    /// The channel chosen this launch, else the first, opened while the section shows.
-    private func openTheChosen() {
-        guard let store, !isHiddenOrHasHiddenAncestor, let channels = store.me?.channels else { return }
+    /// The channel chosen this launch, else the first, opened while the section shows: whether it
+    /// was opened now, which draws its threads.
+    @discardableResult
+    private func openTheChosen() -> Bool {
+        guard let store, !isHiddenOrHasHiddenAncestor, let channels = store.me?.channels else { return false }
         if !channels.contains(where: { $0.id == chosen }) { chosen = channels.first?.id }
-        guard let chosen, store.openChannel != chosen else { return }
+        guard let chosen, store.openChannel != chosen else { return false }
         store.open(channel: chosen)
         drawSidebar()
+        return true
     }
 
     /// Channel `id` chosen in the sidebar: opened, unless it is open.
@@ -159,10 +176,11 @@ public final class ChannelsView: NSView {
         threads.show(ThreadsPane.Head(id: chosen, name: channel.name, members: members, connection: ChannelConnection(store.connection)))
     }
 
-    /// What the threads' place shows: the person's read failed or still asked, no channel of
-    /// theirs, or the chosen channel's threads, failure or none.
+    /// What the threads' place shows: the sign-in the server ended, the person's read failed or
+    /// still asked, no channel of theirs, or the chosen channel's threads, failure or none.
     private var body: ThreadsPane.Body {
         guard let store else { return .loading }
+        if store.connection == .signedOut { return .failed(.signIn(.ended)) }
         if store.me == nil { return store.failed[.me].map(ThreadsPane.Body.failed) ?? .loading }
         guard let chosen, let screen = store.channelScreen(chosen, now: now()) else { return .noChannels }
         guard let rows = screen.rows else { return screen.failed.map(ThreadsPane.Body.failed) ?? .loading }

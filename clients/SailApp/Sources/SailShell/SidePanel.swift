@@ -80,8 +80,6 @@ package class SidePanel: NSView {
         NSRect(x: rightToLeft ? 0 : Double(bounds.width) - Self.edge, y: 0, width: Self.edge, height: Double(bounds.height))
     }
 
-    // MARK: The edge
-
     /// The drag edge takes the mouse over the rows too: the list runs to the panel's edge.
     override package func hitTest(_ point: NSPoint) -> NSView? {
         guard let superview, !isHidden else { return super.hitTest(point) }

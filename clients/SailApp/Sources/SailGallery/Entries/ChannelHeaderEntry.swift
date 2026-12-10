@@ -16,7 +16,13 @@ extension GalleryEntry {
 
     static func channelHeaders(look: Look, mono: LabelFont) -> [Specimen] {
         func bar(_ label: String, name: String = "app", members: ChannelMembers = everyone, connection: ChannelConnection = .live, pose: Pose = Pose(), put: @escaping @MainActor (ChannelHeader) -> Void = { _ in }) -> Specimen {
-            header(label, name, members: members, connection, look: look, mono: mono, pose: pose, put: put)
+            let header = ChannelHeader(name: name, members: members, connection: connection, look: look, mono: mono) {}
+            let size = NSSize(width: pose.width ?? headerWide, height: ChannelHeaderMeasure.height)
+            header.frame = NSRect(origin: .zero, size: size)
+            return Specimen(label: label, view: header, size: size, rightToLeft: pose.rightToLeft) { _ in
+                header.layoutSubtreeIfNeeded()
+                put(header)
+            }
         }
         let off: @MainActor (ChannelHeader) -> Void = { $0.newThread.isEnabled = false }
         return [
@@ -44,18 +50,5 @@ extension GalleryEntry {
             bar("reconnecting, its mark alone", name: longChannel, connection: .reconnecting, pose: Pose(width: headerMark)),
             bar("signed out, in what is left", name: longChannel, connection: .signedOut, pose: Pose(width: headerWord)),
         ]
-    }
-
-    static func header(
-        _ label: String, _ name: String, members: ChannelMembers, _ connection: ChannelConnection, look: Look, mono: LabelFont, pose: Pose,
-        put: @escaping @MainActor (ChannelHeader) -> Void
-    ) -> Specimen {
-        let header = ChannelHeader(name: name, members: members, connection: connection, look: look, mono: mono) {}
-        let size = NSSize(width: pose.width ?? headerWide, height: ChannelHeaderMeasure.height)
-        header.frame = NSRect(origin: .zero, size: size)
-        return Specimen(label: label, view: header, size: size, rightToLeft: pose.rightToLeft) { _ in
-            header.layoutSubtreeIfNeeded()
-            put(header)
-        }
     }
 }

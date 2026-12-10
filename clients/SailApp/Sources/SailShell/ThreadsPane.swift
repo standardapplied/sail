@@ -8,9 +8,10 @@ import SailSession
 /// (``TwoLineRowCell``), newest activity first, the one open chosen. Before the first are read,
 /// skeleton rows; with none, that there are none; a read that failed, why, with Try Again where
 /// asking again may mend it. While older threads are left to read, a quiet row at the list's end
-/// reads them when chosen, and says so when that read failed. The header's room is kept whatever
-/// it shows, so nothing under it moves as the list comes, changes or fails; a hairline runs down
-/// its trailing edge, mirrored right to left.
+/// reads them when chosen; a read of the list that failed with rows held (an older page, or the
+/// first again after a break) is said in that row under them, and choosing it asks again. The
+/// header's room is kept whatever it shows, so nothing under it moves as the list comes, changes
+/// or fails; a hairline runs down its trailing edge, mirrored right to left.
 @MainActor
 package final class ThreadsPane: NSView {
     /// What the list shows.
@@ -37,10 +38,11 @@ package final class ThreadsPane: NSView {
 
     /// The row at the list's end that reads older threads.
     static let more = "\u{0}more"
-    static let older = "Show older threads", olderFailed = "Older threads could not be read. Try again."
+    static let older = "Show older threads", readFailed = "Threads could not be read. Try again."
     static let empty = "No threads yet", noChannels = "No channels yet", failed = "Sail can’t list the threads"
 
-    /// A thread chosen; the row that reads older threads chosen; Try Again pressed.
+    /// A thread chosen; the row that reads older threads chosen; Try Again, or Sign In Again where
+    /// the sign-in ended, pressed.
     var onChoose: @MainActor (String) -> Void = { _ in }
     var onMore: @MainActor () -> Void = {}
     var onTryAgain: @MainActor () -> Void = {}
@@ -114,9 +116,9 @@ package final class ThreadsPane: NSView {
 
     /// The list as `body` says, `chosen` the thread chosen: only rows that changed are made again.
     func show(_ body: Body, chosen: String?) {
-        drawing = true
-        defer { drawing = false }
         if body != self.body {
+            drawing = true
+            defer { drawing = false }
             let rows: [ThreadRowFacts]
             var tail: SailList.Item?
             if case let .rows(shown, more, failed) = body {
@@ -134,7 +136,15 @@ package final class ThreadsPane: NSView {
             self.body = body
             needsLayout = true
         }
-        if list.chosen != chosen { list.select(chosen) }
+        choose(chosen)
+    }
+
+    /// The thread `id` chosen in the list, nil none, as the store has it open: told to no one.
+    func choose(_ id: String?) {
+        guard list.chosen != id else { return }
+        drawing = true
+        defer { drawing = false }
+        list.select(id)
     }
 
     /// What the list says, row by row: each thread's title, ", new" after one unread, and the
@@ -154,26 +164,32 @@ package final class ThreadsPane: NSView {
     }
 
     private func moreItem(failed: Bool) -> SailList.Item {
-        let words = failed ? Self.olderFailed : Self.older, look = look, mono = mono
+        let words = failed ? Self.readFailed : Self.older, look = look, mono = mono
         return SailList.Item(id: Self.more, name: words, voice: words, content: SidebarRowCell(words, lead: .words, look: look, mono: mono))
     }
 
     /// What the list's place says in place of rows, made again only when that changes.
     private func say(_ body: Body) {
-        let said: (icon: LineIcon, title: String, body: String, again: Bool)? = switch body {
+        let said: (icon: LineIcon, title: String, body: String, again: String?)? = switch body {
         case .loading, .rows: nil
-        case .empty: (.chat, Self.empty, "", false)
-        case .noChannels: (.chat, Self.noChannels, "", false)
-        case let .failed(error): (.cloudOff, Self.failed, error.description, error.mayTryAgain)
+        case .empty: (.chat, Self.empty, "", nil)
+        case .noChannels: (.chat, Self.noChannels, "", nil)
+        case let .failed(error): (.cloudOff, Self.failed, error.description, Self.again(error))
         }
         state?.removeFromSuperview()
         stated = said?.title
         state = said.map { said in
-            let again = said.again ? [SailButton("Try Again", kind: .secondary, look: look, target: self, action: #selector(tryAgain(_:)))] : []
+            let again = said.again.map { [SailButton($0, kind: .secondary, look: look, target: self, action: #selector(tryAgain(_:)))] } ?? []
             let made = EmptyState(icon: said.icon, title: said.title, body: said.body, actions: again, look: look, titleFont: titleFont)
             addSubview(made)
             return made
         }
+    }
+
+    /// What mends `error`, as a button says it: asking again, signing in again, or nothing here.
+    static func again(_ error: SailError) -> String? {
+        if error.mayTryAgain { return "Try Again" }
+        return error == .signIn(.ended) ? "Sign In Again" : nil
     }
 
     @objc private func tryAgain(_: Any?) {
