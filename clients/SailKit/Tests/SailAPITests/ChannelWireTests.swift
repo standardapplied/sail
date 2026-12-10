@@ -55,11 +55,14 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "thread-messages": { try wrote(try await $0.send(.messages(thread: thread, limit: 50))) },
     "message-posted": { try wrote(try await $0.send(.postMessage("Tests are green.", thread: thread, clientID: ClientID(rawValue: "msg-2"), when: .now))) },
     "message-posted-again": { try wrote(try await $0.send(.postMessage("Tests are green.", thread: thread, clientID: ClientID(rawValue: "msg-2"), when: .now))) },
+    "thread-computer": { try wrote(try await $0.send(.threadComputer(turned))) },
+    "thread-terminal-ticket": { try wrote(try await $0.send(try .threadTerminalTicket(turned))) },
 ]
 
 private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) async throws -> Void)] = [
     "refusal-client-id-reused": (.conflict, { _ = try await $0.send(.postMessage("Different body.", thread: thread, clientID: ClientID(rawValue: "msg-2"), when: .now)) }),
     "refusal-not-found": (.notFound, { _ = try await $0.send(.members(channel: channel)) }),
+    "refusal-thread-computer-not-owner": (.forbidden, { _ = try await $0.send(.threadComputer(turned)) }),
 ]
 
 private func the(_ thread: ChannelThread.Last, read: Int, participants: [String], activity: Int, channel unread: ChannelThread.ChannelUnread? = nil) -> ChannelThread {
@@ -235,7 +238,24 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         let (_, client) = served(try recorded("thread-turn-open"))
         let (read, cursor) = try await client.read(.thread(turned))
         #expect(read.turn == .init(turnID: "\(turned).1", agent: "claude-code", since: read.turn?.since ?? .distantPast, words: "done", nextIndex: 1))
+        #expect(read.computer == .init(kind: .known(.workspace), state: .known(.running)))
         #expect(cursor == Cursor(10))
+    }
+
+    /// Its owner asks the thread which workspace its computer is, and for a ticket to its terminal by the thread alone: the
+    /// server names the session and where it runs; anyone else is refused in words.
+    @Test func theOwnerAsksTheThreadForItsComputerAndATerminalTicket() async throws {
+        let (_, computerClient) = served(try recorded("thread-computer"))
+        let (computer, at) = try await computerClient.read(.threadComputer(turned))
+        #expect(computer.place == ThreadPlace(project: "acme", workspace: "try") && computer.kind == .known(.workspace) && at == Cursor(10))
+        let (_, ticketClient) = served(try recorded("thread-terminal-ticket"))
+        let ticket = try await ticketClient.send(try .threadTerminalTicket(turned))
+        #expect(ticket.session == "app-shell" && ticket.start == .attach && ticket.place == ThreadPlace(project: "acme", workspace: "try"))
+        #expect(ticket.terminal.ticket == "tkt-golden" && ticket.terminal.address == "127.0.0.1:7900")
+        let (_, refusedClient) = served(try recorded("refusal-thread-computer-not-owner"))
+        await #expect(throws: SailError.refused(Refusal(code: .known(.forbidden), message: "Only the thread's owner opens its Terminal and Files."))) {
+            try await refusedClient.send(.threadComputer(turned))
+        }
     }
 
     @Test func aTurnsMessagesAreItsTextItsStepsAndItsNoteEachWithItsTurnAndAServerMadeClientID() async throws {

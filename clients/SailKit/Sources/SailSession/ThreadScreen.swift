@@ -5,7 +5,8 @@ import SailDesign
 
 /// What the open thread's pane draws: its header and the state it says, nil until the thread is read; its lines, oldest first, each
 /// as its component's facts; whether older messages are left to read; the newest message held, which reading to the end marks read;
-/// what its composer offers; the failure of the last read of it; and the connection.
+/// what its composer offers; the failure of the last read of it; the connection; and whether it has a computer its owner's Terminal
+/// and Files are in, for its owner alone.
 public struct ThreadScreen: Equatable, Sendable {
     public let id: String
     public let head: ThreadHeaderFacts?
@@ -16,6 +17,7 @@ public struct ThreadScreen: Equatable, Sendable {
     public let composer: ThreadComposer
     public let failed: SailError?
     public let connection: SessionStore.Connection
+    public let computer: Bool
 }
 
 /// A line of the conversation: what it is of, by which the pane keeps its view and acts on it, and what its component draws.
@@ -73,7 +75,7 @@ extension SessionStore {
             id: id, head: head, state: thread.map { state(of: $0, named: named) } ?? .quiet, lines: lines(me: me, named: named, now: now),
             older: (messages.first?.seq ?? 1) > 1, newest: messages.last?.seq,
             composer: ThreadComposer(canPost: writable, sendOrQueue: working, canInterrupt: working, refused: refusals[id]), failed: failed[.thread(id)],
-            connection: connection
+            connection: connection, computer: thread.map { $0.owner == me && $0.computer.kind == .known(.workspace) } ?? false
         )
     }
 

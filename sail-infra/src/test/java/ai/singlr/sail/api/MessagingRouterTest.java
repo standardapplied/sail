@@ -726,6 +726,12 @@ class MessagingRouterTest {
 
   private static final String ANSWER_ASK = "POST /v1/threads/{thread}/messages/{message}:answer";
 
+  /**
+   * A thread's computer and its terminal ticket: their cursors are {@code ThreadComputerTest}'s.
+   */
+  private static final List<String> COMPUTER =
+      List.of("GET /v1/threads/{thread}/computer", "POST /v1/threads/{thread}/terminal:ticket");
+
   @Test
   void everyRouteAnswersTheCursorItsAnswerIsTrueAtAndACommandSentAgainTheCurrentOne()
       throws Exception {
@@ -798,6 +804,7 @@ class MessagingRouterTest {
 
     asked.add(STEPS_DETAIL);
     asked.add(ANSWER_ASK);
+    asked.addAll(COMPUTER);
     assertEquals(messagingRoutes(), asked);
   }
 

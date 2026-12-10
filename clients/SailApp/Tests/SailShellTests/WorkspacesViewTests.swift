@@ -244,7 +244,7 @@ import Testing
             guard case let .item(item) = entry else { return nil }
             return item.note
         }
-        #expect(notes == ["Only uday or an admin opens it"], "\(notes)")
+        #expect(notes == ["Only uday opens it"], "\(notes)")
     }
 
     /// ⌘N reaches New Workspace from `holder`, what holds the keys: the holder passes it on, and an

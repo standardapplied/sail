@@ -197,11 +197,11 @@ public final class Access {
     if (resource == null) {
       return Optional.empty();
     }
-    if (role == Cell.OWNER && !owns(actor, resource)) {
+    if (role.owned() && !owns(actor, resource, role)) {
       return Optional.of(Wording.notOwner(action, resource));
     }
     var bornIn = resource.bornIn();
-    return bornIn != null && SEATED.contains(action) && !owns(actor, bornIn)
+    return bornIn != null && SEATED.contains(action) && !owns(actor, bornIn, Cell.OWNER)
         ? Optional.of(Wording.notSeated(action, bornIn))
         : Optional.empty();
   }
@@ -246,8 +246,13 @@ public final class Access {
     };
   }
 
-  private static boolean owns(Actor actor, Resource resource) {
-    return overrulesOwners(actor) || resource.owners().stream().anyMatch(actor::actsFor);
+  /**
+   * Whether {@code actor} owns {@code resource} as {@code cell} reads ownership: acting for one of
+   * its owners; or, but where the cell is its owner's alone, Sail itself or an admin.
+   */
+  private static boolean owns(Actor actor, Resource resource, Cell cell) {
+    return cell != Cell.SOLE_OWNER && overrulesOwners(actor)
+        || resource.owners().stream().anyMatch(actor::actsFor);
   }
 
   /** Whether no owner binds {@code actor}: Sail itself, and an admin. */

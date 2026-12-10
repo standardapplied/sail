@@ -218,7 +218,8 @@ public final class SailApiServer implements AutoCloseable {
       var mounted = messaging.get();
       streamHandler = new StreamHandler(mounted.stores(), auth, rateLimits);
       serveMessaging(
-          new MessagingRouter(mounted.stores(), mounted.turns(), auth, rateLimits),
+          new MessagingRouter(
+              mounted.stores(), mounted.turns(), network.terminal(), auth, rateLimits),
           streamHandler,
           apiRouter);
     } else {

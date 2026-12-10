@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000009/computer"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "forbidden",
+        "field_errors": [],
+        "message": "Only the thread's owner opens its Terminal and Files."
+      },
+      "schema_version": 1
+    },
+    "status": 403
+  }
+}

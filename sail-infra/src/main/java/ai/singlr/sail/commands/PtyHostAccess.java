@@ -88,7 +88,7 @@ final class PtyHostAccess implements PtyIdentity.Resolver, PtyIdentity.Holders, 
   public void workspace(String project, String workspace, PtyIdentity.Person who)
       throws IOException {
     try (var opened = operations.get()) {
-      opened.pty().admitWorkspace(project, workspace, who);
+      opened.pty().admitWorkspace(project, workspace, Action.USE_WORKSPACE, who);
     }
   }
 

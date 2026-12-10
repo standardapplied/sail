@@ -25,12 +25,14 @@ import java.time.InstantSource;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
- * HTTP router for channels, members, threads, participants, messages and {@code GET /v1/me}.
- * Mounted beside {@link ApiRouter} on {@code /v1/me}, {@code /v1/channels} and {@code /v1/threads};
- * shares {@link ApiExchange}'s error ladder and response writer and declares {@link
- * Gate#MEMBERSHIP} on every route.
+ * HTTP router for channels, members, threads, participants, messages, a thread's computer and
+ * {@code GET /v1/me}. Mounted beside {@link ApiRouter} on {@code /v1/me}, {@code /v1/channels} and
+ * {@code /v1/threads}; shares {@link ApiExchange}'s error ladder and response writer and declares
+ * {@link Gate#MEMBERSHIP} on every route but a thread's terminal ticket, which declares {@link
+ * Gate#TERMINAL}, the terminal door's own gate.
  */
 public final class MessagingRouter implements HttpHandler, RouteTable {
 
@@ -110,6 +112,12 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
     ChannelStore.Flagged<Created<ThreadMessages.Message>> answer(
         String personId, String threadId, String messageId, String clientId, ChatWire.Reply reply);
 
+    /**
+     * Whether workspace {@code workspace} of {@code project} is still {@code ownerId}'s, as a
+     * thread keeps its computer: not once it is gone, or its name is another person's.
+     */
+    boolean holds(String ownerId, String project, String workspace);
+
     static Turns none(Stores stores) {
       return new NoTurns(stores);
     }
@@ -127,6 +135,12 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
 
     @Override
     public void settle() {}
+
+    /** No turns, so no workspace: no thread's computer is held here. */
+    @Override
+    public boolean holds(String ownerId, String project, String workspace) {
+      return false;
+    }
 
     @Override
     public Positioned<ThreadStore.Thread> interrupt(String personId, String threadId) {
@@ -158,11 +172,17 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
   private final List<Route<MessagingEndpoints.Endpoint>> routes;
 
   public MessagingRouter(Stores stores, ApiAuth auth, RateLimitGate rateLimits) {
-    this(stores, Turns.none(stores), auth, rateLimits);
+    this(stores, Turns.none(stores), Optional.empty(), auth, rateLimits);
   }
 
-  public MessagingRouter(Stores stores, Turns turns, ApiAuth auth, RateLimitGate rateLimits) {
-    this.endpoints = new MessagingEndpoints(stores, turns);
+  /** The routes over {@code stores}, a thread's terminal tickets through {@code terminal}. */
+  public MessagingRouter(
+      Stores stores,
+      Turns turns,
+      Optional<TerminalTickets> terminal,
+      ApiAuth auth,
+      RateLimitGate rateLimits) {
+    this.endpoints = new MessagingEndpoints(stores, turns, terminal);
     this.auth = Objects.requireNonNull(auth, "auth");
     this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
     this.routes = table();
@@ -221,7 +241,9 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
         route(GET, THREAD + "/messages", membership, endpoints::messages),
         route(POST, THREAD + "/messages", writes, endpoints::postMessage),
         route(POST, THREAD + "/messages/{message}:answer", writes, endpoints::answerAsk),
-        route(GET, THREAD + "/steps/{message}", membership, endpoints::steps));
+        route(GET, THREAD + "/steps/{message}", membership, endpoints::steps),
+        route(GET, THREAD + "/computer", membership, endpoints::computer),
+        route(POST, THREAD + "/terminal:ticket", Gate.TERMINAL, endpoints::terminalTicket));
   }
 
   private static Route<MessagingEndpoints.Endpoint> route(

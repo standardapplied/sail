@@ -185,6 +185,33 @@ import Testing
         #expect(head.parts == [.conversation, .terminal, .files] && head.restricted)
     }
 
+    /// The owner's screen says the thread has a computer as the thread's read says it and as a shared `thread.changed` moves it;
+    /// no one else's screen does, and none does while the thread has none.
+    @Test func theOwnersScreenSaysTheThreadHasAComputerAsItsReadAndItsChangesSayIt() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.open(thread: turnThread)
+        try await bench.asked("GET /v1/threads/\(turnThread)").answer(try Wire.answer("thread-turn-open", seq: 0) { $0["owner"] = bob })
+        try await bench.asked("GET /v1/threads/\(turnThread)/messages?limit=50").answer(try Wire.answer("thread-messages-turn", seq: 0))
+        await bench.until { bench.store.thread != nil }
+        #expect(bench.store.thread?.computer == .init(kind: .known(.workspace), state: .known(.running)))
+        #expect(bench.store.threadScreen(now: .now)?.computer == true)
+        let changed = { (id: Int, owner: String, computer: [String: Any]) throws -> [UInt8] in
+            try Wire.frame("thread-changed-turn-open", id: id) { frame in
+                var thread = frame["object"] as? [String: Any] ?? [:]
+                thread["owner"] = owner
+                thread["computer"] = computer
+                frame["object"] = thread
+            }
+        }
+        stream.write(try changed(31, ada, ["kind": "workspace", "state": "running"]))
+        await bench.until { bench.store.thread?.owner == ada }
+        #expect(bench.store.threadScreen(now: .now)?.computer == false)
+        stream.write(try changed(32, bob, ["kind": "none", "state": "none"]))
+        await bench.until { bench.store.thread?.owner == bob }
+        #expect(bench.store.threadScreen(now: .now)?.computer == false)
+    }
+
     /// Send or Queue and the stop are offered while the agent works, to whoever may direct it: its owner, or anyone when the owner
     /// let participants direct it.
     @Test(arguments: [(bob, "owner", true), (ada, "owner", false), (ada, "participants", true)])

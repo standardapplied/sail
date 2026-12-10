@@ -51,6 +51,20 @@ class PolicyTest {
         "The row of NARRATE gives a role own work, which only an agent has.", itsOwn.getMessage());
     assertEquals(
         "The row of CHANGE gives a lane ownership, which only a role decides.", owner.getMessage());
+    assertEquals(
+        "The row of USE_WORKSPACE gives a lane ownership, which only a role decides.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                    new Policy.Row(
+                        Action.USE_WORKSPACE,
+                        Cell.NO,
+                        Cell.SOLE_OWNER,
+                        Cell.SOLE_OWNER,
+                        Cell.NO,
+                        Cell.NO,
+                        Cell.SOLE_OWNER))
+            .getMessage());
     assertThrows(
         NullPointerException.class,
         () -> new Policy.Row(Action.POST, Cell.NO, Cell.YES, Cell.YES, Cell.YES, Cell.NO, null));

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SailControls
+import SailDesign
 import SailKitTestSupport
 import SailLook
 import SailShell
@@ -68,6 +69,7 @@ extension Driver {
             let shown = await waitUntil(step.seconds ?? 5) { self.shell.rail.selected == .sessions && view.isHidden }
             return (shown, "the rail shows \(shell.rail.selected?.rawValue ?? "nothing"); the sidebar's chosen row is \(view.sidebar.list.chosen ?? "none")")
         }
+        if let done = await performThreadComputer(step) { return done }
         if let asked = step.channelsAsked {
             let reached = await waitUntilAsync(step.seconds ?? 10) { await GoldenDesk.shared.counts(of: Array(asked.keys)) == asked }
             return (reached, "asked \(await GoldenDesk.shared.counts(of: Array(asked.keys))); \(asked) wanted")
@@ -222,5 +224,36 @@ extension Step {
                 data["object"] = object
             }
         }
+    }
+}
+
+extension Driver {
+    /// The steps on the open thread's Terminal and Files: a part chosen, what the pane says in its place, and the terminal attached
+    /// to its session on the runner's door and what it shows.
+    func performThreadComputer(_ step: Step) async -> (Bool, String)? {
+        let pane = shell.channels.pane
+        if let named = step.threadPart {
+            guard let part = ThreadPart.allCases.first(where: { "\($0)" == named }) else { return (false, "no part \(named)") }
+            let chosen = await waitUntil(step.seconds ?? 10) { pane.choose(part: part) }
+            return (chosen, "the thread shows its \(pane.part)")
+        }
+        if let words = step.threadStated {
+            let says = await waitUntil(step.seconds ?? 10) { (pane.stated ?? "") == words }
+            return (says, "the thread says \(pane.stated.map { "“\($0)”" } ?? "nothing") in place of its part")
+        }
+        if let text = step.threadTerminalPrints {
+            guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
+            let session = { pane.terminalShown?.session?.state.session }
+            let attached = await waitUntil(step.seconds ?? 10) { session().map(door.attached) ?? false }
+            guard attached, let name = session() else { return (false, "the thread's terminal \(session() ?? "has no session") never attached; the door holds \(door.sessions)") }
+            door.print(name, text)
+            let shown = await waitUntil(step.seconds ?? 10) { pane.terminalShown?.terminal.visibleText.contains(text) == true }
+            return (shown, "\(name) printed \(text.debugDescription); the terminal shows \(pane.terminalShown?.terminal.visibleText.suffix(80).debugDescription ?? "nothing")")
+        }
+        if let text = step.threadTerminalShows {
+            let shown = await waitUntil(step.seconds ?? 10) { pane.terminalShown?.terminal.visibleText.contains(text) == true && pane.terminalShown?.attaches == 1 }
+            return (shown, "the terminal attached \(pane.terminalShown?.attaches ?? 0) times and shows \(pane.terminalShown?.terminal.visibleText.suffix(80).debugDescription ?? "nothing")")
+        }
+        return nil
     }
 }

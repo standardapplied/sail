@@ -133,6 +133,15 @@ class PtySessionHostTest {
 
   private final Set<String> notTheirInstance = ConcurrentHashMap.newKeySet();
 
+  /**
+   * Whether the workspace door admits an admin to mady's workspace, as it did before a workspace's
+   * terminals were its owner's alone: how a session an admin opened then is made here.
+   */
+  private volatile boolean adminsUseWorkspaces;
+
+  /** Workspaces whose entry succeeds, so a session runs there (as the handoff's shim runs it). */
+  private final Set<String> enterable = ConcurrentHashMap.newKeySet();
+
   private final PtyAdmission admission =
       new PtyAdmission() {
         @Override
@@ -172,7 +181,7 @@ class PtySessionHostTest {
           if (workspace.equals("broken")) {
             throw new IOException("incus list failed: run sail host doctor");
           }
-          if (!who.actor().isAdmin() && !who.fde().equals("mady")) {
+          if (!(adminsUseWorkspaces && who.actor().isAdmin()) && !who.fde().equals("mady")) {
             throw Remedied.io(
                 "Workspace '" + workspace + "' belongs to 'mady', not you.", Remedy.NONE);
           }
@@ -182,6 +191,9 @@ class PtySessionHostTest {
         public void enter(String project, String workspace, PtyIdentity.Person who)
             throws IOException {
           workspace(project, workspace, who);
+          if (enterable.contains(workspace)) {
+            return;
+          }
           throw Remedied.io(
               "entered " + project + "-" + workspace + " for " + who.fde(), Remedy.NONE);
         }
@@ -2653,6 +2665,158 @@ class PtySessionHostTest {
         PtySessionHost.childCommand(
                 new PtySession.Origin("w", "i", "mady", "acme", "", List.of("sh"), "try"), Map.of())
             .subList(0, 3));
+  }
+
+  /**
+   * The ruling at the host (MODEL.md threads rules 1 and 5): a session an admin opened in mady's
+   * workspace while the door still let admins in is, once the workspace is its owner's alone,
+   * neither attached, listed, killed nor ticketed by that admin; mady, its owner now, lists and
+   * kills it, and is not let into a shell she did not open.
+   */
+  @Test
+  void anAdminsSessionInAnothersWorkspaceIsTheirsNoMoreAndItsOwnerListsAndEndsIt()
+      throws Exception {
+    var shim =
+        new PtySessionHost.Handoff(
+            SdNotify.NONE,
+            Map.of(),
+            exit -> PtyChildShimTest.shim(exit, "sh", "-c", "echo up; read a", "--"));
+    try (var ignored = startHost(PtySessionHost.Limits.DEFAULTS, shim)) {
+      enterable.add("try");
+      adminsUseWorkspaces = true;
+      try (var root = connect("tok-root")) {
+        PtyWire.write(
+            root, new PtyMessage.Create("roots", List.of("sh"), "/tmp", "acme", "", 80, 24, "try"));
+        assertInstanceOf(PtyMessage.Ok.class, readControl(root));
+      }
+      adminsUseWorkspaces = false;
+
+      var answers = new ArrayList<Object>();
+      try (var root = connect("tok-root")) {
+        PtyWire.write(root, new PtyMessage.Attach("roots", false));
+        answers.add(((PtyMessage.Err) readControl(root)).message());
+      }
+      try (var root = connect("tok-root")) {
+        PtyWire.write(root, new PtyMessage.ListSessions("", PtyMessage.PAGE_LIMIT));
+        answers.add(names(readControl(root)));
+      }
+      try (var root = connect("tok-root")) {
+        PtyWire.write(root, new PtyMessage.Kill("roots"));
+        answers.add(((PtyMessage.Err) readControl(root)).message());
+      }
+      try (var mady = connect("tok-mady")) {
+        PtyWire.write(mady, new PtyMessage.Attach("roots", false));
+        answers.add(((PtyMessage.Err) readControl(mady)).message());
+      }
+      try (var mady = connect("tok-mady")) {
+        PtyWire.write(mady, new PtyMessage.ListSessions("", PtyMessage.PAGE_LIMIT));
+        answers.add(names(readControl(mady)));
+      }
+      try (var mady = connect("tok-mady")) {
+        PtyWire.write(mady, new PtyMessage.Kill("roots"));
+        answers.add(readControl(mady).getClass().getSimpleName());
+      }
+
+      assertEquals(
+          List.of(
+              "Session 'roots' is not yours to attach.",
+              List.of(),
+              "Session 'roots' is not yours.",
+              "Session 'roots' is not yours to attach.",
+              List.of("roots"),
+              "Ok"),
+          answers);
+    }
+  }
+
+  /**
+   * The ruling through every step a ticket takes (MODEL.md threads rules 1 and 5): an admin is
+   * refused a ticket to open a terminal in, or read the files of, a workspace not theirs; one
+   * issued while the door still let admins in opens nothing when it is presented; and a ticket to
+   * attach to a session its owner opened there is none.
+   */
+  @Test
+  @Timeout(value = 30, unit = TimeUnit.SECONDS)
+  void anAdminIsRefusedAnotherPersonsWorkspaceAtEveryStepOfATicket() throws Exception {
+    network =
+        PtySessionHost.Network.listening(
+            new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), now::get, holders);
+    var shim =
+        new PtySessionHost.Handoff(
+            SdNotify.NONE,
+            Map.of(),
+            exit -> PtyChildShimTest.shim(exit, "sh", "-c", "echo up; read a", "--"));
+    try (var host = startHost(PtySessionHost.Limits.DEFAULTS, shim)) {
+      enterable.add("try");
+      try (var mady = connect("tok-mady")) {
+        PtyWire.write(
+            mady, new PtyMessage.Create("hers", List.of("sh"), "/tmp", "acme", "", 80, 24, "try"));
+        assertInstanceOf(PtyMessage.Ok.class, readControl(mady));
+      }
+      adminsUseWorkspaces = true;
+      var early =
+          (PtyMessage.Ticket) askTicket("tok-root", PtyMessage.TicketAction.OPEN, "acme", "try");
+      adminsUseWorkspaces = false;
+
+      var answers = new ArrayList<String>();
+      for (var action : List.of(PtyMessage.TicketAction.OPEN, PtyMessage.TicketAction.FILES)) {
+        answers.add(said(askTicket("tok-root", action, "acme", "try")));
+      }
+      answers.add(said(askTicket("tok-root", PtyMessage.TicketAction.ATTACH, "hers", "")));
+      try (var tcp = presentTcp(host, early.ticket())) {
+        assertEquals(new PtyMessage.Welcome(host.bootId()), PtyWire.read(tcp));
+        PtyWire.write(
+            tcp, new PtyMessage.Create("roots", List.of("sh"), "/tmp", "acme", "", 80, 24, "try"));
+        answers.add(((PtyMessage.Err) readControl(tcp)).message());
+      }
+
+      assertEquals(
+          List.of(
+              "forbidden Workspace 'try' belongs to 'mady', not you.",
+              "forbidden Workspace 'try' belongs to 'mady', not you.",
+              "not_found There is no session 'hers' on this box that you may attach.",
+              "Workspace 'try' belongs to 'mady', not you."),
+          answers);
+    }
+  }
+
+  /** {@link #askTicket}, naming the workspace the ticket is for. */
+  private PtyMessage askTicket(
+      String credential, PtyMessage.TicketAction action, String target, String workspace)
+      throws IOException {
+    try (var channel = connect("")) {
+      PtyWire.write(channel, new PtyMessage.IssueTicket(action, target, credential, workspace));
+      return PtyWire.read(channel);
+    }
+  }
+
+  private static List<String> names(PtyMessage listed) {
+    return ((PtyMessage.Sessions) listed)
+        .sessions().stream().map(PtyMessage.SessionInfo::name).toList();
+  }
+
+  /**
+   * A session in a workspace is attached by its opener alone, an admin no more than anyone (its
+   * terminals are its owner's, MODEL.md threads rules 1 and 5); one in a project's own container is
+   * attached by its opener and an admin, who operate the opener's box.
+   */
+  @Test
+  void aWorkspacesSessionIsAttachedByItsOpenerAloneAndAnAdminAttachesNoOneElses() {
+    var inWorkspace = new PtySession.Origin("w", "i", "mady", "acme", "", List.of("sh"), "try");
+    var inContainer = new PtySession.Origin("c", "j", "mady", "acme", "", List.of("sh"), "");
+    var mady = new PtyIdentity.Person(new Actor("mady", Role.MEMBER, Actor.Lane.API));
+    var root = new PtyIdentity.Person(new Actor("root", Role.ADMIN, Actor.Lane.API));
+    var uday = new PtyIdentity.Person(new Actor("uday", Role.MEMBER, Actor.Lane.API));
+
+    assertEquals(
+        List.of(true, false, false, true, true, false),
+        List.of(
+            PtySessionHost.admitted(mady, inWorkspace),
+            PtySessionHost.admitted(root, inWorkspace),
+            PtySessionHost.admitted(uday, inWorkspace),
+            PtySessionHost.admitted(mady, inContainer),
+            PtySessionHost.admitted(root, inContainer),
+            PtySessionHost.admitted(uday, inContainer)));
   }
 
   /**

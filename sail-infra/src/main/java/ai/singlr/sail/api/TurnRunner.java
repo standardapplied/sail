@@ -156,7 +156,10 @@ final class TurnRunner {
     }
     String workspace;
     try {
-      workspace = workspaces.find(waiting.ownerId(), waiting.channelName()).orElse(null);
+      workspace =
+          workspaces
+              .find(waiting.ownerId(), waiting.channelName(), waiting.workspace())
+              .orElse(null);
     } catch (ApiException | IllegalArgumentException refused) {
       stores.messages().note(waiting.threadId(), waiting.agent(), refused.getMessage());
       return null;

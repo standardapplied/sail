@@ -231,7 +231,7 @@ import Testing
         #expect(panel.choices == [.shell] && panel.chosen == .shell)
         let refusal = try #require(panel.refusal)
         #expect(refusal.message == "dock is uday's workspace, so an agent starts in it only as uday, with uday's login.")
-        #expect(NewSessionWords.remedy(refusal) == "Open a shell in it, or start the agent in a workspace of your own.")
+        #expect(NewSessionWords.remedy(refusal) == "Start the agent in a workspace of your own.")
         let made = panel.start()
         #expect(made == nil)
     }

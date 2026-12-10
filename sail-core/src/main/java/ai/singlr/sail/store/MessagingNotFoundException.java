@@ -35,6 +35,11 @@ public final class MessagingNotFoundException extends RuntimeException {
     return new MessagingNotFoundException("The detail of these steps is no longer kept.");
   }
 
+  public static MessagingNotFoundException session(String session) {
+    return new MessagingNotFoundException(
+        "No live session '" + session + "' of yours in this thread's computer.");
+  }
+
   public static MessagingNotFoundException ask() {
     return new MessagingNotFoundException("That message is not an agent's ask in this thread.");
   }

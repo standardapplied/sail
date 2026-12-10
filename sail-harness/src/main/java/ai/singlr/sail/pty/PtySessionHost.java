@@ -1026,10 +1026,11 @@ public final class PtySessionHost implements AutoCloseable {
 
   /**
    * Why {@code who} may not attach to {@code session}, found under {@code name}, or null when it
-   * may: the session must be live, or have ended {@link #justEnded just now}, {@code who} must
-   * operate the box of the person who opened it ({@link #admitted}), and hold the project it runs
-   * in. One decision, asked by an attach and by a ticket to attach, which hears each refusal only
-   * as a session it may not attach.
+   * may: the session must be live, or have ended {@link #justEnded just now}, {@code who} must be
+   * admitted to it as its opener's ({@link #admitted}), use the workspace it runs in as that
+   * workspace is owned now ({@link #inWorkspace}), and hold the project it runs in. One decision,
+   * asked by an attach, by a ticket to attach and by a drop, which hears each refusal only as a
+   * session it may not attach.
    */
   private Refusal attachRefusal(String name, PtySession session, PtyIdentity.Person who) {
     if (session == null || !session.live() && !justEnded(session)) {
@@ -1038,12 +1039,15 @@ public final class PtySessionHost implements AutoCloseable {
           new PtyMessage.Err("No live session '" + name + "' to attach."),
           true);
     }
-    if (!admitted(who, session)) {
+    var notTheirs = admitted(who, session) ? inWorkspace(session, who) : NOT_ADMITTED;
+    if (notTheirs != null) {
       log("refused", who.fde(), name, "not admitted");
-      return new Refusal(
-          PtyMessage.TicketRefusal.FORBIDDEN,
-          new PtyMessage.Err("Session '" + name + "' is not yours to attach."),
-          true);
+      return notTheirs.kind() == PtyMessage.TicketRefusal.UNAVAILABLE
+          ? notTheirs
+          : new Refusal(
+              PtyMessage.TicketRefusal.FORBIDDEN,
+              new PtyMessage.Err("Session '" + name + "' is not yours to attach."),
+              true);
     }
     var unheld = projectRefusal(session.origin().project(), who);
     if (unheld == null) {
@@ -1276,13 +1280,61 @@ public final class PtySessionHost implements AutoCloseable {
   }
 
   /**
-   * Whether {@code who} may attach to, replace or kill {@code session}: operating the box of the
-   * person who opened it, which that person and an admin may.
+   * Why {@code who} may not use workspace session {@code session} as its workspace is owned now:
+   * null when the session runs in no workspace, or when the workspace's own door admits {@code who}
+   * as it admits an open ({@link PtyAdmission#workspace}, Use a workspace: its owner alone, an
+   * admin no more than anyone). An opener the workspace no longer admits (another person's now, or
+   * one an admin opened before its terminals were its owner's alone) neither attaches, lists, kills
+   * nor drops into it; its owner lists and kills every session in it.
+   */
+  private Refusal inWorkspace(PtySession session, PtyIdentity.Person who) {
+    var origin = session.origin();
+    return origin.workspace().isBlank()
+        ? null
+        : workspaceRefusal(origin.project(), origin.workspace(), who);
+  }
+
+  /** What {@link #attachRefusal} holds against one its opener's rule does not admit. */
+  private static final Refusal NOT_ADMITTED =
+      new Refusal(PtyMessage.TicketRefusal.FORBIDDEN, new PtyMessage.Err(""), true);
+
+  /**
+   * Whether {@code who} may list or kill {@code session}: a session in a workspace, when they use
+   * that workspace as it is owned now ({@link #inWorkspace}), whoever opened it; any other, when
+   * they operate the box of the person who opened it ({@link #admitted}). {@code decided} keeps one
+   * answer per workspace for a listing's pass.
+   */
+  private boolean governs(PtyIdentity who, PtySession session, Map<String, Boolean> decided) {
+    if (!(who instanceof PtyIdentity.Person person) || session.origin().workspace().isBlank()) {
+      return admitted(who, session);
+    }
+    var origin = session.origin();
+    return decided.computeIfAbsent(
+        origin.project() + "/" + origin.workspace(), key -> inWorkspace(session, person) == null);
+  }
+
+  /**
+   * Whether {@code who} is admitted to {@code session} as its opener's: operating the box of the
+   * person who opened it, which that person and an admin may; in a workspace, acting for that
+   * person, an admin no more than anyone.
    */
   private static boolean admitted(PtyIdentity who, PtySession session) {
-    return who instanceof PtyIdentity.Person(var actor)
-        && Access.decide(actor, Action.OPERATE_BOX, Resources.box(session.ownerFde()))
-            instanceof Decision.Allowed;
+    return admitted(who, session.origin());
+  }
+
+  /** {@link #admitted(PtyIdentity, PtySession)}, of a session that began as {@code origin}. */
+  static boolean admitted(PtyIdentity who, PtySession.Origin origin) {
+    if (!(who instanceof PtyIdentity.Person(var actor))) {
+      return false;
+    }
+    var decision =
+        origin.workspace().isBlank()
+            ? Access.decide(actor, Action.OPERATE_BOX, Resources.box(origin.ownerFde()))
+            : Access.decide(
+                actor,
+                Action.USE_WORKSPACE,
+                Resources.workspace(origin.workspace(), origin.project(), origin.ownerFde()));
+    return decision instanceof Decision.Allowed;
   }
 
   /**
@@ -1883,9 +1935,11 @@ public final class PtySessionHost implements AutoCloseable {
     }
     var after = java.util.Objects.toString(request.after(), "");
     var limit = Math.clamp(request.limit(), 1, PtyMessage.PAGE_LIMIT);
+    var decided = new HashMap<String, Boolean>();
     var mine =
         sessions.values().stream()
-            .filter(session -> who instanceof PtyIdentity.Dispatch || admitted(who, session))
+            .filter(
+                session -> who instanceof PtyIdentity.Dispatch || governs(who, session, decided))
             .filter(also)
             .filter(session -> session.name().compareTo(after) > 0)
             .sorted(java.util.Comparator.comparing(PtySession::name))
@@ -1911,19 +1965,29 @@ public final class PtySessionHost implements AutoCloseable {
         .running(session.origin().agent());
   }
 
-  private synchronized PtyMessage kill(String name, PtyIdentity who) {
-    if (closed) {
-      return SHUTTING_DOWN;
-    }
+  /**
+   * Ends session {@code name} for {@code who}, who {@link #governs} it: decided outside the host's
+   * lock, since a workspace's door asks the runner, then removed under it while it is still the
+   * session decided on.
+   */
+  private PtyMessage kill(String name, PtyIdentity who) {
     var session = sessions.get(name);
     if (session == null) {
-      return new PtyMessage.Err("No session '" + name + "'.");
+      return closed ? SHUTTING_DOWN : new PtyMessage.Err("No session '" + name + "'.");
     }
-    if (!admitted(who, session)) {
+    if (!governs(who, session, new HashMap<>())) {
       log("refused", who.fde(), name, "not admitted");
       return new PtyMessage.Err("Session '" + name + "' is not yours.");
     }
-    remove(name, session);
+    synchronized (this) {
+      if (closed) {
+        return SHUTTING_DOWN;
+      }
+      if (sessions.get(name) != session) {
+        return new PtyMessage.Err("No session '" + name + "'.");
+      }
+      remove(name, session);
+    }
     return new PtyMessage.Ok();
   }
 

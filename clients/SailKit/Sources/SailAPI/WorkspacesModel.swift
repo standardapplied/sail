@@ -310,8 +310,10 @@ public struct WorkspacesModel: Sendable {
         public let askingAgents: Bool
     }
 
-    /// What a person does to a workspace that asks first and waits for the runner.
+    /// What a person does to a workspace that waits for the runner: Stop and Delete ask first; Start,
+    /// offered where the person may start it but not open it (an admin, another person's), does not.
     public enum Action: Equatable, Sendable {
+        case start
         case stop
         case delete(force: Bool)
     }
@@ -349,7 +351,7 @@ public struct WorkspacesModel: Sendable {
     /// A row's action. New Session opens the panel of what can start in it; starting the harness
     /// last started (`startLast`, by that harness's name) starts it again without the panel.
     public enum Entry: Equatable, Sendable {
-        case open, startAndOpen, startLast(String), newSession, copyName, stop, delete
+        case open, startAndOpen, startLast(String), newSession, copyName, start, stop, delete
     }
 
     /// The server's rule for a workspace's name, said under the name field.
@@ -740,6 +742,8 @@ public struct WorkspacesModel: Sendable {
         }
         let mine = row.owner == person.handle
         switch action {
+        case .start:
+            return send(.start, name, project: project) ? .send(project: project, name: name, action: .start) : nil
         case .stop:
             if mine, terminals == 0 { return send(.stop, name, project: project) ? .send(project: project, name: name, action: .stop) : nil }
             let owner = row.owner.flatMap { $0 == WorkspaceRow.removedOwner ? nil : $0 }
@@ -772,7 +776,11 @@ public struct WorkspacesModel: Sendable {
     /// refusal) until the next list: choosing it again once that one is answered asks it.
     private mutating func notAsked(_ action: Action, _ name: String, project: String) {
         guard refused[project] == nil else { return }
-        let verb = action == .stop ? "Stop" : "Delete"
+        let verb = switch action {
+        case .start: "Start"
+        case .stop: "Stop"
+        case .delete: "Delete"
+        }
         refused[project] = (Notice(tone: .warning, title: "\(name) is not asked about yet: answer the question open, then choose \(verb) again.", line: "", tryAgain: false), listing.latest)
     }
 
@@ -855,6 +863,7 @@ public struct WorkspacesModel: Sendable {
             switch answer.change {
             case .known(.deleted): listing.settle(name, in: project, as: nil)
             case .known(.stopped), .known(.alreadyStopped): listing.settle(name, in: project, as: .stopped)
+            case .known(.started), .known(.alreadyRunning): listing.settle(name, in: project, as: .running)
             default: break
             }
         case let .failure(.refused(refusal)) where refusal.code == .known(.workspaceHoldsWork) && action == .delete(force: false) && project == chosen:
@@ -1107,7 +1116,7 @@ public struct WorkspacesModel: Sendable {
 
     /// Row `row` of `project` as its page says it, chosen and counted only in the project chosen.
     private func line(_ row: WorkspaceRow, in project: String) -> Line {
-        let mine = row.owner == person.handle, opens = row.opens(for: person.handle, admin: person.admin), shown = project == chosen
+        let mine = row.owner == person.handle, opens = row.opens(for: person.handle), shown = project == chosen
         let primary: Primary? = switch row.state {
         case .known(.running): opens ? .open : nil
         case .known(.stopped), .known(.frozen): opens ? .startAndOpen : nil
@@ -1115,7 +1124,12 @@ public struct WorkspacesModel: Sendable {
         }
         let underWay = busy[project]?[row.name]
         let entry: [Entry] = primary.map { [$0 == .open ? .open : .startAndOpen] } ?? []
-        let acts: [Entry] = opens ? (row.state == .known(.running) || row.state == .known(.frozen) ? [.stop, .delete] : [.delete]) : []
+        let acts: [Entry] = switch (row.enters(for: person.handle, admin: person.admin), row.state) {
+        case (false, _): []
+        case (true, .known(.running)), (true, .known(.frozen)): [.stop, .delete]
+        case (true, .known(.stopped)) where !opens: [.start, .delete]
+        case (true, _): [.delete]
+        }
         let agents: [Entry] = mine && primary != nil ? lastStarted.map { [.startLast($0), .newSession] } ?? [.newSession] : []
         let owner: Owner? = switch row.owner {
         case _ where mine: nil
@@ -1125,7 +1139,7 @@ public struct WorkspacesModel: Sendable {
         }
         return Line(
             name: row.name, instance: row.instance, state: row.state, creating: false, mine: mine, owner: owner, chosen: shown && row.name == chosenRow,
-            primary: underWay == nil ? primary : nil, why: row.whyNotOpened(for: person.handle, admin: person.admin),
+            primary: underWay == nil ? primary : nil, why: row.whyNotOpened(for: person.handle),
             menu: underWay == nil ? entry + agents + [.copyName] + acts : [.copyName],
             sessions: shown && mine && row.state == .known(.running) ? sessions[row.name] ?? 0 : 0, busy: underWay, askingAgents: shown && askingAgentsIn.map { $0.project == project && $0.workspace == row.name } == true
         )

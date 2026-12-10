@@ -24,6 +24,9 @@ public enum ThreadWords {
     public static let unread = "Sail can’t read this thread"
     /// A thread's Terminal and Files before it has a computer.
     public static let noComputer = "No computer yet", noComputerBody = "Terminal and Files come with the thread’s computer."
+    /// A thread's Files while they open in Sessions alone.
+    public static let filesInSessions = "Files are in Sessions", openInSessions = "Open in Sessions"
+    public static let filesInSessionsBody = "Open this thread’s computer in Sessions: its Files are on the bar there."
     /// A new thread's row in its channel's list while the server has not answered, or did not take it.
     public static let starting = "Starting", notStarted = "Not started"
 

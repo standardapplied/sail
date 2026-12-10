@@ -426,6 +426,7 @@ class MessagingLimitsTest {
             null,
             null,
             null,
+            null,
             new ThreadStore.LastMessage(1L, "fde_a", "hi", at),
             0L,
             42L,
@@ -457,6 +458,7 @@ class MessagingLimitsTest {
             "codex",
             at,
             new ThreadStore.OpenAsk(new MessageId(codexThreadId, 3L), "fde_a"),
+            new ThreadStore.Computer("acme", "try"),
             new ThreadStore.LastMessage(1L, "fde_a", "hi", at),
             1L,
             99L,
@@ -486,6 +488,18 @@ class MessagingLimitsTest {
         Map.of(
             "turn_id", codexThreadId + ".2", "agent", "codex", "since", DateTimeUtils.format(at)),
         encodedCodexThread.get("turn"));
+    assertEquals(
+        Map.of("kind", "workspace", "state", "running"),
+        encodedCodexThread.get("computer"),
+        "a thread whose agent ran in its owner's workspace says it has one, naming none");
+    assertEquals(
+        Map.of("kind", "workspace", "state", "running", "project", "acme", "workspace", "try"),
+        MessagingObjects.ownComputerObject(threadWithCodex.computer()),
+        "its owner is told which workspace it is");
+    assertEquals(
+        Map.of("kind", "none", "state", "none"),
+        encodedThread.get("computer"),
+        "a thread no turn ran in has no computer");
     var personMember =
         MessagingObjects.memberObject(
             new ChannelStore.Member(

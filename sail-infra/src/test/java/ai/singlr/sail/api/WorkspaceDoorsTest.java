@@ -894,7 +894,8 @@ class WorkspaceDoorsTest {
 
   /**
    * Ruling 6 at the CLI: a shell enters its own workspace through the same locked entry, starting a
-   * stopped one, and answers where it opens; another member's is refused.
+   * stopped one, and answers where it opens; another member's is refused, and an admin's too, a
+   * workspace's shell being its owner's alone (Use a workspace), nothing started for either.
    */
   @Test
   void aShellStartsItsOwnersStoppedWorkspaceAndAnswersItsInstance() throws Exception {
@@ -902,9 +903,14 @@ class WorkspaceDoorsTest {
     var doors = doors(box);
 
     var refused = refused(Actors.OTHER_API, () -> doors.startExisting(ACME, "try"));
+    var admin = refused(Actors.ADMIN, () -> doors.startExisting(ACME, "try"));
+    assertEquals(List.of(), changes(box));
     var instance = Actor.call(Actors.OWNER_API, () -> doors.startExisting(ACME, "try"));
 
     assertEquals(ErrorCode.FORBIDDEN_NOT_ASSIGNEE, refused.failure().errorCode());
+    assertEquals(
+        "Workspace 'try' belongs to 'ada', not you. Ask ada to enter it.",
+        admin.getMessage() + " " + admin.failure().remedy().plain());
     assertEquals("acme-try", instance);
     assertEquals(List.of("start"), changes(box));
   }

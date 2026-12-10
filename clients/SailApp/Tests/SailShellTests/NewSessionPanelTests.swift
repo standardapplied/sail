@@ -181,7 +181,7 @@ import Testing
 
     /// The person's own row shows + beside ⋯, and its menu New Session ⌥⌘T after Open, then the
     /// harness last started once there is one; someone else's row, an admin's view of it included,
-    /// shows neither; ⌘T is no row's.
+    /// shows neither, nor Open, its terminals being its owner's alone; ⌘T is no row's.
     @Test func ownRowsOfferANewSessionAndOtherPeoplesNone() async throws {
         let (view, window, _) = try await Self.listed([])
         defer { window.orderOut(nil) }
@@ -190,7 +190,7 @@ import Testing
         _ = try Self.onRow("dock", in: view)
         let plus = try #require(view.project.plus("dock") as? SailButton), size = plus.intrinsicContentSize
         #expect(near(size.width, size.height) && near(size.height, ButtonSize.small.height), "the + is not the small icon button ⋯ is: \(size)")
-        #expect(quayActions == ["Open", "More"], "quay, ana's, shows \(quayActions)")
+        #expect(quayActions == ["More"], "quay, ana's, shows \(quayActions)")
         let dock = try Self.menu("dock", in: view)
         #expect(dock.items.filter { !$0.isSeparatorItem }.map(\.title) == ["Open", "New Session", "Copy Name", "Stop", "Delete"])
         let item = try #require(dock.items.first { $0.title == "New Session" })
@@ -200,7 +200,7 @@ import Testing
         let again = try Self.menu("dock", in: view)
         #expect(again.items.filter { !$0.isSeparatorItem }.map(\.title) == ["Open", "New Claude Code Session", "New Session", "Copy Name", "Stop", "Delete"])
         let quay = try Self.menu("quay", in: view)
-        #expect(!quay.items.contains { $0.title.hasPrefix("New ") }, "quay's menu offers \(quay.items.map(\.title))")
+        #expect(!quay.items.contains { $0.title.hasPrefix("New ") || $0.title == "Open" }, "quay's menu offers \(quay.items.map(\.title))")
         #expect(!quay.items.contains { $0.title.contains("…") } && !again.items.contains { $0.title.contains("…") })
     }
 
@@ -974,8 +974,8 @@ import Testing
     }
 
     /// Someone else's workspace, by ⌥⌘T on its row: no list, the server's sentence and remedy, and
-    /// Open Shell, which starts a new shell there. An owner gone: the sentence, no remedy (it
-    /// names a command), and Close.
+    /// Close, which starts nothing there (its terminals are its owner's alone). An owner gone: the
+    /// sentence, no remedy (it names a command), and Close.
     @Test func whereNoAgentStartsForThePersonItSaysWhy() async throws {
         let (view, window, _) = try await Self.listed(["workspace-agents-quay"])
         defer { window.orderOut(nil) }
@@ -984,9 +984,9 @@ import Testing
         view.onStart = { start, project, name in if start == nil { shells.append("\(project) \(name)") } }
         let panel = try await Self.open("quay", in: view)
         #expect(panel.view.rows.isEmpty && panel.view.primary == nil)
-        #expect(panel.view.words == ["New session in quay", "quay is ana's workspace, so an agent starts in it only as ana, with ana's login.", "Open a shell in it, or start the agent in a workspace of your own.", "Open Shell"])
+        #expect(panel.view.words == ["New session in quay", "quay is ana's workspace, so an agent starts in it only as ana, with ana's login.", "Start the agent in a workspace of your own.", "Close"])
         try Self.press(panel.view.secondary)
-        #expect(shells == ["harbor quay"] && opened.isEmpty && !panel.isOpen)
+        #expect(shells.isEmpty && opened.isEmpty && !panel.isOpen)
         let (gone, goneWindow, _) = try await Self.listed(["workspace-agents-pier-owner-gone"])
         defer { goneWindow.orderOut(nil) }
         let refused = try await Self.open("pier", in: gone)

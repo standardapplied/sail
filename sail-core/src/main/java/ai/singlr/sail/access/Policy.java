@@ -9,6 +9,7 @@ import static ai.singlr.sail.access.Policy.Cell.ITS_OWN;
 import static ai.singlr.sail.access.Policy.Cell.NO;
 import static ai.singlr.sail.access.Policy.Cell.OWNER;
 import static ai.singlr.sail.access.Policy.Cell.OWN_WORK;
+import static ai.singlr.sail.access.Policy.Cell.SOLE_OWNER;
 import static ai.singlr.sail.access.Policy.Cell.YES;
 
 import ai.singlr.sail.identity.Actor;
@@ -54,6 +55,8 @@ public final class Policy {
     YES("yes"),
     /** When the principal is an admin or acts for one of the resource's owners. */
     OWNER("owner"),
+    /** When the principal acts for one of the resource's owners, an admin no more than anyone. */
+    SOLE_OWNER("owner alone"),
     /**
      * Only on the agent's own work ({@code Access.ownWork}): its spec, its room, its project, the
      * specs it made; there, as its role allows.
@@ -74,6 +77,11 @@ public final class Policy {
     /** The cell as the permission table shows it. */
     String label() {
       return label;
+    }
+
+    /** Whether the cell is decided on the resource's owners. */
+    boolean owned() {
+      return this == OWNER || this == SOLE_OWNER;
     }
   }
 
@@ -148,7 +156,7 @@ public final class Policy {
         throw new IllegalArgumentException(
             "The row of " + action + " gives a role own work, which only an agent has.");
       }
-      if (Stream.of(workAgent, roomAgent, container).anyMatch(OWNER::equals)) {
+      if (Stream.of(workAgent, roomAgent, container).anyMatch(Cell::owned)) {
         throw new IllegalArgumentException(
             "The row of " + action + " gives a lane ownership, which only a role decides.");
       }
@@ -181,6 +189,7 @@ public final class Policy {
           new Row(Action.OPERATE_RUN, NO, OWNER, YES, NO, NO, NO),
           new Row(Action.NARRATE, NO, OWNER, YES, ITS_OWN, ITS_OWN, NO),
           new Row(Action.ENTER_WORKSPACE, NO, OWNER, YES, NO, NO, NO),
+          new Row(Action.USE_WORKSPACE, NO, SOLE_OWNER, SOLE_OWNER, NO, NO, NO),
           new Row(Action.BUILD_TEMPLATE, NO, NO, YES, NO, NO, NO),
           new Row(Action.SHARE, NO, YES, YES, NO, NO, NO),
           new Row(Action.SERVE, NO, YES, YES, OWN_WORK, NO, YES),

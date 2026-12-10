@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.access.Action;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.config.SyncConfig;
@@ -195,12 +196,26 @@ class HostPtyTest {
     var bob = new PtyIdentity.Person(new Actor("bob", Role.MEMBER, Actor.Lane.API));
     var root = new PtyIdentity.Person(new Actor("root", Role.ADMIN, Actor.Lane.API));
 
-    lane.admitWorkspace("acme", "try", ada);
-    lane.admitWorkspace("acme", "try", root);
-    var refused = assertThrows(Remedied.Io.class, () -> lane.admitWorkspace("acme", "try", bob));
+    lane.admitWorkspace("acme", "try", Action.ENTER_WORKSPACE, ada);
+    lane.admitWorkspace("acme", "try", Action.ENTER_WORKSPACE, root);
+    var refused =
+        assertThrows(
+            Remedied.Io.class,
+            () -> lane.admitWorkspace("acme", "try", Action.ENTER_WORKSPACE, bob));
     var absent =
-        assertThrows(PtyAdmission.Absent.class, () -> lane.admitWorkspace("acme", "gone", ada));
+        assertThrows(
+            PtyAdmission.Absent.class,
+            () -> lane.admitWorkspace("acme", "gone", Action.ENTER_WORKSPACE, ada));
     lane.enterWorkspace("acme", "try", ada);
+    lane.admitWorkspace("acme", "try", Action.USE_WORKSPACE, ada);
+    var adminsTerminal =
+        assertThrows(
+            Remedied.Io.class,
+            () -> lane.admitWorkspace("acme", "try", Action.USE_WORKSPACE, root));
+    assertEquals(
+        "Workspace 'try' belongs to 'ada', not you. Ask ada to enter it.",
+        adminsTerminal.getMessage(),
+        "an admin opens no terminal in another person's workspace");
 
     assertEquals(
         "Workspace 'try' belongs to 'ada', not you. Ask ada to enter it, or have an admin do it.",
@@ -300,14 +315,25 @@ class HostPtyTest {
             box);
     var ada = new PtyIdentity.Person(new Actor("ada", Role.MEMBER, Actor.Lane.API));
 
-    var notTheirs = assertThrows(Remedied.Io.class, () -> lane.admitWorkspace("acme", "old", ada));
-    var goneOwner = assertThrows(Remedied.Io.class, () -> lane.admitWorkspace("acme", "gone", ada));
+    var notTheirs =
+        assertThrows(
+            Remedied.Io.class,
+            () -> lane.admitWorkspace("acme", "old", Action.ENTER_WORKSPACE, ada));
+    var goneOwner =
+        assertThrows(
+            Remedied.Io.class,
+            () -> lane.admitWorkspace("acme", "gone", Action.ENTER_WORKSPACE, ada));
     var notStarted = assertThrows(Remedied.Io.class, () -> lane.enterWorkspace("acme", "old", ada));
-    lane.admitWorkspace("acme", "loose", ada);
+    lane.admitWorkspace("acme", "loose", Action.ENTER_WORKSPACE, ada);
     var bob = new PtyIdentity.Person(new Actor("bob", Role.MEMBER, Actor.Lane.API));
-    var bobsOld = assertThrows(Remedied.Io.class, () -> lane.admitWorkspace("acme", "old", bob));
+    var bobsOld =
+        assertThrows(
+            Remedied.Io.class,
+            () -> lane.admitWorkspace("acme", "old", Action.ENTER_WORKSPACE, bob));
     var bobsLoose =
-        assertThrows(Remedied.Io.class, () -> lane.admitWorkspace("acme", "loose", bob));
+        assertThrows(
+            Remedied.Io.class,
+            () -> lane.admitWorkspace("acme", "loose", Action.ENTER_WORKSPACE, bob));
 
     assertEquals(
         List.of(
@@ -364,8 +390,7 @@ class HostPtyTest {
    * remedy that starts it, and nothing is started.
    */
   @Test
-  void aWorkspacesFilesAreItsOwnersOrAnAdminsAndAStoppedOneIsNeverStartedForThem()
-      throws IOException {
+  void aWorkspacesFilesAreItsOwnersAloneAndAStoppedOneIsNeverStartedForThem() throws IOException {
     var owned = ", \"user.sail.owner\": \"ada\", \"user.sail.owner_id\": \"fde_ada\"";
     var running = acme("try", "Running", owned);
     var idle = acme("idle", owned);
@@ -381,8 +406,9 @@ class HostPtyTest {
     var root = new PtyIdentity.Person(new Actor("root", Role.ADMIN, Actor.Lane.API));
 
     lane.admitFiles("acme", "try", ada);
-    lane.admitFiles("acme", "try", root);
+    var admins = assertThrows(Remedied.Io.class, () -> lane.admitFiles("acme", "try", root));
     var refused = assertThrows(Remedied.Io.class, () -> lane.admitFiles("acme", "try", bob));
+    assertEquals("Workspace 'try' belongs to 'ada', not you.", admins.reason());
     var absent =
         assertThrows(PtyAdmission.Absent.class, () -> lane.admitFiles("acme", "gone", ada));
     var stopped =
@@ -447,14 +473,14 @@ class HostPtyTest {
       } catch (Remedied.Io refused) {
         refusals.add(refused.reason());
       }
-      lane.admitFiles("acme", "try", root);
+      assertThrows(Remedied.Io.class, () -> lane.admitFiles("acme", "try", root));
     }
 
     assertEquals(
         List.of(
             "read",
             "Workspace 'try' belongs to 'bob', not you.",
-            "Workspace 'try' has no owner, so only an admin may enter it."),
+            "Workspace 'try' has no owner, so no one may enter it."),
         refusals);
   }
 
@@ -559,10 +585,13 @@ class HostPtyTest {
             interrupting);
 
     var slow =
-        assertThrows(PtyAdmission.Unavailable.class, () -> pty.admitWorkspace("acme", "slow", ada));
+        assertThrows(
+            PtyAdmission.Unavailable.class,
+            () -> pty.admitWorkspace("acme", "slow", Action.ENTER_WORKSPACE, ada));
     var cut =
         assertThrows(
-            PtyAdmission.Unavailable.class, () -> pty.admitWorkspace("acme", "interrupted", ada));
+            PtyAdmission.Unavailable.class,
+            () -> pty.admitWorkspace("acme", "interrupted", Action.ENTER_WORKSPACE, ada));
     assertTrue(Thread.interrupted(), "the interrupt is kept");
     var unstarted =
         assertThrows(PtyAdmission.Unavailable.class, () -> lane.enterWorkspace("acme", "try", ada));

@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.engine.ChatWire;
+import ai.singlr.sail.engine.NameValidator;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.ThreadAgents;
 import ai.singlr.sail.store.ThreadMessages;
@@ -31,6 +32,7 @@ final class MessagingRequest {
   private static final Set<String> ANSWER_ASK_FIELDS =
       Set.of("client_id", "decision", "message", "answers");
   private static final Set<String> STEPS_QUERY = Set.of("after");
+  private static final Set<String> TERMINAL_TICKET_FIELDS = Set.of("session", "open");
 
   record CreateChannel(String clientId, String name) {}
 
@@ -46,6 +48,9 @@ final class MessagingRequest {
   record ReadChannel(long upTo) {}
 
   record ReadThread(long seq) {}
+
+  /** A thread's terminal ticket: to the session the client holds, a new one, or the server's. */
+  record TerminalTicket(String session, boolean open) {}
 
   record PostMessage(
       String clientId, String text, ThreadMessages.ReplyWhen when, List<String> mentions) {}
@@ -90,6 +95,23 @@ final class MessagingRequest {
         requireString(body, "text"),
         visibility,
         optionalStringList(body, "mentions"));
+  }
+
+  static TerminalTicket terminalTicket(Map<String, Object> body) {
+    rejectUnknown(body, TERMINAL_TICKET_FIELDS);
+    var session = optionalString(body, "session");
+    var open = body.get("open");
+    if (open != null && !(open instanceof Boolean)) {
+      throw new IllegalArgumentException("open must be true or false.");
+    }
+    if (session != null && Boolean.TRUE.equals(open)) {
+      throw new IllegalArgumentException(
+          "A terminal ticket attaches to a session or opens one, not both.");
+    }
+    if (session != null) {
+      NameValidator.requireValidSessionName(session);
+    }
+    return new TerminalTicket(session, Boolean.TRUE.equals(open));
   }
 
   static ReadThread readThread(Map<String, Object> body) {

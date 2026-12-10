@@ -141,6 +141,13 @@ public struct Pane: Hashable, Sendable {
         return Pane(id: PaneID(0), session: place.newSessionName, place: place, agent: start)
     }
 
+    /// A terminal in no tab, of session `session` running `agent` (nil for a shell) in workspace `place`: a thread's one
+    /// terminal. Its id is none a workbench mints.
+    public static func alone(session: String, in place: Place, agent: AgentStart? = nil) -> Pane {
+        precondition(place.onRunner, "a pane outside the tabs is in a workspace")
+        return Pane(id: PaneID(0), session: session, place: place, agent: agent)
+    }
+
     /// Whether it is a chat or a new chat, the panes with a draft.
     public var converses: Bool {
         form != .terminal

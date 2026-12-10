@@ -162,6 +162,13 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         self.defaults = defaults
         super.init()
         compose()
+        channels.pane.machine = ThreadMachine(
+            signedIn: { [weak self] in
+                guard let self, let reached = signedIn(), let client = flow.client() else { return nil }
+                return (reached.handle, client)
+            }, host: thisMac.host, fonts: mono, onSignIn: { [weak self] in self?.select(.workspaces) },
+            openInSessions: { [weak self] project, name in self?.thisMac.openWorkspace(project: project, name: name) }
+        )
     }
 
     public func applicationDidFinishLaunching(_: Notification) {
@@ -208,6 +215,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// does the stream of the channels, whatever wait it was in.
     package func reached() {
         thisMac.reached()
+        channels.pane.reached()
         sessions?.reconnectNow()
     }
 

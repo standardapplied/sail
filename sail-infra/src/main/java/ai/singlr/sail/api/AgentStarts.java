@@ -63,7 +63,7 @@ final class AgentStarts {
                     + ", with "
                     + person
                     + "'s login.",
-            Remedy.of("Open a shell in it, or start the agent in a workspace of your own.")));
+            Remedy.of("Start the agent in a workspace of your own.")));
   }
 
   /**

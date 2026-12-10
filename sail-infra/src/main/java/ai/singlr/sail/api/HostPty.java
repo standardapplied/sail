@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.access.Action;
 import ai.singlr.sail.pty.PtyIdentity;
 import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.store.EventStore;
@@ -29,11 +30,13 @@ public interface HostPty {
   void admitInstance(String project) throws IOException;
 
   /**
-   * Refuses {@code who} entering workspace {@code workspace} of {@code project} unless it is theirs
-   * or they are an admin ({@link Action#ENTER_WORKSPACE}); {@link PtyAdmission.Absent} when the
-   * project has no such workspace here.
+   * Refuses {@code who} taking {@code action} in workspace {@code workspace} of {@code project}, as
+   * the table decides it on the workspace's owner: {@link Action#ENTER_WORKSPACE} for a chat,
+   * theirs or an admin's; {@link Action#USE_WORKSPACE} for a terminal, theirs alone; {@link
+   * PtyAdmission.Absent} when the project has no such workspace here.
    */
-  void admitWorkspace(String project, String workspace, PtyIdentity.Person who) throws IOException;
+  void admitWorkspace(String project, String workspace, Action action, PtyIdentity.Person who)
+      throws IOException;
 
   /**
    * As {@link #admitWorkspace}, for reading its files: {@link PtyAdmission.Stopped} when it is not

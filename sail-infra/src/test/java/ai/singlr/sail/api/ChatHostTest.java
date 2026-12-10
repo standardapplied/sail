@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.access.Action;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.engine.AgentProcess;
@@ -123,7 +124,7 @@ class ChatHostTest {
               Remedied.Io.class,
               () -> {
                 var person = new PtyIdentity.Person(new Actor(who, Role.MEMBER, Actor.Lane.API));
-                bench.door.admitWorkspace(project, workspace, person);
+                bench.door.admitWorkspace(project, workspace, Action.ENTER_WORKSPACE, person);
                 bench.door.admitAgent(
                     project,
                     workspace,

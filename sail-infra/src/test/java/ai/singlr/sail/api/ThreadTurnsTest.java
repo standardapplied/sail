@@ -822,7 +822,7 @@ class ThreadTurnsTest {
                 "[" + ChatBench.workspace("tom", "tom", bench.tomId) + "]");
     assertEquals(
         Optional.empty(),
-        ThreadWorkspaces.finder(new BoxInstances(onlyTom)).find(bench.samId, "acme"));
+        ThreadWorkspaces.finder(new BoxInstances(onlyTom)).find(bench.samId, "acme", null));
 
     var multiJson =
         "["
@@ -839,7 +839,7 @@ class ThreadTurnsTest {
             .onOk("incus list --format json", multiJson);
     assertEquals(
         Optional.of("alpha"),
-        ThreadWorkspaces.finder(new BoxInstances(multiIncus)).find(bench.samId, "acme"));
+        ThreadWorkspaces.finder(new BoxInstances(multiIncus)).find(bench.samId, "acme", null));
 
     var failingShell =
         new ScriptedShellExecutor().onThrow("incus list", new IOException("incus down"));
@@ -847,7 +847,8 @@ class ThreadTurnsTest {
         assertThrows(
             ApiException.class,
             () ->
-                ThreadWorkspaces.finder(new BoxInstances(failingShell)).find(bench.samId, "acme"));
+                ThreadWorkspaces.finder(new BoxInstances(failingShell))
+                    .find(bench.samId, "acme", null));
     assertTrue(ioErr.getMessage().contains("incus down"));
 
     var interruptingShell =
@@ -863,7 +864,7 @@ class ThreadTurnsTest {
             ApiException.class,
             () ->
                 ThreadWorkspaces.finder(new BoxInstances(interruptingShell))
-                    .find(bench.samId, "acme"));
+                    .find(bench.samId, "acme", null));
     assertTrue(Thread.interrupted(), "interrupt flag restored");
     assertTrue(intErr.getMessage().contains("Interrupted"));
 

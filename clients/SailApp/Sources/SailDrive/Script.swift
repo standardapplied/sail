@@ -1139,6 +1139,14 @@ struct Step: Decodable {
     /// New Channel says each of these facts within `seconds`: "Create on" or "Create off", "Creating", "the name <name>", "the name
     /// off", "says <words>" for what is said under the name, "help <words>"; "closed" once it is not up.
     var newChannelIs: [String]?
+    /// The open thread's part chosen on its header's switch: `conversation`, `terminal` or `files`.
+    var threadPart: String?
+    /// The thread pane says this in place of its part (``ThreadPane/stated``), "" for nothing.
+    var threadStated: String?
+    /// The thread's terminal attached to its session on the runner, which then prints this: the terminal shows it.
+    var threadTerminalPrints: String?
+    /// The thread's terminal shows this, attached once in all.
+    var threadTerminalShows: String?
 
     /// A route and the recorded example of `folder` (`wire` by default) that answers it from now on: a page of messages only up to
     /// message `upTo`, numbers of its body given anew (`fields`, as a thread's `last_read_seq` and `activity` the server would say

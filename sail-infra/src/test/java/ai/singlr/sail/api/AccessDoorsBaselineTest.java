@@ -424,6 +424,7 @@ class AccessDoorsBaselineTest {
                     new FdeStore(world.db), handle, Cast.OWNER, java.util.Optional.empty()),
             incus);
     var socket = tempDir.resolve("pty.sock");
+    var hostAccess = ai.singlr.sail.commands.PtyHostAccessOver.over(pty);
     try (var host =
         new PtySessionHost(
             socket,
@@ -450,13 +451,13 @@ class AccessDoorsBaselineTest {
               @Override
               public void workspace(String project, String workspace, PtyIdentity.Person who)
                   throws IOException {
-                pty.admitWorkspace(project, workspace, who);
+                hostAccess.workspace(project, workspace, who);
               }
 
               @Override
               public void files(String project, String workspace, PtyIdentity.Person who)
                   throws IOException {
-                pty.admitFiles(project, workspace, who);
+                hostAccess.files(project, workspace, who);
               }
 
               @Override

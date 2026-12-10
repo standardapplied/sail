@@ -11,10 +11,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.pty.PtyMessage;
+import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Records the real agent-turn HTTP and stream golden examples under {@code wire-next/} for {@link
@@ -36,6 +39,45 @@ final class TurnWireGoldens {
 
   private TurnWireGoldens() {}
 
+  /**
+   * A terminal door whose host lists the owner's one shell in the thread's computer and answers
+   * every ticket with one ticket, as the API answers it at a fixed address.
+   */
+  private static SailApiServer.PrivateNetwork door() {
+    var host =
+        new TerminalTickets.Host() {
+          @Override
+          public PtyMessage ticket(
+              String credential, PtyMessage.TicketAction action, String target, String workspace) {
+            return new PtyMessage.Ticket("tkt-golden");
+          }
+
+          @Override
+          public PtyMessage sessions(String credential) {
+            return new PtyMessage.Sessions(
+                List.of(
+                    new PtyMessage.SessionInfo(
+                        "app-shell",
+                        "i-shell",
+                        true,
+                        0,
+                        "",
+                        "",
+                        List.of("bash", "-l"),
+                        "acme",
+                        "try",
+                        "sam",
+                        0L,
+                        null,
+                        null)),
+                null);
+          }
+        };
+    return new SailApiServer.PrivateNetwork(
+        Optional.empty(),
+        Optional.of(new TerminalTickets(host, new InetSocketAddress("127.0.0.1", 7900))));
+  }
+
   static void record(Path dir, WireGoldensTest.Recorder recorder, String ownerPin, String otherPin)
       throws Exception {
     try (var bench =
@@ -44,7 +86,7 @@ final class TurnWireGoldens {
                 duration -> {
                   throw new InterruptedException("golden flushes words synchronously");
                 });
-        var http = new ThreadHttp(bench)) {
+        var http = new ThreadHttp(bench, door())) {
       recorder.pinId(bench.samId, ownerPin);
       recorder.pinId(bench.tomId, otherPin);
       var sam = http.tokenFor("sam");
@@ -102,6 +144,27 @@ final class TurnWireGoldens {
 
         recorder.record(
             http::send, "thread-turn-open", "GET", "/v1/threads/" + threadId, sam, null);
+        recorder.record(
+            http::send,
+            "thread-computer",
+            "GET",
+            "/v1/threads/" + threadId + "/computer",
+            sam,
+            null);
+        recorder.record(
+            http::send,
+            "refusal-thread-computer-not-owner",
+            "GET",
+            "/v1/threads/" + threadId + "/computer",
+            tom,
+            null);
+        recorder.record(
+            http::send,
+            "thread-terminal-ticket",
+            "POST",
+            "/v1/threads/" + threadId + "/terminal:ticket",
+            sam,
+            Map.of());
 
         recorder.record(
             http::send,

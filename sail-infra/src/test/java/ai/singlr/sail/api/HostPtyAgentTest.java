@@ -212,9 +212,7 @@ class HostPtyAgentTest {
       assertEquals(
           "dock is ada's workspace, so an agent starts in it only as ada, with ada's login.",
           refused.reason());
-      assertEquals(
-          Remedy.of("Open a shell in it, or start the agent in a workspace of your own."),
-          refused.remedy());
+      assertEquals(Remedy.of("Start the agent in a workspace of your own."), refused.remedy());
       assertEquals("not_your_workspace", refused.code(), "the app tells it apart by its code");
     }
     assertEquals(

@@ -335,10 +335,26 @@ final class Wording {
     var doing =
         switch (action) {
           case OPERATE_BOX -> "operate it";
-          case ENTER_WORKSPACE -> "enter it";
+          case ENTER_WORKSPACE, USE_WORKSPACE -> "enter it";
           default -> "change it";
         };
     var owners = resource.owners();
+    if (action == Action.USE_WORKSPACE) {
+      return owners.isEmpty()
+          ? new Refusal(
+              Refusal.Kind.NOT_OWNER,
+              resource.named() + " has no owner, so no one may " + doing + ".",
+              "Create a workspace of your own; an admin may delete this one.")
+          : new Refusal(
+              Refusal.Kind.NOT_OWNER,
+              resource.named()
+                  + " belongs to "
+                  + owners.stream()
+                      .map(owner -> "'" + owner + "'")
+                      .collect(Collectors.joining(" or "))
+                  + ", not you.",
+              "Ask " + String.join(" or ", owners) + " to " + doing + ".");
+    }
     if (owners.isEmpty()) {
       return new Refusal(
           Refusal.Kind.NOT_OWNER,

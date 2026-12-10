@@ -125,6 +125,14 @@ final class MessagingViews {
     return positioned(body, steps.seq());
   }
 
+  static ApiResponse computer(Positioned<Map<String, Object>> positioned) {
+    return positioned(new LinkedHashMap<>(positioned.value()), positioned.seq());
+  }
+
+  static ApiResponse terminalTicket(ThreadComputers.Ticket ticket) {
+    return at(ApiResponse.created(ticket.toMap()), ticket.seq());
+  }
+
   private static ApiResponse positioned(Map<String, Object> body, long seq) {
     return at(ApiResponse.ok(body), seq);
   }

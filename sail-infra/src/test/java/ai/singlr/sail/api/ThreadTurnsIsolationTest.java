@@ -410,7 +410,7 @@ class ThreadTurnsIsolationTest {
             bench.turnStore,
             bench.chat.host.forThreads(),
             bench.executor,
-            (owner, project) -> {
+            (owner, project, bound) -> {
               throw new ApiException(ErrorCode.CONTAINER_ERROR, "Incus unreachable");
             },
             duration -> {},
@@ -445,7 +445,7 @@ class ThreadTurnsIsolationTest {
             bench.turnStore,
             bench.chat.host.forThreads(),
             bench.executor,
-            (owner, project) -> {
+            (owner, project, bound) -> {
               bench.stores.agents().removeAgent(bench.samId, raceThread.id(), "claude-code");
               return Optional.of("try");
             },

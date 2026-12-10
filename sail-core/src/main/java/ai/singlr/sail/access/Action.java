@@ -6,10 +6,10 @@
 package ai.singlr.sail.access;
 
 /**
- * What a principal asks to do: the twenty actions that cover every door and sync lane, each a row
- * of {@link Policy}. A type rule names the action, or actions, a revision takes, and every one of
- * them must be allowed. {@code label} and {@code covers} are the row as ARCHITECTURE.md shows it;
- * {@code verb} and {@code object} are how a refusal words it ({@link #act}).
+ * What a principal asks to do: the twenty-one actions that cover every door and sync lane, each a
+ * row of {@link Policy}. A type rule names the action, or actions, a revision takes, and every one
+ * of them must be allowed. {@code label} and {@code covers} are the row as ARCHITECTURE.md shows
+ * it; {@code verb} and {@code object} are how a refusal words it ({@link #act}).
  */
 public enum Action {
   /** Reading a spec, room, message, run, file or project: what scope and every list admit by. */
@@ -80,12 +80,24 @@ public enum Action {
    */
   NARRATE("Narrate", "a run's reports about itself: events, session, inbox acks", "narrate"),
   /**
-   * Entering a workspace: opening a terminal in it, or creating, starting, stopping or deleting it.
-   * A workspace is its owner's, the person it was created for or the one its spec's runs act for.
+   * Entering a workspace: creating, starting, stopping or deleting it, or opening a chat in it. A
+   * workspace is its owner's, the person it was created for or the one its spec's runs act for.
    */
   ENTER_WORKSPACE(
       "Enter a workspace",
-      "open a terminal in a workspace; create, start, stop or delete one (on a node, never one"
+      "create, start, stop or delete a workspace; ask what starts in one, where a chat or an"
+          + " agent starts only as its own person (on a node, never one labelled for a person the"
+          + " node does not hold by id: N1)",
+      "enter",
+      "workspaces"),
+  /**
+   * Using a workspace's terminals and files: a ticket to open or attach to a terminal in it, or to
+   * read and change its files. Its owner's alone, an admin's no more than anyone's: a thread's
+   * computer is its owner's (MODEL.md, threads rules 1 and 5).
+   */
+  USE_WORKSPACE(
+      "Use a workspace",
+      "open or attach to a terminal in a workspace; read or change its files (on a node, never one"
           + " labelled for a person the node does not hold by id: N1)",
       "enter",
       "workspaces"),

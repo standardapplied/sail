@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.access.Action;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Strings;
@@ -118,7 +119,7 @@ final class ChatLaunch {
     Harness.Mode.named(form(agent, inside, terminal).modes(), mode, agent.displayName());
     new HarnessChat.Launch(mode, model, null);
     var person = person();
-    act(() -> doors.admitWorkspace(project, workspace, person));
+    act(() -> doors.admitWorkspace(project, workspace, Action.ENTER_WORKSPACE, person));
     ask(
         () ->
             doors.admitAgent(
@@ -135,7 +136,10 @@ final class ChatLaunch {
     if (caller.filter(chat.opener()::equals).isEmpty()) {
       return false;
     }
-    act(() -> doors.admitWorkspace(chat.project(), chat.workspace(), person()));
+    act(
+        () ->
+            doors.admitWorkspace(
+                chat.project(), chat.workspace(), Action.ENTER_WORKSPACE, person()));
     return true;
   }
 

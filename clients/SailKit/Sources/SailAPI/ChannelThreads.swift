@@ -206,7 +206,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
-    /// The computer behind a thread, if it has one.
+    /// The computer behind a thread, if it has one: which it is, its owner alone asks the thread for (``ThreadComputer``).
     public struct Computer: Codable, Equatable, Sendable {
         public let kind: Open<Kind>
         public let state: Open<State>
@@ -322,5 +322,82 @@ extension Endpoint where Response == ChannelThread {
     /// `id` stops taking part; the thread's owner cannot.
     public static func removeParticipant(_ id: String, thread threadID: String) -> Self {
         Self(.delete, Route.participants(thread: threadID) + [id])
+    }
+}
+
+/// Where a thread's computer is, to its owner: the workspace of the project the server backs the thread with.
+public struct ThreadPlace: Codable, Equatable, Sendable {
+    public let project: String
+    public let workspace: String
+
+    public init(project: String, workspace: String) {
+        self.project = project
+        self.workspace = workspace
+    }
+}
+
+/// A thread's computer as its owner is told it (`GET /v1/threads/{t}/computer`).
+public struct ThreadComputer: Codable, Equatable, Sendable {
+    public let kind: Open<ChannelThread.Computer.Kind>
+    public let state: Open<ChannelThread.Computer.State>
+    public let project: String
+    public let workspace: String
+
+    public var place: ThreadPlace {
+        ThreadPlace(project: project, workspace: workspace)
+    }
+}
+
+/// A ticket to a thread's terminal (`POST /v1/threads/{t}/terminal:ticket`): the ticket, the session the server chose, whether
+/// it is to be opened or attached to, and where it runs, which the host is told when it is opened.
+public struct ThreadTerminalTicket: Codable, Equatable, Sendable {
+    public enum Start: String, Codable, Sendable {
+        case open, attach
+    }
+
+    public let ticket: String
+    public let address: String
+    public let expiresAt: Date
+    public let session: String
+    public let start: Start
+    public let place: ThreadPlace
+
+    public init(ticket: String, address: String, expiresAt: Date, session: String, start: Start, place: ThreadPlace) {
+        self.ticket = ticket
+        self.address = address
+        self.expiresAt = expiresAt
+        self.session = session
+        self.start = start
+        self.place = place
+    }
+
+    /// The ticket as a terminal's door presents it.
+    public var terminal: TerminalTicket {
+        TerminalTicket(ticket: ticket, address: address, expiresAt: expiresAt)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case ticket, address, session, start, place
+        case expiresAt = "expires_at"
+    }
+}
+
+private struct ThreadTicketAsked: Encodable {
+    let session: String?
+    let open: Bool?
+}
+
+extension Endpoint where Response == ThreadComputer {
+    /// Which workspace thread `id`'s computer is: its owner's to ask.
+    public static func threadComputer(_ id: String) -> Self {
+        Self(.get, Route.thread(id) + ["computer"])
+    }
+}
+
+extension Endpoint where Response == ThreadTerminalTicket {
+    /// A ticket to thread `id`'s terminal: to `session`, the one held, when a reconnect names it; to a new one when `open`; else
+    /// to the one the server chooses.
+    public static func threadTerminalTicket(_ id: String, session: String? = nil, open: Bool = false) throws(SailError) -> Self {
+        Self(.post, Route.thread(id) + ["terminal"], action: "ticket", body: try SailJSON.encode(ThreadTicketAsked(session: session, open: open ? true : nil)))
     }
 }

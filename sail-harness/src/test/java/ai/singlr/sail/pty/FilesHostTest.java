@@ -73,6 +73,13 @@ class FilesHostTest {
   private final Set<String> stopped = ConcurrentHashMap.newKeySet();
   private final Set<String> goneNow = ConcurrentHashMap.newKeySet();
 
+  /**
+   * Whether the door admits an admin to mady's workspaces, as it did before a workspace's files and
+   * terminals were its owner's alone: how a session or a connection of another person's is made
+   * there, for what the host does with one whoever the door admits.
+   */
+  private volatile boolean adminsUseWorkspaces;
+
   /** Workspaces relabelled for another person, which mady may no longer enter. */
   private final Set<String> relabelled = ConcurrentHashMap.newKeySet();
 
@@ -130,7 +137,8 @@ class FilesHostTest {
         return switch (token) {
           case "", "tok-uday" ->
               new PtyIdentity.Person(new Actor("uday", Role.MEMBER, Actor.Lane.API));
-          case "tok-mady" -> new PtyIdentity.Person(new Actor("mady", Role.MEMBER, Actor.Lane.API));
+          case "tok-mady", "tok-mady-2" ->
+              new PtyIdentity.Person(new Actor("mady", Role.MEMBER, Actor.Lane.API));
           case "tok-root" -> new PtyIdentity.Person(new Actor("root", Role.ADMIN, Actor.Lane.API));
           default -> throw new IOException("Session token is not valid or has expired.");
         };
@@ -138,7 +146,7 @@ class FilesHostTest {
 
   private final PtyIdentity.Holders holders =
       hash -> {
-        for (var token : List.of("tok-uday", "tok-mady", "tok-root")) {
+        for (var token : List.of("tok-uday", "tok-mady", "tok-mady-2", "tok-root")) {
           if (Secrets.hash(token).equals(hash)) {
             return resolver.resolve(token);
           }
@@ -169,11 +177,12 @@ class FilesHostTest {
           if (workspace.equals("broken") || brokenNow.contains(workspace)) {
             throw new PtyAdmission.Unavailable(new IOException("incus list failed"));
           }
-          if (!who.actor().isAdmin() && relabelled.contains(workspace)) {
+          var admin = adminsUseWorkspaces && who.actor().isAdmin();
+          if (!admin && relabelled.contains(workspace)) {
             throw Remedied.io(
                 "Workspace '" + workspace + "' belongs to 'uday', not you.", Remedy.NONE);
           }
-          if (!who.actor().isAdmin() && !who.fde().equals("mady")) {
+          if (!admin && !who.fde().equals("mady")) {
             throw Remedied.io(
                 "Workspace '" + workspace + "' belongs to 'mady', not you.", Remedy.NONE);
           }
@@ -443,7 +452,10 @@ class FilesHostTest {
     stopped.add("idle");
 
     assertInstanceOf(PtyMessage.Ticket.class, ticket("tok-mady", "acme", "dock"));
-    assertInstanceOf(PtyMessage.Ticket.class, ticket("tok-root", "acme", "dock"));
+    assertEquals(
+        "forbidden Workspace 'dock' belongs to 'mady', not you.",
+        said(ticket("tok-root", "acme", "dock")),
+        "an admin no more than anyone: a workspace's files are its owner's alone");
     assertEquals(
         "forbidden Workspace 'dock' belongs to 'mady', not you.",
         said(ticket("tok-uday", "acme", "dock")));
@@ -652,11 +664,14 @@ class FilesHostTest {
 
   /**
    * The person a drop's session must be attachable by is the ticket's: another person's session in
-   * the same workspace takes none of hers, though her ticket reads and writes that workspace.
+   * the same workspace (one an admin opened while the door let admins in) takes none of hers,
+   * though her ticket reads and writes that workspace.
    */
   @Test
   void aDropIntoAnotherPersonsSessionOfTheSameWorkspaceIsRefused() throws Exception {
+    adminsUseWorkspaces = true;
     create("tok-root", "roots");
+    adminsUseWorkspaces = false;
 
     assertEquals(NOT_A_SESSION_OF_YOURS, dropped("", "roots", "shot.png"));
 
@@ -1135,7 +1150,10 @@ class FilesHostTest {
   /**
    * m1: every sweep asks the workspace again, as its ticket did: a connection whose person no
    * longer enters it (a re-own, a disown, a hand-made relabel) ends saying so, coded, as one whose
-   * workspace went or stopped does; one the runner cannot read now goes on, an outage not a change.
+   * workspace went or stopped does; one the runner cannot read now goes on, an outage not a change;
+   * and one the door still admits goes on (an admin's, as the door admitted one before a
+   * workspace's files were its owner's alone: only dock has an instance here, and its owner's own
+   * connection is the relabelled one).
    */
   @Test
   void everySweepAsksTheWorkspaceAgainAndEndsAConnectionItNoLongerAdmits() throws Exception {
@@ -1143,6 +1161,7 @@ class FilesHostTest {
     var gone = open("tok-mady", "spare");
     var idle = open("tok-mady", "idle");
     var unread = open("tok-mady", "lost");
+    adminsUseWorkspaces = true;
     var staying = open("tok-root");
     relabelled.add("dock");
     goneNow.add("spare");
@@ -1163,7 +1182,8 @@ class FilesHostTest {
         assertInstanceOf(PtyMessage.FilesRefused.class, next(unread)).kind(),
         "an outage ends nothing: the connection still answers");
     PtyWire.write(staying, new PtyMessage.FilesStat(1, home.toString()));
-    assertInstanceOf(PtyMessage.FilesEntry.class, next(staying), "an admin still enters it");
+    assertInstanceOf(
+        PtyMessage.FilesEntry.class, next(staying), "one the door still admits goes on");
     unread.close();
     staying.close();
   }
@@ -1193,11 +1213,14 @@ class FilesHostTest {
 
   /**
    * Nit 4: a workspace holds at most 8 files connections and a person 16, all workspaces together,
-   * and one person at most 6 of a workspace's, so the owner and an admin never shut each other out:
-   * the ticket past them is refused, and so is one presented past them, in true words.
+   * and one person at most 6 of a workspace's, so no two people the door admits shut each other out
+   * (here an admin, as the door admitted one before a workspace's files were its owner's alone; the
+   * caps are the host's own, whoever the door admits): the ticket past them is refused, and so is
+   * one presented past them, in true words.
    */
   @Test
   void aWorkspaceHoldsEightFilesConnectionsAPersonSixOfThemAndSixteenInAll() throws Exception {
+    adminsUseWorkspaces = true;
     var held = new ArrayList<SocketChannel>();
     for (var i = 0; i < 6; i++) {
       held.add(open("tok-mady"));
@@ -1607,7 +1630,7 @@ class FilesHostTest {
   void aSavePastItsGoOutlivesItsConnectionAndHoldsTheWorkspacesLock() throws Exception {
     var file = Files.writeString(home.resolve("notes.md"), "base");
     var hold = new Hold();
-    var staying = open("tok-root");
+    var staying = open("tok-mady-2");
     var first = open("tok-mady");
     var base = baseOf(first, file);
     saveOn(first, 1, file, base, "first's");
@@ -1658,7 +1681,7 @@ class FilesHostTest {
   }
 
   /**
-   * Every files connection to a workspace shares its one write lock, an owner's and an admin's
+   * Every files connection to a workspace shares its one write lock, each of its owner's windows
    * alike, so two saves on one base from two windows write exactly one; the lock goes with the
    * workspace's last connection.
    */
@@ -1667,12 +1690,12 @@ class FilesHostTest {
     var file = Files.writeString(home.resolve("notes.md"), "base");
     var bytes = "mine".getBytes(java.nio.charset.StandardCharsets.UTF_8);
     var mine = open("tok-mady");
-    var admins = open("tok-root");
+    var other = open("tok-mady-2");
     var base = baseOf(mine, file);
     var lock = host.writeLock("acme", "dock");
     lock.lock();
     try {
-      for (var channel : List.of(mine, admins)) {
+      for (var channel : List.of(mine, other)) {
         PtyWire.write(channel, onBase(1, file, base, 4));
         PtyWire.write(channel, new PtyMessage.PutChunk(1, 0, bytes));
         PtyWire.write(channel, new PtyMessage.PutEnd(1, sha256(bytes)));
@@ -1686,7 +1709,7 @@ class FilesHostTest {
     } finally {
       lock.unlock();
     }
-    var answers = List.of(next(mine), next(admins));
+    var answers = List.of(next(mine), next(other));
     assertEquals(
         1,
         answers.stream().filter(PtyMessage.FilesWritten.class::isInstance).count(),
@@ -1696,7 +1719,7 @@ class FilesHostTest {
         answers.stream().filter(PtyMessage.FilesConflict.class::isInstance).count(),
         "" + answers);
     mine.close();
-    admins.close();
+    other.close();
     var gone = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
     while (host.writeLock("acme", "dock") != null) {
       assertTrue(System.nanoTime() < gone, "the lock outlived the workspace's last connection");
@@ -1741,7 +1764,7 @@ class FilesHostTest {
   void aClosedConnectionsWriteQueuedOnACurrentLockMakesNothing() throws Exception {
     var file = Files.writeString(home.resolve("notes.md"), "base");
     var hold = new Hold();
-    var staying = open("tok-root");
+    var staying = open("tok-mady-2");
     var first = open("tok-mady");
     saveOn(first, 1, file, baseOf(first, file), "first's");
     hold.reached();
@@ -1847,24 +1870,24 @@ class FilesHostTest {
   @Test
   void everyConnectionToAWorkspaceAsksItsChangesOfOneRun() throws Exception {
     var mine = open("tok-mady");
-    var admins = open("tok-root");
+    var other = open("tok-mady-2");
     var refusal =
         new PtyMessage.FilesRefused(
             7,
             PtyMessage.FilesRefusal.NO_REPOSITORY,
             "No git repository is in " + home + "/workspace, so dock has no changes to show.");
-    for (var channel : List.of(mine, admins)) {
+    for (var channel : List.of(mine, other)) {
       PtyWire.write(channel, new PtyMessage.FilesChanges(7));
     }
     assertEquals(refusal, next(mine));
-    assertEquals(refusal, next(admins));
+    assertEquals(refusal, next(other));
     var runs = host.changeRuns("acme", "dock");
-    PtyWire.write(admins, new PtyMessage.FilesDiff(8, home + "/a.md"));
+    PtyWire.write(other, new PtyMessage.FilesDiff(8, home + "/a.md"));
     assertEquals(
-        PtyMessage.FilesRefusal.NO_REPOSITORY, ((PtyMessage.FilesRefused) next(admins)).kind());
+        PtyMessage.FilesRefusal.NO_REPOSITORY, ((PtyMessage.FilesRefused) next(other)).kind());
     assertTrue(runs != null && runs == host.changeRuns("acme", "dock"), "one run for both");
     mine.close();
-    admins.close();
+    other.close();
     var gone = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
     while (host.changeRuns("acme", "dock") != null) {
       assertTrue(System.nanoTime() < gone, "the runs outlived the workspace's last connection");

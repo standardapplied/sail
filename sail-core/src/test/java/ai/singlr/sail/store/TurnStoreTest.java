@@ -117,6 +117,7 @@ class TurnStoreTest {
     assertEquals(ada, waiting.ownerId());
     assertEquals("claude-code", waiting.agent());
     assertEquals(0L, waiting.agentHanded());
+    assertNull(waiting.workspace(), "no turn ran yet, so the thread has no computer");
     assertEquals(
         List.of(
             new TurnStore.WaitingMessage(1L, ada, "Ada", "start", true),
@@ -194,12 +195,34 @@ class TurnStoreTest {
             "since",
             DateTimeUtils.format(AT)),
         payloadObj.get("turn"));
+    assertEquals(
+        Map.of("kind", "workspace", "state", "running"),
+        payloadObj.get("computer"),
+        "the turn's own thread.changed gives the thread the workspace its conversation is in");
 
     var read = threads.thread(ada, thread.id()).value();
     assertEquals(activityBefore, read.activity(), "claim does not move activity");
     assertEquals(List.of(1L, "claude-code", AT), openTurnOf(read));
+    assertEquals(new ThreadStore.Computer("app", "main"), read.computer());
     var paged = threads.threads(ada, channelId, null, null).value().threads().getFirst();
     assertEquals(List.of(1L, "claude-code", AT), openTurnOf(paged));
+    assertEquals(new ThreadStore.Computer("app", "main"), paged.computer());
+  }
+
+  /**
+   * A thread's computer is the next turn's workspace only in the channel's own project: one bound
+   * in another project (a channel's name is its project's) is none to a turn here.
+   */
+  @Test
+  void waitingNamesTheThreadsComputerInTheChannelsProjectAlone() {
+    var thread = createAgentThread("t-bound", "claude-code", ThreadStore.Visibility.CHANNEL);
+    db.execute(
+        "UPDATE threads SET computer_project = 'app', computer_workspace = 'main' WHERE id = ?1",
+        thread.id());
+    assertEquals("main", turns.waiting(thread.id()).orElseThrow().workspace());
+
+    db.execute("UPDATE threads SET computer_project = 'web' WHERE id = ?1", thread.id());
+    assertNull(turns.waiting(thread.id()).orElseThrow().workspace());
   }
 
   @Test

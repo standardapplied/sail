@@ -66,19 +66,25 @@ extension WorkspaceRow {
     /// disabled alike (`Workspaces.REMOVED_OWNER`): never a handle.
     public static let removedOwner = "removed"
 
-    /// Whether the app offers Open on it: a person's own, or any to an admin. The server decides
-    /// either way.
-    public func opens(for handle: String, admin: Bool) -> Bool {
+    /// Whether the app offers Open on it, a terminal in it: a person's own alone, an admin's no more than anyone's (the
+    /// server's terminal tickets are its owner's alone).
+    public func opens(for handle: String) -> Bool {
+        owner == handle
+    }
+
+    /// Whether the app offers Start, Stop and Delete on it: a person's own, or any to an admin. The server decides either way.
+    public func enters(for handle: String, admin: Bool) -> Bool {
         admin || owner == handle
     }
 
-    /// Why Open is not offered on it to `handle`, as its row says it; nil when it is.
-    public func whyNotOpened(for handle: String, admin: Bool) -> String? {
-        guard !opens(for: handle, admin: admin) else { return nil }
+    /// Why Open is not offered on it to `handle`, as its row says it; nil when it is. One no one owns says only that: on a
+    /// node its own person opens it, which the row cannot tell, so it never says no one does.
+    public func whyNotOpened(for handle: String) -> String? {
+        guard !opens(for: handle) else { return nil }
         switch owner {
-        case nil: return "No one owns it: only an admin opens it"
-        case Self.removedOwner?: return "Its owner’s account is not active: only an admin opens it"
-        case let owner?: return "Only \(owner) or an admin opens it"
+        case nil: return "No one owns it"
+        case Self.removedOwner?: return "Its owner’s account is not active, so no one opens it"
+        case let owner?: return "Only \(owner) opens it"
         }
     }
 }

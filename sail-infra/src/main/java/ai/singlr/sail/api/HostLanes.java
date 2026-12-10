@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.access.Action;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
@@ -388,9 +389,10 @@ final class HostLanes {
     }
 
     @Override
-    public void admitWorkspace(String project, String workspace, PtyIdentity.Person who)
+    public void admitWorkspace(
+        String project, String workspace, Action action, PtyIdentity.Person who)
         throws IOException {
-      decide(project, workspace, found(project, workspace), who, WorkspaceDoors.TERMINAL);
+      decide(project, workspace, found(project, workspace), who, action, WorkspaceDoors.TERMINAL);
     }
 
     /**
@@ -402,7 +404,7 @@ final class HostLanes {
     public void admitFiles(String project, String workspace, PtyIdentity.Person who)
         throws IOException {
       var found = found(project, workspace, workspaces::findOne);
-      decide(project, workspace, found, who, WorkspaceDoors.FILES);
+      decide(project, workspace, found, who, Action.USE_WORKSPACE, WorkspaceDoors.FILES);
       if (!(found.state() instanceof ContainerState.Running)) {
         throw new PtyAdmission.Stopped(
             "Workspace "
@@ -554,7 +556,8 @@ final class HostLanes {
             workspace,
             owners,
             found -> {
-              decide(project, workspace, found, who, WorkspaceDoors.TERMINAL);
+              decide(
+                  project, workspace, found, who, Action.ENTER_WORKSPACE, WorkspaceDoors.TERMINAL);
               Workspaces.goneOwner(found, owners)
                   .ifPresent(
                       gone -> {
@@ -595,6 +598,7 @@ final class HostLanes {
         String workspace,
         BoxInstances.Instance found,
         PtyIdentity.Person who,
+        Action action,
         String act)
         throws IOException {
       var keeper = roles.nodeFde().orElse(null);
@@ -608,6 +612,7 @@ final class HostLanes {
               () ->
                   WorkspaceDoors.accessRefusal(
                       Actor.current(),
+                      action,
                       project,
                       workspace,
                       found,

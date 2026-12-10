@@ -47,7 +47,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1013;
+  public static final int CURRENT_VERSION = 1014;
 
   /** The version {@link #BASELINE} is: the oldest database this release walks forward. */
   public static final int BASELINE_VERSION = 1008;
@@ -923,7 +923,12 @@ public final class SchemaManager {
                       + " WHERE ended_at IS NULL",
                   "CREATE INDEX idx_thread_turns_session ON thread_turns(session)"
                       + " WHERE ended_at IS NULL")),
-          new Migration(1013, List.of("ALTER TABLE messages ADD COLUMN detail TEXT")));
+          new Migration(1013, List.of("ALTER TABLE messages ADD COLUMN detail TEXT")),
+          new Migration(
+              1014,
+              List.of(
+                  "ALTER TABLE threads ADD COLUMN computer_project TEXT",
+                  "ALTER TABLE threads ADD COLUMN computer_workspace TEXT")));
 
   private final Sqlite db;
 

@@ -32,10 +32,13 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
   /** One page of a {@code steps} message's backing chat items, with the current stream position. */
   public record Steps(List<Map<String, Object>> items, Long next, long seq) {}
 
-  /** Locates an owner's workspace in {@code project}, or empty when they have none. */
+  /**
+   * Locates an owner's workspace in {@code project}, {@code bound} (the thread's computer, null
+   * before its first turn) while they still have it, or empty when they have none.
+   */
   @FunctionalInterface
   interface WorkspaceFinder {
-    Optional<String> find(String ownerId, String project);
+    Optional<String> find(String ownerId, String project, String bound);
   }
 
   /**
@@ -50,6 +53,7 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
   private final Executor executor;
   private final ThreadTurnTap tap;
   private final TurnRunner runner;
+  private final WorkspaceFinder workspaces;
   private final ThreadAsks asks;
   private final PassRunner passRunner;
   private Runnable stopPass = () -> {};
@@ -97,6 +101,12 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
         new ThreadTurnTap(
             stores, turnStore, this::wake, stores.clock()::instant, wordsDelay, asks::record);
     this.runner = new TurnRunner(stores, turnStore, seam, workspaces, tap, () -> closing);
+    this.workspaces = Objects.requireNonNull(workspaces, "workspaces");
+  }
+
+  @Override
+  public boolean holds(String ownerId, String project, String workspace) {
+    return workspaces.find(ownerId, project, workspace).filter(workspace::equals).isPresent();
   }
 
   ThreadTurnTap tap() {

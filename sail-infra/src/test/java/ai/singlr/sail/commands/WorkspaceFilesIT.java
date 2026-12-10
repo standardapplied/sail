@@ -42,12 +42,12 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * A workspace's files read through the terminal door against a real Incus container labelled as
  * ana's workspace, admitted as production admits them ({@link PtyHostAccess}, the box's roster and
- * Incus's labels): a files ticket for its owner and an admin, refused another member and a stopped
- * workspace, which stays stopped; the cost of the exec, 50 listings of 5,000 entries and 50 reads
- * of 256 KiB, and a change to a watched folder, printed and held to five times the spec's ceilings,
- * each listing one set of frames and the change reported once; a connection closed mid-read and
- * mid-watch leaves nothing of its scripts in the workspace within 5 s (F5); a stop ends the
- * connection in its own sentence. Self-cleaning: the instance is removed.
+ * Incus's labels): a files ticket for its owner alone, refused an admin and another member and a
+ * stopped workspace, which stays stopped; the cost of the exec, 50 listings of 5,000 entries and 50
+ * reads of 256 KiB, and a change to a watched folder, printed and held to five times the spec's
+ * ceilings, each listing one set of frames and the change reported once; a connection closed
+ * mid-read and mid-watch leaves nothing of its scripts in the workspace within 5 s (F5); a stop
+ * ends the connection in its own sentence. Self-cleaning: the instance is removed.
  */
 class WorkspaceFilesIT extends AbstractIncusIT {
 
@@ -223,10 +223,11 @@ class WorkspaceFilesIT extends AbstractIncusIT {
               + " && head -c 104857600 /dev/zero > /home/dev/huge");
       try (var host = startHost(dbPath)) {
         assertInstanceOf(PtyMessage.Ticket.class, ticket("tok-ana"), "its owner");
-        assertInstanceOf(PtyMessage.Ticket.class, ticket("tok-uday"), "an admin");
-        var refused = assertInstanceOf(PtyMessage.TicketRefused.class, ticket("tok-ben"));
-        assertEquals(PtyMessage.TicketRefusal.FORBIDDEN, refused.kind());
-        assertEquals("Workspace 'w' belongs to 'ana', not you.", refused.reason());
+        for (var other : List.of("tok-uday", "tok-ben")) {
+          var refused = assertInstanceOf(PtyMessage.TicketRefused.class, ticket(other), other);
+          assertEquals(PtyMessage.TicketRefusal.FORBIDDEN, refused.kind(), other);
+          assertEquals("Workspace 'w' belongs to 'ana', not you.", refused.reason(), other);
+        }
 
         var lists = new ArrayList<Long>();
         var reads = new ArrayList<Long>();

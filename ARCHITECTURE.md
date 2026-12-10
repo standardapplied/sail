@@ -1696,14 +1696,20 @@ Each row with the tests that prove it:
 - **W9. One decision.** Every verb first reads the project from the catalog as the box's person,
   through `ReadFilter`, which is what `project apply` asks. A catalog this account cannot read is
   said to be one. The read route declares `Gate.READS_IN_SCOPE` and reads through
-  `ProjectGate.readable`. Entering a workspace, a terminal in it or making, starting, stopping or
-  deleting one, is then **Enter a workspace** on its owner (R10): one decision,
+  `ProjectGate.readable`. Making, starting, stopping or deleting a workspace, or asking what starts
+  in it, is then **Enter a workspace** on its owner (R10): one decision,
   `WorkspaceDoors.refusal` over `Resources.workspace`, for the host CLI verbs, the API routes and
   the terminal alike, taken on the instance the workspace's locked entry found
   (`Workspaces.Entry`). Its owner is the person whose id its label stores (`user.sail.owner_id`,
   read in one place, `Workspaces.ownerOf`); a label with no id, an id that is not its handle's
   active person's, or a person gone makes it no one's. Its owner or an admin enters; a viewer and
-  every agent never; one no one owns, an admin alone; one being made is its caller's, and a
+  every agent never; one no one owns, an admin alone. Its shell, terminals and files are **Use a
+  workspace** on its owner, through the same decision (`project workspace shell` through
+  `WorkspaceDoors.startExisting`, `HostLanes.Pty.admitWorkspace`, `admitFiles`, and the host's
+  attach, listing, kill and drop, `PtySessionHost.inWorkspace`): its owner alone, an admin no more
+  than anyone, and one no one owns, no one. A chat or an agent in a workspace is a second decision
+  outside the table: it starts only as the workspace's person (`AgentStarts.notTheirs`), so an
+  admin who enters another person's workspace starts none there; one being made is its caller's, and a
   credential that names no person makes none. On a node every person but the node's own acts as a
   viewer (the role rule's cap), so there they are refused naming main, where other people's
   workspaces live. The node's own person keeps a workspace no one is labelled for (one made by
@@ -1733,8 +1739,10 @@ Each row with the tests that prove it:
   word on it, a try not yet made or one whose word Incus refused, they say only that the act waits
   for the pass, never that the next pass reaches it. The word's reason is the strip's error on one
   line, cut at 200 characters, so Incus takes it. A label's handle and id are always written together. N1 refuses new
-  entries only: a session opened in the workspace before its label stopped resolving runs on, and
-  its opener may attach to it again, after the host's handover too, until it ends; the pass strips
+  entries and attaches: a session opened in the workspace before its label stopped resolving runs
+  on, after the host's handover too, until it ends, but no one attaches to it again, its opener
+  included, since every attach asks the workspace's door as it is labelled now
+  (`PtySessionHost.inWorkspace`), which refuses everyone there; the pass strips
   the workspace's files under it, and what a running process already read stays with it until it
   exits. On main an admin still stops and deletes it
   (`owner_gone` there names the forced delete) and a start or terminal in a gone person's
@@ -3873,7 +3881,9 @@ the row in hand. It is reached in this order, so one principal hears the same re
    lane; or an agent's lane narrows the action to its own work, and the resource is not: refused,
    naming the work.
 5. Ownership: the role's cell says owner and the principal is neither an admin nor acting for an
-   owner, or it starts work in the room a spec was born in (creates or claims the spec there)
+   owner, or it says owner alone and the principal acts for no owner, an admin no more than anyone
+   (Use a workspace: a thread's computer is its owner's, MODEL.md threads rules 1 and 5), or it
+   starts work in the room a spec was born in (creates or claims the spec there)
    without acting for that room's owners: refused, naming the owners.
 6. Otherwise allowed.
 
@@ -3900,7 +3910,8 @@ a birth, as on main. A door's placement comes after `Access` too. The table is
 | Dispatch | dispatch or resume a spec; seat or remove a room agent | no | owner | yes | no | no | no |
 | Operate a run | stop it; attach to it; read its log | no | owner | yes | no | no | no |
 | Narrate | a run's reports about itself: events, session, inbox acks | no | owner | yes | its own | its own | no |
-| Enter a workspace | open a terminal in a workspace; create, start, stop or delete one (on a node, never one labelled for a person the node does not hold by id: N1) | no | owner | yes | no | no | no |
+| Enter a workspace | create, start, stop or delete a workspace; ask what starts in one, where a chat or an agent starts only as its own person (on a node, never one labelled for a person the node does not hold by id: N1) | no | owner | yes | no | no | no |
+| Use a workspace | open or attach to a terminal in a workspace; read or change its files (on a node, never one labelled for a person the node does not hold by id: N1) | no | owner alone | owner alone | no | no | no |
 | Build a template | build or rebuild a project's template, which its workspaces are created from | no | no | yes | no | no | no |
 | Share | add, change or remove project files and skills | no | yes | yes | no | no | no |
 | Serve | start and stop the project's processes | no | yes | yes | own work | no | yes |
@@ -3964,19 +3975,18 @@ grant on its own work alone is refused there, since no work is in hand.
   place (`PtySessionHost.openRefusal`) at the unix socket and for a ticket alike. A viewer on their
   own box opens one too.
 - Opening one in a workspace (`workspace` on the create, the ticket and `POST
-  /v1/terminal/tickets`; blank or `main` is the project's container) is entering it, a permission:
-  the project's audience, then Enter a workspace on its owner (`HostLanes.Pty.admitWorkspace`),
-  never operating the box, so a member opens one in their own workspace on another person's
+  /v1/terminal/tickets`; blank or `main` is the project's container) is using it, a permission:
+  the project's audience, then Use a workspace on its owner (`HostLanes.Pty.admitWorkspace`), its
+  owner alone, never operating the box, so a member opens one in their own workspace on another person's
   runner. Its own instance is found by name and keys, started when stopped and given its owner's
   credentials (`Workspaces.startExisting`, the attach's door), and the session runs there (R15).
   A ticket opens only the project and workspace it was issued for (R16). A personal runner's host
   has no workspaces and refuses one.
-- Reading a workspace's files (a `files` ticket) is entering it, the same decision
+- Reading a workspace's files (a `files` ticket) is using it, the same decision
   (`HostLanes.Pty.admitFiles` asks the one `decide` an open asks, N1 on a node included, in its
-  own words): no Access action of its own. An admin therefore reads every file under any person's
-  workspace home, harness login and git token included; that is no new reach (an admin's shell
-  there reads both), but a file read tells no one, where a terminal says who took the keyboard.
-  The decision is asked again at every sweep of the host, for each files connection's workspace
+  own words): Use a workspace, its owner alone, so no admin reads the files under another
+  person's workspace home, their harness login and git token included, as no admin has a shell
+  there. The decision is asked again at every sweep of the host, for each files connection's workspace
   as it is labelled then, as well as for its credential, so a re-own, a disown or a relabel ends
   a connection its person may no longer enter (F8).
 - Admins are never scoped.
@@ -4247,8 +4257,11 @@ workspace as its list does, so a project the caller may not read, or a workspace
 not hold, is not found. It then asks the host on its unix socket, as the box's own process, for a
 `ListSessions` carrying the caller's credential; the host resolves it as it resolves a ticket's
 (`Network#holders`), refusing in a ticket's words one that stands for no person, and keeps the
-sessions that person could attach to (`admitted`, then the project read as them): their own, or
-every one for an admin, so a member asking another person's workspace lists nothing of theirs. The
+sessions that person governs (`governs`, then the project read as them): in a workspace, every one
+in it for the person the workspace's door admits now (its owner alone, whoever opened the session,
+so an owner lists and ends a shell someone else opened there), and none for anyone else, an admin
+included; in a project's container, their own, or every one for an admin. Attaching needs both: the
+session's opener (`admitted`) and, in a workspace, the workspace's door now (`inWorkspace`). The
 API keeps that workspace's, no ended one made before the workspace's instance (an earlier workspace
 of the name; a live one can only be the present workspace's, whatever the wall clock said). Each says whether it lives, its clients, its keyboard's holder, its opener, its command, when
 it was opened (`created_at`) and, once ended, what happened, once and in the past tense
@@ -4855,7 +4868,8 @@ agent session there until they take its keyboard, and then drives an agent signe
 who is told (`WriterChanged`), as an admin's shell there already reaches the owner's login.
 
 **What can start in a workspace** (`GET /v1/projects/{p}/workspaces/{w}/agents`, gated as Enter a
-workspace on its owner: its owner or an admin; another member is refused as every workspace door
+workspace on its owner: its owner or an admin, though an admin is then told no agent starts there;
+another member is refused as every workspace door
 refuses them, and a workspace the runner does not hold is not found, before any lane's refusal, as
 at every workspace door: a credential that may read the project, an agent's lane or a read-only one,
 learns only whether a workspace exists, which the workspaces list it may read already says).
@@ -6318,13 +6332,13 @@ rooms and specs and sharing nothing with them: no `ChangeLog`, no `EventBus`, no
 far: the tables, the stores, the access rule, the HTTP calls, the change stream (`GET /v1/stream`),
 agents in a thread and their turns. No screen uses it yet.
 
-### Tables (migrations 1010 to 1013)
+### Tables (migrations 1010 to 1014)
 
 | Table | Holds | Key and indexes, and what each is for |
 |---|---|---|
 | `channels` | a channel: its unique `name`, who created it and the `client_id` they named it by | `id`; unique `(created_by, client_id)`, which makes a retried create answer the same channel |
 | `channel_members` | everyone who is or was a member: `kind` (`person`; offered agents are never stored here), the `name` they were last known by, `left_at`, and the read marks `read_through` and `unread_above` (below) | `(channel_id, member_id)`, no rowid; `(member_id, channel_id)`, which lists a person's channels |
-| `threads` | a thread: title, `visibility` (`channel` or `restricted`), owner, `client_id`, its newest message's `last_seq`, author, preview (280 code points) and time, `activity`, `agent` (nullable harness name of the one agent taking part), `direct` (`owner` or `participants`, default `participants`), and `agent_handed` (last message seq handed to the agent or present when it joined, default `0`) | `id`; unique `(channel_id, activity)`, which a channel's page, the unread check and the read mark walk; unique `(channel_id, owner_id, client_id)` for a retried create: a client id is its own person's, so another's is no clash and tells nothing; `idx_threads_agent` on `(agent) WHERE agent IS NOT NULL`, which `TurnStore.waitingThreads` walks at start |
+| `threads` | a thread: title, `visibility` (`channel` or `restricted`), owner, `client_id`, its newest message's `last_seq`, author, preview (280 code points) and time, `activity`, `agent` (nullable harness name of the one agent taking part), `direct` (`owner` or `participants`, default `participants`), `agent_handed` (last message seq handed to the agent or present when it joined, default `0`), and `computer_project` and `computer_workspace` (the thread's computer, nullable: the owner's workspace its agent's turns run in) | `id`; unique `(channel_id, activity)`, which a channel's page, the unread check and the read mark walk; unique `(channel_id, owner_id, client_id)` for a retried create: a client id is its own person's, so another's is no clash and tells nothing; `idx_threads_agent` on `(agent) WHERE agent IS NOT NULL`, which `TurnStore.waitingThreads` walks at start |
 | `thread_participants` | who takes part in a thread, and `since` which position | `(thread_id, member_id)`, no rowid; `(member_id, thread_id)`, by which one who leaves a channel or the roster is taken out of its threads |
 | `thread_reads` | how far a person has read a thread | `(thread_id, person_id)`, no rowid |
 | `messages` | a message: author, `kind`, text, `client_id`, `reply_when`, `event` (the position of its own row in the log), `mentions` (comma-joined ids in the order sent, nullable), `turn` (nullable turn number for messages written by a turn), `steps`/`seconds` (set only on `steps` messages), and `detail` (nullable JSON object holding `ask`, `answer`, or `clipped: true`) | `(thread_id, seq)`, no rowid: the table is stored in that order, so a page of a thread is one short range read; unique `(thread_id, author_id, client_id)` where there is one, for a retried post: a client id is its own author's. No id column and no other index |
@@ -6336,7 +6350,10 @@ Migration 1012 also adds `chat_sessions.thread_id` and its unique partial index
 enforcing at most one open conversation per thread and serving `ChatStore.openForThread` and
 `UnsettledTurns.unowned`. Migration 1013 adds `messages.detail` (`TEXT`), parsed on read by
 `MessagingObjects.messageObject` (bounded by `MessagingLimits.DETAIL_MAX`) and merged into the wire
-message object after `steps`.
+message object after `steps`. Migration 1014 adds `threads.computer_project` and `threads.computer_workspace`, which
+`TurnStore.claim` sets from the conversation a turn runs in, in the statement that hands the turn its messages, so the turn's
+own `thread.changed` says the thread's computer; `TurnStore.waiting` reads the workspace back, in the channel's project only, and
+`ThreadWorkspaces.finder` keeps a thread in it while its owner has it, whole or still being made.
 
 An agent is never a row of `channel_members`, `thread_participants` or `thread_reads`, so it never
 counts in read state, unread or any participants list.

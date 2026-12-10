@@ -91,7 +91,8 @@ public final class WorkspaceDoors {
    */
   public static Optional<Refusal> refusal(
       Actor actor, String project, String name, String owner, String keeper) {
-    return decided(actor, project, name, owner == null ? keeper : owner, keeper);
+    return decided(
+        actor, Action.ENTER_WORKSPACE, project, name, owner == null ? keeper : owner, keeper);
   }
 
   /**
@@ -103,6 +104,7 @@ public final class WorkspaceDoors {
    */
   static Optional<Refusal> accessRefusal(
       Actor actor,
+      Action action,
       String project,
       String name,
       BoxInstances.Instance found,
@@ -110,16 +112,16 @@ public final class WorkspaceDoors {
       String keeper,
       boolean another) {
     if (!another) {
-      return refusal(actor, project, name, Workspaces.ownerOf(found, owners).orElse(null), keeper);
+      return decided(
+          actor, action, project, name, Workspaces.ownerOf(found, owners).orElse(keeper), keeper);
     }
-    return decided(actor, project, name, null, keeper)
+    return decided(actor, action, project, name, null, keeper)
         .filter(refused -> refused.kind() != Refusal.Kind.NOT_OWNER);
   }
 
   private static Optional<Refusal> decided(
-      Actor actor, String project, String name, String decided, String keeper) {
-    return switch (Access.decide(
-        actor, Action.ENTER_WORKSPACE, Resources.workspace(name, project, decided))) {
+      Actor actor, Action action, String project, String name, String decided, String keeper) {
+    return switch (Access.decide(actor, action, Resources.workspace(name, project, decided))) {
       case Decision.Allowed allowed -> Optional.empty();
       case Decision.NotFound unread -> throw ProjectReader.absent(project);
       case Decision.Refused refused ->
@@ -236,13 +238,19 @@ public final class WorkspaceDoors {
   /** Starts workspace {@code name}, given its owner's credentials again. */
   public Workspaces.Changed start(ProjectDefinition config, String name) throws Exception {
     return workspaces.start(
-        config, name, owners, found -> entering(config.name(), name, found, STARTED));
+        config,
+        name,
+        owners,
+        found -> entering(config.name(), name, found, Action.ENTER_WORKSPACE, STARTED));
   }
 
   /** Starts workspace {@code name} for a shell, and answers its instance. */
   public String startExisting(ProjectDefinition config, String name) throws Exception {
     return workspaces.startExisting(
-        config, name, owners, found -> entering(config.name(), name, found, TERMINAL));
+        config,
+        name,
+        owners,
+        found -> entering(config.name(), name, found, Action.USE_WORKSPACE, TERMINAL));
   }
 
   /**
@@ -255,7 +263,7 @@ public final class WorkspaceDoors {
         project,
         name,
         live,
-        found -> decide(project, name, found, STOPPED),
+        found -> decide(project, name, found, Action.ENTER_WORKSPACE, STOPPED),
         found -> endTerminals(project, name, "stopped"));
   }
 
@@ -281,7 +289,7 @@ public final class WorkspaceDoors {
             project,
             name,
             live,
-            found -> decide(project, name, found, DELETED),
+            found -> decide(project, name, found, Action.ENTER_WORKSPACE, DELETED),
             found -> {
               if (!force) {
                 workspaces.whileRunning(
@@ -320,7 +328,7 @@ public final class WorkspaceDoors {
     var project = config.name();
     var found =
         workspaces.findOne(project, name).orElseThrow(() -> Workspaces.absent(project, name));
-    decide(project, name, found, AGENT);
+    decide(project, name, found, Action.ENTER_WORKSPACE, AGENT);
     var person = AgentStarts.person(found, owners, keeper);
     var running = found.state() instanceof ContainerState.Running;
     var refused =
@@ -369,16 +377,19 @@ public final class WorkspaceDoors {
   public static final String FILES = "its files are not read or changed";
 
   /**
-   * Refuses the bound actor workspace {@code found} unless they may enter it; and on a node (N1),
-   * one labelled for a person this box does not hold by id, whoever may otherwise enter it there,
-   * so {@code act} is never done in it as the node's own person.
+   * Refuses the bound actor workspace {@code found} unless {@code action} on it is theirs (Enter a
+   * workspace to start, stop, delete it or ask what starts there; Use a workspace for a shell in
+   * it); and on a node (N1), one labelled for a person this box does not hold by id, whoever may
+   * otherwise enter it there, so {@code act} is never done in it as the node's own person.
    */
-  private void decide(String project, String name, BoxInstances.Instance found, String act) {
+  private void decide(
+      String project, String name, BoxInstances.Instance found, Action action, String act) {
     var another =
         keeper == null
             ? Optional.<ApiException>empty()
             : labelledForAnother(project, name, found, owners, act, true);
-    accessRefusal(Actor.current(), project, name, found, owners, keeper, another.isPresent())
+    accessRefusal(
+            Actor.current(), action, project, name, found, owners, keeper, another.isPresent())
         .ifPresent(WorkspaceDoors::refuse);
     another.ifPresent(
         refused -> {
@@ -387,8 +398,9 @@ public final class WorkspaceDoors {
   }
 
   /** As {@link #decide}, and refused when its owner is no longer active here, so none is given. */
-  private void entering(String project, String name, BoxInstances.Instance found, String act) {
-    decide(project, name, found, act);
+  private void entering(
+      String project, String name, BoxInstances.Instance found, Action action, String act) {
+    decide(project, name, found, action, act);
     Workspaces.goneOwner(found, owners)
         .ifPresent(
             gone -> {

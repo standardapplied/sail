@@ -16,7 +16,7 @@ import SailWorkbench
 @MainActor
 package final class ProjectView: NSView, NSTextFieldDelegate {
     enum Act: Equatable {
-        case open(String), startAndOpen(String), newSession(String), startLast(String), copyName(String), stop(String), delete(String)
+        case open(String), startAndOpen(String), newSession(String), startLast(String), copyName(String), start(String), stop(String), delete(String)
         case newWorkspace, listAgain, checkAgain, typed(String), create, cancelCreate, chose(String?), show(String), createProject, buildAgain
     }
 
@@ -420,9 +420,10 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
                     self?.on(.newSession(line.name))
                 }
             case .copyName: SailList.Action("Copy Name", key: "c", modifiers: .command, onRow: false) { [weak self] in self?.on(.copyName(line.name)) }
+            case .start: SailList.Action("Start", onRow: false, startsGroup: true) { [weak self] in self?.on(.start(line.name)) }
             case .stop: SailList.Action("Stop", onRow: false, startsGroup: true) { [weak self] in self?.on(.stop(line.name)) }
             case .delete:
-                SailList.Action("Delete", key: "\u{8}", modifiers: .command, onRow: false, startsGroup: !line.menu.contains(.stop), destructive: true) { [weak self] in
+                SailList.Action("Delete", key: "\u{8}", modifiers: .command, onRow: false, startsGroup: !line.menu.contains(.stop) && !line.menu.contains(.start), destructive: true) { [weak self] in
                     self?.on(.delete(line.name))
                 }
             }

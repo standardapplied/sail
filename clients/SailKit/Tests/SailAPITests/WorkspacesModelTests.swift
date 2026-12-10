@@ -284,9 +284,11 @@ import Testing
         #expect(table.yours.allSatisfy { $0.mine && $0.owner == nil } && table.others.allSatisfy { !$0.mine && $0.owner != nil }, "an owner is said only on someone else's row")
         let member = try #require(Self.table(Self.listed(Self.ana)))
         let theirs = try #require(member.others.first)
-        #expect(theirs.primary == nil && theirs.owner == .person("uday") && theirs.why == "Only uday or an admin opens it" && theirs.menu == [.copyName])
+        #expect(theirs.primary == nil && theirs.owner == .person("uday") && theirs.why == "Only uday opens it" && theirs.menu == [.copyName])
         let admin = try #require(table.others.first)
-        #expect(admin.primary != nil && admin.why == nil, "an admin opens anyone's")
+        #expect(admin.primary == nil && admin.why == "Only \(admin.owner.map { if case let .person(name) = $0 { name } else { "" } } ?? "") opens it",
+                "an admin opens no one else's terminal: the server's terminal tickets are their owner's alone")
+        #expect(admin.menu.contains(.stop) || admin.menu.contains(.delete), "an admin still stops and deletes anyone's")
     }
 
     /// The foot's keys, each only while it does what it says: none with no row chosen, a row not
@@ -474,7 +476,7 @@ import Testing
     @Test func anUnconfirmedRoleIsToldWhyARefusalMayFollow() throws {
         let unconfirmed = WorkspacesModel.Person(handle: "uday", admin: true, confirmed: false, controlPlane: "main.acme.dev")
         let model = Self.listed(unconfirmed)
-        #expect(Self.table(model)?.others.first?.primary != nil, "the last confirmed role's offers stay")
+        #expect(Self.table(model)?.others.first?.menu.contains(.stop) == true, "the last confirmed role's offers stay")
         guard case let .shown(panel, _) = model.screen else { Issue.record("no panel"); return }
         #expect(panel.who == "uday · role not yet confirmed")
         let refused = try #require(try Self.refusedCreate(unconfirmed, "refusal-read-only-credential-workspace"))
@@ -615,8 +617,8 @@ import Testing
         ])), request: request, at: Self.at)
         let others = try #require(Self.table(model)).others
         let byName = Dictionary(uniqueKeysWithValues: others.map { ($0.name, $0) })
-        #expect(byName["orphan"]?.owner == .nobody && byName["orphan"]?.why == "No one owns it: only an admin opens it")
-        #expect(byName["left"]?.owner == .inactive && byName["left"]?.why == "Its owner’s account is not active: only an admin opens it")
+        #expect(byName["orphan"]?.owner == .nobody && byName["orphan"]?.why == "No one owns it")
+        #expect(byName["left"]?.owner == .inactive && byName["left"]?.why == "Its owner’s account is not active, so no one opens it")
         #expect(byName["left"]?.state == .known(.error))
         #expect(byName["made"]?.creating == false, "a listed not-created row was drawn as being created here")
     }
@@ -677,7 +679,7 @@ extension WorkspacesModelTests {
         model.listed(Self.answer(.workspaces(project: "harbor"), "workspaces-three"), request: try #require(ready), at: Self.at)
         let page = try #require(Self.page(model))
         let table = try #require(Self.table(model), "the workspaces went while the template is \(state): \(page.body)")
-        #expect(table.count == 3 && (table.yours + table.others).allSatisfy { $0.primary != nil }, "Open went from the rows")
+        #expect(table.count == 3 && table.yours.allSatisfy { $0.primary != nil }, "Open went from the rows")
         #expect(!page.canCreate && page.createWhy == why && page.lede == lede)
         model.beginCreate()
         model.type("new")
@@ -838,12 +840,30 @@ extension WorkspacesModelTests {
         let admin = Self.listed(Self.uday), member = Self.listed(Self.ana)
         #expect(Self.row(admin, "dock")?.menu == [.open, .newSession, .copyName, .stop, .delete])
         #expect(Self.row(admin, "pier")?.menu == [.startAndOpen, .newSession, .copyName, .delete], "a stopped row offers a stop")
-        #expect(Self.row(admin, "quay")?.menu == [.open, .copyName, .stop, .delete], "an admin may stop or delete anyone's")
+        #expect(Self.row(admin, "quay")?.menu == [.copyName, .stop, .delete], "an admin may stop or delete anyone's, and opens no terminal in it")
         #expect(Self.row(member, "dock")?.menu == [.copyName], "a member may stop or delete another's")
         var paused = WorkspacesModel(person: Self.uday, on: .mac)
         let first = paused.projectsListed(Self.answer(.projects, "projects"))
         paused.listed(.success(WorkspaceList(project: "harbor", workspaces: [WorkspaceRow(name: "dock", instance: "harbor-dock", state: .known(.frozen), owner: "uday")])), request: try #require(first), at: Self.at)
         #expect(Self.row(paused, "dock")?.menu == [.startAndOpen, .newSession, .copyName, .stop, .delete], "a paused workspace, which can be stopped, offers no Stop")
+    }
+
+    /// An admin may start another person's stopped workspace, which the server lets them, though they open nothing in it: Start,
+    /// sent at once, its row starting until the answer settles it running. A member is offered none of it.
+    @Test func anAdminStartsAnotherPersonsStoppedWorkspaceOpeningNothing() throws {
+        let rows = [WorkspaceRow(name: "quay", instance: "harbor-quay", state: .known(.stopped), owner: "ana")]
+        var admin = WorkspacesModel(person: Self.uday, on: .mac), member = WorkspacesModel(person: Self.ana, on: .mac)
+        let first = admin.projectsListed(Self.answer(.projects, "projects"))
+        admin.listed(.success(WorkspaceList(project: "harbor", workspaces: rows)), request: try #require(first), at: Self.at)
+        let listedFirst = member.projectsListed(Self.answer(.projects, "projects")), theirs = try #require(listedFirst)
+        member.listed(.success(WorkspaceList(project: "harbor", workspaces: [WorkspaceRow(name: "quay", instance: "harbor-quay", state: .known(.stopped), owner: "uday")])), request: theirs, at: Self.at)
+        #expect(Self.row(admin, "quay")?.menu == [.copyName, .start, .delete] && Self.row(admin, "quay")?.primary == nil)
+        #expect(Self.row(member, "quay")?.menu == [.copyName])
+        #expect(admin.ask(.start, "quay", terminals: nil) == .send(project: "harbor", name: "quay", action: .start))
+        #expect(Self.row(admin, "quay")?.busy == .start)
+        let started = WorkspaceChanged(project: "harbor", workspace: "quay", instance: "harbor-quay", change: .known(.started), timings: nil)
+        #expect(admin.changed(.start, "quay", project: "harbor", .success(started)) != nil)
+        #expect(Self.row(admin, "quay")?.state == .known(.running) && Self.row(admin, "quay")?.menu == [.copyName, .stop, .delete])
     }
 
     /// While what starts in a workspace is asked, its row says so, and no other row does: not
@@ -867,7 +887,7 @@ extension WorkspacesModelTests {
         #expect(Self.row(admin, "quay")?.menu.contains(.newSession) == false, "an admin is offered an agent in someone else's workspace")
         admin.lastStarted = "Claude Code"
         #expect(Self.row(admin, "dock")?.menu == [.open, .startLast("Claude Code"), .newSession, .copyName, .stop, .delete])
-        #expect(Self.row(admin, "quay")?.menu == [.open, .copyName, .stop, .delete])
+        #expect(Self.row(admin, "quay")?.menu == [.copyName, .stop, .delete])
         var member = Self.listed(Self.ana)
         member.lastStarted = "Claude Code"
         #expect(Self.row(member, "dock")?.menu == [.copyName])

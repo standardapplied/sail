@@ -296,12 +296,32 @@ actor GoldenDesk: Transport {
         if request.method == .get, request.path.hasSuffix("/sessions"), let door = Self.door {
             return HTTPResponse(status: 200, headers: [:], body: Self.encoded(door.listing))
         }
+        if request.method == .post, request.path.hasSuffix("/terminal:ticket"), let door = Self.door {
+            return HTTPResponse(status: 201, headers: [:], body: Self.encoded(Self.threadTicket(request, at: door)))
+        }
         guard let found = answers[request.route] ?? answers[Self.withoutSignIns(request.route)] ?? request.route.removingPercentEncoding.flatMap({ answers[$0] }) else {
             throw .unreachable("no golden answers \(request.route)")
         }
         let answer = request.method == .post ? Self.named(found, as: request) : found
         guard request.route == "POST /v1/terminal/tickets", answer.status == 201, let door = Self.door else { return answer }
         return door.ticket(answering: request, as: answer)
+    }
+
+    /// Where the recorded threads' computer is, as the recorded `thread-computer` says it.
+    static let threadPlace = ThreadPlace(project: "acme", workspace: "try")
+
+    /// A thread's terminal ticket, as the server chooses it: to the session the request names; a new one when it asks to open;
+    /// else the person's own newest live shell at the door that no client holds, or a new one; at the door, in the thread's place.
+    static func threadTicket(_ request: HTTPRequest, at door: FakeRunnerDoor) -> ThreadTerminalTicket {
+        let asked = (try? JSONSerialization.jsonObject(with: request.body ?? Data())) as? [String: Any] ?? [:]
+        let named = asked["session"] as? String
+        let free = door.listing.live(for: "uday").first { $0.agent == nil && $0.attached == 0 }?.name
+        let session = asked["open"] as? Bool == true ? nil : named ?? free
+        let name = session ?? Place.runnerSessions + UUID().uuidString.prefix(8).lowercased()
+        let ticket = door.issue(for: session.map { .attach(session: $0) } ?? .open(project: threadPlace.project, workspace: threadPlace.workspace))
+        return ThreadTerminalTicket(
+            ticket: ticket.ticket, address: ticket.address, expiresAt: ticket.expiresAt, session: name, start: session == nil ? .open : .attach, place: threadPlace
+        )
     }
 
     /// A workspace's agents asked with its sign-ins are answered as a step set its agents, so the
@@ -313,7 +333,7 @@ actor GoldenDesk: Transport {
     private static let signIns = "?sign_ins=true"
 
     /// `listing` as the API writes it: snake-case keys and instants with milliseconds.
-    static func encoded(_ listing: RunnerSessions) -> Data {
+    static func encoded(_ listing: some Encodable) -> Data {
         let encoder = JSONEncoder()
         let instant = ISO8601DateFormatter()
         instant.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

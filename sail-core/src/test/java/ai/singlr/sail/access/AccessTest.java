@@ -1173,6 +1173,39 @@ class AccessTest {
         Access.decide(Actors.OWNER_API, Action.ENTER_WORKSPACE, nobodys));
   }
 
+  /**
+   * Use a workspace (its terminals and files) is its owner's alone: an admin no more than another
+   * member, refused naming the owner; one no one owns, no one's; Sail itself as ever.
+   */
+  @Test
+  void aWorkspacesTerminalsAndFilesAreItsOwnersAloneAnAdminsNoMore() {
+    var adas = Resources.workspace("try", "acme", Actors.OWNER);
+    var nobodys = Resources.workspace("try", "acme", " ");
+    var notAdas =
+        refused(
+            Refusal.Kind.NOT_OWNER,
+            "Workspace 'try' belongs to 'ada', not you.",
+            "Ask ada to enter it.");
+
+    assertEquals(
+        new Decision.Allowed(), Access.decide(Actors.OWNER_API, Action.USE_WORKSPACE, adas));
+    assertEquals(new Decision.Allowed(), Access.decide(Actors.SYSTEM, Action.USE_WORKSPACE, adas));
+    assertEquals(notAdas, Access.decide(Actors.ADMIN, Action.USE_WORKSPACE, adas));
+    assertEquals(notAdas, Access.decide(Actors.OTHER_API, Action.USE_WORKSPACE, adas));
+    assertEquals(
+        refused(
+            Refusal.Kind.NOT_OWNER,
+            "Workspace 'try' has no owner, so no one may enter it.",
+            "Create a workspace of your own; an admin may delete this one."),
+        Access.decide(Actors.ADMIN, Action.USE_WORKSPACE, nobodys));
+    for (var refusedAlways :
+        List.of(Actors.VIEWER, Actors.AGENT, Actors.ROOM, Actors.OWNER_IN_CONTAINER)) {
+      assertTrue(
+          Access.decide(refusedAlways, Action.USE_WORKSPACE, adas) instanceof Decision.Refused,
+          refusedAlways.toString());
+    }
+  }
+
   @Test
   void aBoxNamingNoFdeIsNoOnesSoAnAdminsAlone() {
     var unnamed = Resources.box(" ");

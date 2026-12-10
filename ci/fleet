@@ -1537,6 +1537,35 @@ done
 sudo sail server token revoke "direct-$handle" > /dev/null 2>&1 || true
 sudo sail server token create "direct-$handle" member --fde "$handle" 2>/dev/null | sed -n 2p | tr -d " "'
 
+# On HOST, over its private address with its terminal door open: main's person, an admin, asks a
+# ticket to open a terminal in, and one to read the files of, WORKSPACE, another person's (OWNER's),
+# and is refused each, 403, naming that owner: a workspace's terminals and files are its owner's
+# alone. The admin token is made here and revoked after, whatever happened; the member token on the
+# input is not used.
+readonly ADMIN_REFUSED_TICKETS='import json, subprocess, sys, urllib.error, urllib.request
+ip, workspace, owner = sys.argv[1], sys.argv[2], sys.argv[3]
+sys.stdin.readline()
+name = "fleet-admin-door"
+subprocess.run(["sudo", "sail", "server", "token", "revoke", name], capture_output=True)
+made = subprocess.run(["sudo", "sail", "server", "token", "create", name, "admin", "--fde", "uday"], capture_output=True, text=True, check=True)
+token = made.stdout.splitlines()[1].strip()
+try:
+    for action in ("open", "files"):
+        asked = urllib.request.Request(
+            "http://%s:7071/v1/terminal/tickets" % ip,
+            data=json.dumps({"action": action, "project": "acme", "workspace": workspace}).encode(),
+            headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+        try:
+            answer = urllib.request.urlopen(asked, timeout=30)
+            raise SystemExit("an admin was issued a %s ticket in %s: %r" % (action, workspace, answer.read()[:300]))
+        except urllib.error.HTTPError as refused:
+            said = refused.read()
+            if refused.code != 403 or ("belongs to '\''%s'\''" % owner).encode() not in said:
+                raise SystemExit("an admin'\''s %s ticket in %s was answered %d %r" % (action, workspace, refused.code, said[:300]))
+        print("an admin is refused a %s ticket in %s, naming %s" % (action, workspace, owner))
+finally:
+    subprocess.run(["sudo", "sail", "server", "token", "revoke", name], capture_output=True)'
+
 readonly DIRECT_TERMINAL='import hashlib, json, os, re, socket, struct, sys, time, urllib.error, urllib.request
 ip, token = sys.argv[1], sys.stdin.readline().strip()
 workspace = sys.argv[2] if len(sys.argv) > 2 else ""
@@ -3736,6 +3765,10 @@ storage() {
     http_token_door "$run" main obs viewer 403 POST /v1/projects/acme/workspaces '{"name":"obs-own"}' read_only_credential
   check "$run" "from client, eng's ticket for her workspace on main opens a session in it over TCP that echoes a line, and her files ticket lists its home and its watch ticks; 50 listings of 5,000 entries, 50 reads of 256 KiB and 20 changes from client hold the ceilings (250, 200, 600 ms at p95); a save makes a file, never over a taken name or a newer version, two saves on one base from two connections write one, a folder is made, moved into and removed, and 20 checked saves of 100 KB hold 300 ms at p95; what changed in 20,000 tracked files, and beside an ignored folder of 50,000, holds 800 ms, and a diff of 2,000 lines 300 ms, at p95, the ignored folder named once" \
     direct_terminal "$run" main client eng eng-own
+  check "$run" "main's person, an admin, is refused a ticket to open a terminal in and one to read the files of eng's workspace on main, naming her: its terminals and files are hers alone" \
+    privately "$run" main main uday "$ADMIN_REFUSED_TICKETS" eng-own eng
+  check "$run" "main's person, an admin, is refused a shell in eng's workspace on main, naming her" \
+    refused "$run" main "belongs to 'eng'" "sudo sail project workspace shell acme eng-own < /dev/null"
   check "$run" "the link from client to main is measured: one TCP stream of 1 GiB and the round trip" \
     link_rate "$run" main client
   check "$run" "the stages of a drop into eng's workspace on main are measured: incus exec's input, tar -x of one 1 GiB file and of 10,000 small files, one sync, sha256sum where they landed" \

@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
@@ -29,15 +30,17 @@ final class ThreadWorkspaces {
   private ThreadWorkspaces() {}
 
   /**
-   * Finds {@code ownerId}'s most recently started whole workspace in {@code project} (ties by
-   * instance name), never returning another person's workspace.
+   * Finds {@code ownerId}'s workspace {@code bound} in {@code project} while they have it, whole or
+   * still being made, so a thread keeps the computer its first turn ran in, else their most
+   * recently started whole one (ties by instance name), never returning another person's workspace
+   * nor a spec's, whose runs whoever operates them attaches to, so it is never a thread's computer.
    */
   static ThreadTurns.WorkspaceFinder finder(BoxInstances instances) {
     Objects.requireNonNull(instances, "instances");
-    return (ownerId, project) -> {
+    return (ownerId, project, bound) -> {
       List<BoxInstances.Instance> owned;
       try {
-        owned = instances.wholeWorkspacesOf(ownerId);
+        owned = instances.all();
       } catch (IOException | TimeoutException unreachable) {
         throw new ApiException(
             ErrorCode.CONTAINER_ERROR,
@@ -50,17 +53,33 @@ final class ThreadWorkspaces {
             "Interrupted while listing workspaces for " + project + ".",
             interrupted);
       }
-      return owned.stream()
-          .filter(
-              instance ->
-                  instance.kind() instanceof BoxInstances.Workspace ws
-                      && ws.project().equals(project))
+      var theirs =
+          owned.stream()
+              .filter(
+                  instance ->
+                      instance.kind() instanceof BoxInstances.Workspace ws
+                          && ws.project().equals(project)
+                          && instance.key(BoxInstances.SPEC_KEY).isEmpty()
+                          && instance
+                              .key(BoxInstances.OWNER_ID_KEY)
+                              .filter(ownerId::equals)
+                              .isPresent())
+              .toList();
+      if (theirs.stream().anyMatch(instance -> workspaceOf(instance).workspace().equals(bound))) {
+        return Optional.of(bound);
+      }
+      return theirs.stream()
+          .filter(instance -> workspaceOf(instance).ready())
           .min(
               Comparator.comparing(BoxInstances.Instance::lastStarted)
                   .reversed()
                   .thenComparing(BoxInstances.Instance::name))
-          .map(instance -> ((BoxInstances.Workspace) instance.kind()).workspace());
+          .map(instance -> workspaceOf(instance).workspace());
     };
+  }
+
+  private static BoxInstances.Workspace workspaceOf(BoxInstances.Instance instance) {
+    return (BoxInstances.Workspace) instance.kind();
   }
 
   /** Whether {@code ownerId} has a stored login that {@code agent} starts with. */

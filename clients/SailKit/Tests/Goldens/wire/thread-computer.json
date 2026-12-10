@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000009/computer"
+  },
+  "response": {
+    "body": {
+      "kind": "workspace",
+      "project": "acme",
+      "schema_version": 1,
+      "state": "running",
+      "workspace": "try"
+    },
+    "headers": {
+      "seq": "10"
+    },
+    "status": 200
+  }
+}

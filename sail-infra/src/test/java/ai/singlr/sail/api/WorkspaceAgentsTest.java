@@ -620,7 +620,7 @@ class WorkspaceAgentsTest {
         refusal(
             "not_your_workspace",
             "try is sam's workspace, so an agent starts in it only as sam, with sam's login.",
-            "Open a shell in it, or start the agent in a workspace of your own."),
+            "Start the agent in a workspace of your own."),
         admin.body().get("refusal"));
     assertEquals(List.of(), admin.body().get("offered"));
     assertFalse(admin.toString().contains("api-key"), "nothing of sam's logins");

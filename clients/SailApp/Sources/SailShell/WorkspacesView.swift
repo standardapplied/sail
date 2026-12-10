@@ -299,10 +299,6 @@ public final class WorkspacesView: NSView {
             clip.postsBoundsChangedNotifications = true
             NotificationCenter.default.addObserver(self, selector: #selector(listScrolled(_:)), name: NSView.boundsDidChangeNotification, object: clip)
         }
-        newSession.onShell = { [weak self] in
-            guard let self, let place = startingIn else { return }
-            onStart(nil, place.project, place.name)
-        }
         paint()
         render()
     }
@@ -493,6 +489,7 @@ public final class WorkspacesView: NSView {
         case let .open(name), let .startAndOpen(name): onOpen(projectName, name)
         case let .newSession(name): askAgents(name, project: projectName, client, again: false)
         case let .startLast(name): askAgents(name, project: projectName, client, again: true)
+        case let .start(name): ask(.start, name)
         case let .stop(name): ask(.stop, name)
         case let .delete(name): ask(.delete(force: false), name)
         case let .copyName(name):
@@ -886,6 +883,7 @@ public final class WorkspacesView: NSView {
             guard let self else { return }
             let answer = await WorkspacesDesk.result { () async throws(SailError) in
                 switch action {
+                case .start: try await client.send(.startWorkspace(name, project: project))
                 case .stop: try await client.send(.stopWorkspace(name, project: project))
                 case let .delete(force): try await client.send(.deleteWorkspace(name, project: project, force: force))
                 }

@@ -26,6 +26,11 @@ final class ThreadHttp implements AutoCloseable {
   private final String adaToken;
 
   ThreadHttp(ThreadBench bench) throws IOException {
+    this(bench, SailApiServer.PrivateNetwork.NONE);
+  }
+
+  /** Over {@code bench}, a thread's terminal tickets asked of {@code network}'s terminal door. */
+  ThreadHttp(ThreadBench bench, SailApiServer.PrivateNetwork network) throws IOException {
     var tokens = new TokenStore(bench.chat.db);
     this.samToken = tokens.create("tok-sam", "member", bench.samId, null).token();
     this.tomToken = tokens.create("tok-tom", "member", bench.tomId, null).token();
@@ -57,7 +62,7 @@ final class ThreadHttp implements AutoCloseable {
             new RateLimitGate(),
             project -> null,
             SseHandler.RoomTurns.NONE,
-            SailApiServer.PrivateNetwork.NONE,
+            network,
             Optional.of(SailApiServer.Messaging.of(bench.stores, bench.turns)));
     this.server.start();
     this.client = HttpClient.newHttpClient();

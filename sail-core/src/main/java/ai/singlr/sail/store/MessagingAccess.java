@@ -146,7 +146,8 @@ public final class MessagingAccess {
                    END) AS last_read_seq,
                s.agent, s.direct,
                s.open_turn, s.open_turn_agent, s.open_turn_since,
-               s.open_ask, s.open_ask_to
+               s.open_ask, s.open_ask_to,
+               s.computer_project, s.computer_workspace
         FROM (SELECT t.id, t.client_id, t.channel_id, t.title, t.visibility, t.owner_id,
                      t.last_seq, t.last_author_id, t.last_text, t.last_at, t.activity,
                      t.created_at,
@@ -163,7 +164,8 @@ public final class MessagingAccess {
                      END AS covers,
                      t.agent, t.direct,
                      u.turn AS open_turn, u.agent AS open_turn_agent, u.since AS open_turn_since,
-                     %s
+                     %s,
+                     t.computer_project, t.computer_workspace
               FROM threads t
               JOIN channel_members m
                 ON m.channel_id = t.channel_id AND m.member_id = ?2 AND m.left_at IS NULL
@@ -259,7 +261,8 @@ public final class MessagingAccess {
              0 AS last_read_seq,
              t.agent, t.direct,
              u.turn, u.agent, u.since,
-             %s
+             %s,
+             t.computer_project, t.computer_workspace
       FROM threads t
       LEFT JOIN thread_turns u
         ON u.thread_id = t.id AND u.ended_at IS NULL

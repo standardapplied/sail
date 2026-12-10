@@ -73,6 +73,13 @@ public final class ThreadStore {
   /** The oldest ask of the thread's open turn that nobody has answered or withdrawn. */
   public record OpenAsk(MessageId message, String to) {}
 
+  /**
+   * The computer behind a thread: workspace {@code workspace} of {@code project}, its owner's,
+   * which the first turn of the thread's agent ran in and every turn after runs in while it is
+   * there.
+   */
+  public record Computer(String project, String workspace) {}
+
   public record Thread(
       String id,
       String clientId,
@@ -87,6 +94,7 @@ public final class ThreadStore {
       String turnAgent,
       Instant turnSince,
       OpenAsk ask,
+      Computer computer,
       LastMessage last,
       long lastReadSeq,
       long activity,
@@ -112,6 +120,7 @@ public final class ThreadStore {
           turnAgent,
           turnSince,
           ask,
+          computer,
           last,
           lastReadSeq,
           activity,
@@ -133,6 +142,7 @@ public final class ThreadStore {
           turnAgent,
           turnSince,
           ask,
+          computer,
           last,
           updated,
           activity,
@@ -154,6 +164,7 @@ public final class ThreadStore {
           turnAgent,
           turnSince,
           ask,
+          computer,
           last,
           lastReadSeq,
           updated,
@@ -234,6 +245,29 @@ public final class ThreadStore {
         () -> {
           var found = access.requireThread(personId, threadId);
           return new Positioned<>(found, streamLog.position());
+        });
+  }
+
+  /**
+   * The computer of thread {@code threadId} to its owner {@code personId}, for the thread's
+   * Terminal and Files: the thread as they read it, refused to anyone but its owner, and in
+   * conflict while it has none.
+   */
+  public Positioned<Computer> ownComputer(String personId, String threadId) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireThreadId(threadId);
+    return db.read(
+        () -> {
+          var found = access.requireThread(personId, threadId);
+          if (!found.ownerId().equals(personId)) {
+            throw new MessagingRefusedException(
+                "Only the thread's owner opens its Terminal and Files.");
+          }
+          if (found.computer() == null) {
+            throw new MessagingConflictException(
+                "This thread has no computer yet: its agent's first turn gives it one.");
+          }
+          return new Positioned<>(found.computer(), streamLog.position());
         });
   }
 
@@ -341,6 +375,7 @@ public final class ThreadStore {
                   agent,
                   ThreadAgents.Direct.PARTICIPANTS,
                   0L,
+                  null,
                   null,
                   null,
                   null,
@@ -561,6 +596,7 @@ public final class ThreadStore {
         row.isNull(19)
             ? null
             : new OpenAsk(new MessageId(row.text(0), row.integer(19)), row.text(20)),
+        row.isNull(22) ? null : new Computer(row.text(21), row.text(22)),
         new LastMessage(row.integer(6), row.text(7), row.text(8), row.instant(9)),
         row.integer(13),
         row.integer(10),

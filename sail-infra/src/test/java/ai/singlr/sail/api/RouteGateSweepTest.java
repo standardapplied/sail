@@ -242,6 +242,8 @@ class RouteGateSweepTest {
               "POST /v1/threads/{thread}/messages membership decides, of a credential that may write",
               "POST /v1/threads/{thread}/messages/{message}:answer membership decides, of a credential that may write",
               "GET /v1/threads/{thread}/steps/{message} the caller's own membership decides",
+              "GET /v1/threads/{thread}/computer the caller's own membership decides",
+              "POST /v1/threads/{thread}/terminal:ticket the terminal host decides",
               "GET /v1/stream the caller's own membership decides",
               "POST /v1/auth/register/ticket manages people",
               "POST /v1/auth/register/start unauthenticated: an enrollment ticket authorizes it; without one, the people gate does",

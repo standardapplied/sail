@@ -90,12 +90,12 @@ import Testing
         ])
         let rows = list.rows(for: "ana")
         #expect(rows.map(\.name) == ["try", "fix", "half", "dock", "old"])
-        #expect(rows.map { $0.whyNotOpened(for: "ana", admin: false) } == [nil, nil, nil, "Only uday or an admin opens it", "No one owns it: only an admin opens it"])
-        #expect(rows.allSatisfy { $0.whyNotOpened(for: "ana", admin: true) == nil })
-        #expect(rows.map { $0.opens(for: "ana", admin: false) } == [true, true, true, false, false])
-        #expect(rows.allSatisfy { $0.opens(for: "uday", admin: true) })
+        #expect(rows.map { $0.whyNotOpened(for: "ana") } == [nil, nil, nil, "Only uday opens it", "No one owns it"])
+        #expect(rows.map { $0.opens(for: "ana") } == [true, true, true, false, false])
+        #expect(rows.map { $0.opens(for: "uday") } == [false, false, false, true, false], "an admin opens no one else's")
+        #expect(rows.allSatisfy { $0.enters(for: "uday", admin: true) } && rows.map { $0.enters(for: "ana", admin: false) } == [true, true, true, false, false])
         let left = WorkspaceRow(name: "x", instance: "acme-x", state: .known(.stopped), owner: WorkspaceRow.removedOwner)
-        #expect(left.whyNotOpened(for: "ana", admin: false) == "Its owner’s account is not active: only an admin opens it", "the server's marker read as a handle")
+        #expect(left.whyNotOpened(for: "ana") == "Its owner’s account is not active, so no one opens it", "the server's marker read as a handle")
     }
 
     /// A call that ended in anything but an answer is said in words by its kind, never as the enum's

@@ -9,7 +9,7 @@
       "owner": "ana",
       "project": "harbor",
       "refusal": {
-        "action": "Open a shell in it, or start the agent in a workspace of your own.",
+        "action": "Start the agent in a workspace of your own.",
         "code": "not_your_workspace",
         "field_errors": [],
         "message": "quay is ana's workspace, so an agent starts in it only as ana, with ana's login."

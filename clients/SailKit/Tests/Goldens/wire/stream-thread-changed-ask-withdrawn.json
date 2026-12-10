@@ -12,8 +12,8 @@
       "channel_id": "00000000-0000-7000-8000-000000000008",
       "client_id": "th-ask-1",
       "computer": {
-        "kind": "none",
-        "state": "none"
+        "kind": "workspace",
+        "state": "running"
       },
       "created_at": "2026-11-27T09:00:11.000Z",
       "id": "00000000-0000-7000-8000-000000000014",

@@ -1744,8 +1744,8 @@ decide a files ticket for workspace gone of acme on root's node as container vie
 decide a files ticket for workspace loose of acme on ada's node as api member ada acme	ok admitted
 decide a files ticket for workspace loose of acme on ada's node as api member ada all	ok admitted
 decide a files ticket for workspace loose of acme on ada's node as api member ada beta	denied PROJECT_NOT_IN_CATALOG 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
-decide a files ticket for workspace loose of acme on ada's node as api member bob acme	denied Io Workspace 'loose' belongs to 'ada', not you. | Ask ada to enter it, or have an admin do it.
-decide a files ticket for workspace loose of acme on ada's node as api member bob all	denied Io Workspace 'loose' belongs to 'ada', not you. | Ask ada to enter it, or have an admin do it.
+decide a files ticket for workspace loose of acme on ada's node as api member bob acme	denied Io Workspace 'loose' belongs to 'ada', not you. | Ask ada to enter it.
+decide a files ticket for workspace loose of acme on ada's node as api member bob all	denied Io Workspace 'loose' belongs to 'ada', not you. | Ask ada to enter it.
 decide a files ticket for workspace loose of acme on ada's node as api member bob beta	denied PROJECT_NOT_IN_CATALOG 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
 decide a files ticket for workspace loose of acme on ada's node as api viewer ada acme	denied Io Your credential is read-only and cannot enter workspaces. | Ask an admin for a member or admin credential.
 decide a files ticket for workspace loose of acme on ada's node as api viewer ada all	denied Io Your credential is read-only and cannot enter workspaces. | Ask an admin for a member or admin credential.
@@ -1756,8 +1756,8 @@ decide a files ticket for workspace loose of acme on ada's node as api viewer bo
 decide a files ticket for workspace loose of acme on ada's node as cli member ada acme	ok admitted
 decide a files ticket for workspace loose of acme on ada's node as cli member ada all	ok admitted
 decide a files ticket for workspace loose of acme on ada's node as cli member ada beta	denied PROJECT_NOT_IN_CATALOG 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
-decide a files ticket for workspace loose of acme on ada's node as cli member bob acme	denied Io Workspace 'loose' belongs to 'ada', not you. | Ask ada to enter it, or have an admin do it.
-decide a files ticket for workspace loose of acme on ada's node as cli member bob all	denied Io Workspace 'loose' belongs to 'ada', not you. | Ask ada to enter it, or have an admin do it.
+decide a files ticket for workspace loose of acme on ada's node as cli member bob acme	denied Io Workspace 'loose' belongs to 'ada', not you. | Ask ada to enter it.
+decide a files ticket for workspace loose of acme on ada's node as cli member bob all	denied Io Workspace 'loose' belongs to 'ada', not you. | Ask ada to enter it.
 decide a files ticket for workspace loose of acme on ada's node as cli member bob beta	denied PROJECT_NOT_IN_CATALOG 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
 decide a files ticket for workspace loose of acme on ada's node as cli viewer ada acme	denied Io Your credential is read-only and cannot enter workspaces. | Ask an admin for a member or admin credential.
 decide a files ticket for workspace loose of acme on ada's node as cli viewer ada all	denied Io Your credential is read-only and cannot enter workspaces. | Ask an admin for a member or admin credential.
@@ -1778,15 +1778,15 @@ decide a files ticket for workspace loose of acme on ada's node as container vie
 decide a files ticket for workspace loose of acme on ada's node as container viewer bob all	denied Io This box is ada's node, where only ada creates or enters a workspace; another person's workspaces live on main. | Workspaces are created on main: create yours there.
 decide a files ticket for workspace loose of acme on ada's node as container viewer bob beta	denied PROJECT_NOT_IN_CATALOG 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
 decide a files ticket for workspace loose of acme on root's node as api admin root all	ok admitted
-decide a files ticket for workspace loose of acme on root's node as api member bob acme	denied Io Workspace 'loose' belongs to 'root', not you. | Ask root to enter it, or have an admin do it.
-decide a files ticket for workspace loose of acme on root's node as api member bob all	denied Io Workspace 'loose' belongs to 'root', not you. | Ask root to enter it, or have an admin do it.
+decide a files ticket for workspace loose of acme on root's node as api member bob acme	denied Io Workspace 'loose' belongs to 'root', not you. | Ask root to enter it.
+decide a files ticket for workspace loose of acme on root's node as api member bob all	denied Io Workspace 'loose' belongs to 'root', not you. | Ask root to enter it.
 decide a files ticket for workspace loose of acme on root's node as api member bob beta	denied PROJECT_NOT_IN_CATALOG 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
 decide a files ticket for workspace loose of acme on root's node as api viewer bob acme	denied Io This box is root's node, where only root creates or enters a workspace; another person's workspaces live on main. | Workspaces are created on main: create yours there.
 decide a files ticket for workspace loose of acme on root's node as api viewer bob all	denied Io This box is root's node, where only root creates or enters a workspace; another person's workspaces live on main. | Workspaces are created on main: create yours there.
 decide a files ticket for workspace loose of acme on root's node as api viewer bob beta	denied PROJECT_NOT_IN_CATALOG 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
 decide a files ticket for workspace loose of acme on root's node as cli admin root all	ok admitted
-decide a files ticket for workspace loose of acme on root's node as cli member bob acme	denied Io Workspace 'loose' belongs to 'root', not you. | Ask root to enter it, or have an admin do it.
-decide a files ticket for workspace loose of acme on root's node as cli member bob all	denied Io Workspace 'loose' belongs to 'root', not you. | Ask root to enter it, or have an admin do it.
+decide a files ticket for workspace loose of acme on root's node as cli member bob acme	denied Io Workspace 'loose' belongs to 'root', not you. | Ask root to enter it.
+decide a files ticket for workspace loose of acme on root's node as cli member bob all	denied Io Workspace 'loose' belongs to 'root', not you. | Ask root to enter it.
 decide a files ticket for workspace loose of acme on root's node as cli member bob beta	denied PROJECT_NOT_IN_CATALOG 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
 decide a files ticket for workspace loose of acme on root's node as cli viewer bob acme	denied Io This box is root's node, where only root creates or enters a workspace; another person's workspaces live on main. | Workspaces are created on main: create yours there.
 decide a files ticket for workspace loose of acme on root's node as cli viewer bob all	denied Io This box is root's node, where only root creates or enters a workspace; another person's workspaces live on main. | Workspaces are created on main: create yours there.
@@ -1858,8 +1858,8 @@ decide a files ticket for workspace reused of acme on root's node as container v
 decide a files ticket for workspace try of acme on ada's node as api member ada acme	ok admitted
 decide a files ticket for workspace try of acme on ada's node as api member ada all	ok admitted
 decide a files ticket for workspace try of acme on ada's node as api member ada beta	denied PROJECT_NOT_IN_CATALOG 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
-decide a files ticket for workspace try of acme on ada's node as api member bob acme	denied Io Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it, or have an admin do it.
-decide a files ticket for workspace try of acme on ada's node as api member bob all	denied Io Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it, or have an admin do it.
+decide a files ticket for workspace try of acme on ada's node as api member bob acme	denied Io Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
+decide a files ticket for workspace try of acme on ada's node as api member bob all	denied Io Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
 decide a files ticket for workspace try of acme on ada's node as api member bob beta	denied PROJECT_NOT_IN_CATALOG 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
 decide a files ticket for workspace try of acme on ada's node as api viewer ada acme	denied Io Your credential is read-only and cannot enter workspaces. | Ask an admin for a member or admin credential.
 decide a files ticket for workspace try of acme on ada's node as api viewer ada all	denied Io Your credential is read-only and cannot enter workspaces. | Ask an admin for a member or admin credential.
@@ -1870,8 +1870,8 @@ decide a files ticket for workspace try of acme on ada's node as api viewer bob 
 decide a files ticket for workspace try of acme on ada's node as cli member ada acme	ok admitted
 decide a files ticket for workspace try of acme on ada's node as cli member ada all	ok admitted
 decide a files ticket for workspace try of acme on ada's node as cli member ada beta	denied PROJECT_NOT_IN_CATALOG 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
-decide a files ticket for workspace try of acme on ada's node as cli member bob acme	denied Io Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it, or have an admin do it.
-decide a files ticket for workspace try of acme on ada's node as cli member bob all	denied Io Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it, or have an admin do it.
+decide a files ticket for workspace try of acme on ada's node as cli member bob acme	denied Io Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
+decide a files ticket for workspace try of acme on ada's node as cli member bob all	denied Io Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
 decide a files ticket for workspace try of acme on ada's node as cli member bob beta	denied PROJECT_NOT_IN_CATALOG 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
 decide a files ticket for workspace try of acme on ada's node as cli viewer ada acme	denied Io Your credential is read-only and cannot enter workspaces. | Ask an admin for a member or admin credential.
 decide a files ticket for workspace try of acme on ada's node as cli viewer ada all	denied Io Your credential is read-only and cannot enter workspaces. | Ask an admin for a member or admin credential.
@@ -1891,16 +1891,16 @@ decide a files ticket for workspace try of acme on ada's node as container viewe
 decide a files ticket for workspace try of acme on ada's node as container viewer bob acme	denied Io This box is ada's node, where only ada creates or enters a workspace; another person's workspaces live on main. | Workspaces are created on main: create yours there.
 decide a files ticket for workspace try of acme on ada's node as container viewer bob all	denied Io This box is ada's node, where only ada creates or enters a workspace; another person's workspaces live on main. | Workspaces are created on main: create yours there.
 decide a files ticket for workspace try of acme on ada's node as container viewer bob beta	denied PROJECT_NOT_IN_CATALOG 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
-decide a files ticket for workspace try of acme on root's node as api admin root all	ok admitted
-decide a files ticket for workspace try of acme on root's node as api member bob acme	denied Io Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it, or have an admin do it.
-decide a files ticket for workspace try of acme on root's node as api member bob all	denied Io Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it, or have an admin do it.
+decide a files ticket for workspace try of acme on root's node as api admin root all	denied Io Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
+decide a files ticket for workspace try of acme on root's node as api member bob acme	denied Io Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
+decide a files ticket for workspace try of acme on root's node as api member bob all	denied Io Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
 decide a files ticket for workspace try of acme on root's node as api member bob beta	denied PROJECT_NOT_IN_CATALOG 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
 decide a files ticket for workspace try of acme on root's node as api viewer bob acme	denied Io This box is root's node, where only root creates or enters a workspace; another person's workspaces live on main. | Workspaces are created on main: create yours there.
 decide a files ticket for workspace try of acme on root's node as api viewer bob all	denied Io This box is root's node, where only root creates or enters a workspace; another person's workspaces live on main. | Workspaces are created on main: create yours there.
 decide a files ticket for workspace try of acme on root's node as api viewer bob beta	denied PROJECT_NOT_IN_CATALOG 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
-decide a files ticket for workspace try of acme on root's node as cli admin root all	ok admitted
-decide a files ticket for workspace try of acme on root's node as cli member bob acme	denied Io Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it, or have an admin do it.
-decide a files ticket for workspace try of acme on root's node as cli member bob all	denied Io Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it, or have an admin do it.
+decide a files ticket for workspace try of acme on root's node as cli admin root all	denied Io Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
+decide a files ticket for workspace try of acme on root's node as cli member bob acme	denied Io Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
+decide a files ticket for workspace try of acme on root's node as cli member bob all	denied Io Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
 decide a files ticket for workspace try of acme on root's node as cli member bob beta	denied PROJECT_NOT_IN_CATALOG 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
 decide a files ticket for workspace try of acme on root's node as cli viewer bob acme	denied Io This box is root's node, where only root creates or enters a workspace; another person's workspaces live on main. | Workspaces are created on main: create yours there.
 decide a files ticket for workspace try of acme on root's node as cli viewer bob all	denied Io This box is root's node, where only root creates or enters a workspace; another person's workspaces live on main. | Workspaces are created on main: create yours there.
@@ -3735,12 +3735,12 @@ fde ada asks a ticket to open a terminal in beta	ok TicketResponse
 fde ada asks a ticket to open a terminal in delta	ok TicketResponse
 fde ada asks a ticket to open a terminal in omega	denied NOT_FOUND 404 Project 'omega' is not in the catalog. | Create it with 'sail project create omega', or sync it from main with 'sail sync'.
 fde ada asks a ticket to open a terminal in workspace ghost of acme	denied NOT_FOUND 404 Project 'acme' has no workspace 'ghost' on this box. | List them with: sail project workspace list acme.
-fde ada asks a ticket to open a terminal in workspace loose of acme	ok TicketResponse
-fde ada asks a ticket to open a terminal in workspace spare of acme	ok TicketResponse
+fde ada asks a ticket to open a terminal in workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so no one may enter it. | Create a workspace of your own; an admin may delete this one.
+fde ada asks a ticket to open a terminal in workspace spare of acme	denied FORBIDDEN 403 Workspace 'spare' belongs to 'bob', not you. | Ask bob to enter it.
 fde ada asks a ticket to open a terminal in workspace try of acme	ok TicketResponse
 fde ada asks a ticket to read the files of workspace ghost of acme	denied NOT_FOUND 404 Project 'acme' has no workspace 'ghost' on this box. | List them with: sail project workspace list acme.
-fde ada asks a ticket to read the files of workspace loose of acme	ok welcomed
-fde ada asks a ticket to read the files of workspace spare of acme	ok welcomed
+fde ada asks a ticket to read the files of workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so no one may enter it. | Create a workspace of your own; an admin may delete this one.
+fde ada asks a ticket to read the files of workspace spare of acme	denied FORBIDDEN 403 Workspace 'spare' belongs to 'bob', not you. | Ask bob to enter it.
 fde ada asks a ticket to read the files of workspace try of acme	ok welcomed
 fde ada lists the sessions in workspace main of acme	ok WorkspaceSessionsResponse lounge
 fde ada lists the sessions in workspace try of acme	ok WorkspaceSessionsResponse
@@ -3758,11 +3758,11 @@ fde ada pins a terminal to lobby under beta on a node as cli admin root all	deni
 fde ada pins a terminal to lobby under beta on main as cli admin root all	denied IOException Room 'lobby' belongs to project 'acme'; open the session with --project acme. | 
 fde ada pins a terminal to s-ada on a node as cli admin root all	ok admitted
 fde ada pins a terminal to s-ada on main as cli admin root all	ok admitted
-fde ada starts Claude Code on a stored login in workspace loose of acme	denied Io loose is no one's workspace, so no agent starts in it. | Open a shell in it, or start the agent in a workspace of your own.
-fde ada starts Claude Code on a stored login in workspace spare of acme	denied Io spare is bob's workspace, so an agent starts in it only as bob, with bob's login. | Open a shell in it, or start the agent in a workspace of your own.
+fde ada starts Claude Code on a stored login in workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so no one may enter it. | Create a workspace of your own; an admin may delete this one.
+fde ada starts Claude Code on a stored login in workspace spare of acme	denied FORBIDDEN 403 Workspace 'spare' belongs to 'bob', not you. | Ask bob to enter it.
 fde ada starts Claude Code on a stored login in workspace try of acme	denied Io No Claude Code login stored for ada, so a Claude Code session cannot start in try. | Create an API key in the Claude Console, then sail agent login claude-code.
-fde ada starts Claude Code signed in inside in workspace loose of acme	denied Io loose is no one's workspace, so no agent starts in it. | Open a shell in it, or start the agent in a workspace of your own.
-fde ada starts Claude Code signed in inside in workspace spare of acme	denied Io spare is bob's workspace, so an agent starts in it only as bob, with bob's login. | Open a shell in it, or start the agent in a workspace of your own.
+fde ada starts Claude Code signed in inside in workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so no one may enter it. | Create a workspace of your own; an admin may delete this one.
+fde ada starts Claude Code signed in inside in workspace spare of acme	denied FORBIDDEN 403 Workspace 'spare' belongs to 'bob', not you. | Ask bob to enter it.
 fde ada starts Claude Code signed in inside in workspace try of acme	ok started
 fde bob asks a ticket to attach to ghost	denied NOT_FOUND 404 There is no session 'ghost' on this box that you may attach. | 
 fde bob asks a ticket to attach to lounge	denied NOT_FOUND 404 There is no session 'lounge' on this box that you may attach. | 
@@ -3771,13 +3771,13 @@ fde bob asks a ticket to open a terminal in beta	denied FORBIDDEN 403 Box 'ada' 
 fde bob asks a ticket to open a terminal in delta	denied FORBIDDEN 403 Box 'ada' belongs to 'ada', not you. | Ask ada to operate it, or have an admin do it.
 fde bob asks a ticket to open a terminal in omega	denied FORBIDDEN 403 Box 'ada' belongs to 'ada', not you. | Ask ada to operate it, or have an admin do it.
 fde bob asks a ticket to open a terminal in workspace ghost of acme	denied NOT_FOUND 404 Project 'acme' has no workspace 'ghost' on this box. | List them with: sail project workspace list acme.
-fde bob asks a ticket to open a terminal in workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so only an admin may enter it. | Have an admin enter it.
+fde bob asks a ticket to open a terminal in workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so no one may enter it. | Create a workspace of your own; an admin may delete this one.
 fde bob asks a ticket to open a terminal in workspace spare of acme	ok TicketResponse
-fde bob asks a ticket to open a terminal in workspace try of acme	denied FORBIDDEN 403 Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it, or have an admin do it.
+fde bob asks a ticket to open a terminal in workspace try of acme	denied FORBIDDEN 403 Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
 fde bob asks a ticket to read the files of workspace ghost of acme	denied NOT_FOUND 404 Project 'acme' has no workspace 'ghost' on this box. | List them with: sail project workspace list acme.
-fde bob asks a ticket to read the files of workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so only an admin may enter it. | Have an admin enter it.
+fde bob asks a ticket to read the files of workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so no one may enter it. | Create a workspace of your own; an admin may delete this one.
 fde bob asks a ticket to read the files of workspace spare of acme	ok welcomed
-fde bob asks a ticket to read the files of workspace try of acme	denied FORBIDDEN 403 Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it, or have an admin do it.
+fde bob asks a ticket to read the files of workspace try of acme	denied FORBIDDEN 403 Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
 fde bob lists the sessions in workspace main of acme	ok WorkspaceSessionsResponse
 fde bob lists the sessions in workspace try of acme	ok WorkspaceSessionsResponse
 fde bob pins a terminal to attic on a node as cli admin root all	denied IOException Room 'attic' was not found. | 
@@ -3792,12 +3792,12 @@ fde bob pins a terminal to lobby on a node as cli admin root all	denied Io Your 
 fde bob pins a terminal to lobby on main as cli admin root all	ok admitted
 fde bob pins a terminal to s-ada on a node as cli admin root all	denied Io Your credential is read-only and cannot post in rooms. | Ask an admin for a member or admin credential.
 fde bob pins a terminal to s-ada on main as cli admin root all	ok admitted
-fde bob starts Claude Code on a stored login in workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so only an admin may enter it. | Have an admin enter it.
+fde bob starts Claude Code on a stored login in workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so no one may enter it. | Create a workspace of your own; an admin may delete this one.
 fde bob starts Claude Code on a stored login in workspace spare of acme	denied Io No Claude Code login stored for bob, so a Claude Code session cannot start in spare. | Create an API key in the Claude Console, then sail agent login claude-code.
-fde bob starts Claude Code on a stored login in workspace try of acme	denied FORBIDDEN 403 Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it, or have an admin do it.
-fde bob starts Claude Code signed in inside in workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so only an admin may enter it. | Have an admin enter it.
+fde bob starts Claude Code on a stored login in workspace try of acme	denied FORBIDDEN 403 Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
+fde bob starts Claude Code signed in inside in workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so no one may enter it. | Create a workspace of your own; an admin may delete this one.
 fde bob starts Claude Code signed in inside in workspace spare of acme	ok started
-fde bob starts Claude Code signed in inside in workspace try of acme	denied FORBIDDEN 403 Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it, or have an admin do it.
+fde bob starts Claude Code signed in inside in workspace try of acme	denied FORBIDDEN 403 Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
 fde root asks a ticket to attach to ghost	denied NOT_FOUND 404 There is no session 'ghost' on this box that you may attach. | 
 fde root asks a ticket to attach to lounge	ok TicketResponse
 fde root asks a ticket to open a terminal in acme	ok TicketResponse
@@ -3805,13 +3805,13 @@ fde root asks a ticket to open a terminal in beta	ok TicketResponse
 fde root asks a ticket to open a terminal in delta	ok TicketResponse
 fde root asks a ticket to open a terminal in omega	denied NOT_FOUND 404 Project 'omega' is not in the catalog. | Create it with 'sail project create omega', or sync it from main with 'sail sync'.
 fde root asks a ticket to open a terminal in workspace ghost of acme	denied NOT_FOUND 404 Project 'acme' has no workspace 'ghost' on this box. | List them with: sail project workspace list acme.
-fde root asks a ticket to open a terminal in workspace loose of acme	ok TicketResponse
-fde root asks a ticket to open a terminal in workspace spare of acme	ok TicketResponse
-fde root asks a ticket to open a terminal in workspace try of acme	ok TicketResponse
+fde root asks a ticket to open a terminal in workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so no one may enter it. | Create a workspace of your own; an admin may delete this one.
+fde root asks a ticket to open a terminal in workspace spare of acme	denied FORBIDDEN 403 Workspace 'spare' belongs to 'bob', not you. | Ask bob to enter it.
+fde root asks a ticket to open a terminal in workspace try of acme	denied FORBIDDEN 403 Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
 fde root asks a ticket to read the files of workspace ghost of acme	denied NOT_FOUND 404 Project 'acme' has no workspace 'ghost' on this box. | List them with: sail project workspace list acme.
-fde root asks a ticket to read the files of workspace loose of acme	ok welcomed
-fde root asks a ticket to read the files of workspace spare of acme	ok welcomed
-fde root asks a ticket to read the files of workspace try of acme	ok welcomed
+fde root asks a ticket to read the files of workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so no one may enter it. | Create a workspace of your own; an admin may delete this one.
+fde root asks a ticket to read the files of workspace spare of acme	denied FORBIDDEN 403 Workspace 'spare' belongs to 'bob', not you. | Ask bob to enter it.
+fde root asks a ticket to read the files of workspace try of acme	denied FORBIDDEN 403 Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
 fde root lists the sessions in workspace main of acme	ok WorkspaceSessionsResponse lounge
 fde root lists the sessions in workspace try of acme	ok WorkspaceSessionsResponse
 fde root pins a terminal to attic on a node as cli admin root all	denied IOException Room 'attic' was not found. | 
@@ -3826,12 +3826,12 @@ fde root pins a terminal to lobby on a node as cli admin root all	denied Io Your
 fde root pins a terminal to lobby on main as cli admin root all	ok admitted
 fde root pins a terminal to s-ada on a node as cli admin root all	denied Io Your credential is read-only and cannot post in rooms. | Ask an admin for a member or admin credential.
 fde root pins a terminal to s-ada on main as cli admin root all	ok admitted
-fde root starts Claude Code on a stored login in workspace loose of acme	denied Io loose is no one's workspace, so no agent starts in it. | Open a shell in it, or start the agent in a workspace of your own.
-fde root starts Claude Code on a stored login in workspace spare of acme	denied Io spare is bob's workspace, so an agent starts in it only as bob, with bob's login. | Open a shell in it, or start the agent in a workspace of your own.
-fde root starts Claude Code on a stored login in workspace try of acme	denied Io try is ada's workspace, so an agent starts in it only as ada, with ada's login. | Open a shell in it, or start the agent in a workspace of your own.
-fde root starts Claude Code signed in inside in workspace loose of acme	denied Io loose is no one's workspace, so no agent starts in it. | Open a shell in it, or start the agent in a workspace of your own.
-fde root starts Claude Code signed in inside in workspace spare of acme	denied Io spare is bob's workspace, so an agent starts in it only as bob, with bob's login. | Open a shell in it, or start the agent in a workspace of your own.
-fde root starts Claude Code signed in inside in workspace try of acme	denied Io try is ada's workspace, so an agent starts in it only as ada, with ada's login. | Open a shell in it, or start the agent in a workspace of your own.
+fde root starts Claude Code on a stored login in workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so no one may enter it. | Create a workspace of your own; an admin may delete this one.
+fde root starts Claude Code on a stored login in workspace spare of acme	denied FORBIDDEN 403 Workspace 'spare' belongs to 'bob', not you. | Ask bob to enter it.
+fde root starts Claude Code on a stored login in workspace try of acme	denied FORBIDDEN 403 Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
+fde root starts Claude Code signed in inside in workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so no one may enter it. | Create a workspace of your own; an admin may delete this one.
+fde root starts Claude Code signed in inside in workspace spare of acme	denied FORBIDDEN 403 Workspace 'spare' belongs to 'bob', not you. | Ask bob to enter it.
+fde root starts Claude Code signed in inside in workspace try of acme	denied FORBIDDEN 403 Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
 fde sam asks a ticket to attach to ghost	denied NOT_FOUND 404 There is no session 'ghost' on this box that you may attach. | 
 fde sam asks a ticket to attach to lounge	denied NOT_FOUND 404 There is no session 'lounge' on this box that you may attach. | 
 fde sam asks a ticket to open a terminal in acme	denied FORBIDDEN 403 Box 'ada' belongs to 'ada', not you. | Ask ada to operate it, or have an admin do it.

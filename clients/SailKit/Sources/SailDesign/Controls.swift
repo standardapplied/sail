@@ -264,6 +264,7 @@ public extension RunState {
     /// and its square where a client draws one.
     static func of(_ state: Open<WorkspaceState>, busy: WorkspacesModel.Action?) -> RunState {
         switch busy {
+        case .start?: return .starting
         case .stop?: return .stopping
         case .delete?: return .deleting
         case nil: break

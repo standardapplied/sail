@@ -27,6 +27,10 @@ public final class TurnStore {
   public record WaitingMessage(
       long seq, String authorId, String authorName, String text, boolean mayDirect) {}
 
+  /**
+   * A thread's messages waiting for its agent, and what a turn needs to start: {@code workspace} is
+   * the thread's computer in the channel's project, null before its first turn.
+   */
   public record Waiting(
       String threadId,
       String channelId,
@@ -34,6 +38,7 @@ public final class TurnStore {
       String ownerId,
       String agent,
       long agentHanded,
+      String workspace,
       List<WaitingMessage> messages) {
 
     public Waiting {
@@ -74,7 +79,8 @@ public final class TurnStore {
       String channelName,
       String ownerId,
       String agent,
-      long agentHanded) {}
+      long agentHanded,
+      String workspace) {}
 
   private record Unclaimed(String agent, long handedFrom, long handedTo) {}
 
@@ -108,7 +114,8 @@ public final class TurnStore {
 
   static final String WAITING_THREAD_SQL =
       """
-      SELECT t.id, t.channel_id, c.name, t.owner_id, t.agent, t.agent_handed
+      SELECT t.id, t.channel_id, c.name, t.owner_id, t.agent, t.agent_handed,
+             CASE WHEN t.computer_project = c.name THEN t.computer_workspace END
       FROM threads t
       JOIN channels c ON c.id = t.channel_id
       WHERE t.id = ?1
@@ -144,6 +151,18 @@ public final class TurnStore {
                    AND s.ended_at IS NULL)
       FROM threads t
       WHERE t.id = ?1""";
+
+  /**
+   * Hands the claimed turn its messages and gives the thread its computer: the workspace of the
+   * conversation {@code ?3} the turn runs in, so the turn's own {@code thread.changed} says it.
+   */
+  static final String CLAIM_HAND_SQL =
+      """
+      UPDATE threads
+      SET agent_handed = ?1,
+          computer_project = (SELECT s.project FROM chat_sessions s WHERE s.id = ?3),
+          computer_workspace = (SELECT s.workspace FROM chat_sessions s WHERE s.id = ?3)
+      WHERE id = ?2""";
 
   static final String CLAIM_AUTHORS_SQL =
       """
@@ -250,7 +269,8 @@ public final class TurnStore {
                           row.text(2),
                           row.text(3),
                           row.text(4),
-                          row.integer(5)),
+                          row.integer(5),
+                          row.text(6)),
                   threadId);
           if (header.isEmpty()) {
             return Optional.empty();
@@ -283,6 +303,7 @@ public final class TurnStore {
                   h.ownerId(),
                   h.agent(),
                   h.agentHanded(),
+                  h.workspace(),
                   messages));
         });
   }
@@ -342,7 +363,7 @@ public final class TurnStore {
           var now = DateTimeUtils.now();
           db.execute(
               INSERT_TURN_SQL, threadId, turn, agent, session, handedFrom, handedTo, null, now);
-          db.execute("UPDATE threads SET agent_handed = ?1 WHERE id = ?2", handedTo, threadId);
+          db.execute(CLAIM_HAND_SQL, handedTo, threadId, session);
           announceThreadChanged(db, streamLog, threadId, now);
           return Optional.of(
               new Claimed(threadId, turn, agent, session, handedFrom, handedTo, now));

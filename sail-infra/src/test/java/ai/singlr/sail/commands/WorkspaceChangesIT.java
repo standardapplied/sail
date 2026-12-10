@@ -102,14 +102,15 @@ class WorkspaceChangesIT extends AbstractIncusIT {
   }
 
   /**
-   * A session in the workspace, opened as its terminal is, that runs {@code command} and ends with
-   * it: one that ends before its attach arrives is attached still, and replayed to its end.
+   * A session in the workspace, opened as its terminal is, by ana, whose workspace it is (its
+   * terminals are hers alone), that runs {@code command} and ends with it: one that ends before its
+   * attach arrives is attached still, and replayed to its end.
    */
   private void inASession(String name, String command) throws IOException {
     try (var channel = SocketChannel.open(StandardProtocolFamily.UNIX)) {
       channel.connect(UnixDomainSocketAddress.of(dir.resolve("h.sock")));
       PtyWire.handshake(channel, channel);
-      PtyWire.write(channel, new PtyMessage.Hello(""));
+      PtyWire.write(channel, new PtyMessage.Hello("tok-ana"));
       assertInstanceOf(PtyMessage.Welcome.class, PtyWire.read(channel));
       PtyWire.write(
           channel,

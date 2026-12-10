@@ -93,11 +93,29 @@ public final class MessagingObjects {
     if (includeLastReadSeq) {
       map.put("last_read_seq", thread.lastReadSeq());
     }
-    var computer = new LinkedHashMap<String, Object>();
-    computer.put("kind", "none");
-    computer.put("state", "none");
-    map.put("computer", computer);
+    map.put("computer", computerObject(thread.computer()));
     map.put("created_at", DateTimeUtils.format(thread.createdAt()));
+    return map;
+  }
+
+  /**
+   * A thread's {@code computer}, as everyone who reads the thread is told it: {@code none} until
+   * its agent's first turn runs in its owner's workspace, then a {@code workspace}, {@code running}
+   * as the turn found it (no word of a workspace stopped or started outside a turn reaches the
+   * thread). Which workspace it is, its owner alone is told, by the thread's own routes.
+   */
+  private static Map<String, Object> computerObject(ThreadStore.Computer computer) {
+    var map = new LinkedHashMap<String, Object>();
+    map.put("kind", computer == null ? "none" : "workspace");
+    map.put("state", computer == null ? "none" : "running");
+    return map;
+  }
+
+  /** A thread's computer as its owner is told it: which workspace of which project it is. */
+  public static Map<String, Object> ownComputerObject(ThreadStore.Computer computer) {
+    var map = computerObject(computer);
+    map.put("project", computer.project());
+    map.put("workspace", computer.workspace());
     return map;
   }
 

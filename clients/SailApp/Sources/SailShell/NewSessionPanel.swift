@@ -66,9 +66,6 @@ package final class NewSessionPanel: NSObject {
 
     /// Told the start the primary made, nil for the Shell, and what the person's starts now remember.
     var onStart: @MainActor (AgentStart?, ModeMemory) -> Void = { _, _ in }
-    /// Told when Open Shell is pressed where nothing starts for the person: a new shell in the
-    /// workspace, nothing remembered.
-    var onShell: @MainActor () -> Void = {}
     /// Told when it closes, however it closes.
     var onClose: @MainActor () -> Void = {}
     /// Told once it stands open, placed by what showed of the page then.
@@ -242,10 +239,10 @@ package final class NewSessionPanel: NSObject {
 
     static func content(_ answer: Answer, memory: ModeMemory, preference: FormPreference = .terminal) -> NewSessionView.Content {
         switch answer {
-        case let .failed(sentence, remedy): return .refused(sentence: sentence, remedy: remedy, shell: false)
+        case let .failed(sentence, remedy): return .refused(sentence: sentence, remedy: remedy)
         case let .agents(agents):
             guard let refusal = agents.refusal else { return .offered(NewSession(agents, memory: memory, preference: preference)) }
-            return .refused(sentence: refusal.message, remedy: NewSessionWords.remedy(refusal), shell: refusal.code == .known(.notYourWorkspace))
+            return .refused(sentence: refusal.message, remedy: NewSessionWords.remedy(refusal))
         }
     }
 
@@ -328,9 +325,6 @@ package final class NewSessionPanel: NSObject {
             return onStoreKey(offer)
         case (.start, _):
             return start()
-        case (.shell, _):
-            close()
-            return onShell()
         case (.close, _):
             return close()
         default:
@@ -511,15 +505,15 @@ package final class NewSessionView: NSView {
         let act: Act
     }
 
-    /// What it shows: the route's harnesses and the Shell, or why no agent starts and whether the
-    /// workspace still opens as a shell for the person.
+    /// What it shows: the route's harnesses and the Shell, or why no agent starts, with Close: a
+    /// workspace not the person's opens no shell for them either.
     package enum Content: Equatable {
         case offered(NewSession)
-        case refused(sentence: String, remedy: String?, shell: Bool)
+        case refused(sentence: String, remedy: String?)
     }
 
     enum Act: Equatable {
-        case choose(NewSession.Choice), mode(String), form(SessionForm), way(Way), storeKey, start, shell, close
+        case choose(NewSession.Choice), mode(String), form(SessionForm), way(Way), storeKey, start, close
     }
 
     var look: Look {
@@ -692,7 +686,7 @@ package final class NewSessionView: NSView {
                 self.hint(NewSessionWords.hint(holder, modes: self.modes != nil, typed: panel.filter) { Double(self.hint($0).fittingSize.width) <= room })
             }
             y = foot(start, hint: hint, y: y, width: width)
-        case let .refused(sentence, remedy, shell):
+        case let .refused(sentence, remedy):
             hairlines.append(y)
             y += Look.Space.m
             y = place(Self.wrapping(sentence, .interface(.label), look.text, width: inner, direction: direction), x: Self.lettered, y: y, width: inner)
@@ -702,7 +696,7 @@ package final class NewSessionView: NSView {
             y += Look.Space.m
             said(line, y: &y, width: width)
             hairlines.append(y)
-            let button = SailButton(shell ? NewSessionWords.openShell : "Close", kind: .secondary, size: .small, look: look, target: self, action: shell ? #selector(pressedShell(_:)) : #selector(pressedClose(_:)))
+            let button = SailButton("Close", kind: .secondary, size: .small, look: look, target: self, action: #selector(pressedClose(_:)))
             secondary = button
             y = foot(button, hint: nil, y: y, width: width)
         }
@@ -1005,10 +999,6 @@ package final class NewSessionView: NSView {
 
     @objc private func pressedStart(_: Any?) {
         on(.start)
-    }
-
-    @objc private func pressedShell(_: Any?) {
-        on(.shell)
     }
 
     @objc private func pressedClose(_: Any?) {

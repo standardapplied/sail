@@ -45,14 +45,14 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * A workspace's files changed through the terminal door against a real Incus container on a ZFS
- * pool, labelled as ana's workspace and admitted as production admits it: two savers on one base,
- * and two on one new name, of whom exactly one is written; a save cut by its connection leaves the
- * file and, within 5 s, no temporary; a save past the workspace's disk quota is refused with the
- * bytes free and leaves the file and no temporary; a temporary a stopped workspace left is never
- * listed and goes at the next save in its folder; a relabel between a save's bytes and its end
- * writes nothing and ends the connection in the decision's words. The checked save's cost is
- * printed and held to five times the spec's ceiling. Self-cleaning: the instance and its pool are
- * removed.
+ * pool, labelled as ana's workspace and admitted as production admits it: two of ana's connections
+ * saving on one base, and two on one new name, of which exactly one is written (its files are hers
+ * alone, so no admin saves there); a save cut by its connection leaves the file and, within 5 s, no
+ * temporary; a save past the workspace's disk quota is refused with the bytes free and leaves the
+ * file and no temporary; a temporary a stopped workspace left is never listed and goes at the next
+ * save in its folder; a relabel between a save's bytes and its end writes nothing and ends the
+ * connection in the decision's words. The checked save's cost is printed and held to five times the
+ * spec's ceiling. Self-cleaning: the instance and its pool are removed.
  */
 class WorkspaceWritesIT extends AbstractIncusIT {
 
@@ -298,12 +298,12 @@ class WorkspaceWritesIT extends AbstractIncusIT {
       var random = new SecureRandom();
       try (var host = startHost(dbPath)) {
         try (var mine = open(host, "tok-ana");
-            var theirs = open(host, "tok-uday")) {
+            var again = open(host, "tok-ana")) {
           var notes = FOLDER + "/notes.md";
           var base = baseOf(mine, notes);
           send(mine, 1, notes, base, "ana's".getBytes(StandardCharsets.UTF_8));
-          send(theirs, 1, notes, base, "uday's".getBytes(StandardCharsets.UTF_8));
-          var answers = List.of(next(mine), next(theirs));
+          send(again, 1, notes, base, "ana's again".getBytes(StandardCharsets.UTF_8));
+          var answers = List.of(next(mine), next(again));
           assertEquals(
               1,
               answers.stream().filter(PtyMessage.FilesWritten.class::isInstance).count(),
@@ -311,12 +311,12 @@ class WorkspaceWritesIT extends AbstractIncusIT {
           assertEquals(
               1, answers.stream().filter(PtyMessage.FilesConflict.class::isInstance).count());
           var kept = inInstance("cat " + notes);
-          assertTrue(List.of("ana's", "uday's").contains(kept), kept);
+          assertTrue(List.of("ana's", "ana's again").contains(kept), kept);
 
           var fresh = FOLDER + "/fresh.md";
           send(mine, 2, fresh, Base.ABSENT, "ana's".getBytes(StandardCharsets.UTF_8));
-          send(theirs, 2, fresh, Base.ABSENT, "uday's".getBytes(StandardCharsets.UTF_8));
-          var made2 = List.of(next(mine), next(theirs));
+          send(again, 2, fresh, Base.ABSENT, "ana's again".getBytes(StandardCharsets.UTF_8));
+          var made2 = List.of(next(mine), next(again));
           assertEquals(
               1,
               made2.stream().filter(PtyMessage.FilesWritten.class::isInstance).count(),
