@@ -72,6 +72,35 @@ package final class StateMark: NSView {
     }
 }
 
+/// A line icon alone, as large as its bounds, in the secondary ink: a mark that says on hover what
+/// it means.
+package final class IconMark: NSView {
+    package var look: Look {
+        didSet { needsDisplay = true }
+    }
+
+    package let icon: LineIcon
+
+    package init(_ icon: LineIcon, look: Look) {
+        self.icon = icon
+        self.look = look
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override package var isFlipped: Bool {
+        true
+    }
+
+    override package func draw(_: NSRect) {
+        Draw.icon(icon, in: bounds, ink: look.textSecondary)
+    }
+}
+
 extension RunState {
     /// The state in the kit's words where a row says it, set in `style`: crimson
     /// when failed, else the tertiary ink; nil while running, the ordinary state.

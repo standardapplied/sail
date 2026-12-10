@@ -423,11 +423,3 @@ final class TopFade: NSView {
         NSGradient(starting: NSColor(look.canvas), ending: NSColor(look.canvas).withAlphaComponent(0))?.draw(from: .zero, to: NSPoint(x: 0, y: bounds.height), options: [])
     }
 }
-
-/// A view whose origin is its top-left, as the conversation's document lays its rows from the top.
-@MainActor
-final class FlippedView: NSView {
-    override var isFlipped: Bool {
-        true
-    }
-}

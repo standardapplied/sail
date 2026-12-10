@@ -25,7 +25,7 @@ extension ChatModel.Request {
     public func offers(_ button: CardButton, draft: QuestionDraft?) -> Bool {
         guard closed == nil, sending == nil else { return false }
         guard button.decision == .answer, case let .question(question) = asked else { return true }
-        return (draft ?? QuestionDraft()).answer(question) != nil
+        return (draft ?? QuestionDraft()).answer(question.questions) != nil
     }
 }
 
@@ -55,7 +55,7 @@ extension ChatConversation {
         case .deny: return .deny
         case .answer:
             guard case let .question(question) = request.asked else { return nil }
-            return drafts[id]?.answer(question).map(CardPress.answer)
+            return drafts[id]?.answer(question.questions).map(CardPress.answer)
         }
     }
 }

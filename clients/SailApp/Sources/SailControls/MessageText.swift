@@ -1,37 +1,41 @@
 import AppKit
 import SailChat
-import SailControls
 import SailLook
 
 /// The conversation's type, from the approved chat (4a): `body` for the agent's text, its inline
 /// code in `code` on the hover fill, links in the accent's text ink; headings in the body's size;
 /// code blocks in `code`. Every line is as tall as its style says.
 @MainActor
-struct ChatInk {
-    let look: Look
-    let mono: LabelFont
+package struct ChatInk {
+    package let look: Look
+    package let mono: LabelFont
 
-    var bodyFont: NSFont {
+    package init(look: Look, mono: LabelFont) {
+        self.look = look
+        self.mono = mono
+    }
+
+    package var bodyFont: NSFont {
         .interface(.body)
     }
 
-    var codeFont: NSFont {
+    package var codeFont: NSFont {
         mono.font(.code) as NSFont
     }
 
     /// A heading in what the agent says, at any level: the body's size at the weight of a title in
     /// a line, since the conversation's sizes are `body`, `label`, `small` and `code` alone.
-    var heading: TextSetting {
+    package var heading: TextSetting {
         .interface(.body.weighted(.semibold))
     }
 
     /// Code as a block sets it.
-    var code: TextSetting {
+    package var code: TextSetting {
         .mono(.code, mono)
     }
 
     /// The ink a line in `tone` is said in.
-    func tint(_ tone: ChatWords.Tone) -> Tint {
+    package func tint(_ tone: ChatWords.Tone) -> Tint {
         switch tone {
         case .error, .needsYou: Tint(look.error)
         case .secondary: look.textSecondary
@@ -43,7 +47,7 @@ struct ChatInk {
     /// code, and a link only to `http`, `https` or `mailto`, its address in its tooltip; an image is
     /// its link, never fetched; nothing is read as HTML. Code is on its wash, or plain mono in
     /// `code` where given.
-    func inline(_ markdown: String, _ text: TextSetting, ink: Tint, code plain: Tint? = nil) -> NSAttributedString {
+    package func inline(_ markdown: String, _ text: TextSetting, ink: Tint, code plain: Tint? = nil) -> NSAttributedString {
         let font = text.font, base = text.attributes(ink)
         let out = NSMutableAttributedString()
         for run in InlineText.runs(markdown) {
@@ -60,7 +64,7 @@ struct ChatInk {
             if run.struck { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             if let url = run.link {
                 attributes[.link] = url
-                attributes[.foregroundColor] = NSColor(look.accentText)
+                attributes[.foregroundColor] = NSColor(Tint(look.accentText))
                 attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
                 attributes[.underlineColor] = NSColor(ConversationPaint.linkUnderline(look))
             }
@@ -78,23 +82,23 @@ struct ChatInk {
 
 /// A view of the conversation laid out at a width: it lays its parts out and says how tall it is.
 @MainActor
-class Fitted: NSView {
-    override var isFlipped: Bool {
+open class Fitted: NSView {
+    override open var isFlipped: Bool {
         true
     }
 
     /// Lays it out `width` wide; its height.
-    func fit(_ width: Double) -> Double {
+    open func fit(_ width: Double) -> Double {
         0
     }
 
     /// Shows `block` in place as it streams, false when it is not a block this view draws.
-    func show(_ block: MessageBlocks.Block) -> Bool {
+    open func show(_ block: MessageBlocks.Block) -> Bool {
         false
     }
 
     /// Below it, before the next block of the same message.
-    var after: Double {
+    open var after: Double {
         ConversationMeasure.blockGap
     }
 }
@@ -102,8 +106,8 @@ class Fitted: NSView {
 /// A text view on the conversation's ground: its own text system, no padding, no background, and
 /// the arrow cursor over it as over the rest of the pane.
 @MainActor
-class ArrowTextView: NSTextView {
-    init(_ text: NSAttributedString, tracksWidth: Bool) {
+open class ArrowTextView: NSTextView {
+    public init(_ text: NSAttributedString, tracksWidth: Bool) {
         let storage = NSTextStorage(attributedString: text), layout = SelectionLayout(), container = NSTextContainer(size: NSSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
         container.widthTracksTextView = tracksWidth
@@ -114,25 +118,25 @@ class ArrowTextView: NSTextView {
         textContainerInset = .zero
     }
 
-    override init(frame: NSRect, textContainer: NSTextContainer?) {
+    override public init(frame: NSRect, textContainer: NSTextContainer?) {
         super.init(frame: frame, textContainer: textContainer)
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) {
+    public required init?(coder: NSCoder) {
         nil
     }
 
-    override func resetCursorRects() {
+    override open func resetCursorRects() {
         addCursorRect(bounds, cursor: .arrow)
     }
 
-    override func mouseMoved(with event: NSEvent) {
+    override open func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         NSCursor.arrow.set()
     }
 
-    override func cursorUpdate(with _: NSEvent) {
+    override open func cursorUpdate(with _: NSEvent) {
         NSCursor.arrow.set()
     }
 }
@@ -140,12 +144,12 @@ class ArrowTextView: NSTextView {
 /// Text the person can select and copy, with its links opened on a click, and inline code on its
 /// wash.
 @MainActor
-final class MessageText: ArrowTextView {
+package final class MessageText: ArrowTextView {
     /// What a copy of the selected range gives, where it is not the text as it stands.
-    var copying: ((NSRange) -> String)?
-    var pasteboard = NSPasteboard.general
+    package var copying: ((NSRange) -> String)?
+    package var pasteboard = NSPasteboard.general
 
-    convenience init(_ text: NSAttributedString, look: Look) {
+    package convenience init(_ text: NSAttributedString, look: Look) {
         self.init(text, tracksWidth: false)
         paintSelection(look)
         isEditable = false
@@ -159,7 +163,7 @@ final class MessageText: ArrowTextView {
 
     /// The address of the link under `point`, in the view, and its words' box on that line: what
     /// its tooltip says over it.
-    func link(at point: NSPoint) -> (words: String, box: NSRect)? {
+    package func link(at point: NSPoint) -> (words: String, box: NSRect)? {
         guard let storage = textStorage, storage.length > 0, let layout = layoutManager, let container = textContainer else { return nil }
         let origin = textContainerOrigin, at = NSPoint(x: Double(point.x) - Double(origin.x), y: Double(point.y) - Double(origin.y))
         let glyph = layout.glyphIndex(for: at, in: container)
@@ -172,13 +176,13 @@ final class MessageText: ArrowTextView {
         return (url.absoluteString, layout.boundingRect(forGlyphRange: words, in: container).offsetBy(dx: origin.x, dy: origin.y))
     }
 
-    func show(_ text: NSAttributedString) {
+    package func show(_ text: NSAttributedString) {
         guard textStorage?.isEqual(to: text) != true else { return }
         textStorage?.setAttributedString(text)
     }
 
     /// Its height at `width`, lines wrapping.
-    func fit(_ width: Double) -> Double {
+    package func fit(_ width: Double) -> Double {
         textContainer?.size = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
         guard let layout = layoutManager, let container = textContainer else { return 0 }
         layout.ensureLayout(for: container)
@@ -188,37 +192,37 @@ final class MessageText: ArrowTextView {
     }
 
     /// Nothing selected in any text under `view`.
-    static func unselect(in view: NSView) {
+    package static func unselect(in view: NSView) {
         if let text = view as? MessageText, text.selectedRange().length > 0 { text.setSelectedRange(NSRange(location: 0, length: 0)) }
         view.subviews.forEach { unselect(in: $0) }
     }
 
     /// Its one line's width, unwrapped.
-    var lineWidth: Double {
+    package var lineWidth: Double {
         Double(textStorage?.size().width ?? 0).rounded(.up)
     }
 
     /// The width its text is laid out to, as the layout has it: grown by what was appended alone.
-    var laidWidth: Double {
+    package var laidWidth: Double {
         guard let layout = layoutManager, let container = textContainer else { return 0 }
         layout.ensureLayout(for: container)
         return Double(layout.usedRect(for: container).width).rounded(.up)
     }
 
-    override func copy(_ sender: Any?) {
+    override package func copy(_ sender: Any?) {
         guard let copying else { return super.copy(sender) }
         pasteboard.clearContents()
         pasteboard.setString(copying(selectedRange()), forType: .string)
     }
 
-    override func draw(_ dirtyRect: NSRect) {
+    override package func draw(_ dirtyRect: NSRect) {
         InlineCode.drawWashes(in: self)
         super.draw(dirtyRect)
     }
 }
 
 extension MessageText: NSTextViewDelegate {
-    func textView(_: NSTextView, clickedOnLink link: Any, at _: Int) -> Bool {
+    package func textView(_: NSTextView, clickedOnLink link: Any, at _: Int) -> Bool {
         guard let url = (link as? URL).flatMap(InlineText.opens) else { return true }
         NSWorkspace.shared.open(url)
         return true
@@ -229,16 +233,16 @@ extension MessageText: NSTextViewDelegate {
 /// frames and remembers each block's height at the width last fitted, so a block shown again as
 /// it was is neither set nor laid out again, and every block takes the width it is given.
 @MainActor
-final class BlockStack: Fitted {
-    private(set) var views: [Fitted] = []
+package final class BlockStack: Fitted {
+    package private(set) var views: [Fitted] = []
     private var shown: [MessageBlocks.Block] = []
     private var heights: [Double?] = []
     private var fittedWidth = 0.0
     /// How many times a block was laid out: once at each width, and again only once it changed.
-    private(set) var layouts = 0
+    package private(set) var layouts = 0
     private let ink: ChatInk
 
-    init(_ blocks: [MessageBlocks.Block] = [], ink: ChatInk) {
+    package init(_ blocks: [MessageBlocks.Block] = [], ink: ChatInk) {
         self.ink = ink
         super.init(frame: .zero)
         blocks.forEach { append($0) }
@@ -249,7 +253,7 @@ final class BlockStack: Fitted {
         nil
     }
 
-    func append(_ block: MessageBlocks.Block) {
+    package func append(_ block: MessageBlocks.Block) {
         let view = Self.view(block, ink: ink)
         views.append(view)
         shown.append(block)
@@ -260,7 +264,7 @@ final class BlockStack: Fitted {
     /// The last `count` blocks shown as `blocks` now: one as it was left alone; one changed kept
     /// where its view shows the block in place, so a block streaming in grows by what came, else
     /// made again.
-    func replaceLast(_ count: Int, with blocks: [MessageBlocks.Block]) {
+    package func replaceLast(_ count: Int, with blocks: [MessageBlocks.Block]) {
         let kept = views.count - count
         for (index, block) in blocks.enumerated() {
             let at = kept + index
@@ -284,11 +288,11 @@ final class BlockStack: Fitted {
     }
 
     /// Every block shown as `blocks` now, each in place where it can be.
-    func show(_ blocks: [MessageBlocks.Block]) {
+    package func show(_ blocks: [MessageBlocks.Block]) {
         replaceLast(views.count, with: blocks)
     }
 
-    override func fit(_ width: Double) -> Double {
+    override package func fit(_ width: Double) -> Double {
         if width != fittedWidth {
             fittedWidth = width
             heights = heights.map { _ in nil }
@@ -310,7 +314,7 @@ final class BlockStack: Fitted {
         return y
     }
 
-    static func view(_ block: MessageBlocks.Block, ink: ChatInk) -> Fitted {
+    package static func view(_ block: MessageBlocks.Block, ink: ChatInk) -> Fitted {
         switch block {
         case .paragraph, .heading: Paragraph(block, ink: ink)
         case let .code(language, text): CodeBlock(language: language, text: text, ink: ink)
@@ -324,12 +328,12 @@ final class BlockStack: Fitted {
 
 /// A paragraph or a heading: its inline Markdown, wrapping.
 @MainActor
-final class Paragraph: Fitted {
-    let text: MessageText
+package final class Paragraph: Fitted {
+    package let text: MessageText
     private let ink: ChatInk
     private var level = 0
 
-    init(_ block: MessageBlocks.Block, ink: ChatInk) {
+    package init(_ block: MessageBlocks.Block, ink: ChatInk) {
         self.ink = ink
         text = MessageText(NSAttributedString(), look: ink.look)
         super.init(frame: .zero)
@@ -342,7 +346,7 @@ final class Paragraph: Fitted {
         nil
     }
 
-    override func show(_ block: MessageBlocks.Block) -> Bool {
+    override package func show(_ block: MessageBlocks.Block) -> Bool {
         switch block {
         case let .paragraph(words):
             level = 0
@@ -356,11 +360,11 @@ final class Paragraph: Fitted {
         return true
     }
 
-    override var after: Double {
+    override package var after: Double {
         level > 0 ? 4 : ConversationMeasure.blockGap
     }
 
-    override func fit(_ width: Double) -> Double {
+    override package func fit(_ width: Double) -> Double {
         let top = level > 0 ? Look.Space.xs : 0
         let height = text.fit(width)
         text.frame.origin = NSPoint(x: 0, y: top)
@@ -372,14 +376,14 @@ final class Paragraph: Fitted {
 /// scrolling sideways inside its block. As it streams, what came is appended: the code before it is
 /// never set or laid out again.
 @MainActor
-final class CodeBlock: Fitted {
-    static let head = Look.Size.controlSmall, padding = ConversationMeasure.saidPadding
+package final class CodeBlock: Fitted {
+    package static let head = Look.Size.controlSmall, padding = ConversationMeasure.saidPadding
 
-    private(set) var code = ""
-    let copy: SailButton
-    var pasteboard = NSPasteboard.general
+    package private(set) var code = ""
+    package let copy: SailButton
+    package var pasteboard = NSPasteboard.general
     /// How many times its whole code was set: once, however long it streams.
-    private(set) var typeset = 0
+    package private(set) var typeset = 0
     private let language: String
     private let title = NSTextField(labelWithString: "")
     private let text: MessageText
@@ -387,7 +391,7 @@ final class CodeBlock: Fitted {
     private let ink: ChatInk
     private var lines = 1
 
-    init(language: String, text code: String, ink: ChatInk) {
+    package init(language: String, text code: String, ink: ChatInk) {
         self.language = language
         self.ink = ink
         text = MessageText(NSAttributedString(), look: ink.look)
@@ -396,7 +400,7 @@ final class CodeBlock: Fitted {
         wantsLayer = true
         layer?.cornerRadius = Look.Corner.panel
         layer?.borderWidth = Look.hairline
-        layer?.backgroundColor = NSColor(ink.look.surface).cgColor
+        layer?.backgroundColor = NSColor(Tint(ink.look.surface)).cgColor
         layer?.borderColor = NSColor(ink.look.separator).cgColor
         title.attributedStringValue = Draw.eyebrow(language, mono: ink.mono, ink: ink.look.textTertiary)
         copy.target = self
@@ -415,7 +419,7 @@ final class CodeBlock: Fitted {
         nil
     }
 
-    override func show(_ block: MessageBlocks.Block) -> Bool {
+    override package func show(_ block: MessageBlocks.Block) -> Bool {
         guard case let .code(language, code) = block, language == self.language else { return false }
         guard code.utf8.starts(with: self.code.utf8) else {
             set(code)
@@ -445,12 +449,12 @@ final class CodeBlock: Fitted {
         ink.code.said(code, ink.look.text)
     }
 
-    @objc func copyCode() {
+    @objc package func copyCode() {
         pasteboard.clearContents()
         pasteboard.setString(code, forType: .string)
     }
 
-    override func fit(_ width: Double) -> Double {
+    override package func fit(_ width: Double) -> Double {
         let body = Double(lines) * TextStyle.code.lineHeight + 2 * Self.padding.y
         text.frame = NSRect(x: 0, y: 0, width: max(width - 2 * Look.hairline, text.laidWidth + 2 * Self.padding.x), height: body)
         sideways.frame = NSRect(x: Look.hairline, y: Self.head, width: width - 2 * Look.hairline, height: body)
@@ -461,20 +465,20 @@ final class CodeBlock: Fitted {
         return Self.head + body + Look.hairline
     }
 
-    override func draw(_: NSRect) {
+    override package func draw(_: NSRect) {
         NSColor(ink.look.separator).setFill()
         NSRect(x: 0, y: Self.head, width: bounds.width, height: Look.hairline).fill()
     }
 
-    override var after: Double {
+    override package var after: Double {
         ConversationMeasure.blockGap + ConversationMeasure.codeAfter
     }
 }
 
 /// A scroll view that scrolls only sideways and hands every upright scroll on to the conversation.
 @MainActor
-final class SidewaysScroll: NSScrollView {
-    init() {
+package final class SidewaysScroll: NSScrollView {
+    package init() {
         super.init(frame: .zero)
         hasHorizontalScroller = true
         hasVerticalScroller = false
@@ -489,7 +493,7 @@ final class SidewaysScroll: NSScrollView {
         nil
     }
 
-    override func scrollWheel(with event: NSEvent) {
+    override package func scrollWheel(with event: NSEvent) {
         guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return nextResponder?.scrollWheel(with: event) ?? () }
         super.scrollWheel(with: event)
     }
@@ -497,15 +501,15 @@ final class SidewaysScroll: NSScrollView {
 
 /// A list: each item's marker, then its blocks 20 pt in; items streaming in shown in place.
 @MainActor
-final class ListBlock: Fitted {
+package final class ListBlock: Fitted {
     private var markers: [NSTextField] = []
-    private(set) var items: [BlockStack] = []
+    package private(set) var items: [BlockStack] = []
     /// A marker's height, the same for every one in the body font.
     private var markerHeight = 0.0
     private let start: Int?
     private let ink: ChatInk
 
-    init(start: Int?, items: [[MessageBlocks.Block]], ink: ChatInk) {
+    package init(start: Int?, items: [[MessageBlocks.Block]], ink: ChatInk) {
         self.start = start
         self.ink = ink
         super.init(frame: .zero)
@@ -517,7 +521,7 @@ final class ListBlock: Fitted {
         nil
     }
 
-    override func show(_ block: MessageBlocks.Block) -> Bool {
+    override package func show(_ block: MessageBlocks.Block) -> Bool {
         guard case let .list(start, shown) = block, start == self.start else { return false }
         for (index, blocks) in shown.enumerated() {
             guard index < items.count else {
@@ -541,7 +545,7 @@ final class ListBlock: Fitted {
         return true
     }
 
-    override func fit(_ width: Double) -> Double {
+    override package func fit(_ width: Double) -> Double {
         var y = 0.0
         let line = TextStyle.body.lineHeight
         for (marker, item) in zip(markers, items) {
@@ -556,11 +560,11 @@ final class ListBlock: Fitted {
 
 /// A block quote: its blocks after a 2 pt rule, in the secondary ink's place.
 @MainActor
-final class QuoteBlock: Fitted {
+package final class QuoteBlock: Fitted {
     private let blocks: BlockStack
     private let ink: ChatInk
 
-    init(_ blocks: [MessageBlocks.Block], ink: ChatInk) {
+    package init(_ blocks: [MessageBlocks.Block], ink: ChatInk) {
         self.ink = ink
         self.blocks = BlockStack(blocks, ink: ink)
         super.init(frame: .zero)
@@ -572,19 +576,19 @@ final class QuoteBlock: Fitted {
         nil
     }
 
-    override func show(_ block: MessageBlocks.Block) -> Bool {
+    override package func show(_ block: MessageBlocks.Block) -> Bool {
         guard case let .quote(shown) = block else { return false }
         blocks.show(shown)
         return true
     }
 
-    override func fit(_ width: Double) -> Double {
+    override package func fit(_ width: Double) -> Double {
         let height = blocks.fit(max(0, width - ConversationMeasure.quoteIndent))
         blocks.frame = NSRect(x: ConversationMeasure.quoteIndent, y: 0, width: max(0, width - ConversationMeasure.quoteIndent), height: height)
         return height
     }
 
-    override func draw(_: NSRect) {
+    override package func draw(_: NSRect) {
         NSColor(ink.look.separatorStrong).setFill()
         NSRect(x: 0, y: 0, width: 2, height: bounds.height).fill()
     }
@@ -592,10 +596,10 @@ final class QuoteBlock: Fitted {
 
 /// A thematic break: one hairline.
 @MainActor
-final class RuleBlock: Fitted {
+package final class RuleBlock: Fitted {
     private let ink: ChatInk
 
-    init(ink: ChatInk) {
+    package init(ink: ChatInk) {
         self.ink = ink
         super.init(frame: .zero)
     }
@@ -605,15 +609,15 @@ final class RuleBlock: Fitted {
         nil
     }
 
-    override func show(_ block: MessageBlocks.Block) -> Bool {
+    override package func show(_ block: MessageBlocks.Block) -> Bool {
         block == .rule
     }
 
-    override func fit(_: Double) -> Double {
+    override package func fit(_: Double) -> Double {
         ConversationMeasure.rule.height
     }
 
-    override func draw(_: NSRect) {
+    override package func draw(_: NSRect) {
         NSColor(ink.look.separator).setFill()
         NSRect(x: 0, y: ConversationMeasure.rule.drop, width: bounds.width, height: Look.hairline).fill()
     }
@@ -625,15 +629,15 @@ final class RuleBlock: Fitted {
 /// appended; only the last one shown is set again, and only its line styled again unless a column
 /// widened.
 @MainActor
-final class TableBlock: Fitted {
-    static let cell = (x: Look.Space.s, head: ConversationMeasure.tableRow.head, row: ConversationMeasure.tableRow.body), lines = (head: TextStyle.eyebrow.lineHeight, row: TextStyle.label.lineHeight)
+package final class TableBlock: Fitted {
+    package static let cell = (x: Look.Space.s, head: ConversationMeasure.tableRow.head, row: ConversationMeasure.tableRow.body), lines = (head: TextStyle.eyebrow.lineHeight, row: TextStyle.label.lineHeight)
     /// A head cell's words as written, under the capitals it is drawn in.
-    static let written = NSAttributedString.Key("SailTableWritten")
+    package static let written = NSAttributedString.Key("SailTableWritten")
 
-    let text: MessageText
+    package let text: MessageText
     /// How many times every line was styled: once, and again only when a column widened.
-    private(set) var restyled = 0
-    let grid: TableGrid
+    package private(set) var restyled = 0
+    package let grid: TableGrid
     private let sideways = SidewaysScroll()
     private let ink: ChatInk
     private let table: (header: [String], alignments: [MessageBlocks.Table.Alignment])
@@ -642,7 +646,7 @@ final class TableBlock: Fitted {
     /// Where the last row shown starts in the text, the one that may still grow.
     private var last = 0
 
-    init(_ table: MessageBlocks.Table, ink: ChatInk) {
+    package init(_ table: MessageBlocks.Table, ink: ChatInk) {
         self.ink = ink
         text = MessageText(NSAttributedString(), look: ink.look)
         self.table = (table.header, table.alignments)
@@ -678,7 +682,7 @@ final class TableBlock: Fitted {
 
     /// The same table with rows added or its last row grown, in place; one with fewer rows is
     /// made again.
-    override func show(_ block: MessageBlocks.Block) -> Bool {
+    override package func show(_ block: MessageBlocks.Block) -> Bool {
         guard case let .table(shown) = block, shown.header == table.header, shown.alignments == table.alignments, shown.rows.count >= rows.count else { return false }
         let from = max(0, rows.count - 1)
         guard shown.rows.prefix(from).elementsEqual(rows.prefix(from)) else { return false }
@@ -733,7 +737,7 @@ final class TableBlock: Fitted {
 
     /// `range` of the text as tab-separated rows: no tab before a line's first cell, a head cell
     /// copied whole as written.
-    func copied(_ range: NSRange) -> String {
+    package func copied(_ range: NSRange) -> String {
         guard let storage = text.textStorage else { return "" }
         let whole = NSRange(location: 0, length: storage.length), copied = NSMutableString()
         storage.enumerateAttribute(Self.written, in: NSIntersectionRange(range, whole)) { written, run, _ in
@@ -763,7 +767,7 @@ final class TableBlock: Fitted {
         return style
     }
 
-    override func fit(_ width: Double) -> Double {
+    override package func fit(_ width: Double) -> Double {
         let height = Self.cell.head + Double(rows.count) * Self.cell.row
         grid.frame = NSRect(x: 0, y: 0, width: max(width, widths.reduce(0, +)), height: height)
         text.frame = grid.bounds
@@ -774,14 +778,14 @@ final class TableBlock: Fitted {
 
 /// A table's ground: a hairline under its head and a grid line under each row.
 @MainActor
-final class TableGrid: NSView {
-    var rows = 0 {
+package final class TableGrid: NSView {
+    package var rows = 0 {
         didSet { needsDisplay = true }
     }
 
     private let ink: ChatInk
 
-    init(ink: ChatInk) {
+    package init(ink: ChatInk) {
         self.ink = ink
         super.init(frame: .zero)
     }
@@ -791,18 +795,18 @@ final class TableGrid: NSView {
         nil
     }
 
-    override var isFlipped: Bool {
+    override package var isFlipped: Bool {
         true
     }
 
     /// The lines that cross `dirty`, the head's hairline first: what a repaint of it draws.
-    func lines(crossing dirty: NSRect) -> Range<Int> {
+    package func lines(crossing dirty: NSRect) -> Range<Int> {
         let first = max(0, Int(((Double(dirty.minY) - TableBlock.cell.head) / TableBlock.cell.row).rounded(.down)))
         let end = min(rows + 1, Int(((Double(dirty.maxY) - TableBlock.cell.head + Look.hairline) / TableBlock.cell.row).rounded(.up)))
         return first ..< max(first, end)
     }
 
-    override func draw(_ dirty: NSRect) {
+    override package func draw(_ dirty: NSRect) {
         for index in lines(crossing: dirty) {
             let y = TableBlock.cell.head + Double(index) * TableBlock.cell.row
             NSColor(index == 0 ? ink.look.separator : ink.look.gridLine).setFill()

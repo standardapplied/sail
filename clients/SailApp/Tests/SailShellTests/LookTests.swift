@@ -131,7 +131,7 @@ import Testing
     @Test func noViewOutsideTheKitDrawsAStateMark() throws {
         let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "Sources")
-        let round = ["SailControls/Spinner.swift", "SailControls/Marks.swift", "SailShell/UserMenu.swift", "SailShell/BuildCard.swift", "SailShell/ChatCards.swift", "SailShell/StateGlyph.swift"]
+        let round = ["SailControls/Spinner.swift", "SailControls/Marks.swift", "SailShell/UserMenu.swift", "SailShell/BuildCard.swift", "SailControls/ChoiceRow.swift", "SailShell/StateGlyph.swift"]
         var read = 0
         for target in ["SailLook", "SailShell", "Sail", "SailControls", "SailDrive", "SailTerminalView"] {
             let directory = sources.appending(path: target)

@@ -279,20 +279,33 @@ public enum BoardCardMeasure {
     public static let titleLines = 2
 }
 
-/// An agent's ask as its card says it: who asks for whom and what for, the question in plain words
-/// (`ask.question`), the buttons its answer may press, and where it stands.
+/// An agent's ask as its card says it: who asks for whom and what for, what it asks, the buttons
+/// its answer may press, and where it stands.
 public struct AskFacts: Equatable, Sendable {
     public let about: String
-    public let question: String
+    public let body: AskBody
     public let buttons: [CardButton]
     public let state: AskState
 
-    public init(about: String, question: String, buttons: [CardButton], state: AskState) {
+    public init(about: String, body: AskBody, buttons: [CardButton], state: AskState) {
         self.about = about
-        self.question = question
+        self.body = body
         self.buttons = buttons
         self.state = state
     }
+
+    /// The same ask, standing as `state` says.
+    public func standing(_ state: AskState) -> Self {
+        Self(about: about, body: body, buttons: buttons, state: state)
+    }
+}
+
+/// What an ask asks: a permission's or a plan's words in plain words (`ask.question`), or a
+/// question's questions (`ask.request.questions`), each answered by choosing one of its choices,
+/// several, or the person's own words.
+public enum AskBody: Equatable, Sendable {
+    case words(String)
+    case questions([ChatItem.Asked])
 }
 
 /// Where an ask stands, the same for everyone who reads its thread: open; open with this Mac's
@@ -326,10 +339,14 @@ public struct AskCardPaint: Equatable, Sendable {
 }
 
 /// An ask's card's measures: a chat card's padding, corner and head; its question in the
-/// conversation's style, strong; its sentence once closed in the small style; its buttons a row of
-/// controls apart, under a group's gap, wrapping where the card is too narrow.
+/// conversation's style, strong; a question's header in the small style, semibold, the question a
+/// cluster's gap under it and a question a section's gap under the one before; its choices a group's
+/// gap under their question and a cluster's gap apart; its sentence once closed in the small style;
+/// its buttons a row of controls apart, under a group's gap, wrapping where the card is too narrow.
 public enum AskCardMeasure {
     public static let padding = Look.Space.l, radius = Look.Corner.surface, head = ConversationMeasure.cardHead
     public static let question = TextStyle<TextFace.Sans>.body.weighted(.semibold), said = TextStyle<TextFace.Sans>.small
+    public static let header = TextStyle<TextFace.Sans>.small.weighted(.semibold)
     public static let footGap = Look.Space.m, buttonGap = Look.Space.s
+    public static let questionGap = Look.Space.xl, headerGap = Look.Space.xs, choicesGap = Look.Space.s, choiceGap = Look.Space.xs
 }

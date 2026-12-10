@@ -319,26 +319,26 @@ import Testing
         #expect(long.fittedClaim.string == "Unclaimed")
     }
 
-    static let ask = AskFacts(about: "Claude, for Ada · wants to run a command", question: "Run npm run deploy in docs?", buttons: [
+    static let ask = AskFacts(about: "Claude, for Ada · wants to run a command", body: .words("Run npm run deploy in docs?"), buttons: [
         CardButton(title: "Allow", kind: .primary, decision: .allow, trailing: false), CardButton(title: "Always Allow", kind: .secondary, decision: .allowAlways, trailing: false),
         CardButton(title: "Don’t Allow", kind: .quiet, decision: .deny, trailing: true),
     ], state: .open)
 
-    /// A press on a button gives its decision; while this Mac's answer is on its way, its button
+    /// A press on a button gives its answer; while this Mac's answer is on its way, its button
     /// stays down and the others take no press, and no second answer goes; answered, the buttons go
     /// and its sentence says what came of it.
     @Test func anAsksButtonsGiveTheirDecisions() throws {
-        var answered: [ChatDecision] = []
+        var answered: [ChatAnswer] = []
         let card = AskCard(Self.ask, look: .light, mono: try ControlsTests.mono()) { answered.append($0) }
         card.frame = NSRect(x: 0, y: 0, width: 420, height: card.height(at: 420))
         card.layoutSubtreeIfNeeded()
         #expect(card.buttons.map(\.title) == ["Allow", "Always Allow", "Don’t Allow"] && card.sentence.isHidden)
         card.buttons[2].performClick(nil)
-        #expect(answered == [.deny])
+        #expect(answered == [.deny(nil)])
         card.show(.sending(.allow))
         #expect(card.buttons.map(\.held) == [true, false, false] && card.buttons.map(\.isEnabled) == [true, false, false])
         card.buttons[0].performClick(nil)
-        #expect(answered == [.deny], "a second answer went while the first was on its way")
+        #expect(answered == [.deny(nil)], "a second answer went while the first was on its way")
         card.show(.answered("Ada allowed it."))
         #expect(card.buttons.allSatisfy(\.isHidden) && !card.sentence.isHidden)
         #expect(card.height(at: 420) < AskCard(Self.ask, look: .light, mono: try ControlsTests.mono()) { _ in }.height(at: 420), "the buttons' line is still counted")

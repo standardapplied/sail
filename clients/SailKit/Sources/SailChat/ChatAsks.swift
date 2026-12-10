@@ -39,12 +39,12 @@ public struct QuestionDraft: Equatable, Sendable {
         if others.contains(index) != wanted { choose(nil, in: index, multiple: multiple) }
     }
 
-    /// The answer to `question`, one per question named by its text: the labels chosen in the
+    /// The answer to `questions`, one per question named by its text: the labels chosen in the
     /// question's order; with Other, its words as typed after them, as own words, since the server
     /// takes labels or own words, never both; nil while one has neither.
-    public func answer(_ question: ChatItem.Question) -> ChatAnswer? {
+    public func answer(_ questions: [ChatItem.Asked]) -> ChatAnswer? {
         var answers: [String: ChatAnswer.Given] = [:]
-        for (index, asked) in question.questions.enumerated() {
+        for (index, asked) in questions.enumerated() {
             let labels = asked.choices.compactMap(\.label).filter { chosen[index, default: []].contains($0) }
             let words = others.contains(index) ? own[index] ?? "" : nil
             guard words.map({ !$0.allSatisfy(\.isWhitespace) }) ?? !labels.isEmpty else { return nil }

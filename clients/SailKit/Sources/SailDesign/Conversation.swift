@@ -25,6 +25,8 @@ public enum ConversationMeasure {
     public static let gap = 12.0, listedGap = 1.0
     /// How tall a row that lists is: a tool call, a request folded.
     public static let listedRow = 26.0
+    /// A step's icon at the start of its line: the micro words' symbol in a slot a point wider.
+    public static let stepIcon = 13.0
     /// How tall a chip is: a harness's over an empty chat.
     public static let chip = 22.0
     /// A table's rows: its head, and each row under it.

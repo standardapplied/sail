@@ -162,7 +162,7 @@ import Testing
         #expect(!question.offers(question.buttons[0], draft: conversation.drafts[id]) && conversation.press(.answer, on: question) == nil)
         conversation.drafts[id, default: QuestionDraft()].choose(asked.questions[0].choices[0].label, in: 0, multiple: asked.questions[0].multiSelect)
         #expect(question.offers(question.buttons[0], draft: conversation.drafts[id]))
-        #expect(conversation.press(.answer, on: question) == conversation.drafts[id]?.answer(asked).map(CardPress.answer))
+        #expect(conversation.press(.answer, on: question) == conversation.drafts[id]?.answer(asked.questions).map(CardPress.answer))
 
         let allowed = try #require(permission.id)
         let sending = Task { await conversation.answer(allowed, with: .allow) }

@@ -223,9 +223,4 @@ extension FileChip.Content {
             action = again ? ChatWords.tryAgain : nil
         }
     }
-
-    /// A file a message carried, stored at `path` in its workspace: its name.
-    init(carried path: String) {
-        self.init(name: ChatWords.attached(path))
-    }
 }

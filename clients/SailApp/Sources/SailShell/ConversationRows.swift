@@ -5,26 +5,7 @@ import SailControls
 import SailLook
 import SailWorkbench
 
-/// One row of the conversation as it is drawn: made for its kind, shown again in place as the row
-/// changes.
-@MainActor
-class RowView: Fitted {
-    /// Shows `row` now, false when it is no longer a row this view draws.
-    func show(_ row: ChatModel.Row) -> Bool {
-        false
-    }
-
-    /// Made over whole to show `row`, another row of its kind, as a view let go is: false, nothing
-    /// changed, when it cannot.
-    func madeOver(as _: ChatModel.Row) -> Bool {
-        false
-    }
-
-    /// Shows what it depends on beyond its row as the chat stands now: true when its height changed.
-    func refresh() -> Bool {
-        false
-    }
-
+extension RowView {
     /// A view for `row`, standing at `place`: a run's line where it begins one, the line of a
     /// turn's work where it begins that.
     static func make(_ row: ChatModel.Row, at place: ChatRuns.Place, ink: ChatInk, host: CardHost?) -> RowView {
@@ -49,82 +30,6 @@ class RowView: Fitted {
         }
         _ = view.show(row)
         return view
-    }
-}
-
-/// The person's message: its words as typed, in a quiet 6 pt card on the right, at most 80% of the
-/// column, and under them a chip for each file it carried, by the name it is stored under. Its
-/// words stand in the middle of the card, as much room over them as under.
-@MainActor
-final class SaidRow: RowView {
-    private static let setting = TextSetting.interface(.body)
-    let text: MessageText
-    /// The card behind the words.
-    let box = FlippedView()
-    private(set) var carried: [FileChip] = []
-    private var paths: [String] = []
-    private let ink: ChatInk
-    /// Sent from this Mac and not yet in the chat's log.
-    var pending = false {
-        didSet { box.alphaValue = pending ? Look.dim : 1 }
-    }
-
-    init(ink: ChatInk) {
-        self.ink = ink
-        text = MessageText(NSAttributedString(), look: ink.look)
-        super.init(frame: .zero)
-        box.wantsLayer = true
-        box.layer?.borderWidth = Look.hairline
-        box.layer?.backgroundColor = NSColor(ink.look.fillHover).cgColor
-        box.layer?.borderColor = NSColor(ink.look.separator).cgColor
-        addSubview(box)
-        box.addSubview(text)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        nil
-    }
-
-    override func show(_ row: ChatModel.Row) -> Bool {
-        guard case let .said(words, attachments) = row.kind else { return false }
-        say(words, carrying: attachments)
-        return true
-    }
-
-    override func madeOver(as row: ChatModel.Row) -> Bool {
-        guard show(row) else { return false }
-        text.setSelectedRange(NSRange(location: 0, length: 0))
-        return true
-    }
-
-    func say(_ words: String, carrying attachments: [String] = []) {
-        if attachments != paths {
-            paths = attachments
-            carried.forEach { $0.removeFromSuperview() }
-            carried = attachments.map { FileChip(FileChip.Content(carried: $0), look: ink.look) }
-            carried.forEach(box.addSubview)
-        }
-        text.isHidden = words.isEmpty
-        text.show(Self.setting.said(words, ink.look.text))
-    }
-
-    /// The card on the trailing side, as wide as its words or its chips in one row, up to its share
-    /// of the column, in the chat box's corners.
-    override func fit(_ width: Double) -> Double {
-        let most = (width * ConversationMeasure.saidShare).rounded(.down) - 2 * ConversationMeasure.saidPadding.x
-        let chips = carried.reduce(-FileChipMeasure.gap) { $0 + $1.width(in: most) + FileChipMeasure.gap }
-        let inner = max(1, min(most, max(text.isHidden ? 0 : text.lineWidth + 1, chips)))
-        let words = text.isHidden ? 0 : text.fit(inner)
-        text.frame.origin = NSPoint(x: ConversationMeasure.saidPadding.x, y: ConversationMeasure.saidPadding.y - Self.setting.drop)
-        let under = words > 0 && !carried.isEmpty ? words + Look.Space.s : words
-        let height = under + FileChip.flow(carried, width: inner, rightToLeft: userInterfaceLayoutDirection == .rightToLeft)
-        for chip in carried {
-            chip.frame = chip.frame.offsetBy(dx: ConversationMeasure.saidPadding.x, dy: ConversationMeasure.saidPadding.y + under)
-        }
-        box.frame = NSRect(x: width - inner - 2 * ConversationMeasure.saidPadding.x, y: 0, width: inner + 2 * ConversationMeasure.saidPadding.x, height: height + 2 * ConversationMeasure.saidPadding.y)
-        box.layer?.cornerRadius = Look.Corner.surface
-        return Double(box.frame.height)
     }
 }
 
@@ -186,97 +91,11 @@ final class TextRow: RowView {
     }
 }
 
-/// One step's line (A4 trow), a tool row's, a run's or a turn's work's: its kind's icon, its words, what it acted on
-/// in mono, and how it went, in at most half the line; where it opens, a chevron at its end,
-/// turning down while open, the words and the target leaving its room. Words or a target of many
-/// lines show their first.
-@MainActor
-final class StepLine: Fitted {
-    let words = NSTextField(labelWithString: "")
-    let target = NSTextField(labelWithString: "")
-    let meta = NSTextField(labelWithString: "")
-    private let mark = NSImageView()
-    private let ink: ChatInk
-    /// Its chevron, open or shut; nil where the line does not open.
-    var chevron: Bool? {
-        didSet { if chevron != oldValue { needsDisplay = true } }
-    }
-
-    init(ink: ChatInk) {
-        self.ink = ink
-        super.init(frame: .zero)
-        words.font = .interface(.small.weighted(.medium))
-        words.textColor = NSColor(ink.look.text)
-        target.font = ink.codeFont
-        target.textColor = NSColor(ink.look.textSecondary)
-        meta.font = ink.codeFont
-        for label in [words, target, meta] {
-            label.lineBreakMode = .byTruncatingTail
-        }
-        for view in [mark, words, target, meta] as [NSView] {
-            addSubview(view)
-        }
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        nil
-    }
-
-    /// Says a step of `kind` in `words`, acting on `target`, and `meta` after, in the error's ink
-    /// where it `failed`; its icon reads as `said`, and none is drawn for no kind.
+extension StepLine {
+    /// Says a step of `kind`, its kind's symbol before its words reading as `said`, none for no kind.
     func show(_ kind: Open<ChatToolKind>?, words: String, target: String, meta: String, failed: Bool, said: String) {
-        self.words.stringValue = ChatWords.oneLine(words)
-        self.target.stringValue = ChatWords.oneLine(target)
-        self.meta.stringValue = meta
-        self.meta.textColor = NSColor(failed ? Tint(ink.look.error) : ink.look.textTertiary)
-        mark.image = kind.map { SymbolInk.image(ChatWords.symbol($0), points: TextStyle.micro.size, weight: .regular, colour: ink.look.textTertiary, accessibility: said) }
-    }
-
-    /// Whether the line, `width` wide, cuts `whole`, which its target says where it has one and its
-    /// words where not: to their first line, or past their room.
-    func cuts(_ whole: String, width: Double) -> Bool {
-        guard !whole.isEmpty else { return false }
-        let room = spans(width, keeping: 0)
-        guard !target.stringValue.isEmpty else { return words.stringValue != whole || Double(words.fittingSize.width) > room.words }
-        return target.stringValue != whole || Double(target.fittingSize.width) > room.end - room.start
-    }
-
-    private func metaWidth(_ width: Double) -> Double {
-        meta.stringValue.isEmpty ? 0 : min(Double(meta.fittingSize.width), width / 2)
-    }
-
-    /// The words' width, and where the target starts and ends, `width` wide with `room` kept at
-    /// the end.
-    private func spans(_ width: Double, keeping room: Double) -> (words: Double, start: Double, end: Double) {
-        let metaRoom = metaWidth(width)
-        let wordsRoom = min(Double(words.fittingSize.width), width - room - lead - metaRoom)
-        return (wordsRoom, min(width - room, lead + Look.Space.s + wordsRoom), width - room - (metaRoom > 0 ? metaRoom + Look.Space.s : 0))
-    }
-
-    /// Where the words start: after the icon and its gap, or at the line's start with no icon.
-    private var lead: Double {
-        mark.image == nil ? 0 : ToolRow.icon + Look.Space.s
-    }
-
-    override func fit(_ width: Double) -> Double {
-        let middle = ToolRow.height / 2, room = chevron == nil ? 0 : ConversationMeasure.fold.chevron + Look.Space.s
-        func place(_ view: NSView, x: Double, width: Double) {
-            let height = Double(view.fittingSize.height)
-            view.frame = NSRect(x: x, y: middle - height / 2, width: max(0, width), height: height)
-        }
-        let span = spans(width, keeping: room), metaRoom = metaWidth(width)
-        place(mark, x: 0, width: ToolRow.icon)
-        place(words, x: lead, width: span.words)
-        place(target, x: span.start, width: span.end - span.start)
-        place(meta, x: width - room - metaRoom, width: metaRoom)
-        return ToolRow.height
-    }
-
-    override func draw(_: NSRect) {
-        guard let chevron else { return }
-        let side = ConversationMeasure.fold.chevron
-        Draw.disclosure(open: chevron, in: NSRect(x: Double(bounds.width) - side, y: (ToolRow.height - side) / 2, width: side, height: side), ink: ink.look.textTertiary, rightToLeft: false)
+        let icon = kind.map { SymbolInk.image(ChatWords.symbol($0), points: TextStyle.micro.size, weight: .regular, colour: ink.look.textTertiary, accessibility: said) }
+        show(icon: icon, words: words, target: target, meta: meta, failed: failed)
     }
 }
 
@@ -288,7 +107,7 @@ final class StepLine: Fitted {
 /// shut as the person left it.
 @MainActor
 final class ToolRow: RowView {
-    static let height = ConversationMeasure.listedRow, icon = 13.0
+    static let height = ConversationMeasure.listedRow
 
     let line: StepLine
     /// The target whole, or the words, while the row is open.

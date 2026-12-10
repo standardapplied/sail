@@ -1,0 +1,179 @@
+import Foundation
+
+/// The words a thread's screens say, each once.
+public enum ThreadWords {
+    /// A restricted thread's lock, on hover.
+    public static let restricted = "Only its participants can read this thread"
+    /// Where the person's unread messages begin.
+    public static let new = "New"
+
+    /// An agent's folded work (`message.steps`): how long it worked and how many steps it took,
+    /// "Worked for 6 min, 14 steps".
+    public static func worked(steps: Int, seconds: Double) -> String {
+        "Worked for \(took(seconds)), \(steps) \(steps == 1 ? "step" : "steps")"
+    }
+
+    /// `seconds` in the units an inbox's times are said in: "39 s", "6 min", "1 h 3 min"; minutes
+    /// of nought after hours left out.
+    private static func took(_ seconds: Double) -> String {
+        let whole = max(0, Int(seconds.rounded(.down)))
+        switch whole {
+        case ..<60: return "\(whole) s"
+        case ..<3600: return "\(whole / 60) min"
+        default:
+            let minutes = whole % 3600 / 60
+            return minutes == 0 ? "\(whole / 3600) h" : "\(whole / 3600) h \(minutes) min"
+        }
+    }
+}
+
+/// A part of a thread its header switches between (MODEL, threads rule 5).
+public enum ThreadPart: CaseIterable, Equatable, Sendable {
+    case conversation, terminal, files
+
+    public var said: String {
+        switch self {
+        case .conversation: "Conversation"
+        case .terminal: "Terminal"
+        case .files: "Files"
+        }
+    }
+
+    /// The parts a thread offers the person: its owner all three, everyone else its conversation.
+    public static func offered(owner: Bool) -> [ThreadPart] {
+        owner ? allCases : [.conversation]
+    }
+}
+
+/// What a thread's header says: its title, that only its participants read it, and the parts the
+/// person may switch between.
+public struct ThreadHeaderFacts: Equatable, Sendable {
+    public let title: String
+    /// `thread.visibility` is `restricted`.
+    public let restricted: Bool
+    public let parts: [ThreadPart]
+
+    public init(title: String, restricted: Bool = false, parts: [ThreadPart] = [.conversation]) {
+        self.title = title
+        self.restricted = restricted
+        self.parts = parts
+    }
+
+    /// It offers a switch: only where there is more than one part.
+    public var switches: Bool {
+        parts.count > 1
+    }
+}
+
+/// A thread's header bar's measures: a channel's header's bar, edges and title; the lock a mark
+/// before its label is, after the title; the state in the small style; the switch a small control
+/// a group's gap after the state; the title never under the least a channel's name keeps.
+public enum ThreadHeaderMeasure {
+    public static let height = ChannelHeaderMeasure.height
+    public static let leading = ChannelHeaderMeasure.leading, trailing = ChannelHeaderMeasure.trailing
+    public static let title = ChannelHeaderMeasure.title, state = TextStyle<TextFace.Sans>.small
+    public static let lock = ButtonSize.mark, lockGap = ButtonSize.markGap
+    public static let parts = ButtonSize.small.height, gap = Look.Space.m
+    public static let titleLeast = ChannelHeaderMeasure.nameLeast
+}
+
+/// One row of a thread's conversation as its row draws it.
+public enum MessageFacts: Equatable, Sendable {
+    /// Someone else's message, `at` the time it came: a person's words as typed, an agent's in
+    /// Markdown; under its author's name unless it follows one of theirs (`grouped`).
+    case said(by: Author, at: String, text: String, grouped: Bool)
+    /// The person's own message, on the trailing side in its card, as its sending stands.
+    case mine(text: String, sending: Sending)
+    /// An agent's words as it says them, its working mark in the time's place.
+    case speaking(by: String, text: String, grouped: Bool)
+    /// An agent's folded work: one line, and its steps under it while it is open.
+    case steps(Steps)
+    /// A quiet line in words: a note of Sail's or the harness's, or an answer ("Ada allowed it").
+    case line(String)
+    /// Where the person's unread messages begin.
+    case new
+
+    /// Who wrote a message: a person, or an agent ("Claude, for Ada").
+    public struct Author: Equatable, Sendable {
+        public let name: String
+        public let agent: Bool
+
+        public init(_ name: String, agent: Bool = false) {
+            self.name = name
+            self.agent = agent
+        }
+    }
+
+    /// Where the person's own message stands: on its way, the server's, or refused with its reason.
+    public enum Sending: Equatable, Sendable {
+        case pending, sent
+        case failed(String)
+
+        /// Drawn in the pending strength: until the server has it.
+        public var dimmed: Bool {
+            self != .sent
+        }
+    }
+
+    /// An agent's folded work (`message.steps`): how many steps, how long it worked in seconds,
+    /// and, once read, its steps' lines.
+    public struct Steps: Equatable, Sendable {
+        public let count: Int
+        public let worked: Double
+        public let open: Bool
+        public let lines: [Step]
+
+        public init(count: Int, worked: Double, open: Bool = false, lines: [Step] = []) {
+            self.count = count
+            self.worked = worked
+            self.open = open
+            self.lines = lines
+        }
+
+        public var said: String {
+            ThreadWords.worked(steps: count, seconds: worked)
+        }
+    }
+
+    /// One step as its line says it: its words, what it acted on, and how it went.
+    public struct Step: Equatable, Sendable {
+        public let words: String
+        public let target: String
+        public let meta: String
+        public let failed: Bool
+
+        public init(_ words: String, target: String = "", meta: String = "", failed: Bool = false) {
+            self.words = words
+            self.target = target
+            self.meta = meta
+            self.failed = failed
+        }
+    }
+
+    /// It follows a message of the same author's, and stands nearer it.
+    public var grouped: Bool {
+        switch self {
+        case let .said(_, _, _, grouped), let .speaking(_, _, grouped): grouped
+        case .mine, .steps, .line, .new: false
+        }
+    }
+}
+
+/// A conversation row's measures: its author's name strong, the time in the micro style a row's
+/// gap after it; its words a cluster's gap under that line; a quiet line in the small style; under
+/// the person's refused message, a cluster's gap down, its reason in the small style and Try Again
+/// small, a group's gap apart; the unread boundary's word in the eyebrow style a group's gap after
+/// its hairline.
+public enum MessageRowMeasure {
+    public static let author = TextStyle<TextFace.Sans>.labelStrong, time = TextStyle<TextFace.Sans>.micro
+    public static let timeGap = RowStyle.gap, under = Look.Space.xs
+    public static let line = TextStyle<TextFace.Sans>.small
+    public static let failedGap = Look.Space.xs, againGap = Look.Space.s, again = ButtonSize.small
+    public static let newGap = Look.Space.s
+
+    /// How far a row stands under the one before it: a block's gap within one author's run, a
+    /// row's gap otherwise.
+    public static func above(_ facts: MessageFacts) -> Double {
+        facts.grouped ? ConversationMeasure.blockGap : ConversationMeasure.gap
+    }
+}

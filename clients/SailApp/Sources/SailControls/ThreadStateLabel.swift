@@ -11,7 +11,10 @@ package final class ThreadStateLabel: NSView {
         didSet { repaint() }
     }
 
-    package let state: ThreadState
+    package var state: ThreadState {
+        didSet { if state != oldValue { repaint() } }
+    }
+
     package let style: NSFont.InterfaceStyle
     package let mark = StateMark()
 

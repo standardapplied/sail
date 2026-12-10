@@ -41,6 +41,10 @@ public enum LineIcon: String, CaseIterable, Sendable {
     /// behind, up and to its side, each head whole and only the right shoulder of the one behind
     /// showing; every straight line where a button's 14 pt mark draws it crisp.
     case people
+    /// A restricted thread, after its title: a padlock shut, a round-cornered body under an arched
+    /// shackle over its middle; every straight line on an odd number of sevenths of six units, so a
+    /// 14 pt mark draws each crisp, on a pixel's middle at one pixel a point and on whole pixels at two.
+    case lock
 
     public static let side = 24.0, width = 1.75
 
@@ -154,6 +158,10 @@ public enum LineIcon: String, CaseIterable, Sendable {
                 .arc(Point(5, 6.5), radius: 1.5, from: 180, to: 270), line((5, 5), (9, 5), (11, 7), (19, 7)), .arc(Point(19, 8.5), radius: 1.5, from: -90, to: 0),
                 line((20.5, 8.5), (20.5, 17.5)), .arc(Point(19, 17.5), radius: 1.5, from: 0, to: 90), line((19, 19), (5, 19)),
                 .arc(Point(5, 17.5), radius: 1.5, from: 90, to: 180), line((3.5, 17.5), (3.5, 6.5)),
+            ]
+        case .lock:
+            return Self.box(30.0 / 7, 78.0 / 7, 108.0 / 7, 60.0 / 7, corner: 2) + [
+                line((54.0 / 7, 78.0 / 7), (54.0 / 7, 54.0 / 7)), .arc(Point(12, 54.0 / 7), radius: 30.0 / 7, from: 180, to: 360), line((114.0 / 7, 54.0 / 7), (114.0 / 7, 78.0 / 7)),
             ]
         case .people:
             return [

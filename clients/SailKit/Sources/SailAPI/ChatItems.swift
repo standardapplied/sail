@@ -334,6 +334,14 @@ extension ChatItem {
         public let multiSelect: Bool
         public let clipped: Bool
 
+        public init(question: String?, header: String? = nil, choices: [Choice], multiSelect: Bool = false, clipped: Bool = false) {
+            self.question = question
+            self.header = header
+            self.choices = choices
+            self.multiSelect = multiSelect
+            self.clipped = clipped
+        }
+
         private enum CodingKeys: String, CodingKey {
             case question, header, choices, clipped
             case multiSelect = "multi_select"
@@ -345,6 +353,12 @@ extension ChatItem {
         public let label: String?
         public let about: String?
         public let clipped: Bool
+
+        public init(label: String?, about: String? = nil, clipped: Bool = false) {
+            self.label = label
+            self.about = about
+            self.clipped = clipped
+        }
     }
 
     /// The agent asks a person to approve its plan before it changes anything.
