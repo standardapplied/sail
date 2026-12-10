@@ -18,6 +18,17 @@ package final class StepLine: Fitted {
         didSet { if chevron != oldValue { needsDisplay = true } }
     }
 
+    /// How a line that opens answers the pointer, as a line that opens in place does (``FoldLine``):
+    /// its chevron one step brighter under the pointer and one more while a press is held on it.
+    package enum Lit: Equatable, Sendable {
+        case rest, hovered, pressed
+    }
+
+    /// Where the pointer and a press stand on it, told by the row that takes its clicks.
+    package var lit = Lit.rest {
+        didSet { if lit != oldValue { needsDisplay = true } }
+    }
+
     package init(ink: ChatInk) {
         self.ink = ink
         super.init(frame: .zero)
@@ -29,6 +40,7 @@ package final class StepLine: Fitted {
         for label in [words, target, meta] {
             label.lineBreakMode = .byTruncatingTail
         }
+        align()
         for view in [mark, words, target, meta] as [NSView] {
             addSubview(view)
         }
@@ -54,19 +66,24 @@ package final class StepLine: Fitted {
     package func cuts(_ whole: String, width: Double) -> Bool {
         guard !whole.isEmpty else { return false }
         let room = spans(width, keeping: 0)
-        guard !target.stringValue.isEmpty else { return words.stringValue != whole || Double(words.fittingSize.width) > room.words }
-        return target.stringValue != whole || Double(target.fittingSize.width) > room.end - room.start
+        guard !target.stringValue.isEmpty else { return words.stringValue != whole || Self.wide(words) > room.words }
+        return target.stringValue != whole || Self.wide(target) > room.end - room.start
+    }
+
+    /// How wide `label`'s words are, without the room AppKit keeps either side of them.
+    private static func wide(_ label: NSTextField) -> Double {
+        max(0, Double(label.fittingSize.width) - 2 * NSTextField.labelPadding)
     }
 
     private func metaWidth(_ width: Double) -> Double {
-        meta.stringValue.isEmpty ? 0 : min(Double(meta.fittingSize.width), width / 2)
+        meta.stringValue.isEmpty ? 0 : min(Self.wide(meta), width / 2)
     }
 
     /// The words' width, and where the target starts and ends, `width` wide with `room` kept at
     /// the end.
     private func spans(_ width: Double, keeping room: Double) -> (words: Double, start: Double, end: Double) {
         let metaRoom = metaWidth(width)
-        let wordsRoom = min(Double(words.fittingSize.width), width - room - lead - metaRoom)
+        let wordsRoom = min(Self.wide(words), width - room - lead - metaRoom)
         return (wordsRoom, min(width - room, lead + Look.Space.s + wordsRoom), width - room - (metaRoom > 0 ? metaRoom + Look.Space.s : 0))
     }
 
@@ -79,16 +96,26 @@ package final class StepLine: Fitted {
         userInterfaceLayoutDirection == .rightToLeft
     }
 
+    /// Its words aligned to the reading direction's start, set as the direction is: never in a
+    /// layout pass.
+    override package var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+        didSet { if userInterfaceLayoutDirection != oldValue { align() } }
+    }
+
+    private func align() {
+        for label in [words, target, meta] {
+            label.alignment = rightToLeft ? .right : .left
+        }
+    }
+
     override package func fit(_ width: Double) -> Double {
         let middle = ConversationMeasure.listedRow / 2, room = chevron == nil ? 0 : ConversationMeasure.fold.chevron + Look.Space.s
         func place(_ view: NSView, x: Double, wide: Double) {
             let height = Double(view.fittingSize.height), wide = max(0, wide)
-            view.frame = NSRect(x: rightToLeft ? width - x - wide : x, y: middle - height / 2, width: wide, height: height)
+            let padding = view is NSTextField ? NSTextField.labelPadding : 0, framed = wide + 2 * padding
+            view.frame = NSRect(x: (rightToLeft ? width - x - wide : x) - padding, y: middle - height / 2, width: framed, height: height)
         }
         let span = spans(width, keeping: room), metaRoom = metaWidth(width)
-        for label in [words, target, meta] {
-            label.alignment = rightToLeft ? .right : .left
-        }
         place(mark, x: 0, wide: ConversationMeasure.stepIcon)
         place(words, x: lead, wide: span.words)
         place(target, x: span.start, wide: span.end - span.start)
@@ -100,6 +127,6 @@ package final class StepLine: Fitted {
         guard let chevron else { return }
         let side = ConversationMeasure.fold.chevron
         let x = rightToLeft ? 0 : Double(bounds.width) - side
-        Draw.disclosure(open: chevron, in: NSRect(x: x, y: (ConversationMeasure.listedRow - side) / 2, width: side, height: side), ink: ink.look.textTertiary, rightToLeft: rightToLeft)
+        Draw.disclosure(open: chevron, in: NSRect(x: x, y: (ConversationMeasure.listedRow - side) / 2, width: side, height: side), ink: lit == .pressed ? ink.look.text : lit == .hovered ? ink.look.textSecondary : ink.look.textTertiary, rightToLeft: rightToLeft)
     }
 }

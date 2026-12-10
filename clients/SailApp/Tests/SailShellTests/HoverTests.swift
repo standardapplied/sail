@@ -196,7 +196,7 @@ import Testing
         #expect(choice.fill == look.fillHover, "a choice under the pointer stands on \(String(describing: choice.fill))")
         choice.show(chosen: true, words: "")
         #expect(choice.fill == look.fillChosen, "a chosen choice under the pointer is not on the chosen tile")
-        let line = Disclosure(ChatWords.alwaysKeeps, ink: ink)
+        let line = FoldLine(ChatWords.alwaysKeeps, ink: ink)
         #expect(line.wordsInk == look.textTertiary)
         Hover.put(over: line, true)
         #expect(line.wordsInk == look.textSecondary && line.words.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(look.textSecondary))
@@ -206,7 +206,7 @@ import Testing
     /// give it up dragged off; they act only let go over themselves, as a button does.
     @Test func aChoiceAndTheAlwaysLineShowTheirPressAndActOnRelease() throws {
         let ink = try ChatPaneTests.ink, look = ink.look, window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
-        let choice = ChoiceRow(label: "Blue", about: nil, multiple: false, ink: ink), line = Disclosure(ChatWords.alwaysKeeps, ink: ink)
+        let choice = ChoiceRow(label: "Blue", about: nil, multiple: false, ink: ink), line = FoldLine(ChatWords.alwaysKeeps, ink: ink)
         var acted = 0
         choice.onChoose = { acted += 1 }
         line.onToggle = { acted += 1 }

@@ -2,32 +2,6 @@ import Foundation
 import SailAPI
 import SailEvents
 
-/// The first frame of a connection: which server this is.
-struct Hello: Decodable {
-    let serverID: String
-
-    private enum CodingKeys: String, CodingKey {
-        case serverID = "server_id"
-    }
-}
-
-/// The replay is over: what follows is live.
-struct Live: Decodable { let cursor: Int }
-
-/// An agent's words as they come (WIRE.md section 4): `index` counts a turn's frames from 0.
-struct Words: Decodable {
-    let threadID: String
-    let turnID: String
-    let index: Int
-    let text: String
-
-    private enum CodingKeys: String, CodingKey {
-        case index, text
-        case threadID = "thread_id"
-        case turnID = "turn_id"
-    }
-}
-
 /// A `change` frame: the cursor it is, its type, the scope it names, and its whole object, read by what the type says it is.
 struct Change {
     let id: Cursor

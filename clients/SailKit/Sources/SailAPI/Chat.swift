@@ -46,14 +46,22 @@ public enum ChatAnswer: Encodable, Equatable, Sendable {
     case deny(String?)
     case answer([String: Given])
 
-    /// One question's answer: labels of its own choices, or the person's own words.
-    public struct Given: Encodable, Equatable, Sendable {
-        public let chosen: [String]
-        public let own: String?
+    /// One question's answer: labels of its own choices, or the person's own words; sent as WIRE.md
+    /// 4c says, `{ chosen: [label] }` or `{ own: text }`, never both.
+    public enum Given: Encodable, Equatable, Sendable {
+        case chosen([String])
+        case own(String)
 
-        public init(chosen: [String] = [], own: String? = nil) {
-            self.chosen = chosen
-            self.own = own
+        private enum CodingKeys: String, CodingKey {
+            case chosen, own
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var given = encoder.container(keyedBy: CodingKeys.self)
+            switch self {
+            case let .chosen(labels): try given.encode(labels, forKey: .chosen)
+            case let .own(words): try given.encode(words, forKey: .own)
+            }
         }
     }
 

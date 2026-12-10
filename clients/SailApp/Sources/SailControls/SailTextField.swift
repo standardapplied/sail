@@ -159,6 +159,16 @@ public final class SailTextField: NSView {
         userInterfaceLayoutDirection == .rightToLeft
     }
 
+    /// Its placeholder and lines aligned again, and its box placed, when it is turned to read the
+    /// other way after it was made.
+    override public var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+        didSet {
+            guard userInterfaceLayoutDirection != oldValue else { return }
+            repaint()
+            needsLayout = true
+        }
+    }
+
     /// Where the line under the box is drawn, from the box's edge, wrapped to the width.
     func lineRect(width: Double) -> NSRect? {
         guard let lineText else { return nil }

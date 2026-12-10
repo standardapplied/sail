@@ -225,14 +225,11 @@ import Testing
         #expect(Self.places(waiting).allSatisfy { Self.worked($0) == nil } && Self.places(waiting).last == Place.row)
     }
 
-    /// The line says the time from the person's message to the turn's end, as the ChatGPT app does.
-    @Test func theLineSaysHowLongTheTurnWorked() async throws {
-        let model = try await Self.model([("message", ["text": "go", "at": "2026-11-11T09:00:00.900Z"])], Self.ran("a"), Self.text("Done."), [("turn_ended", ["at": "2026-11-11T09:01:12.950Z", "duration_ms": 0])])
-        #expect(Self.worked(Self.places(model)[1])?.words == "Worked for 1m 12s")
-        let start = Date(timeIntervalSince1970: 0)
-        let said = [0, 39, 60, 72, 3599, 3600, 3780, 7322].map { ChatWords.worked(start, to: start.addingTimeInterval(Double($0))) }
-        #expect(said == ["Worked for 0s", "Worked for 39s", "Worked for 1m", "Worked for 1m 12s", "Worked for 59m 59s", "Worked for 1h", "Worked for 1h 3m", "Worked for 2h 2m"])
-        #expect(ChatWords.worked(start, to: start.addingTimeInterval(-5)) == "Worked for 0s")
+    /// The line says the time from the person's message to the turn's end and how many steps it
+    /// took, in the words a thread's folded work says (``ThreadWords/worked(steps:seconds:)``).
+    @Test func theLineSaysHowLongTheTurnWorkedAndItsSteps() async throws {
+        let model = try await Self.model([("message", ["text": "go", "at": "2026-11-11T09:00:00.900Z"])], Self.ran("a"), Self.ran("b"), Self.text("Done."), [("turn_ended", ["at": "2026-11-11T09:01:12.950Z", "duration_ms": 0])])
+        #expect(Self.worked(Self.places(model)[1])?.words == "Worked for 1 min, 2 steps")
     }
 
     /// A run's words: each kind in the order it first came, counted, a file once however often it

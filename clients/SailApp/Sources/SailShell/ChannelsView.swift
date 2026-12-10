@@ -6,20 +6,23 @@ import SailSession
 
 /// The Channels section, live from the app's ``SessionStore``: the sidebar of the person's channels
 /// and This Mac (``ChannelsSidebar``), the chosen channel's threads under its header
-/// (``ThreadsPane``), and beside them the room a thread opens in, which says to choose one while
-/// none is. The first channel is opened when the section is first shown, then the one chosen last
-/// this launch. Each part is drawn again only for what touched it: the sidebar for the person and
-/// their channels, the threads for them too and, with the header's members, for the channel's
-/// list, the header's word for the connection, the row chosen and the room after them for the open
-/// thread; an agent's words draw nothing here. The rows' times are said again every
-/// ``Look/Timing/ages`` while the section is shown and in its window. Its
-/// three columns are laid by arithmetic (``columns(_:sidebar:)``), so the threads keep their least
-/// width at the window's least size.
+/// (``ThreadsPane``), and beside them the thread chosen (``ThreadPane``), which says to choose one
+/// while none is. The first channel is opened when the section is first shown, then the one chosen
+/// last this launch. Each part is drawn again only for what touched it: the sidebar for the person
+/// and their channels, the threads for them too and, with the header's members, for the channel's
+/// list, the header's word for the connection, the row chosen for the open thread, and the thread
+/// for its own changes (``ThreadPane/changed(_:)``); an agent's words draw its speaking line alone.
+/// New Thread writes a new thread in the thread's place, and opens it once the channel holds it.
+/// The rows' times are said again every ``Look/Timing/ages`` while the section is shown and in its
+/// window. Its three columns are laid by arithmetic (``columns(_:sidebar:)``), so the threads and
+/// the thread keep their least widths at the window's least size.
 @MainActor
 public final class ChannelsView: NSView {
     /// The threads column: never under 260 pt; 400 pt where there is room, so its header keeps the
     /// connection's room beside a short name whole.
     package static let threadsWidth = (least: 260.0, standard: 400.0)
+    /// The least the section is laid in: the sidebar's, the threads' and the thread's leasts, so the channels stay in reach.
+    package static let least = SidePanel.width.least + threadsWidth.least + ThreadPane.least
     static let chooseAThread = "Choose a thread"
 
     /// How many times each part was drawn: what a test holds a change's reach to.
@@ -27,32 +30,39 @@ public final class ChannelsView: NSView {
         var sidebar = 0, threads = 0, header = 0
     }
 
-    /// The store of the person signed in; nil, no one is.
+    /// The store of the person signed in; nil, no one is. The thread open in the store it replaces opens again once this one has
+    /// read the person, when they are the same.
     var store: SessionStore? {
         didSet {
             guard store !== oldValue else { return }
             oldValue?.onChange = { _ in }
+            reopen = oldValue.flatMap { old in old.openThread.map { (person: old.me?.person.id, thread: $0) } }
             store?.onChange = { [weak self] changed in self?.changed(changed) }
+            pane.store = store
+            pane.clear()
             changed([.me, .threads, .connection])
         }
     }
+
+    /// The thread open in the store replaced, and whose it was, until the new one has read the person.
+    private var reopen: (person: String?, thread: String)?
 
     /// This Mac chosen in the sidebar.
     var onThisMac: @MainActor () -> Void = {}
     /// Sign In Again pressed where the server ended the store's sign-in.
     var onSignInAgain: @MainActor () -> Void = {}
     /// The time the rows' times are said as of.
-    var now: @MainActor () -> Date = { Date() }
+    var now: @MainActor () -> Date = { Date() } {
+        didSet { pane.now = now }
+    }
+
     var look: Look {
         didSet { relook() }
     }
 
     package let sidebar: ChannelsSidebar
     package let threads: ThreadsPane
-    /// The room a thread opens in, which says to choose one while none is, cut to its column and
-    /// centred under the header's band, level with what the threads' place says.
-    package let rest: EmptyState
-    private let room = NSView()
+    package let pane: ThreadPane
     package private(set) var draws = Draws()
     /// The channel chosen last this launch, kept across a store made again for a new sign-in; one
     /// not among the person's channels gives way to their first.
@@ -66,16 +76,23 @@ public final class ChannelsView: NSView {
         self.look = look
         sidebar = ChannelsSidebar(look: look, mono: mono)
         threads = ThreadsPane(look: look, mono: mono, titleFont: titleFont)
-        rest = EmptyState(icon: .chat, title: Self.chooseAThread, body: "", actions: [], look: look, titleFont: titleFont)
+        pane = ThreadPane(look: look, mono: mono, titleFont: titleFont)
         super.init(frame: .zero)
-        room.clipsToBounds = true
-        room.addSubview(rest)
-        for view in [sidebar, threads, room] as [NSView] {
+        pane.clipsToBounds = true
+        for view in [sidebar, threads, pane] as [NSView] {
             addSubview(view)
         }
         sidebar.onChoose = { [weak self] id in self?.choose(id) }
         sidebar.onThisMac = { [weak self] in self?.onThisMac() }
-        threads.onChoose = { [weak self] id in self?.store?.open(thread: id) }
+        threads.onChoose = { [weak self] key in
+            guard let self, case let .thread(id) = key else { return }
+            pane.clear()
+            store?.open(thread: id)
+        }
+        threads.onNewThread = { [weak self] in
+            guard let self, let chosen else { return }
+            pane.compose(in: chosen)
+        }
         threads.onMore = { [weak self] in
             guard let self, let store, let chosen else { return }
             if store.failed[.channel(chosen)] != nil { store.retry(.channel(chosen)) } else { store.more(channel: chosen) }
@@ -104,9 +121,24 @@ public final class ChannelsView: NSView {
     func shown() {
         openTheChosen()
         drawThreads()
+        pane.cameIntoSight()
         ages = Timer.scheduledTimer(withTimeInterval: Look.Timing.ages, repeats: true) { [weak self] timer in
             guard let self else { return timer.invalidate() }
             MainActor.assumeIsolated { self.drawThreads() }
+        }
+    }
+
+    /// Its window becoming key, which the thread is read in; watched only while it is in a window.
+    package private(set) var keyWatch: (any NSObjectProtocol)?
+
+    override public func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { ages = nil }
+        keyWatch.map(NotificationCenter.default.removeObserver)
+        keyWatch = window.map { window in
+            NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated { self?.pane.cameIntoSight() }
+            }
         }
     }
 
@@ -115,22 +147,20 @@ public final class ChannelsView: NSView {
         ages = nil
     }
 
-    override public func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if window == nil { ages = nil }
-    }
-
     /// What a change of the store's touched, drawn again. The person's read touches the threads'
     /// place too (its failure, no channel, the channel chosen), drawn here unless opening the
     /// chosen channel just drew it.
     package func changed(_ changed: SessionStore.Changed) {
         if changed.contains(.me) { drawSidebar() }
         let opened = changed.contains(.me) && openTheChosen()
-        if !opened, !changed.isDisjoint(with: [.me, .threads, .connection]) { drawThreads() }
-        if changed.contains(.thread) {
-            threads.choose(store?.openThread)
-            showTheRest()
+        if let reopen, let store, let person = store.me?.person.id {
+            self.reopen = nil
+            if person == reopen.person { store.open(thread: reopen.thread) }
         }
+        if !opened, !changed.isDisjoint(with: [.me, .threads, .connection]) { drawThreads() }
+        if changed.contains(.thread) { threads.choose(store?.openThread) }
+        if changed.contains(.threads) { openTheStarted() }
+        if !changed.isDisjoint(with: [.thread, .messages, .spoken, .connection]) || changed.isEmpty && pane.starting != nil { pane.changed(changed) }
         if !changed.isDisjoint(with: [.me, .threads, .connection]) { drawHeader() }
     }
 
@@ -146,9 +176,16 @@ public final class ChannelsView: NSView {
         return true
     }
 
-    /// Channel `id` chosen in the sidebar: opened, unless it is open.
+    /// Channel `id` chosen in the sidebar: opened, unless it is open; the thread shown is let go when another channel is chosen,
+    /// its read answered or not.
     private func choose(_ id: String) {
+        let before = chosen
         chosen = id
+        if case let .composing(channel, _) = pane.showing, channel != id { pane.clear() }
+        if let store, store.openThread != nil, id != before || store.thread.map({ $0.channelID != id }) == true {
+            pane.clear()
+            store.closeThread()
+        }
         openTheChosen()
     }
 
@@ -161,19 +198,20 @@ public final class ChannelsView: NSView {
     package func drawThreads() {
         draws.threads += 1
         threads.show(body, chosen: store?.openThread)
-        showTheRest()
     }
 
-    /// The room a thread opens in says to choose one while no thread of the list is chosen.
-    private func showTheRest() {
-        rest.isHidden = threads.list.chosen != nil
+    /// The thread the person started opened, once the channel holds it.
+    private func openTheStarted() {
+        guard let store, let starting = pane.starting, let thread = store.threads[starting.channel]?.first(where: { $0.clientID == starting.sent }) else { return }
+        pane.started(starting.sent)
+        store.open(thread: thread.id)
     }
 
     private func drawHeader() {
         draws.header += 1
         guard let store, let chosen, let me = store.me, let channel = me.channels.first(where: { $0.id == chosen }) else { return threads.show(nil) }
-        let members = ChannelMembers(store.members[chosen] ?? [], me: me.person.id) { store.name(of: $0, in: chosen) ?? SessionStore.someone }
-        threads.show(ThreadsPane.Head(id: chosen, name: channel.name, members: members, connection: ChannelConnection(store.connection)))
+        let members = store.members[chosen].map { ChannelMembers($0, me: me.person.id) { store.name(of: $0, in: chosen) ?? SessionStore.someone } } ?? .unknown
+        threads.show(ThreadsPane.Head(id: chosen, name: channel.name, members: members, connection: ChannelConnection(store.connection), starts: store.asks))
     }
 
     /// What the threads' place shows: the sign-in the server ended, the person's read failed or
@@ -190,17 +228,18 @@ public final class ChannelsView: NSView {
     private func relook() {
         sidebar.look = look
         threads.look = look
-        rest.look = look
+        pane.look = look
         needsDisplay = true
     }
 
     /// The three columns' widths in a card `width` wide: the sidebar as chosen, the threads their
-    /// standard width, the rest after them; narrower, the threads give way down to their least while
-    /// the rest keeps as much, then the rest goes, then the sidebar, so the threads keep their least.
+    /// standard width, the thread the rest; narrower, the sidebar gives way first, down to its least
+    /// at the section's least (``least``, which the window's own least keeps the card at), then the
+    /// threads down to theirs, so the threads and the thread keep their least widths.
     static func columns(_ width: Double, sidebar chosen: Double) -> (sidebar: Double, threads: Double, rest: Double) {
-        let sidebar = min(chosen, max(width - threadsWidth.least, 0))
+        let sidebar = min(chosen, max(width - threadsWidth.least - ThreadPane.least, 0))
         let room = width - sidebar
-        let threads = min(room, max(threadsWidth.least, min(threadsWidth.standard, room - threadsWidth.least)))
+        let threads = min(room, max(threadsWidth.least, min(threadsWidth.standard, room - ThreadPane.least)))
         return (sidebar, threads, room - threads)
     }
 
@@ -220,9 +259,7 @@ public final class ChannelsView: NSView {
         for (view, x, width) in frames {
             view.frame = reading(NSRect(x: x, y: 0, width: width, height: height))
         }
-        room.frame = reading(NSRect(x: widths.sidebar + widths.threads, y: 0, width: widths.rest, height: height))
-        let top = ChannelHeaderMeasure.height
-        Self.centre(rest, in: NSRect(x: 0, y: top, width: Double(room.bounds.width), height: max(Double(room.bounds.height) - top, 0)))
+        pane.frame = reading(NSRect(x: widths.sidebar + widths.threads, y: 0, width: widths.rest, height: height))
     }
 
     /// `rect`, measured from the leading edge, where it stands in the reading direction.

@@ -305,13 +305,18 @@ public struct RunPaint: Equatable, Sendable {
 /// a time a clock put ahead.
 public enum Ago {
     public static func said(_ seconds: Double) -> String {
-        let whole = Int(seconds.rounded(.down))
+        seconds.rounded(.down) < 1 ? "just now" : span(seconds) + " ago"
+    }
+
+    /// A length of time in those units, whole and rounded down: "39 s", "6 min", "1 h", "2 d"; none
+    /// under nought.
+    public static func span(_ seconds: Double) -> String {
+        let whole = max(0, Int(seconds.rounded(.down)))
         switch whole {
-        case ..<1: return "just now"
-        case ..<60: return "\(whole) s ago"
-        case ..<3600: return "\(whole / 60) min ago"
-        case ..<86400: return "\(whole / 3600) h ago"
-        default: return "\(whole / 86400) d ago"
+        case ..<60: return "\(whole) s"
+        case ..<3600: return "\(whole / 60) min"
+        case ..<86400: return "\(whole / 3600) h"
+        default: return "\(whole / 86400) d"
         }
     }
 }

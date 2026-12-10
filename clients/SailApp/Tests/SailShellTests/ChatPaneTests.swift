@@ -469,7 +469,8 @@ import Testing
             #expect(Double(row.frame.height) == ToolRow.height, "a row \(row.frame.height) pt tall")
             let chevron = Double(row.bounds.width) - ConversationMeasure.fold.chevron - Look.Space.s
             #expect(row.line.frame == row.bounds)
-            #expect(row.line.subviews.allSatisfy { Double($0.frame.maxX) <= chevron + 0.5 }, "\(row.line.words.stringValue.prefix(20)): a part runs under the chevron: \(row.line.subviews.map(\.frame))")
+            let inked = { (part: NSView) in Double(part.frame.maxX) - (part is NSTextField ? NSTextField.labelPadding : 0) }
+            #expect(row.line.subviews.allSatisfy { inked($0) <= chevron + 0.5 }, "\(row.line.words.stringValue.prefix(20)): a part runs under the chevron: \(row.line.subviews.map(\.frame))")
             let outside = row.line.subviews.filter { !row.line.bounds.contains($0.frame) }.map(\.frame)
             #expect(outside.isEmpty, "\(row.line.words.stringValue.prefix(20)): parts drawn outside the row at \(outside)")
         }
@@ -616,7 +617,7 @@ import Testing
     }
 
     /// Codex's turn of 6 December, ended 39 s after the message: what it did before its answer,
-    /// its first words and a run of three commands, is one line in both looks, "Worked for 39s", a
+    /// its first words and a run of three commands, is one line in both looks, "Worked for 39 s, 3 steps", a
     /// tool row tall, no icon, its words at its start, shut, the answer a row's gap under it. A click opens it: its first
     /// words under the line, the run under them still "Ran 3 commands"; a second click folds them,
     /// the line and the answer where they were, and the composer never moves.
@@ -649,8 +650,8 @@ import Testing
         }
         let shut = (line: try worked().frame, answer: try answer().frame, composer: view.composer.frame)
         let folded = try worked()
-        #expect(folded.line.words.stringValue == "Worked for 39s" && folded.line.chevron == false && folded.first == nil)
-        #expect(Double(folded.line.words.frame.minX) == 0, "the line's words stand off its start, where no icon is")
+        #expect(folded.line.words.stringValue == "Worked for 39 s, 3 steps" && folded.line.chevron == false && folded.first == nil)
+        #expect(Double(folded.line.words.frame.minX) + NSTextField.labelPadding == 0, "the line's words stand off its start, where no icon is")
         #expect(Double(shut.line.height) == ToolRow.height && Double(shut.answer.minY - shut.line.maxY) == ConversationMeasure.gap)
         #expect(words(try answer()) == "Added my name is chatgpt on a new line in hello.txt.")
         #expect(!view.rows.live.values.contains { $0 is RunRow || $0 is ToolRow }, "a step of the shut turn is drawn")
@@ -1408,7 +1409,7 @@ import Testing
         view.rows.jumpToLatest()
         #expect(view.rows.pinned && view.rows.jump.isHidden)
         #expect(abs(Double(clip.bounds.maxY) - Double(view.rows.document.frame.height)) < 1)
-        let cards = view.rows.live.values.compactMap { $0 as? SaidRow }
+        let cards = view.rows.live.values.compactMap { ($0 as? SaidRow)?.card }
         #expect(!cards.isEmpty && cards.allSatisfy { $0.box.frame.height > 0 }, "a row made again on the way back down was not laid out")
         view.stopFollowing()
     }
@@ -1500,7 +1501,8 @@ import Testing
         view.follow()
         #expect(await RunnerTabTests.until(30) { view.conversation.model.last == 405 })
         Self.settle(view)
-        let selected = try #require(view.rows.live.values.compactMap { $0 as? SaidRow }.first)
+        let saids = view.rows.live.values.compactMap { ($0 as? SaidRow)?.card }
+        let selected = try #require(saids.first)
         selected.text.setSelectedRange(NSRange(location: 0, length: 7))
         let made = view.rows.made, scroll = view.rows.scroll, clip = scroll.contentView, step = Double(clip.bounds.height)
         var answers = Set(view.rows.live.values.compactMap { $0 as? TextRow }.map(ObjectIdentifier.init))
@@ -1527,7 +1529,7 @@ import Testing
         for (index, row) in view.rows.live {
             switch (row, rows[index].kind) {
             case let (said as SaidRow, .said(words, _)):
-                #expect(said.text.string == words && said.text.selectedRange().length == 0, "row \(index) shows \(said.text.string), \(said.text.selectedRange().length) selected")
+                #expect(said.card.text.string == words && said.card.text.selectedRange().length == 0, "row \(index) shows \(said.card.text.string), \(said.card.text.selectedRange().length) selected")
             case let (tool as ToolRow, .tool(call)):
                 #expect(tool.line.words.stringValue == call.call.words, "row \(index) shows \(tool.line.words.stringValue)")
             case let (text as TextRow, .text(answer)):
@@ -1661,7 +1663,7 @@ import Testing
 
     /// The room over a message's first line's words and under its last's, inside its card: from
     /// the card's edges to where its font's ascender and descender reach on those lines.
-    static func room(around said: SaidRow) throws -> (over: Double, under: Double, lines: Int) {
+    static func room(around said: SaidCard) throws -> (over: Double, under: Double, lines: Int) {
         let layout = try #require(said.text.layoutManager), glyphs = layout.numberOfGlyphs
         let font = try #require(said.text.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
         func line(_ glyph: Int) -> (top: Double, baseline: Double) {
@@ -1681,14 +1683,14 @@ import Testing
         let ink = try Self.ink, long = String(repeating: "Which berths are free tonight, and which are held? ", count: 8)
         let padding = ConversationMeasure.saidPadding.y + TextSetting.interface(.body).drop
         for words in ["What time is it?", "delete the hello.txt", long] {
-            let said = SaidRow(ink: ink)
+            let said = SaidCard(ink: ink)
             said.say(words)
             _ = said.fit(600)
             let room = try Self.room(around: said)
             #expect((room.lines > 1) == (words == long), "“\(words.prefix(20))” takes \(room.lines) lines")
             #expect(abs(room.over - room.under) < 0.5 && abs(room.over - padding) < 0.5, "“\(words.prefix(20))”: \(room.over) pt over its words, \(room.under) under, against \(padding)")
         }
-        let plain = SaidRow(ink: ink), carrying = SaidRow(ink: ink)
+        let plain = SaidCard(ink: ink), carrying = SaidCard(ink: ink)
         plain.say("Check it against this survey.")
         carrying.say("Check it against this survey.", carrying: ["/home/dev/.sail/drops/s7/2-survey.pdf"])
         _ = (plain.fit(600), carrying.fit(600))
@@ -1708,7 +1710,7 @@ import Testing
         try desk.append("message", to: Self.five, ["text": "Yes"])
         #expect(await RunnerTabTests.until { view.conversation.model.last == 7 })
         Self.settle(view)
-        let said = view.rows.live.sorted { $0.key < $1.key }.compactMap { $0.value as? SaidRow }.suffix(2)
+        let said = view.rows.live.sorted { $0.key < $1.key }.compactMap { ($0.value as? SaidRow)?.card }.suffix(2)
         let (long, short) = try (#require(said.first), #require(said.last))
         let column = 760.0, trailing = 700 + column / 2
         #expect(abs(Self.edges(of: long.box, in: view).upperBound - trailing) < 0.5 && abs(Self.edges(of: short.box, in: view).upperBound - trailing) < 0.5)

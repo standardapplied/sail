@@ -744,6 +744,13 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// less a 28 pt title bar. So `minSize` is this less that row, and the drive and the tests read
     /// this alone.
     public static let leastFrame = NSSize(width: 480, height: 610)
+    /// The least frame while the rail offers Channels: wide enough for the rail, the card's edges and
+    /// the section's least (``ChannelsView/least``), the threads and the thread side by side.
+    package static let channelsLeastFrame = NSSize(width: max(Double(leastFrame.width), Rail.width + 2 * Look.cardMargin + ChannelsView.least), height: Double(leastFrame.height))
+    /// The least frame this window takes.
+    package var least: NSSize {
+        rail.items.contains(.channels) ? Self.channelsLeastFrame : Self.leastFrame
+    }
     /// The unified toolbar's row: the title row less a plain title bar.
     static var toolbarRow: Double {
         titleRow - Double(NSWindow.frameRect(forContentRect: .zero, styleMask: [.titled]).height)
@@ -892,7 +899,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func compose() {
         window.title = Self.title
-        window.minSize = NSSize(width: Self.leastFrame.width, height: Self.leastFrame.height - Self.toolbarRow)
+        window.minSize = NSSize(width: least.width, height: least.height - Self.toolbarRow)
         window.delegate = self
         window.isReleasedWhenClosed = false
         editorWatch.watch(window)

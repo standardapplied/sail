@@ -19,7 +19,13 @@ extension GalleryEntry {
         let locked = ThreadHeaderFacts(title: "Q4 pricing for Acme", restricted: true, parts: ThreadPart.offered(owner: true))
         let long = ThreadHeaderFacts(title: longThread, restricted: true, parts: ThreadPart.offered(owner: true))
         func bar(_ label: String, _ facts: ThreadHeaderFacts, _ state: ThreadState = .quiet, chosen: ThreadPart = .conversation, pose: Pose = Pose(), put: @escaping @MainActor (ThreadHeader) -> Void = { _ in }) -> Specimen {
-            threadHeader(label, facts, state, chosen: chosen, look: look, pose: pose, put: put)
+            let header = ThreadHeader(facts, state: state, chosen: chosen, look: look) { _ in }
+            let size = NSSize(width: pose.width ?? threadWide, height: ThreadHeaderMeasure.height)
+            header.frame = NSRect(origin: .zero, size: size)
+            return Specimen(label: label, view: header, size: size, rightToLeft: pose.rightToLeft) { _ in
+                header.layoutSubtreeIfNeeded()
+                put(header)
+            }
         }
         let least = ThreadHeader(long, state: .needsYou, look: look) { _ in }.least
         return [
@@ -43,17 +49,5 @@ extension GalleryEntry {
             bar("right to left, narrow", long, .working, pose: Pose(width: threadNarrow, rightToLeft: true)),
             bar("right to left, least", long, .needsYou, pose: Pose(width: least, rightToLeft: true)),
         ]
-    }
-
-    static func threadHeader(
-        _ label: String, _ facts: ThreadHeaderFacts, _ state: ThreadState, chosen: ThreadPart, look: Look, pose: Pose, put: @escaping @MainActor (ThreadHeader) -> Void
-    ) -> Specimen {
-        let header = ThreadHeader(facts, state: state, chosen: chosen, look: look) { _ in }
-        let size = NSSize(width: pose.width ?? threadWide, height: ThreadHeaderMeasure.height)
-        header.frame = NSRect(origin: .zero, size: size)
-        return Specimen(label: label, view: header, size: size, rightToLeft: pose.rightToLeft) { _ in
-            header.layoutSubtreeIfNeeded()
-            put(header)
-        }
     }
 }

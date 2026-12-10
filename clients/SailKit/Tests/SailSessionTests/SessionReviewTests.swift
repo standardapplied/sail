@@ -74,7 +74,7 @@ import Testing
         try await bench.open(thread: threadID)
         let post = try #require(bench.store.post("Ready."))
         try await bench.asked("POST /v1/threads/\(threadID)/messages").reply(.failure(.unreachable("gone")))
-        let start = bench.store.startThread(in: channelID, text: "Ready to ship.")
+        let start = try #require(bench.store.startThread(in: channelID, text: "Ready to ship."))
         try await bench.asked("POST /v1/channels/\(channelID)/threads").reply(.failure(.unreachable("gone")))
         await bench.until { bench.store.pending.count == 2 && bench.store.pending.allSatisfy { $0.failed != nil } }
         try await breakStream(bench, stream)
@@ -215,7 +215,7 @@ import Testing
         let stream = try await bench.launch()
         bench.store.open(channel: channelID)
         let list = try await bench.asked("GET /v1/channels/\(channelID)/threads?limit=50")
-        let id = bench.store.startThread(in: channelID, text: "Ready to ship.")
+        let id = try #require(bench.store.startThread(in: channelID, text: "Ready to ship."))
         try await bench.asked("POST /v1/channels/\(channelID)/threads").answer(try Wire.answer("thread-created", seq: 5) { $0 = started(id, $0) })
         await bench.until { bench.store.running == 2 }
         #expect(bench.store.starting(in: channelID).map(\.clientID) == [id])

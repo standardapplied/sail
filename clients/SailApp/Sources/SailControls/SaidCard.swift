@@ -2,32 +2,12 @@ import AppKit
 import SailChat
 import SailLook
 
-/// One row of the conversation as it is drawn: made for its kind, shown again in place as the row
-/// changes.
-@MainActor
-open class RowView: Fitted {
-    /// Shows `row` now, false when it is no longer a row this view draws.
-    open func show(_ row: ChatModel.Row) -> Bool {
-        false
-    }
-
-    /// Made over whole to show `row`, another row of its kind, as a view let go is: false, nothing
-    /// changed, when it cannot.
-    open func madeOver(as _: ChatModel.Row) -> Bool {
-        false
-    }
-
-    /// Shows what it depends on beyond its row as the chat stands now: true when its height changed.
-    open func refresh() -> Bool {
-        false
-    }
-}
-
 /// The person's message: its words as typed, in a quiet 6 pt card on the right, at most 80% of the
 /// column, and under them a chip for each file it carried, by the name it is stored under. Its
-/// words stand in the middle of the card, as much room over them as under.
+/// words stand in the middle of the card, as much room over them as under. It knows no chat's
+/// model: the chat's row (``SaidRow`` in the shell) and a thread's (``MessageRow``) give it words.
 @MainActor
-package final class SaidRow: RowView {
+package final class SaidCard: Fitted {
     private static let setting = TextSetting.interface(.body)
     package let text: MessageText
     /// The card behind the words.
@@ -55,18 +35,6 @@ package final class SaidRow: RowView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         nil
-    }
-
-    override package func show(_ row: ChatModel.Row) -> Bool {
-        guard case let .said(words, attachments) = row.kind else { return false }
-        say(words, carrying: attachments)
-        return true
-    }
-
-    override package func madeOver(as row: ChatModel.Row) -> Bool {
-        guard show(row) else { return false }
-        text.setSelectedRange(NSRange(location: 0, length: 0))
-        return true
     }
 
     package func say(_ words: String, carrying attachments: [String] = []) {

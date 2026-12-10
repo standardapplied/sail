@@ -15,8 +15,11 @@ import SailWorkbench
 /// ticket for a session the door no longer holds is refused as the API refused one. A workspace's
 /// sessions are the door's own listing. A step can put a proxy's 502 in front of one route. The
 /// channels' calls are answered by the recorded examples of the wire (``wire``), a channel's first
-/// two pages of threads by its recorded two pages, each asked a page of 50; its one stream is the
-/// steps' to write recorded frames to and to end. No other answer is written here.
+/// two pages of threads by its recorded two pages, each asked a page of 50, the person as the one
+/// the recorded threads are owned by and asked of; a step answers other routes with other recorded
+/// examples (``answerWire(_:)``); its one stream is the steps' to write recorded frames to and to
+/// end. A command that names what it makes (`client_id`) is answered under that name, as the
+/// server answers it. No other answer is written here.
 actor GoldenDesk: Transport {
     static let shared = GoldenDesk()
     static let door = try? FakeRunnerDoor(person: "uday")
@@ -35,6 +38,9 @@ actor GoldenDesk: Transport {
     /// how many requests were asked before it ended.
     private var ended: (refusal: HTTPResponse, asked: Int)?
     private var heldAnswers: [String: [CheckedContinuation<Void, Never>]] = [:]
+    /// The refusal every channels' call is answered with once their session ended, and how many requests were asked before it
+    /// ended; nil, none ended.
+    private var channelsEnded: (refusal: HTTPResponse, asked: Int)?
     /// The channels' stream open now, which the steps write to; nil, none is.
     private var stream: AsyncThrowingStream<[UInt8], any Error>.Continuation?
 
@@ -44,6 +50,7 @@ actor GoldenDesk: Transport {
         return [
             ("GET /v1/me", "me"), ("GET \(channel)/threads?limit=50", "channel-threads-first-page"), ("GET \(channel)/threads?before=MjU&limit=50", "channel-threads-next-page"),
             ("GET \(channel)/members", "channel-members"), ("GET \(thread)", "thread"), ("GET \(thread)/messages?limit=50", "thread-messages"),
+            ("POST \(thread)/messages", "message-posted"), ("POST \(channel)/threads", "thread-created"),
         ]
     }()
 
@@ -67,9 +74,35 @@ actor GoldenDesk: Transport {
             answers["\(exchange.method) \(exchange.path)"] = HTTPResponse(status: exchange.status, headers: exchange.headers, body: exchange.body)
         }
         for (route, name) in Self.wire {
-            guard let exchange = try? Exchange(name, in: "wire") else { continue }
+            guard var exchange = try? Exchange(name, in: "wire") else { continue }
+            if name == "me" { exchange = (try? exchange.altered(at: ["person"], to: ["id": Self.owner, "name": "Ada Lovelace"])) ?? exchange }
             answers[route] = HTTPResponse(status: exchange.status, headers: exchange.headers, body: exchange.body)
         }
+    }
+
+    /// The person the recorded threads are owned by, and whom their agent asks.
+    static let owner = "fde_00000000000000000000000000000001"
+
+    /// From now on a route is answered as a recorded example of the wire says, as `answer` names it.
+    func answerWire(_ answer: Step.WireAnswer) throws {
+        var exchange = try Exchange(answer.name, in: answer.folder ?? "wire")
+        if let upTo = answer.upTo, let page = try JSONSerialization.jsonObject(with: exchange.body) as? [String: Any], let messages = page["messages"] as? [[String: Any]] {
+            exchange = try exchange.altered(at: ["messages"], to: messages.filter { ($0["seq"] as? Int ?? 0) <= upTo })
+        }
+        for (field, value) in answer.fields ?? [:] {
+            exchange = try exchange.altered(at: [field], to: value)
+        }
+        let headers = answer.seq.map { exchange.headers.merging(["seq": String($0)]) { $1 } } ?? exchange.headers
+        answers[answer.route] = HTTPResponse(status: exchange.status, headers: headers, body: exchange.body)
+        held[answer.route] = .zero
+    }
+
+    /// `response` under the `client_id` `request` named, where both name one.
+    private static func named(_ response: HTTPResponse, as request: HTTPRequest) -> HTTPResponse {
+        guard let body = request.body, let asked = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["client_id"],
+              var answered = try? JSONSerialization.jsonObject(with: response.body) as? [String: Any], answered["client_id"] != nil else { return response }
+        answered["client_id"] = asked
+        return HTTPResponse(status: response.status, headers: response.headers, body: (try? JSONSerialization.data(withJSONObject: answered)) ?? response.body)
     }
 
     /// From now on `route` is answered as the golden `name` was, `after` it was asked: a call
@@ -218,6 +251,19 @@ actor GoldenDesk: Transport {
         held["GET /v1/projects/\(project)/workspaces"] = .zero
     }
 
+    /// From now on the channels' calls (the person, a channel, a thread) are refused as their session ended, the rest answered as
+    /// before: the server ended the sign-in the channels' store asks under.
+    func endChannelsSession() throws {
+        let refusal = try Exchange("refusal-invalid-bearer-token")
+        channelsEnded = (HTTPResponse(status: refusal.status, headers: refusal.headers, body: refusal.body), asked.count)
+    }
+
+    /// How many of the channels' commands (a post, a new thread, an answer, a stop, a read mark) were asked since their session
+    /// ended; nil, none ended.
+    func channelsWrittenSinceTheEnd() -> Int? {
+        channelsEnded.map { since in asked[since.asked...].count { $0.method == .post && ["/v1/channels/", "/v1/threads/"].contains(where: $0.path.hasPrefix) } }
+    }
+
     /// From now on every call asked with a session is refused as ended; false, answered again.
     func endSession(_ ends: Bool) throws {
         let refusal = try Exchange("refusal-invalid-bearer-token")
@@ -241,12 +287,16 @@ actor GoldenDesk: Transport {
         if holding.contains(request.route) { await withCheckedContinuation { heldAnswers[request.route, default: []].append($0) } }
         defer { answered.append(request.route) }
         if let ended, request.headers["Authorization"] != nil { return ended.refusal }
+        if let channelsEnded, request.path == "/v1/me" || ["/v1/channels/", "/v1/threads/"].contains(where: request.path.hasPrefix) { return channelsEnded.refusal }
         guard request.route != failing else { throw unreached ? SailError.unreachable("Could not connect to the server.") : SailError.unexpected(route: request.route, status: 502) }
         if Self.chats.serves(request) { return try await Self.chats.send(request) }
         if request.method == .get, request.path.hasSuffix("/sessions"), let door = Self.door {
             return HTTPResponse(status: 200, headers: [:], body: Self.encoded(door.listing))
         }
-        guard let answer = answers[request.route] ?? answers[Self.withoutSignIns(request.route)] else { throw .unreachable("no golden answers \(request.route)") }
+        guard let found = answers[request.route] ?? answers[Self.withoutSignIns(request.route)] ?? request.route.removingPercentEncoding.flatMap({ answers[$0] }) else {
+            throw .unreachable("no golden answers \(request.route)")
+        }
+        let answer = request.method == .post ? Self.named(found, as: request) : found
         guard request.route == "POST /v1/terminal/tickets", answer.status == 201, let door = Self.door else { return answer }
         return door.ticket(answering: request, as: answer)
     }
@@ -617,7 +667,7 @@ extension Driver {
             let list = await waitUntil(step.seconds ?? 5) { (shell.window.firstResponder === pane.project.list) == held }
             return (list, "first responder \(String(describing: shell.window.firstResponder.map { type(of: $0) }))")
         }
-        if let size = step.window ?? (step.leastWindow == true ? [Double(ShellApp.leastFrame.width), Double(ShellApp.leastFrame.height)] : nil), size.count == 2 {
+        if let size = step.window ?? (step.leastWindow == true ? [Double(shell.least.width), Double(shell.least.height)] : nil), size.count == 2 {
             let frame = shell.window.frame
             layoutBeforeResize = workspacesLayout
             shell.window.setFrame(NSRect(x: frame.minX, y: frame.maxY - size[1], width: size[0], height: size[1]), display: true)

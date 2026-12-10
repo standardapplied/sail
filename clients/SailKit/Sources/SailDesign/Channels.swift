@@ -93,11 +93,17 @@ public struct ChannelMembers: Equatable, Sendable {
 
     public let people: [Person]
     public let agents: [String]
+    /// Whether they were read: until they are, nothing is counted.
+    public let known: Bool
 
-    public init(people: [Person], agents: [String] = []) {
+    public init(people: [Person], agents: [String] = [], known: Bool = true) {
         self.people = people
         self.agents = agents
+        self.known = known
     }
+
+    /// A channel's members not read yet, or whose read failed.
+    public static let unknown = Self(people: [], known: false)
 
     /// `members` as `me` sees them, a person an agent acts for named by `name`.
     public init(_ members: [Member], me: String, name: (String) -> String) {
@@ -106,15 +112,16 @@ public struct ChannelMembers: Equatable, Sendable {
         let others = people.filter { $0.id != me }.map(\.name).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         self.people = people.filter { $0.id == me }.map { Person(name: $0.name, you: true) } + others.map { Person(name: $0) }
         agents = present.filter { $0.kind == .known(.agent) }.map { agent in agent.forPerson.map { ChannelWords.agent(agent.name, for: name($0)) } ?? agent.name }
+        known = true
     }
 
     public var count: Int {
         people.count
     }
 
-    /// The count as its button says it.
+    /// The count as its button says it; nothing until they are known.
     public var said: String {
-        String(count)
+        known ? String(count) : ""
     }
 }
 

@@ -1,5 +1,6 @@
 import AppKit
 import SailAPI
+import SailChat
 @testable import SailControls
 import SailKitTestSupport
 import SailLook
@@ -63,27 +64,30 @@ import Testing
     @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
     func nothingInANarrowHeaderOverlaps(_ direction: NSUserInterfaceLayoutDirection) throws {
         let states: [ThreadState] = [.quiet, .working, .needsYou, .waiting(on: "Maximiliana"), .paused, .done]
-        let rightToLeft = direction == .rightToLeft
-        for facts in [Self.owner, ThreadHeaderFacts(title: Self.long, restricted: true)] {
-            let least = Self.header(facts).least
-            for width in stride(from: least.rounded(.up), through: 700, by: 3) {
-                for state in states {
-                    let header = Self.header(facts, state: state, width: width, direction: direction), said = "\(width) pt \(direction) \(state) \(facts.switches)"
-                    let shown = [("title", header.title), ("lock", header.lock), ("state", header.stateLabel), ("switch", header.parts)].compactMap { name, view in view.flatMap { $0.isHidden ? nil : (name, $0 as NSView) } }
-                    for (index, (name, view)) in shown.enumerated() {
-                        #expect(header.bounds.contains(view.frame), "\(said): \(name) \(view.frame) leaves the bar")
-                        for (other, beside) in shown.dropFirst(index + 1) {
-                            #expect(view.frame.intersection(beside.frame).width < 0.5, "\(said): \(name) \(view.frame) overlaps \(other) \(beside.frame)")
-                        }
-                    }
-                    #expect(Double(header.title.frame.width) >= min(ThreadHeaderMeasure.titleLeast, Double(header.title.cell?.cellSize.width ?? 0)) - 0.5, "\(said): the title is \(header.title.frame.width) pt")
-                    let lock = try #require(header.lock), gap = rightToLeft ? header.title.frame.minX - lock.frame.maxX : lock.frame.minX - header.title.frame.maxX
-                    #expect(near(gap, ThreadHeaderMeasure.lockGap), "\(said): the lock stands \(gap) pt from the title")
-                    if let parts = header.parts {
-                        #expect(near(rightToLeft ? parts.frame.minX : parts.frame.maxX, rightToLeft ? ThreadHeaderMeasure.trailing : width - ThreadHeaderMeasure.trailing) && near(parts.frame.width, parts.fittingSize.width), "\(said): the switch at \(parts.frame)")
-                    }
-                }
+        let headers = [Self.owner, ThreadHeaderFacts(title: Self.long, restricted: true)].flatMap { facts in
+            stride(from: Self.header(facts).least.rounded(.up), through: 700, by: 3).flatMap { width in states.map { (facts, width, $0) } }
+        }
+        for (facts, width, state) in headers {
+            try Self.holdsTogether(Self.header(facts, state: state, width: width, direction: direction), said: "\(width) pt \(direction) \(state) \(facts.switches)")
+        }
+    }
+
+    /// Nothing in `header` overlaps or leaves its bar, its title keeps its least, its lock follows
+    /// the title and its switch stands at the trailing inset, whole.
+    static func holdsTogether(_ header: ThreadHeader, said: String) throws {
+        let rightToLeft = header.userInterfaceLayoutDirection == .rightToLeft, width = Double(header.bounds.width)
+        let shown = [("title", header.title), ("lock", header.lock), ("state", header.stateLabel), ("switch", header.parts)].compactMap { name, view in view.flatMap { $0.isHidden ? nil : (name, $0 as NSView) } }
+        for (index, (name, view)) in shown.enumerated() {
+            #expect(header.bounds.contains(view.frame), "\(said): \(name) \(view.frame) leaves the bar")
+            for (other, beside) in shown.dropFirst(index + 1) {
+                #expect(view.frame.intersection(beside.frame).width < 0.5, "\(said): \(name) \(view.frame) overlaps \(other) \(beside.frame)")
             }
+        }
+        #expect(Double(header.title.frame.width) >= min(ThreadHeaderMeasure.titleLeast, Double(header.title.cell?.cellSize.width ?? 0)) - 0.5, "\(said): the title is \(header.title.frame.width) pt")
+        let lock = try #require(header.lock), gap = rightToLeft ? header.title.frame.minX - lock.frame.maxX : lock.frame.minX - header.title.frame.maxX
+        #expect(near(gap, ThreadHeaderMeasure.lockGap), "\(said): the lock stands \(gap) pt from the title")
+        if let parts = header.parts {
+            #expect(near(rightToLeft ? parts.frame.minX : parts.frame.maxX, rightToLeft ? ThreadHeaderMeasure.trailing : width - ThreadHeaderMeasure.trailing) && near(parts.frame.width, parts.fittingSize.width), "\(said): the switch at \(parts.frame)")
         }
     }
 
@@ -118,6 +122,22 @@ import Testing
         #expect(try Self.row(.said(by: Self.claude, at: "10:44", text: "Done", grouped: false)).working == nil)
     }
 
+    /// An agent speaking under its own message before shows its working mark at the trailing end of
+    /// its first line, its word on hover; its words keep that room, as the message that lands in its
+    /// place does, so the row is as tall before and after; right to left, at the left.
+    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
+    func aGroupedAgentSpeakingIsMarkedWorking(_ direction: NSUserInterfaceLayoutDirection) throws {
+        let text = String(repeating: "The upload test fails when the second chunk lands first. ", count: 4)
+        let speaking = try Self.row(.speaking(by: "Claude, for Ada", text: text, grouped: true), direction: direction)
+        let landed = try Self.row(.said(by: Self.claude, at: "10:44", text: text, grouped: true), direction: direction)
+        let working = try #require(speaking.working), words = try #require(speaking.words), said = try #require(landed.words)
+        #expect(!working.isHidden && working.state == .working && working.tip == "Working")
+        let end = direction == .rightToLeft ? Double(working.frame.minX) : 520 - Double(working.frame.maxX)
+        #expect(near(end, 0) && working.frame.minY >= 0 && working.frame.maxY <= MessageRowMeasure.author.lineHeight + 4, "the mark stands at \(working.frame)")
+        #expect(!working.frame.intersects(NSRect(x: words.frame.minX, y: words.frame.minY, width: words.frame.width, height: words.frame.height)) || words.frame.width < 520, "the mark lies over the words")
+        #expect(near(speaking.frame.height, landed.frame.height) && near(words.frame, said.frame), "the row is \(speaking.frame.height) pt speaking and \(landed.frame.height) pt once its message lands")
+    }
+
     /// The person's own message is the chat's card at the trailing side, dimmed until the server
     /// has it; refused, its reason and Try Again stand under it, at the trailing side too, and Try
     /// Again is the row's to pass on; right to left, all of it at the left.
@@ -140,29 +160,124 @@ import Testing
         #expect(tried == 1)
     }
 
-    /// Folded work is one line saying it, its chevron shut; open, its steps' lines under it,
-    /// indented; a release on the line is the row's to pass on, one under it is not.
+    /// Folded work is one line that opens in place (``FoldLine``) saying it, its chevron shut; open,
+    /// its steps' lines under it, indented. The line answers the pointer: one step brighter under
+    /// it, one more while a press is held, and a release over it is the row's to pass on; one
+    /// dragged off, or under it, is not.
     @Test func foldedWorkOpensToItsSteps() throws {
         let shut = try Self.row(.steps(MessageFacts.Steps(count: 14, worked: 372)))
-        #expect(shut.steps.count == 1 && shut.steps[0].words.stringValue == "Worked for 6 min, 14 steps" && shut.steps[0].chevron == false)
-        #expect(near(shut.frame.height, ConversationMeasure.listedRow))
+        let line = try #require(shut.fold)
+        #expect(line.words.string == "Worked for 6 min, 14 steps" && !line.open && shut.steps.isEmpty && near(shut.frame.height, line.frame.height))
         let open = try Self.row(.steps(MessageFacts.Steps(count: 2, worked: 40, open: true, lines: [.init("Read", target: "A.swift"), .init("Ran", target: "swift test", meta: "failed", failed: true)])))
-        #expect(open.steps.map(\.words.stringValue) == ["Worked for 40 s, 2 steps", "Read", "Ran"] && open.steps[0].chevron == true && open.steps[2].meta.stringValue == "failed")
-        #expect(open.steps.dropFirst().allSatisfy { near($0.frame.minX, ConversationMeasure.listIndent) })
-        #expect(near(open.frame.height, 3 * ConversationMeasure.listedRow + 2 * ConversationMeasure.listedGap))
+        let opened = try #require(open.fold)
+        #expect(opened.words.string == "Worked for 40 s, 2 steps" && opened.open && open.steps.map(\.words.stringValue) == ["Read", "Ran"] && open.steps[1].meta.stringValue == "failed")
+        #expect(open.steps.allSatisfy { near($0.frame.minX, ConversationMeasure.listIndent) })
+        #expect(near(open.frame.height, Double(opened.frame.height) + 2 * (ConversationMeasure.listedGap + ConversationMeasure.listedRow)))
         let window = TestWindow(contentRect: open.frame, styleMask: [.borderless], backing: .buffered, defer: true)
         window.contentView = open
-        var opened = 0
-        open.onSteps = { opened += 1 }
-        open.mouseUp(with: try Self.mouse(at: NSPoint(x: 100, y: ConversationMeasure.listedRow / 2), in: open))
-        #expect(opened == 1)
-        open.mouseUp(with: try Self.mouse(at: NSPoint(x: 100, y: ConversationMeasure.listedRow + 10), in: open))
-        #expect(opened == 1, "a release on a step's line opened the work")
+        var toggled = 0
+        open.onSteps = { toggled += 1 }
+        let look = Look.light
+        #expect(opened.wordsInk == look.textTertiary)
+        Hover.put(over: opened, true)
+        #expect(opened.wordsInk == look.textSecondary, "the line under the pointer is not one step brighter")
+        let middle = NSPoint(x: opened.bounds.midX, y: opened.bounds.midY), off = NSPoint(x: opened.bounds.midX, y: Double(opened.bounds.maxY) + 20)
+        opened.mouseDown(with: try Self.mouse(.leftMouseDown, at: middle, in: opened))
+        #expect(opened.wordsInk == look.text && toggled == 0, "a press held is not drawn, or opened the work")
+        opened.mouseDragged(with: try Self.mouse(.leftMouseDragged, at: off, in: opened))
+        opened.mouseUp(with: try Self.mouse(.leftMouseUp, at: off, in: opened))
+        #expect(toggled == 0 && opened.wordsInk == look.textSecondary, "a press let go off the line opened the work")
+        opened.mouseDown(with: try Self.mouse(.leftMouseDown, at: middle, in: opened))
+        opened.mouseUp(with: try Self.mouse(.leftMouseUp, at: middle, in: opened))
+        #expect(toggled == 1)
+        #expect(open.hitTest(NSPoint(x: 100, y: Double(open.steps[0].frame.midY))) !== opened, "a step's line under the work's takes its click")
     }
 
-    static func mouse(at point: NSPoint, in view: NSView) throws -> NSEvent {
+    /// Right to left, folded work's line has its chevron at the right and its words end before it,
+    /// aligned right; its steps stand from the right, indented.
+    @Test func foldedWorkIsMirroredRightToLeft() throws {
+        let row = try Self.row(.steps(MessageFacts.Steps(count: 2, worked: 40, open: true, lines: [.init("Read", target: "A.swift")])), direction: .rightToLeft)
+        let fold = try #require(row.fold), side = ConversationMeasure.fold.chevron, width = 520.0
+        let backdrop = Backdrop(NSColor(Tint(Look.light.surface)), holding: row)
+        let tall = Double(fold.frame.height)
+        #expect(backdrop.ink(in: NSRect(x: width - side, y: 0, width: side, height: tall), darkerThan: 700) != nil, "no chevron at the right")
+        #expect(backdrop.ink(in: NSRect(x: 0, y: 0, width: side, height: tall), darkerThan: 700) == nil, "ink at the left of the line")
+        let paragraph = fold.words.textStorage?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        #expect(paragraph?.alignment == .right && near(Double(row.steps[0].frame.maxX), width - ConversationMeasure.listIndent))
+    }
+
+    static func stepLine(_ direction: NSUserInterfaceLayoutDirection, icon: Bool = false, width: Double = 300) throws -> StepLine {
+        let line = StepLine(ink: ChatInk(look: .light, mono: try ControlsTests.mono()))
+        line.show(icon: icon ? NSImage(size: NSSize(width: ConversationMeasure.stepIcon, height: ConversationMeasure.stepIcon)) : nil, words: "Ran", target: "swift test", meta: "failed", failed: true)
+        line.chevron = false
+        line.userInterfaceLayoutDirection = direction
+        line.frame = NSRect(x: 0, y: 0, width: width, height: ConversationMeasure.listedRow)
+        return line
+    }
+
+    /// A step's line laid out at its width sets its parts' frames and nothing else a layout pass
+    /// must not change: its words' alignment follows its direction when that is set, never in `fit`.
+    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
+    func aStepLinesFitWritesOnlyFrames(_ direction: NSUserInterfaceLayoutDirection) throws {
+        let line = try Self.stepLine(direction)
+        let said = { [line.words, line.target, line.meta].map { "\($0.alignment.rawValue) \($0.stringValue) \(String(describing: $0.font)) \(String(describing: $0.textColor)) \($0.lineBreakMode.rawValue)" } }
+        let before = said()
+        _ = line.fit(300)
+        #expect(said() == before, "fit wrote a label's text, font, ink or alignment")
+        #expect([line.words, line.target, line.meta].allSatisfy { $0.alignment == (direction == .rightToLeft ? .right : .left) })
+    }
+
+    /// A step's words start where the column, or its icon's gap, does, and its target a group's gap
+    /// after them: the label's own padding is taken off its frame; right to left, they end there.
+    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft], [false, true])
+    func aStepsWordsStartAtTheColumn(_ direction: NSUserInterfaceLayoutDirection, icon: Bool) throws {
+        let line = try Self.stepLine(direction, icon: icon)
+        _ = line.fit(300)
+        let lead = icon ? ConversationMeasure.stepIcon + Look.Space.s : 0, padding = NSTextField.labelPadding
+        let start = direction == .rightToLeft ? 300 - Double(line.words.frame.maxX) + padding : Double(line.words.frame.minX) + padding
+        #expect(near(start, lead), "the words start \(start) pt in, not \(lead)")
+        let said = { (label: NSTextField) in Double(label.fittingSize.width) - 2 * padding }
+        let rightToLeft = direction == .rightToLeft
+        let wordsEnd = rightToLeft ? Double(line.words.frame.maxX) - padding - said(line.words) : Double(line.words.frame.minX) + padding + said(line.words)
+        let targetStart = rightToLeft ? Double(line.target.frame.maxX) - padding : Double(line.target.frame.minX) + padding
+        let gap = rightToLeft ? wordsEnd - targetStart : targetStart - wordsEnd
+        #expect(abs(gap - Look.Space.s) < 0.5, "its target stands \(gap) pt after its words")
+    }
+
+    /// Right to left, a step's line that opens has its chevron at the left and its words, target
+    /// and meta mirrored: the words at the right, the meta before the chevron's room.
+    @Test func aStepLineIsMirroredRightToLeft() throws {
+        let line = try Self.stepLine(.rightToLeft)
+        _ = line.fit(300)
+        let backdrop = Backdrop(NSColor(Tint(Look.light.surface)), holding: line)
+        let room = ConversationMeasure.fold.chevron + Look.Space.s
+        let side = ConversationMeasure.fold.chevron, tall = ConversationMeasure.listedRow
+        #expect(backdrop.ink(in: NSRect(x: 0, y: 0, width: side, height: tall), darkerThan: 700) != nil, "no chevron at the left")
+        let end = Double(line.words.frame.maxX)
+        let ends = near(end, 300 + NSTextField.labelPadding)
+        #expect(ends, "the words end at \(end)")
+        #expect(line.meta.frame.minX >= room - NSTextField.labelPadding - 0.5 && line.target.frame.maxX <= line.words.frame.minX + 2 * NSTextField.labelPadding + 0.5)
+    }
+
+    /// A step's line that opens draws its chevron one step darker on paper under the pointer and
+    /// one more while pressed: the tertiary ink, the secondary, the text's.
+    @Test func aStepLinesChevronStepsUpUnderThePointerAndThePress() throws {
+        let side = ConversationMeasure.fold.chevron, look = Look.light
+        func chevron(_ lit: StepLine.Lit) throws -> [Double] {
+            let line = try Self.stepLine(.leftToRight)
+            line.lit = lit
+            _ = line.fit(300)
+            let backdrop = Backdrop(NSColor(Tint(look.surface)), holding: line)
+            return try ControlsTests.peak(try WorkComponentsTests.pixels(backdrop, in: NSRect(x: 300 - side, y: 0, width: side, height: ConversationMeasure.listedRow)), dark: false)
+        }
+        let rest = try chevron(.rest), hovered = try chevron(.hovered), pressed = try chevron(.pressed)
+        let sum = { (pixel: [Double]) in pixel.reduce(0, +) }
+        #expect(sum(rest) > sum(hovered) + 30 && sum(hovered) > sum(pressed) + 30, "the chevron is \(rest) at rest, \(hovered) under the pointer, \(pressed) pressed")
+    }
+
+    static func mouse(_ type: NSEvent.EventType, at point: NSPoint, in view: NSView) throws -> NSEvent {
         try #require(NSEvent.mouseEvent(
-            with: .leftMouseUp, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0, windowNumber: view.window?.windowNumber ?? 0, context: nil,
+            with: type, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0, windowNumber: view.window?.windowNumber ?? 0, context: nil,
             eventNumber: 0, clickCount: 1, pressure: 0
         ))
     }
@@ -201,11 +316,11 @@ import Testing
         card.choices[4].onChoose()
         #expect(card.choices[3].chosen && card.choices[4].chosen && answer.isEnabled)
         answer.performClick(nil)
-        #expect(answers == [.answer(["Which region?": .init(chosen: ["us-east-1"]), "Which checks?": .init(chosen: ["Unit", "Lint"])])])
+        #expect(answers == [.answer(["Which region?": .chosen(["us-east-1"]), "Which checks?": .chosen(["Unit", "Lint"])])])
         card.choices[2].onWords("eu-north-1")
         #expect(card.choices[2].chosen && !card.choices[1].chosen && card.choices[2].field?.stringValue == "eu-north-1")
         answer.performClick(nil)
-        #expect(answers.last == .answer(["Which region?": .init(own: "eu-north-1"), "Which checks?": .init(chosen: ["Unit", "Lint"])]))
+        #expect(answers.last == .answer(["Which region?": .own("eu-north-1"), "Which checks?": .chosen(["Unit", "Lint"])]))
     }
 
     /// A question with no choices is the person's own words alone: no mark, no name, never on the
@@ -218,26 +333,73 @@ import Testing
         #expect(row.chosen && row.fill == nil && card.buttons[0].isEnabled)
     }
 
-    /// While its answer is on its way, Answer stays down and no choice takes a press; once
+    /// While its answer is on its way, Answer stays down and no choice takes a press, each dimmed; once
     /// answered, the choices and the buttons go and its sentence says what came of it.
     @Test func aSendingQuestionIsStillAndAnAnsweredOneIsItsSentence() throws {
         let card = try Self.asking([Self.region])
         card.choices[0].onChoose()
         card.show(.sending(.answer))
         #expect(card.buttons[0].held && card.choices.allSatisfy { !$0.isEnabled && !$0.isHidden } && card.choices[0].chosen)
+        let dimmed = card.choices.allSatisfy { row in [row.name, row.about].compactMap(\.self).allSatisfy { abs(Double($0.alphaValue) - Look.dim) < 0.001 } && row.ownWords.map { !$0.isEnabled } ?? true }
+        #expect(dimmed, "a sending card's choices are not dimmed")
         let open = card.height(at: 420)
         card.show(.answered("Ada answered: eu-west-1."))
         #expect(card.choices.allSatisfy(\.isHidden) && card.buttons.allSatisfy(\.isHidden) && card.sentence.string == "Ada answered: eu-west-1." && card.height(at: 420) < open)
     }
 
+    /// Two questions worded the same cannot both be answered: Answer stays off with each chosen, and
+    /// the card says why where a refusal would; a refusal of the server's is said over it.
+    @Test func twoQuestionsWordedTheSameAreSaidUnanswerable() throws {
+        let card = try Self.asking([Self.region, Self.region])
+        card.choices[0].onChoose()
+        card.choices[3].onChoose()
+        #expect(!card.buttons[0].isEnabled && !card.refusal.isHidden && card.refusal.string == ChatWords.repeatedQuestions)
+        card.show(.open, refused: "Claude no longer waits for this.")
+        #expect(card.refusal.string == "Claude no longer waits for this.")
+    }
+
+    /// Other's words are typed in the kit's own field, its placeholder in the tertiary ink: its box
+    /// drawn pixel for pixel as any other field of the app with the same placeholder at its size.
+    @Test(arguments: [Look.light, Look.dark])
+    func theOwnWordsAreTheKitsFieldWithATertiaryPlaceholder(_ look: Look) throws {
+        let mono = try ControlsTests.mono()
+        let row = ChoiceRow(label: nil, about: nil, multiple: false, ink: ChatInk(look: look, mono: mono))
+        row.frame = NSRect(x: 0, y: 0, width: 320, height: row.fit(320))
+        let own = try #require(row.ownWords), placeholder = try #require(own.field.placeholderAttributedString)
+        #expect(own.field === row.field && placeholder.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(look.textTertiary))
+        let ground = NSColor(Tint(look.surface)), backdrop = Backdrop(ground, holding: row)
+        backdrop.layoutSubtreeIfNeeded()
+        let ordinary = SailTextField(label: nil, placeholder: ChatWords.ownAnswer, size: .small, look: look, mono: mono)
+        ordinary.frame = NSRect(origin: .zero, size: own.frame.size)
+        let alone = Backdrop(ground, holding: ordinary)
+        alone.layoutSubtreeIfNeeded()
+        var area = own.convert(own.box, to: backdrop)
+        if !backdrop.isFlipped { area.origin.y = backdrop.bounds.height - area.maxY }
+        let drawn = try WorkComponentsTests.pixels(backdrop, in: area), plain = try WorkComponentsTests.pixels(alone, in: ordinary.box)
+        #expect(!drawn.isEmpty && drawn == plain, "Other's field draws unlike the app's other fields: \(zip(drawn, plain).count { $0 != $1 }) of \(drawn.count) pixels differ")
+    }
+
+    /// The field Other's words are typed in.
+    static func typing(_ row: ChoiceRow) -> NSTextField? {
+        row.field
+    }
+
     /// Right to left, a choice's mark stands at its right and its words end there.
     @Test func aChoiceIsMirroredRightToLeft() throws {
-        let card = try Self.asking([Self.region])
+        let meant = ChatItem.Asked(question: "Which region?", choices: [.init(label: "eu-west-1", about: "Nearest the team")])
+        let card = try Self.asking([meant])
         card.userInterfaceLayoutDirection = .rightToLeft
         Reading.turn(card, .rightToLeft)
         card.layoutSubtreeIfNeeded()
-        let row = card.choices[0]
-        #expect(near(row.name.frame.maxX, row.bounds.width - ChoiceRow.pad - ChoiceRow.mark - Look.Space.s) && near(row.name.frame.minX, ChoiceRow.pad))
+        let row = card.choices[0], other = card.choices[1], width = Double(row.bounds.width), start = width - ChoiceRow.pad - ChoiceRow.mark - Look.Space.s
+        let about = try #require(row.about), field = try #require(other.ownWords), placeholder = try #require(other.field?.placeholderAttributedString)
+        #expect(near(row.name.frame.maxX, start) && near(row.name.frame.minX, ChoiceRow.pad))
+        #expect(near(about.frame.maxX, start) && near(about.frame.minX, ChoiceRow.pad) && about.alignment == .right)
+        #expect(near(field.frame.maxX, start + Look.controlRoom) && near(field.frame.minX, ChoiceRow.pad - Look.controlRoom), "Other's field at \(field.frame)")
+        #expect((placeholder.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.alignment == .right, "Other's placeholder is not aligned right")
+        let backdrop = Backdrop(NSColor(Tint(Look.light.surface)), holding: row)
+        let mark = NSRect(x: width - ChoiceRow.pad - ChoiceRow.mark, y: ChoiceRow.pad, width: ChoiceRow.mark, height: ChoiceRow.mark + ConversationMeasure.choice.drop)
+        #expect(backdrop.ink(in: mark, darkerThan: 700) != nil && backdrop.ink(in: NSRect(x: 0, y: ChoiceRow.pad, width: ChoiceRow.pad + ChoiceRow.mark, height: ChoiceRow.mark), darkerThan: 700) == nil, "the mark is not at the right")
     }
 }
 
@@ -247,5 +409,32 @@ enum Reading {
     static func turn(_ view: NSView, _ direction: NSUserInterfaceLayoutDirection) {
         view.userInterfaceLayoutDirection = direction
         view.subviews.forEach { turn($0, direction) }
+    }
+}
+
+/// Words drawn once, at the start of a box `size` big, on `ground`.
+final class Words: NSView {
+    private let words: NSAttributedString
+
+    init(_ words: NSAttributedString, ground _: NSColor, size: NSSize) {
+        self.words = words
+        super.init(frame: NSRect(origin: .zero, size: size))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func draw(_: NSRect) {
+        words.draw(at: NSPoint(x: NSTextField.labelPadding, y: 0))
+    }
+}
+
+extension ControlsTests {
+    /// The brightest pixel of `pixels` (the most ink on a dark ground), or the darkest on a light one.
+    static func peak(_ pixels: [[Double]], dark: Bool) throws -> [Double] {
+        let sum = { (pixel: [Double]) in pixel.reduce(0, +) }
+        return try #require(dark ? pixels.max { sum($0) < sum($1) } : pixels.min { sum($0) < sum($1) })
     }
 }

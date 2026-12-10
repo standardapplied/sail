@@ -66,6 +66,7 @@ extension GalleryEntry {
             },
             card("a question answered", asking([region])) { $0.show(.answered("Ada answered: eu-west-1.")) },
             card("answered", put: { $0.show(.answered("Ada allowed it.")) }),
+            card("refused, open to answer again", put: { $0.show(.open, refused: "Sam answered this already.") }),
             card("withdrawn", put: { $0.show(.withdrawn("Claude stopped before it was answered.")) }),
             card("narrow", pose: Pose(width: 260)),
             card("narrow, a question", asking([checks]), pose: Pose(width: 260)) { $0.choices[1].onChoose() },

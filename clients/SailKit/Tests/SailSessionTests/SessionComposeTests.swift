@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import SailDesign
 import SailKitTestSupport
 @testable import SailSession
 import Testing
@@ -101,7 +102,7 @@ let theAsk = "\(askingThread).2"
         let bench = Bench()
         let stream = try await bench.launch()
         try await bench.open(channel: channelID)
-        let id = bench.store.startThread(in: channelID, text: "Ready to ship.", title: "Launch checklist")
+        let id = try #require(bench.store.startThread(in: channelID, text: "Ready to ship.", title: "Launch checklist"))
         #expect(bench.store.starting(in: channelID).map(\.text) == ["Ready to ship."] && bench.store.starting(in: elsewhere).isEmpty)
         let start = try await bench.asked("POST /v1/channels/\(channelID)/threads")
         var expected = try object(try #require(try Exchange("thread-created", in: "wire").requestBody))
@@ -127,7 +128,7 @@ let theAsk = "\(askingThread).2"
         let bench = Bench()
         _ = try await bench.launch()
         try await bench.open(channel: channelID)
-        let id = bench.store.startThread(in: channelID, text: "Ready to ship.")
+        let id = try #require(bench.store.startThread(in: channelID, text: "Ready to ship."))
         let first = try await bench.asked("POST /v1/channels/\(channelID)/threads")
         first.reply(.failure(.unreachable("gone")))
         await bench.until { bench.store.starting(in: channelID).first?.failed != nil }
@@ -148,7 +149,7 @@ let theAsk = "\(askingThread).2"
         try await openAsk(bench)
         bench.store.answer(ask: theAsk, with: .allow)
         bench.store.answer(ask: theAsk, with: .deny(nil))
-        #expect(bench.store.answering == [theAsk: .allow] && askState(bench) == .answering(.allow))
+        #expect(bench.store.answering == [theAsk: .allow] && askState(bench) == .sending(.allow))
         let recorded = try Exchange("ask-answered", in: "wire-next")
         let answer = try await answered(bench, as: recorded)
         var expected = try object(try #require(recorded.requestBody))
@@ -157,7 +158,7 @@ let theAsk = "\(askingThread).2"
         #expect(try object(answer.request.body) == expected)
         answer.answer(try Wire.answer("ask-answered", in: "wire-next", seq: 25) { $0["client_id"] = id })
         await bench.until { bench.store.answering.isEmpty }
-        #expect(bench.store.messages.map(\.seq) == [1, 2, 3] && askState(bench) == .answered(by: SessionStore.someone, decision: .known(.allow), message: nil, answers: nil))
+        #expect(bench.store.messages.map(\.seq) == [1, 2, 3] && askState(bench) == .answered("Someone allowed it."))
         #expect(bench.desk.asked.count == 0)
         stream.write(try Wire.frame("message-changed-answered"))
         await bench.until { bench.store.messages.first { $0.id == theAsk }?.ask?.answered != nil }
@@ -168,12 +169,19 @@ let theAsk = "\(askingThread).2"
         let bench = Bench()
         let stream = try await bench.launch()
         try await openAsk(bench)
+        var told: [AskState?] = []
+        let tell = bench.store.onChange
+        bench.store.onChange = { changed in
+            if bench.store.refusals[theAsk] != nil { told.append(askState(bench)) }
+            tell(changed)
+        }
         bench.store.answer(ask: theAsk, with: .allow)
         try await answered(bench, as: try Exchange(name, in: "wire-next")).answer(try Wire.answer(name, in: "wire-next", seq: 25))
         await bench.until { bench.store.refusals[theAsk] != nil }
+        #expect(!told.isEmpty && told.allSatisfy { $0 == .open }, "a screen told of the refusal still held the answer: \(told)")
         #expect(bench.store.refusals[theAsk] == .refused(Refusal(code: .known(code), message: words)) && bench.store.answering.isEmpty)
-        let ask = try #require(bench.store.threadScreen(now: .now)?.rows.compactMap { if case let .ask(ask) = $0 { ask } else { nil } }.first)
-        #expect(ask.state == .open && ask.refused == bench.store.refusals[theAsk])
+        let ask = try #require(bench.store.threadScreen(now: .now)?.lines.compactMap { if case let .ask(ask) = $0.facts { ask } else { nil } }.first)
+        #expect(ask.state == .open && ask.refused == words)
         stream.write(try Wire.frame("message-changed-answered"))
         await bench.until { bench.store.refusals.isEmpty }
     }
@@ -206,7 +214,7 @@ let theAsk = "\(askingThread).2"
 
 /// Opens the recorded thread whose agent asks, its first ask still open.
 @MainActor
-func openAsk(_ bench: Bench) async throws {
+func openAsk(_ bench: Bench, to: String = ada) async throws {
     bench.store.open(thread: askingThread)
     try await bench.asked("GET /v1/threads/\(askingThread)").answer(try Wire.answer("thread", seq: 21) { thread in
         thread["id"] = askingThread
@@ -219,6 +227,7 @@ func openAsk(_ bench: Bench) async throws {
             var message = message
             var ask = message["ask"] as? [String: Any]
             ask?["answered"] = nil
+            if ask != nil { ask?["to"] = to }
             message["ask"] = ask
             return message
         }
@@ -236,8 +245,8 @@ private func answered(_ bench: Bench, as recorded: Exchange) async throws -> Str
 }
 
 @MainActor
-func askState(_ bench: Bench) -> ThreadAsk.State? {
-    bench.store.threadScreen(now: .now)?.rows.compactMap { if case let .ask(ask) = $0, ask.id == theAsk { ask.state } else { nil } }.first
+func askState(_ bench: Bench) -> AskState? {
+    bench.store.threadScreen(now: .now)?.lines.compactMap { if case let .ask(ask) = $0.facts, $0.key == .message(theAsk) { ask.state } else { nil } }.first
 }
 
 func object(_ data: Data?) throws -> [String: AnyHashable] {

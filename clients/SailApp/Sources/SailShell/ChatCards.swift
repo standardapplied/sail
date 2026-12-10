@@ -182,7 +182,7 @@ final class RequestCard: CardRow {
     /// The eyebrow whole, and short where the card is too narrow for it (4o).
     private var eyebrows = (whole: NSAttributedString(), short: NSAttributedString())
     private(set) var refusal: MessageText?
-    private(set) var always: Disclosure?
+    private(set) var always: FoldLine?
     private var keeps: MessageText?
     private(set) var choices: [ChoiceRow] = []
     private var offered: [CardButton] = []
@@ -200,7 +200,7 @@ final class RequestCard: CardRow {
         let made = self.request?.asked == request.asked
         self.request = request
         if !made { build(request) }
-        let open = request.closed == nil, words = request.refusal.flatMap(ChatWords.refusal)
+        let open = request.closed == nil, words = request.refusal.flatMap(ChatWords.refusal) ?? (open && request.repeats ? ChatWords.repeatedQuestions : nil)
         refusal?.isHidden = words == nil
         refusal?.show(TextSetting.interface(.small).said(words ?? "", Tint(ink.look.error)))
         func inked(_ words: String) -> NSAttributedString {
@@ -254,7 +254,7 @@ final class RequestCard: CardRow {
             if !lines.isEmpty { add(DetailBox(lines.joined(separator: "\n"), ink: ink)) }
             if let reason = permission.reason { add(said(reason, .interface(.label), ink.look.textSecondary)) }
             if let sentences = ChatWords.always(permission) {
-                let line = Disclosure(ChatWords.alwaysKeeps, ink: ink), words = MessageText(ink.inline(sentences, .interface(.small), ink: ink.look.textTertiary, code: ink.look.textSecondary), look: ink.look)
+                let line = FoldLine(ChatWords.alwaysKeeps, ink: ink), words = MessageText(ink.inline(sentences, .interface(.small), ink: ink.look.textTertiary, code: ink.look.textSecondary), look: ink.look)
                 line.onToggle = { [weak self] in self?.toggleKeeps() }
                 words.isHidden = true
                 (always, keeps) = (line, words)
@@ -354,89 +354,6 @@ final class RequestCard: CardRow {
         eyebrow.attributedStringValue = whole ? eyebrows.whole : eyebrows.short
         eyebrow.frame = NSRect(x: Self.pad - NSTextField.labelPadding, y: ConversationMeasure.cardHead.top, width: room + 2 * NSTextField.labelPadding, height: whole ? wrapped.rounded(.up) : line)
         return super.fit(width)
-    }
-}
-
-/// A line that opens what it names in place (`›` What Always Allow keeps): quiet, its chevron
-/// turning down while open, it and its words one step brighter under the pointer, as a menu's
-/// segment, and one more while a press is held on it; a click anywhere on it opens or closes, on
-/// a release over it, as a button's.
-@MainActor
-final class Disclosure: Fitted {
-    let words: MessageText
-    private let title: String
-    private let ink: ChatInk
-    private var hover: Hover?
-    var onToggle: @MainActor () -> Void = {}
-    var open = false {
-        didSet { if open != oldValue { needsDisplay = true } }
-    }
-
-    /// A press is held on it, the pointer still over it.
-    private(set) var pressed = false {
-        didSet { if pressed != oldValue { paint() } }
-    }
-
-    /// Its words' and chevron's ink: the tertiary, the secondary under the pointer, the text's
-    /// while pressed.
-    var wordsInk: Tint {
-        pressed ? ink.look.text : hover?.inside == true ? ink.look.textSecondary : ink.look.textTertiary
-    }
-
-    init(_ title: String, ink: ChatInk) {
-        self.title = title
-        self.ink = ink
-        words = MessageText(NSAttributedString(), look: ink.look)
-        super.init(frame: .zero)
-        words.isSelectable = false
-        addSubview(words)
-        hover = Hover(over: self) { [weak self] in self?.paint() }
-        paint()
-    }
-
-    private func paint() {
-        words.show(TextSetting.interface(.small).said(title, wordsInk))
-        needsDisplay = true
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        nil
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        pressed = holds(event)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        pressed = holds(event)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        pressed = false
-        guard holds(event) else { return }
-        onToggle()
-    }
-
-    private func holds(_ event: NSEvent) -> Bool {
-        bounds.contains(convert(event.locationInWindow, from: nil))
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        frame.contains(point) ? self : nil
-    }
-
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .arrow)
-    }
-
-    override func fit(_ width: Double) -> Double {
-        words.frame.origin = NSPoint(x: ConversationMeasure.fold.indent, y: 0)
-        return words.fit(max(1, width - ConversationMeasure.fold.indent))
-    }
-
-    override func draw(_: NSRect) {
-        Draw.disclosure(open: open, in: NSRect(x: 0, y: (Double(bounds.height) - ConversationMeasure.fold.chevron) / 2, width: ConversationMeasure.fold.chevron, height: ConversationMeasure.fold.chevron), ink: wordsInk, rightToLeft: userInterfaceLayoutDirection == .rightToLeft)
     }
 }
 

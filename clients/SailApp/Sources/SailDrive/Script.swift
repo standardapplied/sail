@@ -520,7 +520,7 @@ struct Step: Decodable {
     /// The window's frame made `[width, height]`, its top left kept: each frame shot at the
     /// design's size.
     var window: [Double]?
-    /// The window's frame made the least it takes (`ShellApp.leastFrame`), its top left kept.
+    /// The window's frame made the least it takes (`ShellApp.least`), its top left kept.
     var leastWindow: Bool?
     /// The Workspaces page shown, named so ("local", "project"), has its head in the skeleton's
     /// column, where the other page's head stood at the same window width.
@@ -1117,4 +1117,31 @@ struct Step: Decodable {
     var channelsRightToLeft: Bool?
     /// The Channels section's columns fit it: the threads at least their least width.
     var channelsFit: Bool?
+    /// From now on a route is answered by a recorded example of the wire.
+    var wireAnswers: WireAnswer?
+    /// The open thread says these, line by line (``ThreadPane/said``), within `seconds`.
+    var threadSays: [String]?
+    /// The newest button of this title in the thread pane clicked, or "steps" its folded work's line.
+    var threadClick: String?
+    /// The thread pane's composer takes the keys.
+    var threadFocus: Bool?
+    /// The server ends the sign-in the channels' store asks under: their calls are refused from now on.
+    var channelsSessionEnds: Bool?
+    /// So many of the channels' commands (a post, a new thread, an answer, a stop, a read mark) were asked since their session ended,
+    /// counted once the main actor has run 200 turns, so a command a step set going has reached the desk.
+    var channelsWritten: Int?
+    /// The thread pane says, or no longer says, in a banner over its rows that its read failed.
+    var threadWarns: Bool?
+
+    /// A route and the recorded example of `folder` (`wire` by default) that answers it from now on: a page of messages only up to
+    /// message `upTo`, numbers of its body given anew (`fields`, as a thread's `last_read_seq` and `activity` the server would say
+    /// later), its `Seq` as `seq`, where these are set.
+    struct WireAnswer: Decodable {
+        var route: String
+        var name: String
+        var folder: String?
+        var upTo: Int?
+        var fields: [String: Int]?
+        var seq: Int?
+    }
 }

@@ -6,11 +6,12 @@ import SailLook
 /// several, its label and what it means under it, the whole row choosing, as a button does, on a
 /// release over it; chosen, on the chosen tile with its mark checked in the accent, never boxed; on
 /// a row's hover fill under the pointer and the pressed fill while a press is held on it. Other's
-/// second line is the person's own words, typed in place, which choose it; where the question
-/// offers no choices, Other is those words `alone`, with no mark, no name and no chosen tile. While
-/// its card cannot be answered (its answer sending, or refused) it answers neither the pointer nor a
-/// click, so it never shows a choice that was not sent. Mirrored right to left, its words aligned to
-/// the reading direction's start.
+/// second line is the person's own words, typed in place in the system's small field
+/// (``SailTextField``), which choose it; where the question offers no choices, Other is those words
+/// `alone`, with no mark, no name and no chosen tile. While its card cannot be answered (its answer
+/// sending, or refused) it answers neither the pointer nor a click, so it never shows a choice that
+/// was not sent, and it is drawn dimmed. Mirrored right to left, its words aligned to the reading
+/// direction's start.
 @MainActor
 package final class ChoiceRow: Fitted {
     package static let pad = Look.Space.s, mark = 14.0
@@ -18,7 +19,8 @@ package final class ChoiceRow: Fitted {
     package let multiple: Bool
     package let name: MessageText
     package let about: MessageText?
-    package let field: NSTextField?
+    /// Other's field for the person's own words.
+    package let ownWords: SailTextField?
     package let alone: Bool
     /// What it means, under its name.
     private let meaning: String?
@@ -27,8 +29,11 @@ package final class ChoiceRow: Fitted {
     package var isEnabled = true {
         didSet {
             guard isEnabled != oldValue else { return }
-            field?.isEnabled = isEnabled
+            ownWords?.isEnabled = isEnabled
             if !isEnabled { pressed = false }
+            for text in [name, about].compactMap(\.self) {
+                text.alphaValue = isEnabled ? 1 : Look.dim
+            }
             paint()
         }
     }
@@ -58,7 +63,7 @@ package final class ChoiceRow: Fitted {
         meaning = about
         name = MessageText(NSAttributedString(), look: ink.look)
         self.about = about.map { _ in MessageText(NSAttributedString(), look: ink.look) }
-        field = label == nil ? Self.ownWords(ink) : nil
+        ownWords = label == nil ? SailTextField(label: nil, placeholder: ChatWords.ownAnswer, size: .small, look: ink.look, mono: ink.mono) : nil
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = Look.Corner.control
@@ -68,9 +73,9 @@ package final class ChoiceRow: Fitted {
             addSubview(text)
         }
         say()
-        if let field {
-            field.delegate = self
-            addSubview(field)
+        if let ownWords {
+            ownWords.field.delegate = self
+            addSubview(ownWords)
         }
         hover = Hover(over: self) { [weak self] in self?.paint() }
         show(chosen: false, words: "")
@@ -81,6 +86,11 @@ package final class ChoiceRow: Fitted {
         nil
     }
 
+    /// The words typed in Other's field.
+    package var field: NSTextField? {
+        ownWords?.field
+    }
+
     private var rightToLeft: Bool {
         userInterfaceLayoutDirection == .rightToLeft
     }
@@ -89,30 +99,13 @@ package final class ChoiceRow: Fitted {
         didSet { if userInterfaceLayoutDirection != oldValue { say() } }
     }
 
-    /// Its name and what it means, aligned to the reading direction's start, and its field too.
+    /// Its name and what it means, aligned to the reading direction's start; its field mirrors
+    /// itself.
     private func say() {
         let alignment: NSTextAlignment = rightToLeft ? .right : .left
         name.show(TextSetting.interface(.labelStrong).said(label ?? ChatWords.other, ink.look.text, alignment: alignment))
         if let meaning { about?.show(TextSetting.interface(.small).said(meaning, ink.look.textSecondary, alignment: alignment)) }
-        field?.alignment = alignment
-        let aligned = NSMutableParagraphStyle()
-        aligned.alignment = alignment
-        field?.placeholderAttributedString = NSAttributedString(
-            string: ChatWords.ownAnswer, attributes: [.font: NSFont.interface(.small), .foregroundColor: NSColor(ink.look.textSecondary), .paragraphStyle: aligned]
-        )
-    }
-
-    /// Other's second line: a field with no box, its placeholder in the secondary ink.
-    private static func ownWords(_ ink: ChatInk) -> NSTextField {
-        let field = NSTextField(string: ""), font = NSFont.interface(.small)
-        field.isBezeled = false
-        field.drawsBackground = false
-        field.focusRingType = .none
-        field.font = font
-        field.textColor = NSColor(ink.look.text)
-        field.cell?.usesSingleLineMode = true
-        field.cell?.isScrollable = true
-        return field
+        ownWords?.userInterfaceLayoutDirection = userInterfaceLayoutDirection
     }
 
     package func show(chosen: Bool, words: String) {
@@ -180,18 +173,20 @@ package final class ChoiceRow: Fitted {
             about.frame = reading(NSRect(x: start, y: y + ConversationMeasure.choice.lead, width: inner, height: tall), in: width)
             y += ConversationMeasure.choice.lead + tall
         }
-        if let field {
-            let height = Double(field.fittingSize.height), lead = alone ? 0 : ConversationMeasure.choice.lead
-            field.frame = reading(NSRect(x: start - NSTextField.labelPadding, y: y + lead, width: inner + NSTextField.labelPadding, height: height), in: width)
+        if let ownWords {
+            let lead = alone ? 0 : ConversationMeasure.choice.lead, room = Look.controlRoom
+            let height = ownWords.height(forWidth: inner + 2 * room)
+            ownWords.frame = reading(NSRect(x: start - room, y: y + lead - room, width: inner + 2 * room, height: height + 2 * room), in: width)
             y += lead + height
         }
         return y + Self.pad
     }
 
     /// Its mark: a ring, filled in the accent with a dot when chosen; a box, filled with a check;
-    /// none for the person's own words alone.
+    /// none for the person's own words alone; dimmed while its card cannot be answered.
     override package func draw(_: NSRect) {
         guard !alone else { return }
+        NSGraphicsContext.current?.cgContext.setAlpha(isEnabled ? 1 : Look.dim)
         let box = reading(NSRect(x: Self.pad, y: Self.pad + ConversationMeasure.choice.drop, width: Self.mark, height: Self.mark), in: Double(bounds.width))
         guard !multiple else { return Draw.checkBox(box, checked: chosen, radius: Look.Corner.mark, look: ink.look) }
         Draw.box(box, radius: Look.Corner.full(Self.mark), fill: chosen ? Tint(ink.look.accent) : nil, edge: chosen ? nil : ink.look.separatorStrong)

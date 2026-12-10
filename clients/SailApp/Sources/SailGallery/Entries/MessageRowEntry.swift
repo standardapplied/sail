@@ -4,7 +4,9 @@ import SailLook
 
 /// A thread's conversation, row by row: a person's message and an agent's, the person's own as it
 /// is sent, kept and refused, one author's messages grouped, a note and an answer, where the unread
-/// begins, an agent speaking, its folded work shut and open, overflow, narrow, right to left.
+/// begins, an agent speaking (under its own message too), its folded work shut and open and its
+/// line under the pointer and pressed, overflow, narrow, right to left, where an agent's Markdown
+/// is not yet mirrored.
 @MainActor
 extension GalleryEntry {
     static let messageRow = GalleryEntry(name: "message-row", title: "Conversation rows", columns: 2, specimens: messageRows)
@@ -55,7 +57,13 @@ extension GalleryEntry {
             rows("an answer", [.line("Ada allowed it.")]),
             rows("where the unread begins", [.said(by: grace, at: "10:42", text: "Read already.", grouped: false), .new, .said(by: claude, at: "10:44", text: "Not read yet.", grouped: false)]),
             rows("an agent speaking", [.speaking(by: "Claude, for Ada", text: "The upload test fails when the **second** chunk lands", grouped: false)]),
+            rows("an agent speaking under its own message", [
+                .said(by: claude, at: "10:44", text: "Looking at it now.", grouped: false),
+                .speaking(by: "Claude, for Ada", text: "The upload test fails when the **second** chunk lands before the first is acknowledged.", grouped: true),
+            ]),
             rows("its work, shut", [.steps(MessageFacts.Steps(count: 14, worked: 372))]),
+            rows("its work's line under the pointer", [.steps(MessageFacts.Steps(count: 14, worked: 372))]) { $0.first?.fold.map { Hover.put(over: $0, true) } },
+            rows("its work's line pressed", [.steps(MessageFacts.Steps(count: 14, worked: 372))]) { $0.first?.fold.map(press) },
             rows("its work, open", [.steps(steps)]),
             rows("a conversation", [
                 .said(by: grace, at: "10:42", text: "The upload test failed again on main.", grouped: false),
@@ -71,7 +79,7 @@ extension GalleryEntry {
             rows("right to left", [.said(by: grace, at: "10:42", text: "The upload test failed again on main.", grouped: false), .mine(text: "On it.", sending: .sent)], pose: mirrored),
             rows("right to left, refused", [failed], pose: mirrored),
             rows("right to left, its work open", [.steps(steps)], pose: mirrored),
-            rows("right to left, speaking and unread", [.new, .speaking(by: "Claude, for Ada", text: "Looking at it now.", grouped: false)], pose: mirrored),
+            rows("right to left, speaking and unread (an agent's Markdown stays left to right: a known gap)", [.new, .speaking(by: "Claude, for Ada", text: "Looking at it now.", grouped: false)], pose: mirrored),
         ]
     }
 
@@ -89,6 +97,16 @@ extension GalleryEntry {
             _ = stack(rows, width: width)
             put(rows)
         }
+    }
+
+    /// A press held on `view`'s middle, the pointer over it, as a click starts one.
+    static func press(_ view: NSView) {
+        Hover.put(over: view, true)
+        let middle = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        guard let down = NSEvent.mouseEvent(
+            with: .leftMouseDown, location: middle, modifierFlags: [], timestamp: 0, windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ) else { return }
+        view.mouseDown(with: down)
     }
 
     /// `rows` laid one under the other `width` wide; their height.

@@ -2319,7 +2319,7 @@ class ClientGoldensTest {
     private static Map<String, Object> answers(Map<String, Object> colors) {
       var answers = new LinkedHashMap<String, Object>();
       answers.put("Which colors?", colors);
-      answers.put("Which size?", Map.of("chosen", List.of(), "own", "teal, but only on weekends"));
+      answers.put("Which size?", Map.of("own", "teal, but only on weekends"));
       return Map.of("decision", "answer", "answers", answers);
     }
 

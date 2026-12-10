@@ -16,8 +16,8 @@ import Testing
         ChatInk(look: look, mono: try LabelFont(directory: LookTests.fonts))
     }
 
-    static func bubble(_ words: String, look: Look) throws -> SaidRow {
-        let row = SaidRow(ink: try ink(look))
+    static func bubble(_ words: String, look: Look) throws -> SaidCard {
+        let row = SaidCard(ink: try ink(look))
         row.say(words)
         row.frame.size = NSSize(width: 600, height: row.fit(600))
         return row

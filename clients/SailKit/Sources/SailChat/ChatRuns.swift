@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import SailDesign
 
 /// A conversation's rows once its tool steps are folded, the same on every device: a run of two or
 /// more steps one after another, nothing said between them, is one line that says them by kind and
@@ -22,7 +23,7 @@ public enum ChatRuns {
     }
 
     /// What an ended turn did before its last words, folded to one line: the row that draws it,
-    /// the rows it folds, oldest first, whether the person opened it, its words ("Worked for 39s"),
+    /// the rows it folds, oldest first, whether the person opened it, its words ("Worked for 39 s, 3 steps"),
     /// and the place its first row has again while it is open.
     public struct Worked: Equatable, Sendable {
         public let id: ChatModel.Row.ID
@@ -94,7 +95,8 @@ public enum ChatRuns {
         guard let first = folded.first, folded.contains(where: { rows[$0].tool != nil }) else { return }
         let since = range.first { if case .said = rows[$0].kind { true } else { false } } ?? range.lowerBound
         let id = rows[first].id, opened = open.contains(id)
-        let worked = Worked(id: id, rows: folded, open: opened, words: ChatWords.worked(rows[since].at, to: turn.ended), first: places[first])
+        let steps = folded.count { rows[$0].tool != nil }, seconds = turn.ended.timeIntervalSince(rows[since].at)
+        let worked = Worked(id: id, rows: folded, open: opened, words: ThreadWords.worked(steps: steps, seconds: seconds), first: places[first])
         if !opened { folded.forEach { places[$0] = .folded } }
         places[first] = .worked(worked)
     }
@@ -119,23 +121,6 @@ extension ChatModel.Row {
 extension ChatWords {
     /// What a run's line says of its steps while one runs, after that step's words.
     public static let running = "running"
-
-    /// What the line of a turn's work says of the time from `since` to `end`, as the ChatGPT app
-    /// says it: "Worked for 39s", "Worked for 1m 12s", "Worked for 1h 3m"; a second part of
-    /// nought is left out.
-    public static func worked(_ since: Date, to end: Date) -> String {
-        let seconds = max(0, Int(end.timeIntervalSince(since)))
-        let said = switch seconds {
-        case ..<60: "\(seconds)s"
-        case ..<3600: both(seconds / 60, "m", seconds % 60, "s")
-        default: both(seconds / 3600, "h", seconds % 3600 / 60, "m")
-        }
-        return "Worked for \(said)"
-    }
-
-    private static func both(_ first: Int, _ unit: String, _ second: Int, _ secondUnit: String) -> String {
-        second == 0 ? "\(first)\(unit)" : "\(first)\(unit) \(second)\(secondUnit)"
-    }
 
     /// How a call went, after its target: the answer to the permission it was made under, where
     /// one was asked, then ``outcome(_:)``.

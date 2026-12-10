@@ -2,12 +2,14 @@ import AppKit
 import Foundation
 import SailControls
 import SailKitTestSupport
+import SailLook
 import SailShell
 
 extension Driver {
     /// The channels run's steps: the channels' stream written with recorded frames, and ended, as
-    /// ``GoldenDesk`` serves it; what the Channels section says of its channels, its threads and its
-    /// connection; a thread chosen and This Mac chosen by a click; and its columns at a size.
+    /// ``GoldenDesk`` serves it, and other routes answered by other recorded examples; what the
+    /// Channels section says of its channels, its threads, its connection and the open thread; a
+    /// thread chosen, a button of the thread and This Mac chosen by a click; and its columns at a size.
     func performChannels(_ step: Step) async -> (Bool, String)? {
         let view = shell.channels
         if let frames = step.streamFrames {
@@ -76,6 +78,7 @@ extension Driver {
             view.layoutSubtreeIfNeeded()
             return (true, "the Channels section is laid out \(rightToLeft ? "right to left" : "left to right")")
         }
+        if let done = await performThread(step) { return done }
         if step.channelsFit == true {
             view.layoutSubtreeIfNeeded()
             let fault = channelsFault(view)
@@ -84,11 +87,63 @@ extension Driver {
         return nil
     }
 
-    /// What does not fit in the Channels section now: the threads under their least width, a column
-    /// past the section's edge or over another, or the header's controls outside the threads'.
+    /// The thread pane's steps: a route answered by another recorded example, what the pane says, a button of it clicked, its composer
+    /// given the keys, the banner over its rows; and the channels' session ended, after which nothing more of theirs is written.
+    private func performThread(_ step: Step) async -> (Bool, String)? {
+        let view = shell.channels
+        if let answer = step.wireAnswers {
+            do {
+                try await GoldenDesk.shared.answerWire(answer)
+                return (true, "\(answer.route) is answered by \(answer.folder ?? "wire")/\(answer.name) from now on")
+            } catch {
+                return (false, "the recorded example: \(error)")
+            }
+        }
+        if let lines = step.threadSays {
+            let says = await waitUntil(step.seconds ?? 10) { view.pane.said == lines }
+            return (says, "the thread says \(view.pane.said); \(lines) wanted")
+        }
+        if let title = step.threadClick {
+            view.layoutSubtreeIfNeeded()
+            guard await waitUntil(step.seconds ?? 10, { view.pane.clickable(title) != nil }), let target = view.pane.clickable(title) else {
+                return (false, "the thread shows no \(title): \(view.pane.said)")
+            }
+            let point = NSPoint(x: target.bounds.midX, y: target.bounds.midY)
+            return (await click(target, at: point), "clicked \(title) in the thread")
+        }
+        if step.channelsSessionEnds == true {
+            do {
+                try await GoldenDesk.shared.endChannelsSession()
+                return (true, "the channels' calls are refused as their session ended")
+            } catch {
+                return (false, "refusal-invalid-bearer-token: \(error)")
+            }
+        }
+        if let written = step.channelsWritten {
+            for _ in 0 ..< 200 {
+                await Task.yield()
+            }
+            let since = await GoldenDesk.shared.channelsWrittenSinceTheEnd()
+            return (since == written, "\(since.map(String.init) ?? "no session ended, so no") commands asked since the channels' session ended; \(written) wanted")
+        }
+        if let warns = step.threadWarns {
+            let said = await waitUntil(step.seconds ?? 10) { (view.pane.banner != nil) == warns }
+            return (said, "the thread \(view.pane.banner == nil ? "says no" : "says in a") banner that its read failed; \(view.pane.said)")
+        }
+        if step.threadFocus == true {
+            let took = await waitUntil(step.seconds ?? 5) { view.pane.focusComposer() }
+            return (took, took ? "the composer has the keys" : "the composer could not take the keys: \(view.pane.showing)")
+        }
+        return nil
+    }
+
+    /// What does not fit in the Channels section now: the threads or the thread under their least
+    /// width, a column past the section's edge or over another, or the header's controls outside the
+    /// threads'.
     private func channelsFault(_ view: ChannelsView) -> String? {
         let sidebar = view.sidebar.frame, threads = view.threads.frame, bounds = view.bounds
         guard Double(threads.width) >= ChannelsView.threadsWidth.least - 0.5 else { return "the threads are \(threads.width) pt wide, under their least" }
+        guard Double(view.pane.frame.width) >= ThreadPane.least - 0.5, bounds.contains(view.pane.frame) else { return "the thread \(view.pane.frame) is under its least or past \(bounds)" }
         guard bounds.contains(sidebar), bounds.contains(threads), sidebar.intersection(threads).width < 0.5 else {
             return "the sidebar \(sidebar) and the threads \(threads) do not stand side by side in \(bounds)"
         }
@@ -102,16 +157,20 @@ extension Driver {
 extension Step {
     /// A recorded frame of the channels' stream, `stream-<name>.json`, its `id` and the `event` of
     /// the message it carries given anew, that message's `seq`, and any of its object's fields, where
-    /// these are set.
+    /// these are set; an agent's words frame its `index` and `text`.
     struct StreamFrame: Decodable {
         var name: String
         var id: Int?
         var seq: Int?
         /// Fields of the object it carries given anew, as another channel's added.
         var object: [String: String]?
+        var index: Int?
+        var text: String?
 
         func bytes() throws -> [UInt8] {
             try Wire.frame(name, id: id) { data in
+                if let index { data["index"] = index }
+                if let text { data["text"] = text }
                 guard var object = data["object"] as? [String: Any] else { return }
                 if let id, object["event"] != nil { object["event"] = id }
                 if let seq { object["seq"] = seq }

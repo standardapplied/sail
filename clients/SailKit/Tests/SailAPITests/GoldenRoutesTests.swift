@@ -215,7 +215,7 @@ let chatCalls: [String: @Sendable (SailClient) async throws -> Void] = [
 /// The answer to the two questions of the server's golden chat: `colors` chosen, the size in the
 /// person's own words.
 func colorsAndSize(_ colors: [String]) -> [String: ChatAnswer.Given] {
-    ["Which colors?": ChatAnswer.Given(chosen: colors), "Which size?": ChatAnswer.Given(own: "teal, but only on weekends")]
+    ["Which colors?": ChatAnswer.Given.chosen(colors), "Which size?": ChatAnswer.Given.own("teal, but only on weekends")]
 }
 
 /// The project the server's golden `project-created` creates, whole.

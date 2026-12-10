@@ -1,18 +1,33 @@
 import Foundation
+import SailAPI
 import SailDesign
 import Testing
 
 /// A thread's words, parts and rows' facts, as its header and its conversation read them.
 @Suite struct ThreadsTests {
-    /// An agent's folded work says how long it worked in an inbox's units and how many steps it
-    /// took, one step said as one.
+    /// An agent's folded work says how long it worked in the units an age is said in (``Ago/span(_:)``)
+    /// and how many steps it took, one step said as one.
     @Test func foldedWorkSaysHowLongAndHowManySteps() {
         #expect(ThreadWords.worked(steps: 14, seconds: 372) == "Worked for 6 min, 14 steps")
         #expect(ThreadWords.worked(steps: 1, seconds: 39.9) == "Worked for 39 s, 1 step")
         #expect(ThreadWords.worked(steps: 3, seconds: 3600) == "Worked for 1 h, 3 steps")
-        #expect(ThreadWords.worked(steps: 3, seconds: 3780) == "Worked for 1 h 3 min, 3 steps")
+        #expect(ThreadWords.worked(steps: 3, seconds: 3780) == "Worked for 1 h, 3 steps")
+        #expect(ThreadWords.worked(steps: 3, seconds: 200_000) == "Worked for 2 d, 3 steps")
         #expect(ThreadWords.worked(steps: 2, seconds: -4) == "Worked for 0 s, 2 steps")
         #expect(MessageFacts.Steps(count: 14, worked: 372).said == "Worked for 6 min, 14 steps")
+    }
+
+    /// How an ask was answered, in one sentence of who and what: the chat card's words, a plan's its
+    /// own, a denial's words after it, a question's answers by their questions in order.
+    @Test func anAnsweredAskIsOneSentence() {
+        #expect(ThreadWords.answered(by: "Ada", .known(.allow), plan: false) == "Ada allowed it.")
+        #expect(ThreadWords.answered(by: "Ada", .known(.allowAlways), plan: false) == "Ada always allowed it.")
+        #expect(ThreadWords.answered(by: "Ada", .known(.deny), plan: false, message: "use the staging bucket") == "Ada did not allow it: use the staging bucket.")
+        #expect(ThreadWords.answered(by: "Ada", .known(.allow), plan: true) == "Ada approved the plan.")
+        #expect(ThreadWords.answered(by: "Ada", .known(.deny), plan: true) == "Ada kept it planning.")
+        let answers = JSONValue.object(["Region?": .object(["chosen": .array([.string("eu-west-1")])]), "Name?": .object(["own": .string("assets")])])
+        #expect(ThreadWords.answered(by: "Ada", .known(.answer), plan: false, answers: answers) == "Ada answered: assets · eu-west-1.")
+        #expect(ThreadWords.answered(by: "Ada", .unknown("later"), plan: false) == "Ada answered.")
     }
 
     /// Only a thread's owner gets its terminal and its files; everyone else its conversation alone,

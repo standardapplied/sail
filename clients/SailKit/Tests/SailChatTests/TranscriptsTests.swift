@@ -14,11 +14,14 @@ import Testing
     /// order, the times as the server stamped them.
     static let folds: [String: (runs: [String], worked: [String])] = [
         "antigravity-process-ended": ([], []),
-        "antigravity-request-id-asked-again": ([], ["Worked for 8s"]),
-        "antigravity-two-permissions": (["Ran 2 commands"], ["Worked for 55s"]),
+        "antigravity-request-id-asked-again": ([], ["Worked for 8 s, 1 step"]),
+        "antigravity-two-permissions": (["Ran 2 commands"], ["Worked for 55 s, 2 steps"]),
         "claude-code-read-allowed-then-limited": ([], []),
         "claude-code-signed-out": ([], []),
-        "codex-full-access": (["Searched 2 times", "Ran 3 commands"], ["Worked for 13s", "Worked for 2s", "Worked for 6s", "Worked for 11s", "Worked for 5s", "Worked for 10s", "Worked for 8s"]),
+        "codex-full-access": (["Searched 2 times", "Ran 3 commands"], [
+            "Worked for 13 s, 2 steps", "Worked for 2 s, 1 step", "Worked for 6 s, 1 step", "Worked for 11 s, 3 steps", "Worked for 5 s, 1 step", "Worked for 10 s, 1 step",
+            "Worked for 8 s, 1 step",
+        ]),
     ]
 
     /// The transcript `name` as one page, and the model that read it.

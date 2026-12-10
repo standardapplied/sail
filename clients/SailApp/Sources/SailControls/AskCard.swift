@@ -10,7 +10,8 @@ import SailLook
 /// and its words over its choices (``ChoiceRow``): one, several, or the person's own words, alone
 /// where it offers no choices. While it is open, the buttons its answer may press, small, the
 /// leading ones from the start and the trailing ones at the end, wrapping onto lines of their own
-/// where the card is too narrow; Answer only once every question has an answer. A press gives
+/// where the card is too narrow; Answer only once every question has an answer; over them, in
+/// the error's ink, why the server did not take this Mac's last answer. A press gives
 /// `onAnswer` its answer. While this Mac's answer is on its way, its button stays down and neither
 /// the others nor a choice take a press; once answered or withdrawn, the buttons and the choices go
 /// and its sentence says what came of it. Mirrored right to left.
@@ -26,6 +27,7 @@ public final class AskCard: NSView {
     public private(set) var facts: AskFacts
     package let question: SaidText
     package let sentence: SaidText
+    package let refusal: SaidText
     package private(set) var buttons: [SailButton] = []
     /// A question's headers and words, in order.
     package private(set) var asked: [SaidText] = []
@@ -46,9 +48,11 @@ public final class AskCard: NSView {
         self.onAnswer = onAnswer
         question = SaidText(look: look, mono: mono)
         sentence = SaidText(look: look, mono: mono)
+        refusal = SaidText(look: look, mono: mono)
         super.init(frame: .zero)
         addSubview(question)
         addSubview(sentence)
+        addSubview(refusal)
         buttons = facts.buttons.map { card in
             let button = SailButton(card.title, kind: card.kind, size: .small, look: look, target: self, action: #selector(pressed(_:)))
             button.identifier = NSUserInterfaceItemIdentifier(card.decision.rawValue)
@@ -74,9 +78,15 @@ public final class AskCard: NSView {
     }
 
     /// Drawn as `state` says, where it stands: an ask answered or withdrawn on the server, or this
-    /// Mac's answer sent.
-    public func show(_ state: AskState) {
-        facts = facts.standing(state)
+    /// Mac's answer sent; `refused`, why the server did not take this Mac's last answer.
+    public func show(_ state: AskState, refused: String? = nil) {
+        show(AskFacts(about: facts.about, body: facts.body, buttons: facts.buttons, state: state, refused: refused, answerable: facts.answerable))
+    }
+
+    /// Drawn as `facts` say, which ask what it asks (``AskFacts/asks(as:)``): where it stands, its
+    /// refusal and whether it can be answered now, what the person chose on it kept.
+    public func show(_ facts: AskFacts) {
+        self.facts = facts
         show()
     }
 
@@ -133,9 +143,11 @@ public final class AskCard: NSView {
 
     private func show() {
         let alignment: NSTextAlignment = userInterfaceLayoutDirection == .rightToLeft ? .right : .left
-        for text in [question, sentence] + asked {
+        for text in [question, sentence, refusal] + asked {
             text.look = look
         }
+        refusal.show(TextSetting.interface(AskCardMeasure.said).said(refused ?? "", Tint(look.error), alignment: alignment))
+        refusal.isHidden = refused == nil
         if case let .words(words) = facts.body { question.show(TextSetting.interface(AskCardMeasure.question).said(words, look.text, alignment: alignment)) }
         question.isHidden = !questions.isEmpty
         for (text, line) in zip(asked, lines) {
@@ -157,20 +169,26 @@ public final class AskCard: NSView {
             button.look = look
             button.isHidden = !facts.state.open
             button.held = sending == card.decision
-            button.isEnabled = sending.map { $0 == card.decision } ?? (card.decision != .answer || draft.answer(questions) != nil)
+            button.isEnabled = sending.map { $0 == card.decision } ?? (facts.answerable && (card.decision != .answer || draft.answer(questions) != nil))
         }
     }
 
     /// Each choice as the person left it, taking a press only while the ask waits for one; gone
     /// once it is closed. A choice's field that held the keys gives them up when it stops taking them.
     private func showChoices() {
-        let answerable = facts.state == .open
+        let answerable = facts.state == .open && facts.answerable
         for (row, index) in zip(choices, choiceOf) {
             row.isHidden = !facts.state.open
             row.show(chosen: draft.chose(row.label, in: index), words: draft.words(in: index))
             if !answerable, let field = row.field, field.currentEditor() != nil { window?.makeFirstResponder(nil) }
             row.isEnabled = answerable
         }
+    }
+
+    /// Why it takes no answer: the server's refusal of this Mac's last, or, while it is open, its
+    /// questions worded the same (``QuestionDraft/repeats(_:)``).
+    private var refused: String? {
+        facts.refused ?? (facts.state.open && QuestionDraft.repeats(questions) ? ChatWords.repeatedQuestions : nil)
     }
 
     /// What came of it, once it is closed.
@@ -182,7 +200,7 @@ public final class AskCard: NSView {
     }
 
     @objc private func pressed(_ button: SailButton) {
-        guard facts.state == .open, let decision = button.identifier.flatMap({ ChatDecision(rawValue: $0.rawValue) }), let answer = answer(decision) else { return }
+        guard facts.state == .open, facts.answerable, let decision = button.identifier.flatMap({ ChatDecision(rawValue: $0.rawValue) }), let answer = answer(decision) else { return }
         onAnswer(answer)
     }
 
@@ -204,8 +222,8 @@ public final class AskCard: NSView {
 
     /// Where its parts stand `width` wide, from the leading edge, and its height: the eyebrow's line
     /// under the head's top, the body the head's gap under it, each part its room under the one
-    /// before, then its buttons or its sentence, and the padding under them.
-    private func arrangement(width: Double) -> (parts: [NSRect], sentence: NSRect, buttons: [NSRect], height: Double) {
+    /// before, the refusal under them, then its buttons or its sentence, and the padding under them.
+    private func arrangement(width: Double) -> (parts: [NSRect], refusal: NSRect, sentence: NSRect, buttons: [NSRect], height: Double) {
         let pad = AskCardMeasure.padding + Look.hairline, inner = max(1, width - 2 * pad)
         var bottom = AskCardMeasure.head.top + TextStyle.eyebrow.lineHeight + AskCardMeasure.head.gap, first = true
         let laid = parts.map { view, room -> NSRect in
@@ -216,7 +234,11 @@ public final class AskCard: NSView {
             bottom = Double(rect.maxY)
             return rect
         }
-        var said = NSRect.zero, boxes: [NSRect] = []
+        var said = NSRect.zero, boxes: [NSRect] = [], refused = NSRect.zero
+        if !refusal.isHidden {
+            refused = NSRect(x: pad, y: bottom + AskCardMeasure.head.gap, width: inner, height: refusal.height(width: inner))
+            bottom = Double(refused.maxY)
+        }
         if facts.state.open {
             boxes = flow(width: inner).map { NSRect(x: pad + $0.minX, y: bottom + AskCardMeasure.footGap + $0.minY, width: $0.width, height: $0.height) }
             bottom = boxes.map { Double($0.maxY) }.max() ?? bottom
@@ -224,7 +246,7 @@ public final class AskCard: NSView {
             said = NSRect(x: pad, y: bottom + AskCardMeasure.head.gap, width: inner, height: sentence.height(width: inner))
             bottom = Double(said.maxY)
         }
-        return (laid, said, boxes, bottom + pad)
+        return (laid, refused, said, boxes, bottom + pad)
     }
 
     private static func height(of view: NSView, _ width: Double) -> Double {
@@ -292,6 +314,7 @@ public final class AskCard: NSView {
             part.view.frame = reading(box)
         }
         sentence.frame = reading(laid.sentence)
+        refusal.frame = reading(laid.refusal)
         for (button, box) in zip(buttons, laid.buttons) {
             button.frame = button.frame(forAlignmentRect: reading(box))
         }

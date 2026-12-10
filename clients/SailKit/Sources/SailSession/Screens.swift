@@ -17,7 +17,8 @@ public struct SidebarChannel: Equatable, Sendable {
     public let agentsPaused: Bool
 }
 
-/// What a channel's screen draws: its threads, newest activity first, nil until the first are read; the failure of the last read
+/// What a channel's screen draws: its threads, newest activity first, after those the person started that the server has not
+/// answered, nil until the first are read; the failure of the last read
 /// of them; how many people are in it; whether older threads are left to read; and the connection.
 public struct ChannelScreen: Equatable, Sendable {
     public let name: String
@@ -30,13 +31,43 @@ public struct ChannelScreen: Equatable, Sendable {
 
 /// A thread's row in its channel's list.
 public struct ThreadRowFacts: Equatable, Sendable {
-    public let id: String
+    /// What a row is of: a thread, by its id; or one the person started that the server has not answered, by its client id, which
+    /// opens nothing.
+    public enum Key: Hashable, Sendable {
+        case thread(String)
+        case starting(ClientID)
+
+        /// The id its list knows it by.
+        public var id: String {
+            switch self {
+            case let .thread(id): id
+            case let .starting(clientID): clientID.rawValue
+            }
+        }
+    }
+
+    public let key: Key
     public let row: TwoLineRow
+
+    public var id: String {
+        key.id
+    }
 }
 
 extension SessionStore {
     /// Someone the members held do not name: a thread's newest line is never shown without an author.
     public static let someone = "Someone"
+
+    /// What `id`, a person or an agent of `channel`, is called there; one who left is still named. Nil while the channel's members
+    /// are not held, or when they do not list `id`.
+    public func name(of id: String, in channel: String) -> String? {
+        members[channel]?.first { $0.id == id }?.name
+    }
+
+    /// The threads started in `channel` not answered yet, or not taken: the top of its list.
+    public func starting(in channel: String) -> [Outgoing] {
+        pending.filter { if case .channel(channel, _) = $0.into { true } else { false } }
+    }
 
     public func sidebar() -> [SidebarEntry] {
         (me?.channels ?? []).map { .channel(SidebarChannel(id: $0.id, name: $0.name, unread: $0.unread ?? false, agentsPaused: $0.agentsPaused)) } + [.thisMac]
@@ -46,8 +77,16 @@ extension SessionStore {
     public func channelScreen(_ id: String, now: Date) -> ChannelScreen? {
         guard let me, let channel = me.channels.first(where: { $0.id == id }) else { return nil }
         let named = { [self] (member: String) in name(of: member, in: id) ?? Self.someone }
-        let rows = threads[id]?.map { thread in
-            ThreadRowFacts(id: thread.id, row: .thread(thread, author: named(thread.last.author), state: state(of: thread, named: named), now: now))
+        let starting = starting(in: id).map { post in
+            let title = if case let .channel(_, title?) = post.into { title } else { post.text }
+            let detail = post.failed == nil ? ThreadWords.starting : ThreadWords.notStarted
+            return ThreadRowFacts(key: .starting(post.clientID), row: TwoLineRow(title: title, time: "", detail: detail))
+        }
+        let rows = threads[id].map { threads in
+            starting + threads.map { thread in
+                let row = TwoLineRow.thread(thread, author: named(thread.last.author), state: state(of: thread, named: named), now: now)
+                return ThreadRowFacts(key: .thread(thread.id), row: row)
+            }
         }
         let people = members[id]?.filter { $0.kind == .known(.person) && !$0.left }.count ?? 0
         return ChannelScreen(name: channel.name, rows: rows, failed: failed[.channel(id)], people: people, more: next[id] != nil, connection: connection)

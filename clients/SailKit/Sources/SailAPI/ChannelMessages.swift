@@ -248,3 +248,17 @@ extension Endpoint where Response == PostAnswer {
         Self(.post, Route.messages(thread: id), body: try SailJSON.encode(NewMessage(clientID: clientID, text: text, when: when)))
     }
 }
+
+/// The detail of an agent's folded work (a `steps` message): its turn's items in the chat's own shapes, oldest first, a page at a
+/// time; `next` is the seq the page after it starts after, absent on the last.
+public struct StepsPage: Decodable, Equatable, Sendable {
+    public let items: [ChatItem]
+    public let next: Int64?
+}
+
+extension Endpoint where Response == StepsPage {
+    /// The first page of the detail of `thread`'s `steps` message `message`.
+    public static func steps(of message: String, thread id: String) -> Self {
+        Self(.get, Route.thread(id) + ["steps", message])
+    }
+}

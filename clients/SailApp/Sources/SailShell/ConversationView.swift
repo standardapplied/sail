@@ -45,7 +45,7 @@ final class ConversationView: NSView {
     private(set) var live: [Int: RowView] = [:]
     /// Views let go, the oldest first, kept to be made over.
     private var spare: [RowView] = []
-    private var pending: [SaidRow] = []
+    private var pending: [SaidCard] = []
     private var fitted = 0.0
     /// How far the rows sit below the document's top while they are fewer than fill it.
     private var lift = 0.0
@@ -248,7 +248,7 @@ final class ConversationView: NSView {
             pending.removeLast().removeFromSuperview()
         }
         while pending.count < texts.count {
-            let row = SaidRow(ink: ink)
+            let row = SaidCard(ink: ink)
             row.pending = true
             pending.append(row)
             document.addSubview(row)

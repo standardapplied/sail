@@ -1,30 +1,48 @@
 import Foundation
 import SailAPI
+import SailChat
 import SailDesign
 
-/// What the open thread's pane draws: its head, nil until the thread is read; its rows, oldest first; whether older messages are
-/// left to read; what its composer offers; the failure of the last read of it; and the connection.
+/// What the open thread's pane draws: its header and the state it says, nil until the thread is read; its lines, oldest first, each
+/// as its component's facts; whether older messages are left to read; the newest message held, which reading to the end marks read;
+/// what its composer offers; the failure of the last read of it; and the connection.
 public struct ThreadScreen: Equatable, Sendable {
     public let id: String
-    public let head: ThreadHead?
-    public let rows: [ThreadRow]
+    public let head: ThreadHeaderFacts?
+    public let state: ThreadState
+    public let lines: [ThreadLine]
     public let older: Bool
+    public let newest: Int?
     public let composer: ThreadComposer
     public let failed: SailError?
     public let connection: SessionStore.Connection
 }
 
-/// A thread's title, the state it says, whether only its participants see it, and the parts the person gets of it.
-public struct ThreadHead: Equatable, Sendable {
-    public let title: String
-    public let state: ThreadState
-    public let restricted: Bool
-    public let parts: [ThreadPart]
-}
+/// A line of the conversation: what it is of, by which the pane keeps its view and acts on it, and what its component draws.
+public struct ThreadLine: Equatable, Sendable {
+    public enum Key: Hashable, Sendable {
+        /// A message of the thread's, by its id.
+        case message(String)
+        /// The person's post the server has not answered, or did not take.
+        case mine(ClientID)
+        /// What the agent has said so far in its open turn.
+        case speaking
+        /// Where the person's unread messages began when the thread was opened.
+        case new
+    }
 
-/// The parts of a thread: its owner gets all three, everyone else the Conversation (MODEL.md, threads rule 5).
-public enum ThreadPart: CaseIterable, Sendable {
-    case conversation, terminal, files
+    public enum Facts: Equatable, Sendable {
+        case message(MessageFacts)
+        case ask(AskFacts)
+    }
+
+    public let key: Key
+    public let facts: Facts
+
+    public init(key: Key, facts: Facts) {
+        self.key = key
+        self.facts = facts
+    }
 }
 
 /// What the composer offers: posting at all, and answering an ask, once the thread's read has answered; Send or Queue, while the
@@ -37,87 +55,153 @@ public struct ThreadComposer: Equatable, Sendable {
     public let refused: SailError?
 }
 
-/// A line of the conversation. `time` is said as of the screen's `now`.
-public enum ThreadRow: Equatable, Sendable {
-    case said(id: String, author: String, agent: Bool, text: String, time: String)
-    /// The person's own post not answered yet, or not taken: its failure says so.
-    case mine(ClientID, text: String, failed: SailError?)
-    /// What the agent has said so far in its open turn.
-    case speaking(agent: String, text: String)
-    case steps(id: String, count: Int, seconds: Int)
-    case ask(ThreadAsk)
-    case answer(id: String, author: String, decision: Open<ChatDecision>, time: String)
-    case note(id: String, text: String)
-    /// The first message the person had not read when the thread was opened comes next.
-    case new
-}
-
-/// An agent's ask as WIRE.md gives it, where it stands, and the server's refusal of the person's last answer to it.
-public struct ThreadAsk: Equatable, Sendable {
-    public let id: String
-    public let agent: String
-    public let ask: ChannelMessage.Ask
-    public let state: State
-    public let refused: SailError?
-
-    public enum State: Equatable, Sendable {
-        case open
-        case answering(ChatDecision)
-        case answered(by: String, decision: Open<ChatDecision>, message: String?, answers: JSONValue?)
-        case withdrawn(String)
-    }
-}
-
 extension SessionStore {
+    /// The open thread's posts not answered yet, or not taken.
+    public var outgoing: [Outgoing] {
+        pending.filter { if case let .thread(id, _) = $0.into { id == openThread } else { false } }
+    }
+
     /// The open thread's screen, its times said as of `now`; nil while no thread is open.
     public func threadScreen(now: Date) -> ThreadScreen? {
         guard let id = openThread else { return nil }
         let me = me?.person.id
         let named = { [self] (member: String) in thread.flatMap { name(of: member, in: $0.channelID) } ?? Self.someone }
-        let agents = Set(thread.flatMap { members[$0.channelID] }?.filter { $0.kind == .known(.agent) }.map(\.id) ?? [])
-        var rows: [ThreadRow] = []
-        for message in messages {
-            if message.seq == unreadFrom { rows.append(.new) }
-            rows.append(row(message, named: named, agents: agents, now: now))
-        }
-        if let spoken, !spoken.text.isEmpty { rows.append(.speaking(agent: named(thread?.turn?.agent ?? ""), text: spoken.text)) }
-        rows += outgoing.map { .mine($0.clientID, text: $0.text, failed: $0.failed) }
-        let head = thread.map { thread in
-            ThreadHead(
-                title: thread.title, state: state(of: thread, named: named), restricted: thread.visibility == .known(.restricted),
-                parts: thread.owner == me ? ThreadPart.allCases : [.conversation]
-            )
-        }
+        let head = thread.map { ThreadHeaderFacts(title: $0.title, restricted: $0.visibility == .known(.restricted), parts: ThreadPart.offered(owner: $0.owner == me)) }
         let directs = thread.map { $0.owner == me || $0.agent?.directEffective == .known(.participants) } ?? false
-        let working = directs && thread?.turn != nil && threadAt != nil
-        let composer = ThreadComposer(canPost: threadAt != nil, sendOrQueue: working, canInterrupt: working, refused: refusals[id])
+        let working = directs && thread?.turn != nil && writable
         return ThreadScreen(
-            id: id, head: head, rows: rows, older: (messages.first?.seq ?? 1) > 1, composer: composer, failed: failed[.thread(id)], connection: connection
+            id: id, head: head, state: thread.map { state(of: $0, named: named) } ?? .quiet, lines: lines(me: me, named: named, now: now),
+            older: (messages.first?.seq ?? 1) > 1, newest: messages.last?.seq,
+            composer: ThreadComposer(canPost: writable, sendOrQueue: working, canInterrupt: working, refused: refusals[id]), failed: failed[.thread(id)],
+            connection: connection
         )
     }
 
-    private func row(_ message: ChannelMessage, named: (String) -> String, agents: Set<String>, now: Date) -> ThreadRow {
-        let time = Ago.said(now.timeIntervalSince(message.at))
-        switch message.kind {
-        case .known(.steps): return .steps(id: message.id, count: message.steps?.count ?? 0, seconds: message.steps?.seconds ?? 0)
-        case .known(.note): return .note(id: message.id, text: message.text ?? "")
-        case .known(.answer):
-            return .answer(id: message.id, author: named(message.author), decision: message.answer?.decision ?? .unknown(""), time: time)
-        case .known(.ask):
-            guard let ask = message.ask else { break }
-            return .ask(ThreadAsk(id: message.id, agent: named(message.author), ask: ask, state: state(of: message.id, ask, named: named), refused: refusals[message.id]))
-        default: break
-        }
-        return .said(id: message.id, author: named(message.author), agent: agents.contains(message.author), text: message.text ?? "", time: time)
+    /// The open thread's line of what its agent has said so far in its open turn, alone, as ``threadScreen(now:)`` says it: none
+    /// while it has said nothing. Its words change every frame, and nothing else needs drawing again for them.
+    public func speakingLine() -> ThreadLine? {
+        guard let spoken, !spoken.text.isEmpty, let agent = thread?.turn?.agent else { return nil }
+        let named = thread.flatMap { name(of: agent, in: $0.channelID) } ?? Self.someone
+        let me = me?.person.id, asked = askIDs
+        let last = messages.reduce(nil as String?) { said, message in self.said(after: message, said, me: me, asked: asked) }
+        return ThreadLine(key: .speaking, facts: .message(.speaking(by: named, text: spoken.text, grouped: last == agent)))
     }
 
-    /// An ask answered by an answer message held, though its own change is not heard yet, is answered; `by` is the name of who did.
-    private func state(of id: String, _ ask: ChannelMessage.Ask, named: (String) -> String) -> ThreadAsk.State {
-        if let withdrawn = ask.withdrawn { return .withdrawn(withdrawn) }
-        if let given = ask.answered { return .answered(by: named(given.by), decision: given.decision, message: given.message, answers: given.answers) }
-        if let reply = messages.first(where: { $0.answer?.ask == id }), let given = reply.answer {
-            return .answered(by: named(reply.author), decision: given.decision, message: given.message, answers: given.answers)
+    /// The ids of the open thread's asks: an answer to one of them is said on its card, not on a line of its own.
+    private var askIDs: Set<String> {
+        Set(messages.filter { $0.kind == .known(.ask) }.map(\.id))
+    }
+
+    /// Whose words stand last before `message`'s line, `said` those before it: no one's once the New divider stands before it.
+    private func said(before message: ChannelMessage, _ said: String?) -> String? {
+        message.seq == unreadFrom ? nil : said
+    }
+
+    /// Whose words stand last once `message` is drawn, `said` those before it, which the next message of the same author groups
+    /// under: someone else's message is its author's; an ask, folded work, a note, an answer or the person's own message is no one's;
+    /// an answer said on its ask's card, or none, draws nothing and leaves what stood before it.
+    private func said(after message: ChannelMessage, _ said: String?, me: String?, asked: Set<String>) -> String? {
+        switch message.kind {
+        case .known(.ask) where message.ask != nil, .known(.steps), .known(.note): nil
+        case .known(.answer): message.answer.map { asked.contains($0.ask) } == false ? nil : self.said(before: message, said)
+        default: message.author == me ? nil : message.author
         }
-        return answering[id].map { .answering($0) } ?? .open
+    }
+
+    private func lines(me: String?, named: (String) -> String, now: Date) -> [ThreadLine] {
+        let agents = Set((thread.flatMap { members[$0.channelID] } ?? []).filter { $0.kind == .known(.agent) }.map(\.id) + [thread?.agent?.id].compactMap(\.self))
+        let asked = askIDs
+        var lines: [ThreadLine] = [], said: String?
+        func add(_ key: ThreadLine.Key, _ facts: MessageFacts) {
+            lines.append(ThreadLine(key: key, facts: .message(facts)))
+        }
+        for message in messages {
+            if message.seq == unreadFrom { add(.new, .new) }
+            let key = ThreadLine.Key.message(message.id), author = message.author, before = self.said(before: message, said)
+            said = self.said(after: message, said, me: me, asked: asked)
+            if message.kind == .known(.ask), let ask = message.ask {
+                lines.append(ThreadLine(key: key, facts: .ask(self.ask(message, ask, me: me, named: named))))
+                continue
+            }
+            switch message.kind {
+            case .known(.steps): add(key, .steps(folded(message)))
+            case .known(.note): add(key, .line(message.text ?? ""))
+            case .known(.answer):
+                guard let given = message.answer, !asked.contains(given.ask) else { continue }
+                add(key, .line(ThreadWords.answered(by: named(author), given.decision, plan: false, message: given.message, answers: given.answers)))
+            case _ where author == me: add(key, .mine(text: message.text ?? "", sending: .sent))
+            default:
+                let by = MessageFacts.Author(named(author), agent: agents.contains(author))
+                add(key, .said(by: by, at: Ago.said(now.timeIntervalSince(message.at)), text: message.text ?? "", grouped: before == author))
+            }
+        }
+        if let speaking = speakingLine() { lines.append(speaking) }
+        for post in outgoing {
+            add(.mine(post.clientID), .mine(text: post.text, sending: post.failed.map { .failed(Self.refused($0)) } ?? .pending))
+        }
+        return lines
+    }
+
+    /// A `steps` message's line, open with its detail while the person has it open.
+    private func folded(_ message: ChannelMessage) -> MessageFacts.Steps {
+        let count = message.steps?.count ?? 0, worked = Double(message.steps?.seconds ?? 0)
+        switch steps[message.id] {
+        case nil: return MessageFacts.Steps(count: count, worked: worked)
+        case .reading?: return MessageFacts.Steps(count: count, worked: worked, open: true)
+        case let .read(items)?: return MessageFacts.Steps(count: count, worked: worked, open: true, lines: Self.lines(items))
+        case let .failed(error)?:
+            return MessageFacts.Steps(count: count, worked: worked, open: true, lines: [MessageFacts.Step(Self.refused(error), failed: true)])
+        }
+    }
+
+    /// Why the server did not take or give something, in the words the chat's refusals say it.
+    private static func refused(_ error: SailError) -> String {
+        ChatWords.refusal(error) ?? error.description
+    }
+
+    /// Each tool call of a turn's items as its line says it: its words, what it acted on, and that it failed.
+    private static func lines(_ items: [ChatItem]) -> [MessageFacts.Step] {
+        let failed = Set(items.compactMap { if case let .toolDone(done) = $0.body, done.failed { done.id } else { nil } })
+        return items.compactMap { item in
+            guard case let .tool(tool) = item.body else { return nil }
+            let broke = failed.contains(tool.id)
+            let words = tool.words ?? ChatWords.whole(of: tool)
+            return MessageFacts.Step(words, target: ChatWords.target(of: tool), meta: broke ? ChatWords.failed : "", failed: broke)
+        }
+    }
+
+    /// An ask's card: who asks for whom and what for, what it asks, the buttons only for whom it asks, where it stands, and the
+    /// server's refusal of this Mac's last answer.
+    private func ask(_ message: ChannelMessage, _ ask: ChannelMessage.Ask, me: String?, named: (String) -> String) -> AskFacts {
+        let request = Self.request(ask.request)
+        let type = request.type ?? .permission
+        let body: AskBody = type == .question ? .questions(request.questions) : .words(ask.question)
+        let about = ChannelWords.agent(named(message.author), for: named(thread?.owner ?? ask.to)) + " · " + ChatWords.wants(type, kind: request.kind)
+        let buttons = ask.to == me ? CardButton.offered(type, always: ask.options.contains(.known(.allowAlways))) : []
+        let state = state(of: message.id, ask, plan: type == .plan, named: named)
+        return AskFacts(about: about, body: body, buttons: buttons, state: state, refused: refusals[message.id].flatMap(ChatWords.refusal), answerable: writable)
+    }
+
+    /// An ask answered by an answer message held, though its own change is not heard yet, is answered.
+    private func state(of id: String, _ ask: ChannelMessage.Ask, plan: Bool, named: (String) -> String) -> AskState {
+        if let withdrawn = ask.withdrawn { return .withdrawn(withdrawn) }
+        if let given = ask.answered { return .answered(ThreadWords.answered(by: named(given.by), given.decision, plan: plan, message: given.message, answers: given.answers)) }
+        if let reply = messages.first(where: { $0.answer?.ask == id }), let given = reply.answer {
+            return .answered(ThreadWords.answered(by: named(reply.author), given.decision, plan: plan, message: given.message, answers: given.answers))
+        }
+        return answering[id].map(AskState.sending) ?? .open
+    }
+
+    /// What an ask's request says of itself (the chat's own item): its type, a permission's call's kind, a question's questions.
+    private static func request(_ request: JSONValue) -> (type: AskRequestType?, kind: Open<ChatToolKind>?, questions: [ChatItem.Asked]) {
+        guard case let .object(fields) = request else { return (nil, nil, []) }
+        let type = if case let .string(type)? = fields["type"] { AskRequestType(rawValue: type) } else { AskRequestType?.none }
+        let kind = if case let .string(kind)? = fields["kind"] { ChatToolKind(rawValue: kind).map(Open.known) ?? .unknown(kind) } else { Open<ChatToolKind>?.none }
+        let questions = (try? SailJSON.decode(Asking.self, from: SailJSON.encode(request), route: "ask.request").questions) ?? []
+        return (type, kind, questions)
+    }
+
+    private struct Asking: Decodable {
+        let questions: [ChatItem.Asked]
     }
 }

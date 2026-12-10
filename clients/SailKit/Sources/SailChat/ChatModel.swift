@@ -428,6 +428,12 @@ public struct Composer: Equatable, Sendable {
     public let verb: Verb?
     public let stop: Stop?
     public let changes: Bool
+
+    public init(verb: Verb?, stop: Stop?, changes: Bool) {
+        self.verb = verb
+        self.stop = stop
+        self.changes = changes
+    }
 }
 
 extension Workbench {

@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import SailChat
 import SailDesign
 import SailKitTestSupport
 @testable import SailSession
@@ -55,8 +56,8 @@ import Testing
         bench.store.open(thread: threadID)
         try await answerThread(bench, read: read)
         #expect(bench.store.unreadFrom == first)
-        let rows = try #require(bench.store.threadScreen(now: .now)?.rows)
-        #expect(rows.firstIndex(of: .new) == first.map { $0 - 1 })
+        let lines = try #require(bench.store.threadScreen(now: .now)?.lines)
+        #expect(lines.firstIndex { $0.key == .new } == first.map { $0 - 1 })
     }
 
     /// The divider says what was new when the thread was opened: a read, a new message and a read again after a break leave it.
@@ -129,10 +130,10 @@ import Testing
         let stream = try await bench.launch()
         try await bench.open(thread: turnThread, "thread-turn-open", "thread-messages-turn")
         let requests = bench.desk.requests.withLock { $0.count }
-        var screens: [[ThreadRow]] = []
+        var screens: [[ThreadLine]] = []
         let told = bench.store.onChange
         bench.store.onChange = { [store = bench.store] changed in
-            screens.append(store.threadScreen(now: .now)?.rows ?? [])
+            screens.append(store.threadScreen(now: .now)?.lines ?? [])
             told(changed)
         }
         stream.write(words(1, " and more"))
@@ -145,8 +146,8 @@ import Testing
             frame["object"] = message
         }, try Wire.frame("thread-changed-turn-closed", id: 21))
         await bench.until { bench.store.thread?.turn == nil }
-        let speaking = ThreadRow.speaking(agent: SessionStore.someone, text: "done and more")
-        let said = { (rows: [ThreadRow]) in rows.contains { if case .said(_, _, _, "done and more", _) = $0 { true } else { false } } }
+        let speaking = ThreadLine(key: .speaking, facts: .message(.speaking(by: SessionStore.someone, text: "done and more", grouped: false)))
+        let said = { (lines: [ThreadLine]) in lines.contains { if case .message(.said(_, _, "done and more", _)) = $0.facts { true } else { false } } }
         #expect(screens.contains { $0.contains(speaking) } && screens.last.map(said) == true)
         #expect(!screens.contains { $0.contains(speaking) && said($0) })
         #expect(bench.desk.requests.withLock { $0.count } == requests)
@@ -162,11 +163,12 @@ import Testing
         let now = ScreensTests.now
         let ago = Ago.said(now.timeIntervalSince(try #require(bench.store.messages.first?.at)))
         let screen = try #require(bench.store.threadScreen(now: now))
-        #expect(screen.head == ThreadHead(title: "Launch checklist", state: .quiet, restricted: false, parts: [.conversation]))
-        #expect(screen.rows == [
-            .said(id: "\(threadID).1", author: "Ada Lovelace", agent: false, text: "Ready to ship.", time: ago), .new,
-            .said(id: "\(threadID).2", author: "Ada Lovelace", agent: false, text: "Tests are green.", time: ago),
-            .mine(try #require(bench.store.pending.first?.clientID), text: "Ready.", failed: nil),
+        #expect(screen.head == ThreadHeaderFacts(title: "Launch checklist", restricted: false, parts: [.conversation]) && screen.state == .quiet && screen.newest == 2)
+        let ada = MessageFacts.Author("Ada Lovelace")
+        #expect(screen.lines == [
+            ThreadLine(key: .message("\(threadID).1"), facts: .message(.said(by: ada, at: ago, text: "Ready to ship.", grouped: false))), ThreadLine(key: .new, facts: .message(.new)),
+            ThreadLine(key: .message("\(threadID).2"), facts: .message(.said(by: ada, at: ago, text: "Tests are green.", grouped: false))),
+            ThreadLine(key: .mine(try #require(bench.store.pending.first?.clientID)), facts: .message(.mine(text: "Ready.", sending: .pending))),
         ])
         #expect(screen.composer == ThreadComposer(canPost: true, sendOrQueue: false, canInterrupt: false, refused: nil) && !screen.older)
     }
@@ -197,10 +199,10 @@ import Testing
         try await bench.asked("GET /v1/threads/\(turnThread)/messages?limit=50").answer(try Wire.answer("thread-messages-turn", seq: 0))
         await bench.until { bench.store.thread != nil }
         let screen = try #require(bench.store.threadScreen(now: .now))
-        #expect(screen.head?.state == .working)
+        #expect(screen.state == .working)
         #expect(screen.composer == ThreadComposer(canPost: true, sendOrQueue: offered, canInterrupt: offered, refused: nil))
-        #expect(screen.rows.contains(.steps(id: "\(turnThread).3", count: 1, seconds: 0)))
-        #expect(screen.rows.contains { if case .note(id: "\(turnThread).5", _) = $0 { true } else { false } })
+        #expect(screen.lines.contains(ThreadLine(key: .message("\(turnThread).3"), facts: .message(.steps(MessageFacts.Steps(count: 1, worked: 0))))))
+        #expect(screen.lines.contains { if $0.key == .message("\(turnThread).5"), case .message(.line) = $0.facts { true } else { false } })
     }
 
     @Test func anAskIsAnsweredOrWithdrawnAsTheThreadSaysAndAnOpenOneWaitsOnWhomItAsks() async throws {
@@ -210,14 +212,57 @@ import Testing
         try await bench.asked("GET /v1/threads/\(askingThread)").answer(try Wire.answer("thread", seq: 28) { $0["id"] = askingThread })
         try await bench.asked("GET /v1/threads/\(askingThread)/messages?limit=50").answer(try Wire.answer("thread-messages-ask", seq: 28))
         await bench.until { bench.store.thread != nil }
-        let asks = bench.store.threadScreen(now: .now)?.rows.compactMap { if case let .ask(ask) = $0 { ask.state } else { nil } }
-        #expect(asks == [
-            .answered(by: SessionStore.someone, decision: .known(.allow), message: nil, answers: nil), .withdrawn("Claude Code no longer waits for this answer."),
-        ])
-        let answers = bench.store.threadScreen(now: .now)?.rows.filter { if case .answer(id: "\(askingThread).3", _, .known(.allow), _) = $0 { true } else { false } }
-        #expect(answers?.count == 1)
+        let lines = bench.store.threadScreen(now: .now)?.lines ?? []
+        let asks = lines.compactMap { line -> AskState? in if case let .ask(ask) = line.facts { ask.state } else { nil } }
+        #expect(asks == [.answered("Someone allowed it."), .withdrawn("Claude Code no longer waits for this answer.")])
+        #expect(!lines.contains { $0.key == .message("\(askingThread).3") }, "an answer to an ask the thread holds is said on its card alone")
         try await openAsk(bench)
-        #expect(bench.store.threadScreen(now: .now)?.head?.state == .waiting(on: SessionStore.someone) && askState(bench) == .open)
+        #expect(bench.store.threadScreen(now: .now)?.state == .waiting(on: SessionStore.someone) && askState(bench) == .open)
+    }
+}
+
+extension SessionThreadTests {
+    /// The folded work opens to its steps, read each time it opens and let go when it shuts; a detail no longer kept says why in
+    /// its one failed line.
+    @Test func foldedWorkOpensToItsStepsAndShuts() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        try await bench.open(thread: turnThread, "thread-turn-open", "thread-messages-turn")
+        let steps = "\(turnThread).3", route = "GET /v1/threads/\(turnThread)/steps/\(turnThread)%2E3"
+        bench.store.toggle(steps: steps)
+        #expect(Self.folded(bench) == MessageFacts.Steps(count: 1, worked: 0, open: true))
+        try await bench.asked(route).answer(try Wire.answer("thread-steps", in: "wire-next", seq: 13))
+        await bench.until { bench.store.steps[steps] != .reading }
+        #expect(Self.folded(bench) == MessageFacts.Steps(count: 1, worked: 0, open: true, lines: [MessageFacts.Step("Print probe-ok", target: "echo probe-ok")]))
+        bench.store.toggle(steps: steps)
+        #expect(Self.folded(bench) == MessageFacts.Steps(count: 1, worked: 0) && bench.desk.asked.count == 0)
+        bench.store.toggle(steps: steps)
+        try await bench.asked(route).answer(try Wire.answer("refusal-steps-not-kept", in: "wire-next", seq: 13))
+        await bench.until { bench.store.steps[steps] != .reading }
+        let failed = try #require(Self.folded(bench)?.lines.first)
+        #expect(Self.folded(bench)?.lines.count == 1 && failed.failed && failed.words == "The detail of these steps is no longer kept.")
+        bench.store.toggle(steps: steps)
+        bench.store.toggle(steps: steps)
+        let refused = Refusal(code: .known(.notFound), message: "The detail of these steps is no longer kept.", action: "Open the thread again.")
+        try await bench.asked(route).reply(.failure(.refused(refused)))
+        await bench.until { bench.store.steps[steps] != .reading }
+        #expect(Self.folded(bench)?.lines == [MessageFacts.Step("The detail of these steps is no longer kept. Open the thread again.", failed: true)], "said as a reply's refusal is")
+    }
+
+    static func folded(_ bench: Bench) -> MessageFacts.Steps? {
+        bench.store.threadScreen(now: .now)?.lines.lazy.compactMap { if $0.key == .message("\(turnThread).3"), case let .message(.steps(steps)) = $0.facts { steps } else { nil } }.first
+    }
+
+    /// Only whom an ask asks is offered its buttons; everyone else reads it open, with none. Its eyebrow says who asks for whom and
+    /// what for.
+    @Test(arguments: [(bob, true), (ada, false)])
+    func onlyWhomAnAskAsksIsOfferedItsButtons(_ to: String, _ offered: Bool) async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        try await openAsk(bench, to: to)
+        let ask = try #require(bench.store.threadScreen(now: .now)?.lines.lazy.compactMap { if case let .ask(ask) = $0.facts { ask } else { nil } }.first)
+        #expect(ask.state == .open && ask.buttons == (offered ? CardButton.offered(.permission, always: false) : []))
+        #expect(ask.about == "Someone, for Someone · wants to run a command" && ask.body == .words("Write current date into stamp.txt"))
     }
 }
 

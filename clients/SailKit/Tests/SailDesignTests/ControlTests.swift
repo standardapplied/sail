@@ -191,6 +191,7 @@ import Testing
     @Test func anAgeIsSaidAsTheFramesWriteIt() {
         let ages: [Double] = [-5, 0.4, 1, 59.9, 60, 240, 3599, 3600, 7300, 86400, 200_000]
         #expect(ages.map(Ago.said) == ["just now", "just now", "1 s ago", "59 s ago", "1 min ago", "4 min ago", "59 min ago", "1 h ago", "2 h ago", "1 d ago", "2 d ago"])
+        #expect(ages.map(Ago.span) == ["0 s", "0 s", "1 s", "59 s", "1 min", "4 min", "59 min", "1 h", "2 h", "1 d", "2 d"], "a length of time is said in the same units, once")
     }
 
     /// The quiet scroller is Mast's terminal scrollbar in points: a 12 pt track inset 4 pt, a

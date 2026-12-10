@@ -365,7 +365,7 @@ import Testing
         chat.composer.sendPressed()
         #expect(await RunnerTabTests.until { chat.rows.live.values.contains { $0 is SaidRow } })
         chat.layoutSubtreeIfNeeded()
-        let texts = chat.rows.live.values.compactMap { ($0 as? SaidRow)?.text }
+        let texts = chat.rows.live.values.compactMap { ($0 as? SaidRow)?.card.text }
         let text = try #require(texts.first)
         window.makeFirstResponder(text)
         window.key = false

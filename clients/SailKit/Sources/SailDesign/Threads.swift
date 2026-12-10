@@ -1,4 +1,5 @@
 import Foundation
+import SailAPI
 
 /// The words a thread's screens say, each once.
 public enum ThreadWords {
@@ -7,23 +8,50 @@ public enum ThreadWords {
     /// Where the person's unread messages begin.
     public static let new = "New"
 
-    /// An agent's folded work (`message.steps`): how long it worked and how many steps it took,
-    /// "Worked for 6 min, 14 steps".
+    /// An agent's folded work (`message.steps`): how long it worked, in the units an age is said in
+    /// (``Ago/span(_:)``), and how many steps it took, "Worked for 6 min, 14 steps".
     public static func worked(steps: Int, seconds: Double) -> String {
-        "Worked for \(took(seconds)), \(steps) \(steps == 1 ? "step" : "steps")"
+        "Worked for \(Ago.span(seconds)), \(steps) \(steps == 1 ? "step" : "steps")"
     }
 
-    /// `seconds` in the units an inbox's times are said in: "39 s", "6 min", "1 h 3 min"; minutes
-    /// of nought after hours left out.
-    private static func took(_ seconds: Double) -> String {
-        let whole = max(0, Int(seconds.rounded(.down)))
-        switch whole {
-        case ..<60: return "\(whole) s"
-        case ..<3600: return "\(whole / 60) min"
+    /// What a thread's composer says before the person writes.
+    public static let reply = "Reply", firstMessage = "Write the first message"
+    /// A new thread's title field, which it may go without.
+    public static let title = "Title (optional)"
+    /// The thread pane when its thread is gone: removed, or no longer the person's to read.
+    public static let gone = "This thread is gone"
+    /// The thread pane when its read failed.
+    public static let unread = "Sail can’t read this thread"
+    /// A thread's Terminal and Files before it has a computer.
+    public static let noComputer = "No computer yet", noComputerBody = "Terminal and Files come with the thread’s computer."
+    /// A new thread's row in its channel's list while the server has not answered, or did not take it.
+    public static let starting = "Starting", notStarted = "Not started"
+
+    /// How an agent's ask was answered, said on its card and as the answer's own line: who answered
+    /// and what they decided, in the words the chat's card says it with ("Ada allowed it.", "Ada
+    /// approved the plan.", "Ada answered: eu-west-1."), a denial's words after it.
+    public static func answered(by name: String, _ decision: Open<ChatDecision>, plan: Bool, message: String? = nil, answers: JSONValue? = nil) -> String {
+        let said = message.map { ": \($0)" } ?? ""
+        switch decision {
+        case .known(.allow): return plan ? "\(name) approved the plan." : "\(name) allowed it."
+        case .known(.allowAlways): return "\(name) always allowed it."
+        case .known(.deny): return (plan ? "\(name) kept it planning" : "\(name) did not allow it") + said + "."
         default:
-            let minutes = whole % 3600 / 60
-            return minutes == 0 ? "\(whole / 3600) h" : "\(whole / 3600) h \(minutes) min"
+            let given = Self.given(answers)
+            return given.isEmpty ? "\(name) answered." : "\(name) answered: \(given)."
         }
+    }
+
+    /// A question's answers as the server keeps them (`{ question: { chosen: [label] } | { own } }`):
+    /// each question's choices or own words, the questions in their order by name.
+    private static func given(_ answers: JSONValue?) -> String {
+        guard case let .object(questions)? = answers else { return "" }
+        return questions.keys.sorted().compactMap { key -> String? in
+            guard case let .object(answer)? = questions[key] else { return nil }
+            if case let .string(own)? = answer["own"] { return own }
+            guard case let .array(chosen)? = answer["chosen"] else { return nil }
+            return chosen.compactMap { if case let .string(label) = $0 { label } else { nil } }.joined(separator: ", ")
+        }.joined(separator: " · ")
     }
 }
 
@@ -165,7 +193,7 @@ public enum MessageFacts: Equatable, Sendable {
 /// small, a group's gap apart; the unread boundary's word in the eyebrow style a group's gap after
 /// its hairline.
 public enum MessageRowMeasure {
-    public static let author = TextStyle<TextFace.Sans>.labelStrong, time = TextStyle<TextFace.Sans>.micro
+    public static let author = TextStyle<TextFace.Sans>.labelStrong, time = TextStyle<TextFace.Sans>.micro, words = TextStyle<TextFace.Sans>.body
     public static let timeGap = RowStyle.gap, under = Look.Space.xs
     public static let line = TextStyle<TextFace.Sans>.small
     public static let failedGap = Look.Space.xs, againGap = Look.Space.s, again = ButtonSize.small

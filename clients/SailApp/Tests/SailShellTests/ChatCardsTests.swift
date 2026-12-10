@@ -770,6 +770,20 @@ import Testing
         "choices": [["label": "Small", "about": "Fits on a phone", "clipped": false] as [String: any Sendable], ["label": "Large", "about": "Fills the welcome page", "clipped": false]],
     ] as [String: any Sendable]]]
 
+    /// Two questions worded the same cannot both be answered: Answer stays off with every choice
+    /// made, and the card says why where a refusal would.
+    @Test func aCardOfTwoQuestionsWordedTheSameSaysItCannotBeAnswered() async throws {
+        let desk = try Self.long(1)
+        let twice = (Self.small["questions"] as? [[String: any Sendable]] ?? []) + (Self.small["questions"] as? [[String: any Sendable]] ?? [])
+        try desk.append("question", to: Self.six, ["id": "q-t", "call": "toolu_q-t", "questions": twice])
+        let view = try await Self.pane(desk, to: 13)
+        let card = try #require(Self.cards(view).first), answer = try #require(card.foot.buttons.first { $0.title == "Answer" })
+        card.choices[0].onChoose()
+        card.choices[3].onChoose()
+        #expect(!answer.isEnabled && card.refusal?.isHidden == false && card.refusal?.string == ChatWords.repeatedQuestions)
+        view.stopFollowing()
+    }
+
     /// A choice the pointer rests on goes dark as the conversation moves it away, following the
     /// text that comes after its card, and lights as it is scrolled back under the pointer: the
     /// pointer never moved.

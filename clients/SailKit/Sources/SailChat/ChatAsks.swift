@@ -41,16 +41,24 @@ public struct QuestionDraft: Equatable, Sendable {
 
     /// The answer to `questions`, one per question named by its text: the labels chosen in the
     /// question's order; with Other, its words as typed after them, as own words, since the server
-    /// takes labels or own words, never both; nil while one has neither.
+    /// takes labels or own words, never both; nil while one has neither, and for questions worded
+    /// the same (``repeats(_:)``).
     public func answer(_ questions: [ChatItem.Asked]) -> ChatAnswer? {
+        guard !Self.repeats(questions) else { return nil }
         var answers: [String: ChatAnswer.Given] = [:]
         for (index, asked) in questions.enumerated() {
             let labels = asked.choices.compactMap(\.label).filter { chosen[index, default: []].contains($0) }
             let words = others.contains(index) ? own[index] ?? "" : nil
             guard words.map({ !$0.allSatisfy(\.isWhitespace) }) ?? !labels.isEmpty else { return nil }
-            answers[Self.key(asked)] = words.map { ChatAnswer.Given(own: (labels + [$0]).joined(separator: ", ")) } ?? ChatAnswer.Given(chosen: labels)
+            answers[Self.key(asked)] = words.map { ChatAnswer.Given.own((labels + [$0]).joined(separator: ", ")) } ?? ChatAnswer.Given.chosen(labels)
         }
         return .answer(answers)
+    }
+
+    /// Whether two of `questions` go by the same name: an answer (WIRE.md 4c) names each question
+    /// by its text, so it cannot answer both.
+    public static func repeats(_ questions: [ChatItem.Asked]) -> Bool {
+        Set(questions.map(key)).count < questions.count
     }
 
     /// The name a question's answer goes by: its text.
@@ -61,6 +69,8 @@ public struct QuestionDraft: Equatable, Sendable {
 
 extension ChatWords {
     public static let alwaysKeeps = "What Always Allow keeps"
+    /// Said on a question's card whose questions an answer cannot tell apart (``QuestionDraft/repeats(_:)``).
+    public static let repeatedQuestions = "Sail can’t send an answer to this: two of its questions are worded the same."
     public static let modeWaits = "Change it once this turn ends"
 
     /// A request this app cannot read, said as a card's eyebrow says it needs the person.
@@ -69,11 +79,20 @@ extension ChatWords {
     /// A card's eyebrow: that it needs the person, and what the agent asks.
     public static func asking(_ asked: ChatModel.Request.Asked, harness: String) -> String {
         let what = switch asked {
-        case let .permission(permission): "wants to \(verb(permission.kind))"
-        case .question: "has a question"
-        default: "has a plan"
+        case let .permission(permission): wants(.permission, kind: permission.kind)
+        case .question: wants(.question, kind: nil)
+        default: wants(.plan, kind: nil)
         }
         return "\(needsYou) · \(harness) \(what)"
+    }
+
+    /// What an agent asks for, after its name: a permission's call by its `kind`, a question, a plan.
+    public static func wants(_ type: AskRequestType, kind: Open<ChatToolKind>?) -> String {
+        switch type {
+        case .permission: "wants to \(verb(kind ?? .unknown("")))"
+        case .question: "has a question"
+        case .plan: "has a plan"
+        }
     }
 
     /// What a call of `kind` does, after "wants to".
@@ -214,6 +233,11 @@ extension ChatModel.Request {
     /// which its card says until the log closes it; one this app cannot read is a line.
     public var asksOnACard: Bool {
         asked != .unreadable && (closed == nil || closed == .refused)
+    }
+
+    /// A question whose questions an answer cannot tell apart (``QuestionDraft/repeats(_:)``).
+    public var repeats: Bool {
+        if case let .question(question) = asked { QuestionDraft.repeats(question.questions) } else { false }
     }
 
     var isPlan: Bool {

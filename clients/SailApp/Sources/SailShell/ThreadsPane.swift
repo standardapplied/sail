@@ -28,12 +28,14 @@ package final class ThreadsPane: NSView {
         case failed(SailError)
     }
 
-    /// What the header says: the channel, its members and how the connection stands.
+    /// What the header says: the channel, its members, how the connection stands, and whether New Thread can start one (the store
+    /// still asks the server).
     package struct Head: Equatable {
         let id: String
         let name: String
         let members: ChannelMembers
         let connection: ChannelConnection
+        let starts: Bool
     }
 
     /// The row at the list's end that reads older threads.
@@ -42,10 +44,11 @@ package final class ThreadsPane: NSView {
     static let empty = "No threads yet", noChannels = "No channels yet", failed = "Sail can’t list the threads"
 
     /// A thread chosen; the row that reads older threads chosen; Try Again, or Sign In Again where
-    /// the sign-in ended, pressed.
-    var onChoose: @MainActor (String) -> Void = { _ in }
+    /// the sign-in ended, pressed; New Thread pressed.
+    var onChoose: @MainActor (ThreadRowFacts.Key) -> Void = { _ in }
     var onMore: @MainActor () -> Void = {}
     var onTryAgain: @MainActor () -> Void = {}
+    var onNewThread: @MainActor () -> Void = {}
 
     var look: Look {
         didSet { relook() }
@@ -62,6 +65,8 @@ package final class ThreadsPane: NSView {
     private var stated: String?
     private var head: Head?
     private var drawn: [String: TwoLineRow] = [:]
+    /// What each row drawn is of, by the id the list knows it by.
+    private var keys: [String: ThreadRowFacts.Key] = [:]
     private var drawing = false
     private let mono: LabelFont
     private let titleFont: TitleFont
@@ -82,7 +87,8 @@ package final class ThreadsPane: NSView {
         }
         list.onChoose = { [weak self] id in
             guard let self, !drawing, let id else { return }
-            id == Self.more ? onMore() : onChoose(id)
+            if id == Self.more { return onMore() }
+            if let key = keys[id] { onChoose(key) }
         }
     }
 
@@ -101,15 +107,16 @@ package final class ThreadsPane: NSView {
         if head?.id != self.head?.id || head?.name != self.head?.name {
             header?.removeFromSuperview()
             header = head.map { head in
-                let made = ChannelHeader(name: head.name, members: head.members, connection: head.connection, look: look, mono: mono) {}
-                made.newThread.isEnabled = false
+                let made = ChannelHeader(name: head.name, members: head.members, connection: head.connection, look: look, mono: mono) { [weak self] in self?.onNewThread() }
                 addSubview(made)
                 return made
             }
         } else if let head {
             header?.members.members = head.members
             header?.connection = head.connection
+            header?.needsLayout = true
         }
+        header?.newThread.isEnabled = head?.starts == true
         self.head = head
         needsLayout = true
     }
@@ -131,6 +138,7 @@ package final class ThreadsPane: NSView {
             let changed = Set(rows.filter { row in drawn[row.id].map { $0 != row.row } ?? false }.map(\.id)).union(drawnTail(body) == drawnTail(self.body) ? [] : [Self.more])
             list.apply(entries, changed: changed)
             drawn = Dictionary(rows.map { ($0.id, $0.row) }, uniquingKeysWith: { first, _ in first })
+            keys = Dictionary(rows.map { ($0.id, $0.key) }, uniquingKeysWith: { first, _ in first })
             skeleton.isHidden = body != .loading
             say(body)
             self.body = body

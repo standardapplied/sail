@@ -135,9 +135,12 @@ public enum ChatWords {
         return lines.count == 1 ? String(first) : first.trimmingCharacters(in: .whitespaces) + "…"
     }
 
+    /// After a call's target when it failed.
+    public static let failed = "failed"
+
     /// How a call went, after its target: failed, or the steps a sub-agent it started took.
     public static func outcome(_ tool: ChatModel.Tool) -> String {
-        guard tool.state != .failed else { return "failed" }
+        guard tool.state != .failed else { return failed }
         let steps = tool.rows.count
         return steps == 0 ? "" : "\(steps) \(steps == 1 ? "step" : "steps")"
     }

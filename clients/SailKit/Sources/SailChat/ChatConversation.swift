@@ -424,7 +424,7 @@ public final class ChatConversation {
         refusal = nil
         switch ComposerBox.hasWords(text) ? redirect : nil {
         case let .deny(id)?: return await answer(id, with: .deny(text)) ? nil : text
-        case let .own(id, question)?: return await answer(id, with: .answer([question: ChatAnswer.Given(own: text)])) ? nil : text
+        case let .own(id, question)?: return await answer(id, with: .answer([question: ChatAnswer.Given.own(text)])) ? nil : text
         case nil: break
         }
         self.readers = readers

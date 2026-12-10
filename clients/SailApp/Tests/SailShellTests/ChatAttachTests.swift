@@ -265,7 +265,7 @@ import Testing
     }
 
     @Test func theSentMessageShowsWhatItCarried() throws {
-        let ink = try ChatPaneTests.ink, plain = SaidRow(ink: ink), carrying = SaidRow(ink: ink), alone = SaidRow(ink: ink)
+        let ink = try ChatPaneTests.ink, plain = SaidCard(ink: ink), carrying = SaidCard(ink: ink), alone = SaidCard(ink: ink)
         plain.say("Check it against this survey.")
         carrying.say("Check it against this survey.", carrying: ["/home/dev/.sail/drops/s7/1-screenshot.png", "/home/dev/.sail/drops/s7/2-survey.pdf"])
         alone.say("", carrying: ["/home/dev/.sail/drops/s7/3-build.log"])

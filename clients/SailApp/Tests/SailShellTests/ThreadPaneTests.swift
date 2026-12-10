@@ -1,0 +1,590 @@
+import AppKit
+import Foundation
+import SailAPI
+import SailChat
+import SailControls
+import SailDesign
+import SailKitTestSupport
+import SailLook
+import SailSession
+@testable import SailShell
+import Testing
+
+/// The thread pane over the store, the store over recorded answers a test gives through the real path and a clock it holds, in a
+/// window never ordered in: what it draws of a thread, and what the person's posts, answers, stops and new threads ask.
+@MainActor
+@Suite(.timeLimit(.minutes(1))) struct ThreadPaneTests {
+    typealias Bench = ChannelsViewTests.Bench
+    static let agents = "00000000-0000-7000-8000-000000000008", turn = "00000000-0000-7000-8000-000000000009", asking = "00000000-0000-7000-8000-000000000014"
+    static let ada = "fde_00000000000000000000000000000001", bob = "fde_00000000000000000000000000000002"
+    static let theAsk = "\(asking).2"
+
+    /// The section launched as `person`, its channel `channel`, live; the channel's threads and members answered from `page` and
+    /// `members` of `folder`.
+    @discardableResult
+    static func launch(
+        _ bench: Bench, as person: String = bob, channel: String = Wire.channel, page: String = "channel-threads", members: (name: String, folder: String) = ("channel-members", "wire"),
+        _ change: (inout [String: Any]) -> Void = { _ in }
+    ) async throws -> StreamDesk.Opened {
+        bench.store.start()
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 0) { me in
+            me["person"] = ["id": person, "name": person == ada ? "Ada Lovelace" : "Bob"]
+            me["channels"] = [["id": channel, "name": channel == agents ? "agents" : "app", "agents_paused": false, "unread": true]]
+        })
+        let opened = try #require(await bench.desk.opened.next())
+        opened.write(Wire.hello(), Wire.live(cursor: 0))
+        try await bench.asked("GET /v1/channels/\(channel)/threads?limit=50").answer(try Wire.answer(page, seq: 0, change))
+        try await bench.asked("GET /v1/channels/\(channel)/members").answer(try Wire.answer(members.name, in: members.folder, seq: 0))
+        await bench.until { bench.view.threads.body.map { $0 != .loading } ?? false }
+        return opened
+    }
+
+    /// Thread `id` chosen and read from `thread` and `messages`, the page as `change` leaves it.
+    static func open(
+        _ bench: Bench, _ id: String = Wire.thread, thread: String = "thread", messages: String = "thread-messages", at cursor: Int = 7, _ change: (inout [String: Any]) -> Void = { _ in }
+    ) async throws {
+        bench.view.threads.list.choose(id)
+        try await bench.asked("GET /v1/threads/\(id)").answer(try Wire.answer(thread, seq: cursor))
+        try await bench.asked("GET /v1/threads/\(id)/messages?limit=50").answer(try Wire.answer(messages, seq: cursor, change))
+        await bench.until { bench.view.pane.header != nil && bench.store.thread?.id == id && !bench.store.messages.isEmpty }
+        bench.view.layoutSubtreeIfNeeded()
+    }
+
+    /// The messages of the recorded ask's thread up to its open ask, the person read to its first.
+    static func askOpen(_ page: inout [String: Any]) {
+        page["messages"] = (page["messages"] as? [[String: Any]] ?? []).filter { ($0["seq"] as? Int ?? 0) <= 2 }.map { message in
+            var message = message, ask = message["ask"] as? [String: Any]
+            ask?["answered"] = nil
+            message["ask"] = ask
+            return message
+        }
+        page["last_read_seq"] = 2
+    }
+
+    /// The thread with an agent working in it, the turn's text not heard yet: the person's message alone.
+    static func turnOpen(_ page: inout [String: Any]) {
+        page["messages"] = (page["messages"] as? [[String: Any]] ?? []).filter { $0["seq"] as? Int == 1 }
+        page["last_read_seq"] = 1
+    }
+
+    static func pane(_ bench: Bench) -> ThreadPane {
+        bench.view.pane
+    }
+
+    static func view<View: NSView>(_ bench: Bench, _ key: ThreadLine.Key, as _: View.Type = View.self) throws -> View {
+        try #require(bench.view.pane.conversation.views[key] as? View, "no \(View.self) for \(key): \(bench.view.pane.conversation.lines.map(\.key))")
+    }
+
+    /// A thread seen before paints from what the store kept the moment it is chosen again, before any request is answered; shown
+    /// so, in a key window and at its newest message, it is not marked read until its read answers, as the mark would cover messages
+    /// its page has not shown yet: its read is all that is asked.
+    @Test func aThreadSeenBeforePaintsAtOnceAskingNothingFirst() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench) { $0["threads"] = [try? ChannelsViewTests.row(Wire.thread, "Launch checklist", activity: 7), try? ChannelsViewTests.row("t-other", "Other", activity: 3)].compactMap(\.self) }
+        try await Self.open(bench)
+        let lines = bench.view.pane.conversation.lines.filter { $0.key != .new }
+        bench.view.threads.list.choose("t-other")
+        _ = try await bench.asked("GET /v1/threads/t-other")
+        #expect(bench.view.pane.conversation.lines.isEmpty && bench.view.pane.header == nil)
+        let asked = bench.desk.requests.withLock { $0.count }
+        bench.view.pane.seen = { _ in true }
+        bench.view.threads.list.choose(Wire.thread)
+        #expect(bench.view.pane.conversation.lines == lines && !lines.isEmpty && bench.view.pane.header?.facts.title == "Launch checklist", "the New divider waits for the read")
+        try await bench.asked("GET /v1/threads/\(Wire.thread)").answer(try Wire.answer("thread", seq: 8) { $0["last_read_seq"] = 1 })
+        try await bench.asked("GET /v1/threads/\(Wire.thread)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 8))
+        _ = try await bench.asked("POST /v1/threads/\(Wire.thread):read")
+        let since = bench.desk.requests.withLock { Array($0.dropFirst(asked)) }
+        #expect(since == ["GET /v1/threads/\(Wire.thread)", "GET /v1/threads/\(Wire.thread)/messages?limit=50", "POST /v1/threads/\(Wire.thread):read"], "\(since)")
+    }
+
+    /// The main actor run a bounded number of turns, so that whatever a call set going has asked what it would.
+    static func settle() async {
+        for _ in 0 ..< 200 {
+            await Task.yield()
+        }
+    }
+
+    /// The conversation draws the store's screen line for line, each by its component, under the thread's header.
+    @Test func theLinesAreTheScreensEachByItsComponent() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench)
+        try await Self.open(bench)
+        let screen = try #require(bench.store.threadScreen(now: ChannelsViewTests.now))
+        let pane = bench.view.pane
+        #expect(pane.conversation.lines == screen.lines && pane.conversation.lines.map(\.key) == [.new, .message("\(Wire.thread).1"), .message("\(Wire.thread).2")])
+        for line in screen.lines {
+            guard case let .message(facts) = line.facts else { continue }
+            #expect(try Self.view(bench, line.key, as: MessageRow.self).facts == facts)
+        }
+        #expect(pane.header?.facts == screen.head && pane.header?.parts == nil && pane.state == nil)
+    }
+
+    /// A reply shows at once in the pending strength, the composer emptied, and is the person's own message once the server has it.
+    @Test func aPostShowsAtOncePendingThenSent() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench, as: Self.ada)
+        try await Self.open(bench)
+        let composer = bench.view.pane.composer
+        composer.text = "Ready."
+        composer.sendPressed()
+        let id = try #require(bench.store.pending.first?.clientID)
+        #expect(composer.text.isEmpty && bench.view.pane.conversation.lines.last == ThreadLine(key: .mine(id), facts: .message(.mine(text: "Ready.", sending: .pending))))
+        #expect(try Self.view(bench, .mine(id), as: MessageRow.self).mine?.pending == true)
+        let post = try await bench.asked("POST /v1/threads/\(Wire.thread)/messages")
+        #expect(try object(post.request.body)["when"] as? String == "now")
+        post.answer(try Wire.answer("message-posted", seq: 8) { message in
+            message["seq"] = 3
+            message["id"] = "\(Wire.thread).3"
+            message["text"] = "Ready."
+            message["client_id"] = id.rawValue
+        })
+        await bench.until { bench.store.pending.isEmpty }
+        #expect(bench.view.pane.conversation.lines.last == ThreadLine(key: .message("\(Wire.thread).3"), facts: .message(.mine(text: "Ready.", sending: .sent))))
+        #expect(try Self.view(bench, .message("\(Wire.thread).3"), as: MessageRow.self).mine?.pending == false)
+    }
+
+    /// A post the server did not take says why under it, with Try Again, which sends it again under the same client id.
+    @Test func aFailedPostSaysWhyAndTriesAgain() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench, as: Self.ada)
+        try await Self.open(bench)
+        bench.view.pane.composer.text = "Ready."
+        bench.view.pane.composer.sendPressed()
+        let id = try #require(bench.store.pending.first?.clientID)
+        try await bench.asked("POST /v1/threads/\(Wire.thread)/messages").reply(.failure(.unreachable("The server could not be reached.")))
+        await bench.until { bench.store.pending.first?.failed != nil }
+        let row = try Self.view(bench, .mine(id), as: MessageRow.self)
+        #expect(row.facts == .mine(text: "Ready.", sending: .failed(SailError.unreachable("The server could not be reached.").description)))
+        let again = try #require(row.again)
+        again.performClick(nil)
+        let retried = try await bench.asked("POST /v1/threads/\(Wire.thread)/messages")
+        #expect(try object(retried.request.body)["client_id"] as? String == id.rawValue)
+    }
+
+    /// While the agent's turn is open, Return queues the reply after its step and the composer says Queue; Stop stops the turn.
+    @Test func returnQueuesWhileATurnIsOpenAndStopStopsIt() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench, as: Self.ada, channel: Self.agents, page: "channel-threads-ask", members: ("channel-members-agents", "wire-next"))
+        try await Self.open(bench, Self.turn, thread: "thread-turn-open", messages: "thread-messages-turn", at: 9, Self.turnOpen)
+        let composer = bench.view.pane.composer
+        #expect(composer.send.title == "Queue" && !composer.stop.isHidden)
+        composer.text = "Run it again."
+        _ = composer.textView(composer.field, doCommandBy: #selector(NSResponder.insertNewline(_:)))
+        let post = try await bench.asked("POST /v1/threads/\(Self.turn)/messages")
+        #expect(try object(post.request.body)["when"] as? String == "after_this_step")
+        composer.stopPressed()
+        _ = try await bench.asked("POST /v1/threads/\(Self.turn):interrupt")
+    }
+
+    /// An agent's words as they come redraw its speaking line alone: no other line is made or drawn again, nor the header, nor the
+    /// list.
+    @Test func wordsRedrawOnlyTheSpeakingLine() async throws {
+        let bench = try Bench()
+        let stream = try await Self.launch(bench, as: Self.ada, channel: Self.agents, page: "channel-threads-ask", members: ("channel-members-agents", "wire-next"))
+        try await Self.open(bench, Self.turn, thread: "thread-turn-open", messages: "thread-messages-turn", at: 9, Self.turnOpen)
+        let pane = bench.view.pane
+        let before = (draws: pane.conversation.draws, header: pane.draws.header, screens: pane.draws.screens, threads: bench.view.draws.threads, views: pane.conversation.views)
+        #expect(pane.conversation.lines.last?.facts == .message(.speaking(by: "Claude Code", text: "done", grouped: false)))
+        stream.write(try Wire.frame("words") { $0["index"] = 1; $0["text"] = " and more" })
+        await bench.until { bench.store.spoken?.text == "done and more" }
+        #expect(pane.conversation.lines.last?.facts == .message(.speaking(by: "Claude Code", text: "done and more", grouped: false)))
+        #expect(pane.conversation.draws.lines == before.draws.lines && pane.conversation.draws.speaking == before.draws.speaking + 1)
+        #expect(pane.conversation.draws.made == before.draws.made + 1 && pane.draws.header == before.header && bench.view.draws.threads == before.threads)
+        #expect(pane.draws.screens == before.screens, "the words derived the whole screen again")
+        for (key, view) in before.views where key != .speaking {
+            #expect(pane.conversation.views[key] === view, "\(key) was made again")
+        }
+    }
+
+    /// The person asked presses Allow: the card holds it while the answer is on its way, then says who allowed it; the same card.
+    @Test func anAskIsAnsweredOnItsCard() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench, as: Self.ada, channel: Self.agents, page: "channel-threads-ask", members: ("channel-members-agents", "wire-next"))
+        try await Self.open(bench, Self.asking, thread: "thread-ask-open", messages: "thread-messages-ask", at: 23, Self.askOpen)
+        let card = try Self.view(bench, .message(Self.theAsk), as: AskCard.self)
+        #expect(card.facts.about == "Claude Code, for Ada Lovelace · wants to run a command" && card.facts.state == .open && card.buttons.map(\.title) == ["Allow", "Don’t Allow"])
+        bench.view.pane.composer.text = "Go on."
+        #expect(bench.view.pane.composer.send.kind == .secondary, "Allow is the one primary while the ask waits")
+        try #require(card.buttons.first).performClick(nil)
+        let answer = try await bench.asked("POST /v1/threads/\(Self.asking)/messages/\(Self.asking)%2E2:answer")
+        #expect(card.facts.state == .sending(.allow) && card.buttons.first?.held == true && card.buttons.last?.isEnabled == false)
+        answer.answer(try Wire.answer("ask-answered", in: "wire-next", seq: 27))
+        await bench.until { bench.store.answering.isEmpty }
+        #expect(try Self.view(bench, .message(Self.theAsk), as: AskCard.self) === card && card.facts.state == .answered("Ada Lovelace allowed it."))
+        #expect(card.buttons.allSatisfy(\.isHidden) && card.sentence.isHidden == false)
+    }
+
+    /// An answer the server refuses says its words on the card, which stays open to answer again.
+    @Test func aRefusedAnswerSaysItsWordsOnTheCard() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench, as: Self.ada, channel: Self.agents, page: "channel-threads-ask", members: ("channel-members-agents", "wire-next"))
+        try await Self.open(bench, Self.asking, thread: "thread-ask-open", messages: "thread-messages-ask", at: 23, Self.askOpen)
+        let card = try Self.view(bench, .message(Self.theAsk), as: AskCard.self)
+        try #require(card.buttons.first).performClick(nil)
+        try await bench.asked("POST /v1/threads/\(Self.asking)/messages/\(Self.asking)%2E2:answer").answer(try Wire.answer("refusal-answer-already", in: "wire-next", seq: 27))
+        await bench.until { bench.store.refusals[Self.theAsk] != nil }
+        #expect(card.facts.state == .open, "\(card.facts.state)")
+        #expect(card.facts.refused == "Sam answered this already.", "\(card.facts.refused ?? "none")")
+        #expect(!card.refusal.isHidden && card.buttons.first?.isEnabled == true)
+    }
+
+    /// Someone the ask does not ask reads it open, with no buttons.
+    @Test func onlyWhomTheAskAsksAnswersIt() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench, as: Self.bob, channel: Self.agents, page: "channel-threads-ask", members: ("channel-members-agents", "wire-next"))
+        try await Self.open(bench, Self.asking, thread: "thread-ask-open", messages: "thread-messages-ask", at: 23, Self.askOpen)
+        let card = try Self.view(bench, .message(Self.theAsk), as: AskCard.self)
+        #expect(card.facts.state == .open && card.buttons.isEmpty && card.facts.about == "Claude Code, for Ada Lovelace · wants to run a command")
+        #expect(bench.view.pane.header?.state == .waiting(on: "Ada Lovelace"))
+    }
+
+    /// The New divider stands before the first message unread when the thread was opened.
+    @Test func theNewDividerStandsBeforeTheFirstUnread() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench)
+        try await Self.open(bench) { $0["last_read_seq"] = 1 }
+        let keys = bench.view.pane.conversation.lines.map(\.key)
+        #expect(keys == [.message("\(Wire.thread).1"), .new, .message("\(Wire.thread).2")])
+        let new = try Self.view(bench, .new, as: MessageRow.self), first = try Self.view(bench, .message("\(Wire.thread).1"), as: MessageRow.self)
+        #expect(new.frame.minY > first.frame.maxY && new.frame.height == TextStyle.eyebrow.lineHeight)
+    }
+
+    /// Older messages are read once the top of the conversation is in sight, and join above.
+    @Test func olderMessagesAreReadWhenTheTopIsInSight() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench)
+        try await Self.open(bench) { page in page["messages"] = (page["messages"] as? [[String: Any]])?.filter { $0["seq"] as? Int == 2 } }
+        try await bench.asked("GET /v1/threads/\(Wire.thread)/messages?before_seq=2&limit=50").answer(try Wire.answer("thread-messages", seq: 7))
+        await bench.until { bench.store.messages.count == 2 }
+        #expect(bench.view.pane.conversation.lines.first?.key == .message("\(Wire.thread).1"))
+    }
+
+    /// The thread is marked read only while its window is key and the pane shows it, and again as a newer message comes.
+    @Test func theThreadIsReadOnlyWhileItsWindowIsKeyAndItShows() async throws {
+        let bench = try Bench()
+        let stream = try await Self.launch(bench)
+        var key = false
+        bench.view.pane.seen = { _ in key }
+        try await Self.open(bench)
+        #expect(!bench.desk.requests.withLock { $0 }.contains { $0.hasSuffix(":read") } && bench.desk.asked.count == 0)
+        key = true
+        bench.view.pane.cameIntoSight()
+        let read = try await bench.asked("POST /v1/threads/\(Wire.thread):read")
+        #expect(try object(read.request.body)["seq"] as? Int == 2)
+        read.answer(try Wire.answer("thread-read", seq: 8))
+        stream.write(try Wire.frame("message-added", id: 9) { frame in
+            var message = frame["object"] as? [String: Any] ?? [:]
+            message["seq"] = 3
+            message["id"] = "\(Wire.thread).3"
+            frame["object"] = message
+        })
+        #expect(try object(try await bench.asked("POST /v1/threads/\(Wire.thread):read").request.body)["seq"] as? Int == 3)
+        bench.view.isHidden = true
+        stream.write(try Wire.frame("message-added", id: 10) { frame in
+            var message = frame["object"] as? [String: Any] ?? [:]
+            message["seq"] = 4
+            message["id"] = "\(Wire.thread).4"
+            frame["object"] = message
+        })
+        await bench.until { bench.store.messages.count == 4 }
+        bench.store.toggle(steps: "steps-4")
+        _ = try await bench.asked("GET /v1/threads/\(Wire.thread)/steps/steps-4")
+    }
+
+    /// New Thread writes a thread in the pane: its title, its first message; the row stands at the top of the list at once and the
+    /// thread opens once the server has it.
+    @Test func newThreadStartsAThreadAndOpensIt() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench)
+        try await Self.open(bench)
+        try #require(bench.view.threads.header?.newThread).performClick(nil)
+        let pane = bench.view.pane
+        #expect(pane.showing == .composing(channel: Wire.channel, sent: nil) && !pane.title.isHidden && pane.header?.facts.title == ChannelWords.newThread)
+        pane.title.field.stringValue = "Launch"
+        pane.composer.text = "Ready to ship."
+        pane.composer.sendPressed()
+        let sent = try #require(pane.starting?.sent)
+        #expect(bench.view.threads.said.first == "Launch" && pane.composer.send.isEnabled == false)
+        bench.view.threads.list.choose(sent.rawValue)
+        #expect(bench.store.openThread == Wire.thread && pane.showing == .composing(channel: Wire.channel, sent: sent), "the row of a thread not started yet opened")
+        let start = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
+        #expect(try object(start.request.body)["title"] as? String == "Launch" && object(start.request.body)["text"] as? String == "Ready to ship.")
+        start.answer(try Wire.answer("thread-created", seq: 9) { thread in
+            thread["id"] = "t-new"
+            thread["client_id"] = sent.rawValue
+            thread["title"] = "Launch"
+            thread["activity"] = 9
+        })
+        _ = try await bench.asked("GET /v1/threads/t-new")
+        #expect(bench.store.openThread == "t-new" && pane.showing == .thread("t-new") && pane.title.isHidden && bench.view.threads.said.first == "Launch")
+    }
+
+    /// The checklist and another thread listed; the checklist read, the other chosen and left unanswered, then the checklist
+    /// chosen again: painted from what was kept, its read not answered yet.
+    static func backBeforeTheRead(_ bench: Bench) async throws {
+        try await Self.launch(bench, as: Self.ada) { $0["threads"] = [try? ChannelsViewTests.row(Wire.thread, "Launch checklist", activity: 7), try? ChannelsViewTests.row("t-other", "Other", activity: 3)].compactMap(\.self) }
+        try await Self.open(bench)
+        bench.view.threads.list.choose("t-other")
+        _ = try await bench.asked("GET /v1/threads/t-other")
+        bench.view.threads.list.choose(Wire.thread)
+    }
+
+    /// Until the thread's read answers, the composer keeps what is typed and sends nothing, Return included; then it sends it.
+    @Test func aThreadNotReadYetSendsNothingAndKeepsWhatIsTyped() async throws {
+        let bench = try Bench()
+        try await Self.backBeforeTheRead(bench)
+        let composer = bench.view.pane.composer
+        composer.text = "Draft."
+        _ = composer.textView(composer.field, doCommandBy: #selector(NSResponder.insertNewline(_:)))
+        #expect(!composer.send.isEnabled && composer.text == "Draft." && bench.store.pending.isEmpty && bench.view.pane.drafts[Wire.thread] == "Draft.")
+        try await bench.asked("GET /v1/threads/\(Wire.thread)").answer(try Wire.answer("thread", seq: 7))
+        try await bench.asked("GET /v1/threads/\(Wire.thread)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 7))
+        await bench.until { composer.send.isEnabled }
+        #expect(composer.text == "Draft.")
+        composer.sendPressed()
+        _ = try await bench.asked("POST /v1/threads/\(Wire.thread)/messages")
+    }
+
+    /// An ask's card takes no press until its thread's read answers, and then takes one.
+    @Test func anAskTakesNoPressUntilItsThreadIsRead() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench, as: Self.ada, channel: Self.agents, page: "channel-threads-ask", members: ("channel-members-agents", "wire-next"))
+        try await Self.open(bench, Self.asking, thread: "thread-ask-open", messages: "thread-messages-ask", at: 23, Self.askOpen)
+        bench.view.threads.list.choose(Self.turn)
+        _ = try await bench.asked("GET /v1/threads/\(Self.turn)")
+        bench.view.threads.list.choose(Self.asking)
+        let card = try Self.view(bench, .message(Self.theAsk), as: AskCard.self)
+        #expect(!card.facts.answerable && card.buttons.allSatisfy { !$0.isEnabled })
+        try #require(card.buttons.first).performClick(nil)
+        #expect(bench.store.answering.isEmpty)
+        try await bench.asked("GET /v1/threads/\(Self.asking)").answer(try Wire.answer("thread-ask-open", seq: 23))
+        try await bench.asked("GET /v1/threads/\(Self.asking)/messages?limit=50").answer(try Wire.answer("thread-messages-ask", seq: 23, Self.askOpen))
+        await bench.until { card.facts.answerable }
+        #expect(card.buttons.first?.isEnabled == true && (try? Self.view(bench, .message(Self.theAsk), as: AskCard.self)) === card)
+    }
+
+    /// A stopped store takes nothing more from the pane: no post, no stop, no answer.
+    @Test func aStoppedStoreTakesNothingFromThePane() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench, as: Self.ada, channel: Self.agents, page: "channel-threads-ask", members: ("channel-members-agents", "wire-next"))
+        try await Self.open(bench, Self.asking, thread: "thread-ask-open", messages: "thread-messages-ask", at: 23, Self.askOpen)
+        bench.store.stop()
+        let composer = bench.view.pane.composer, card = try Self.view(bench, .message(Self.theAsk), as: AskCard.self)
+        composer.text = "Still there?"
+        #expect(!composer.send.isEnabled && composer.stop.isHidden && !card.facts.answerable && composer.text == "Still there?")
+        _ = composer.textView(composer.field, doCommandBy: #selector(NSResponder.insertNewline(_:)))
+        await Self.settle()
+        #expect(bench.desk.requests.withLock { $0 }.filter { $0.hasPrefix("POST") } == [], "Return sent from a stopped store")
+    }
+
+    /// A store replaced is stopped first, as the shell stops it, and its stop is drawn: nothing more is sent through it, not even the
+    /// read mark that drawing would make in a key window with a newer message in sight.
+    @Test func aStoreStoppedAsItIsReplacedSendsNothingMore() async throws {
+        let bench = try Bench()
+        let stream = try await Self.launch(bench)
+        try await Self.open(bench)
+        stream.write(try Wire.frame("message-added", id: 9) { frame in
+            var message = frame["object"] as? [String: Any] ?? [:]
+            (message["seq"], message["id"]) = (3, "\(Wire.thread).3")
+            frame["object"] = message
+        })
+        await bench.until { bench.store.messages.count == 3 }
+        bench.view.pane.seen = { _ in true }
+        bench.store.stop()
+        bench.view.store = SessionStore(client: SailClient(transport: StreamDesk(), token: "tok"))
+        await Self.settle()
+        #expect(bench.desk.requests.withLock { $0 }.filter { $0.hasPrefix("POST") } == [], "sent through the store replaced")
+    }
+
+    /// Once the store no longer asks the server, the channel's New Thread is off, and a new thread being written sends nothing: Send
+    /// is not offered, and a press starts nothing.
+    @Test func aStoppedStoreStartsNoThread() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench)
+        let header = try #require(bench.view.threads.header)
+        #expect(header.newThread.isEnabled)
+        header.newThread.performClick(nil)
+        bench.view.pane.composer.text = "Ready to ship."
+        bench.store.stop()
+        #expect(!header.newThread.isEnabled && !bench.view.pane.composer.send.isEnabled)
+        bench.view.pane.composer.sendPressed()
+        await Self.settle()
+        #expect(bench.store.pending.isEmpty && bench.view.pane.starting == nil && bench.desk.requests.withLock { $0 }.filter { $0.hasPrefix("POST") } == [])
+    }
+
+    /// A new thread the server did not take is sent again as it was under the same client id, so a lost answer cannot make it twice;
+    /// with its words changed it is another thread, under another.
+    @Test func aRefusedNewThreadIsSentAgainUnderItsClientID() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench)
+        try #require(bench.view.threads.header?.newThread).performClick(nil)
+        let pane = bench.view.pane
+        pane.title.field.stringValue = "Launch"
+        pane.composer.text = "Ready to ship."
+        pane.composer.sendPressed()
+        let sent = try #require(pane.starting?.sent)
+        try await bench.asked("POST /v1/channels/\(Wire.channel)/threads").reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
+        pane.composer.text = "Ready to ship."
+        pane.composer.sendPressed()
+        let again = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
+        #expect(try object(again.request.body)["client_id"] as? String == sent.rawValue && pane.starting?.sent == sent && bench.store.pending.count == 1)
+        again.reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
+        pane.composer.text = "Ready to ship today."
+        pane.composer.sendPressed()
+        let other = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
+        #expect(try object(other.request.body)["client_id"] as? String != sent.rawValue && bench.store.pending.map(\.text) == ["Ready to ship today."])
+    }
+
+    /// An older page that failed while the top is in sight is asked once: drawing its failure and the top coming into sight again ask
+    /// nothing more; the banner's Try Again asks it once more.
+    @Test func aFailedOlderPageIsAskedOnceUntilTryAgain() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench)
+        try await Self.open(bench) { page in page["messages"] = (page["messages"] as? [[String: Any]])?.filter { $0["seq"] as? Int == 2 } }
+        let older = "GET /v1/threads/\(Wire.thread)/messages?before_seq=2&limit=50"
+        try await bench.asked(older).reply(.failure(.unreachable("gone")))
+        await bench.until { bench.view.pane.banner != nil }
+        bench.view.pane.conversation.onTop()
+        await Self.settle()
+        #expect(bench.desk.requests.withLock { $0 }.filter { $0 == older }.count == 1 && bench.desk.asked.count == 0, "the failed page was asked again")
+        try #require(bench.view.pane.banner?.action).performClick(nil)
+        _ = try await bench.asked(older)
+    }
+
+    /// A read again after a break that fails keeps the rows under a banner that says why, the composer sending nothing; its Try
+    /// Again reads the thread again.
+    @Test func aFailedReadAgainKeepsTheRowsUnderABanner() async throws {
+        let bench = try Bench()
+        let stream = try await Self.launch(bench, as: Self.ada)
+        try await Self.open(bench)
+        let lines = bench.view.pane.conversation.lines
+        stream.writer.finish()
+        await bench.until { bench.store.connection == .reconnecting }
+        bench.store.reconnectNow()
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 7) { $0["person"] = ["id": Self.ada, "name": "Ada Lovelace"] })
+        try await bench.asked(ChannelsViewTests.threads).answer(try Wire.answer("channel-threads", seq: 7))
+        try await bench.asked(ChannelsViewTests.members).answer(try Wire.answer("channel-members", seq: 7))
+        try await bench.asked("GET /v1/threads/\(Wire.thread)").reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.failed[.thread(Wire.thread)] != nil }
+        let banner = try #require(bench.view.pane.banner)
+        bench.view.pane.composer.text = "Hello?"
+        #expect(bench.view.pane.conversation.lines == lines && !bench.view.pane.conversation.isHidden && !bench.view.pane.composer.send.isEnabled)
+        try #require(banner.action).performClick(nil)
+        _ = try await bench.asked("GET /v1/threads/\(Wire.thread)")
+    }
+
+    /// A change of look makes no composer that does not show: it is made in the new look when it next shows, with what was typed.
+    @Test func aChangeOfLookMakesNothingHidden() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench)
+        let pane = bench.view.pane, hidden = pane.composer
+        bench.view.look = .dark
+        #expect(pane.composer === hidden && hidden.isHidden)
+        try await Self.open(bench)
+        let shown = pane.composer
+        #expect(shown !== hidden && !shown.isHidden)
+        shown.text = "Kept."
+        bench.view.look = .light
+        #expect(pane.composer !== shown && pane.composer.text == "Kept." && !pane.composer.isHidden)
+    }
+
+    /// The watch on its window's key state ends when the section leaves its window.
+    @Test func theKeyWatchEndsWithTheWindow() throws {
+        let bench = try Bench()
+        #expect(bench.view.keyWatch != nil)
+        bench.window.contentView = nil
+        #expect(bench.view.keyWatch == nil)
+    }
+
+    /// What one person wrote stays across a store made again for them, and goes with a store made for another. The thread open in
+    /// the store replaced opens again, by itself, once the new store has read the same person (Sign In Again), and stays closed for
+    /// another.
+    @Test(arguments: [("fde_00000000000000000000000000000002", true), ("fde_00000000000000000000000000000001", false)])
+    func whatOnePersonWroteGoesWithTheirStore(_ next: String, _ same: Bool) async throws {
+        let bench = try Bench()
+        try await Self.launch(bench)
+        try await Self.open(bench)
+        bench.view.pane.composer.text = "Bob's draft."
+        let clock = HeldClock(), changes = WaitQueue<Int>()
+        let other = SessionStore(client: SailClient(transport: bench.desk, token: "tok"), sleep: { try await clock.sleep($0) }, uptime: { clock.now })
+        bench.view.store = other
+        #expect(bench.view.pane.showing == .none)
+        let drawn = other.onChange
+        other.onChange = { changed in
+            drawn(changed)
+            changes.put(0)
+        }
+        other.start()
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 0) { me in
+            me["person"] = ["id": next, "name": next == Self.ada ? "Ada Lovelace" : "Bob"]
+            me["channels"] = [ChannelsViewTests.app]
+        })
+        try #require(await bench.desk.opened.next()).write(Wire.hello(), Wire.live(cursor: 0))
+        var reads = [ChannelsViewTests.threads: "channel-threads", ChannelsViewTests.members: "channel-members"]
+        if same { (reads["GET /v1/threads/\(Wire.thread)"], reads["GET /v1/threads/\(Wire.thread)/messages?limit=50"]) = ("thread", "thread-messages") }
+        try await Self.answer(bench, reads)
+        #expect(other.openThread == (same ? Wire.thread : nil), "the thread open before was \(same ? "not opened again" : "opened for another person")")
+        if !same {
+            while other.threads[Wire.channel] == nil || bench.view.threads.said.isEmpty {
+                try #require(await changes.next() != nil)
+            }
+            bench.view.threads.list.choose(Wire.thread)
+            try await Self.answer(bench, ["GET /v1/threads/\(Wire.thread)": "thread", "GET /v1/threads/\(Wire.thread)/messages?limit=50": "thread-messages"])
+        }
+        while bench.view.pane.showing != .thread(Wire.thread) || other.thread == nil {
+            try #require(await changes.next() != nil)
+        }
+        #expect(bench.view.pane.composer.text == (same ? "Bob's draft." : ""))
+    }
+
+    /// Each read in `reads` answered from its recorded example at cursor 0, in whatever order they are asked.
+    static func answer(_ bench: Bench, _ reads: [String: String]) async throws {
+        var reads = reads
+        while !reads.isEmpty {
+            let asked = try #require(await bench.desk.asked.next(), "never asked: \(reads.keys.sorted())")
+            let name = reads.removeValue(forKey: asked.line)
+            asked.answer(try Wire.answer(try #require(name, "\(asked.line) was asked"), seq: 0))
+        }
+    }
+
+    /// At the least window's card and the drive's, the thread keeps its least width, its header's parts and the composer stand
+    /// inside it, and a second layout pass lays nothing out again; right to left, the thread stands at the left, mirrored.
+    @Test(arguments: [false, true])
+    func theThreadKeepsItsLeastAndMirrors(rightToLeft: Bool) async throws {
+        for width in [ChannelsViewTests.leastCard, ChannelsViewTests.card] {
+            let bench = try Bench(width: width)
+            try await Self.launch(bench, as: Self.ada)
+            try await Self.open(bench)
+            if rightToLeft { Self.direct(bench.view) }
+            bench.view.layoutSubtreeIfNeeded()
+            let pane = bench.view.pane, header = try #require(pane.header)
+            #expect(Double(pane.frame.width) >= ThreadPane.least - 0.5 && Double(header.frame.width) >= header.least - 0.5, "\(width) pt: the thread is \(pane.frame.width) pt")
+            #expect(pane.bounds.contains(pane.composer.frame) && header.parts.map { header.bounds.contains($0.frame) } ?? false, "\(width) pt")
+            let threads = bench.view.threads.frame
+            #expect(rightToLeft ? pane.frame.maxX <= threads.minX + 0.5 : pane.frame.minX >= threads.maxX - 0.5, "\(width) pt: the thread \(pane.frame), the threads \(threads)")
+            let passes = LayoutPasses.ran
+            bench.view.layoutSubtreeIfNeeded()
+            #expect(LayoutPasses.said(since: passes) == nil, "\(width) pt: \(LayoutPasses.said(since: passes) ?? "")")
+            if rightToLeft {
+                pane.composer.text = "Ready."
+                pane.composer.sendPressed()
+                let mine = try #require(bench.store.pending.last?.clientID)
+                #expect(header.userInterfaceLayoutDirection == .rightToLeft && pane.conversation.views.values.allSatisfy { $0.userInterfaceLayoutDirection == .rightToLeft })
+                let row = try Self.view(bench, .mine(mine), as: MessageRow.self), card = try #require(row.mine)
+                #expect(row.userInterfaceLayoutDirection == .rightToLeft && card.userInterfaceLayoutDirection == .rightToLeft, "a line made after is mirrored, its card too")
+            }
+        }
+    }
+
+    static func direct(_ root: NSView) {
+        root.userInterfaceLayoutDirection = .rightToLeft
+        root.subviews.forEach(direct)
+        root.needsLayout = true
+    }
+}
+
+private func object(_ data: Data?) throws -> [String: AnyHashable] {
+    try JSONSerialization.jsonObject(with: data ?? Data()) as? [String: AnyHashable] ?? [:]
+}

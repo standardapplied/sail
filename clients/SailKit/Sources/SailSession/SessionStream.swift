@@ -153,13 +153,16 @@ extension SessionStore {
     }
 
     /// A frame of the open thread's turn joins what it said: the next in order is added, an earlier one is already in it, and a
-    /// later one says frames were missed, so the thread alone is read again for them, quietly, as the next frame asks again, and held as a
+    /// later one says frames were missed, so the thread alone is read again for them, its failure unsaid, as the next frame asks again, and held as a
     /// command's answer is: it holds none of the thread's messages, so it moves no cursor. A thread at no cursor takes none.
     private func hear(_ words: Words) -> Changed {
         guard words.threadID == openThread, threadAt != nil, var spoken, spoken.turnID == words.turnID, words.index >= spoken.next else { return [] }
         guard words.index == spoken.next else {
             let id = words.threadID
-            fetch(.thread(id), quietly: true, { [client] () async throws(SailError) in try await client.read(.thread(id)) }, still: { [self] in openThread == id && threadAt != nil }) { [self] thread, at in
+            fetch(
+                .thread(id), failure: { _ in }, { [client] () async throws(SailError) in try await client.read(.thread(id)) },
+                still: { [self] in openThread == id && threadAt != nil }
+            ) { [self] thread, at in
                 self.spoken = Spoken(thread.turn)
                 place(thread, at: at, answer: true)
             }
@@ -249,6 +252,12 @@ extension SessionStore {
         } else if let at = meAt, cursor > at, me?.channels.first(where: { $0.id == thread.channelID })?.unread == true {
             readMe()
         }
+    }
+
+    /// A member as the server tells it now, in a channel whose members are held: the one held is replaced, or one new is added.
+    func place(_ member: Member, at cursor: Cursor) {
+        guard let list = members[member.channelID], fresh(&listsAt[member.channelID], cursor) else { return }
+        members[member.channelID] = list.contains { $0.id == member.id } ? list.map { $0.id == member.id ? member : $0 } : list + [member]
     }
 
     /// The person read again while the stream runs, held when the answer is newer than what is.

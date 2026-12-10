@@ -1,0 +1,450 @@
+import AppKit
+import SailAPI
+import SailChat
+import SailControls
+import SailLook
+import SailSession
+
+/// The thread a channel's list opened, in the third column of the Channels section: its header (``ThreadHeader``), its
+/// conversation (``ThreadConversation``) and the chat's own composer at its foot, as the store's ``ThreadScreen`` says them. Each is
+/// drawn again only for what touched it: the header for the thread, the conversation for its messages, the speaking line alone for
+/// the agent's words. Return sends while no turn of the agent's is open, and queues the reply after its step while one is (the
+/// composer's own Send or Queue says which); Stop stops the turn. What the person wrote is kept for each thread while the app runs.
+/// The thread is marked read to its newest message while it is shown, the window is key and that message is in sight, and again as
+/// newer ones come while that holds. Terminal and Files, the owner's, say there is no computer yet. With no thread it says to choose
+/// one; a thread let go while open says it is gone. New Thread writes a new thread here: an optional title over the composer, its
+/// first message in it; one the server did not take is sent again as it was, under the same client id, unless its words changed.
+/// While the thread is not ``SessionStore/writable`` (its read has not answered, or the store no longer asks the server) nothing is
+/// sent from it and it is not marked read: the composer keeps what is typed with Send and Stop off, and an ask's card takes no
+/// press; once the store no longer asks, New Thread sends nothing either. A thread whose read failed while its rows are held says
+/// so in a banner over them, with Try Again where asking again may mend it. A store made again for another person lets go of what
+/// this one wrote.
+@MainActor
+package final class ThreadPane: NSView {
+    /// How many times its header was made or told its state, and its screen derived whole from the store.
+    package struct Draws: Equatable {
+        package var header = 0, screens = 0
+    }
+
+    /// What it shows.
+    package enum Showing: Equatable {
+        case none
+        case thread(String)
+        case gone
+        /// A new thread being written in the channel; the client id it was sent under, once it was.
+        case composing(channel: String, sent: ClientID?)
+    }
+
+    /// The least it is ever laid in: its owner's header with nothing overlapping (``ThreadHeader/least``).
+    package static let least: Double = ThreadHeader(ThreadHeaderFacts(title: "", restricted: true, parts: ThreadPart.allCases), look: .light) { _ in }.least
+
+    /// The store of the person signed in; another lets go of what was drawn from this one.
+    var store: SessionStore? {
+        didSet {
+            guard store !== oldValue else { return }
+            screen = nil
+        }
+    }
+    var now: @MainActor () -> Date = { Date() }
+    /// Whether `window` is one the person is looking at: its key one. A test, which orders none in, says.
+    var seen: @MainActor (NSWindow?) -> Bool = { $0?.isKeyWindow == true }
+    var look: Look {
+        didSet { relook() }
+    }
+
+    package private(set) var showing = Showing.none
+    package private(set) var header: ThreadHeader?
+    package let conversation: ThreadConversation
+    private(set) var composer: ComposerView
+    /// A new thread's title, while one is written.
+    package let title: SailTextField
+    /// What the pane says in place of a thread: choose one, gone, or no computer yet; and its title.
+    package private(set) var state: EmptyState?
+    package private(set) var stated: String?
+    package private(set) var part = ThreadPart.conversation
+    package private(set) var draws = Draws()
+    /// What the person wrote and did not send, by thread; a new thread's by its channel.
+    package private(set) var drafts: [String: String] = [:]
+    /// Whose words ``drafts`` are: the person of the store they were written under.
+    private var writer: String?
+    /// Why the thread's read failed while its rows are held, over them.
+    package private(set) var banner: Banner?
+    private var warned: SailError?
+    /// The composer was made in a look before the one shown, while it was hidden.
+    private var composerStale = false
+    private var screen: ThreadScreen?
+    private let mono: LabelFont
+    private let titleFont: TitleFont
+
+    init(look: Look, mono: LabelFont, titleFont: TitleFont) {
+        self.look = look
+        self.mono = mono
+        self.titleFont = titleFont
+        conversation = ThreadConversation(look: look, mono: mono)
+        composer = ComposerView(ink: ChatInk(look: look, mono: mono))
+        title = SailTextField(label: nil, placeholder: ThreadWords.title, look: look, mono: mono)
+        super.init(frame: .zero)
+        for view: NSView in [conversation, composer, title] {
+            addSubview(view)
+        }
+        wire()
+        conversation.onSteps = { [weak self] id in self?.store?.toggle(steps: id) }
+        conversation.onAnswer = { [weak self] id, answer in self?.store?.answer(ask: id, with: answer) }
+        conversation.onTryAgain = { [weak self] id in self?.store?.retry(id) }
+        conversation.onTop = { [weak self] in self?.store?.older() }
+        conversation.onMoved = { [weak self] in self?.markRead() }
+        say(.choose)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override package var isFlipped: Bool {
+        true
+    }
+
+    private func wire() {
+        composer.onSend = { [weak self] text in self?.send(text) }
+        composer.onStop = { [weak self] in self?.store?.interrupt() }
+        composer.onDraft = { [weak self] text in
+            guard let self, let key = draftKey else { return }
+            drafts[key] = text
+        }
+    }
+
+    /// The key the composer's words are kept under now.
+    private var draftKey: String? {
+        switch showing {
+        case let .thread(id): id
+        case let .composing(channel, _): "\u{0}" + channel
+        case .none, .gone: nil
+        }
+    }
+
+    /// What a change of the store's touched, drawn again: the header for the thread, the conversation for its messages and for the
+    /// connection (whether an ask can be answered), the speaking line alone for the agent's words.
+    func changed(_ changed: SessionStore.Changed) {
+        if let person = store?.me?.person.id, person != writer {
+            if writer != nil { drafts = [:] }
+            writer = person
+        }
+        if case .composing = showing { return composed() }
+        if changed == .spoken, let store, case let .thread(id) = showing, store.openThread == id { return conversation.speak(store.speakingLine()) }
+        draws.screens += 1
+        guard let store, let screen = store.threadScreen(now: now()) else {
+            if case .thread = showing { clear(gone: true) }
+            return
+        }
+        let fresh = showing != .thread(screen.id)
+        if fresh { open(screen.id) }
+        if fresh || !changed.isDisjoint(with: [.thread, .connection]) { drawHeader(screen) }
+        if fresh || !changed.isDisjoint(with: [.messages, .connection]) {
+            conversation.show(screen.lines)
+        } else if changed.contains(.spoken) {
+            conversation.speak(store.speakingLine())
+        }
+        if fresh || !changed.isDisjoint(with: [.thread, .messages, .connection]) { offer(screen) }
+        self.screen = screen
+        say(screen.head == nil ? screen.failed.map { .failed($0) } : part == .conversation ? nil : .noComputer)
+        warn(screen.head == nil || part != .conversation ? nil : screen.failed)
+        markRead()
+    }
+
+    /// Thread `id` shown in place of what was: its draft in the composer, the conversation part.
+    private func open(_ id: String) {
+        showing = .thread(id)
+        part = .conversation
+        header?.removeFromSuperview()
+        header = nil
+        composer.text = drafts[id] ?? ""
+        needsLayout = true
+    }
+
+    /// No thread: the pane says to choose one, or that the one open is gone.
+    func clear(gone: Bool = false) {
+        guard showing != .none || gone else { return }
+        showing = gone ? .gone : .none
+        header?.removeFromSuperview()
+        header = nil
+        screen = nil
+        conversation.show([])
+        warn(nil)
+        say(gone ? .gone : .choose)
+    }
+
+    private func drawHeader(_ screen: ThreadScreen) {
+        guard let facts = screen.head else { return }
+        draws.header += 1
+        if header?.facts != facts {
+            header?.removeFromSuperview()
+            let made = ThreadHeader(facts, state: screen.state, chosen: part, look: look) { [weak self] part in self?.choose(part) }
+            made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            addSubview(made)
+            header = made
+            needsLayout = true
+        }
+        header?.state = screen.state
+    }
+
+    /// What the composer offers: Send or Queue while the person may post, Stop while a turn they may stop is open, and the server's
+    /// refusal of the last stop on the line above it; while an ask waits on the person, its card's button is the one primary.
+    private func offer(_ screen: ThreadScreen) {
+        let composer = screen.composer
+        let offers = Composer(verb: composer.canPost ? composer.sendOrQueue ? .queue : .send : nil, stop: composer.canInterrupt ? .stop : nil, changes: false)
+        let line = composer.refused.flatMap(ChatWords.refusal).map { (words: $0, tone: Tint(look.error), tip: String?.none) }
+        let asked = screen.lines.contains { if case let .ask(ask) = $0.facts { ask.state.open && !ask.buttons.isEmpty } else { false } }
+        self.composer.show(offers, placeholder: ThreadWords.reply, answering: asked, queued: [], line: line, ended: nil)
+    }
+
+    /// The person sent `text`: a reply, queued after the agent's step while its turn is open; or a new thread's first message.
+    private func send(_ text: String) {
+        guard let store, ComposerBox.hasWords(text) else { return }
+        switch showing {
+        case .thread:
+            store.post(text, when: screen?.composer.sendOrQueue == true ? .afterThisStep : .now)
+        case let .composing(channel, sent):
+            let named = title.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines), titled = named.isEmpty ? nil : named
+            let refused = sent.flatMap { id in store.starting(in: channel).first { $0.clientID == id && $0.failed != nil } }
+            if let refused, refused.text == text, refused.into == .channel(channel, title: titled) {
+                store.retry(refused.clientID)
+            } else {
+                if let sent { store.discard(sent) }
+                guard let started = store.startThread(in: channel, text: text, title: titled) else { return }
+                showing = .composing(channel: channel, sent: started)
+            }
+            return composed()
+        case .none, .gone: return
+        }
+        composer.text = ""
+    }
+
+    /// The thread is marked read to its newest message while it is shown in a key window and that message is in sight; the store
+    /// decides whether a mark goes (``SessionStore/read(thread:through:)``).
+    private func markRead() {
+        guard let store, let screen, let newest = screen.newest, part == .conversation, !isHiddenOrHasHiddenAncestor, seen(window), conversation.newestInSight else { return }
+        store.read(thread: screen.id, through: newest)
+    }
+
+    /// The window became key, or the pane came into sight: what is in sight is read.
+    func cameIntoSight() {
+        markRead()
+    }
+
+    private func choose(_ part: ThreadPart) {
+        self.part = part
+        say(part == .conversation ? nil : .noComputer)
+        markRead()
+    }
+
+    /// What the conversation says, line by line: a message's words, the person's own while it is sent or after it was not, the
+    /// agent's as it speaks, folded work's line and its steps while open, a quiet line, New, and an ask's eyebrow and standing.
+    package var said: [String] {
+        conversation.lines.map { line in
+            switch line.facts {
+            case let .message(.said(_, _, text, _)): text
+            case let .message(.mine(text, sending)): sending == .pending ? text + ", sending" : sending == .sent ? text : text + ", not sent"
+            case let .message(.speaking(_, text, _)): text + ", speaking"
+            case let .message(.steps(steps)): ([steps.said] + steps.lines.map(\.words)).joined(separator: ", ")
+            case let .message(.line(text)): text
+            case .message(.new): ThreadWords.new
+            case let .ask(ask): [ask.about, Self.standing(ask.state)].joined(separator: ": ") + (ask.refused.map { ", " + $0 } ?? "")
+            }
+        }
+    }
+
+    private static func standing(_ state: AskState) -> String {
+        switch state {
+        case .open: "open"
+        case .sending: "sending"
+        case let .answered(words), let .withdrawn(words): words
+        }
+    }
+
+    /// The composer's field takes the keys; false where it cannot.
+    package func focusComposer() -> Bool {
+        !composer.isHidden && window?.makeFirstResponder(composer.field) == true
+    }
+
+    /// The newest shown button of the conversation titled `title`, or the line of the newest folded work ("steps"); the
+    /// banner's action before them.
+    package func clickable(_ title: String) -> NSView? {
+        if let action = banner?.action, action.title == title { return action }
+        for line in conversation.lines.reversed() {
+            guard let view = conversation.views[line.key] else { continue }
+            if title == "steps", let row = view as? MessageRow, let fold = row.fold { return fold }
+            let buttons = ((view as? AskCard)?.buttons ?? []) + [(view as? MessageRow)?.again].compactMap(\.self)
+            if let button = buttons.first(where: { $0.title == title && !$0.isHiddenOrHasHiddenAncestor }) { return button }
+        }
+        return nil
+    }
+
+    /// A new thread written in `channel`: its title, empty, over the composer, which takes its first message.
+    func compose(in channel: String) {
+        showing = .composing(channel: channel, sent: nil)
+        header?.removeFromSuperview()
+        let made = ThreadHeader(ThreadHeaderFacts(title: ChannelWords.newThread), look: look) { _ in }
+        made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+        addSubview(made)
+        header = made
+        title.field.stringValue = ""
+        composer.text = drafts["\u{0}" + channel] ?? ""
+        conversation.show([])
+        composed()
+        window?.makeFirstResponder(composer.field)
+    }
+
+    /// The new thread as it stands: written, on its way, or refused with the reason, which Send sends again.
+    private func composed() {
+        guard case let .composing(channel, sent) = showing else { return }
+        let post = sent.flatMap { id in store?.starting(in: channel).first { $0.clientID == id } }
+        let line = post?.failed.flatMap(ChatWords.refusal).map { (words: $0, tone: Tint(look.error), tip: String?.none) }
+        let verb: Composer.Verb? = store?.asks == true && (sent == nil || post?.failed != nil) ? .send : nil
+        composer.show(Composer(verb: verb, stop: nil, changes: false), placeholder: ThreadWords.firstMessage, answering: false, queued: [], line: line, ended: nil)
+        say(nil)
+    }
+
+    /// The thread started as `clientID` exists now: it is the one shown, and nothing is being written.
+    func started(_ clientID: ClientID) {
+        guard case let .composing(channel, sent) = showing, sent == clientID else { return }
+        drafts["\u{0}" + channel] = nil
+        composer.text = ""
+        showing = .none
+    }
+
+    /// The new thread written, if any: its channel and the client id it was sent under.
+    var starting: (channel: String, sent: ClientID)? {
+        if case let .composing(channel, sent?) = showing { (channel, sent) } else { nil }
+    }
+
+    private enum Said: Equatable {
+        case choose, gone, noComputer
+        case failed(SailError)
+    }
+
+    private var saying: Said?
+
+    /// What the pane says in place of its conversation, made again only when that changes; nil, the conversation shows.
+    private func say(_ what: Said?) {
+        defer { shows(what) }
+        guard what != saying || state == nil && what != nil else { return }
+        saying = what
+        state?.removeFromSuperview()
+        let words: (icon: LineIcon, title: String, body: String, again: Bool)? = switch what {
+        case nil: nil
+        case .choose?: (.chat, ChannelsView.chooseAThread, "", false)
+        case .gone?: (.chat, ThreadWords.gone, "", false)
+        case .noComputer?: (.terminal, ThreadWords.noComputer, ThreadWords.noComputerBody, false)
+        case let .failed(error)?: (.cloudOff, ThreadWords.unread, error.description, error.mayTryAgain)
+        }
+        stated = words?.title
+        state = words.map { said in
+            let again = said.again ? [SailButton("Try Again", kind: .secondary, look: look, target: self, action: #selector(tryAgain))] : []
+            let made = EmptyState(icon: said.icon, title: said.title, body: said.body, actions: again, look: look, titleFont: titleFont)
+            made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            addSubview(made)
+            return made
+        }
+    }
+
+    /// The conversation shown in place of what the pane says, the composer while there is a thread to write in, the title while a
+    /// new thread is written.
+    private func shows(_ what: Said?) {
+        let thread = what == nil || what == .noComputer
+        conversation.isHidden = what != nil
+        let hidden = !thread || showing == .none || showing == .gone || part != .conversation
+        if !hidden, composerStale { remakeComposer() }
+        composer.isHidden = hidden
+        title.isHidden = !isComposing
+        needsLayout = true
+    }
+
+    /// The banner over the rows saying why the thread's read failed, made again only when that changes.
+    private func warn(_ error: SailError?) {
+        guard error != warned else { return }
+        warned = error
+        banner?.removeFromSuperview()
+        banner = error.map { error in
+            let again = error.mayTryAgain ? SailButton("Try Again", kind: .secondary, size: .small, look: look, target: self, action: #selector(tryAgain)) : nil
+            let made = Banner(.error, title: ThreadWords.unread, line: error.description, action: again, look: look)
+            made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            addSubview(made)
+            return made
+        }
+        needsLayout = true
+    }
+
+    private var isComposing: Bool {
+        if case .composing = showing { true } else { false }
+    }
+
+    @objc private func tryAgain() {
+        guard case let .thread(id) = showing else { return }
+        store?.retry(.thread(id))
+    }
+
+    /// Each part painted in the look where it is; the composer, made in its look, is made again now while it shows, else when it
+    /// next does, so a change of look lays out and makes nothing that does not show.
+    private func relook() {
+        conversation.look = look
+        title.look = look
+        header?.look = look
+        state?.look = look
+        banner?.look = look
+        if composer.isHidden { composerStale = true } else { remakeComposer() }
+        needsDisplay = true
+    }
+
+    /// The composer made again in the look, keeping its words, the keys and what it offers.
+    private func remakeComposer() {
+        composerStale = false
+        let text = composer.text, held = KeyHolder.isFirst(composer.field), hidden = composer.isHidden
+        composer.removeFromSuperview()
+        composer = ComposerView(ink: ChatInk(look: look, mono: mono))
+        composer.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+        composer.isHidden = hidden
+        addSubview(composer)
+        wire()
+        composer.text = text
+        if let screen { offer(screen) } else if isComposing { composed() }
+        if held { window?.makeFirstResponder(composer.field) }
+    }
+
+    override package var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+        didSet {
+            for view: NSView in [conversation, composer, title, header, state, banner].compactMap(\.self) {
+                view.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            }
+            needsLayout = true
+        }
+    }
+
+    override package func layout() {
+        super.layout()
+        LayoutPasses.ran(in: self)
+        let width = Double(bounds.width), height = Double(bounds.height), top = ThreadHeaderMeasure.height
+        header?.frame = NSRect(x: 0, y: 0, width: width, height: top)
+        let column = ChatColumn(pane: width), room = ComposerView.room
+        let composerHeight = composer.isHidden ? 0 : composer.fit(column.width + 2 * room)
+        composer.frame = NSRect(x: column.start - room, y: height - composerHeight, width: column.width + 2 * room, height: composerHeight)
+        var body = NSRect(x: 0, y: top, width: width, height: max(0, height - top - composerHeight))
+        if let banner {
+            banner.frame = NSRect(x: column.start, y: top + Look.Space.m, width: column.width, height: Double(banner.frame.height))
+            banner.frame.size.height = banner.intrinsicContentSize.height
+            body = NSRect(x: 0, y: Double(banner.frame.maxY), width: width, height: max(0, height - Double(banner.frame.maxY) - composerHeight))
+        }
+        if !title.isHidden {
+            let field = Double(title.intrinsicContentSize.height)
+            title.frame = NSRect(x: column.start, y: top + Look.Space.l, width: column.width, height: field)
+            body = NSRect(x: 0, y: Double(title.frame.maxY), width: width, height: max(0, height - Double(title.frame.maxY) - composerHeight))
+        }
+        if conversation.frame != body { conversation.frame = body }
+        if let state { ChannelsView.centre(state, in: NSRect(x: 0, y: top, width: width, height: max(0, height - top - composerHeight))) }
+    }
+
+    override package func draw(_: NSRect) {
+        NSColor(Tint(look.surface)).setFill()
+        bounds.fill()
+    }
+}

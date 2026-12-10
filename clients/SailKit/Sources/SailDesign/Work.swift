@@ -280,23 +280,34 @@ public enum BoardCardMeasure {
 }
 
 /// An agent's ask as its card says it: who asks for whom and what for, what it asks, the buttons
-/// its answer may press, and where it stands.
+/// its answer may press (none for anyone but whom it asks), where it stands, why the server did
+/// not take this Mac's last answer, and whether an answer can be sent now (not while its thread is
+/// being read): its buttons and choices take no press until it can.
 public struct AskFacts: Equatable, Sendable {
     public let about: String
     public let body: AskBody
     public let buttons: [CardButton]
     public let state: AskState
+    public let refused: String?
+    public let answerable: Bool
 
-    public init(about: String, body: AskBody, buttons: [CardButton], state: AskState) {
+    public init(about: String, body: AskBody, buttons: [CardButton], state: AskState, refused: String? = nil, answerable: Bool = true) {
         self.about = about
         self.body = body
         self.buttons = buttons
         self.state = state
+        self.refused = refused
+        self.answerable = answerable
     }
 
     /// The same ask, standing as `state` says.
     public func standing(_ state: AskState) -> Self {
-        Self(about: about, body: body, buttons: buttons, state: state)
+        Self(about: about, body: body, buttons: buttons, state: state, refused: refused, answerable: answerable)
+    }
+
+    /// The same ask as `other`'s card asks it: who, what and the buttons alike, whatever it stands at.
+    public func asks(as other: Self) -> Bool {
+        about == other.about && body == other.body && buttons == other.buttons
     }
 }
 

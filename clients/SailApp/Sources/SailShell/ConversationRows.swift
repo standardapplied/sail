@@ -5,6 +5,62 @@ import SailControls
 import SailLook
 import SailWorkbench
 
+/// One row of the conversation as it is drawn: made for its kind, shown again in place as the row
+/// changes.
+@MainActor
+class RowView: Fitted {
+    /// Shows `row` now, false when it is no longer a row this view draws.
+    func show(_ row: ChatModel.Row) -> Bool {
+        false
+    }
+
+    /// Made over whole to show `row`, another row of its kind, as a view let go is: false, nothing
+    /// changed, when it cannot.
+    func madeOver(as _: ChatModel.Row) -> Bool {
+        false
+    }
+
+    /// Shows what it depends on beyond its row as the chat stands now: true when its height changed.
+    func refresh() -> Bool {
+        false
+    }
+}
+
+/// The person's message in the chat, drawn by the design system's card (``SaidCard``) from its row.
+@MainActor
+final class SaidRow: RowView {
+    let card: SaidCard
+
+    init(ink: ChatInk) {
+        card = SaidCard(ink: ink)
+        super.init(frame: .zero)
+        addSubview(card)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func show(_ row: ChatModel.Row) -> Bool {
+        guard case let .said(words, attachments) = row.kind else { return false }
+        card.say(words, carrying: attachments)
+        return true
+    }
+
+    override func madeOver(as row: ChatModel.Row) -> Bool {
+        guard show(row) else { return false }
+        card.text.setSelectedRange(NSRange(location: 0, length: 0))
+        return true
+    }
+
+    override func fit(_ width: Double) -> Double {
+        let height = card.fit(width)
+        card.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        return height
+    }
+}
+
 extension RowView {
     /// A view for `row`, standing at `place`: a run's line where it begins one, the line of a
     /// turn's work where it begins that.
@@ -99,6 +155,68 @@ extension StepLine {
     }
 }
 
+/// A row whose step line opens what it folds (a tool call cut short, a run, a turn's work): its
+/// line answers the pointer as a line that opens in place does (``StepLine/Lit``), and a press let
+/// go over the line, never one dragged off it, toggles it (``toggle()``).
+@MainActor
+class FoldingRow: RowView {
+    let line: StepLine
+    private var hover: Hover?
+    private var pressed = false {
+        didSet { if pressed != oldValue { light() } }
+    }
+
+    init(ink: ChatInk) {
+        line = StepLine(ink: ink)
+        super.init(frame: .zero)
+        addSubview(line)
+        hover = Hover(over: self, area: { [weak self] in self?.lineArea ?? .zero }) { [weak self] in self?.light() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    /// Whether a click on its line opens or shuts it now.
+    var opens: Bool {
+        true
+    }
+
+    /// Its line opened or shut.
+    func toggle() {}
+
+    private var lineArea: NSRect {
+        NSRect(x: 0, y: 0, width: Double(bounds.width), height: ToolRow.height)
+    }
+
+    /// Its line drawn as the pointer and a press stand on it.
+    func light() {
+        line.lit = !opens ? .rest : pressed ? .pressed : hover?.inside == true ? .hovered : .rest
+    }
+
+    private func holds(_ event: NSEvent) -> Bool {
+        lineArea.contains(convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard opens else { return super.mouseDown(with: event) }
+        pressed = holds(event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard opens else { return super.mouseDragged(with: event) }
+        pressed = holds(event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard opens else { return super.mouseUp(with: event) }
+        let held = pressed && holds(event)
+        pressed = false
+        if held { toggle() }
+    }
+}
+
 /// One tool call, folded to one quiet line (``StepLine``): what it acted on only where that says
 /// more than its words (not the shell's `/bin/bash -lc '…'` around the same command), and how it
 /// went: the answer to the permission it was made under, failed, or what a sub-agent it started
@@ -106,10 +224,9 @@ extension StepLine {
 /// line to show it whole under the line in the box a permission card shows a command in; open or
 /// shut as the person left it.
 @MainActor
-final class ToolRow: RowView {
+final class ToolRow: FoldingRow {
     static let height = ConversationMeasure.listedRow
 
-    let line: StepLine
     /// The target whole, or the words, while the row is open.
     private(set) var detail: DetailBox?
     private let ink: ChatInk
@@ -117,14 +234,16 @@ final class ToolRow: RowView {
     private var call = ""
     private var whole = ""
     /// The line cuts its target, so a click opens the row.
-    private(set) var opens = false
+    private var cuts = false
 
     init(ink: ChatInk, host: CardHost?) {
         self.ink = ink
         self.host = host
-        line = StepLine(ink: ink)
-        super.init(frame: .zero)
-        addSubview(line)
+        super.init(ink: ink)
+    }
+
+    override var opens: Bool {
+        cuts
     }
 
     @available(*, unavailable)
@@ -162,12 +281,8 @@ final class ToolRow: RowView {
         1
     }
 
-    override func mouseDown(with event: NSEvent) {
-        if !opens { super.mouseDown(with: event) }
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard opens, let host, convert(event.locationInWindow, from: nil).y < Self.height else { return }
+    override func toggle() {
+        guard let host else { return }
         host.conversation.disclosed.formSymmetricDifference([call])
         host.resized(self)
     }
@@ -180,7 +295,7 @@ final class ToolRow: RowView {
     }
 
     override func fit(_ width: Double) -> Double {
-        opens = detail != nil || line.cuts(whole, width: width)
+        cuts = detail != nil || line.cuts(whole, width: width)
         line.chevron = opens ? detail != nil : nil
         line.frame = NSRect(x: 0, y: 0, width: width, height: line.fit(width))
         guard let detail else { return Self.height }
@@ -196,9 +311,8 @@ final class ToolRow: RowView {
 /// its first step's row under the line, here, and the others' rows under that, each opening on its
 /// own as a tool row does; a second click folds them again.
 @MainActor
-final class RunRow: RowView {
+final class RunRow: FoldingRow {
     let run: ChatRuns.Run
-    let line: StepLine
     /// The run's first step, under the line while the run is open.
     let first: ToolRow?
     private weak var host: CardHost?
@@ -206,16 +320,14 @@ final class RunRow: RowView {
     init(_ run: ChatRuns.Run, ink: ChatInk, host: CardHost?) {
         self.run = run
         self.host = host
-        line = StepLine(ink: ink)
         first = run.open ? ToolRow(ink: ink, host: host) : nil
-        super.init(frame: .zero)
+        super.init(ink: ink)
         if let live = run.live {
             line.show(live.kind, words: live.words ?? "", target: ChatWords.target(of: live), meta: ChatWords.running, failed: false, said: live.words ?? "")
         } else {
             line.show(run.kind, words: run.summary, target: "", meta: "", failed: false, said: run.summary)
         }
         line.chevron = run.open
-        addSubview(line)
         if let first { addSubview(first) }
     }
 
@@ -233,10 +345,8 @@ final class RunRow: RowView {
         first?.refresh() ?? false
     }
 
-    override func mouseDown(with _: NSEvent) {}
-
-    override func mouseUp(with event: NSEvent) {
-        guard let host, convert(event.locationInWindow, from: nil).y < ToolRow.height else { return }
+    override func toggle() {
+        guard let host else { return }
         host.conversation.toggle(run)
         host.resized(self)
     }
@@ -263,9 +373,8 @@ final class RunRow: RowView {
 /// chevron turning down: its first row under the line, here, as it stands open (a run's line, a
 /// step, words), and the turn's other rows under that; a second click folds them again.
 @MainActor
-final class WorkedRow: RowView {
+final class WorkedRow: FoldingRow {
     let worked: ChatRuns.Worked
-    let line: StepLine
     /// The turn's first row of work, under the line while it is open.
     let first: RowView?
     private weak var host: CardHost?
@@ -273,12 +382,10 @@ final class WorkedRow: RowView {
     init(_ worked: ChatRuns.Worked, row: ChatModel.Row, ink: ChatInk, host: CardHost?) {
         self.worked = worked
         self.host = host
-        line = StepLine(ink: ink)
         first = worked.open && worked.first.takesRoom ? RowView.make(row, at: worked.first, ink: ink, host: host) : nil
-        super.init(frame: .zero)
+        super.init(ink: ink)
         line.show(nil, words: worked.words, target: "", meta: "", failed: false, said: worked.words)
         line.chevron = worked.open
-        addSubview(line)
         if let first { addSubview(first) }
     }
 
@@ -295,10 +402,8 @@ final class WorkedRow: RowView {
         first?.refresh() ?? false
     }
 
-    override func mouseDown(with _: NSEvent) {}
-
-    override func mouseUp(with event: NSEvent) {
-        guard let host, convert(event.locationInWindow, from: nil).y < ToolRow.height else { return }
+    override func toggle() {
+        guard let host else { return }
         host.conversation.toggle(worked)
         host.resized(self)
     }

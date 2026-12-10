@@ -9,12 +9,15 @@ import SailLook
 ///   (``MessageText``) or an agent's Markdown (``BlockStack``); grouped under the message before
 ///   it, of the same author, it has no line of its own;
 /// - an agent speaking: the same, the working state (``ThreadStateLabel``) in the time's place;
-/// - the person's own message: the chat's card (``SaidRow``) at the trailing side, in the pending
+///   grouped, its mark alone at the trailing end of its first line, its word on hover; an agent's
+///   grouped words keep that room whether it speaks or its message has landed, so the row is as
+///   tall either way;
+/// - the person's own message: the chat's card (``SaidCard``) at the trailing side, in the pending
 ///   strength until the server has it; refused, its reason in the error's ink under the card and
 ///   Try Again after it, which gives `onTryAgain`;
-/// - an agent's folded work: one step line (``StepLine``) saying how long it worked and how many
-///   steps it took, its chevron turning down while it is open and its steps' lines under it,
-///   indented as a list's items are; a click on the line gives `onSteps`;
+/// - an agent's folded work: one line that opens in place (``FoldLine``) saying how long it worked
+///   and how many steps it took, its chevron turning down while it is open and its steps' lines
+///   (``StepLine``) under it, indented as a list's items are; a click on the line gives `onSteps`;
 /// - a quiet line in words in the small style;
 /// - where the unread begins: a hairline, then New in the eyebrow style in the info ink.
 /// Its words are aligned to the reading direction's start; mirrored right to left.
@@ -22,10 +25,12 @@ import SailLook
 package final class MessageRow: Fitted {
     package let facts: MessageFacts
     package private(set) var words: NSView?
-    package private(set) var mine: SaidRow?
+    package private(set) var mine: SaidCard?
     package private(set) var reason: MessageText?
     package private(set) var again: SailButton?
     package private(set) var working: ThreadStateLabel?
+    /// Its folded work's line, and the lines of its steps under it while open.
+    package private(set) var fold: FoldLine?
     package private(set) var steps: [StepLine] = []
     package var onTryAgain: @MainActor () -> Void = {}
     package var onSteps: @MainActor () -> Void = {}
@@ -36,7 +41,7 @@ package final class MessageRow: Fitted {
         ink = ChatInk(look: look, mono: mono)
         super.init(frame: .zero)
         make()
-        for view in [words, mine, reason, again, working].compactMap(\.self) + steps {
+        for view in [words, mine, reason, again, working, fold].compactMap(\.self) + steps {
             addSubview(view)
         }
         say()
@@ -54,6 +59,7 @@ package final class MessageRow: Fitted {
         case let .speaking(_, text, _):
             words = BlockStack(MessageBlocks(text).blocks, ink: ink)
             working = ThreadStateLabel(.working, style: MessageRowMeasure.time, look: ink.look)
+            if facts.grouped { working?.tip = ThreadState.working.said }
         case let .mine(text, sending): makeMine(text, sending)
         case let .steps(folded): makeSteps(folded)
         case .line: words = MessageText(NSAttributedString(), look: ink.look)
@@ -62,7 +68,7 @@ package final class MessageRow: Fitted {
     }
 
     private func makeMine(_ text: String, _ sending: MessageFacts.Sending) {
-        let card = SaidRow(ink: ink)
+        let card = SaidCard(ink: ink)
         card.say(text)
         card.pending = sending.dimmed
         mine = card
@@ -75,11 +81,11 @@ package final class MessageRow: Fitted {
     }
 
     private func makeSteps(_ folded: MessageFacts.Steps) {
-        let line = StepLine(ink: ink)
-        line.show(icon: nil, words: folded.said, target: "", meta: "", failed: false)
-        line.chevron = folded.open
-        let shown = folded.open ? folded.lines : []
-        steps = [line] + shown.map { step in
+        let line = FoldLine(folded.said, ink: ink)
+        line.open = folded.open
+        line.onToggle = { [weak self] in self?.onSteps() }
+        fold = line
+        steps = (folded.open ? folded.lines : []).map { step in
             let detail = StepLine(ink: ink)
             detail.show(icon: nil, words: step.words, target: step.target, meta: step.meta, failed: step.failed)
             return detail
@@ -160,17 +166,35 @@ package final class MessageRow: Fitted {
     }
 
     private func fitWords(_ width: Double) -> Double {
+        let room = max(1, width - markRoom)
         if let working, let line = line(width) {
             let top = TwoLineRowCell.baseline(top: 0, MessageRowMeasure.author) - TwoLineRowCell.baseline(top: 0, MessageRowMeasure.time)
             working.frame = reading(NSRect(x: line.after, y: top, width: working.fittingWidth.rounded(.up), height: MessageRowMeasure.time.lineHeight))
+        } else if let working {
+            let mark = markRoom - MessageRowMeasure.timeGap, top = ((MessageRowMeasure.words.lineHeight - MessageRowMeasure.time.lineHeight) / 2).rounded(.down)
+            working.frame = reading(NSRect(x: width - mark, y: top, width: mark, height: MessageRowMeasure.time.lineHeight))
         }
         let tall = switch words {
-        case let text as MessageText: text.fit(width)
-        case let blocks as Fitted: blocks.fit(width)
+        case let text as MessageText: text.fit(room)
+        case let blocks as Fitted: blocks.fit(room)
         default: 0.0
         }
-        words?.frame = NSRect(x: 0, y: wordsTop, width: width, height: tall)
+        words?.frame = reading(NSRect(x: 0, y: wordsTop, width: room, height: tall))
         return wordsTop + tall
+    }
+
+    /// The room an agent's grouped words keep at their trailing end for the working mark: its
+    /// square and a row's gap; none for anything else.
+    private var markRoom: Double {
+        switch facts {
+        case let .said(author, _, _, true) where author.agent: Self.markRoom(ink.look)
+        case .speaking(_, _, true): Self.markRoom(ink.look)
+        default: 0
+        }
+    }
+
+    private static func markRoom(_ look: Look) -> Double {
+        (ThreadState.working.mark(look)?.room ?? 0) + MessageRowMeasure.timeGap
     }
 
     private func fitMine(_ width: Double) -> Double {
@@ -187,24 +211,16 @@ package final class MessageRow: Fitted {
     }
 
     private func fitSteps(_ width: Double) -> Double {
-        var y = 0.0
-        for (index, line) in steps.enumerated() {
-            let indent = index == 0 ? 0 : ConversationMeasure.listIndent
+        guard let fold else { return 0 }
+        var y = fold.fit(width)
+        fold.frame = NSRect(x: 0, y: 0, width: width, height: y)
+        let indent = ConversationMeasure.listIndent
+        for line in steps {
+            y += ConversationMeasure.listedGap
             line.frame = reading(NSRect(x: indent, y: y, width: width - indent, height: line.fit(width - indent)))
-            y += Double(line.frame.height) + ConversationMeasure.listedGap
+            y += Double(line.frame.height)
         }
-        return y - ConversationMeasure.listedGap
-    }
-
-    /// A press on its folded work's line opens or shuts it, on a release over the line.
-    override package func mouseDown(with event: NSEvent) {
-        guard case .steps = facts else { return super.mouseDown(with: event) }
-    }
-
-    override package func mouseUp(with event: NSEvent) {
-        guard case .steps = facts else { return super.mouseUp(with: event) }
-        let at = convert(event.locationInWindow, from: nil)
-        if bounds.contains(at), at.y < ConversationMeasure.listedRow { onSteps() }
+        return y
     }
 
     override package func draw(_: NSRect) {
