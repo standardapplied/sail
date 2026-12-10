@@ -59,6 +59,7 @@ import Testing
             ("post", { _ = bench.store.post("Still there?") }), ("answer", { bench.store.answer(ask: "\(threadID).2", with: .allow) }),
             ("interrupt", { bench.store.interrupt() }), ("retry(.thread)", { bench.store.retry(.thread(threadID)) }),
             ("retry(.channel)", { bench.store.retry(.channel(channelID)) }), ("retry(.me)", { bench.store.retry(.me) }), ("reconnectNow", { bench.store.reconnectNow() }),
+            ("createChannel", { _ = bench.store.createChannel(named: "design") }),
         ]
         for (name, call) in calls {
             call()

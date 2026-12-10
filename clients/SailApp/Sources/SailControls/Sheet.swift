@@ -2,13 +2,14 @@ import AppKit
 import SailLook
 
 /// The library's sheet, attached to a window under its title bar: 440 pt on the pop surface, a
-/// Newsreader 18 title and a 13 pt secondary body, padded 22 / 24 / 18 with 14 between, and a
-/// footer under a hairline holding the buttons trailing, 8 pt apart. Esc is Cancel, which a
+/// Newsreader 18 title and a 13 pt secondary body (none where it is empty), padded 22 / 24 / 18 with
+/// 14 between, a field under them where it takes one, which holds the keys, and a footer under a
+/// hairline holding the buttons trailing, 8 pt apart, mirrored right to left. Esc is Cancel, which a
 /// question names by its own other answer ("Stop") where nothing is cancelled. Return is the
 /// primary, except on a destructive sheet (a destructive or destructive-quiet confirm): its
 /// destructive button comes last and never takes Return, and Cancel is the default, so Return
-/// cancels, as the kit draws Cancel focused. Esc and ⌘. cancel either way. VoiceOver names the
-/// sheet by its title.
+/// cancels, as the kit draws Cancel focused. Esc and ⌘. cancel either way, while Cancel is on.
+/// VoiceOver names the sheet by its title.
 @MainActor
 public final class Sheet: NSObject {
     public static let width = 440.0
@@ -18,7 +19,10 @@ public final class Sheet: NSObject {
     package let body: NSTextField
     public let cancel: SailButton
     public let confirm: SailButton
+    public let field: SailTextField?
     private var answer: (@MainActor (Bool) -> Void)?
+    /// What the confirm button does while the sheet is held up (``hold(on:confirmed:ended:)``).
+    private var confirming: (@MainActor () -> Void)?
     private let titleFont: TitleFont
 
     /// Its look: a new one, as the app's appearance changes while it asks, paints it again.
@@ -28,7 +32,9 @@ public final class Sheet: NSObject {
             paint(title: title.stringValue, body: body.stringValue)
             cancel.look = look
             confirm.look = look
+            field?.look = look
             (window.contentView as? SheetContent)?.look = look
+            (window.contentView as? SheetContent)?.realign()
         }
     }
 
@@ -39,12 +45,13 @@ public final class Sheet: NSObject {
         ])
     }
 
-    public init(title: String, body: String, confirm: String, cancel: String = "Cancel", kind: ButtonKind, look: Look, titleFont: TitleFont) {
+    public init(title: String, body: String, field: SailTextField? = nil, confirm: String, cancel: String = "Cancel", kind: ButtonKind, look: Look, titleFont: TitleFont) {
         let destructive = kind == .destructive || kind == .destructiveQuiet
         self.title = Words.wrapping(title)
         self.body = Words.wrapping(body)
         self.cancel = SailButton(cancel, kind: .secondary, look: look, target: nil, action: nil)
         self.confirm = SailButton(confirm, kind: kind, look: look, target: nil, action: nil)
+        self.field = field
         let panel = SheetPanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 160), styleMask: [.titled], backing: .buffered, defer: true)
         panel.title = title
         window = panel
@@ -59,9 +66,14 @@ public final class Sheet: NSObject {
         self.confirm.target = self
         self.confirm.action = #selector(confirmed(_:))
         self.confirm.isDefault = !destructive
-        panel.cancels = { [weak self] in self?.end(false) }
-        window.contentView = SheetContent(title: self.title, body: self.body, cancel: self.cancel, confirm: self.confirm, look: look)
-        window.initialFirstResponder = destructive ? self.cancel : self.confirm
+        panel.cancels = { [weak self] in
+            guard let self, self.cancel.isEnabled else { return }
+            end(false)
+        }
+        window.contentView = SheetContent(title: self.title, body: self.body, field: field, cancel: self.cancel, confirm: self.confirm, look: look)
+        window.initialFirstResponder = field?.field ?? (destructive ? self.cancel : self.confirm)
+        let keys: [NSView] = [field?.field, self.cancel, self.confirm].compactMap(\.self)
+        for (at, view) in keys.enumerated() { view.nextKeyView = keys[(at + 1) % keys.count] }
     }
 
     /// Its content laid out at its size, for a gallery that shows it outside a sheet.
@@ -80,7 +92,27 @@ public final class Sheet: NSObject {
         window.contentView?.layoutSubtreeIfNeeded()
     }
 
-    /// Ends the sheet unanswered, as Cancel does, when what it asks has gone; nothing once it ended.
+    /// Shows the sheet on `parent` and keeps it up as its confirm button is pressed, which `confirmed` hears each time: what it
+    /// takes is done, or refused in its field, while it shows. Cancel, Esc and ``withdraw()`` end it, which `ended` hears.
+    public func hold(on parent: NSWindow, confirmed: @escaping @MainActor () -> Void, ended: @escaping @MainActor () -> Void) {
+        confirming = confirmed
+        ask(on: parent) { _ in ended() }
+    }
+
+    /// The width of a sheet's field, its control room round its box.
+    public static let fieldWidth = width - 2 * SheetMeasure.padding + 2 * Look.controlRoom
+
+    /// The height kept for `field` and what it says under it: its box, and two lines of the small style under that.
+    public static func room(of field: SailTextField) -> Double {
+        Double(field.box.maxY) - Look.controlRoom + FieldSize.gap + 2 * TextStyle<TextFace.Sans>.small.lineHeight
+    }
+
+    /// The content laid out again for what its field says under it now.
+    public func refit() {
+        (window.contentView as? SheetContent)?.fit()
+    }
+
+    /// Ends the sheet unanswered, as Cancel does, when what it asks has gone or is done; nothing once it ended.
     public func withdraw() {
         end(false)
     }
@@ -90,7 +122,8 @@ public final class Sheet: NSObject {
     }
 
     @objc private func confirmed(_: Any?) {
-        end(true)
+        guard let confirming else { return end(true) }
+        confirming()
     }
 
     private func end(_ confirmed: Bool) {
@@ -126,16 +159,18 @@ final class SheetContent: NSView {
         didSet { needsDisplay = true }
     }
 
-    private let title: NSTextField, body: NSTextField, cancel: SailButton, confirm: SailButton
+    private let title: NSTextField, body: NSTextField, field: SailTextField?, cancel: SailButton, confirm: SailButton
 
-    init(title: NSTextField, body: NSTextField, cancel: SailButton, confirm: SailButton, look: Look) {
+    init(title: NSTextField, body: NSTextField, field: SailTextField?, cancel: SailButton, confirm: SailButton, look: Look) {
         self.title = title
         self.body = body
+        self.field = field
         self.cancel = cancel
         self.confirm = confirm
         self.look = look
         super.init(frame: NSRect(x: 0, y: 0, width: Sheet.width, height: 160))
-        for view in [title, body, cancel, confirm] as [NSView] { addSubview(view) }
+        body.isHidden = body.stringValue.isEmpty
+        for view in [title, body, field, cancel, confirm].compactMap(\.self) as [NSView] { addSubview(view) }
     }
 
     @available(*, unavailable)
@@ -147,14 +182,43 @@ final class SheetContent: NSView {
         true
     }
 
-    /// The words' column wide, the window as tall as its content.
+    /// Its words set to the trailing edge's side as it is turned to read right to left.
+    override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+        didSet { realign() }
+    }
+
+    /// Its words set again to the side their direction reads from, after they were painted anew.
+    func realign() {
+        for words in [title, body] { words.attributedStringValue = Self.aligned(words.attributedStringValue, right: userInterfaceLayoutDirection == .rightToLeft) }
+    }
+
+    /// `words` set to the right edge, or the left.
+    private static func aligned(_ words: NSAttributedString, right: Bool) -> NSAttributedString {
+        let set = NSMutableAttributedString(attributedString: words), whole = NSRange(location: 0, length: set.length)
+        let style = (set.length > 0 ? set.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle : nil)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+        style.alignment = right ? .right : .left
+        set.addAttribute(.paragraphStyle, value: style, range: whole)
+        return set
+    }
+
+    /// The words' column wide, the window as tall as its content. The field keeps room for a line under it and the remedy under
+    /// that (``Sheet/room(of:)``), so nothing moves as it says what is wrong and stops.
     func fit() {
-        let column = Sheet.width - 2 * SheetMeasure.padding
-        let titleHeight = Self.height(title, column), bodyHeight = Self.height(body, column)
-        let footerTop = SheetMeasure.padding + titleHeight + SheetMeasure.gap + bodyHeight + SheetMeasure.padding
-        let button = Double(confirm.intrinsicContentSize.height)
-        window?.setContentSize(NSSize(width: Sheet.width, height: footerTop + 2 * SheetMeasure.footer + button))
+        if let field { fieldRoom = Sheet.room(of: field) }
+        window?.setContentSize(NSSize(width: Sheet.width, height: tops.footer + 2 * SheetMeasure.footer + Double(confirm.intrinsicContentSize.height)))
         needsLayout = true
+    }
+
+    private static let column = Sheet.width - 2 * SheetMeasure.padding, fieldWidth = Sheet.fieldWidth
+    /// The height kept for the field and what it says under it.
+    private var fieldRoom: Double?
+
+    /// The tops of the body and the field, each with the gap before it where it shows, and the footer's.
+    private var tops: (body: Double, field: Double, footer: Double) {
+        let bodyTop = SheetMeasure.padding + Self.height(title, Self.column) + SheetMeasure.gap
+        let fieldTop = bodyTop + (body.isHidden ? 0 : Self.height(body, Self.column) + SheetMeasure.gap)
+        let fieldHeight = field == nil ? -SheetMeasure.gap : fieldRoom ?? 0
+        return (bodyTop, fieldTop, fieldTop + fieldHeight + SheetMeasure.padding)
     }
 
     /// A label's height as it draws its words at `width` (its cell, not the string's bounding rect,
@@ -167,18 +231,26 @@ final class SheetContent: NSView {
     override func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let column = Sheet.width - 2 * SheetMeasure.padding, inset = NSTextField.labelPadding
-        let titleHeight = Self.height(title, column), bodyHeight = Self.height(body, column)
-        title.frame = NSRect(x: SheetMeasure.padding - inset, y: SheetMeasure.padding, width: column + 2 * inset, height: titleHeight)
-        body.frame = NSRect(x: SheetMeasure.padding - inset, y: SheetMeasure.padding + titleHeight + SheetMeasure.gap, width: column + 2 * inset, height: bodyHeight)
-        let footerTop = SheetMeasure.padding + titleHeight + SheetMeasure.gap + bodyHeight + SheetMeasure.padding
+        let column = Self.column, inset = NSTextField.labelPadding, tops = tops
+        title.frame = NSRect(x: SheetMeasure.padding - inset, y: SheetMeasure.padding, width: column + 2 * inset, height: Self.height(title, column))
+        body.frame = NSRect(x: SheetMeasure.padding - inset, y: tops.body, width: column + 2 * inset, height: body.isHidden ? 0 : Self.height(body, column))
+        if let field {
+            let room = Look.controlRoom
+            field.frame = NSRect(x: SheetMeasure.padding - room, y: tops.field - room, width: Self.fieldWidth, height: field.height(forWidth: Self.fieldWidth) + 2 * room)
+        }
         var trailing = Double(bounds.width) - SheetMeasure.footer
         for button in [confirm, cancel] {
             let size = button.intrinsicContentSize
-            let box = NSRect(x: trailing - Double(size.width), y: footerTop + SheetMeasure.footer, width: Double(size.width), height: Double(size.height))
-            button.frame = button.frame(forAlignmentRect: box)
+            let box = NSRect(x: trailing - Double(size.width), y: tops.footer + SheetMeasure.footer, width: Double(size.width), height: Double(size.height))
+            button.frame = button.frame(forAlignmentRect: mirrored(box))
             trailing = Double(box.minX) - SheetMeasure.buttonGap
         }
+    }
+
+    /// `rect`, laid out left to right, turned about the sheet's middle right to left.
+    private func mirrored(_ rect: NSRect) -> NSRect {
+        guard userInterfaceLayoutDirection == .rightToLeft else { return rect }
+        return NSRect(x: Double(bounds.width) - Double(rect.maxX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
     }
 
     override func draw(_: NSRect) {

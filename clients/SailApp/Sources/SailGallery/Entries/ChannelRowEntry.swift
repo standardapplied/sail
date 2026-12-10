@@ -1,8 +1,8 @@
 import SailControls
 import SailLook
 
-/// The sidebar's place row: a channel in each state and This Mac, at the left panel's standard
-/// width and at its least.
+/// The sidebar's place row: a channel in each state, one being created, and This Mac, at the left
+/// panel's standard width and at its least.
 @MainActor
 extension GalleryEntry {
     static let channelRow = GalleryEntry(name: "channel-row", title: "Channel row", columns: 3, specimens: channelRows)
@@ -31,6 +31,9 @@ extension GalleryEntry {
             place("overflow", long),
             place("overflow, agents paused", longPaused),
             place("narrow, agents paused", longPaused, Pose(width: sidebarLeast)),
+            place("being created", ChannelRow(name: "design", pending: true)),
+            place("being created, hover", ChannelRow(name: "design", pending: true), Pose(hovered: true)),
+            place("being created, narrow", ChannelRow(name: "billing-and-invoicing-platform-reliability", pending: true), Pose(width: sidebarLeast)),
             place("This Mac", .thisMac()),
             place("This Mac, unread", .thisMac(unread: true)),
             place("This Mac, chosen", .thisMac(), Pose(chosen: true)),

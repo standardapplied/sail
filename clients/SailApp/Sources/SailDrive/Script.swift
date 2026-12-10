@@ -1132,6 +1132,13 @@ struct Step: Decodable {
     var channelsWritten: Int?
     /// The thread pane says, or no longer says, in a banner over its rows that its read failed.
     var threadWarns: Bool?
+    /// New Channel's name field clicked and this typed into it, in place of what it held.
+    var newChannelType: String?
+    /// The button of this title on New Channel clicked.
+    var newChannelClick: String?
+    /// New Channel says each of these facts within `seconds`: "Create on" or "Create off", "Creating", "the name <name>", "the name
+    /// off", "says <words>" for what is said under the name, "help <words>"; "closed" once it is not up.
+    var newChannelIs: [String]?
 
     /// A route and the recorded example of `folder` (`wire` by default) that answers it from now on: a page of messages only up to
     /// message `upTo`, numbers of its body given anew (`fields`, as a thread's `last_read_seq` and `activity` the server would say
@@ -1142,6 +1149,8 @@ struct Step: Decodable {
         var folder: String?
         var upTo: Int?
         var fields: [String: Int]?
+        /// Words of the answer given anew, by their path, its keys joined by dots (`error.message`).
+        var texts: [String: String]?
         var seq: Int?
     }
 }

@@ -16,17 +16,22 @@ extension SessionStore {
         asks ? send(Outgoing(clientID: ClientID(), text: text, into: .channel(channel, title: title))) : nil
     }
 
-    /// Sends again, under the same client id, a post or a new thread the server did not take.
+    /// Sends again, under the same client id, a post, a new thread or a new channel the server did not take.
     public func retry(_ clientID: ClientID) {
         guard asks, let index = pending.firstIndex(where: { $0.clientID == clientID && $0.failed != nil }) else { return }
         pending[index].failed = nil
         transmit(pending[index])
     }
 
-    /// Lets go of a post or a new thread the server did not take.
+    /// Lets go of a post, a new thread or a new channel the server did not take, or of a new channel it made. A new channel whose
+    /// outcome is not known is not let go, as the server may have made it: it is sent again under its client id now and at each
+    /// reconnect, said not confirmed, until the server answers it.
     public func discard(_ clientID: ClientID) {
-        pending.removeAll { $0.clientID == clientID && $0.failed != nil }
-        onChange([.messages, .threads])
+        guard let index = pending.firstIndex(where: { $0.clientID == clientID && ($0.failed != nil || $0.made != nil) }) else { return }
+        let outgoing = pending[index]
+        guard outgoing.into == .channels, outgoing.made == nil, outgoing.failed?.tookNothing == false else { return onChange(pending.remove(at: index).into.shows) }
+        pending[index].unattended = true
+        retry(clientID)
     }
 
     /// Answers the open thread's ask `id`: its decision is held while the answer is on its way, and a refusal is kept as the ask's
@@ -60,14 +65,14 @@ extension SessionStore {
         }
     }
 
-    private func send(_ outgoing: Outgoing) -> ClientID {
+    func send(_ outgoing: Outgoing) -> ClientID {
         pending.append(outgoing)
         transmit(outgoing)
         return outgoing.clientID
     }
 
     private func transmit(_ outgoing: Outgoing) {
-        onChange([.messages, .threads])
+        onChange(outgoing.into.shows)
         spawn { [self] in
             do throws(SailError) {
                 switch outgoing.into {
@@ -77,12 +82,16 @@ extension SessionStore {
                 case let .channel(id, title):
                     let (thread, at) = try await answered(try .startThread(channel: id, clientID: outgoing.clientID, title: title, text: outgoing.text))
                     place(thread, at: at, adds: true, answer: true)
+                case .channels:
+                    let (channel, at) = try await answered(try .createChannel(outgoing.text, clientID: outgoing.clientID))
+                    created(channel, as: outgoing.clientID, at: at)
                 }
                 onChange(.held)
             } catch {
                 guard !Task.isCancelled, !ends(error), let index = pending.firstIndex(where: { $0.clientID == outgoing.clientID }) else { return }
+                if pending[index].unattended, error.tookNothing { return onChange(pending.remove(at: index).into.shows) }
                 pending[index].failed = error
-                onChange([.messages, .threads])
+                onChange(outgoing.into.shows)
             }
         }
     }
@@ -110,5 +119,12 @@ extension SessionStore {
                 onChange(.messages)
             }
         }
+    }
+}
+
+extension SessionStore.Outgoing.Into {
+    /// What shows it: a channel's list or the open thread, or the sidebar for a new channel.
+    var shows: SessionStore.Changed {
+        self == .channels ? .me : [.messages, .threads]
     }
 }

@@ -56,4 +56,26 @@ import Testing
         #expect(ChannelHeaderMeasure.control == .small && ChannelHeaderMeasure.sign == TilePaint.side && ChannelHeaderMeasure.gap == Look.Space.s)
         #expect(ChannelHeaderMeasure.title == TextStyle.body.weighted(.semibold) && ChannelHeaderMeasure.word == .small)
     }
+
+    /// New Channel offers Create only for a name that keeps the wire's rule, and after an outcome not known, while nothing is under
+    /// way and something can be created; under the field it says the refusal, that the outcome is not known, else what the name
+    /// breaks and the name that would keep it (none for one too long); the connection's word when nothing can be created.
+    @Test func newChannelCreatesOnlyANameThatKeepsTheRule() {
+        #expect(NewChannelFacts(name: "design").creates && NewChannelFacts(name: "design").error == nil && NewChannelFacts(name: "design").remedy == nil)
+        #expect(!NewChannelFacts(name: "").creates && NewChannelFacts(name: "").error == nil && NewChannelFacts(name: "").editable)
+        #expect(!NewChannelFacts(name: "design", stage: .creating).creates && !NewChannelFacts(name: "design", stage: .creating).editable)
+        let broken = NewChannelFacts(name: "Design Team")
+        #expect(!broken.creates && broken.error == "Lowercase letters, digits and dashes only." && broken.remedy == "Try design-team.")
+        #expect(NewChannelFacts(name: "-ops").error == "Start with a letter or a digit." && NewChannelFacts(name: "-ops").remedy == "Try ops.")
+        let long = NewChannelFacts(name: String(repeating: "a", count: 65))
+        #expect(long.error == "At most 64 characters." && long.remedy == nil)
+        #expect(NewChannelFacts(name: "---").remedy == nil && NewChannelFacts(name: "!").remedy == nil)
+        let refused = NewChannelFacts(name: "app", stage: .refused("Channel name 'app' is already taken."))
+        #expect(refused.creates && refused.editable && refused.error == "Channel name 'app' is already taken." && refused.remedy == nil)
+        let unknown = NewChannelFacts(name: "design", stage: .unconfirmed)
+        #expect(unknown.creates && !unknown.editable && unknown.error == "Not known whether it was made." && unknown.remedy == "Create asks again.")
+        let closed = NewChannelFacts(name: "design", closed: "Signed out")
+        #expect(!closed.creates && !closed.editable && closed.help == "Signed out" && closed.error == nil)
+        #expect(ChannelRow(name: "design", pending: true, unconfirmed: true).note == "Not confirmed" && ChannelRow(name: "design", pending: true).note == nil)
+    }
 }

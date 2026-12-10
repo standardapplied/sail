@@ -183,6 +183,17 @@ extension SailError: CustomStringConvertible {
         self != .signIn(.ended) && !needsUpdate
     }
 
+    /// Whether the command it ended certainly changed nothing on the server: the server refused it in words, not as an error of its
+    /// own, or it was never sent. Any other failure (unreached, cut, the server's own error, an answer this app cannot read) may come
+    /// after the server did it.
+    public var tookNothing: Bool {
+        switch self {
+        case let .refused(refusal): refusal.code != .known(.internal)
+        case .unsendable, .signIn: true
+        case .undecodable, .unexpected, .unreachable, .notAnEventStream, .newerThanThisApp: false
+        }
+    }
+
     /// Whether only a newer Sail can read what the control plane sent.
     public var needsUpdate: Bool {
         if case .newerThanThisApp = self { true } else { false }

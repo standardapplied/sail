@@ -92,6 +92,9 @@ actor GoldenDesk: Transport {
         for (field, value) in answer.fields ?? [:] {
             exchange = try exchange.altered(at: [field], to: value)
         }
+        for (path, value) in answer.texts ?? [:] {
+            exchange = try exchange.altered(at: path.split(separator: ".").map(String.init), to: value)
+        }
         let headers = answer.seq.map { exchange.headers.merging(["seq": String($0)]) { $1 } } ?? exchange.headers
         answers[answer.route] = HTTPResponse(status: exchange.status, headers: headers, body: exchange.body)
         held[answer.route] = .zero

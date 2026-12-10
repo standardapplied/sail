@@ -272,7 +272,7 @@ public final class SidebarRowCell: NSView {
         case .state:
             words = Draw.text(name, .interface(strong ? .labelStrong : .label), look.text).cut(.byTruncatingMiddle)
         case let .channel(row):
-            words = Draw.text(name, .interface(row.style(strong: strong)), row.ink(strong: strong, look: look)).cut(.byTruncatingTail)
+            words = Draw.text(name, .interface(row.style(strong: strong && !row.pending)), row.ink(strong: strong && !row.pending, look: look)).cut(.byTruncatingTail)
         case .words:
             words = Draw.text(name, .interface(.small), look.textTertiary).cut(.byTruncatingTail)
         }
@@ -308,14 +308,16 @@ extension SidebarRowCell.Lead {
 
 extension SidebarRowCell {
     /// A place's row (``ChannelRow``): its sign or icon, its name, and its agents paused said at
-    /// its end.
+    /// its end; dimmed while pending.
     public static func channel(_ row: ChannelRow, look: Look, mono: LabelFont) -> SidebarRowCell {
-        SidebarRowCell(row.name, lead: .channel(row), note: row.note, look: look, mono: mono)
+        let cell = SidebarRowCell(row.name, lead: .channel(row), note: row.note, look: look, mono: mono)
+        cell.alphaValue = row.pending ? Look.dim : 1
+        return cell
     }
 
-    /// The sidebar's item for a place, as `id`.
+    /// The sidebar's item for a place, as `id`; a pending one cannot be chosen.
     public static func item(id: String, _ row: ChannelRow, look: Look, mono: LabelFont) -> SailList.Item {
-        SailList.Item(id: id, name: row.name, voice: row.name, content: channel(row, look: look, mono: mono))
+        SailList.Item(id: id, name: row.name, voice: row.name, content: channel(row, look: look, mono: mono), inert: row.pending)
     }
 }
 

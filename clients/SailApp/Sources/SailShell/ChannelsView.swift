@@ -10,9 +10,12 @@ import SailSession
 /// while none is. The first channel is opened when the section is first shown, then the one chosen
 /// last this launch. Each part is drawn again only for what touched it: the sidebar for the person
 /// and their channels, the threads for them too and, with the header's members, for the channel's
-/// list, the header's word for the connection, the row chosen for the open thread, and the thread
+/// list, the header's word for the connection (and the sidebar while it shows a channel being
+/// created, which goes once the store no longer asks), the row chosen for the open thread, and the thread
 /// for its own changes (``ThreadPane/changed(_:)``); an agent's words draw its speaking line alone.
-/// New Thread writes a new thread in the thread's place, and opens it once the channel holds it.
+/// New Thread writes a new thread in the thread's place, and opens it once the channel holds it;
+/// New Channel, at the sidebar's head, asks for a channel's name (``NewChannelSheet``), and opens the
+/// channel the server made once the person's channels hold it.
 /// The rows' times are said again every ``Look/Timing/ages`` while the section is shown and in its
 /// window. Its three columns are laid by arithmetic (``columns(_:sidebar:)``), so the threads and
 /// the thread keep their least widths at the window's least size.
@@ -36,6 +39,8 @@ public final class ChannelsView: NSView {
         didSet {
             guard store !== oldValue else { return }
             oldValue?.onChange = { _ in }
+            newChannel?.withdraw()
+            made = nil
             reopen = oldValue.flatMap { old in old.openThread.map { (person: old.me?.person.id, thread: $0) } }
             store?.onChange = { [weak self] changed in self?.changed(changed) }
             pane.store = store
@@ -46,6 +51,11 @@ public final class ChannelsView: NSView {
 
     /// The thread open in the store replaced, and whose it was, until the new one has read the person.
     private var reopen: (person: String?, thread: String)?
+    /// New Channel, while it asks.
+    package private(set) var newChannel: NewChannelSheet?
+    /// The channel the person made, chosen whenever their channels hold it and it is not chosen (a read of the person older than
+    /// it lets it go a moment), until the person chooses a channel themself.
+    private var made: String?
 
     /// This Mac chosen in the sidebar.
     var onThisMac: @MainActor () -> Void = {}
@@ -64,6 +74,7 @@ public final class ChannelsView: NSView {
     package let threads: ThreadsPane
     package let pane: ThreadPane
     package private(set) var draws = Draws()
+    private let mono: LabelFont, titleFont: TitleFont
     /// The channel chosen last this launch, kept across a store made again for a new sign-in; one
     /// not among the person's channels gives way to their first.
     package private(set) var chosen: String?
@@ -74,6 +85,8 @@ public final class ChannelsView: NSView {
 
     init(look: Look, mono: LabelFont, titleFont: TitleFont) {
         self.look = look
+        self.mono = mono
+        self.titleFont = titleFont
         sidebar = ChannelsSidebar(look: look, mono: mono)
         threads = ThreadsPane(look: look, mono: mono, titleFont: titleFont)
         pane = ThreadPane(look: look, mono: mono, titleFont: titleFont)
@@ -82,8 +95,12 @@ public final class ChannelsView: NSView {
         for view in [sidebar, threads, pane] as [NSView] {
             addSubview(view)
         }
-        sidebar.onChoose = { [weak self] id in self?.choose(id) }
+        sidebar.onChoose = { [weak self] id in
+            self?.made = nil
+            self?.choose(id)
+        }
         sidebar.onThisMac = { [weak self] in self?.onThisMac() }
+        sidebar.onNewChannel = { [weak self] in self?.askNewChannel() }
         threads.onChoose = { [weak self] key in
             guard let self, case let .thread(id) = key else { return }
             pane.clear()
@@ -151,7 +168,12 @@ public final class ChannelsView: NSView {
     /// place too (its failure, no channel, the channel chosen), drawn here unless opening the
     /// chosen channel just drew it.
     package func changed(_ changed: SessionStore.Changed) {
-        if changed.contains(.me) { drawSidebar() }
+        if !changed.isDisjoint(with: [.me, .connection]) {
+            sidebar.newChannel.isEnabled = store?.asks == true
+            newChannel?.show()
+        }
+        if changed.contains(.me) { openTheMade() }
+        if changed.contains(.me) || changed.contains(.connection) && sidebar.rows.contains(where: { $0.row.pending }) { drawSidebar() }
         let opened = changed.contains(.me) && openTheChosen()
         if let reopen, let store, let person = store.me?.person.id {
             self.reopen = nil
@@ -187,6 +209,25 @@ public final class ChannelsView: NSView {
             store.closeThread()
         }
         openTheChosen()
+    }
+
+    /// New Channel asked over the section's window, once at a time, while the store asks the server.
+    private func askNewChannel() {
+        guard newChannel == nil, let store, store.asks, let window else { return }
+        let asking = NewChannelSheet(store: store, look: look, titleFont: titleFont, mono: mono)
+        asking.onEnd = { [weak self] in self?.newChannel = nil }
+        asking.onMade = { [weak self] id in
+            self?.made = id
+            self?.openTheMade()
+        }
+        newChannel = asking
+        asking.ask(on: window)
+    }
+
+    /// The channel the person made chosen, while their channels hold it and it is not.
+    private func openTheMade() {
+        guard let made, chosen != made, store?.me?.channels.contains(where: { $0.id == made }) == true else { return }
+        choose(made)
     }
 
     private func drawSidebar() {
@@ -226,6 +267,7 @@ public final class ChannelsView: NSView {
     }
 
     private func relook() {
+        newChannel?.sheet.look = look
         sidebar.look = look
         threads.look = look
         pane.look = look
@@ -286,10 +328,13 @@ package final class ChannelsSidebar: SidePanel {
 
     var onChoose: @MainActor (String) -> Void = { _ in }
     var onThisMac: @MainActor () -> Void = {}
+    var onNewChannel: @MainActor () -> Void = {}
     override var look: Look {
         didSet { relook() }
     }
 
+    /// New Channel, at the head's end.
+    package let newChannel: SailButton
     package let list: SailList
     package let scroll: QuietScrollView
     /// Each row as drawn, in order.
@@ -302,10 +347,14 @@ package final class ChannelsSidebar: SidePanel {
         self.mono = mono
         list = SailList(rowStyle: .sidebar, look: look, mono: mono)
         scroll = QuietScrollView(look: look)
+        newChannel = SailButton(icon: .plus, label: ChannelWords.newChannel, kind: .quiet, size: .row, look: look, target: nil, action: nil)
         super.init(title: "Channels", remembered: Self.remembered, look: look)
         scroll.documentView = list
         scroll.scrollerInsets.right = Self.edge
+        newChannel.target = self
+        newChannel.action = #selector(askNewChannel(_:))
         addSubview(scroll)
+        addSubview(newChannel)
         list.onChoose = { [weak self] id in
             guard let self, !drawing, let id else { return }
             guard id == Self.thisMac else { return onChoose(id) }
@@ -324,6 +373,7 @@ package final class ChannelsSidebar: SidePanel {
         let shown: [(id: String, row: ChannelRow)] = entries.map { entry in
             switch entry {
             case let .channel(channel): (channel.id, ChannelRow(name: channel.name, unread: channel.unread, agentsPaused: channel.agentsPaused))
+            case let .creating(clientID, name, unconfirmed): (clientID.rawValue, ChannelRow(name: name, pending: true, unconfirmed: unconfirmed))
             case .thisMac: (Self.thisMac, ChannelRow.thisMac())
             }
         }
@@ -351,8 +401,13 @@ package final class ChannelsSidebar: SidePanel {
         drawing = false
     }
 
+    @objc private func askNewChannel(_: Any?) {
+        onNewChannel()
+    }
+
     private func relook() {
         scroll.look = look
+        newChannel.look = look
         list.recolour(items(rows), look: look)
     }
 
@@ -368,5 +423,8 @@ package final class ChannelsSidebar: SidePanel {
         let leading = userInterfaceLayoutDirection == .rightToLeft ? Look.hairline : 0
         scroll.frame = NSRect(x: leading, y: top, width: max(Double(bounds.width) - Look.hairline, 0), height: max(Double(bounds.height) - top, 0))
         list.frame = NSRect(x: 0, y: 0, width: Double(scroll.contentSize.width), height: tall)
+        let size = newChannel.intrinsicContentSize, end = Double(bounds.width) - Look.hairline - RowStyle.sidebarHead
+        let box = NSRect(x: end - Double(size.width), y: (Self.header - Double(size.height)) / 2, width: Double(size.width), height: Double(size.height))
+        newChannel.frame = newChannel.frame(forAlignmentRect: leading > 0 ? NSRect(x: Double(bounds.width) - Double(box.maxX), y: Double(box.minY), width: Double(box.width), height: Double(box.height)) : box)
     }
 }

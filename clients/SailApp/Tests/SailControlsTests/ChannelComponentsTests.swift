@@ -71,6 +71,34 @@ import Testing
         #expect(mac.tile?.bare == true && mac.tile?.icon == .laptop && mac.label.stringValue == "This Mac")
     }
 
+    /// A channel being created is dimmed and cannot be chosen, and its name stays quiet under the pointer.
+    @Test func aChannelBeingCreatedIsDimmedAndOpensNothing() throws {
+        let (_, list, view, cell) = try Self.listed(ChannelRow(name: "design", pending: true))
+        #expect(cell.alphaValue == Look.dim && !list.tableView(list, shouldSelectRow: 0))
+        Hover.put(over: view, true)
+        #expect(Self.drawn(cell).weight == .regular)
+        let (_, _, _, made) = try Self.listed(ChannelRow(name: "design"))
+        #expect(made.alphaValue == 1)
+    }
+
+    /// New Channel keeps the same room under its name whatever it says there, so nothing moves: a name too long says so with no
+    /// name offered, and a refusal longer than the room is cut to it, said whole on hover.
+    @Test func newChannelSaysWhatIsWrongInTheRoomItKeeps() throws {
+        let sheet = Sheet.newChannel(look: .light, titleFont: try TitleFont(directory: ControlsTests.fonts), mono: try ControlsTests.mono())
+        let field = try #require(sheet.field)
+        sheet.show(NewChannelFacts(name: ""))
+        let rested = sheet.window.frame.height
+        sheet.show(NewChannelFacts(name: String(repeating: "design-", count: 10)))
+        #expect(field.error == "At most 64 characters." && field.remedy == nil && sheet.window.frame.height == rested)
+        let long = String(repeating: "Channel name 'app' is already taken by a channel you cannot see. ", count: 3)
+        sheet.show(NewChannelFacts(name: "app", stage: .refused(long)))
+        let said = try #require(field.error)
+        #expect(said.hasSuffix("\u{2026}") && said.count < long.count && field.tip == long && sheet.window.frame.height == rested)
+        #expect(field.height(forWidth: Sheet.fieldWidth) <= Sheet.room(of: field))
+        sheet.show(NewChannelFacts(name: "app", stage: .refused("Channel name 'app' is already taken.")))
+        #expect(field.error == "Channel name 'app' is already taken." && field.tip == nil && sheet.window.frame.height == rested)
+    }
+
     /// A name too long for its row is cut at its end and said whole on hover; the note stays whole.
     @Test func aLongNameIsCutAndSaidOnHover() throws {
         let long = String(repeating: "billing-and-invoicing-", count: 4)

@@ -22,7 +22,7 @@ extension Driver {
             return (true, "the channels' stream ended")
         }
         if let names = step.channelsSidebar {
-            let said = { view.sidebar.rows.map { $0.row.unread ? "\($0.row.name), unread" : $0.row.name } }
+            let said = { view.sidebar.rows.map { $0.row.unconfirmed ? "\($0.row.name), not confirmed" : $0.row.pending ? "\($0.row.name), creating" : $0.row.unread ? "\($0.row.name), unread" : $0.row.name } }
             let says = await waitUntil(step.seconds ?? 10) { said() == names }
             return (says, "the sidebar says \(said()), chosen \(view.sidebar.list.chosen ?? "none"); \(names) wanted")
         }
@@ -79,6 +79,7 @@ extension Driver {
             return (true, "the Channels section is laid out \(rightToLeft ? "right to left" : "left to right")")
         }
         if let done = await performThread(step) { return done }
+        if let done = await performNewChannel(step) { return done }
         if step.channelsFit == true {
             view.layoutSubtreeIfNeeded()
             let fault = channelsFault(view)
@@ -135,6 +136,46 @@ extension Driver {
             return (took, took ? "the composer has the keys" : "the composer could not take the keys: \(view.pane.showing)")
         }
         return nil
+    }
+
+    /// New Channel's steps: its name typed as a person types it, a button of it clicked, and what it says read as facts.
+    private func performNewChannel(_ step: Step) async -> (Bool, String)? {
+        let asking = { self.shell.channels.newChannel.flatMap { $0.sheet.window.sheetParent == nil ? nil : $0 } }
+        if let name = step.newChannelType {
+            guard let up = asking(), let field = up.sheet.field?.field, await click(field) else { return (false, "no New Channel to type into") }
+            let editing = await waitUntil(step.seconds ?? 5) { (up.sheet.window.firstResponder as? NSTextView)?.delegate === field }
+            guard editing, let editor = up.sheet.window.firstResponder as? NSTextView else { return (false, "a click on the name gave it no keys") }
+            editor.selectAll(nil)
+            for character in name {
+                key(character)
+                await Task.yield()
+            }
+            let typed = await waitUntil(step.seconds ?? 5) { field.stringValue == name }
+            return (typed, "the name holds '\(field.stringValue)'; " + Self.facts(of: up).joined(separator: ", "))
+        }
+        if let title = step.newChannelClick {
+            guard let up = asking(), let button = [up.sheet.confirm, up.sheet.cancel].first(where: { $0.title == title }), await click(button) else {
+                return (false, "New Channel shows no \(title)")
+            }
+            return (true, "clicked \(title)")
+        }
+        if let wanted = step.newChannelIs {
+            let facts = { asking().map(Self.facts) ?? ["closed"] }
+            let found = await waitUntil(step.seconds ?? 5) { Set(wanted).isSubset(of: facts()) }
+            return (found, "New Channel: " + facts().joined(separator: ", "))
+        }
+        return nil
+    }
+
+    /// New Channel as the drive reads it, a fact each.
+    private static func facts(of asking: NewChannelSheet) -> [String] {
+        let sheet = asking.sheet
+        var facts = [sheet.confirm.isEnabled ? "Create on" : "Create off", "the name \(asking.name)"]
+        if sheet.confirm.busyWord != nil { facts.append("Creating") }
+        if sheet.field?.isEnabled == false { facts.append("the name off") }
+        if let said = sheet.field?.error { facts.append("says \(said)") }
+        if let help = sheet.field?.help { facts.append("help \(help)") }
+        return facts
     }
 
     /// What does not fit in the Channels section now: the threads or the thread under their least

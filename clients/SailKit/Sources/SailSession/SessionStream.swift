@@ -132,6 +132,7 @@ extension SessionStore {
                 _ = try SailJSON.decode(Live.self, from: Data(sent.data.utf8), route: Self.route)
                 failures = 0
                 set(.live)
+                resendUnattended()
             case "reset": return false
             case "words": onChange(hear(try SailJSON.decode(Words.self, from: Data(sent.data.utf8), route: Self.route)))
             case "change":

@@ -66,6 +66,35 @@ public struct Channel: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// A channel's name as the wire takes it (WIRE.md section 2): a lowercase letter or a digit, then up to 63 more of those and dashes.
+public enum ChannelName {
+    public static let most = 64
+
+    /// What a name breaks of the rule.
+    public enum Broken: Equatable, Sendable {
+        case characters, start, length
+    }
+
+    /// What `name` breaks of the rule, the first found; nil when it keeps it, and for an empty name, which breaks nothing yet.
+    public static func broken(_ name: String) -> Broken? {
+        let allowed = { (character: Character) in character.isASCII && (character.isLowercase || character.isNumber || character == "-") }
+        if !name.allSatisfy(allowed) { return .characters }
+        if name.first == "-" { return .start }
+        return name.count > most ? .length : nil
+    }
+
+    /// `name` as near as it can keep the rule: its ends' spaces trimmed, lowercased, a space or an underscore a dash, any other
+    /// character the rule does not take left out, its leading dashes too, cut at ``most``, and a trailing dash it did not end in left
+    /// out.
+    public static func kept(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let dashed = trimmed.lowercased().map { $0 == " " || $0 == "_" ? "-" : $0 }
+        let taken = String(dashed.filter { $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "-") }.drop { $0 == "-" }.prefix(most))
+        guard !trimmed.hasSuffix("-") else { return taken }
+        return String(taken.reversed().drop { $0 == "-" }.reversed())
+    }
+}
+
 /// A person or an agent in a channel. One who left stays listed, `left`, so the author of an old
 /// message can be named.
 public struct Member: Codable, Equatable, Sendable {

@@ -1,11 +1,24 @@
 import Foundation
 import SailAPI
+import SailChat
 import SailDesign
 
-/// A line of the sidebar: one of the person's channels, in the order the server lists them, then This Mac, the person's own space.
+/// A line of the sidebar: one of the person's channels, in the order the server lists them; then, while the store asks, each channel
+/// the person is creating that the server has not made, by its client id and name, which opens nothing: under way, or not confirmed
+/// where its outcome is not known (one the server refused is not listed); then This Mac, the person's own space.
 public enum SidebarEntry: Equatable, Sendable {
     case channel(SidebarChannel)
+    case creating(ClientID, name: String, unconfirmed: Bool)
     case thisMac
+}
+
+/// Where the channel created under a client id stands: under way; refused in these words, nothing made; not known in these words,
+/// the server may have made it; or made, by its id.
+public enum ChannelCreation: Equatable, Sendable {
+    case underWay
+    case refused(String)
+    case unconfirmed(String)
+    case made(String)
 }
 
 /// A channel as the sidebar says it: its name, whether anything in it is unread, and whether its
@@ -69,8 +82,23 @@ extension SessionStore {
         pending.filter { if case .channel(channel, _) = $0.into { true } else { false } }
     }
 
+    /// A channel being created is not listed once the person's channels hold its name, which the server's `channel.added` for it,
+    /// heard before its answer, puts there: a name is the server's alone.
     public func sidebar() -> [SidebarEntry] {
-        (me?.channels ?? []).map { .channel(SidebarChannel(id: $0.id, name: $0.name, unread: $0.unread ?? false, agentsPaused: $0.agentsPaused)) } + [.thisMac]
+        let channels = me?.channels ?? []
+        let held = Set(channels.map(\.name))
+        let creating = asks ? pending.filter { $0.into == .channels && $0.made == nil && $0.failed?.tookNothing != true && !held.contains($0.text) } : []
+        return channels.map { .channel(SidebarChannel(id: $0.id, name: $0.name, unread: $0.unread ?? false, agentsPaused: $0.agentsPaused)) }
+            + creating.map { .creating($0.clientID, name: $0.text, unconfirmed: $0.failed != nil) } + [.thisMac]
+    }
+
+    /// Where the channel created under `clientID` stands; nil when nothing was created under it, or what was is let go.
+    public func creation(_ clientID: ClientID) -> ChannelCreation? {
+        guard let outgoing = pending.first(where: { $0.clientID == clientID }) else { return nil }
+        if let id = outgoing.made { return .made(id) }
+        guard let error = outgoing.failed else { return .underWay }
+        let words = ChatWords.refusal(error) ?? error.description
+        return error.tookNothing ? .refused(words) : .unconfirmed(words)
     }
 
     /// The screen of channel `id`, one of the person's; its rows' times are said as of `now`.

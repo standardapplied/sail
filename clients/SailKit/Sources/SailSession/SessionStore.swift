@@ -26,16 +26,23 @@ public final class SessionStore {
         case connecting, live, reconnecting, stopped, signedOut, needsUpdate
     }
 
-    /// A message the person posted, or a thread they started, that the server has not answered yet, or did not take.
+    /// A message the person posted, a thread they started, or a channel they created, named `text`, that the server has not answered
+    /// yet, or did not take.
     public struct Outgoing: Equatable, Sendable {
         public let clientID: ClientID
         public let text: String
         public let into: Into
         public internal(set) var failed: SailError?
+        /// The channel the server made of a new channel, by its id, kept until its screen lets it go.
+        public internal(set) var made: String?
+        /// A new channel whose outcome is not known, let go by its screen: the store sends it again under its client id until the
+        /// server answers it.
+        public internal(set) var unattended = false
 
         public enum Into: Equatable, Sendable {
             case thread(String, when: Delivery)
             case channel(String, title: String?)
+            case channels
         }
     }
 
@@ -87,7 +94,7 @@ public final class SessionStore {
     public internal(set) var thread: ChannelThread?
     /// The open thread's messages, oldest first.
     public internal(set) var messages: [ChannelMessage] = []
-    /// Every post and new thread not answered yet, in the order made, whichever thread or channel shows.
+    /// Every post, new thread and new channel not answered yet, in the order made, whichever thread or channel shows.
     public internal(set) var pending: [Outgoing] = []
     /// The decision of each ask whose answer is on its way.
     public internal(set) var answering: [String: ChatDecision] = [:]
