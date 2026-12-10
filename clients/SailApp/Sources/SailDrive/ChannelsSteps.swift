@@ -205,6 +205,8 @@ extension Step {
         var seq: Int?
         /// Fields of the object it carries given anew, as another channel's added.
         var object: [String: String]?
+        /// Numbers of the object it carries given anew, as a channel read's `read_up_to`.
+        var numbers: [String: Int]?
         var index: Int?
         var text: String?
 
@@ -216,6 +218,7 @@ extension Step {
                 if let id, object["event"] != nil { object["event"] = id }
                 if let seq { object["seq"] = seq }
                 for (key, value) in self.object ?? [:] { object[key] = value }
+                for (key, value) in numbers ?? [:] { object[key] = value }
                 data["object"] = object
             }
         }

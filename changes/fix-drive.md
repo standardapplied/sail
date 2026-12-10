@@ -1,0 +1,1 @@
+- **The Mac app's channels drive tells the app a channel read elsewhere that agrees with the threads it lists.** Nothing in the app changes: its scripted check now reads the channel up to a cursor below the opened thread's messages, as a server would have to for that thread to stay unread, so the check of marking an opened thread read passes again.
