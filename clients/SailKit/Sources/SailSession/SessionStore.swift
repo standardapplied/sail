@@ -12,9 +12,13 @@ import SailAPI
 /// a read is in flight are kept and applied to its answer, so nothing is missed. A command's answer (a post, a new thread, an answer to
 /// an ask, a stop, a read mark) moves no cursor: events below its `Seq` may not have been heard yet, and each must still be applied.
 /// It places the object it carries when its `Seq` is above the piece's cursor, by the object's id, and is kept as that object's: a
-/// thread's or a channel's, at its `Seq`, which an event at or below it, heard later, does not take back; a message, which never
-/// changes but by `message.changed`, replaced by its id. What was held of a thread seen before is shown again at once when it is opened, true at no cursor, so no event is applied
-/// to it until its read answers.
+/// thread's, at its `Seq`, which an event at or below it, heard later, does not take back; a channel's `unread`, the only part of a
+/// channel a command sets, likewise; a message, which never changes but by `message.changed`, replaced by its id.
+///
+/// A piece may be held at no cursor: a thread seen before, shown again at once when it is opened, and a piece whose read again after a
+/// break failed, which stays as it was with its failure said. No event is applied to it and nothing is written from it, and the
+/// person's own row for what it will hold stays, until its read answers. After a break, what is held stays until its own read
+/// answers; only the lists no screen has open are let go, once the person is read.
 @MainActor
 public final class SessionStore {
     /// After `signedOut` (the server ended the sign-in) and `needsUpdate` (it speaks a newer wire) nothing more is asked.
@@ -114,7 +118,7 @@ public final class SessionStore {
     /// The token of each held list's next page; none after its last.
     var next: [String: String] = [:]
     var threadAt: Cursor?
-    /// The `Seq` of the command's answer that last set each thread and channel, by its id.
+    /// The `Seq` of the command's answer that last set each thread, and each channel's `unread`, by its id.
     var answeredAt: [String: Cursor] = [:]
     /// The answer last pressed on each ask and its client id, sent again as it was when the same answer is pressed again.
     var pressed: [String: (answer: ChatAnswer, clientID: ClientID)] = [:]
@@ -149,28 +153,27 @@ public final class SessionStore {
         tasks.count
     }
 
-    /// Reads the person, then keeps the stream, until ``stop()`` or the server ends the sign-in.
+    /// Reads the person, then keeps the stream, until ``stop()`` or the server ends the sign-in; once, a stopped store is not started
+    /// again.
     public func start() {
         guard !started else { return }
         started = true
-        failures = 0
         set(.connecting)
         spawn { [self] in await run() }
     }
 
-    /// Ends every task of the store's; an answer that comes after is not used. What is held stays.
+    /// Ends every task of the store's, for good; an answer that comes after is not used. What is held stays.
     public func stop() {
-        started = false
         moveOn()
         for task in tasks.values { task.cancel() }
         set(.stopped)
     }
 
-    /// A screen shows the channel: its threads and members are read unless they are held.
+    /// A screen shows the channel: its threads and members are read unless they are held at a cursor.
     public func open(channel id: String) {
         openChannel = id
         onChange(.threads)
-        guard threads[id] == nil else { return }
+        guard listsAt[id] == nil else { return }
         fetch(.channel(id), { [self] () async throws(SailError) in try await readChannel(id) }, still: { true }) { [self] read, at in
             hold(read.0, read.1, of: id, at: at)
         }
@@ -179,7 +182,7 @@ public final class SessionStore {
     /// A screen shows the thread: what was held of it shows at once, it and its newest messages are read, and what is held of the one
     /// open before is remembered, with the 20 opened last before it.
     public func open(thread id: String) {
-        if let thread, threadAt != nil { recent[thread.id] = (thread, messages) }
+        if let thread { recent[thread.id] = (thread, messages) }
         show(thread: id)
         (thread, messages) = recent[id] ?? (nil, [])
         order = order.filter { $0 != id } + [id]
@@ -191,14 +194,16 @@ public final class SessionStore {
     }
 
     /// Asks again the read of `scope` that failed: the person's (the wait before the next connection is cut, or they are read
-    /// again), a channel's (its first page, or the next when it holds one) or the open thread's.
+    /// again), a channel's (its first page, or the next when it holds one at a cursor) or the open thread's (the page before the
+    /// oldest held when it is held at a cursor and has one, or else the thread).
     public func retry(_ scope: Scope) {
         guard failed[scope] != nil else { return }
         switch scope {
         case .me where waiting != nil: reconnectNow()
         case .me: readMe()
-        case let .channel(id) where threads[id] != nil: more(channel: id)
+        case let .channel(id) where listsAt[id] != nil: more(channel: id)
         case let .channel(id): open(channel: id)
+        case let .thread(id) where openThread == id && threadAt != nil && (messages.first?.seq ?? 1) > 1: older()
         case let .thread(id) where openThread == id: open(thread: id)
         case .thread: break
         }
@@ -236,15 +241,16 @@ public final class SessionStore {
 
     /// Asks `read` and gives its answer to `place`, unless the store moved on meanwhile (a stop, a read again of everything) or
     /// `still` no longer holds; then applies to it the events heard while it was asked. A read of a `scope` already being asked is
-    /// not asked twice, and its failure is kept for the screen to say.
+    /// not asked twice, and its failure is kept for the screen to say; one asked `quietly` says no failure,
+    /// and leaves the scope's as it was.
     func fetch<Answer>(
-        _ scope: Scope?, _ read: @escaping @MainActor () async throws(SailError) -> (Answer, Cursor), still: @escaping @MainActor () -> Bool,
+        _ scope: Scope?, quietly: Bool = false, _ read: @escaping @MainActor () async throws(SailError) -> (Answer, Cursor), still: @escaping @MainActor () -> Bool,
         _ place: @escaping @MainActor (Answer, Cursor) -> Void
     ) {
         let asked = generation
         if let scope {
             guard asking.insert(scope).inserted else { return }
-            if failed.removeValue(forKey: scope) != nil { onChange(scope.changed) }
+            if !quietly, failed.removeValue(forKey: scope) != nil { onChange(scope.changed) }
         }
         reading += 1
         spawn { [self] in
@@ -261,20 +267,26 @@ public final class SessionStore {
                 for change in kept where change.id > at { changed.formUnion((try? apply(change)) ?? []) }
                 onChange(changed)
             } catch {
-                guard !ends(error), asked == generation, let scope else { return }
+                guard asked == generation, !ends(error), let scope, !quietly else { return }
                 failed[scope] = error
                 onChange(scope.changed)
             }
         }
     }
 
-    /// Everything asked before is let go: its answers, the events kept for them, and their failures.
+    /// Everything asked before is let go: its answers, the events kept for them, their failures, and what the server refused.
     func moveOn() {
         generation += 1
         kept = []
         answeredAt = [:]
         asking = []
         failed = [:]
+        refusals = [:]
+    }
+
+    /// The threads, members and pages held of channel `id` are let go.
+    func letGo(channel id: String) {
+        (threads[id], members[id], next[id], listsAt[id]) = (nil, nil, nil, nil)
     }
 
     /// The thread `id` is the open one, and nothing of another is held.
@@ -303,19 +315,24 @@ public final class SessionStore {
         return ((one, two), min(at, then))
     }
 
+    /// A read's answer in place of what was held; the person's own rows it holds are let go.
     func hold(_ page: ThreadPage, _ list: MemberList, of channel: String, at: Cursor) {
         threads[channel] = page.threads.sorted(by: Self.newest)
         members[channel] = list.members
         next[channel] = page.next
         listsAt[channel] = at
+        pending.removeAll { outgoing in page.threads.contains { $0.clientID == outgoing.clientID } }
     }
 
+    /// As a channel's; what was pressed on each ask it says is settled is let go too.
     func hold(_ thread: ChannelThread, _ page: MessagePage, at: Cursor) {
         if threadAt == nil { unreadFrom = page.messages.map(\.seq).filter { $0 > page.lastReadSeq }.min() }
         self.thread = thread
         messages = page.messages.sorted { $0.seq < $1.seq }
         threadAt = at
         spoken = Spoken(thread.turn)
+        pending.removeAll { outgoing in page.messages.contains { $0.clientID == outgoing.clientID } }
+        for message in page.messages where message.ask?.answered != nil || message.ask?.withdrawn != nil { pressed[message.id] = nil }
     }
 
     /// An error that ends what the store can do: the sign-in ended, or the wire is newer.

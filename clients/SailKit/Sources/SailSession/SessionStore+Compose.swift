@@ -12,10 +12,10 @@ extension SessionStore {
     }
 
     /// Posts `text` in the open thread, to reach its agent's open turn `when` said: it shows at once, and is replaced by the server's
-    /// message when it is answered or heard.
+    /// message when it is answered or heard. Nothing is posted, and nil is returned, while the thread is not held at a cursor.
     @discardableResult
     public func post(_ text: String, when: Delivery = .now) -> ClientID? {
-        guard let id = openThread else { return nil }
+        guard let id = openThread, threadAt != nil else { return nil }
         return send(Outgoing(clientID: ClientID(), text: text, into: .thread(id, when: when)))
     }
 
@@ -40,23 +40,24 @@ extension SessionStore {
     }
 
     /// Answers the open thread's ask `id`: its decision is held while the answer is on its way, and a refusal is kept as the ask's
-    /// until the ask changes.
+    /// until the ask changes. Nothing is sent while the thread is not held at a cursor.
     public func answer(ask id: String, with answer: ChatAnswer) {
-        guard let thread = openThread, answering[id] == nil else { return }
+        guard let thread = openThread, threadAt != nil, answering[id] == nil else { return }
         answering[id] = answer.decision
         let clientID = pressed[id].flatMap { $0.answer == answer ? $0.clientID : nil } ?? ClientID()
         pressed[id] = (answer, clientID)
         command(id, done: { [self] in answering[id] = nil }) { [self] () async throws(SailError) in
-            let (posted, at) = try await client.read(try .answer(ask: id, thread: thread, clientID: clientID, with: answer))
+            let (posted, at) = try await answered(try .answer(ask: id, thread: thread, clientID: clientID, with: answer))
             placed(posted, at: at)
         }
     }
 
-    /// Stops the agent's open turn in the open thread; a refusal is kept as the thread's until the thread changes.
+    /// Stops the agent's open turn in the open thread; a refusal is kept as the thread's until the thread changes. Nothing is sent
+    /// while the thread is not held at a cursor.
     public func interrupt() {
-        guard let id = openThread else { return }
+        guard let id = openThread, threadAt != nil else { return }
         command(id) { [self] () async throws(SailError) in
-            let (thread, at) = try await client.read(.interrupt(thread: id))
+            let (thread, at) = try await answered(.interrupt(thread: id))
             place(thread, at: at, answer: true)
         }
     }
@@ -79,20 +80,26 @@ extension SessionStore {
             do throws(SailError) {
                 switch outgoing.into {
                 case let .thread(id, when):
-                    let (answer, at) = try await client.read(try .postMessage(outgoing.text, thread: id, clientID: outgoing.clientID, when: when))
+                    let (answer, at) = try await answered(try .postMessage(outgoing.text, thread: id, clientID: outgoing.clientID, when: when))
                     placed(answer, at: at)
                 case let .channel(id, title):
-                    let (thread, at) = try await client.read(try .startThread(channel: id, clientID: outgoing.clientID, title: title, text: outgoing.text))
+                    let (thread, at) = try await answered(try .startThread(channel: id, clientID: outgoing.clientID, title: title, text: outgoing.text))
                     place(thread, at: at, adds: true, answer: true)
                 }
-                pending.removeAll { $0.clientID == outgoing.clientID }
                 onChange(.held)
             } catch {
-                guard !ends(error), let index = pending.firstIndex(where: { $0.clientID == outgoing.clientID }) else { return }
+                guard !Task.isCancelled, !ends(error), let index = pending.firstIndex(where: { $0.clientID == outgoing.clientID }) else { return }
                 pending[index].failed = error
                 onChange([.messages, .threads])
             }
         }
+    }
+
+    /// A command's answer, not used once the store is stopped, as a cancelled request's would not be.
+    private func answered<Response>(_ endpoint: Endpoint<Response>) async throws(SailError) -> (Response, Cursor) {
+        let answer = try await client.read(endpoint)
+        guard !Task.isCancelled else { throw .unreachable("cancelled") }
+        return answer
     }
 
     /// A command about `key`, an ask or a thread: its last refusal is let go when it is sent, and kept when the server refuses it.
@@ -105,7 +112,7 @@ extension SessionStore {
                 try await work()
                 onChange(.held)
             } catch {
-                guard !ends(error) else { return }
+                guard !Task.isCancelled, !ends(error) else { return }
                 refusals[key] = error
                 onChange(.messages)
             }

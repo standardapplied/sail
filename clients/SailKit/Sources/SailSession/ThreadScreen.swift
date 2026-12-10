@@ -27,8 +27,9 @@ public enum ThreadPart: CaseIterable, Sendable {
     case conversation, terminal, files
 }
 
-/// What the composer offers: posting at all; Send or Queue, while the agent's turn is open and the person may direct it (MODEL.md,
-/// threads rule 3); stopping the turn; and the server's refusal of the last stop.
+/// What the composer offers: posting at all, and answering an ask, once the thread's read has answered; Send or Queue, while the
+/// agent's turn is open and the person may direct it (MODEL.md, threads rule 3); stopping the turn; and the server's refusal of the
+/// last stop.
 public struct ThreadComposer: Equatable, Sendable {
     public let canPost: Bool
     public let sendOrQueue: Bool
@@ -88,8 +89,8 @@ extension SessionStore {
             )
         }
         let directs = thread.map { $0.owner == me || $0.agent?.directEffective == .known(.participants) } ?? false
-        let working = directs && thread?.turn != nil
-        let composer = ThreadComposer(canPost: thread != nil, sendOrQueue: working, canInterrupt: working, refused: refusals[id])
+        let working = directs && thread?.turn != nil && threadAt != nil
+        let composer = ThreadComposer(canPost: threadAt != nil, sendOrQueue: working, canInterrupt: working, refused: refusals[id])
         return ThreadScreen(
             id: id, head: head, rows: rows, older: (messages.first?.seq ?? 1) > 1, composer: composer, failed: failed[.thread(id)], connection: connection
         )

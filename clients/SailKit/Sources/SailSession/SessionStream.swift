@@ -31,40 +31,52 @@ extension SessionStore {
         waiting?.cancel()
     }
 
-    /// The person, the open channel's threads and the open thread, read again and held in place of what was. One the server refuses
-    /// now (gone, or no longer the person's) is let go, not asked for again and again.
+    /// The person, the open channel's threads and the open thread, read again, each held in place of what was when its answer comes.
+    /// One the server refuses now (gone, or no longer the person's) is let go, not asked for again and again; one whose read fails
+    /// stays as it was, at no cursor, its failure said. The lists no screen has open are let go once the person is read.
     private func readAgain() async throws(SailError) {
         moveOn()
-        let (me, at): (Me, Cursor)
-        do throws(SailError) {
-            (me, at) = try await client.read(.me)
-        } catch {
+        let asked = generation
+        switch await again(asked, { [client] () async throws(SailError) in try await client.read(.me) }) {
+        case let .success((me, at))?: (self.me, meAt, cursor) = (me, at, at)
+        case let .failure(error)?:
             failed[.me] = error
             onChange(.me)
             throw error
+        case nil: return
         }
-        guard !Task.isCancelled else { return }
-        self.me = me
-        meAt = at
-        cursor = at
-        threads = [:]
-        members = [:]
-        next = [:]
-        listsAt = [:]
+        for id in threads.keys where id != openChannel { letGo(channel: id) }
         recent = [:]
         if let channel = openChannel {
-            do throws(SailError) {
-                let (read, at) = try await readChannel(channel)
-                hold(read.0, read.1, of: channel, at: at)
-            } catch .refused { openChannel = nil }
+            switch await again(asked, { [self] () async throws(SailError) in try await readChannel(channel) }) {
+            case let .success((read, at))?: hold(read.0, read.1, of: channel, at: at)
+            case .failure(.refused)?:
+                letGo(channel: channel)
+                if openChannel == channel { openChannel = nil }
+            case let .failure(error)?: (failed[.channel(channel)], listsAt[channel]) = (error, nil)
+            case nil: return
+            }
         }
         if let id = openThread {
-            do throws(SailError) {
-                let (read, at) = try await readThread(id)
-                hold(read.0, read.1, at: at)
-            } catch .refused { show(thread: nil) }
+            switch await again(asked, { [self] () async throws(SailError) in try await readThread(id) }) {
+            case let .success((read, at))? where openThread == id: hold(read.0, read.1, at: at)
+            case .failure(.refused)? where openThread == id: show(thread: nil)
+            case let .failure(error)? where openThread == id: (failed[.thread(id)], threadAt) = (error, nil)
+            case nil: return
+            default: break
+            }
         }
         onChange(.held)
+    }
+
+    /// The answer or the failure of a read of `readAgain`; nil when the store moved on while it was asked, or the failure ended it.
+    private func again<Answer>(_ asked: Int, _ read: () async throws(SailError) -> (Answer, Cursor)) async -> Result<(Answer, Cursor), SailError>? {
+        do throws(SailError) {
+            let answer = try await read()
+            return asked == generation ? .success(answer) : nil
+        } catch {
+            return asked == generation && !ends(error) ? .failure(error) : nil
+        }
     }
 
     /// Reads the stream after the cursor the person was read at, until it ends; the wait the server asked for, if it asked one.
@@ -141,14 +153,15 @@ extension SessionStore {
     }
 
     /// A frame of the open thread's turn joins what it said: the next in order is added, an earlier one is already in it, and a
-    /// later one says frames were missed, so the thread is read again for them.
+    /// later one says frames were missed, so the thread alone is read again for them, quietly, as the next frame asks again, and held as a
+    /// command's answer is: it holds none of the thread's messages, so it moves no cursor. A thread at no cursor takes none.
     private func hear(_ words: Words) -> Changed {
-        guard words.threadID == openThread, var spoken, spoken.turnID == words.turnID, words.index >= spoken.next else { return [] }
+        guard words.threadID == openThread, threadAt != nil, var spoken, spoken.turnID == words.turnID, words.index >= spoken.next else { return [] }
         guard words.index == spoken.next else {
             let id = words.threadID
-            fetch(.thread(id), { [client] () async throws(SailError) in try await client.read(.thread(id)) }, still: { [self] in openThread == id }) { [self] thread, at in
+            fetch(.thread(id), quietly: true, { [client] () async throws(SailError) in try await client.read(.thread(id)) }, still: { [self] in openThread == id && threadAt != nil }) { [self] thread, at in
                 self.spoken = Spoken(thread.turn)
-                place(thread, at: at)
+                place(thread, at: at, answer: true)
             }
             return []
         }
@@ -163,15 +176,12 @@ extension SessionStore {
         switch change.type {
         case "channel.added", "channel.changed":
             let channel = try change.object(Channel.self)
-            if fresh(&meAt, change.id, channel.id) { place(channel) }
+            if fresh(&meAt, change.id) { place(answeredAt[channel.id].map { change.id <= $0 } == true ? channel.marked(nil) : channel) }
             return .me
         case "channel.removed":
             guard let id = change.channelID, fresh(&meAt, change.id) else { return [] }
             me = me?.replacing(me?.channels.filter { $0.id != id } ?? [])
-            threads[id] = nil
-            members[id] = nil
-            next[id] = nil
-            listsAt[id] = nil
+            letGo(channel: id)
             recent = recent.filter { $0.value.thread.channelID != id }
             if openChannel == id { openChannel = nil }
             if thread?.channelID == id { show(thread: nil) }
@@ -206,9 +216,9 @@ extension SessionStore {
     }
 
     /// A thread as the server tells it now: a row held is replaced, and a new one is added only when the thread was added, in place of
-    /// the person's own row for it while it was being started.
+    /// the person's own row for it while it was being started, which stays while the open list's read is awaited.
     func place(_ thread: ChannelThread, at cursor: Cursor, adds: Bool = false, answer: Bool = false) {
-        if adds { pending.removeAll { $0.clientID == thread.clientID } }
+        if adds, openChannel != thread.channelID || listsAt[thread.channelID] != nil { pending.removeAll { $0.clientID == thread.clientID } }
         let list = threads[thread.channelID] ?? []
         let held = list.first { $0.id == thread.id }
         if held != nil || adds, fresh(&listsAt[thread.channelID], cursor, thread.id, answer: answer) {
@@ -229,14 +239,14 @@ extension SessionStore {
     }
 
     /// A thread taken away. One told to the person alone says their channel's `unread`; one told to everyone does not, so the person
-    /// is read again when the channel shows unread.
+    /// is read again when the channel shows unread, unless they were read after it already.
     private func remove(_ thread: ChannelThread, at cursor: Cursor) {
         if fresh(&listsAt[thread.channelID], cursor) { threads[thread.channelID]?.removeAll { $0.id == thread.id } }
         recent[thread.id] = nil
         if openThread == thread.id, fresh(&threadAt, cursor) { show(thread: nil) }
         if let channel = thread.channel {
             if fresh(&meAt, cursor, channel.id), let held = me?.channels.first(where: { $0.id == channel.id }) { place(held.marked(channel.unread)) }
-        } else if me?.channels.first(where: { $0.id == thread.channelID })?.unread == true {
+        } else if let at = meAt, cursor > at, me?.channels.first(where: { $0.id == thread.channelID })?.unread == true {
             readMe()
         }
     }
@@ -248,10 +258,10 @@ extension SessionStore {
         }
     }
 
-    /// A message as the server tells it now, in place of the person's own row for it while it was being posted; a changed one lets go
-    /// of what was refused of an answer to it.
+    /// A message as the server tells it now, in place of the person's own row for it while it was being posted, which stays while the
+    /// open thread's read is awaited; a changed one lets go of what was refused of an answer to it.
     func place(_ message: ChannelMessage, in channel: String?, at cursor: Cursor, added: Bool, answer: Bool = false) {
-        pending.removeAll { $0.clientID == message.clientID }
+        if openThread != message.threadID || threadAt != nil { pending.removeAll { $0.clientID == message.clientID } }
         if !added { (refusals[message.id], pressed[message.id]) = (nil, nil) }
         if openThread == message.threadID, added || messages.contains(where: { $0.id == message.id }), fresh(&threadAt, cursor, answer: answer) {
             messages = (messages.filter { $0.id != message.id } + [message]).sorted { $0.seq < $1.seq }

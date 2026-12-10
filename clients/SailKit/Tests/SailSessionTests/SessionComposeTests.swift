@@ -245,7 +245,7 @@ func object(_ data: Data?) throws -> [String: AnyHashable] {
 }
 
 /// The recorded post as the person's own `id` made it: message 3 of the thread, its event 9.
-private func posted(_ id: ClientID, _ recorded: Any?) -> [String: Any] {
+func posted(_ id: ClientID, _ recorded: Any?) -> [String: Any] {
     var message = recorded as? [String: Any] ?? [:]
     message["client_id"] = id.rawValue
     message["seq"] = 3
@@ -256,7 +256,7 @@ private func posted(_ id: ClientID, _ recorded: Any?) -> [String: Any] {
 }
 
 /// The recorded new thread as the person's own `id` started it.
-private func started(_ id: ClientID, _ recorded: Any?) -> [String: Any] {
+func started(_ id: ClientID, _ recorded: Any?) -> [String: Any] {
     var thread = recorded as? [String: Any] ?? [:]
     thread["client_id"] = id.rawValue
     thread["id"] = nextThread
