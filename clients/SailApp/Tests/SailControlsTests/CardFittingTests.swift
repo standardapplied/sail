@@ -54,6 +54,18 @@ import Testing
         #expect(image.size == NSSize(width: 12, height: 12))
     }
 
+    /// An arc after a stroke that ends elsewhere starts a line of its own, as an SVG's next path
+    /// does: Copy's sheet behind is not joined to the sheet before it, across the gap between them
+    /// (at 7.25, 12.75 of its grid), by a line from where the front sheet's outline ends; its own
+    /// line is drawn (at 3.5, 9).
+    @Test func anArcIsNeverJoinedToTheStrokeBeforeIt() throws {
+        let image = try #require(MarkImage.bitmap(.copy, side: 48, ink: Look.light.text, scale: 1))
+        let pixels = NSBitmapImageRep(cgImage: image), unit = 48 / LineIcon.side
+        let alpha = { (x: Double, y: Double) in pixels.colorAt(x: Int(x * unit), y: Int(y * unit))?.alphaComponent ?? -1 }
+        #expect(alpha(7.25, 12.75) == 0, "the gap is inked: \(alpha(7.25, 12.75))")
+        #expect(alpha(3.5, 9) > 0.9, "the sheet behind is not drawn: \(alpha(3.5, 9))")
+    }
+
     /// A tab of the longest workspace name the server allows, and a long rename, are cut in the
     /// middle so the card keeps to two lines (60 pt) at each width.
     @Test(arguments: widths)

@@ -1,4 +1,3 @@
-import Foundation
 import SailAPI
 import SailDesign
 import Testing
@@ -56,14 +55,5 @@ import Testing
         #expect(ChannelHeaderMeasure.height == Look.Size.bar && ChannelHeaderMeasure.leading == RowStyle.list.leading && ChannelHeaderMeasure.trailing == RowStyle.list.trailing)
         #expect(ChannelHeaderMeasure.control == .small && ChannelHeaderMeasure.sign == TilePaint.side && ChannelHeaderMeasure.gap == Look.Space.s)
         #expect(ChannelHeaderMeasure.title == TextStyle.body.weighted(.semibold) && ChannelHeaderMeasure.word == .small)
-    }
-
-    /// The people icon is Lucide's `users` on the design's grid: the head in front a whole circle,
-    /// the one behind an arc clear of it by more than the line is wide.
-    @Test func thePeopleIconIsTwoPeople() {
-        let strokes = LineIcon.people.strokes
-        #expect(strokes.first == .circle(.init(9, 7.5), radius: 3.5) && strokes.count == 9)
-        #expect(strokes.contains(.arc(.init(15, 7.5), radius: 3.5, from: -70, to: 70)))
-        #expect(15 + 3.5 * cos(70 * Double.pi / 180) - (9 + 3.5) > LineIcon.width && !LineIcon.people.mirrors)
     }
 }

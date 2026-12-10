@@ -171,12 +171,19 @@ package enum Draw {
 
     /// One of the design's line icons filling `rect`, its strokes scaled with it as an SVG's are.
     package static func icon(_ icon: LineIcon, in rect: NSRect, ink: Tint) {
+        strokes(icon.strokes, in: rect, ink: ink)
+    }
+
+    /// Line-icon strokes on the icons' 24-unit grid filling `rect`, scaled with it as an SVG's are.
+    /// An arc goes on from the stroke before only where that one ends at its start; otherwise it
+    /// starts a line of its own, as an SVG's next path does, never joined to the last by a line.
+    package static func strokes(_ drawn: [LineIcon.Stroke], in rect: NSRect, ink: Tint) {
         let scale = Double(rect.width) / LineIcon.side, down = NSGraphicsContext.current?.isFlipped ?? true
         func at(_ point: LineIcon.Point) -> NSPoint {
             NSPoint(x: Double(rect.minX) + point.x * scale, y: down ? Double(rect.minY) + point.y * scale : Double(rect.maxY) - point.y * scale)
         }
         let strokes = NSBezierPath(), fills = NSBezierPath()
-        for stroke in icon.strokes {
+        for stroke in drawn {
             switch stroke {
             case let .lines(points, closed):
                 strokes.move(to: at(points[0]))
@@ -185,6 +192,8 @@ package enum Draw {
             case let .circle(centre, radius):
                 strokes.appendOval(in: NSRect(origin: at(LineIcon.Point(centre.x - radius, centre.y - (down ? radius : -radius))), size: NSSize(width: 2 * radius * scale, height: 2 * radius * scale)))
             case let .arc(centre, radius, from, to):
+                let start = at(LineIcon.Point(centre.x + radius * cos(from * .pi / 180), centre.y + radius * sin(from * .pi / 180)))
+                if strokes.isEmpty || hypot(strokes.currentPoint.x - start.x, strokes.currentPoint.y - start.y) > 0.01 { strokes.move(to: start) }
                 strokes.appendArc(withCenter: at(centre), radius: radius * scale, startAngle: down ? from : -from, endAngle: down ? to : -to, clockwise: !down)
             case let .dot(centre, radius):
                 fills.appendOval(in: NSRect(origin: at(LineIcon.Point(centre.x - radius, centre.y - (down ? radius : -radius))), size: NSSize(width: 2 * radius * scale, height: 2 * radius * scale)))

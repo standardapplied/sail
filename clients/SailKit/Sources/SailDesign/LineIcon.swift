@@ -37,8 +37,9 @@ public enum LineIcon: String, CaseIterable, Sendable {
     /// A file that is no image, on its chip: a sheet with its corner folded, as Lucide's `file`
     /// draws it.
     case file
-    /// A channel's members, on its header's button: two people, one before the other, as Lucide's
-    /// `users` draws them.
+    /// A channel's members, on its header's button: two people, one before the other and one
+    /// behind, up and to its side, each head whole and only the right shoulder of the one behind
+    /// showing; every straight line where a button's 14 pt mark draws it crisp.
     case people
 
     public static let side = 24.0, width = 1.75
@@ -156,9 +157,10 @@ public enum LineIcon: String, CaseIterable, Sendable {
             ]
         case .people:
             return [
-                .circle(Point(9, 7.5), radius: 3.5), line((2.5, 20), (2.5, 18.5)), .arc(Point(6, 18.5), radius: 3.5, from: 180, to: 270), line((6, 15), (12, 15)),
-                .arc(Point(12, 18.5), radius: 3.5, from: -90, to: 0), line((15.5, 18.5), (15.5, 20)), .arc(Point(15, 7.5), radius: 3.5, from: -70, to: 70),
-                .arc(Point(18, 18.5), radius: 3.5, from: -90, to: 0), line((21.5, 18.5), (21.5, 20)),
+                .circle(Point(7.75, 10), radius: 3), .circle(Point(17.25, 8), radius: 3),
+                line((2.5, 20.5), (2.5, 20)), .arc(Point(6, 20), radius: 3.5, from: 180, to: 270), line((6, 16.5), (9.5, 16.5)),
+                .arc(Point(9.5, 20), radius: 3.5, from: -90, to: 0), line((13, 20), (13, 20.5)),
+                line((14.5, 14.5), (18, 14.5)), .arc(Point(18, 18), radius: 3.5, from: -90, to: 0), line((21.5, 18), (21.5, 20.5)),
             ]
         }
     }

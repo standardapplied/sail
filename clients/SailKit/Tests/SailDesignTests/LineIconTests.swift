@@ -218,6 +218,40 @@ import Testing
         #expect(LineIcon.down.strokes == [Self.line((6, 9), (12, 15), (18, 9))])
     }
 
+    /// A channel's members: two people, each head a whole circle, the one behind up and to the
+    /// side with only its right shoulder showing, each shoulder one line. At least the line's width
+    /// of air between the heads, between each head and its shoulders, and between the head in
+    /// front and the shoulder behind it; each straight line where a button's 14 pt mark draws it
+    /// crisp, within a quarter pixel of a pixel's middle at one pixel a point and of a pixel's
+    /// edge at two.
+    @Test func thePeopleIconIsTwoPeopleOneBehind() throws {
+        let strokes = LineIcon.people.strokes
+        let front = LineIcon.Point(7.75, 10), behind = LineIcon.Point(17.25, 8), head = 3.0
+        #expect(strokes == [
+            .circle(front, radius: head), .circle(behind, radius: head),
+            Self.line((2.5, 20.5), (2.5, 20)), .arc(.init(6, 20), radius: 3.5, from: 180, to: 270), Self.line((6, 16.5), (9.5, 16.5)),
+            .arc(.init(9.5, 20), radius: 3.5, from: -90, to: 0), Self.line((13, 20), (13, 20.5)),
+            Self.line((14.5, 14.5), (18, 14.5)), .arc(.init(18, 18), radius: 3.5, from: -90, to: 0), Self.line((21.5, 18), (21.5, 20.5)),
+        ])
+        #expect(Self.isOneLine(strokes[2 ..< 7], closed: false) && Self.isOneLine(strokes[7...], closed: false) && !LineIcon.people.mirrors, "\(Self.ends(strokes))")
+        let width = LineIcon.width
+        func apart(_ a: LineIcon.Point, _ b: LineIcon.Point) -> Double {
+            ((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)).squareRoot()
+        }
+        #expect(apart(front, behind) - 2 * head - width >= width, "the heads are \(apart(front, behind) - 2 * head - width) apart")
+        #expect(16.5 - (front.y + head) - width >= width && 14.5 - (behind.y + head) - width >= width, "a head is too near its shoulders")
+        #expect(apart(LineIcon.Point(14.5, 14.5), front) - head - width >= width, "the shoulder behind runs into the head in front")
+        let lines = strokes.compactMap { stroke -> [LineIcon.Point]? in if case let .lines(points, _) = stroke { points } else { nil } }
+        let mark = 14.0 / LineIcon.side
+        for line in lines {
+            let along = line[0].x == line[1].x ? line[0].x : line[0].y
+            for (scale, offset) in [(1.0, 0.5), (2.0, 0.0)] {
+                let pixels = along * mark * scale - offset
+                #expect(abs(pixels - pixels.rounded()) <= 0.25 + 1e-9, "\(line) at \(scale)x is \(pixels + offset) px")
+            }
+        }
+    }
+
     /// Stop is the design's `i-stop` (`rect x=7 y=7 width=10 height=10 rx=1.5`), filled; the same
     /// either way round.
     @Test func stopIsTheDesignsSquareFilled() {
