@@ -1,0 +1,232 @@
+import Foundation
+import SailAPI
+@testable import SailSession
+import Testing
+
+/// The store against a real `sail` server on loopback, started by `scripts/live-check` inside a throwaway VM; skipped anywhere
+/// else. Each test waits on the stores' own changes, bounded by its time limit alone, and sets each store beside what the server
+/// holds for its person, read fresh. Agents, turns, words and asks are not covered: no harness runs in the VM.
+@MainActor
+@Suite(.serialized, .enabled(if: Live.url != nil, Live.unset))
+struct SessionLiveTests {
+    /// Ada starts, opens the walk channel and a thread of her own, posts, hears Bob by the stream alone, and reads; Bob reads after
+    /// her; pages of messages and of threads; a refused post in the server's words; a channel and a member that reach her.
+    @Test(.timeLimit(.minutes(10))) func aScriptedWalk() async throws {
+        let world = try await LiveWorld.make()
+        defer { world.stop() }
+        let (a, b) = (world.a, world.b)
+        let channel = try Live.value("CHANNEL")
+        #expect(a.store.me?.channels.contains { $0.id == channel } == true, "Ada's person holds the walk channel")
+
+        a.store.open(channel: channel)
+        try await a.until("hold the walk channel's threads and members") { a.store.threads[channel] != nil && a.store.members[channel] != nil }
+        #expect(Set(a.store.members[channel]?.map(\.id) ?? []) == [world.ids.a, world.ids.b])
+
+        let started = try #require(a.store.startThread(in: channel, text: "Ada starts the walk", title: "walk"))
+        try await a.until("hold the started thread once") { a.store.threads[channel]?.contains { $0.clientID == started } == true && a.settled }
+        #expect(a.store.threads[channel]?.filter { $0.clientID == started }.count == 1, "the new thread is listed once")
+        let thread = try #require(a.store.threads[channel]?.first { $0.clientID == started }).id
+
+        a.store.open(thread: thread)
+        try await a.until("hold the thread, writable") { a.store.writable && a.store.messages.count == 1 }
+        let hello = try #require(a.store.post("hello from Ada"))
+        try await a.until("hold the post, answered") { a.store.messages.contains { $0.clientID == hello } && a.settled }
+        #expect(a.store.messages.filter { $0.clientID == hello }.count == 1 && a.store.pending.isEmpty, "the post is placed once, and firm")
+
+        b.store.open(channel: channel)
+        try await b.until("list Ada's thread") { b.store.threads[channel]?.contains { $0.id == thread } == true }
+        b.store.open(thread: thread)
+        try await b.until("hold Ada's thread, writable") { b.store.writable }
+        let sentBefore = a.transport.sent.count
+        let fromBob = try #require(b.store.post("hello from Bob"))
+        try await a.until("hear Bob's post") { a.store.messages.contains { $0.clientID == fromBob } }
+        #expect(a.gets(since: sentBefore).isEmpty, "Ada heard Bob's post by the stream alone, asking nothing")
+        try await a.until("show the walk channel unread") { a.store.me?.channels.first { $0.id == channel }?.unread == true }
+
+        let newest = try #require(a.store.messages.last?.seq)
+        a.store.read(thread: thread, through: newest)
+        try await a.until("hold her read mark") { a.store.thread?.lastReadSeq == newest && a.settled }
+        #expect(a.store.me?.channels.first { $0.id == channel }?.unread == false, "Ada's channel shows read once her only unread thread is")
+
+        _ = try #require(a.store.post("Ada again"))
+        try await b.until("show the thread unread to Bob") { b.store.thread?.isUnread == true }
+        #expect(b.store.me?.channels.first { $0.id == channel }?.unread == true)
+        b.store.read(thread: thread, through: try #require(b.store.thread?.last.seq))
+        try await b.until("read the thread") { b.store.thread?.isUnread == false && b.settled }
+        #expect(b.store.me?.channels.first { $0.id == channel }?.unread == false)
+        try await world.expectSameAsServer("after the posts and reads")
+
+        try await channelRead(world, channel: channel, thread: thread)
+        print("SessionLiveTests: walk: pages")
+        try await pages(world, channel: channel, thread: thread)
+        print("SessionLiveTests: walk: refusals")
+        try await refusals(world, thread: thread)
+        print("SessionLiveTests: walk: a channel and a member reaching Ada")
+        try await reaching(world, channel: channel)
+        try await world.expectSameAsServer("at the walk's end")
+    }
+
+    /// Ada's stream is cut, again and again, while Bob's other device posts and starts threads; she reads again and goes on, and
+    /// then holds exactly what the server holds: nothing twice, nothing missing.
+    @Test(.timeLimit(.minutes(10))) func aBrokenStreamIsMendedByReadingAgain() async throws {
+        let world = try await LiveWorld.make()
+        defer { world.stop() }
+        let a = world.a
+        let channel = try await world.aDevice.createChannel(Live.name("resume")).id
+        _ = try await world.aDevice.add(world.ids.b, to: channel)
+        let thread = try await world.aDevice.startThread(in: channel, text: "the thread that is cut").id
+        try await a.until("hear the new channel") { a.store.me?.channels.contains { $0.id == channel } == true }
+        a.store.open(channel: channel)
+        a.store.open(thread: thread)
+        try await a.until("hold the thread, writable") { a.store.writable && a.store.threads[channel] != nil }
+
+        for round in 1 ... 4 {
+            let bob = world.bDevice
+            let writing = Task {
+                for index in 1 ... 12 {
+                    _ = try await bob.post("round \(round), post \(index)", in: thread)
+                    if index % 5 == 0 { _ = try await bob.startThread(in: channel, text: "round \(round), thread \(index)") }
+                }
+            }
+            try await a.until("hear Bob's first post of round \(round)") { a.store.messages.contains { $0.text == "round \(round), post 1" } }
+            #expect(a.transport.cut() == 1, "one stream was open to cut")
+            try await a.until("lose the stream") { a.store.connection == .reconnecting }
+            if round.isMultiple(of: 2) { a.store.post("Ada, while cut, round \(round)") }
+            try await writing.value
+            a.store.reconnectNow()
+            try await world.quiet([a])
+            let found = try await world.differences(a)
+            #expect(found.isEmpty, "after cut \(round), Ada's store differs from the server:\n\(LiveView.summary(found))")
+        }
+        let seqs = a.store.messages.map(\.seq)
+        let first = try #require(seqs.first)
+        #expect(seqs == Array(first ... first + seqs.count - 1) && seqs.last == a.store.thread?.last.seq, "the newest messages are held once each, in order, to the last")
+    }
+
+    /// Ada starts a thread and her stream is cut at once, before its answer or its event can come, again and again: each time she
+    /// reads again, and then lists the thread she started (seed 6 of the differential run lost one so, at its operation 572).
+    @Test(.timeLimit(.minutes(10))) func aThreadStartedAsTheStreamIsCutIsListed() async throws {
+        let world = try await LiveWorld.make()
+        defer { world.stop() }
+        let a = world.a
+        let channel = try await world.aDevice.createChannel(Live.name("cut")).id
+        try await a.until("hear the new channel") { a.store.me?.channels.contains { $0.id == channel } == true }
+        a.store.open(channel: channel)
+        try await a.until("hold the channel") { a.store.threads[channel] != nil && a.settled }
+        var lost: [String] = []
+        for round in 1 ... 20 {
+            let started = try #require(a.store.startThread(in: channel, text: "started as the stream is cut, \(round)"))
+            for _ in 0 ..< round % 4 { await Task.yield() }
+            #expect(a.transport.cut() == 1)
+            try await a.until("lose the stream") { a.store.connection == .reconnecting }
+            a.store.reconnectNow()
+            try await world.quiet([a])
+            if a.store.threads[channel]?.contains(where: { $0.clientID == started }) != true {
+                lost.append("round \(round) (\(round % 4) yields): \(started.rawValue)")
+            }
+            let found = try await world.differences(a).filter { LiveView.known($0) == nil }
+            #expect(found.isEmpty, "round \(round): Ada's store differs from the server:\n\(LiveView.summary(found))")
+        }
+        #expect(lost.isEmpty, "threads Ada started and does not list: \(lost)")
+    }
+
+    /// The differential check: a seeded random run of both apps, their other devices and Carol, set beside the server at quiet
+    /// points (``LiveRun``).
+    /// Its bound is long enough for a run of a few thousand operations.
+    @Test(.timeLimit(.minutes(120))) func theStoresMatchTheServerThroughASeededRandomRun() async throws {
+        let seed = Live.environment["SAIL_LIVE_SEED"].flatMap(UInt64.init) ?? UInt64.random(in: 1 ... 999_999)
+        let operations = Live.environment["SAIL_LIVE_OPS"].flatMap(Int.init) ?? 300
+        print("SessionLiveTests: the differential run's seed is \(seed), \(operations) operations (SAIL_LIVE_SEED=\(seed) SAIL_LIVE_OPS=\(operations) replays it)")
+        let world = try await LiveWorld.make()
+        defer { world.stop() }
+        let run = try await LiveRun(world, seed: seed)
+        try await run.go(operations)
+        print("SessionLiveTests: seed \(seed): \(run.summary)")
+    }
+
+    /// Ada reads the channel after Bob's device posts, then hears a post whose preview is cut: each is set beside the server alone.
+    private func channelRead(_ world: LiveWorld, channel: String, thread: String) async throws {
+        let a = world.a
+        print("SessionLiveTests: walk: a channel read")
+        let posted = try await world.bDevice.post("Bob, unread to Ada", in: thread)
+        try await a.until("hear Bob's device") { a.store.messages.last?.seq == posted.message.seq }
+        #expect(a.store.me?.channels.first { $0.id == channel }?.unread == true && a.store.thread?.isUnread == true)
+        a.store.read(channel: channel, upTo: try #require(a.store.cursor))
+        try await a.until("show the channel read") { a.store.me?.channels.first { $0.id == channel }?.unread == false && a.settled }
+        print("SessionLiveTests: after Ada read the channel: her thread's mark \(a.store.thread?.lastReadSeq ?? -1), last \(a.store.thread?.last.seq ?? -1)")
+        try await world.expectSameAsServer("after Ada read the channel up to her cursor")
+        print("SessionLiveTests: walk: a preview cut")
+        let long = String(repeating: "👩‍👩‍👧 ", count: 100)
+        _ = try await world.bDevice.post(long, in: thread)
+        try await a.until("hear the long post") { a.store.messages.last?.text == long }
+        try await world.expectSameAsServer("after a post of 100 families of three, 700 scalars")
+    }
+
+    /// Message pages and thread pages: Bob's device posts and starts past a page; Ada opens the thread again and reads its older
+    /// page, and a fresh app of hers reads the channel's next page.
+    private func pages(_ world: LiveWorld, channel: String, thread: String) async throws {
+        let a = world.a
+        for index in 1 ... 60 { _ = try await world.bDevice.post("page filler \(index)", in: thread) }
+        for index in 1 ... 55 { _ = try await world.bDevice.startThread(in: channel, text: "thread filler \(index)") }
+        try await world.quiet()
+        a.store.closeThread()
+        a.store.open(thread: thread)
+        let last = try await world.aDevice.client.read(.thread(thread)).response.last.seq
+        try await a.until("hold the newest page") { a.store.writable && a.store.messages.first?.seq == last - SessionStore.page + 1 }
+        a.store.older()
+        try await a.until("hold every message") { a.store.messages.first?.seq == 1 && a.settled }
+        #expect(a.store.messages.map(\.seq) == Array(1 ... last))
+
+        let fresh = try LiveApp("Ada, on a fresh launch", token: "A")
+        defer { fresh.store.stop() }
+        fresh.store.start()
+        try await fresh.until("live") { fresh.store.connection == .live }
+        fresh.store.open(channel: channel)
+        try await fresh.until("hold the first page of threads") { fresh.store.threads[channel]?.count == SessionStore.page && fresh.settled }
+        let oldest = try #require(try await world.aDevice.client.read(.threads(channel: channel, limit: 100)).response.threads.last)
+        _ = try await world.bDevice.post("the oldest thread moves up", in: oldest.id)
+        try await world.quiet([fresh])
+        #expect(fresh.store.threads[channel]?.first?.id == oldest.id, "a thread beyond the first page that a message moves up is listed at the top")
+        fresh.store.more(channel: channel)
+        let all = try await world.aDevice.client.read(.threads(channel: channel, limit: 100)).response.threads.count
+        try await fresh.until("read the last page") { fresh.store.next[channel] == nil && fresh.settled }
+        #expect(fresh.store.threads[channel]?.count == all, "every thread is listed once the last page is read")
+        let view = try await LiveView.read(for: fresh.store, with: try Live.client("A_VIEW"))
+        let found = LiveView.differences(fresh.store, view)
+        #expect(found.isEmpty, "a fresh app after its next page differs from the server:\n\(LiveView.summary(found))")
+    }
+
+    /// A post sent again under its client id with another body, and one too long: each is kept, failed, in the server's words.
+    private func refusals(_ world: LiveWorld, thread: String) async throws {
+        let a = world.a
+        let reused = ClientID()
+        _ = try await world.aDevice.post("the first body", in: thread, clientID: reused)
+        a.store.pending.append(SessionStore.Outgoing(clientID: reused, text: "another body", into: .thread(thread, when: .now), failed: .unreachable("staged by the test")))
+        a.store.retry(reused)
+        try await a.until("hear the reused client id answered") { a.store.pending.first { $0.clientID == reused }.map { $0.failed != nil } ?? true }
+        let refusal = try #require(a.store.pending.first { $0.clientID == reused }?.failed)
+        guard case let .refused(words) = refusal else { throw LiveStuck(description: "the reused client id failed as \(refusal), not refused") }
+        print("SessionLiveTests: the server refused a reused client id with: \(words.code) '\(words.message)'")
+        #expect(!words.message.isEmpty && refusal.description == words.message, "the refusal is said in the server's words")
+
+        let long = try #require(a.store.post(String(repeating: "x", count: 16_001)))
+        try await a.until("hear the long post answered") { a.store.pending.first { $0.clientID == long }.map { $0.failed != nil } ?? true }
+        let tooLong = try #require(a.store.pending.first { $0.clientID == long }?.failed)
+        print("SessionLiveTests: the server refused a post of 16,001 characters with: \(tooLong)")
+        #expect({ if case .refused = tooLong { true } else { false } }(), "a post too long is refused, not lost: \(tooLong)")
+        a.store.discard(reused)
+        a.store.discard(long)
+        #expect(a.store.pending.isEmpty)
+    }
+
+    /// A channel Bob makes with Ada in it, and Carol added to the walk channel, reach Ada by the stream. No route renames a channel or
+    /// changes it for everyone, so no shared `channel.changed` can be made.
+    private func reaching(_ world: LiveWorld, channel: String) async throws {
+        let a = world.a
+        let made = try await world.bDevice.createChannel(Live.name("bobs"))
+        _ = try await world.bDevice.add(world.ids.a, to: made.id)
+        try await a.until("hear Bob's channel") { a.store.me?.channels.contains { $0.id == made.id && $0.name == made.name } == true }
+        _ = try await world.bDevice.add(world.ids.c, to: channel)
+        try await a.until("hear Carol join the walk channel") { a.store.members[channel]?.contains { $0.id == world.ids.c } == true }
+    }
+}

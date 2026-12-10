@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# live-check SAIL: the live check of the app's SessionStore against a real `sail` server, run INSIDE
+# a throwaway macOS VM (a tart clone), never on a person's Mac. It starts the server SAIL (a darwin
+# `sail` binary) on 127.0.0.1 with a data directory of its own, adds three people (Ada, Bob and
+# Carol) to its roster and mints API tokens for them with the server's own CLI, makes the channel the
+# scripted walk starts from over HTTP, and runs `swift test --filter SessionLiveTests` (or the filter
+# SAIL_LIVE_FILTER names) in this package with what the suite reads in its environment. The server is
+# stopped and its directory removed on every way out. No token is printed: each stands only in the
+# test's environment and in files of the run's own directory, mode 600.
+#
+# It refuses unless it runs in a virtual Mac as the tart image's `admin` (kern.hv_vmm_present 1,
+# hw.model VirtualMac*, user admin), and while ~/.sail/config.yaml exists: a Mac whose sail forwards
+# commands to a box must never have one run here. Sail writes ~/.sail/config.yaml of the account's
+# home (not of HOME) as it serves, so the one this run's server wrote is removed on the way out, and
+# the next run in the same clone starts as this one did. SAIL_LIVE_SEED and SAIL_LIVE_OPS pass through to
+# the differential check; SAIL_LIVE_PORT picks the port (7990 by default).
+set -euo pipefail
+
+[[ $# -eq 1 && -x $1 ]] || { echo "usage: scripts/live-check SAIL (an executable darwin sail)" >&2; exit 2; }
+sail=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+readonly sail
+readonly port=${SAIL_LIVE_PORT:-7990}
+readonly filter=${SAIL_LIVE_FILTER:-SessionLiveTests}
+cd "$(dirname "$0")/.."
+
+vmm=$(sysctl -n kern.hv_vmm_present 2> /dev/null || echo 0)
+model=$(sysctl -n hw.model 2> /dev/null || echo unknown)
+user=$(id -un)
+if [[ $vmm != 1 || $model != VirtualMac* || $user != admin ]]; then
+  echo "live-check: refused: this is not the tart VM (kern.hv_vmm_present $vmm, hw.model $model, user $user)" >&2
+  exit 3
+fi
+if [[ -e $HOME/.sail/config.yaml ]]; then
+  echo "live-check: refused: $HOME/.sail/config.yaml exists, and a sail with one may forward its commands to a box" >&2
+  exit 3
+fi
+
+data=$(mktemp -d /tmp/sail-live.XXXXXX)
+server=
+stop_server() {
+  [[ -n $server ]] || return 0
+  kill "$server" 2> /dev/null || true
+  for _ in $(seq 1 20); do
+    kill -0 "$server" 2> /dev/null || break
+    sleep 1
+  done
+  kill -9 "$server" 2> /dev/null || true
+  wait "$server" 2> /dev/null || true
+  server=
+}
+trap 'stop_server; rm -rf "$data" "$HOME/.sail/config.yaml"' EXIT
+trap 'exit 130' INT TERM HUP
+
+echo "live-check: guest: kern.hv_vmm_present $vmm, hw.model $model, user $user, ~/.sail/config.yaml absent, data $data"
+SAIL_DATA_DIR=$data/server "$sail" server start --port "$port" > "$data/server.log" 2>&1 &
+server=$!
+for _ in $(seq 1 60); do
+  curl -fsS "http://127.0.0.1:$port/v1/health" > /dev/null 2>&1 && break
+  kill -0 "$server" 2> /dev/null || break
+  sleep 1
+done
+curl -fsS "http://127.0.0.1:$port/v1/health" > /dev/null || {
+  echo "live-check: the server on $port did not answer within 60 s:" >&2
+  tail -20 "$data/server.log" >&2
+  exit 1
+}
+listening=$(lsof -nP -a -p "$server" -iTCP -sTCP:LISTEN -Fn | sed -n 's/^n//p' | sort -u | paste -sd ' ' -)
+[[ $listening == "127.0.0.1:$port" ]] || { echo "live-check: refused: the server listens on '$listening', not 127.0.0.1:$port alone" >&2; exit 3; }
+echo "live-check: safety: sail $("$sail" --version 2> /dev/null | head -1) (pid $server) listens on $listening only, SAIL_DATA_DIR=$data/server"
+
+export SAIL_DATA_DIR=$data/server
+umask 077
+# Mints the token NAME for the person HANDLE into the file NAME, and prints nothing of it.
+mint() {
+  local said
+  said=$("$sail" server token create "$1" member --fde "$2" --no-expiry)
+  grep -oE 'sail_[0-9a-f]+' <<< "$said" | head -1 > "$data/$1"
+  [[ -s $data/$1 ]] || { echo "live-check: no token was minted for $2" >&2; exit 1; }
+}
+# HTTP to the server as the holder of the token file TOKEN: METHOD PATH [BODY]; the bearer goes to
+# curl on its standard input, never in its arguments.
+api() {
+  local token=$1 method=$2 path=$3 body=${4:-}
+  printf 'header = "Authorization: Bearer %s"\n' "$(< "$data/$token")" \
+    | curl -fsS --config - -X "$method" -H 'Content-Type: application/json' ${body:+--data-binary "$body"} "http://127.0.0.1:$port$path"
+}
+for person in ada:Ada bob:Bob carol:Carol; do
+  "$sail" fde add "${person%%:*}" --name "${person#*:}" > /dev/null
+  for device in store direct view; do mint "${person%%:*}-$device" "${person%%:*}"; done
+done
+bob=$(api bob-view GET /v1/me | plutil -extract person.id raw -)
+channel=$(api ada-direct POST /v1/channels '{"client_id":"live-walk","name":"walk"}' | plutil -extract id raw -)
+api ada-direct POST "/v1/channels/$channel/members" "{\"id\":\"$bob\"}" > /dev/null
+echo "live-check: Ada, Bob and Carol are on the roster with three tokens each; Ada made the channel walk ($channel) and added Bob"
+
+export SAIL_LIVE_URL=http://127.0.0.1:$port SAIL_LIVE_CHANNEL=$channel
+SAIL_LIVE_TOKEN_A=$(< "$data/ada-store") SAIL_LIVE_TOKEN_B=$(< "$data/bob-store")
+SAIL_LIVE_TOKEN_A_DIRECT=$(< "$data/ada-direct") SAIL_LIVE_TOKEN_B_DIRECT=$(< "$data/bob-direct")
+SAIL_LIVE_TOKEN_A_VIEW=$(< "$data/ada-view") SAIL_LIVE_TOKEN_B_VIEW=$(< "$data/bob-view")
+SAIL_LIVE_TOKEN_C=$(< "$data/carol-direct") SAIL_LIVE_TOKEN_C_VIEW=$(< "$data/carol-view")
+export SAIL_LIVE_TOKEN_A SAIL_LIVE_TOKEN_B SAIL_LIVE_TOKEN_A_DIRECT SAIL_LIVE_TOKEN_B_DIRECT SAIL_LIVE_TOKEN_A_VIEW SAIL_LIVE_TOKEN_B_VIEW
+export SAIL_LIVE_TOKEN_C SAIL_LIVE_TOKEN_C_VIEW
+status=0
+SWIFT_BACKTRACE=enable=yes,interactive=no swift test -j 5 --filter "$filter" || status=$?
+if grep -qE 'ERROR|Exception' "$data/server.log"; then
+  echo "live-check: what the server logged as an error:"
+  grep -E 'ERROR|Exception' "$data/server.log" | head -20
+fi
+echo "live-check: swift test exit $status"
+exit "$status"
