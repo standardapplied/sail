@@ -288,12 +288,13 @@ import Testing
         }
     }
 
-    /// A change told to everyone of a thread or a message not held makes no row of it.
+    /// A change told to everyone of a message not held, or of a thread not held below the pages held, makes no row of it and asks
+    /// nothing.
     @Test func aChangeOfWhatIsNotHeldMakesNoRow() async throws {
         let bench = Bench()
         let stream = try await bench.launch()
         bench.store.open(channel: channelID)
-        try await bench.answerChannel { $0["threads"] = [] }
+        try await bench.answerChannel { $0["threads"] = ($0["threads"] as? [[String: Any]] ?? []).map { $0.merging(["id": nextThread]) { $1 } } }
         bench.store.open(thread: "\(turnThread)")
         try await bench.asked("GET /v1/threads/\(turnThread)").answer(try Wire.answer("thread-turn-open", seq: 0))
         try await bench.asked("GET /v1/threads/\(turnThread)/messages?limit=50").answer(try Wire.answer("thread-messages-turn", seq: 0) { $0["messages"] = [] })
@@ -305,7 +306,7 @@ import Testing
         })
         let answered = try #require(try Goldens.object("wire/stream-message-changed-answered.json")["id"] as? Int)
         await bench.until { bench.store.cursor == Cursor(answered) }
-        #expect(bench.store.threads[channelID]?.isEmpty == true && bench.store.messages.isEmpty)
+        #expect(bench.store.threads[channelID]?.map(\.id) == [nextThread] && bench.store.messages.isEmpty && bench.desk.asked.count == 0)
     }
 
     /// A thread taken away by a change told to everyone does not say the channel's `unread`: the person is read again.

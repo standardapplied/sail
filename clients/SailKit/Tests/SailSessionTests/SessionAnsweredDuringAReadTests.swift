@@ -183,7 +183,7 @@ import Testing
         bench.store.open(channel: channelID)
         try await bench.answerChannel(at: 7) {
             $0["next"] = "Nw"
-            $0["threads"] = [row(recorded, another, activity: 6, author: ada, read: 2)]
+            $0["threads"] = [row(recorded, another, activity: 7, author: ada, read: 2)]
         }
         await bench.until { bench.store.threads[channelID] != nil }
         try await bench.open(thread: threadID, at: 7)

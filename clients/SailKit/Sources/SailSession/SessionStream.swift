@@ -226,14 +226,26 @@ extension SessionStore {
     }
 
     /// A thread as the server tells it now: a row held is replaced, and a new one is added only when the thread was added, in place of
-    /// the person's own row for it while it was being started, which stays while the open list's read is awaited.
+    /// the person's own row for it while it was being started, which stays while the open list's read is awaited. A thread a held
+    /// list does not hold, which an event puts above the lowest position that list holds (someone was added to a restricted
+    /// thread, which moves it up), is on no page after those held: it is read alone and joins the list as a thread a message
+    /// moved up does (``read(row:of:adds:)``). One at or below that position is left to the page that lists it; a list held to its
+    /// last page, an empty one too, holds every thread of its channel the person may see, so one it does not hold stands above
+    /// its lowest position and is read. The bound: one read of a thread at a time, and one for each time such an event is
+    /// applied to the list, which is once, or twice for an event heard while a read of the list was on its way, applied again
+    /// to that read's answer; a read that fails or is refused is asked again by nothing else. A thread added, told with the
+    /// person's own mark and not their channel and left unread by that mark, says their channel holds something unread.
     func place(_ thread: ChannelThread, at cursor: Cursor, adds: Bool = false, answer: Bool = false) {
         if adds, openChannel != thread.channelID || listsAt[thread.channelID] != nil { pending.removeAll { $0.clientID == thread.clientID } }
         let list = threads[thread.channelID] ?? []
         let held = list.first { $0.id == thread.id }
-        if held != nil || adds, fresh(&listsAt[thread.channelID], cursor, .list(thread.id), answer: answer) {
-            if held == nil, thread.lastReadSeq == nil { firstUnheard = (thread.id, cursor) }
-            threads[thread.channelID] = (list.filter { $0.id != thread.id } + [thread.keeping(held, met: me?.person.id)]).sorted(by: Self.newest)
+        if held != nil || adds {
+            if fresh(&listsAt[thread.channelID], cursor, .list(thread.id), answer: answer) {
+                if held == nil, thread.lastReadSeq == nil { firstUnheard = (thread.id, cursor) }
+                threads[thread.channelID] = (list.filter { $0.id != thread.id } + [thread.keeping(held, met: me?.person.id)]).sorted(by: Self.newest)
+            }
+        } else if !answer, (thread.activity ?? 0) > (list.last?.activity ?? 0), fresh(&listsAt[thread.channelID], cursor) {
+            read(row: thread.id, of: thread.channelID, adds: true)
         }
         if openThread == thread.id, fresh(&threadAt, cursor, .thread(thread.id), answer: answer) {
             self.thread = thread.keeping(self.thread, met: me?.person.id)
@@ -244,8 +256,9 @@ extension SessionStore {
                 spoken = nil
             }
         }
-        if let channel = thread.channel, let held = me?.channels.first(where: { $0.id == channel.id }), fresh(&meAt, cursor, .me(channel.id), answer: answer) {
-            place(held.marked(channel.unread))
+        let unread = thread.channel?.unread ?? (adds && thread.lastReadSeq != nil && thread.isUnread ? true : nil)
+        if let unread, let held = me?.channels.first(where: { $0.id == thread.channelID }), fresh(&meAt, cursor, .me(thread.channelID), answer: answer) {
+            place(held.marked(unread))
         }
     }
 

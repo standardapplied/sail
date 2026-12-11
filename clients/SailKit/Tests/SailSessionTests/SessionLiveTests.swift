@@ -10,7 +10,8 @@ import Testing
 @Suite(.serialized, .enabled(if: Live.url != nil, Live.unset))
 struct SessionLiveTests {
     /// Ada starts, opens the walk channel and a thread of her own, posts, hears Bob by the stream alone, and reads; Bob reads after
-    /// her; pages of messages and of threads; a refused post in the server's words; a channel and a member that reach her.
+    /// her; pages of messages and of threads; a refused post in the server's words; a channel and a member that reach her; restricted
+    /// threads beyond her page that reach her.
     @Test(.timeLimit(.minutes(10))) func aScriptedWalk() async throws {
         let world = try await LiveWorld.make()
         defer { world.stop() }
@@ -63,6 +64,8 @@ struct SessionLiveTests {
         try await refusals(world, thread: thread)
         print("SessionLiveTests: walk: a channel and a member reaching Ada")
         try await reaching(world, channel: channel)
+        print("SessionLiveTests: walk: restricted threads beyond the page held")
+        try await restricted(world, channel: channel)
         try await world.expectSameAsServer("at the walk's end")
     }
 
@@ -243,5 +246,29 @@ struct SessionLiveTests {
         try await a.until("hear Bob's channel") { a.store.me?.channels.contains { $0.id == made.id && $0.name == made.name } == true }
         _ = try await world.bDevice.add(world.ids.c, to: channel)
         try await a.until("hear Carol join the walk channel") { a.store.members[channel]?.contains { $0.id == world.ids.c } == true }
+    }
+
+    /// Two restricted threads of Bob's beyond the page a fresh app of Ada's holds: one she takes part in, which Carol being added
+    /// to moves up, and one she is then added to. Each is listed once at the top, and her store is the server's.
+    private func restricted(_ world: LiveWorld, channel: String) async throws {
+        let bob = world.bDevice.client
+        let theirs = try await bob.read(try .startThread(channel: channel, clientID: ClientID(), text: "restricted, Ada in it", visibility: .restricted)).response.id
+        _ = try await bob.read(try .addParticipant(world.ids.a, thread: theirs))
+        let bobs = try await bob.read(try .startThread(channel: channel, clientID: ClientID(), text: "restricted, Bob's alone", visibility: .restricted)).response.id
+        for index in 1 ... SessionStore.page { _ = try await world.bDevice.startThread(in: channel, text: "restricted filler \(index)") }
+        let fresh = try LiveApp("Ada, on a fresh launch", token: "A")
+        defer { fresh.store.stop() }
+        fresh.store.start()
+        try await fresh.until("live") { fresh.store.connection == .live }
+        fresh.store.open(channel: channel)
+        try await fresh.until("hold the first page of threads") { fresh.store.threads[channel]?.count == SessionStore.page && fresh.settled }
+        #expect(fresh.store.threads[channel]?.contains { [theirs, bobs].contains($0.id) } == false, "both restricted threads are beyond the page held")
+        for (thread, person, what) in [(theirs, world.ids.c, "a thread Ada takes part in, Carol added to it"), (bobs, world.ids.a, "a thread Ada is added to")] {
+            _ = try await bob.read(try .addParticipant(person, thread: thread))
+            try await world.quiet([fresh])
+            #expect(fresh.store.threads[channel]?.first?.id == thread && fresh.store.threads[channel]?.filter { $0.id == thread }.count == 1, "\(what) is listed once, at the top")
+            let found = LiveView.differences(fresh.store, try await LiveView.read(for: fresh.store, with: try Live.client("A_VIEW")))
+            #expect(found.isEmpty, "after \(what), a fresh app differs from the server:\n\(LiveView.summary(found))")
+        }
     }
 }
