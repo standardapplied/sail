@@ -300,6 +300,82 @@ import Testing
         session.close()
     }
 
+    /// The second ticket the host refuses as one it never issued ends the session, in its words: a ticket is asked again once.
+    @Test func aSecondTicketTheHostNeverIssuedEndsTheSession() async throws {
+        let host = try FakeHost(tcp: ())
+        let desk = TicketDesk(address: host.address)
+        let session = TerminalSession(open: create, door: .runner(desk), screen: try screen(), timeout: Patience.answer, sleep: Naps().sleep)
+        let watch = Watch(session)
+        session.start()
+        let refusal = HostRefusal(message: "This is not a ticket this host issued; ask the API for a new one.", remedy: [])
+        for ticket in ["ticket-1", "ticket-2"] {
+            let peer = try await host.accept()
+            #expect(try await peer.hello() == ticket)
+            try peer.send(.refused(refusal))
+        }
+        try await watch.phase(.ended(.refused(refusal)))
+        #expect(desk.requests.count == 2)
+    }
+
+    /// A ticket the API issued just before the host restarted is refused as one the host never issued, though it was never kept: it
+    /// is asked again, once, and the new one attaches.
+    @Test func aFreshTicketTheHostNeverIssuedIsAskedAgainOnce() async throws {
+        let host = try FakeHost(tcp: ())
+        let desk = TicketDesk(address: host.address)
+        let session = TerminalSession(open: create, door: .runner(desk), screen: try screen(), timeout: Patience.answer, sleep: Naps().sleep)
+        let watch = Watch(session)
+        session.start()
+        let stale = try await host.accept()
+        #expect(try await stale.hello() == "ticket-1")
+        try stale.send(.refused(HostRefusal(message: "This is not a ticket this host issued; ask the API for a new one.", remedy: [])))
+        let fresh = try await host.accept()
+        #expect(try await fresh.welcome() == "ticket-2")
+        _ = try await fresh.acceptAttach()
+        try await watch.attached()
+        #expect(desk.requests.count == 2)
+        session.close()
+    }
+
+    /// A refusal that names its kind is the host's answer to the person, not to the ticket: the session ends on it, asking no
+    /// other ticket.
+    @Test func aRefusalWithAKindAtAdmissionEndsTheSessionAskingNoOtherTicket() async throws {
+        let host = try FakeHost(tcp: ())
+        let desk = TicketDesk(address: host.address)
+        let session = TerminalSession(open: create, door: .runner(desk), screen: try screen(), timeout: Patience.answer, sleep: Naps().sleep)
+        let watch = Watch(session)
+        session.start()
+        let refusal = HostRefusal(message: "This workspace is not yours.", remedy: [], code: "forbidden")
+        let peer = try await host.accept()
+        _ = try await peer.hello()
+        try peer.send(.refused(refusal))
+        try await watch.phase(.ended(.refused(refusal)))
+        #expect(desk.requests.count == 1)
+    }
+
+    /// A tab attached when the host restarts is told the host restarted, never refused, whichever ticket it presents: one the new
+    /// host never issued is asked again, and the new one is welcomed under a new boot id.
+    @Test(arguments: [false, true])
+    func anAttachedTabWhoseHostRestartedEndsAsHostRestarted(_ refusedFirst: Bool) async throws {
+        let host = try FakeHost(tcp: ())
+        let desk = TicketDesk(address: host.address)
+        let session = TerminalSession(open: create, door: .runner(desk), screen: try screen(), timeout: Patience.answer, sleep: Naps().sleep)
+        let watch = Watch(session)
+        session.start()
+        let first = try await host.accept()
+        try await first.welcome(bootID: "boot-1")
+        _ = try await first.acceptAttach()
+        try await watch.attached()
+        first.close()
+        if refusedFirst {
+            let stale = try await host.accept()
+            _ = try await stale.hello()
+            try stale.send(.refused(HostRefusal(message: "This is not a ticket this host issued; ask the API for a new one.", remedy: [])))
+        }
+        let restarted = try await host.accept()
+        try await restarted.welcome(bootID: "boot-2")
+        try await watch.phase(.ended(.hostRestarted))
+    }
+
     /// n6: a runner's patience counts the time its attempts took, not its waits alone. The host
     /// takes each attempt's connection and, a second later on the session's clock, which only the
     /// test moves, closes it unanswered; the waits begin at 1 s, and with patience half a second

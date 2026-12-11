@@ -80,6 +80,63 @@ let nextThread = "00000000-0000-7000-8000-000000000004"
         #expect(bench.store.failed.isEmpty)
     }
 
+    /// The open channel, read again as the stream is, fails after the person opened it again and its read answered: the channel
+    /// stays held at that newer answer.
+    @Test func aChannelReadAgainThatFailsDoesNotUndoTheOpenThatAnsweredAfterIt() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.open(channel: channelID)
+        try await bench.asked("GET /v1/channels/\(channelID)/threads?limit=50").reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.failed[.channel(channelID)] != nil }
+        try await breakStream(bench, stream)
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 0))
+        let again = try await bench.asked("GET /v1/channels/\(channelID)/threads?limit=50")
+        bench.store.open(channel: channelID)
+        try await bench.answerChannel()
+        await bench.until { bench.store.threads[channelID] != nil }
+        again.reply(.failure(.unreachable("gone")))
+        _ = try #require(await bench.desk.opened.next())
+        #expect(bench.store.failed.isEmpty && bench.store.listsAt[channelID] == Cursor(0) && bench.store.threads[channelID] != nil)
+    }
+
+    /// The same read answering instead, older than the open's: the open's answer stays held, at its cursor.
+    @Test func aChannelReadAgainThatAnswersDoesNotReplaceTheOpenThatAnsweredAfterIt() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.open(channel: channelID)
+        try await bench.asked("GET /v1/channels/\(channelID)/threads?limit=50").reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.failed[.channel(channelID)] != nil }
+        try await breakStream(bench, stream)
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 2))
+        let again = try await bench.asked("GET /v1/channels/\(channelID)/threads?limit=50")
+        bench.store.open(channel: channelID)
+        try await bench.answerChannel(at: 8)
+        await bench.until { bench.store.listsAt[channelID] == Cursor(8) }
+        again.answer(try Wire.answer("channel-threads", seq: 2))
+        try await bench.asked("GET /v1/channels/\(channelID)/members").answer(try Wire.answer("channel-members", seq: 2))
+        _ = try #require(await bench.desk.opened.next())
+        #expect(bench.store.listsAt[channelID] == Cursor(8))
+    }
+
+    @Test func aThreadReadAgainThatAnswersDoesNotReplaceTheOpenThatAnsweredAfterIt() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.open(thread: threadID)
+        try await bench.asked("GET /v1/threads/\(threadID)").reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.failed[.thread(threadID)] != nil }
+        try await breakStream(bench, stream)
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 2))
+        let again = try await bench.asked("GET /v1/threads/\(threadID)")
+        bench.store.open(thread: threadID)
+        try await bench.asked("GET /v1/threads/\(threadID)").answer(try Wire.answer("thread", seq: 8))
+        try await bench.asked("GET /v1/threads/\(threadID)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 8))
+        await bench.until { bench.store.threadAt == Cursor(8) }
+        again.answer(try Wire.answer("thread", seq: 2))
+        try await bench.asked("GET /v1/threads/\(threadID)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 2))
+        _ = try #require(await bench.desk.opened.next())
+        #expect(bench.store.threadAt == Cursor(8))
+    }
+
     @Test func aFailedReadOfTheOpenThreadIsSaidAndAskedAgain() async throws {
         let bench = Bench()
         _ = try await bench.launch()

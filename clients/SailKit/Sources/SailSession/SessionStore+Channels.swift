@@ -44,7 +44,7 @@ extension SessionStore {
             do throws(SailError) {
                 list = .read(try await client.read(.candidates(channel: channel)).response.candidates)
             } catch {
-                guard !ends(error) else { return }
+                guard !Task.isCancelled, !ends(error) else { return }
                 list = .failed(error)
             }
             guard !Task.isCancelled, asked == candidatesAsked, candidates != nil else { return }

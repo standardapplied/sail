@@ -193,6 +193,18 @@ private let zed = "fde_00000000000000000000000000000005"
         #expect(present(bench) == [ada, zed, "codex"] && bench.desk.asked.count == 0, "he left meanwhile: nothing adds him again")
     }
 
+    /// The members held the person before the add's request failed: the add is done, and the failure is not kept against it.
+    @Test func anAddTheMembersSettledBeforeItsRequestFailedIsNotMarkedFailed() async throws {
+        let (bench, stream) = try await opened()
+        let id = try #require(bench.store.add(bob, to: channelID))
+        let add = try await bench.asked("POST /v1/channels/\(channelID)/members")
+        stream.write(try Wire.frame("member-added", id: 5))
+        await bench.until { bench.store.outcome(of: id) == .made(bob) }
+        add.reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.running == 1 }
+        #expect(bench.store.pending.first?.failed == nil && bench.store.outcome(of: id) == .made(bob))
+    }
+
     /// An add has no client id, so no refusal of a later send, a conflict too, says what came of an earlier one: it stays the
     /// server's maybe, in the words of the refusal, until the members settle it.
     @Test func aRefusalOfALaterSendDoesNotSettleAnAddThatMayBeTheServers() async throws {

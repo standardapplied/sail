@@ -276,6 +276,25 @@ extension SessionThreadTests {
         #expect(Self.folded(bench)?.lines == [MessageFacts.Step("The detail of these steps is no longer kept. Open the thread again.", failed: true)], "said as a reply's refusal is")
     }
 
+    /// A detail shut and opened again while its first read is asked: that read's failure does not land on the second's.
+    @Test func aStepsReadAskedBeforeItWasShutAndOpenedAgainIsNotPlaced() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        try await bench.open(thread: turnThread, "thread-turn-open", "thread-messages-turn")
+        let steps = "\(turnThread).3", route = "GET /v1/threads/\(turnThread)/steps/\(turnThread)%2E3"
+        bench.store.toggle(steps: steps)
+        let first = try await bench.asked(route)
+        bench.store.toggle(steps: steps)
+        bench.store.toggle(steps: steps)
+        let second = try await bench.asked(route)
+        first.reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.running == 2 }
+        #expect(bench.store.steps[steps] == .reading)
+        second.answer(try Wire.answer("thread-steps", in: "wire-next", seq: 13))
+        await bench.until { bench.store.steps[steps] != .reading }
+        #expect(Self.folded(bench)?.lines == [MessageFacts.Step("Print probe-ok", target: "echo probe-ok")])
+    }
+
     static func folded(_ bench: Bench) -> MessageFacts.Steps? {
         bench.store.threadScreen(now: .now)?.lines.lazy.compactMap { if $0.key == .message("\(turnThread).3"), case let .message(.steps(steps)) = $0.facts { steps } else { nil } }.first
     }

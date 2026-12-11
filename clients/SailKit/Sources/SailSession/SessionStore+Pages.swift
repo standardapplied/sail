@@ -51,16 +51,18 @@ extension SessionStore {
         guard asks, let thread = openThread else { return }
         guard steps.removeValue(forKey: id) == nil else { return onChange(.messages) }
         steps[id] = .reading
+        stepsReads[id, default: 0] += 1
+        let asked = stepsReads[id]
         onChange(.messages)
         spawn { [self] in
             let detail: StepsDetail
             do throws(SailError) {
                 detail = .read(try await client.read(.steps(of: id, thread: thread)).response.items)
             } catch {
-                guard !ends(error) else { return }
+                guard !Task.isCancelled, !ends(error) else { return }
                 detail = .failed(error)
             }
-            guard !Task.isCancelled, openThread == thread, steps[id] == .reading else { return }
+            guard !Task.isCancelled, openThread == thread, stepsReads[id] == asked, steps[id] == .reading else { return }
             steps[id] = detail
             onChange(.messages)
         }

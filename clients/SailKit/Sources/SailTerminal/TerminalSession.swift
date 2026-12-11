@@ -118,6 +118,8 @@ public final class TerminalSession: Sendable {
         var createWaiters: [CheckedContinuation<Void, Never>] = []
         /// The last ticket asked of a runner's door while it has not been presented.
         var unpresented: (request: TicketRequest, entry: (address: HostAddress, token: String), asked: ContinuousClock.Instant)?
+        /// Whether a ticket the host refused was asked again since the host last welcomed this session.
+        var reissued = false
     }
 
     private enum Outcome: Sendable {
@@ -526,7 +528,10 @@ public final class TerminalSession: Sendable {
 
     /// One connection, from its connect to its end, on its own thread. Before each step that
     /// speaks for the session (the create, the attach) it is checked still the session's: a
-    /// detach, a close or a newer attempt since makes it stand down, sending nothing.
+    /// detach, a close or a newer attempt since makes it stand down, sending nothing. A runner's host
+    /// that refuses the ticket in no kind of its own (the host gives one for a ticket it never
+    /// issued, as after a restart, or one spent or expired) fails the attempt once, so the next
+    /// asks a new ticket; a second such refusal before a welcome ends the session.
     private func connect(to address: HostAddress, token: String, generation: Int) -> Outcome {
         let connection: Connection
         do throws(TerminalError) {
@@ -545,8 +550,10 @@ public final class TerminalSession: Sendable {
             bootID = try connection.admit(token: token)
         } catch {
             connection.close()
+            if case let .refused(refusal) = error, case .runner = door, refusal.code.isEmpty, takeReissue() { return .failed(error) }
             return Self.outcome(of: error, at: door)
         }
+        core.withLock { $0.reissued = false }
         let restarted = core.withLock { core in
             guard let known = core.state.hostBootID else {
                 core.state.hostBootID = bootID
@@ -615,6 +622,14 @@ public final class TerminalSession: Sendable {
             if case .dropped = outcome, core.detaching { outcome = .detached }
         }
         return outcome
+    }
+
+    /// Whether a ticket the host refused may be asked again: once, until the host next welcomes the session.
+    private func takeReissue() -> Bool {
+        core.withLock { core in
+            defer { core.reissued = true }
+            return !core.reissued
+        }
     }
 
     /// Nil while the attempt of `generation` is still the session's, recording `connection` as the

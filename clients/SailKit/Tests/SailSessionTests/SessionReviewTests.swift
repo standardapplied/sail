@@ -160,6 +160,21 @@ import Testing
         #expect(bench.store.connection == .stopped)
     }
 
+    /// The same for the reads of who can be added and of a folded work's steps: told no sign-in ended after a stop, though it did.
+    @Test(arguments: ["GET /v1/channels/\(channelID)/candidates", "GET /v1/threads/\(turnThread)/steps/\(turnThread)%2E3"])
+    func anEndedSignInAnsweredAfterAStopIsNotUsedByARead(_ route: String) async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        try await bench.open(thread: turnThread, "thread-turn-open", "thread-messages-turn")
+        bench.desk.deaf.withLock { $0 = true }
+        if route.hasSuffix("candidates") { bench.store.readCandidates(of: channelID) } else { bench.store.toggle(steps: "\(turnThread).3") }
+        let read = try await bench.asked(route)
+        bench.store.stop()
+        read.reply(.failure(.signIn(.ended)))
+        await bench.until { bench.store.running == 0 }
+        #expect(bench.store.connection == .stopped)
+    }
+
     /// A thread seen before shows at once, true at no cursor: nothing is written from it, its composer offers nothing, until its read
     /// answers.
     @Test func aThreadShownAtNoCursorOffersNoWriteUntilItsReadAnswers() async throws {

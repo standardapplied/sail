@@ -214,6 +214,12 @@ public final class SessionStore {
     var heard = Duration.zero
     var failures = 0
     var generation = 0
+    /// How many reads the opening of each channel and thread has started since everything was last read again, which a read of it
+    /// held again, asked before, is not placed over.
+    var opens: [Scope: Int] = [:]
+    /// How many times each folded work of the open thread has been opened, until another thread shows: the read of a detail shut and
+    /// opened again since is not placed.
+    var stepsReads: [String: Int] = [:]
     var reading = 0
     var kept: [Change] = []
     var asking: Set<Scope> = []
@@ -270,6 +276,7 @@ public final class SessionStore {
         openChannel = id
         onChange(.threads)
         guard listsAt[id] == nil else { return }
+        opens[.channel(id), default: 0] += 1
         fetch(.channel(id), { [self] () async throws(SailError) in try await readChannel(id) }, still: { true }) { [self] read, at in
             hold(read.0, read.1, of: id, at: at)
         }
@@ -286,6 +293,7 @@ public final class SessionStore {
         order = order.filter { $0 != id } + [id]
         if order.count > 21 { recent[order.removeFirst()] = nil }
         onChange(Scope.thread(id).changed)
+        opens[.thread(id), default: 0] += 1
         fetch(.thread(id), { [self] () async throws(SailError) in try await readThread(id) }, still: { [self] in openThread == id }) { [self] read, at in
             hold(read.0, read.1, at: at)
         }
@@ -417,6 +425,7 @@ public final class SessionStore {
         asking = []
         failed = [:]
         refusals = [:]
+        opens = [:]
         unmarked = unmarked.filter { !$0.value.again }
         (readTo, readRise, remarked, firstUnheard) = ([:], [:], [:], nil)
     }
@@ -433,7 +442,7 @@ public final class SessionStore {
         messages = []
         unreadFrom = nil
         spoken = nil
-        steps = [:]
+        (steps, stepsReads) = ([:], [:])
         threadAt = nil
     }
 

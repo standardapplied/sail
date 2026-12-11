@@ -104,7 +104,7 @@ extension SessionStore {
                 }
                 onChange(.held)
             } catch {
-                guard !Task.isCancelled, !ends(error), let index = pending.firstIndex(where: { $0.clientID == outgoing.clientID }) else { return }
+                guard !Task.isCancelled, !ends(error), let index = pending.firstIndex(where: { $0.clientID == outgoing.clientID && $0.made == nil }) else { return }
                 pending[index].failed = error
                 pending[index].mayBeTaken = error.tookNothing ? pending[index].mayBeTaken && !(error.settlesARetry && !outgoing.into.addsAMember) : true
                 if pending[index].unattended { leftFailed(at: index, with: error) }

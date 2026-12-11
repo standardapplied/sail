@@ -50,25 +50,38 @@ extension SessionStore {
         for id in threads.keys where id != openChannel { letGo(channel: id) }
         recent = [:]
         if let channel = openChannel {
+            let opening = opens[.channel(channel)]
             switch await again(asked, { [self] () async throws(SailError) in try await readChannel(channel) }) {
-            case let .success((read, at))?: hold(read.0, read.1, of: channel, at: at)
-            case .failure(.refused)?:
+            case let .success((read, at))? where unchanged(.channel(channel), since: opening): hold(read.0, read.1, of: channel, at: at)
+            case .failure(.refused)? where unchanged(.channel(channel), since: opening):
                 letGo(channel: channel)
-                if openChannel == channel { openChannel = nil }
-            case let .failure(error)?: (failed[.channel(channel)], listsAt[channel]) = (error, nil)
+                openChannel = nil
+            case let .failure(error)? where unchanged(.channel(channel), since: opening): (failed[.channel(channel)], listsAt[channel]) = (error, nil)
             case nil: return
+            default: break
             }
         }
         if let id = openThread {
+            let opening = opens[.thread(id)]
             switch await again(asked, { [self] () async throws(SailError) in try await readThread(id) }) {
-            case let .success((read, at))? where openThread == id: hold(read.0, read.1, at: at)
-            case .failure(.refused)? where openThread == id: show(thread: nil)
-            case let .failure(error)? where openThread == id: (failed[.thread(id)], threadAt) = (error, nil)
+            case let .success((read, at))? where unchanged(.thread(id), since: opening): hold(read.0, read.1, at: at)
+            case .failure(.refused)? where unchanged(.thread(id), since: opening): show(thread: nil)
+            case let .failure(error)? where unchanged(.thread(id), since: opening): (failed[.thread(id)], threadAt) = (error, nil)
             case nil: return
             default: break
             }
         }
         onChange(.held)
+    }
+
+    /// Whether the channel or thread `scope` is still the open one and has not been opened again since `opening` was counted.
+    private func unchanged(_ scope: Scope, since opening: Int?) -> Bool {
+        let open = switch scope {
+        case let .channel(id): openChannel == id
+        case let .thread(id): openThread == id
+        default: false
+        }
+        return open && opens[scope] == opening
     }
 
     /// The answer or the failure of a read of `readAgain`; nil when the store moved on while it was asked, or the failure ended it.
