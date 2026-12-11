@@ -17,7 +17,13 @@ import SailSession
 /// the computer in Sessions, whose files panel asks before unsaved text is left. Before the thread has a computer both say there is
 /// none yet. With no thread it says to choose
 /// one; a thread let go while open says it is gone. New Thread writes a new thread here: an optional title over the composer, its
-/// first message in it; one the server did not take is sent again as it was, under the same client id, unless its words changed.
+/// first message in it. One that failed and made nothing is sent again as it was under the same client id, and with other words
+/// is another thread, under another. One on its way, or that may be the server's (``SessionStore/Outgoing/mayBeTaken``), keeps
+/// the words it was sent with, which cannot be changed, and Send asks again under the same client id, so no second thread is
+/// made. Words sent are no draft from then on: they are the attempt's, in the store. Left (another thread or channel, New Thread
+/// again, another sign-in), one on its way or that may be the server's is the store's to ask again
+/// (``SessionStore/discard(_:)``), and one that made nothing stays as it is; either keeps its row in the list, and choosing that
+/// row writes it here again, the person's to send (``SessionStore/attend(_:)``).
 /// While the thread is not ``SessionStore/writable`` (its read has not answered, or the store no longer asks the server) nothing is
 /// sent from it and it is not marked read: the composer keeps what is typed with Send and Stop off, and an ask's card takes no
 /// press; once the store no longer asks, New Thread sends nothing either. A thread whose read failed while its rows are held says
@@ -64,7 +70,12 @@ package final class ThreadPane: NSView {
         didSet { relook() }
     }
 
-    package private(set) var showing = Showing.none
+    package private(set) var showing = Showing.none {
+        didSet {
+            guard case let .composing(channel, sent?) = oldValue, showing != oldValue else { return }
+            leave(sent, in: channel)
+        }
+    }
     package private(set) var header: ThreadHeader?
     package let conversation: ThreadConversation
     private(set) var composer: ComposerView
@@ -121,7 +132,7 @@ package final class ThreadPane: NSView {
         composer.onSend = { [weak self] text in self?.send(text) }
         composer.onStop = { [weak self] in self?.store?.interrupt() }
         composer.onDraft = { [weak self] text in
-            guard let self, let key = draftKey else { return }
+            guard let self, let key = draftKey, attempt == nil else { return }
             drafts[key] = text
         }
     }
@@ -218,14 +229,14 @@ package final class ThreadPane: NSView {
         switch showing {
         case .thread:
             store.post(text, when: screen?.composer.sendOrQueue == true ? .afterThisStep : .now)
-        case let .composing(channel, sent):
+        case let .composing(channel, _):
             let named = title.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines), titled = named.isEmpty ? nil : named
-            let refused = sent.flatMap { id in store.starting(in: channel).first { $0.clientID == id && $0.failed != nil } }
-            if let refused, refused.text == text, refused.into == .channel(channel, title: titled) {
-                store.retry(refused.clientID)
+            if let attempt, attempt.failed == nil || attempt.mayBeTaken || attempt.text == text && attempt.into == .channel(channel, title: titled) {
+                store.retry(attempt.clientID)
             } else {
-                if let sent { store.discard(sent) }
                 guard let started = store.startThread(in: channel, text: text, title: titled) else { return }
+                if let attempt { store.discard(attempt.clientID) }
+                drafts["\u{0}" + channel] = nil
                 showing = .composing(channel: channel, sent: started)
             }
             return composed()
@@ -336,7 +347,10 @@ package final class ThreadPane: NSView {
         conversation.lines.map { line in
             switch line.facts {
             case let .message(.said(_, _, text, _)): text
-            case let .message(.mine(text, sending)): sending == .pending ? text + ", sending" : sending == .sent ? text : text + ", not sent"
+            case let .message(.mine(text, .pending)): text + ", sending"
+            case let .message(.mine(text, .sent)): text
+            case let .message(.mine(text, .unconfirmed)): text + ", not confirmed"
+            case let .message(.mine(text, .failed)): text + ", not sent"
             case let .message(.speaking(_, text, _)): text + ", speaking"
             case let .message(.steps(steps)): ([steps.said] + steps.lines.map(\.words)).joined(separator: ", ")
             case let .message(.line(text)): text
@@ -352,6 +366,11 @@ package final class ThreadPane: NSView {
         case .sending: "sending"
         case let .answered(words), let .withdrawn(words): words
         }
+    }
+
+    /// What the composer says on the line above it; nothing, "".
+    package var composerLine: String {
+        composer.notice.isHidden ? "" : composer.notice.stringValue
     }
 
     /// The composer's field takes the keys; false where it cannot.
@@ -372,9 +391,11 @@ package final class ThreadPane: NSView {
         return nil
     }
 
-    /// A new thread written in `channel`: its title, empty, over the composer, which takes its first message.
-    func compose(in channel: String) {
-        showing = .composing(channel: channel, sent: nil)
+    /// A new thread written in `channel`: its title, empty, over the composer, which takes its first message; or the one sent
+    /// as `sent` that the store still holds, written here again with its words.
+    func compose(in channel: String, sent: ClientID? = nil) {
+        showing = .composing(channel: channel, sent: sent)
+        if let sent { store?.attend(sent) }
         part = .conversation
         endComputer()
         header?.removeFromSuperview()
@@ -382,18 +403,45 @@ package final class ThreadPane: NSView {
         made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         addSubview(made)
         header = made
-        title.field.stringValue = ""
-        composer.text = drafts["\u{0}" + channel] ?? ""
+        let words = attempt.map { post in (title: { if case let .channel(_, title?) = post.into { title } else { "" } }(), text: post.text) }
+        title.field.stringValue = words?.title ?? ""
+        composer.text = words?.text ?? drafts["\u{0}" + channel] ?? ""
         conversation.show([])
         composed()
         window?.makeFirstResponder(composer.field)
     }
 
-    /// The new thread as it stands: written, on its way, or refused with the reason, which Send sends again.
+    /// The new thread sent that the store still holds as the person's own: on its way, refused, or not known.
+    private var attempt: SessionStore.Outgoing? {
+        guard case let .composing(channel, sent?) = showing else { return nil }
+        return store?.starting(in: channel).first { $0.clientID == sent }
+    }
+
+    /// The new thread sent as `sent` in `channel` is no longer the one written: one on its way or that may be started is the
+    /// store's to ask again, and one that made nothing stays as its row, until the person lets it go there. The composer takes
+    /// words again.
+    private func leave(_ sent: ClientID, in channel: String) {
+        if let post = store?.starting(in: channel).first(where: { $0.clientID == sent }), post.failed == nil || post.mayBeTaken { store?.discard(sent) }
+        lock(nil)
+    }
+
+    /// The title and the composer hold the words `sent` was sent with and take no others; nil, they take words.
+    private func lock(_ sent: SessionStore.Outgoing?) {
+        title.isEnabled = sent == nil
+        composer.field.isEditable = sent == nil
+        guard let sent, case let .channel(_, titled) = sent.into else { return }
+        title.field.stringValue = titled ?? ""
+        if composer.text != sent.text { composer.text = sent.text }
+    }
+
+    /// The new thread as it stands: written; on its way or maybe the server's, its words locked; or refused, nothing made, with
+    /// the reason. Send sends one that failed again.
     private func composed() {
-        guard case let .composing(channel, sent) = showing else { return }
-        let post = sent.flatMap { id in store?.starting(in: channel).first { $0.clientID == id } }
-        let line = post?.failed.flatMap(ChatWords.refusal).map { (words: $0, tone: Tint(look.error), tip: String?.none) }
+        guard case let .composing(_, sent) = showing else { return }
+        let post = attempt, refused = post.map { $0.failed != nil && !$0.mayBeTaken } ?? false
+        lock(refused ? nil : post)
+        let said = post?.failed != nil && !refused ? ThreadWords.notKnownStarted : post?.failed.flatMap(ChatWords.refusal)
+        let line = said.map { (words: $0, tone: Tint(look.error), tip: String?.none) }
         let verb: Composer.Verb? = store?.asks == true && (sent == nil || post?.failed != nil) ? .send : nil
         composer.show(Composer(verb: verb, stop: nil, changes: false), placeholder: ThreadWords.firstMessage, answering: false, queued: [], line: line, ended: nil)
         say(nil)

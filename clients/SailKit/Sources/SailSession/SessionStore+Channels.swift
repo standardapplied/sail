@@ -18,10 +18,32 @@ extension SessionStore {
         if pending[index].unattended { pending.remove(at: index) } else { pending[index].made = channel.id }
     }
 
-    /// Each new channel whose outcome is not known and whose screen let it go, sent again under its client id: at a reconnect.
+    /// Each new thread or channel that may be the server's and whose screen let it go, sent again under its client id: at a
+    /// reconnect, from the first of the reconnect's waits.
     func resendUnattended() {
-        for outgoing in pending where outgoing.unattended && outgoing.failed != nil {
-            retry(outgoing.clientID)
+        for index in pending.indices where pending[index].unattended && pending[index].failed != nil && pending[index].mayBeTaken {
+            pending[index].resends = 0
+            retry(pending[index].clientID)
+        }
+    }
+
+    /// The unattended create at `index` failed with `error`. One that may be the server's, failed in a way that passes, is sent
+    /// again after its next wait, while the stream stays up and unless it was sent, attended to or the stream read again
+    /// meanwhile; a channel that made nothing is let go, and a thread that made nothing keeps its row, as the class's rule says.
+    func leftFailed(at index: Int, with error: SailError) {
+        let clientID = pending[index].clientID
+        guard pending[index].mayBeTaken else {
+            if pending[index].into == .channels { pending.remove(at: index) }
+            return
+        }
+        guard connection == .live, error.passes else { return }
+        let asked = generation, backoff = ReconnectWaits.standard.wait(after: pending[index].resends, ceiling: Self.resendCeiling)
+        let wait = if case let .refused(refusal) = error, let seconds = refusal.retryAfter { max(backoff, .seconds(seconds)) } else { backoff }
+        pending[index].resends += 1
+        let turn = pending[index].resends
+        spawn { [self] in
+            guard (try? await sleep(wait)) != nil, asked == generation, connection == .live else { return }
+            if let left = pending.first(where: { $0.clientID == clientID }), left.unattended, left.resends == turn { retry(clientID) }
         }
     }
 }

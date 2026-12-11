@@ -25,7 +25,7 @@ public struct ThreadLine: Equatable, Sendable {
     public enum Key: Hashable, Sendable {
         /// A message of the thread's, by its id.
         case message(String)
-        /// The person's post the server has not answered, or did not take.
+        /// The person's post the server has not answered, refused, or may have taken.
         case mine(ClientID)
         /// What the agent has said so far in its open turn.
         case speaking
@@ -139,7 +139,7 @@ extension SessionStore {
         }
         if let speaking = speakingLine() { lines.append(speaking) }
         for post in outgoing {
-            add(.mine(post.clientID), .mine(text: post.text, sending: post.failed.map { .failed(Self.refused($0)) } ?? .pending))
+            add(.mine(post.clientID), .mine(text: post.text, sending: post.failed.map { post.mayBeTaken ? .unconfirmed : .failed(Self.refused($0)) } ?? .pending))
         }
         return lines
     }

@@ -91,7 +91,7 @@ let madeChannel = "00000000-0000-7000-8000-000000000011"
         await bench.until { bench.store.creation(id) != .underWay }
         #expect(bench.store.sidebar() == [.channel(app), .creating(id, name: "design", unconfirmed: true), .thisMac])
         stream.writer.finish()
-        while try #require(await bench.clock.sleeps.next()) != .milliseconds(500) {}
+        await bench.until { bench.store.connection == .reconnecting }
         bench.store.reconnectNow()
         try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 0) { me in
             me["channels"] = [["id": channelID, "name": "app", "agents_paused": false, "unread": true]]
@@ -152,7 +152,7 @@ private func design(_ recorded: Any?) -> [String: Any] {
 }
 
 /// The recorded conflict in the words the server refuses a name taken with.
-private func taken(_ recorded: Any?) -> [String: Any] {
+func taken(_ recorded: Any?) -> [String: Any] {
     var body = recorded as? [String: Any] ?? [:]
     var error = body["error"] as? [String: Any] ?? [:]
     error["message"] = "Channel name 'design' is already taken."

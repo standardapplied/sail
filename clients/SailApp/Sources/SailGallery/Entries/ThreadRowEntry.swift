@@ -35,6 +35,7 @@ extension GalleryEntry {
             row("needs you, hover", needsYou, look: look, mono: mono, pose: Pose(hovered: true)),
             row("waits on someone", thread("Rename the staging bucket", author: "grace", text: "Waiting on Grace to say yes.", ago: 600, unread: false, .init(needs: "grace", stage: .inProgress)), look: look, mono: mono),
             row("paused", thread("Nightly report", author: "ada", text: "Paused with the channel's agents.", ago: 7_200, unread: false, .init(turn: true, agent: true, agentsPaused: true)), look: look, mono: mono),
+            row("not started yet, not confirmed", TwoLineRow(title: "Plan the offsite", time: "", detail: ChannelWords.notConfirmed), look: look, mono: mono),
             row("done", thread("Write the release notes", author: "grace", text: "Merged.", ago: 172_800, unread: false, .init(stage: .done)), look: look, mono: mono),
             row("narrow, hover", unread, look: look, mono: mono, pose: Pose(width: narrow, hovered: true)),
             row("overflow", long, look: look, mono: mono),

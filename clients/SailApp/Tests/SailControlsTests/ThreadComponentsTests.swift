@@ -154,6 +154,9 @@ import Testing
         #expect(near(rightToLeft ? box.minX : box.maxX, rightToLeft ? 0 : 520) && box.minY >= mine.frame.maxY + MessageRowMeasure.failedGap - 0.5)
         let between = rightToLeft ? reason.frame.minX - box.maxX : box.minX - reason.frame.maxX
         #expect(near(between, MessageRowMeasure.againGap), "the reason stands \(between) pt from Try Again")
+        let unconfirmed = try Self.row(.mine(text: "On it.", sending: .unconfirmed), direction: direction)
+        #expect(unconfirmed.reason?.string == "Not known whether it was sent." && unconfirmed.again?.title == "Try Again")
+        #expect(abs(Double(try #require(unconfirmed.mine).box.alphaValue) - Look.dim) < 0.001)
         var tried = 0
         failed.onTryAgain = { tried += 1 }
         again.performClick(nil)

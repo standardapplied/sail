@@ -29,6 +29,10 @@ public enum ThreadWords {
     public static let filesInSessionsBody = "Open this thread’s computer in Sessions: its Files are on the bar there."
     /// A new thread's row in its channel's list while the server has not answered, or did not take it.
     public static let starting = "Starting", notStarted = "Not started"
+    /// What such a row offers: to ask again for one that may be started, to let go of one that was not.
+    public static let askAgain = "Ask Again", discard = "Discard"
+    /// A post, under its card, and a new thread, over its composer, whose outcome is not known: the server may have it.
+    public static let notKnownSent = "Not known whether it was sent.", notKnownStarted = "Not known whether it was started. Send asks again; Sail keeps asking if you leave."
 
     /// How an agent's ask was answered, said on its card and as the answer's own line: who answered
     /// and what they decided, in the words the chat's card says it with ("Ada allowed it.", "Ada
@@ -135,10 +139,21 @@ public enum MessageFacts: Equatable, Sendable {
         }
     }
 
-    /// Where the person's own message stands: on its way, the server's, or refused with its reason.
+    /// Where the person's own message stands: on its way, the server's, not known to be either (the server may have it), or
+    /// refused with its reason.
     public enum Sending: Equatable, Sendable {
-        case pending, sent
+        case pending, sent, unconfirmed
         case failed(String)
+
+        /// What is said under it, with Try Again, while the server did not answer that it has it: that it is not known, or why
+        /// it was refused.
+        public var why: String? {
+            switch self {
+            case .pending, .sent: nil
+            case .unconfirmed: ThreadWords.notKnownSent
+            case let .failed(why): why
+            }
+        }
 
         /// Drawn in the pending strength: until the server has it.
         public var dimmed: Bool {

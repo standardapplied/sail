@@ -32,6 +32,13 @@ public struct ReconnectWaits: Equatable, Sendable {
         waits[min(max(failures, 0), waits.count - 1)]
     }
 
+    /// The wait before the attempt after `failures` failures in a row of what is asked again with no end of its own: these
+    /// waits, then the last doubled each time, never past `ceiling`.
+    public func wait(after failures: Int, ceiling: Duration) -> Duration {
+        let doublings = min(max(failures - waits.count + 1, 0), 30)
+        return min(wait(after: failures) * (1 << doublings), ceiling)
+    }
+
     /// Whether, after `failures` failures in a row and `waited` spent on them, the attempts stop.
     public func parks(after failures: Int, waited: Duration) -> Bool {
         failures >= waits.count && waited >= patience

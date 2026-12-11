@@ -143,8 +143,9 @@ import Testing
         #expect(try Self.view(bench, .message("\(Wire.thread).3"), as: MessageRow.self).mine?.pending == false)
     }
 
-    /// A post the server did not take says why under it, with Try Again, which sends it again under the same client id.
-    @Test func aFailedPostSaysWhyAndTriesAgain() async throws {
+    /// A post whose answer never came says it is not known whether it was sent, never that it was not, with Try Again, which sends
+    /// it again under the same client id; one the server then refuses in words says why.
+    @Test func aPostNotKnownSaysSoAndTriesAgainUnderItsClientID() async throws {
         let bench = try Bench()
         try await Self.launch(bench, as: Self.ada)
         try await Self.open(bench)
@@ -154,11 +155,16 @@ import Testing
         try await bench.asked("POST /v1/threads/\(Wire.thread)/messages").reply(.failure(.unreachable("The server could not be reached.")))
         await bench.until { bench.store.pending.first?.failed != nil }
         let row = try Self.view(bench, .mine(id), as: MessageRow.self)
-        #expect(row.facts == .mine(text: "Ready.", sending: .failed(SailError.unreachable("The server could not be reached.").description)))
+        #expect(row.facts == .mine(text: "Ready.", sending: .unconfirmed) && row.reason?.string == "Not known whether it was sent.")
+        #expect(bench.view.pane.said.last == "Ready., not confirmed")
         let again = try #require(row.again)
         again.performClick(nil)
         let retried = try await bench.asked("POST /v1/threads/\(Wire.thread)/messages")
         #expect(try object(retried.request.body)["client_id"] as? String == id.rawValue)
+        retried.answer(try Wire.answer("refusal-client-id-reused", seq: 9))
+        await bench.until { bench.store.pending.first?.failed != nil }
+        let refused = try Self.view(bench, .mine(id), as: MessageRow.self)
+        #expect(refused.reason?.string == "Client id 'msg-2' was already used for another message." && bench.view.pane.said.last == "Ready., not sent")
     }
 
     /// While the agent's turn is open, Return queues the reply after its step and the composer says Queue; Stop stops the turn.
@@ -412,9 +418,202 @@ import Testing
         #expect(bench.store.pending.isEmpty && bench.view.pane.starting == nil && bench.desk.requests.withLock { $0 }.filter { $0.hasPrefix("POST") } == [])
     }
 
-    /// A new thread the server did not take is sent again as it was under the same client id, so a lost answer cannot make it twice;
-    /// with its words changed it is another thread, under another.
-    @Test func aRefusedNewThreadIsSentAgainUnderItsClientID() async throws {
+    /// A new thread whose answer never came may be started: its words are locked to those sent and Send asks again with them under
+    /// the same client id, so a lost answer cannot make it twice; a refusal of a retry for its rate unlocks nothing.
+    @Test func aNewThreadNotKnownKeepsItsWordsAndItsClientIDThroughARefusalOfItsRetry() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench)
+        let (sent, first) = try await Self.startLaunch(bench)
+        let pane = bench.view.pane
+        #expect(!pane.title.isEnabled && !pane.composer.field.isEditable, "on its way, its words are the ones sent")
+        first.reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
+        for _ in 1 ... 2 {
+            #expect(pane.composer.notice.stringValue == Self.notKnown && !pane.composer.notice.isHidden)
+            #expect(!pane.title.isEnabled && !pane.composer.field.isEditable && pane.composer.send.isEnabled && bench.view.threads.said.first == "Launch")
+            #expect(bench.view.threads.drawn[sent.rawValue]?.detail == "Not confirmed")
+            pane.title.field.stringValue = "Launch today"
+            pane.composer.text = "Ready to ship today."
+            pane.composer.sendPressed()
+            let again = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
+            #expect(again.request.body == first.request.body && pane.starting?.sent == sent && bench.store.pending.count == 1)
+            #expect(pane.title.field.stringValue == "Launch" && pane.composer.text == "Ready to ship.", "the words stay the ones sent")
+            again.answer(try Self.slowDown())
+            await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
+        }
+    }
+
+    /// A new thread refused at once made nothing: sent again as it was it is the same thread, and with other words another,
+    /// under another client id, in place of the one refused. Those words, once sent, are no draft: when their answer never
+    /// comes and the person starts a new thread again, the composer is empty, so nothing writes them a second time.
+    @Test func otherWordsAfterARefusalAreAnotherThreadAndNoDraftOnceSent() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench)
+        let (sent, first) = try await Self.startLaunch(bench)
+        let pane = bench.view.pane
+        first.answer(try Self.slowDown())
+        await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
+        #expect(pane.composer.notice.stringValue == "Slow down." && pane.title.isEnabled && pane.composer.field.isEditable)
+        #expect(bench.view.threads.drawn[sent.rawValue]?.detail == "Not started")
+        pane.composer.sendPressed()
+        let same = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
+        #expect(same.request.body == first.request.body, "refused and sent again as it was, it is the same thread")
+        same.answer(try Self.slowDown())
+        await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
+        pane.composer.text = "Ready to ship today."
+        pane.composer.sendPressed()
+        let other = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
+        let second = try #require(pane.starting?.sent)
+        #expect(try object(other.request.body)["client_id"] as? String == second.rawValue && second != sent && bench.store.pending.map(\.text) == ["Ready to ship today."])
+        other.reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
+        try #require(bench.view.threads.header?.newThread).performClick(nil)
+        #expect(pane.showing == .composing(channel: Wire.channel, sent: nil) && pane.composer.text.isEmpty && pane.title.field.stringValue.isEmpty)
+        #expect((pane.drafts["\u{0}" + Wire.channel] ?? "").isEmpty && !pane.composer.send.isEnabled)
+        let again = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
+        #expect(again.request.body == other.request.body && bench.store.pending.count == 1)
+    }
+
+    static let notKnown = "Not known whether it was started. Send asks again; Sail keeps asking if you leave."
+
+    /// The server's refusal of a request for the rate it came at.
+    static func slowDown() throws -> HTTPResponse {
+        try Wire.answer("refusal-client-id-reused", seq: 9) { $0["error"] = ["code": "rate_limited", "message": "Slow down.", "field_errors": [] as [Any]] }
+    }
+
+    /// The new thread written, sent and on its way: the client id it was sent under and its request.
+    static func startLaunch(_ bench: Bench) async throws -> (sent: ClientID, asked: StreamDesk.Asked) {
+        try #require(bench.view.threads.header?.newThread).performClick(nil)
+        let pane = bench.view.pane
+        pane.title.field.stringValue = "Launch"
+        pane.composer.text = "Ready to ship."
+        pane.composer.sendPressed()
+        return (try #require(pane.starting?.sent), try await bench.asked("POST /v1/channels/\(Wire.channel)/threads"))
+    }
+
+    /// A new thread left on its way that the server then refuses made nothing, and loses nothing: its row says Not started, and
+    /// choosing it writes it here again with its title, its words and the reason, to change and send as another thread.
+    @Test func aNewThreadLeftOnItsWayThenRefusedIsWrittenAgainFromItsRow() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench)
+        let (sent, first) = try await Self.startLaunch(bench)
+        let pane = bench.view.pane
+        bench.view.threads.list.choose(Wire.thread)
+        _ = try await bench.asked("GET /v1/threads/\(Wire.thread)")
+        first.answer(try Self.slowDown())
+        await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
+        #expect(bench.view.threads.said.first == "Launch" && bench.view.threads.drawn[sent.rawValue]?.detail == "Not started")
+        bench.view.threads.list.choose(sent.rawValue)
+        #expect(pane.showing == .composing(channel: Wire.channel, sent: sent) && pane.title.field.stringValue == "Launch" && pane.composer.text == "Ready to ship.")
+        #expect(pane.composer.notice.stringValue == "Slow down." && pane.title.isEnabled && pane.composer.field.isEditable && pane.composer.send.isEnabled)
+        #expect(bench.store.pending.map(\.unattended) == [false], "written here again, it is the person's to send")
+        pane.composer.text = "Ready to ship today."
+        pane.composer.sendPressed()
+        let other = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
+        #expect(try object(other.request.body)["client_id"] as? String != sent.rawValue && bench.store.pending.map(\.text) == ["Ready to ship today."])
+    }
+
+    /// A thread not started that the person writes again from its row and leaves stays as its row, and what they were writing
+    /// for another new thread is still the channel's draft; choosing the row being written changes nothing they typed.
+    @Test func aRowNotStartedWrittenAgainAndLeftStaysAndKeepsTheDraftOfAnother() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench)
+        let (sent, first) = try await Self.startLaunch(bench)
+        let pane = bench.view.pane
+        first.answer(try Self.slowDown())
+        await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
+        try #require(bench.view.threads.header?.newThread).performClick(nil)
+        #expect(pane.composer.text.isEmpty && bench.view.threads.drawn[sent.rawValue]?.detail == "Not started", "left, it stays as its row")
+        pane.composer.text = "Another thread."
+        bench.view.threads.list.choose(sent.rawValue)
+        #expect(pane.showing == .composing(channel: Wire.channel, sent: sent) && pane.title.field.stringValue == "Launch" && pane.composer.text == "Ready to ship.")
+        pane.composer.text = "Ready to ship, edited."
+        bench.view.threads.onChoose(.starting(sent))
+        #expect(pane.composer.text == "Ready to ship, edited.", "the row already written changes nothing")
+        bench.view.threads.list.choose(Wire.thread)
+        #expect(bench.store.pending.map(\.clientID) == [sent] && bench.view.threads.drawn[sent.rawValue]?.detail == "Not started")
+        try #require(bench.view.threads.header?.newThread).performClick(nil)
+        #expect(pane.showing == .composing(channel: Wire.channel, sent: nil) && pane.composer.text == "Another thread.")
+    }
+
+    /// What a row not started offers: Discard, which lets go of one that made nothing, also while it is being written again;
+    /// Ask Again, which sends one that may be started again under its client id.
+    @Test func aRowNotStartedIsLetGoByItsDiscardAndOneNotConfirmedAskedAgainByItsAskAgain() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench)
+        let (sent, first) = try await Self.startLaunch(bench)
+        let pane = bench.view.pane
+        first.reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
+        bench.view.threads.list.choose(Wire.thread)
+        let resent = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
+        _ = try await bench.asked("GET /v1/threads/\(Wire.thread)")
+        resent.answer(try Wire.answer("refusal-not-found", seq: 9))
+        await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
+        let askAgain = try Self.offer(bench, sent)
+        #expect(askAgain.title == "Ask Again" && bench.view.threads.drawn[sent.rawValue]?.detail == "Not confirmed")
+        askAgain.run()
+        let again = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
+        #expect(again.request.body == first.request.body && bench.store.pending.count == 1)
+        again.answer(try Wire.answer("refusal-client-id-reused", seq: 9) { $0["error"] = ["code": "conflict", "message": "Nothing is held under it.", "field_errors": [] as [Any]] })
+        await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
+        bench.view.threads.list.choose(sent.rawValue)
+        #expect(pane.showing == .composing(channel: Wire.channel, sent: sent))
+        let discard = try Self.offer(bench, sent)
+        #expect(discard.title == "Discard" && bench.view.threads.drawn[sent.rawValue]?.detail == "Not started")
+        discard.run()
+        #expect(bench.store.pending.isEmpty && bench.view.threads.said.first != "Launch" && pane.showing == .thread(Wire.thread), "the thread open under it shows again")
+    }
+
+    /// The one thing the row of the thread sent as `sent` offers.
+    static func offer(_ bench: Bench, _ sent: ClientID) throws -> SailList.Action {
+        let items = bench.view.threads.list.entries.compactMap { if case let .item(item) = $0 { item } else { nil } }
+        let actions = try #require(items.first { $0.id == sent.rawValue }).actions
+        #expect(actions.count == 1)
+        return try #require(actions.first)
+    }
+
+    /// The server's thread, heard while the words are locked, opens once, and the composer takes words again.
+    @Test func aThreadHeardWhileItsWordsAreLockedOpensOnceAndTheComposerTakesWords() async throws {
+        let bench = try Bench()
+        let stream = try await Self.launch(bench)
+        let (sent, first) = try await Self.startLaunch(bench)
+        let pane = bench.view.pane
+        first.reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
+        #expect(!pane.composer.field.isEditable)
+        stream.write(try Wire.frame("thread-added", id: 9) { frame in
+            var thread = frame["object"] as? [String: Any] ?? [:]
+            thread.merge(["id": "t-new", "client_id": sent.rawValue, "title": "Launch", "activity": 9]) { $1 }
+            thread["last"] = (thread["last"] as? [String: Any] ?? [:]).merging(["author": Self.bob]) { $1 }
+            frame["object"] = thread
+        })
+        _ = try await bench.asked("GET /v1/threads/t-new")
+        #expect(bench.store.openThread == "t-new" && pane.showing == .thread("t-new") && pane.composer.field.isEditable && pane.composer.text.isEmpty)
+        #expect(bench.store.pending.isEmpty && bench.view.threads.said == ["Launch", "Launch checklist, new"])
+        #expect(bench.desk.requests.withLock { $0 }.filter { $0.hasPrefix("POST") }.count == 1)
+    }
+
+    /// A new thread that may be the server's is no draft for the next sign-in, and the store replaced keeps asking for it.
+    @Test func aNewThreadNotKnownIsLeftToItsStoreWhenAnotherIsSignedIn() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench)
+        let (_, first) = try await Self.startLaunch(bench)
+        first.reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
+        let clock = HeldClock()
+        bench.view.store = SessionStore(client: SailClient(transport: bench.desk, token: "tok"), sleep: { try await clock.sleep($0) }, uptime: { clock.now })
+        #expect(bench.view.pane.showing == .none && (bench.view.pane.drafts["\u{0}" + Wire.channel] ?? "").isEmpty)
+        #expect(bench.store.pending.map(\.unattended) == [true])
+        let again = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
+        #expect(again.request.body == first.request.body)
+    }
+
+    /// A new thread not known that the person leaves (New Thread again, or another thread chosen) is the store's to ask again under
+    /// its client id: its words are no draft, so nothing writes it a second time, and the list holds it once when the server
+    /// started it.
+    @Test(arguments: [true, false])
+    func aNewThreadNotKnownThatIsLeftIsAskedAgainAndStartedOnce(_ newThreadAgain: Bool) async throws {
         let bench = try Bench()
         try await Self.launch(bench)
         try #require(bench.view.threads.header?.newThread).performClick(nil)
@@ -423,18 +622,29 @@ import Testing
         pane.composer.text = "Ready to ship."
         pane.composer.sendPressed()
         let sent = try #require(pane.starting?.sent)
-        try await bench.asked("POST /v1/channels/\(Wire.channel)/threads").reply(.failure(.unreachable("gone")))
+        let first = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
+        first.reply(.failure(.unreachable("gone")))
         await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
-        pane.composer.text = "Ready to ship."
-        pane.composer.sendPressed()
+        if newThreadAgain {
+            try #require(bench.view.threads.header?.newThread).performClick(nil)
+            #expect(pane.showing == .composing(channel: Wire.channel, sent: nil) && pane.composer.text.isEmpty && pane.title.field.stringValue.isEmpty)
+            #expect(pane.title.isEnabled && pane.composer.field.isEditable && !pane.composer.send.isEnabled)
+        } else {
+            bench.view.threads.list.choose(Wire.thread)
+        }
+        #expect((pane.drafts["\u{0}" + Wire.channel] ?? "").isEmpty)
         let again = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
-        #expect(try object(again.request.body)["client_id"] as? String == sent.rawValue && pane.starting?.sent == sent && bench.store.pending.count == 1)
-        again.reply(.failure(.unreachable("gone")))
-        await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
-        pane.composer.text = "Ready to ship today."
-        pane.composer.sendPressed()
-        let other = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
-        #expect(try object(other.request.body)["client_id"] as? String != sent.rawValue && bench.store.pending.map(\.text) == ["Ready to ship today."])
+        #expect(again.request.body == first.request.body)
+        if !newThreadAgain { _ = try await bench.asked("GET /v1/threads/\(Wire.thread)") }
+        again.answer(try Wire.answer("thread-created", seq: 9) { thread in
+            thread["id"] = "t-new"
+            thread["client_id"] = sent.rawValue
+            thread["title"] = "Launch"
+            thread["activity"] = 9
+        })
+        await bench.until { bench.store.pending.isEmpty }
+        #expect(bench.view.threads.said.filter { $0 == "Launch" }.count == 1 && bench.store.threads[Wire.channel]?.filter { $0.clientID == sent }.count == 1)
+        #expect(bench.desk.requests.withLock { $0 }.filter { $0.hasPrefix("POST") }.count == 2)
     }
 
     /// An older page that failed while the top is in sight is asked once: drawing its failure and the top coming into sight again ask

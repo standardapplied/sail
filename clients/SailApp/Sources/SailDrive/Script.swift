@@ -1143,6 +1143,8 @@ struct Step: Decodable {
     var threadPart: String?
     /// The thread pane says this in place of its part (``ThreadPane/stated``), "" for nothing.
     var threadStated: String?
+    /// The thread pane's composer says this on the line above it (``ThreadPane/composerLine``), "" for nothing.
+    var threadComposerSays: String?
     /// The thread's terminal attached to its session on the runner, which then prints this: the terminal shows it.
     var threadTerminalPrints: String?
     /// The thread's terminal shows this, attached once in all.

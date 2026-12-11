@@ -241,6 +241,10 @@ extension Driver {
             let says = await waitUntil(step.seconds ?? 10) { (pane.stated ?? "") == words }
             return (says, "the thread says \(pane.stated.map { "“\($0)”" } ?? "nothing") in place of its part")
         }
+        if let words = step.threadComposerSays {
+            let says = await waitUntil(step.seconds ?? 10) { pane.composerLine == words }
+            return (says, "the thread's composer says “\(pane.composerLine)”; “\(words)” wanted")
+        }
         if let text = step.threadTerminalPrints {
             guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
             let session = { pane.terminalShown?.session?.state.session }

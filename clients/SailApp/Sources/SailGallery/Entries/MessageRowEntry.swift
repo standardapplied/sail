@@ -51,6 +51,7 @@ extension GalleryEntry {
             ]),
             rows("mine, sent", [.mine(text: "Can you rerun it on the staging box?", sending: .sent)]),
             rows("mine, pending", [.mine(text: "Can you rerun it on the staging box?", sending: .pending)]),
+            rows("mine, not confirmed", [.mine(text: "Can you rerun it on the staging box?", sending: .unconfirmed)]),
             rows("mine, refused", [failed]),
             rows("mine, refused, Try Again under the pointer", [failed]) { $0.first?.again.map { Hover.put(over: $0, true) } },
             rows("a note", [.line("The turn was cut: Sail restarted.")]),

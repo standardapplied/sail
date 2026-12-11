@@ -191,6 +191,7 @@ extension SessionStore {
             guard let id = change.channelID, fresh(&meAt, change.id) else { return [] }
             me = me?.replacing(me?.channels.filter { $0.id != id } ?? [])
             letGo(channel: id)
+            pending.removeAll { $0.into.channel == id }
             recent = recent.filter { $0.value.thread.channelID != id }
             if openChannel == id { openChannel = nil }
             if thread?.channelID == id { show(thread: nil) }

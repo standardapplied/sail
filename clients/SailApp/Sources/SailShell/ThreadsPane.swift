@@ -46,6 +46,9 @@ package final class ThreadsPane: NSView {
     /// A thread chosen; the row that reads older threads chosen; Try Again, or Sign In Again where
     /// the sign-in ended, pressed; New Thread pressed.
     var onChoose: @MainActor (ThreadRowFacts.Key) -> Void = { _ in }
+    /// What the row of a thread not started offers, pressed: Ask Again for one that may be started, Discard for one that was
+    /// not.
+    var onOffer: @MainActor (ClientID, ThreadRowFacts.Offer) -> Void = { _, _ in }
     var onMore: @MainActor () -> Void = {}
     var onTryAgain: @MainActor () -> Void = {}
     var onNewThread: @MainActor () -> Void = {}
@@ -64,9 +67,10 @@ package final class ThreadsPane: NSView {
     /// The title of what says why there are no rows, while it shows.
     private var stated: String?
     private var head: Head?
-    private var drawn: [String: TwoLineRow] = [:]
+    package private(set) var drawn: [String: TwoLineRow] = [:]
     /// What each row drawn is of, by the id the list knows it by.
     private var keys: [String: ThreadRowFacts.Key] = [:]
+    private var offers: [String: ThreadRowFacts.Offer] = [:]
     private var drawing = false
     private let mono: LabelFont
     private let titleFont: TitleFont
@@ -134,11 +138,11 @@ package final class ThreadsPane: NSView {
             } else {
                 rows = []
             }
-            let entries = rows.map { SailList.Entry.item(TwoLineRowCell.item(id: $0.id, $0.row, look: look)) } + (tail.map { [.item($0)] } ?? [])
             let changed = Set(rows.filter { row in drawn[row.id].map { $0 != row.row } ?? false }.map(\.id)).union(drawnTail(body) == drawnTail(self.body) ? [] : [Self.more])
-            list.apply(entries, changed: changed)
             drawn = Dictionary(rows.map { ($0.id, $0.row) }, uniquingKeysWith: { first, _ in first })
             keys = Dictionary(rows.map { ($0.id, $0.key) }, uniquingKeysWith: { first, _ in first })
+            offers = Dictionary(rows.compactMap { row in row.offer.map { (row.id, $0) } }, uniquingKeysWith: { first, _ in first })
+            list.apply(rows.map { .item(item($0.id, $0.row)) } + (tail.map { [.item($0)] } ?? []), changed: changed)
             skeleton.isHidden = body != .loading
             say(body)
             self.body = body
@@ -204,6 +208,13 @@ package final class ThreadsPane: NSView {
         onTryAgain()
     }
 
+    /// The row `id` as its list shows it: with what it offers, the row of a thread not started.
+    private func item(_ id: String, _ row: TwoLineRow) -> SailList.Item {
+        guard let offer = offers[id], case let .starting(sent)? = keys[id] else { return TwoLineRowCell.item(id: id, row, look: look) }
+        let action = SailList.Action(offer == .askAgain ? ThreadWords.askAgain : ThreadWords.discard) { [weak self] in self?.onOffer(sent, offer) }
+        return TwoLineRowCell.item(id: id, row, look: look, actions: [action])
+    }
+
     private func relook() {
         scroll.look = look
         skeleton.look = look
@@ -212,7 +223,7 @@ package final class ThreadsPane: NSView {
         let rows: [SailList.Entry] = list.entries.map { entry in
             guard case let .item(item) = entry else { return entry }
             if item.id == Self.more { return .item(moreItem(failed: drawnTail(body) == true)) }
-            return drawn[item.id].map { .item(TwoLineRowCell.item(id: item.id, $0, look: look)) } ?? entry
+            return drawn[item.id].map { .item(self.item(item.id, $0)) } ?? entry
         }
         list.recolour(rows, look: look)
         needsDisplay = true

@@ -50,6 +50,8 @@ import Testing
             #expect(MessageRowMeasure.above(facts) == ConversationMeasure.gap, "\(facts)")
         }
         #expect(MessageFacts.Sending.pending.dimmed && MessageFacts.Sending.failed("no").dimmed && !MessageFacts.Sending.sent.dimmed)
+        #expect(MessageFacts.Sending.unconfirmed.dimmed && MessageFacts.Sending.unconfirmed.why == "Not known whether it was sent.")
+        #expect(MessageFacts.Sending.failed("no").why == "no" && MessageFacts.Sending.pending.why == nil && MessageFacts.Sending.sent.why == nil)
     }
 
     /// The header's measures are the channel's header's, and its lock a button's mark.

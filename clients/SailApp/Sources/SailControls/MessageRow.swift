@@ -13,8 +13,8 @@ import SailLook
 ///   grouped words keep that room whether it speaks or its message has landed, so the row is as
 ///   tall either way;
 /// - the person's own message: the chat's card (``SaidCard``) at the trailing side, in the pending
-///   strength until the server has it; refused, its reason in the error's ink under the card and
-///   Try Again after it, which gives `onTryAgain`;
+///   strength until the server has it; refused, or not known to be sent, its reason in the error's ink
+///   under the card and Try Again after it, which gives `onTryAgain`;
 /// - an agent's folded work: one line that opens in place (``FoldLine``) saying how long it worked
 ///   and how many steps it took, its chevron turning down while it is open and its steps' lines
 ///   (``StepLine``) under it, indented as a list's items are; a click on the line gives `onSteps`;
@@ -72,7 +72,7 @@ package final class MessageRow: Fitted {
         card.say(text)
         card.pending = sending.dimmed
         mine = card
-        guard case .failed = sending else { return }
+        guard sending.why != nil else { return }
         reason = MessageText(NSAttributedString(), look: ink.look)
         let button = SailButton(ChatWords.tryAgain, kind: .secondary, size: MessageRowMeasure.again, look: ink.look, target: nil, action: nil)
         button.target = self
@@ -106,7 +106,7 @@ package final class MessageRow: Fitted {
         switch facts {
         case let .said(author, _, text, _) where !author.agent: (words as? MessageText)?.show(TextSetting.interface(.body).said(text, ink.look.text, alignment: alignment))
         case let .line(text): (words as? MessageText)?.show(TextSetting.interface(MessageRowMeasure.line).said(text, ink.look.textSecondary, alignment: alignment))
-        case let .mine(_, .failed(why)): reason?.show(TextSetting.interface(MessageRowMeasure.line).said(why, Tint(ink.look.error), alignment: alignment))
+        case let .mine(_, sending): reason?.show(TextSetting.interface(MessageRowMeasure.line).said(sending.why ?? "", Tint(ink.look.error), alignment: alignment))
         default: break
         }
     }

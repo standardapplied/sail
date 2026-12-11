@@ -13,7 +13,8 @@ import SailSession
 /// list, the header's word for the connection (and the sidebar while it shows a channel being
 /// created, which goes once the store no longer asks), the row chosen for the open thread, and the thread
 /// for its own changes (``ThreadPane/changed(_:)``); an agent's words draw its speaking line alone.
-/// New Thread writes a new thread in the thread's place, and opens it once the channel holds it;
+/// New Thread writes a new thread in the thread's place, and opens it once the channel holds it; the row of one not started yet
+/// writes it there again, and offers Ask Again while it may be started, or Discard once it was not;
 /// New Channel, at the sidebar's head, asks for a channel's name (``NewChannelSheet``), and opens the
 /// channel the server made once the person's channels hold it.
 /// The rows' times are said again every ``Look/Timing/ages`` while the section is shown and in its
@@ -43,8 +44,8 @@ public final class ChannelsView: NSView {
             made = nil
             reopen = oldValue.flatMap { old in old.openThread.map { (person: old.me?.person.id, thread: $0) } }
             store?.onChange = { [weak self] changed in self?.changed(changed) }
-            pane.store = store
             pane.clear()
+            pane.store = store
             changed([.me, .threads, .connection])
         }
     }
@@ -102,9 +103,23 @@ public final class ChannelsView: NSView {
         sidebar.onThisMac = { [weak self] in self?.onThisMac() }
         sidebar.onNewChannel = { [weak self] in self?.askNewChannel() }
         threads.onChoose = { [weak self] key in
-            guard let self, case let .thread(id) = key else { return }
-            pane.clear()
-            store?.open(thread: id)
+            guard let self else { return }
+            switch key {
+            case let .thread(id):
+                pane.clear()
+                store?.open(thread: id)
+            case let .starting(sent):
+                if let chosen, pane.starting?.sent != sent { pane.compose(in: chosen, sent: sent) }
+            }
+        }
+        threads.onOffer = { [weak self] sent, offer in
+            guard let self, let store else { return }
+            switch offer {
+            case .askAgain: store.retry(sent)
+            case .discard:
+                if pane.starting?.sent == sent { pane.clear() }
+                store.discard(sent)
+            }
         }
         threads.onNewThread = { [weak self] in
             guard let self, let chosen else { return }

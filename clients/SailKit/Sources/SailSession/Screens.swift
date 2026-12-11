@@ -31,8 +31,8 @@ public struct SidebarChannel: Equatable, Sendable {
 }
 
 /// What a channel's screen draws: its threads, newest activity first, after those the person started that the server has not
-/// answered, nil until the first are read; the failure of the last read
-/// of them; how many people are in it; whether older threads are left to read; and the connection.
+/// answered (starting; not started, where it refused; not confirmed, where the outcome is not known), nil until the first are read;
+/// the failure of the last read of them; how many people are in it; whether older threads are left to read; and the connection.
 public struct ChannelScreen: Equatable, Sendable {
     public let name: String
     public let rows: [ThreadRowFacts]?
@@ -59,8 +59,21 @@ public struct ThreadRowFacts: Equatable, Sendable {
         }
     }
 
+    /// What the person can do with a row of a thread not started: ask again for one that may be the server's, or let go of one
+    /// that made nothing.
+    public enum Offer: Equatable, Sendable {
+        case askAgain, discard
+    }
+
     public let key: Key
     public let row: TwoLineRow
+    public let offer: Offer?
+
+    public init(key: Key, row: TwoLineRow, offer: Offer? = nil) {
+        self.key = key
+        self.row = row
+        self.offer = offer
+    }
 
     public var id: String {
         key.id
@@ -87,7 +100,7 @@ extension SessionStore {
     public func sidebar() -> [SidebarEntry] {
         let channels = me?.channels ?? []
         let held = Set(channels.map(\.name))
-        let creating = asks ? pending.filter { $0.into == .channels && $0.made == nil && $0.failed?.tookNothing != true && !held.contains($0.text) } : []
+        let creating = asks ? pending.filter { $0.into == .channels && $0.made == nil && ($0.failed == nil || $0.mayBeTaken) && !held.contains($0.text) } : []
         return channels.map { .channel(SidebarChannel(id: $0.id, name: $0.name, unread: $0.unread ?? false, agentsPaused: $0.agentsPaused)) }
             + creating.map { .creating($0.clientID, name: $0.text, unconfirmed: $0.failed != nil) } + [.thisMac]
     }
@@ -98,7 +111,7 @@ extension SessionStore {
         if let id = outgoing.made { return .made(id) }
         guard let error = outgoing.failed else { return .underWay }
         let words = ChatWords.refusal(error) ?? error.description
-        return error.tookNothing ? .refused(words) : .unconfirmed(words)
+        return outgoing.mayBeTaken ? .unconfirmed(words) : .refused(words)
     }
 
     /// The screen of channel `id`, one of the person's; its rows' times are said as of `now`.
@@ -107,8 +120,9 @@ extension SessionStore {
         let named = { [self] (member: String) in name(of: member, in: id) ?? Self.someone }
         let starting = starting(in: id).map { post in
             let title = if case let .channel(_, title?) = post.into { title } else { post.text }
-            let detail = post.failed == nil ? ThreadWords.starting : ThreadWords.notStarted
-            return ThreadRowFacts(key: .starting(post.clientID), row: TwoLineRow(title: title, time: "", detail: detail))
+            let detail = post.failed == nil ? ThreadWords.starting : post.mayBeTaken ? ChannelWords.notConfirmed : ThreadWords.notStarted
+            let offer: ThreadRowFacts.Offer? = post.failed == nil ? nil : post.mayBeTaken ? .askAgain : .discard
+            return ThreadRowFacts(key: .starting(post.clientID), row: TwoLineRow(title: title, time: "", detail: detail), offer: offer)
         }
         let rows = threads[id].map { threads in
             starting + threads.map { thread in

@@ -194,6 +194,21 @@ extension SailError: CustomStringConvertible {
         }
     }
 
+    /// Whether, as the answer to a command sent again as it was under its client id, it says the server holds nothing made under
+    /// that id: a conflict, which the server finds only after it looked the client id up and found nothing (a channel's name
+    /// taken, `ChannelStore.createChannel`; `ThreadStore.createThread` has none before its lookup). Any other refusal (the
+    /// request's rate, the person's access or standing, which `createChannel` checks before its lookup and answers as a body
+    /// it does not take, the sign-in) says nothing of an earlier attempt.
+    public var settlesARetry: Bool {
+        if case let .refused(refusal) = self { refusal.code == .known(.conflict) } else { false }
+    }
+
+    /// Whether what it ended is worth asking again soon by itself: the server was not reached or failed, or it turned the
+    /// request away for its rate alone. A refusal in other words is the server's answer until something changes.
+    public var passes: Bool {
+        if case let .refused(refusal) = self { refusal.code == .known(.rateLimited) || refusal.code == .known(.internal) } else { !tookNothing }
+    }
+
     /// Whether only a newer Sail can read what the control plane sent.
     public var needsUpdate: Bool {
         if case .newerThanThisApp = self { true } else { false }

@@ -24,6 +24,24 @@ import SailAPI
 /// break failed, which stays as it was with its failure said. No event is applied to it and nothing is written from it, and the
 /// person's own row for what it will hold stays, until its read answers. After a break, what is held stays until its own read
 /// answers; only the lists no screen has open are let go, once the person is read.
+///
+/// The person's own row for a post, a new thread or a new channel stays until the server's object under its client id takes its
+/// place, once, by the command's answer, its event or a read, whichever comes first. One the server refused in words made nothing
+/// (``SailError/tookNothing``): it says why, and goes when the person lets it go. Any other failure may follow a command the
+/// server did, and from then the row may be the server's (``Outgoing/mayBeTaken``): it says not confirmed, never not sent, and is
+/// sent again only as it was, under its client id, which makes nothing twice (WIRE.md, principle 4). That holds through every
+/// later failure: a refusal of a retry for its rate or the person's access says nothing of the first attempt. It ends only when
+/// the server's object comes, when a retry meets a conflict, which the server finds only after finding nothing under the client
+/// id (``SailError/settlesARetry``), when the person leaves the channel a new thread was for (started or not, it is no longer
+/// theirs to see), or, for a post, when the person lets it go: its row goes, nothing more is sent, and the message, if the
+/// server has it, comes as any message does. A new thread or channel let go while it may be the server's, or on its way, is
+/// kept unattended instead, until a screen attends to it again (``attend(_:)``): sent again under its client id at once when it
+/// had failed, then by itself, one request at a time, while the stream is up and each failure is one that passes
+/// (``SailError/passes``: unreached, the server's own error, its rate): after the reconnect's waits and then twice the last
+/// each time, to ``resendCeiling``, or the wait a rate refusal asks when that is longer. A refusal in other words (not found,
+/// forbidden) ends the asking by itself: the row stays not confirmed, asked again at the next reconnect or by the person. An
+/// unattended thread that made nothing keeps its row and its words, not started, and an unattended channel, whose name is all
+/// its words, is let go.
 @MainActor
 public final class SessionStore {
     /// After `signedOut` (the server ended the sign-in) and `needsUpdate` (it speaks a newer wire) nothing more is asked.
@@ -38,11 +56,17 @@ public final class SessionStore {
         public let text: String
         public let into: Into
         public internal(set) var failed: SailError?
+        /// Whether the server may have taken it: from its first failure that does not say it took nothing, through every later
+        /// one but a refusal that settles a retry (the class's rule).
+        public internal(set) var mayBeTaken = false
         /// The channel the server made of a new channel, by its id, kept until its screen lets it go.
         public internal(set) var made: String?
-        /// A new channel whose outcome is not known, let go by its screen: the store sends it again under its client id until the
-        /// server answers it.
+        /// A new thread or channel on its way or whose outcome is not known, let go by its screen: the store sends it again under
+        /// its client id until the server answers it.
         public internal(set) var unattended = false
+        /// How many times it was asked again while unattended since the stream was last live: which of the reconnect's waits
+        /// comes before the next.
+        var resends = 0
 
         public enum Into: Equatable, Sendable {
             case thread(String, when: Delivery)
@@ -132,6 +156,8 @@ public final class SessionStore {
 
     /// The seconds without a byte after which the connection is taken as lost (WIRE.md section 4).
     static let silence = Duration.seconds(45)
+    /// The longest wait before an unattended create is asked again by itself.
+    static let resendCeiling = Duration.seconds(300)
     /// The page a list asks for: WIRE.md's default, said as the recorded examples ask it.
     static let page = 50
 
