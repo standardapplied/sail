@@ -127,6 +127,7 @@ final class ThreadTerminal: NSView {
             )
             pane.onSignIn = machine.onSignIn
             pane.onClose = { [weak self] (_: TerminalPane) in self?.again() }
+            pane.onOpenAgain = { [weak self] (_: TerminalPane) in self?.again() }
             pane.frame = bounds
             unsay()
             addSubview(pane)

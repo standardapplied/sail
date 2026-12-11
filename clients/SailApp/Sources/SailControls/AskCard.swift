@@ -74,7 +74,11 @@ public final class AskCard: NSView {
 
     /// Its words are aligned to the reading direction's start.
     override public var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
-        didSet { if userInterfaceLayoutDirection != oldValue { show() } }
+        didSet {
+            guard userInterfaceLayoutDirection != oldValue else { return }
+            choices.forEach { $0.userInterfaceLayoutDirection = userInterfaceLayoutDirection }
+            show()
+        }
     }
 
     /// Drawn as `state` says, where it stands: an ask answered or withdrawn on the server, or this
@@ -117,6 +121,7 @@ public final class AskCard: NSView {
                 + [ChoiceRow(label: nil, about: nil, multiple: one.multiSelect, ink: ink, alone: one.choices.isEmpty)]
             for (at, row) in rows.enumerated() {
                 let label = row.label, multiple = one.multiSelect
+                row.userInterfaceLayoutDirection = userInterfaceLayoutDirection
                 row.onChoose = { [weak self] in self?.change { $0.choose(label, in: index, multiple: multiple) } }
                 row.onWords = { [weak self] words in self?.change { $0.write(words, in: index, multiple: multiple) } }
                 parts.append((row, at == 0 ? AskCardMeasure.choicesGap : AskCardMeasure.choiceGap))

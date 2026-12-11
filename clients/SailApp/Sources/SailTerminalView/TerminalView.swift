@@ -309,9 +309,11 @@ public final class TerminalView: NSView {
         layoutGrid()
     }
 
-    /// A hidden view draws nothing and pauses its display link; shown, it draws its screen as it is.
+    /// A hidden view draws nothing, pauses its display link and gives up the keys, which no one sees it take; shown, it draws its
+    /// screen as it is.
     override public func viewDidHide() {
         super.viewDidHide()
+        if window?.firstResponder === self { window?.makeFirstResponder(nil) }
         pacer.pause()
         updateBlink()
     }

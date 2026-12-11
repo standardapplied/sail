@@ -250,7 +250,7 @@ package final class ThreadPane: NSView {
     /// The thread is marked read to its newest message while it is shown in a key window and that message is in sight; the store
     /// decides whether a mark goes (``SessionStore/read(thread:through:)``).
     private func markRead() {
-        guard let store, let screen, let newest = screen.newest, part == .conversation, !isHiddenOrHasHiddenAncestor, seen(window), conversation.newestInSight else { return }
+        guard let store, let screen, case .thread = showing, let newest = screen.newest, part == .conversation, !isHiddenOrHasHiddenAncestor, seen(window), conversation.newestInSight else { return }
         store.read(thread: screen.id, through: newest)
     }
 
@@ -263,7 +263,12 @@ package final class ThreadPane: NSView {
         self.part = part
         say(partSaid)
         showComputer()
-        if part == .terminal { computer?.terminal?.focus() }
+        warn(screen?.head == nil || part != .conversation ? nil : screen?.failed)
+        switch part {
+        case .terminal: computer?.terminal?.focus()
+        case .conversation: _ = focusComposer()
+        case .files: break
+        }
         markRead()
     }
 
@@ -375,6 +380,11 @@ package final class ThreadPane: NSView {
         composer.notice.isHidden ? "" : composer.notice.stringValue
     }
 
+    /// The composer's field holds the keys: it is the window's first responder, or the field editor of it.
+    package var composerHoldsKeys: Bool {
+        KeyHolder.isFirst(composer.field)
+    }
+
     /// The composer's field takes the keys; false where it cannot.
     package func focusComposer() -> Bool {
         !composer.isHidden && window?.makeFirstResponder(composer.field) == true
@@ -400,6 +410,8 @@ package final class ThreadPane: NSView {
         if let sent { store?.attend(sent) }
         part = .conversation
         endComputer()
+        screen = nil
+        warn(nil)
         header?.removeFromSuperview()
         let made = ThreadHeader(ThreadHeaderFacts(title: ChannelWords.newThread), look: look) { _ in }
         made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
@@ -556,7 +568,7 @@ package final class ThreadPane: NSView {
         addSubview(composer)
         wire()
         composer.text = text
-        if let screen { offer(screen) } else if isComposing { composed() }
+        if isComposing { composed() } else if let screen { offer(screen) }
         if held { window?.makeFirstResponder(composer.field) }
     }
 

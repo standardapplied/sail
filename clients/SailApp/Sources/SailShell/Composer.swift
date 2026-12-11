@@ -277,6 +277,12 @@ final class ComposerView: NSView {
         if !mode.button.isHidden { place(mode.button, at: leading) }
     }
 
+    /// Hidden, it gives up the keys: no one sees what is typed in it, or sent from it.
+    override func viewDidHide() {
+        super.viewDidHide()
+        if KeyHolder.isFirst(field) { window?.makeFirstResponder(nil) }
+    }
+
     @objc func sendPressed() {
         guard send.isEnabled else { return }
         let said = text

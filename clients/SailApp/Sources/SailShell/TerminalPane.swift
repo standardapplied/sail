@@ -43,6 +43,9 @@ public final class TerminalPane: NSView {
     var onSignIn: @MainActor () -> Void = {}
     /// Asked to close the pane, its session already over: Close on an ended or gone runner tab.
     var onClose: @MainActor (TerminalPane) -> Void = { _ in }
+    /// Asked to open the ended session again, as Open Again says: by default a new session in the same place; a pane whose place may
+    /// have changed under it asks its owner.
+    var onOpenAgain: @MainActor (TerminalPane) -> Void = { $0.openAgain() }
     /// Files dropped or pasted here are to be uploaded into its session: the tab's drops take them.
     var onDrop: @MainActor (DropRequest) -> Void = { _ in }
     /// A drop or a paste of files that is not sent, in words: the tab's strip says it.
@@ -320,7 +323,7 @@ public final class TerminalPane: NSView {
                 Task { await self?.tryAgain() }
             }
         }
-        if case .ended = session?.state.phase { openAgain() } else { reconnect() }
+        if case .ended = session?.state.phase { onOpenAgain(self) } else { reconnect() }
     }
 
     private func say(_ sentence: String) {
@@ -383,7 +386,7 @@ public final class TerminalPane: NSView {
     /// was away from the runner), Sign In where the sign-in lapsed, and nothing else.
     private func showEnded(_ end: SessionEnd) {
         if agent?.signIn == true { return showSignInEnded(end) }
-        let again: () -> Void = { [weak self] in MainActor.assumeIsolated { self?.openAgain() } }
+        let again: () -> Void = { [weak self] in MainActor.assumeIsolated { self.map { $0.onOpenAgain($0) } } }
         let signIn: () -> Void = { [weak self] in MainActor.assumeIsolated { self?.onSignIn() } }
         switch end {
         case .closed:
@@ -431,7 +434,7 @@ public final class TerminalPane: NSView {
         }
         switch said.offer {
         case .openANewOne:
-            banner.show(said.said, tone: .warning, button: "Open a New One", handler: { [weak self] in MainActor.assumeIsolated { self?.openAgain() } }, second: "Close", secondHandler: close)
+            banner.show(said.said, tone: .warning, button: "Open a New One", handler: { [weak self] in MainActor.assumeIsolated { self.map { $0.onOpenAgain($0) } } }, second: "Close", secondHandler: close)
         case .tryAgain:
             banner.show(said.said, tone: .warning, button: "Try Again", handler: { [weak self] in MainActor.assumeIsolated { self?.attachAgain() } }, second: "Close", secondHandler: close)
         case .close:

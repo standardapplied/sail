@@ -265,6 +265,12 @@ public final class SailTextField: NSView {
         needsDisplay = true
     }
 
+    /// Hidden, it gives up the keys, which no one sees it take.
+    override public func viewDidHide() {
+        super.viewDidHide()
+        if KeyHolder.isFirst(field) { window?.makeFirstResponder(nil) }
+    }
+
     override public func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
         keysWatch.watch(newWindow)

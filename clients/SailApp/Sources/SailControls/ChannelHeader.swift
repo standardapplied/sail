@@ -65,6 +65,17 @@ public final class ChannelHeader: NSView {
         NSSize(width: NSView.noIntrinsicMetric, height: ChannelHeaderMeasure.height)
     }
 
+    /// The members' list floats over the bar in a panel of its own: hidden, or out of its window, the bar lets it go.
+    override public func viewDidHide() {
+        super.viewDidHide()
+        members.picker.close()
+    }
+
+    override public func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { members.picker.close() }
+    }
+
     @objc private func pressNewThread(_: Any?) {
         onNewThread()
     }

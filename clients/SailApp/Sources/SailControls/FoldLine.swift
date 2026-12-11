@@ -77,7 +77,7 @@ package final class FoldLine: Fitted {
     }
 
     override package func hitTest(_ point: NSPoint) -> NSView? {
-        frame.contains(point) ? self : nil
+        !isHidden && frame.contains(point) ? self : nil
     }
 
     override package func resetCursorRects() {

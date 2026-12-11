@@ -79,7 +79,12 @@ package final class ThreadConversation: NSView {
         }
         self.lines = lines
         relayout(keeping: anchor)
-        if atTop { Task { [weak self] in self?.onTop() } }
+        if atTop {
+            Task { [weak self] in
+                guard let self, atTop else { return }
+                onTop()
+            }
+        }
     }
 
     /// What the agent has said so far drawn in its line alone, which comes, grows or goes; nothing else is made or measured again.
@@ -122,13 +127,19 @@ package final class ThreadConversation: NSView {
         document.addSubview(view)
     }
 
-    /// Every line made again in the look, where it is.
+    /// Every line made again in the look, where it is; an ask's card is painted in it, keeping what the person chose on it.
     private func relook() {
         scroll.look = look
-        views.values.forEach { $0.removeFromSuperview() }
-        (views, heights) = ([:], [:])
-        for line in lines { place(line, was: nil) }
-        relayout(keeping: pinned ? nil : firstInSight())
+        let anchor = pinned ? nil : firstInSight()
+        for (key, view) in views where !(view is AskCard) {
+            view.removeFromSuperview()
+            views[key] = nil
+        }
+        heights = [:]
+        for line in lines {
+            if let card = views[line.key] as? AskCard { card.look = look } else { place(line, was: nil) }
+        }
+        relayout(keeping: anchor)
     }
 
     override package var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {

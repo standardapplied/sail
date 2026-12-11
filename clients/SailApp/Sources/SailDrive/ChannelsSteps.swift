@@ -224,6 +224,20 @@ extension Driver {
             let says = await waitUntil(step.seconds ?? 10) { said() == count }
             return (says, "the members' button says \(said() ?? "nothing, as there is no header"); \(count) wanted")
         }
+        if let how = step.membersListLetGo {
+            guard let header = view.threads.header, await click(header.members.button), await waitUntil(step.seconds ?? 5, { header.members.picker.isOpen }) else {
+                return (false, "the members' list did not open")
+            }
+            let place = header.superview, siblings = place?.subviews ?? [], below = siblings.firstIndex(of: header).flatMap { $0 > 0 ? siblings[$0 - 1] : nil }
+            if how == "removed" { header.removeFromSuperview() } else { shell.select(.workspaces) }
+            let closed = await waitUntil(step.seconds ?? 5) { !header.members.picker.isOpen }
+            if how == "removed" {
+                place?.addSubview(header, positioned: below == nil ? .below : .above, relativeTo: below)
+            } else {
+                shell.select(.channels)
+            }
+            return (closed, "the members' list is \(closed ? "closed" : "still open") once the section is \(how)")
+        }
         return nil
     }
 
@@ -318,6 +332,28 @@ extension Driver {
             door.print(name, text)
             let shown = await waitUntil(step.seconds ?? 10) { pane.terminalShown?.terminal.visibleText.contains(text) == true }
             return (shown, "\(name) printed \(text.debugDescription); the terminal shows \(pane.terminalShown?.terminal.visibleText.suffix(80).debugDescription ?? "nothing")")
+        }
+        if let wanted = step.threadKeys {
+            guard let terminal = pane.terminalShown else { return (false, "the thread has no terminal, so \(wanted) would hold the keys by default") }
+            let holder = { () -> String in
+                if pane.composerHoldsKeys { return "composer" }
+                guard let view = KeyHolder.of(self.shell.window.firstResponder) as? NSView, view.isDescendant(of: terminal) else { return "neither" }
+                return "terminal"
+            }
+            let holds = await waitUntil(step.seconds ?? 5) { holder() == wanted }
+            return (holds, "the keys are with the \(holder()); the \(wanted) wanted, first responder \(String(describing: shell.window.firstResponder))")
+        }
+        if let wanted = step.threadTerminalTyped {
+            guard let door = GoldenDesk.door, let name = pane.terminalShown?.session?.state.session else { return (false, "the thread's terminal has no session on the runner's door") }
+            let typed = { String(decoding: door.typed(into: name), as: UTF8.self) }
+            let same = await waitUntil(step.seconds ?? 5) { typed() == wanted }
+            return (same, "\(name) was typed \(typed().debugDescription); \(wanted.debugDescription) wanted")
+        }
+        if let wanted = step.threadDraftHolds {
+            guard case let .thread(id) = pane.showing else { return (false, "no thread is open: \(pane.showing)") }
+            let draft = { pane.drafts[id] ?? "" }
+            let holds = await waitUntil(step.seconds ?? 5) { draft().hasSuffix(wanted) }
+            return (holds, "the thread's draft is \(draft().debugDescription); one ending \(wanted.debugDescription) wanted")
         }
         if let text = step.threadTerminalShows {
             let shown = await waitUntil(step.seconds ?? 10) { pane.terminalShown?.terminal.visibleText.contains(text) == true && pane.terminalShown?.attaches == 1 }

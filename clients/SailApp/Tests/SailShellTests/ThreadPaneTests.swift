@@ -235,6 +235,17 @@ import Testing
         #expect(card.buttons.allSatisfy(\.isHidden) && card.sentence.isHidden == false)
     }
 
+    /// A change of look paints an ask's card in it, the same card, rather than making it again, so nothing the person chose on it is lost.
+    @Test func aChangeOfLookPaintsAnAsksCardWhereItStands() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench, as: Self.ada, channel: Self.agents, page: "channel-threads-ask", members: ("channel-members-agents", "wire-next"))
+        try await Self.open(bench, Self.asking, thread: "thread-ask-open", messages: "thread-messages-ask", at: 23, Self.askOpen)
+        let card = try Self.view(bench, .message(Self.theAsk), as: AskCard.self), row = try Self.view(bench, .message("\(Self.asking).1"), as: MessageRow.self)
+        bench.view.look = .dark
+        #expect(try Self.view(bench, .message(Self.theAsk), as: AskCard.self) === card && card.look == .dark)
+        #expect(try Self.view(bench, .message("\(Self.asking).1"), as: MessageRow.self) !== row)
+    }
+
     /// An answer the server refuses says its words on the card, which stays open to answer again.
     @Test func aRefusedAnswerSaysItsWordsOnTheCard() async throws {
         let bench = try Bench()
@@ -327,7 +338,7 @@ import Testing
         let sent = try #require(pane.starting?.sent)
         #expect(bench.view.threads.said.first == "Launch" && pane.composer.send.isEnabled == false)
         bench.view.threads.list.choose(sent.rawValue)
-        #expect(bench.store.openThread == Wire.thread && pane.showing == .composing(channel: Wire.channel, sent: sent), "the row of a thread not started yet opened")
+        #expect(bench.store.openThread == nil && pane.showing == .composing(channel: Wire.channel, sent: sent), "the row of a thread not started yet is written, no thread open")
         let start = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
         #expect(try object(start.request.body)["title"] as? String == "Launch" && object(start.request.body)["text"] as? String == "Ready to ship.")
         start.answer(try Wire.answer("thread-created", seq: 9) { thread in
@@ -338,6 +349,66 @@ import Testing
         })
         _ = try await bench.asked("GET /v1/threads/t-new")
         #expect(bench.store.openThread == "t-new" && pane.showing == .thread("t-new") && pane.title.isHidden && bench.view.threads.said.first == "Launch")
+    }
+
+    /// New Thread lets go of the thread open, so its row is no longer the one chosen and can be chosen again.
+    @Test func aNewThreadWrittenLetsGoOfTheOpenThreadWhoseRowCanBeChosenAgain() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench)
+        try await Self.open(bench)
+        let list = bench.view.threads.list
+        #expect(list.chosen == Wire.thread)
+        try #require(bench.view.threads.header?.newThread).performClick(nil)
+        #expect(bench.store.openThread == nil && list.chosen == nil && bench.view.pane.starting == nil)
+        list.choose(Wire.thread)
+        #expect(bench.store.openThread == Wire.thread && list.chosen == Wire.thread, "the row could not be chosen")
+    }
+
+    /// The new thread's title, hidden once another thread is chosen, gives up the keys it held, which no one sees it take.
+    @Test func aNewThreadsTitleHoldsNoKeysOnceItIsHidden() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench)
+        try #require(bench.view.threads.header?.newThread).performClick(nil)
+        let pane = bench.view.pane
+        #expect(bench.window.makeFirstResponder(pane.title.field) && KeyHolder.isFirst(pane.title.field))
+        bench.view.threads.list.choose(Wire.thread)
+        #expect(pane.title.isHidden && !KeyHolder.isFirst(pane.title.field), "the hidden title holds the keys: \(String(describing: bench.window.firstResponder))")
+    }
+
+    /// The row of a thread not started, chosen over an open thread, lets the thread go and is the row chosen.
+    @Test func theRowOfAThreadNotStartedIsChosenOverTheOpenThread() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench)
+        let (sent, first) = try await Self.startLaunch(bench)
+        first.answer(try Self.slowDown())
+        await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
+        try await Self.open(bench)
+        bench.view.threads.list.choose(sent.rawValue)
+        #expect(bench.store.openThread == nil && bench.view.threads.list.chosen == sent.rawValue && bench.view.pane.starting?.sent == sent)
+        bench.view.threads.list.choose(Wire.thread)
+        #expect(bench.store.openThread == Wire.thread && bench.view.threads.list.chosen == Wire.thread)
+    }
+
+    /// A new thread written shows nothing of the thread before it: no banner over it, no read mark for it once the window is key, and
+    /// a composer made again in a new look is still the new thread's, its words locked while they are on their way.
+    @Test func aNewThreadWrittenKeepsNothingOfTheThreadBefore() async throws {
+        let bench = try Bench()
+        let stream = try await Self.launch(bench, as: Self.ada)
+        var key = false
+        bench.view.pane.seen = { _ in key }
+        try await Self.open(bench) { $0["last_read_seq"] = 1 }
+        try await Self.failRead(bench, stream)
+        let pane = bench.view.pane
+        #expect(pane.banner != nil)
+        try #require(bench.view.threads.header?.newThread).performClick(nil)
+        #expect(pane.banner == nil && pane.showing == .composing(channel: Wire.channel, sent: nil))
+        key = true
+        pane.cameIntoSight()
+        await Self.settle()
+        #expect(!bench.desk.requests.withLock { $0 }.contains { $0.hasSuffix(":read") }, "the thread before was marked read from a new thread")
+        _ = try await Self.startLaunch(bench)
+        bench.view.look = .dark
+        #expect(!pane.composer.field.isEditable && !pane.title.isEnabled, "the words on their way were unlocked")
     }
 
     /// The checklist and another thread listed; the checklist read, the other chosen and left unanswered, then the checklist
@@ -577,7 +648,7 @@ import Testing
         let discard = try Self.offer(bench, sent)
         #expect(discard.title == "Discard" && bench.view.threads.drawn[sent.rawValue]?.detail == "Not started")
         discard.run()
-        #expect(bench.store.pending.isEmpty && bench.view.threads.said.first != "Launch" && pane.showing == .thread(Wire.thread), "the thread open under it shows again")
+        #expect(bench.store.pending.isEmpty && bench.view.threads.said.first != "Launch" && pane.showing == .none && bench.store.openThread == nil, "the thread was let go when it was written")
     }
 
     /// The one thing the row of the thread sent as `sent` offers.
@@ -685,19 +756,31 @@ import Testing
         let stream = try await Self.launch(bench, as: Self.ada)
         try await Self.open(bench)
         let lines = bench.view.pane.conversation.lines
-        stream.writer.finish()
-        await bench.until { bench.store.connection == .reconnecting }
-        bench.store.reconnectNow()
-        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 7) { $0["person"] = ["id": Self.ada, "name": "Ada Lovelace"] })
-        try await bench.asked(ChannelsViewTests.threads).answer(try Wire.answer("channel-threads", seq: 7))
-        try await bench.asked(ChannelsViewTests.members).answer(try Wire.answer("channel-members", seq: 7))
-        try await bench.asked("GET /v1/threads/\(Wire.thread)").reply(.failure(.unreachable("gone")))
-        await bench.until { bench.store.failed[.thread(Wire.thread)] != nil }
+        try await Self.failRead(bench, stream)
         let banner = try #require(bench.view.pane.banner)
         bench.view.pane.composer.text = "Hello?"
         #expect(bench.view.pane.conversation.lines == lines && !bench.view.pane.conversation.isHidden && !bench.view.pane.composer.send.isEnabled)
         try #require(banner.action).performClick(nil)
         _ = try await bench.asked("GET /v1/threads/\(Wire.thread)")
+    }
+
+    /// The open thread's read asked again after the connection was lost, and failed: its rows are held. `Wire.thread` of `Wire.channel`,
+    /// read as Ada, unless `channel` and `thread` say another, which `page` and `members` answer the reads of.
+    static func failRead(
+        _ bench: Bench, _ stream: StreamDesk.Opened, channel: String = Wire.channel, thread: String = Wire.thread, page: String = "channel-threads",
+        members: (name: String, folder: String) = ("channel-members", "wire")
+    ) async throws {
+        stream.writer.finish()
+        await bench.until { bench.store.connection == .reconnecting }
+        bench.store.reconnectNow()
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 7) { me in
+            me["person"] = ["id": Self.ada, "name": "Ada Lovelace"]
+            me["channels"] = [["id": channel, "name": channel == Self.agents ? "agents" : "app", "agents_paused": false, "unread": true]]
+        })
+        try await bench.asked("GET /v1/channels/\(channel)/threads?limit=50").answer(try Wire.answer(page, seq: 7))
+        try await bench.asked("GET /v1/channels/\(channel)/members").answer(try Wire.answer(members.name, in: members.folder, seq: 7))
+        try await bench.asked("GET /v1/threads/\(thread)").reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.failed[.thread(thread)] != nil }
     }
 
     /// A change of look makes no composer that does not show: it is made in the new look when it next shows, with what was typed.

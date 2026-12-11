@@ -196,6 +196,15 @@ import Testing
         #expect(open.hitTest(NSPoint(x: 100, y: Double(open.steps[0].frame.midY))) !== opened, "a step's line under the work's takes its click")
     }
 
+    /// A line hidden takes no click: a press where it stood reaches what is under it.
+    @Test func aHiddenFoldLineTakesNoClick() throws {
+        let row = try Self.row(.steps(MessageFacts.Steps(count: 14, worked: 372)))
+        let line = try #require(row.fold), at = NSPoint(x: line.frame.midX, y: line.frame.midY)
+        #expect(line.hitTest(at) === line)
+        line.isHidden = true
+        #expect(line.hitTest(at) == nil)
+    }
+
     /// Right to left, folded work's line has its chevron at the right and its words end before it,
     /// aligned right; its steps stand from the right, indented.
     @Test func foldedWorkIsMirroredRightToLeft() throws {
@@ -324,6 +333,15 @@ import Testing
         #expect(card.choices[2].chosen && !card.choices[1].chosen && card.choices[2].field?.stringValue == "eu-north-1")
         answer.performClick(nil)
         #expect(answers.last == .answer(["Which region?": .own("eu-north-1"), "Which checks?": .chosen(["Unit", "Lint"])]))
+    }
+
+    /// Made again in another look, its choices stand in the direction of the card.
+    @Test func aCardMadeAgainInAnotherLookKeepsItsChoicesMirrored() throws {
+        let card = try Self.asking([Self.region])
+        card.userInterfaceLayoutDirection = .rightToLeft
+        #expect(card.choices.allSatisfy { $0.userInterfaceLayoutDirection == .rightToLeft })
+        card.look = .dark
+        #expect(card.choices.count == 3 && card.choices.allSatisfy { $0.userInterfaceLayoutDirection == .rightToLeft })
     }
 
     /// A question with no choices is the person's own words alone: no mark, no name, never on the

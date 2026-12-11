@@ -1151,6 +1151,9 @@ struct Step: Decodable {
     var addPeopleIs: [String]?
     /// The channel's members button counts so many people.
     var membersSay: String?
+    /// The members' list opened by a click, then let go of without one: `hidden`, the section hidden as another rail item hides it, or
+    /// `removed`, its header taken out of its place; the list is closed, and the section as it was.
+    var membersListLetGo: String?
     /// The open thread's part chosen on its header's switch: `conversation`, `terminal` or `files`.
     var threadPart: String?
     /// The thread pane says this in place of its part (``ThreadPane/stated``), "" for nothing.
@@ -1159,6 +1162,12 @@ struct Step: Decodable {
     var threadComposerSays: String?
     /// The thread's terminal attached to its session on the runner, which then prints this: the terminal shows it.
     var threadTerminalPrints: String?
+    /// The window's first responder is the thread's `composer`, its `terminal` (or a view in it), or `neither`, within `seconds`.
+    var threadKeys: String?
+    /// The bytes typed into the thread's terminal session, which the runner's door kept, are these within `seconds` ("" for none).
+    var threadTerminalTyped: String?
+    /// The open thread's draft, what is typed in its composer, ends with this within `seconds`.
+    var threadDraftHolds: String?
     /// The thread's terminal shows this, attached once in all.
     var threadTerminalShows: String?
 

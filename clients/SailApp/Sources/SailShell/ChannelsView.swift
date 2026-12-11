@@ -114,7 +114,10 @@ public final class ChannelsView: NSView {
                 pane.clear()
                 store?.open(thread: id)
             case let .starting(sent):
-                if let chosen, pane.starting?.sent != sent { pane.compose(in: chosen, sent: sent) }
+                guard let chosen, pane.starting?.sent != sent else { return }
+                pane.compose(in: chosen, sent: sent)
+                store?.closeThread()
+                threads.choose(chosenRow)
             }
         }
         threads.onOffer = { [weak self] sent, offer in
@@ -129,6 +132,8 @@ public final class ChannelsView: NSView {
         threads.onNewThread = { [weak self] in
             guard let self, let chosen else { return }
             pane.compose(in: chosen)
+            store?.closeThread()
+            threads.choose(chosenRow)
         }
         threads.onAddPeople = { [weak self] in self?.askAddPeople() }
         threads.onMore = { [weak self] in
@@ -201,7 +206,7 @@ public final class ChannelsView: NSView {
             if person == reopen.person { store.open(thread: reopen.thread) }
         }
         if !opened, !changed.isDisjoint(with: [.me, .threads, .connection]) { drawThreads() }
-        if changed.contains(.thread) { threads.choose(store?.openThread) }
+        if changed.contains(.thread) { threads.choose(chosenRow) }
         if changed.contains(.threads) { openTheStarted() }
         if !changed.isDisjoint(with: [.thread, .messages, .spoken, .connection]) || changed.isEmpty && pane.starting != nil { pane.changed(changed) }
         if !changed.isDisjoint(with: [.me, .threads, .connection]) { drawHeader() }
@@ -268,10 +273,15 @@ public final class ChannelsView: NSView {
         sidebar.show(store?.sidebar() ?? [.thisMac], chosen: chosen)
     }
 
+    /// The row chosen in the threads: the new thread written, else the thread open.
+    private var chosenRow: String? {
+        pane.starting?.sent.rawValue ?? store?.openThread
+    }
+
     /// The threads drawn again, their times said as of ``now``: what the section's timer does too.
     package func drawThreads() {
         draws.threads += 1
-        threads.show(body, chosen: store?.openThread)
+        threads.show(body, chosen: chosenRow)
     }
 
     /// The thread the person started opened, once the channel holds it.

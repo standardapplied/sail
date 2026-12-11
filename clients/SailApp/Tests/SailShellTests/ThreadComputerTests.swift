@@ -215,6 +215,72 @@ import Testing
         #expect(bench.window.firstResponder === terminal.pane?.terminal)
     }
 
+    /// A part not shown holds no keys, which no one would see it take: leaving Conversation for Files, its composer lets go of
+    /// them; leaving Terminal, the terminal does, and Conversation's composer takes them; the section hidden, or the thread let go
+    /// of, leaves them with neither.
+    @Test func aPartNotShownHoldsNoKeys() async throws {
+        let (bench, door, _, _) = try await Self.opened()
+        let pane = bench.view.pane, field = pane.composer.field
+        let terminal = try await Self.attached(bench, door), view = try #require(terminal.pane?.terminal)
+        #expect(bench.window.firstResponder === view)
+        try Self.step(bench, 1)
+        #expect(bench.window.firstResponder !== view, "Files left the keys with the hidden terminal")
+        try Self.step(bench, -2)
+        #expect(KeyHolder.isFirst(field), "Conversation took no keys, they are with \(String(describing: bench.window.firstResponder))")
+        try Self.step(bench, 2)
+        #expect(!KeyHolder.isFirst(field), "Files left the keys with the hidden composer")
+        try Self.step(bench, -1)
+        #expect(bench.window.firstResponder === view)
+        try Self.step(bench, -1)
+        #expect(KeyHolder.isFirst(field))
+        try Self.step(bench, 1)
+        #expect(!KeyHolder.isFirst(field) && bench.window.firstResponder === view)
+        bench.view.isHidden = true
+        #expect(bench.window.firstResponder !== view, "the hidden section left the keys with its terminal")
+        bench.view.isHidden = false
+        try Self.step(bench, -1)
+        #expect(KeyHolder.isFirst(field))
+        bench.view.isHidden = true
+        #expect(!KeyHolder.isFirst(field), "the hidden section left the keys with its composer")
+        bench.view.isHidden = false
+        #expect(pane.focusComposer())
+        pane.clear()
+        #expect(!KeyHolder.isFirst(field), "no thread left the keys with the hidden composer")
+    }
+
+    /// Open Again on the thread's terminal whose session ended asks the thread for a ticket as at first, to its workspace as it is
+    /// now, and makes a new pane, rather than opening again in the place it was first opened.
+    @Test func openAgainOnTheThreadsTerminalAsksTheThreadAsAtFirst() async throws {
+        let (bench, door, _, _) = try await Self.opened()
+        let terminal = try await Self.attached(bench, door), ended = try #require(terminal.pane)
+        let before = Self.requests(bench).filter { $0 == Self.ticket }.count
+        door.exit("app-new", saying: "The shell exited.")
+        #expect(await RunnerTabTests.until { ended.status.offers == ["Open Again"] }, "the pane offers \(ended.status.offers)")
+        #expect(ended.press("Open Again"))
+        let asked = try await bench.asked(Self.ticket)
+        #expect(String(decoding: asked.request.body ?? Data(), as: UTF8.self) == "{}", "it asked a ticket for the place it was opened in")
+        #expect(terminal.pane == nil && Self.requests(bench).filter { $0 == Self.ticket }.count - before == 1)
+        Self.answer(asked, at: door)
+        #expect(await RunnerTabTests.until { terminal.pane != nil && terminal.pane !== ended }, "no new pane")
+    }
+
+    /// The read failing over the rows held says so in a banner over the conversation only: not over Files or Terminal, and again
+    /// where the person returns to the conversation.
+    @Test func aFailedReadSaysItsBannerOverTheConversationOnly() async throws {
+        let (bench, _, stream, _) = try await Self.opened()
+        try await ThreadPaneTests.failRead(
+            bench, stream, channel: ThreadPaneTests.agents, thread: ThreadPaneTests.asking, page: "channel-threads-ask", members: ("channel-members-agents", "wire-next")
+        )
+        let pane = bench.view.pane
+        #expect(pane.banner != nil)
+        try Self.step(bench, 2)
+        #expect(pane.banner == nil, "the banner stayed over Files")
+        try Self.step(bench, -1)
+        #expect(pane.banner == nil)
+        try Self.step(bench, -1)
+        #expect(pane.banner != nil, "the banner did not come back")
+    }
+
     /// A terminal that lost its connection waits; the Mac reaching its network again has it ask the thread at once for a ticket
     /// to the session it holds, by the thread alone.
     @Test func reachingAgainHasAWaitingTerminalAskTheThreadForItsSession() async throws {
