@@ -113,7 +113,10 @@ sealed interface Gate {
   /** The route records the caller's own attention, about what it reads in scope. */
   record Attends() implements Gate {}
 
-  /** As {@link #MEMBERSHIP}, for a write: a credential whose role writes nothing is refused. */
+  /**
+   * As {@link #MEMBERSHIP}, for a write, and for a read of what only a writer can use (whom a
+   * member can add): a credential whose role writes nothing is refused.
+   */
   Gate MEMBERSHIP_WRITES = new MembershipWrites();
 
   /** The caller's own membership and restricted-thread participation decide, in the transaction. */

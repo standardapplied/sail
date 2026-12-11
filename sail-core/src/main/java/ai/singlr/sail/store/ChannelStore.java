@@ -535,8 +535,11 @@ public final class ChannelStore {
   }
 
   private static Person mapPerson(Sqlite.Row row) {
-    var displayName = row.text(2);
-    var name = Strings.isNotBlank(displayName) ? displayName : row.text(1);
-    return new Person(row.text(0), name);
+    return new Person(row.text(0), nameOf(row.text(2), row.text(1)));
+  }
+
+  /** What a person is called: their display name, or their handle when they have none. */
+  static String nameOf(String displayName, String handle) {
+    return Strings.isNotBlank(displayName) ? displayName : handle;
   }
 }

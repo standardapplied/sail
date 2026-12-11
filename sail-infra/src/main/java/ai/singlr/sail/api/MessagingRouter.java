@@ -8,6 +8,7 @@ package ai.singlr.sail.api;
 import ai.singlr.sail.api.RouteTable.Served;
 import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.store.ChannelCandidates;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.Created;
 import ai.singlr.sail.store.FdeStore;
@@ -53,6 +54,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       StreamLog streamLog,
       StreamHub hub,
       ChannelStore channels,
+      ChannelCandidates candidates,
       ThreadStore threads,
       ThreadMessages messages,
       ThreadAgents agents,
@@ -65,6 +67,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       Objects.requireNonNull(streamLog, "streamLog");
       Objects.requireNonNull(hub, "hub");
       Objects.requireNonNull(channels, "channels");
+      Objects.requireNonNull(candidates, "candidates");
       Objects.requireNonNull(threads, "threads");
       Objects.requireNonNull(messages, "messages");
       Objects.requireNonNull(agents, "agents");
@@ -86,6 +89,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
           log,
           hub,
           new ChannelStore(db, log),
+          new ChannelCandidates(db, log),
           new ThreadStore(db, log),
           new ThreadMessages(db, log),
           new ThreadAgents(db, log),
@@ -226,6 +230,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
         route(POST, "/v1/channels", writes, endpoints::createChannel),
         route(POST, CHANNEL + ":read", membership, endpoints::readChannel),
         route(GET, CHANNEL + "/members", membership, endpoints::members),
+        route(GET, CHANNEL + "/candidates", writes, endpoints::candidates),
         route(POST, CHANNEL + "/members", writes, endpoints::addMember),
         route(DELETE, CHANNEL + "/members/{id}", writes, endpoints::removeMember),
         route(GET, CHANNEL + "/threads", membership, endpoints::threads),

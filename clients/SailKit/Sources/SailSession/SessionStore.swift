@@ -16,9 +16,10 @@ import SailAPI
 /// below it, heard later, does not take back there; a channel's `unread`, the only part of a channel a command sets, likewise; a
 /// message, which never changes but by `message.changed`, replaced by its id. A piece the answer did not reach keeps no floor, so
 /// the events below the answer still mend it. A read that replaces a piece, taken before such an answer, keeps what the answer
-/// placed there: the thread it placed whole, and the channel's `unread`. So an answer's floor never outlives what it protects. A
-/// channel read is kept as a cursor of the channel's, until what is held is let go: a read taken before it, and an event heard
-/// after it, are read as far as it reaches, and a thread such a read holds unread past it is read again, once a rise.
+/// placed there: the thread it placed whole, a member it placed, and the channel's `unread`. So an answer's floor never outlives
+/// what it protects. A channel read is kept as a cursor of the channel's, until what is held is let go: a read taken before it,
+/// and an event heard after it, are read as far as it reaches, and a thread such a read holds unread past it is read again, once
+/// a rise.
 ///
 /// A piece may be held at no cursor: a thread seen before, shown again at once when it is opened, and a piece whose read again after a
 /// break failed, which stays as it was with its failure said. No event is applied to it and nothing is written from it, and the
@@ -42,6 +43,12 @@ import SailAPI
 /// forbidden) ends the asking by itself: the row stays not confirmed, asked again at the next reconnect or by the person. An
 /// unattended thread that made nothing keeps its row and its words, not started, and an unattended channel, whose name is all
 /// its words, is let go.
+///
+/// A person added to a channel is sent with no client id: the server adds whoever the id names, again if they have left since. So
+/// an add is sent again only when the person asks, never unattended and never by the store. One that may be the server's stays
+/// so through every later refusal, a conflict too, which here says nothing of an earlier send; it is done when the channel's
+/// members hold the person, by its answer, an event or a read (``settleAdds(to:)``), and it goes when its screen lets it go, on
+/// its way too, or when the person leaves the channel: the members say what came of it.
 @MainActor
 public final class SessionStore {
     /// After `signedOut` (the server ended the sign-in) and `needsUpdate` (it speaks a newer wire) nothing more is asked.
@@ -49,8 +56,8 @@ public final class SessionStore {
         case connecting, live, reconnecting, stopped, signedOut, needsUpdate
     }
 
-    /// A message the person posted, a thread they started, or a channel they created, named `text`, that the server has not answered
-    /// yet, or did not take.
+    /// A message the person posted, a thread they started, a channel they created, named `text`, or a person they added to a
+    /// channel, by the person's id in `text`, that the server has not answered yet, or did not take.
     public struct Outgoing: Equatable, Sendable {
         public let clientID: ClientID
         public let text: String
@@ -59,7 +66,7 @@ public final class SessionStore {
         /// Whether the server may have taken it: from its first failure that does not say it took nothing, through every later
         /// one but a refusal that settles a retry (the class's rule).
         public internal(set) var mayBeTaken = false
-        /// The channel the server made of a new channel, by its id, kept until its screen lets it go.
+        /// What the server made of a new channel or an added person, by its id, kept until its screen lets it go.
         public internal(set) var made: String?
         /// A new thread or channel on its way or whose outcome is not known, let go by its screen: the store sends it again under
         /// its client id until the server answers it.
@@ -68,10 +75,13 @@ public final class SessionStore {
         /// comes before the next.
         var resends = 0
 
+        /// A thread a message is posted in; a channel a thread is started in; the person's channels, for a new one; or a channel a
+        /// person is added to.
         public enum Into: Equatable, Sendable {
             case thread(String, when: Delivery)
             case channel(String, title: String?)
             case channels
+            case member(String)
         }
     }
 
@@ -117,9 +127,16 @@ public final class SessionStore {
     }
 
     /// An object a command's answer placed, by the piece it placed it in: the person's channels (a channel's `unread`), a list's
-    /// row, or the open thread.
+    /// row, a member of a channel's list, or the open thread.
     enum Placed: Hashable {
-        case me(String), list(String), thread(String)
+        case me(String), list(String), member(String, String), thread(String)
+    }
+
+    /// The people who can be added to a channel, as Add People holds them: being read, read, or why they could not be.
+    public enum Roster: Equatable, Sendable {
+        case reading
+        case read([Candidate])
+        case failed(SailError)
     }
 
     public internal(set) var me: Me?
@@ -132,7 +149,11 @@ public final class SessionStore {
     public internal(set) var thread: ChannelThread?
     /// The open thread's messages, oldest first.
     public internal(set) var messages: [ChannelMessage] = []
-    /// Every post, new thread and new channel not answered yet, in the order made, whichever thread or channel shows.
+    /// The people who can be added to the channel Add People shows, held only while it shows (``readCandidates(of:)``).
+    public internal(set) var candidates: (channel: String, list: Roster)?
+    /// How many reads of them were asked: only the last one's answer is held.
+    var candidatesAsked = 0
+    /// Every post, new thread, new channel and added person not answered yet, in the order made, whichever thread or channel shows.
     public internal(set) var pending: [Outgoing] = []
     /// The decision of each ask whose answer is on its way.
     public internal(set) var answering: [String: ChatDecision] = [:]
@@ -440,7 +461,9 @@ public final class SessionStore {
         let read = page.threads.filter { row in !placed.contains { $0.id == row.id } }.map { $0.read(upTo: readTo[channel]) }
         reread(read, of: channel, at: at)
         threads[channel] = (placed + read).sorted(by: Self.newest)
-        members[channel] = list.members
+        members[channel] = (listsAt[channel] == nil ? [] : members[channel] ?? []).filter { answered(.member(channel, $0.id), after: at) }
+            .reduce(list.members) { $0.placing($1) }
+        settleAdds(to: channel)
         next[channel] = page.next
         listsAt[channel] = at
         pending.removeAll { outgoing in page.threads.contains { $0.clientID == outgoing.clientID } }

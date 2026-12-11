@@ -145,6 +145,29 @@ public struct MemberList: Codable, Equatable, Sendable {
     }
 }
 
+/// A person who can be added to a channel: the id an add takes, the name their member would have, and their handle, which tells two
+/// people of one name apart.
+public struct Candidate: Codable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let handle: String
+
+    public init(id: String, name: String, handle: String) {
+        self.id = id
+        self.name = name
+        self.handle = handle
+    }
+}
+
+/// The people the caller can add to a channel, by their ids: true when it was read, and kept true by nothing.
+public struct CandidateList: Codable, Equatable, Sendable {
+    public let candidates: [Candidate]
+
+    public init(candidates: [Candidate]) {
+        self.candidates = candidates
+    }
+}
+
 extension Route {
     package static let me = ["v1", "me"]
     package static let channels = ["v1", "channels"]
@@ -200,6 +223,13 @@ extension Endpoint where Response == Channel {
 extension Endpoint where Response == MemberList {
     public static func members(channel id: String) -> Self {
         Self(.get, Route.members(channel: id))
+    }
+}
+
+extension Endpoint where Response == CandidateList {
+    /// Whom the caller can add to the channel: read by whoever may add a member, and no one else.
+    public static func candidates(channel id: String) -> Self {
+        Self(.get, Route.channel(id) + ["candidates"])
     }
 }
 

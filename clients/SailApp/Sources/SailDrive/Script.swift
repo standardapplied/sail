@@ -1139,6 +1139,18 @@ struct Step: Decodable {
     /// New Channel says each of these facts within `seconds`: "Create on" or "Create off", "Creating", "the name <name>", "the name
     /// off", "says <words>" for what is said under the name, "help <words>"; "closed" once it is not up.
     var newChannelIs: [String]?
+    /// The channel's members button clicked and Add People, the last row of the list it opens, clicked: its sheet is up.
+    var addPeopleOpen: Bool?
+    /// Add People's filter clicked and this typed into it, in place of what it held.
+    var addPeopleType: String?
+    /// The button of this title on Add People clicked: Add, Cancel, or Try Again in its list's place.
+    var addPeopleClick: String?
+    /// Add People says each of these facts within `seconds`: "Add on" or "Add off", "Adding", "the filter <words>", "the filter
+    /// off", "reading", "lists <names, in order>", "chosen <name>", "states <words>" for what its list's place says in place of
+    /// rows, "says <words>" for what is said under the filter, "help <words>"; "closed" once it is not up.
+    var addPeopleIs: [String]?
+    /// The channel's members button counts so many people.
+    var membersSay: String?
     /// The open thread's part chosen on its header's switch: `conversation`, `terminal` or `files`.
     var threadPart: String?
     /// The thread pane says this in place of its part (``ThreadPane/stated``), "" for nothing.
@@ -1159,7 +1171,8 @@ struct Step: Decodable {
         var folder: String?
         var upTo: Int?
         var fields: [String: Int]?
-        /// Words of the answer given anew, by their path, its keys joined by dots (`error.message`).
+        /// Words of the answer given anew, by their path, its keys and its lists' places joined by dots (`error.message`,
+        /// `candidates.0.name`).
         var texts: [String: String]?
         var seq: Int?
     }

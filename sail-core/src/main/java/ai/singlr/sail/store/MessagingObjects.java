@@ -12,7 +12,7 @@ import java.util.Map;
 
 /**
  * The one encoding of each messaging object: what an HTTP answer and a {@link StreamLog} event both
- * tell of a channel, a member, a thread and a message.
+ * tell of a channel, a member, a candidate, a thread and a message.
  */
 public final class MessagingObjects {
 
@@ -47,6 +47,14 @@ public final class MessagingObjects {
       map.put("harness", member.id());
     }
     map.put("left", member.left());
+    return map;
+  }
+
+  public static Map<String, Object> candidateObject(ChannelCandidates.Candidate candidate) {
+    var map = new LinkedHashMap<String, Object>();
+    map.put("id", candidate.id());
+    map.put("name", candidate.name());
+    map.put("handle", candidate.handle());
     return map;
   }
 

@@ -78,4 +78,34 @@ import Testing
         #expect(!closed.creates && !closed.editable && closed.help == "Signed out" && closed.error == nil)
         #expect(ChannelRow(name: "design", pending: true, unconfirmed: true).note == "Not confirmed" && ChannelRow(name: "design", pending: true).note == nil)
     }
+
+    /// Add People lists who can be added by name, those of one name by id, kept to the filter over names and handles whatever its
+    /// case and accents; its place says why it lists no one; Add is offered only for a person chosen among those listed, and after an
+    /// outcome not known; and under the filter it says the refusal, that the outcome is not known, or the connection's word.
+    @Test func addPeopleAddsOnlyAPersonChosenAmongThoseListed() {
+        let zoe = Candidate(id: "3", name: "Zoë", handle: "zed"), ann = Candidate(id: "2", name: "ann", handle: "anna"), bob = Candidate(id: "1", name: "Bob", handle: "robert")
+        let twin = Candidate(id: "0", name: "Bob", handle: "bobby"), people = AddPeopleFacts.People.read([zoe, ann, bob, twin])
+        #expect(AddPeopleFacts(people: people).listed == [ann, twin, bob, zoe] && AddPeopleFacts(people: people).place == .rows)
+        #expect(AddPeopleFacts(people: people, filter: "ZOE").listed == [zoe] && AddPeopleFacts(people: people, filter: " rob ").listed == [bob])
+        #expect(AddPeopleFacts(people: people, filter: "bob").listed == [twin, bob] && AddPeopleFacts(people: people, filter: "q").listed.isEmpty)
+        #expect(AddPeopleFacts(people: people, filter: "q").place == .said("No one matches.") && AddPeopleFacts(people: .read([])).place == .said("Everyone is already here."))
+        #expect(AddPeopleFacts(people: .reading).place == .reading && AddPeopleFacts(people: .reading).listed.isEmpty && !AddPeopleFacts(people: .reading, chosen: "1").adds)
+        #expect(AddPeopleFacts(people: .failed("gone", again: "Try Again")).place == .failed("gone", again: "Try Again"))
+        let none = AddPeopleFacts(people: people), chosen = AddPeopleFacts(people: people, chosen: "1")
+        #expect(!none.adds && none.editable && none.error == nil && none.remedy == nil && none.help == nil)
+        #expect(chosen.adds && chosen.editable && !AddPeopleFacts(people: people, filter: "zo", chosen: "1").adds, "one the filter hides is not added")
+        let adding = AddPeopleFacts(people: people, chosen: "1", stage: .adding)
+        #expect(!adding.adds && !adding.editable && adding.error == nil)
+        let refused = AddPeopleFacts(people: people, chosen: "1", stage: .refused("Channel not found."))
+        #expect(refused.adds && refused.editable && refused.error == "Channel not found." && refused.remedy == nil)
+        let unsure = AddPeopleFacts(people: people, chosen: "1", stage: .refused("Channel not found."), unsure: true)
+        #expect(unsure.adds && unsure.error == "Channel not found." && unsure.remedy == "Not known whether an earlier try added them.")
+        #expect(AddPeopleFacts(people: people, chosen: "1", unsure: true).remedy == nil)
+        let unknown = AddPeopleFacts(people: people, chosen: "1", stage: .unconfirmed)
+        #expect(unknown.adds && !unknown.editable && unknown.error == "Not known whether they were added." && unknown.remedy == "Add asks again.")
+        #expect(AddPeopleFacts(people: .read([]), stage: .unconfirmed).adds, "asked again though the person is listed no more")
+        let closed = AddPeopleFacts(people: people, chosen: "1", stage: .unconfirmed, closed: "Signed out")
+        #expect(!closed.adds && !closed.editable && closed.help == "Signed out")
+        #expect(ChannelWords.addPeople == "Add People" && ChannelWords.add == "Add" && ChannelWords.adding == "Adding" && ChannelWords.filter == "Filter")
+    }
 }

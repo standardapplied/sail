@@ -93,6 +93,12 @@ class WireGoldensTest {
       var channelId = ch.get("id").toString();
 
       recorder.record(
+          "channel-candidates",
+          "GET",
+          "/v1/channels/" + channelId + "/candidates",
+          ada.token(),
+          null);
+      recorder.record(
           "channel-member-added",
           "POST",
           "/v1/channels/" + channelId + "/members",

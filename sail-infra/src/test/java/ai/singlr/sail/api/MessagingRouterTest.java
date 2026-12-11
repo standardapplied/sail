@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.config.YamlUtil;
 import java.net.http.HttpResponse;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -19,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -344,6 +346,9 @@ class MessagingRouterTest {
     assertEquals(403, forbidden.statusCode());
     assertEquals("forbidden", errorCode(forbidden));
     assertEquals("This credential acts for no person.", errorMessage(forbidden));
+    var noOne = fixture.send("GET", "/v1/channels/any/candidates", machine, null);
+    assertEquals(403, noOne.statusCode());
+    assertEquals("This credential acts for no person.", errorMessage(noOne));
 
     var chId =
         YamlUtil.parseMap(
@@ -599,6 +604,7 @@ class MessagingRouterTest {
                 "/v1/channels/" + channel + "/members",
                 viewer.token(),
                 Map.of("id", ada.id())),
+            fixture.send("GET", "/v1/channels/" + channel + "/candidates", viewer.token(), null),
             fixture.send(
                 "DELETE", "/v1/channels/" + channel + "/members/" + ada.id(), viewer.token(), null),
             fixture.send(
@@ -650,6 +656,68 @@ class MessagingRouterTest {
       var refused = fixture.sendRaw("POST", "/v1/channels", ada.token(), "application/json", body);
       assertEquals(422, refused.statusCode(), body + " " + refused.body());
     }
+  }
+
+  @Test
+  void candidatesAreReadByWhoeverMayAddAndNameOnlyWhomTheRosterListsThem() throws Exception {
+    var channel =
+        "/v1/channels/"
+            + YamlUtil.parseMap(
+                    fixture
+                        .send(
+                            "POST",
+                            "/v1/channels",
+                            ada.token(),
+                            Map.of("client_id", "c", "name", "who"))
+                        .body())
+                .get("id");
+    var candidates = channel + "/candidates";
+
+    var listed = fixture.send("GET", candidates, ada.token(), null);
+    assertEquals(200, listed.statusCode(), listed.body());
+    assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(listed));
+    var expected =
+        Stream.of(
+                Map.<String, Object>of("id", bob.id(), "name", "bob", "handle", "bob"),
+                Map.<String, Object>of("id", admin.id(), "name", "Boss Admin", "handle", "boss"))
+            .sorted(Comparator.comparing(person -> person.get("id").toString()))
+            .toList();
+    assertEquals(
+        Map.of("schema_version", 1, "candidates", expected), YamlUtil.parseMap(listed.body()));
+
+    var stranger = fixture.send("GET", candidates, bob.token(), null);
+    assertEquals(404, stranger.statusCode());
+    assertEquals("Channel not found.", errorMessage(stranger));
+    assertEquals(
+        404, fixture.send("GET", candidates, admin.token(), null).statusCode(), "no admin bypass");
+    assertEquals(422, fixture.send("GET", candidates + "?limit=5", ada.token(), null).statusCode());
+
+    fixture.db().execute("UPDATE fdes SET status = 'disabled' WHERE id = ?", admin.id());
+    assertEquals(
+        Map.of(
+            "schema_version",
+            1,
+            "candidates",
+            List.of(Map.of("id", bob.id(), "name", "bob", "handle", "bob"))),
+        YamlUtil.parseMap(fixture.send("GET", candidates, ada.token(), null).body()),
+        "a disabled person is not listed");
+    fixture.db().execute("UPDATE fdes SET status = 'active' WHERE id = ?", admin.id());
+
+    fixture.send("POST", channel + "/members", ada.token(), Map.of("id", bob.id()));
+    fixture.fdes().restrict("bob");
+    assertEquals(
+        Map.of("schema_version", 1, "candidates", List.of()),
+        YamlUtil.parseMap(fixture.send("GET", candidates, bob.token(), null).body()),
+        "a person scoped to no project is listed no one, as the roster lists them no one");
+    fixture.fdes().grant("bob", "apollo");
+    assertEquals(
+        Map.of(
+            "schema_version",
+            1,
+            "candidates",
+            List.of(Map.of("id", admin.id(), "name", "Boss Admin", "handle", "boss"))),
+        YamlUtil.parseMap(fixture.send("GET", candidates, bob.token(), null).body()),
+        "and then only those who can touch a project they hold");
   }
 
   @Test
@@ -754,6 +822,7 @@ class MessagingRouterTest {
     positioned(asked, "POST", inChannel + "/members", members, ada, Map.of("id", bob.id()));
     positioned(asked, "GET", "/v1/me", "/v1/me", bob, null);
     positioned(asked, "GET", inChannel + "/members", members, bob, null);
+    positioned(asked, "GET", inChannel + "/candidates", channel + "/candidates", bob, null);
     var thread =
         "/v1/threads/"
             + positioned(
@@ -1162,6 +1231,7 @@ class MessagingRouterTest {
         List.of(
             fixture.send("POST", "/v1/channels/" + channelId + ":read", token, upToNow()),
             fixture.send("GET", "/v1/channels/" + channelId + "/members", token, null),
+            fixture.send("GET", "/v1/channels/" + channelId + "/candidates", token, null),
             fixture.send(
                 "POST", "/v1/channels/" + channelId + "/members", token, Map.of("id", ada.id())),
             fixture.send(

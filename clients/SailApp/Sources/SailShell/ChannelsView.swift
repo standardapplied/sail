@@ -16,7 +16,9 @@ import SailSession
 /// New Thread writes a new thread in the thread's place, and opens it once the channel holds it; the row of one not started yet
 /// writes it there again, and offers Ask Again while it may be started, or Discard once it was not;
 /// New Channel, at the sidebar's head, asks for a channel's name (``NewChannelSheet``), and opens the
-/// channel the server made once the person's channels hold it.
+/// channel the server made once the person's channels hold it. Add People, at the end of the header's
+/// members, asks who to add to the channel shown (``AddPeopleSheet``), which ends when another channel
+/// is chosen or its channel is no longer the person's.
 /// The rows' times are said again every ``Look/Timing/ages`` while the section is shown and in its
 /// window. Its three columns are laid by arithmetic (``columns(_:sidebar:)``), so the threads and
 /// the thread keep their least widths at the window's least size.
@@ -41,6 +43,7 @@ public final class ChannelsView: NSView {
             guard store !== oldValue else { return }
             oldValue?.onChange = { _ in }
             newChannel?.withdraw()
+            addPeople?.withdraw()
             made = nil
             reopen = oldValue.flatMap { old in old.openThread.map { (person: old.me?.person.id, thread: $0) } }
             store?.onChange = { [weak self] changed in self?.changed(changed) }
@@ -54,6 +57,8 @@ public final class ChannelsView: NSView {
     private var reopen: (person: String?, thread: String)?
     /// New Channel, while it asks.
     package private(set) var newChannel: NewChannelSheet?
+    /// Add People, while it asks.
+    package private(set) var addPeople: AddPeopleSheet?
     /// The channel the person made, chosen whenever their channels hold it and it is not chosen (a read of the person older than
     /// it lets it go a moment), until the person chooses a channel themself.
     private var made: String?
@@ -125,6 +130,7 @@ public final class ChannelsView: NSView {
             guard let self, let chosen else { return }
             pane.compose(in: chosen)
         }
+        threads.onAddPeople = { [weak self] in self?.askAddPeople() }
         threads.onMore = { [weak self] in
             guard let self, let store, let chosen else { return }
             if store.failed[.channel(chosen)] != nil { store.retry(.channel(chosen)) } else { store.more(channel: chosen) }
@@ -199,6 +205,9 @@ public final class ChannelsView: NSView {
         if changed.contains(.threads) { openTheStarted() }
         if !changed.isDisjoint(with: [.thread, .messages, .spoken, .connection]) || changed.isEmpty && pane.starting != nil { pane.changed(changed) }
         if !changed.isDisjoint(with: [.me, .threads, .connection]) { drawHeader() }
+        if let addPeople, !changed.isDisjoint(with: [.me, .threads, .connection]) {
+            if addPeople.channel == chosen { addPeople.show() } else { addPeople.withdraw() }
+        }
     }
 
     /// The channel chosen this launch, else the first, opened while the section shows: whether it
@@ -239,6 +248,15 @@ public final class ChannelsView: NSView {
         asking.ask(on: window)
     }
 
+    /// Add People asked over the section's window for the channel shown, once at a time, while the store asks the server.
+    private func askAddPeople() {
+        guard addPeople == nil, newChannel == nil, let store, store.asks, let chosen, let window else { return }
+        let asking = AddPeopleSheet(store: store, channel: chosen, look: look, titleFont: titleFont, mono: mono)
+        asking.onEnd = { [weak self] in self?.addPeople = nil }
+        addPeople = asking
+        asking.ask(on: window)
+    }
+
     /// The channel the person made chosen, while their channels hold it and it is not.
     private func openTheMade() {
         guard let made, chosen != made, store?.me?.channels.contains(where: { $0.id == made }) == true else { return }
@@ -267,7 +285,10 @@ public final class ChannelsView: NSView {
         draws.header += 1
         guard let store, let chosen, let me = store.me, let channel = me.channels.first(where: { $0.id == chosen }) else { return threads.show(nil) }
         let members = store.members[chosen].map { ChannelMembers($0, me: me.person.id) { store.name(of: $0, in: chosen) ?? SessionStore.someone } } ?? .unknown
-        threads.show(ThreadsPane.Head(id: chosen, name: channel.name, members: members, connection: ChannelConnection(store.connection), starts: store.asks))
+        let head = ThreadsPane.Head(
+            id: chosen, name: channel.name, members: members, connection: ChannelConnection(store.connection), starts: store.asks, adds: store.asks && members.known
+        )
+        threads.show(head)
     }
 
     /// What the threads' place shows: the sign-in the server ended, the person's read failed or
@@ -283,6 +304,8 @@ public final class ChannelsView: NSView {
 
     private func relook() {
         newChannel?.sheet.look = look
+        addPeople?.sheet.look = look
+        addPeople?.people.look = look
         sidebar.look = look
         threads.look = look
         pane.look = look
@@ -302,10 +325,7 @@ public final class ChannelsView: NSView {
 
     /// `state` centred in `place`, as wide as a card and no wider than the place less its sides.
     static func centre(_ state: EmptyState, in place: NSRect) {
-        let width = max(min(WorkspacesView.cardWidth, Double(place.width) - 2 * Look.Space.l), 0)
-        state.setFrameSize(NSSize(width: width, height: Double(state.frame.height)))
-        let height = Double(state.intrinsicContentSize.height)
-        state.frame = NSRect(x: Double(place.midX) - width / 2, y: max(Double(place.midY) - height / 2, Double(place.minY)), width: width, height: height)
+        state.centre(in: place, widest: WorkspacesView.cardWidth)
     }
 
     override public func layout() {

@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.store.ChannelCandidates;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.Created;
 import ai.singlr.sail.store.MessagingObjects;
@@ -51,6 +52,14 @@ final class MessagingViews {
   static ApiResponse members(Positioned<List<ChannelStore.Member>> positioned) {
     return positioned(
         Map.of("members", positioned.value().stream().map(MessagingObjects::memberObject).toList()),
+        positioned.seq());
+  }
+
+  static ApiResponse candidates(Positioned<List<ChannelCandidates.Candidate>> positioned) {
+    return positioned(
+        Map.of(
+            "candidates",
+            positioned.value().stream().map(MessagingObjects::candidateObject).toList()),
         positioned.seq());
   }
 

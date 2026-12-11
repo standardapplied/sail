@@ -6391,7 +6391,12 @@ the caller was never a member, has left, or is not a participant.
 Every route declares a gate (`RouteGateSweepTest`): `Gate.MEMBERSHIP` for a read and for marking
 read, which is the caller's own state; `Gate.MEMBERSHIP_WRITES` for everything else, which first
 refuses a credential whose role writes nothing (`403 read_only_credential`), as every other door
-does. The router finds the person the credential acts for as the preferences do
+does. One read declares the writes' gate: `GET /v1/channels/{c}/candidates` lists whom the caller
+can add, so who reads it is exactly who may add a member, by the add's own gate and the add's own
+membership check, and by nothing else. It is also the one call that reads a scope: the roster it
+lists from is the roster as the caller may read it (`FdeStore.visibleTo` in `Access.audience`'s
+scope, the rule `GET /v1/fdes` lists by), so it names no one the caller could not already list.
+Membership itself is still decided by `MessagingAccess` alone. The router finds the person the credential acts for as the preferences do
 (`Access.attendee`); a credential that acts for no person is refused with `403`.
 
 ### The calls
@@ -6423,6 +6428,7 @@ whose thread carries `activity` (`channel-threads`, `thread-created`, `thread-pa
 | `POST /v1/channels` `{client_id, name}` | `201` the channel; the creator is its first member |
 | `POST /v1/channels/{c}:read` `{up_to}` | the channel, with `read_up_to`; everything the caller sees in it that was told at or before the stream position `up_to` is read, and nothing told after, stored as one mark (`read_through`) that only rises: what the person had seen when they read it, so a read sent late or after one that named a later position reads no more. `up_to` is required (`422` when missing, not an integer, below 1, or past where the stream stands). A read at or below the mark, or of a channel that holds nothing unread, writes nothing and answers the channel as it is. `unread` is true when something told after `up_to` is unread |
 | `GET` · `POST {id}` · `DELETE …/{id}` `/v1/channels/{c}/members` | the members, those who left included (`left`), followed by one `kind: "agent"` member (`harness: <id>`, `left: false`) for each agent the channel offers; `201` the member; `204`. Any member adds a person; a person removes themself and only the channel's creator removes someone else (`403`), until channels have admins. A removal marks, never deletes; the last member cannot leave (`409`) |
+| `GET /v1/channels/{c}/candidates` | `{candidates: [{id, name, handle}]}`: the people the caller can add, by `id`, at most `MessagingLimits.CANDIDATES_MAX` (1,000), the first by id (no page; a query is refused `422`). Active people of the roster as the caller may read it (`FdeStore.visibleTo`, in the scope `Access.audience` gives the caller: everyone for a person whose projects are not restricted, else those who can touch a project they hold, as `GET /v1/fdes`) who are not members now: one who left is listed again; a disabled person and the caller are not; an agent never. One snapshot: the caller's membership, the position, the channel's active member ids by its key, the caller's roster row, the roster (`ChannelCandidates.of`) |
 | `GET /v1/channels/{c}/threads?before=&limit=` | a page, newest activity first, and `next` when there is more |
 | `POST /v1/channels/{c}/threads` `{client_id, title?, text, visibility?, mentions?}` | `201` the thread, with `channel: {id, unread}` as a post answers it; it, its first message and any agent joined by a mention are one transaction |
 | `POST {id}` · `DELETE …/{id}` `/v1/threads/{t}/participants` | the thread; its owner cannot be removed (`409`) |
@@ -6447,7 +6453,8 @@ the header). A create sent again with the same `client_id` and the same body ans
 `200` with the same object and writes nothing; with another body, `409`; and once its creator no longer sees what it made, it is
 never handed back. A body field no call reads is refused (`422`).
 The bounds are named once, in `MessagingLimits`: pages of 50, at most 100; a title of 200
-characters; a text of 16,000; 20 mentions a message; 1,000 members a channel.
+characters; a text of 16,000; 20 mentions a message; 1,000 members a channel; 1,000 candidates an
+answer.
 
 ### Agents in a thread
 

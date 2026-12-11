@@ -15,7 +15,7 @@ let madeChannel = "00000000-0000-7000-8000-000000000011"
         let bench = Bench()
         let stream = try await bench.launch()
         let id = try #require(bench.store.createChannel(named: "design"))
-        #expect(bench.store.sidebar() == [.channel(app), .creating(id, name: "design", unconfirmed: false), .thisMac] && bench.store.creation(id) == .underWay)
+        #expect(bench.store.sidebar() == [.channel(app), .creating(id, name: "design", unconfirmed: false), .thisMac] && bench.store.outcome(of: id) == .underWay)
         let create = try await bench.asked("POST /v1/channels")
         var expected = try object(try #require(try Exchange("channel-created", in: "wire").requestBody))
         expected["client_id"] = id.rawValue
@@ -24,7 +24,7 @@ let madeChannel = "00000000-0000-7000-8000-000000000011"
         let added = try Wire.frame("channel-added", id: 5) { $0["object"] = design($0["object"]) }
         if answerFirst {
             create.answer(try Wire.answer("channel-created", seq: 7) { $0 = design($0) })
-            await bench.until { bench.store.creation(id) == .made(madeChannel) }
+            await bench.until { bench.store.outcome(of: id) == .made(madeChannel) }
             #expect(bench.store.sidebar() == [.channel(app), .channel(designRow), .thisMac])
             stream.write(added)
             await bench.until { bench.store.cursor == Cursor(5) }
@@ -33,12 +33,12 @@ let madeChannel = "00000000-0000-7000-8000-000000000011"
             await bench.until { bench.store.cursor == Cursor(5) }
             #expect(bench.store.sidebar() == [.channel(app), .channel(designRow), .thisMac], "the name the server holds is not listed twice")
             create.answer(try Wire.answer("channel-created", seq: 7) { $0 = design($0) })
-            await bench.until { bench.store.creation(id) == .made(madeChannel) }
+            await bench.until { bench.store.outcome(of: id) == .made(madeChannel) }
         }
         await bench.until { bench.store.running == 1 }
         #expect(bench.store.sidebar() == [.channel(app), .channel(designRow), .thisMac] && bench.store.pending.map(\.made) == [madeChannel])
         bench.store.discard(id)
-        #expect(bench.store.pending.isEmpty && bench.store.creation(id) == nil, "the made create is kept only until its screen lets it go")
+        #expect(bench.store.pending.isEmpty && bench.store.outcome(of: id) == nil, "the made create is kept only until its screen lets it go")
         #expect(bench.store.me?.channels.map(\.id) == [channelID, madeChannel] && bench.desk.asked.count == 0)
     }
 
@@ -47,11 +47,11 @@ let madeChannel = "00000000-0000-7000-8000-000000000011"
         _ = try await bench.launch()
         let id = try #require(bench.store.createChannel(named: "design"))
         try await bench.asked("POST /v1/channels").answer(try Wire.answer("refusal-client-id-reused", seq: 3) { $0 = taken($0) })
-        await bench.until { bench.store.creation(id) != .underWay }
-        #expect(bench.store.creation(id) == .refused("Channel name 'design' is already taken."))
+        await bench.until { bench.store.outcome(of: id) != .underWay }
+        #expect(bench.store.outcome(of: id) == .refused("Channel name 'design' is already taken."))
         #expect(bench.store.sidebar() == [.channel(app), .thisMac] && bench.store.me?.channels.count == 1)
         bench.store.discard(id)
-        #expect(bench.store.creation(id) == nil && bench.store.pending.isEmpty)
+        #expect(bench.store.outcome(of: id) == nil && bench.store.pending.isEmpty)
     }
 
     /// An answer that never came may follow a channel the server made: the create is not known, said not confirmed, and sent again
@@ -62,15 +62,15 @@ let madeChannel = "00000000-0000-7000-8000-000000000011"
         let id = try #require(bench.store.createChannel(named: "design"))
         let first = try await bench.asked("POST /v1/channels")
         first.reply(.failure(.unreachable("gone")))
-        await bench.until { bench.store.creation(id) != .underWay }
-        #expect(bench.store.creation(id) == .unconfirmed("Sail could not reach the control plane: gone"))
+        await bench.until { bench.store.outcome(of: id) != .underWay }
+        #expect(bench.store.outcome(of: id) == .unconfirmed("Sail could not reach the control plane: gone"))
         #expect(bench.store.sidebar() == [.channel(app), .creating(id, name: "design", unconfirmed: true), .thisMac])
         bench.store.retry(id)
         #expect(bench.store.sidebar() == [.channel(app), .creating(id, name: "design", unconfirmed: false), .thisMac])
         let again = try await bench.asked("POST /v1/channels")
         #expect(again.request.body == first.request.body)
         again.answer(try Wire.answer("channel-created", seq: 7) { $0 = design($0) })
-        await bench.until { bench.store.creation(id) == .made(madeChannel) }
+        await bench.until { bench.store.outcome(of: id) == .made(madeChannel) }
         #expect(bench.store.me?.channels.map(\.id) == [channelID, madeChannel])
     }
 
@@ -83,12 +83,12 @@ let madeChannel = "00000000-0000-7000-8000-000000000011"
         let id = try #require(bench.store.createChannel(named: "design"))
         let first = try await bench.asked("POST /v1/channels")
         first.reply(.failure(.unexpected(route: "POST /v1/channels", status: 502)))
-        await bench.until { bench.store.creation(id) != .underWay }
+        await bench.until { bench.store.outcome(of: id) != .underWay }
         bench.store.discard(id)
         let again = try await bench.asked("POST /v1/channels")
         #expect(again.request.body == first.request.body && bench.store.pending.map(\.unattended) == [true])
         again.reply(.failure(.unreachable("gone")))
-        await bench.until { bench.store.creation(id) != .underWay }
+        await bench.until { bench.store.outcome(of: id) != .underWay }
         #expect(bench.store.sidebar() == [.channel(app), .creating(id, name: "design", unconfirmed: true), .thisMac])
         stream.writer.finish()
         await bench.until { bench.store.connection == .reconnecting }
@@ -128,7 +128,7 @@ let madeChannel = "00000000-0000-7000-8000-000000000011"
         create.answer(try Wire.answer("channel-created", seq: 7) { $0 = design($0) })
         await bench.until { bench.store.running == 0 }
         #expect(bench.store.pending.map(\.made) == [nil] && bench.store.me?.channels.map(\.id) == [channelID])
-        #expect(bench.store.sidebar() == [.channel(app), .thisMac] && bench.store.creation(id) == .underWay)
+        #expect(bench.store.sidebar() == [.channel(app), .thisMac] && bench.store.outcome(of: id) == .underWay)
     }
 
     @Test func aNameKeepsTheWiresRuleOrSaysWhatItBreaks() {

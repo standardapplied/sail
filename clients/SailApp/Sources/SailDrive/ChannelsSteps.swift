@@ -82,6 +82,7 @@ extension Driver {
         }
         if let done = await performThread(step) { return done }
         if let done = await performNewChannel(step) { return done }
+        if let done = await performAddPeople(step) { return done }
         if step.channelsFit == true {
             view.layoutSubtreeIfNeeded()
             let fault = channelsFault(view)
@@ -175,9 +176,73 @@ extension Driver {
         var facts = [sheet.confirm.isEnabled ? "Create on" : "Create off", "the name \(asking.name)"]
         if sheet.confirm.busyWord != nil { facts.append("Creating") }
         if sheet.field?.isEnabled == false { facts.append("the name off") }
-        if let said = sheet.field?.error { facts.append("says \(said)") }
-        if let help = sheet.field?.help { facts.append("help \(help)") }
+        if let said = sheet.said.error { facts.append("says \(said)") }
+        if let help = sheet.said.help { facts.append("help \(help)") }
         return facts
+    }
+
+    /// Add People's steps: opened from the members' list by clicks, its filter typed as a person types it, a button of it clicked,
+    /// what it says read as facts, and the members' count on their button.
+    private func performAddPeople(_ step: Step) async -> (Bool, String)? {
+        let view = shell.channels
+        let asking = { view.addPeople.flatMap { $0.sheet.window.sheetParent == nil ? nil : $0 } }
+        if step.addPeopleOpen == true {
+            guard let members = view.threads.header?.members, await click(members.button), await waitUntil(step.seconds ?? 5, { members.picker.isOpen }) else {
+                return (false, "the members' list did not open")
+            }
+            guard let row = members.picker.list.rows.last, row.content.title == ChannelWords.addPeople, await click(row) else {
+                return (false, "the members' list offers no \(ChannelWords.addPeople): \(members.picker.list.words)")
+            }
+            let up = await waitUntil(step.seconds ?? 5) { asking() != nil && !members.picker.isOpen }
+            return (up, up ? "\(ChannelWords.addPeople) is up" : "\(ChannelWords.addPeople) did not come up")
+        }
+        if let words = step.addPeopleType {
+            guard let up = asking(), let field = up.sheet.field?.field, await click(field) else { return (false, "no Add People to type into") }
+            let editing = await waitUntil(step.seconds ?? 5) { (up.sheet.window.firstResponder as? NSTextView)?.delegate === field }
+            guard editing, let editor = up.sheet.window.firstResponder as? NSTextView else { return (false, "a click on the filter gave it no keys") }
+            editor.selectAll(nil)
+            for character in words {
+                key(character)
+                await Task.yield()
+            }
+            let typed = await waitUntil(step.seconds ?? 5) { field.stringValue == words }
+            return (typed, "the filter holds '\(field.stringValue)'; " + Self.facts(of: up).joined(separator: ", "))
+        }
+        if let title = step.addPeopleClick {
+            guard let up = asking(), let button = ([up.sheet.confirm, up.sheet.cancel] + (up.people.state?.actions ?? [])).first(where: { $0.title == title }), await click(button) else {
+                return (false, "Add People shows no \(title)")
+            }
+            return (true, "clicked \(title)")
+        }
+        if let wanted = step.addPeopleIs {
+            let facts = { asking().map(Self.facts) ?? ["closed"] }
+            let found = await waitUntil(step.seconds ?? 5) { Set(wanted).isSubset(of: facts()) }
+            return (found, "Add People: " + facts().joined(separator: ", "))
+        }
+        if let count = step.membersSay {
+            let said = { view.threads.header?.members.button.title }
+            let says = await waitUntil(step.seconds ?? 10) { said() == count }
+            return (says, "the members' button says \(said() ?? "nothing, as there is no header"); \(count) wanted")
+        }
+        return nil
+    }
+
+    /// Add People as the drive reads it, a fact each.
+    private static func facts(of asking: AddPeopleSheet) -> [String] {
+        let sheet = asking.sheet, facts = asking.facts, listed = facts.listed
+        var said = [sheet.confirm.isEnabled ? "Add on" : "Add off", "the filter \(facts.filter)"]
+        if sheet.confirm.busyWord != nil { said.append("Adding") }
+        if sheet.field?.isEnabled == false { said.append("the filter off") }
+        switch facts.place {
+        case .reading: said.append("reading")
+        case .rows: said.append("lists \(listed.map(\.name).joined(separator: ", "))")
+        case let .said(words): said.append("states \(words)")
+        case .failed: said.append("states \(ChannelWords.cantListPeople)")
+        }
+        if let chosen = listed.first(where: { $0.id == facts.chosen }) { said.append("chosen \(chosen.name)") }
+        if let error = sheet.said.error { said.append("says \(error)") }
+        if let help = sheet.said.help { said.append("help \(help)") }
+        return said
     }
 
     /// What does not fit in the Channels section now: the threads or the thread under their least

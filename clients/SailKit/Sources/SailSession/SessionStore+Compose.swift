@@ -16,7 +16,8 @@ extension SessionStore {
         asks ? send(Outgoing(clientID: ClientID(), text: text, into: .channel(channel, title: title))) : nil
     }
 
-    /// Sends again, under the same client id, a post, a new thread or a new channel the server did not take.
+    /// Sends again, under the same client id, a post, a new thread or a new channel the server did not take; an added person, as
+    /// they were sent.
     public func retry(_ clientID: ClientID) {
         guard asks, let index = pending.firstIndex(where: { $0.clientID == clientID && $0.failed != nil }) else { return }
         pending[index].failed = nil
@@ -25,11 +26,14 @@ extension SessionStore {
 
     /// Lets go of a post that failed, of a new thread or channel that failed and made nothing, or of a new channel the server
     /// made. A new thread or channel on its way, or that may be the server's, is not let go: it is unattended from now, and sent
-    /// again as the class's rule says.
+    /// again as the class's rule says. An added person is let go however their add stands, on its way too, and nothing more is
+    /// sent for them (``add(_:to:)``).
     public func discard(_ clientID: ClientID) {
         guard let index = pending.firstIndex(where: { $0.clientID == clientID }) else { return }
         let outgoing = pending[index]
-        if outgoing.made != nil || outgoing.failed != nil && (outgoing.into.isPost || !outgoing.mayBeTaken) { return onChange(pending.remove(at: index).into.shows) }
+        if outgoing.into.addsAMember || outgoing.made != nil || outgoing.failed != nil && (outgoing.into.isPost || !outgoing.mayBeTaken) {
+            return onChange(pending.remove(at: index).into.shows)
+        }
         guard !outgoing.into.isPost else { return }
         pending[index].unattended = true
         retry(clientID)
@@ -93,12 +97,16 @@ extension SessionStore {
                 case .channels:
                     let (channel, at) = try await answered(try .createChannel(outgoing.text, clientID: outgoing.clientID))
                     created(channel, as: outgoing.clientID, at: at)
+                case let .member(channel):
+                    let (member, at) = try await answered(try .addMember(outgoing.text, channel: channel))
+                    place(member, at: at, answer: true)
+                    made(member.id, as: outgoing.clientID)
                 }
                 onChange(.held)
             } catch {
                 guard !Task.isCancelled, !ends(error), let index = pending.firstIndex(where: { $0.clientID == outgoing.clientID }) else { return }
                 pending[index].failed = error
-                pending[index].mayBeTaken = error.tookNothing ? pending[index].mayBeTaken && !error.settlesARetry : true
+                pending[index].mayBeTaken = error.tookNothing ? pending[index].mayBeTaken && !(error.settlesARetry && !outgoing.into.addsAMember) : true
                 if pending[index].unattended { leftFailed(at: index, with: error) }
                 onChange(outgoing.into.shows)
             }
@@ -132,14 +140,27 @@ extension SessionStore {
 }
 
 extension SessionStore.Outgoing.Into {
-    /// What shows it: a channel's list or the open thread, or the sidebar for a new channel.
+    /// What shows it: a channel's list or the open thread, the sidebar for a new channel, or a channel's members for an added person.
     var shows: SessionStore.Changed {
-        self == .channels ? .me : [.messages, .threads]
+        switch self {
+        case .channels: .me
+        case .member: .threads
+        case .thread, .channel: [.messages, .threads]
+        }
     }
 
-    /// The channel a new thread is for.
+    /// Whether it adds a person to a channel: sent with no client id, so never sent again by the store, and no refusal of a later
+    /// send says what came of an earlier one.
+    var addsAMember: Bool {
+        if case .member = self { true } else { false }
+    }
+
+    /// The channel a new thread, or an added person, is for.
     var channel: String? {
-        if case let .channel(id, _) = self { id } else { nil }
+        switch self {
+        case let .channel(id, _), let .member(id): id
+        case .thread, .channels: nil
+        }
     }
 
     /// Whether it is a message in a thread, which reaches the app by its event when the server has it.

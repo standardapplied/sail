@@ -12,9 +12,10 @@ public enum SidebarEntry: Equatable, Sendable {
     case thisMac
 }
 
-/// Where the channel created under a client id stands: under way; refused in these words, nothing made; not known in these words,
-/// the server may have made it; or made, by its id.
-public enum ChannelCreation: Equatable, Sendable {
+/// Where what the person asked for under a client id (a new channel, a person added to a channel) stands: under way; refused in
+/// these words, nothing made; not known in these words, the server may have made it; or made, by its id (the channel's, the
+/// member's).
+public enum CommandOutcome: Equatable, Sendable {
     case underWay
     case refused(String)
     case unconfirmed(String)
@@ -105,13 +106,27 @@ extension SessionStore {
             + creating.map { .creating($0.clientID, name: $0.text, unconfirmed: $0.failed != nil) } + [.thisMac]
     }
 
-    /// Where the channel created under `clientID` stands; nil when nothing was created under it, or what was is let go.
-    public func creation(_ clientID: ClientID) -> ChannelCreation? {
+    /// Where the channel created, or the person added, under `clientID` stands; nil when nothing was asked under it, or what was is
+    /// let go.
+    public func outcome(of clientID: ClientID) -> CommandOutcome? {
         guard let outgoing = pending.first(where: { $0.clientID == clientID }) else { return nil }
         if let id = outgoing.made { return .made(id) }
         guard let error = outgoing.failed else { return .underWay }
         let words = ChatWords.refusal(error) ?? error.description
         return outgoing.mayBeTaken ? .unconfirmed(words) : .refused(words)
+    }
+
+    /// Whom Add People lists over `channel`: the people read for it who are not in it now, as its members stand, in the order the
+    /// server lists them; nil while they are being read, and why when their read failed.
+    public func addable(to channel: String) -> Result<[Candidate], SailError>? {
+        guard let roster = candidates, roster.channel == channel else { return nil }
+        switch roster.list {
+        case .reading: return nil
+        case let .failed(error): return .failure(error)
+        case let .read(people):
+            let here = Set((members[channel] ?? []).filter { !$0.left }.map(\.id))
+            return .success(people.filter { !here.contains($0.id) })
+        }
     }
 
     /// The screen of channel `id`, one of the person's; its rows' times are said as of `now`.

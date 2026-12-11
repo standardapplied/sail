@@ -19,8 +19,8 @@ public final class EmptyState: NSView {
     private let missing: Bool
     private let lineFirst: Bool
     private let titleFont: TitleFont
-    let title: NSTextField
-    let body: NSTextField
+    package let title: NSTextField
+    package let body: NSTextField
     let line: PartsLine?
 
     public init(
@@ -97,6 +97,15 @@ public final class EmptyState: NSView {
         let lineRect = NSRect(x: left, y: Double(bodyRect.maxY) + Self.gap, width: column, height: line.height(width: column))
         let actionsRect = NSRect(x: (width - row) / 2, y: Double(lineRect.maxY) + Self.gap + Self.actionsGap, width: row, height: tallest)
         return (tileRect, titleRect, bodyRect, actionsRect, lineRect, Double(actionsRect.maxY))
+    }
+
+    /// Centred in `place`, no wider than `widest` nor than the place less its sides, at its own height for that width; from the
+    /// place's top where it is taller.
+    public func centre(in place: NSRect, widest: Double) {
+        let width = max(min(widest, Double(place.width) - 2 * Look.Space.l), 0)
+        setFrameSize(NSSize(width: width, height: Double(frame.height)))
+        let height = Double(intrinsicContentSize.height)
+        frame = NSRect(x: Double(place.midX) - width / 2, y: max(Double(place.midY) - height / 2, Double(place.minY)), width: width, height: height)
     }
 
     override public var intrinsicContentSize: NSSize {

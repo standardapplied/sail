@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.access.Access;
 import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.store.ChannelCandidates;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingConflictException;
@@ -38,6 +39,7 @@ final class MessagingEndpoints {
 
   private final FdeStore fdes;
   private final ChannelStore channels;
+  private final ChannelCandidates candidates;
   private final ThreadStore threads;
   private final ThreadMessages messages;
   private final ThreadAgents agents;
@@ -54,6 +56,7 @@ final class MessagingEndpoints {
             stores.threads(), stores.fdes(), terminal, Objects.requireNonNull(turns, "turns"));
     this.fdes = stores.fdes();
     this.channels = stores.channels();
+    this.candidates = stores.candidates();
     this.threads = stores.threads();
     this.messages = stores.messages();
     this.agents = stores.agents();
@@ -96,6 +99,16 @@ final class MessagingEndpoints {
 
   ApiResponse members(String personId, HttpExchange exchange, Map<String, String> params) {
     return MessagingViews.members(channels.members(personId, params.get("channel")));
+  }
+
+  /**
+   * {@code GET /v1/channels/{c}/candidates}: whom the caller can add, of the roster as they may
+   * read it. Its gate is the add's, so who reads it is who adds.
+   */
+  ApiResponse candidates(String personId, HttpExchange exchange, Map<String, String> params) {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    return MessagingViews.candidates(
+        candidates.of(personId, params.get("channel"), Access.audience(Actor.current())));
   }
 
   ApiResponse addMember(String personId, HttpExchange exchange, Map<String, String> params)

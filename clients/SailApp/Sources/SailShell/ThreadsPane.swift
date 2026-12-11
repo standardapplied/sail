@@ -36,6 +36,8 @@ package final class ThreadsPane: NSView {
         let members: ChannelMembers
         let connection: ChannelConnection
         let starts: Bool
+        /// Whether Add People is offered among the members: they are read, and the store still asks the server.
+        let adds: Bool
     }
 
     /// The row at the list's end that reads older threads.
@@ -52,6 +54,8 @@ package final class ThreadsPane: NSView {
     var onMore: @MainActor () -> Void = {}
     var onTryAgain: @MainActor () -> Void = {}
     var onNewThread: @MainActor () -> Void = {}
+    /// Add People chosen among the members.
+    var onAddPeople: @MainActor () -> Void = {}
 
     var look: Look {
         didSet { relook() }
@@ -112,6 +116,7 @@ package final class ThreadsPane: NSView {
             header?.removeFromSuperview()
             header = head.map { head in
                 let made = ChannelHeader(name: head.name, members: head.members, connection: head.connection, look: look, mono: mono) { [weak self] in self?.onNewThread() }
+                made.members.onAddPeople = { [weak self] in self?.onAddPeople() }
                 addSubview(made)
                 return made
             }
@@ -121,6 +126,7 @@ package final class ThreadsPane: NSView {
             header?.needsLayout = true
         }
         header?.newThread.isEnabled = head?.starts == true
+        header?.members.adds = head?.adds == true
         self.head = head
         needsLayout = true
     }
@@ -267,5 +273,12 @@ extension ChannelConnection {
         case .signedOut: self = .signedOut
         case .needsUpdate: self = .needsUpdate
         }
+    }
+}
+
+extension SessionStore {
+    /// Why nothing can be asked of the server now, as a sheet says it under its field: the connection's word; nil while it asks.
+    var closed: String? {
+        asks ? nil : ChannelConnection(connection).said ?? ChannelConnection.signedOut.said
     }
 }

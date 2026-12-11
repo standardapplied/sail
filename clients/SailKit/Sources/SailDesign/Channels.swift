@@ -28,6 +28,17 @@ public enum ChannelWords {
     /// A create whose answer never came, which the server may have made, and what Create then does; its row in the sidebar.
     public static let notKnown = "Not known whether it was made.", askAgain = "Create asks again.", notConfirmed = "Not confirmed"
 
+    /// Add People: the row at the end of a channel's members and the sheet it opens; the sheet's filter and its primary.
+    public static let addPeople = "Add People", filter = "Filter", add = "Add", adding = "Adding"
+    /// What Add People's list says in place of people: no one is left to add, no one matches the filter, their read failed.
+    public static let everyoneHere = "Everyone is already here.", noOneMatches = "No one matches.", cantListPeople = "Sail can’t list who can be added"
+    /// An add whose answer never came, which the server may have made, and what Add then does.
+    public static let notKnownAdded = "Not known whether they were added.", addAsksAgain = "Add asks again."
+    /// Under a refusal of an add sent again after one whose answer never came: the refusal says only that this one made nothing.
+    public static let earlierNotKnown = "Not known whether an earlier try added them."
+    /// What Add People's list is called to VoiceOver.
+    public static let addable = "People who can be added"
+
     /// The name that keeps the rule, offered under what it breaks.
     public static func instead(_ name: String) -> String {
         "Try \(name)."
@@ -85,6 +96,102 @@ public struct NewChannelFacts: Equatable, Sendable {
     }
 
     /// The connection's word while nothing can be created.
+    public var help: String? {
+        closed
+    }
+}
+
+/// Add People as it stands: who can be added, as read; the filter typed; the person chosen, by their id; whether their add is under
+/// way, refused in these words (that send made nothing), or not known (the server may have added them); whether an earlier send of
+/// it was not known (`unsure`), which a later refusal does not settle; and why no one can be added now, where no one can (the
+/// connection's word). The people are listed by name, as the person's language orders names, those of one
+/// name by id; the filter keeps those whose name or handle holds it, whatever its case and accents. Add is offered for a person
+/// chosen among those listed, and after an outcome not known, while nothing is under way. The filter and the choice can change only
+/// while nothing is under way or not known: after an outcome not known, Add asks again for the same person.
+public struct AddPeopleFacts: Equatable, Sendable {
+    public enum Stage: Equatable, Sendable {
+        case choosing, adding, refused(String), unconfirmed
+    }
+
+    /// Who can be added: being read; why they could not be read, and what a button that asks again says where asking may mend it;
+    /// or read.
+    public enum People: Equatable, Sendable {
+        case reading
+        case failed(String, again: String?)
+        case read([Candidate])
+    }
+
+    /// What the list's place shows: nothing yet, rows, words in place of rows, or why they could not be read.
+    public enum Place: Equatable, Sendable {
+        case reading
+        case rows
+        case said(String)
+        case failed(String, again: String?)
+    }
+
+    public let people: People
+    public let filter: String
+    public let chosen: String?
+    public let stage: Stage
+    public let unsure: Bool
+    public let closed: String?
+
+    public init(people: People, filter: String = "", chosen: String? = nil, stage: Stage = .choosing, unsure: Bool = false, closed: String? = nil) {
+        self.people = people
+        self.filter = filter
+        self.chosen = chosen
+        self.stage = stage
+        self.unsure = unsure
+        self.closed = closed
+    }
+
+    public var listed: [Candidate] {
+        guard case let .read(people) = people else { return [] }
+        let asked = filter.trimmingCharacters(in: .whitespaces)
+        let kept = asked.isEmpty ? people : people.filter { person in
+            [person.name, person.handle].contains { $0.range(of: asked, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        }
+        return kept.sorted { first, second in
+            let order = first.name.localizedStandardCompare(second.name)
+            return order == .orderedSame ? first.id < second.id : order == .orderedAscending
+        }
+    }
+
+    public var place: Place {
+        switch people {
+        case .reading: .reading
+        case let .failed(why, again): .failed(why, again: again)
+        case let .read(people): listed.isEmpty ? .said(people.isEmpty ? ChannelWords.everyoneHere : ChannelWords.noOneMatches) : .rows
+        }
+    }
+
+    public var adds: Bool {
+        closed == nil && (stage == .unconfirmed || stage != .adding && listed.contains { $0.id == chosen })
+    }
+
+    public var editable: Bool {
+        closed == nil && stage != .adding && stage != .unconfirmed
+    }
+
+    /// What is said under the filter: the refusal, or that the outcome is not known.
+    public var error: String? {
+        switch stage {
+        case let .refused(words): words
+        case .unconfirmed: ChannelWords.notKnownAdded
+        case .choosing, .adding: nil
+        }
+    }
+
+    /// Under that: what Add does after an outcome not known; under a refusal, that an earlier send is still not known.
+    public var remedy: String? {
+        switch stage {
+        case .unconfirmed: ChannelWords.addAsksAgain
+        case .refused: unsure ? ChannelWords.earlierNotKnown : nil
+        case .choosing, .adding: nil
+        }
+    }
+
+    /// The connection's word while no one can be added.
     public var help: String? {
         closed
     }

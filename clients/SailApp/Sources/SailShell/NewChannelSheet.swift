@@ -40,13 +40,13 @@ package final class NewChannelSheet: NSObject, NSTextFieldDelegate {
     /// The sheet's facts: what the store says of the create sent with the name as typed; a refusal only while the name is the one
     /// refused, and nothing under way once the store no longer asks.
     package var facts: NewChannelFacts {
-        let stage: NewChannelFacts.Stage = switch sent.flatMap({ $0.name == name ? store.creation($0.clientID) : nil }) {
+        let stage: NewChannelFacts.Stage = switch sent.flatMap({ $0.name == name ? store.outcome(of: $0.clientID) : nil }) {
         case .underWay?: .creating
         case let .refused(words)?: .refused(words)
         case .unconfirmed?: .unconfirmed
         case .made?, nil: .typing
         }
-        let closed = store.asks ? nil : ChannelConnection(store.connection).said ?? ChannelConnection.signedOut.said
+        let closed = store.closed
         return NewChannelFacts(name: name, stage: closed == nil ? stage : .typing, closed: closed)
     }
 
@@ -57,7 +57,7 @@ package final class NewChannelSheet: NSObject, NSTextFieldDelegate {
     /// The sheet drawn as its store stands; ended, and the channel told, once the server made it.
     func show() {
         guard !ended else { return }
-        if let sent, case let .made(id)? = store.creation(sent.clientID) {
+        if let sent, case let .made(id)? = store.outcome(of: sent.clientID) {
             sheet.withdraw()
             return onMade(id)
         }
@@ -69,7 +69,7 @@ package final class NewChannelSheet: NSObject, NSTextFieldDelegate {
     private func create() {
         let facts = facts
         guard facts.creates else { return }
-        if let sent, facts.stage == .unconfirmed || sent.name == name && store.creation(sent.clientID) != nil {
+        if let sent, facts.stage == .unconfirmed || sent.name == name && store.outcome(of: sent.clientID) != nil {
             store.retry(sent.clientID)
         } else {
             if let sent { store.discard(sent.clientID) }

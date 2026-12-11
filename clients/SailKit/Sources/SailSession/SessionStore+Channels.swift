@@ -10,12 +10,65 @@ extension SessionStore {
         asks ? send(Outgoing(clientID: ClientID(), text: name, into: .channels)) : nil
     }
 
-    /// The server's answer to the channel created under `clientID`, placed by its id as a command's answer is; a create its screen
-    /// let go is done with.
+    /// Adds the person `person` to `channel`: the member joins the channel's list when the server answers or its `member.added` is
+    /// heard, once, and their id is kept with the add until its screen lets it go (``discard(_:)``). One the server did not take is
+    /// sent again by ``retry(_:)`` alone, when the person asks: never by the store, as an add sent again later would add again
+    /// someone who had since left. One whose answer never came is done once the channel's members hold the person
+    /// (``settleAdds(to:)``); let go, it is let go, and the members say what came of it. Nil, none added, unless it ``asks``.
+    @discardableResult
+    public func add(_ person: String, to channel: String) -> ClientID? {
+        asks ? send(Outgoing(clientID: ClientID(), text: person, into: .member(channel))) : nil
+    }
+
+    /// Each add to `channel` of a person its members now hold is done, whatever its own answer said or never said.
+    func settleAdds(to channel: String) {
+        let here = Set((members[channel] ?? []).filter { !$0.left }.map(\.id))
+        for index in pending.indices where pending[index].into == .member(channel) && here.contains(pending[index].text) {
+            (pending[index].made, pending[index].failed) = (pending[index].text, nil)
+        }
+    }
+
+    /// Add People shows over `channel`: who can be added is read, once, and held until ``closeCandidates()``; a read that failed is
+    /// asked again. Only the read asked last is held: the answer of one let go since, or of one asked again, is not. It is the
+    /// server's answer at its `Seq` and no event keeps it true, so it is held at no cursor and a break in the stream does not void
+    /// it: ``addable(to:)`` takes out of it whoever the channel's members now hold. Nothing unless it ``asks``.
+    public func readCandidates(of channel: String) {
+        let failed = if case .failed? = candidates?.list { true } else { false }
+        guard asks, candidates?.channel != channel || failed else { return }
+        candidates = (channel, .reading)
+        candidatesAsked += 1
+        let asked = candidatesAsked
+        onChange(.threads)
+        spawn { [self] in
+            let list: Roster
+            do throws(SailError) {
+                list = .read(try await client.read(.candidates(channel: channel)).response.candidates)
+            } catch {
+                guard !ends(error) else { return }
+                list = .failed(error)
+            }
+            guard !Task.isCancelled, asked == candidatesAsked, candidates != nil else { return }
+            candidates = (channel, list)
+            onChange(.threads)
+        }
+    }
+
+    /// Add People shows no more: who could be added is let go.
+    public func closeCandidates() {
+        candidates = nil
+    }
+
+    /// The server's answer to the channel created under `clientID`, placed by its id as a command's answer is.
     func created(_ channel: Channel, as clientID: ClientID, at: Cursor) {
         if fresh(&meAt, at, .me(channel.id), answer: true) { place(channel) }
+        made(channel.id, as: clientID)
+    }
+
+    /// What the server made under `clientID`, by its id, kept with what asked for it; one its screen let go is done with, and
+    /// so is one no longer held.
+    func made(_ id: String, as clientID: ClientID) {
         guard let index = pending.firstIndex(where: { $0.clientID == clientID }) else { return }
-        if pending[index].unattended { pending.remove(at: index) } else { pending[index].made = channel.id }
+        if pending[index].unattended { pending.remove(at: index) } else { pending[index].made = id }
     }
 
     /// Each new thread or channel that may be the server's and whose screen let it go, sent again under its client id: at a

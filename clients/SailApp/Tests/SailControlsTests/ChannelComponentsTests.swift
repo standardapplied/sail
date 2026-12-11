@@ -1,4 +1,5 @@
 import AppKit
+import SailAPI
 @testable import SailControls
 import SailKitTestSupport
 import SailLook
@@ -122,6 +123,128 @@ import Testing
         #expect(items.map(\.row.detail) == ["You", nil, nil])
         members.members = ChannelMembers(people: [.init(name: "Ada", you: true)])
         #expect(members.button.title == "1" && MembersButton.items(members.members).map(\.head) == ["People"])
+    }
+
+    /// While people can be added, the list ends with Add People, apart under a divider, and choosing it tells; else it has no such row.
+    @Test func theMembersListEndsWithAddPeopleOnlyWhilePeopleCanBeAdded() throws {
+        let members = MembersButton(Self.members, look: .light, mono: try ControlsTests.mono())
+        #expect(!members.adds && MembersButton.items(Self.members, adds: false) == MembersButton.items(Self.members))
+        let items = MembersButton.items(Self.members, adds: true)
+        #expect(items.map(\.row.title) == ["Ada", "Grace", "Claude, for Ada", "Add People"] && items.map(\.divided) == [false, false, false, true])
+        #expect(items.last?.row.lead == .icon(.plus) && items.last?.head == nil && items.last == MembersButton.addPeople)
+    }
+
+    /// The list is said again while it is open, as someone joins or the store stops asking: what a choice tells is decided by the row
+    /// chosen among the rows it holds then, never by where Add People stood when it opened.
+    @Test func addPeopleIsToldByTheRowChosenAmongTheRowsHeldNow() throws {
+        let members = MembersButton(Self.members, look: .light, mono: try ControlsTests.mono())
+        var told = 0
+        members.onAddPeople = { told += 1 }
+        members.adds = true
+        members.picker.list.show(MembersButton.items(Self.members, adds: true), highlightingOne: false)
+        members.chose(2)
+        #expect(told == 0)
+        members.chose(3)
+        #expect(told == 1)
+        let joined = ChannelMembers(people: [.init(name: "Ada", you: true), .init(name: "Grace"), .init(name: "Add People")], agents: ["Claude, for Ada"])
+        members.picker.list.relist(MembersButton.items(joined, adds: true))
+        members.chose(3)
+        members.chose(2)
+        #expect(told == 1, "where it stood when the list opened, and a person of its name, tell nothing")
+        members.chose(4)
+        #expect(told == 2)
+        members.picker.list.relist(MembersButton.items(joined, adds: false))
+        members.chose(3)
+        members.chose(4)
+        #expect(told == 2)
+    }
+
+    /// Add People keeps its list where it is whatever is said: the list runs from edge to edge straight under the filter, with no
+    /// room kept between them, the footer under it, its rows' words on the sheet's column; what is said of an add (a refusal, an
+    /// outcome not known, the connection's word) is said in the footer before the buttons, cut to its room and whole on hover, in
+    /// both reading directions.
+    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
+    func addPeopleKeepsItsListWhereItIsWhateverItSays(_ direction: NSUserInterfaceLayoutDirection) throws {
+        let titleFont = try TitleFont(directory: ControlsTests.fonts), mono = try ControlsTests.mono()
+        let list = PeopleList(look: .light, mono: mono, titleFont: titleFont)
+        let sheet = Sheet.addPeople(list: list.listed, look: .light, titleFont: titleFont, mono: mono)
+        let field = try #require(sheet.field), note = try #require(sheet.note), content = sheet.laidOut()
+        content.userInterfaceLayoutDirection = direction
+        let people = AddPeopleFacts.People.read((0 ..< 9).map { Candidate(id: "p\($0)", name: "Person \($0)", handle: "p\($0)") })
+        func shown(_ facts: AddPeopleFacts) -> NSRect {
+            list.show(facts)
+            sheet.show(facts)
+            content.layoutSubtreeIfNeeded()
+            return list.frame
+        }
+        let rested = shown(AddPeopleFacts(people: .reading)), tall = sheet.window.frame.height
+        #expect(rested.minX == 0 && Double(rested.width) == Sheet.width && Double(rested.height) == PeopleList.tall && PeopleList.tall == 5 * RowStyle.list.height)
+        let under = Double(rested.minY) - Double(field.frame.maxY) + Look.controlRoom
+        #expect(under == SheetMeasure.gap, "the list stands a gap under the filter's box, no room kept between them")
+        #expect(Double(sheet.confirm.frame.minY) > Double(rested.maxY) && !list.spinner.isHidden && list.state == nil && list.list.numberOfRows == 0)
+        #expect(note.stringValue.isEmpty && sheet.said == Sheet.Said())
+        let long = String(repeating: "Channel members must not exceed 1000 active members. ", count: 4)
+        let facts = [
+            AddPeopleFacts(people: people), AddPeopleFacts(people: people, filter: "zz"), AddPeopleFacts(people: .read([])),
+            AddPeopleFacts(people: .failed("Sail could not reach the control plane: gone", again: "Try Again")),
+            AddPeopleFacts(people: people, chosen: "p1", stage: .refused(long)), AddPeopleFacts(people: people, chosen: "p1", stage: .unconfirmed),
+        ]
+        for fact in facts {
+            let said = String(describing: fact.place) + ", " + String(describing: fact.stage)
+            #expect(shown(fact) == rested && sheet.window.frame.height == tall, Comment(rawValue: said))
+            if let state = list.state { #expect(list.bounds.contains(state.frame), Comment(rawValue: said + ": " + String(describing: state.frame))) }
+        }
+        #expect(sheet.said == Sheet.Said(error: "Not known whether they were added.", remedy: "Add asks again.") && field.error == nil && field.remedy == nil)
+        #expect(note.stringValue == "Not known whether they were added.\nAdd asks again." && !field.isEnabled && !list.list.isEnabled && list.chosen == "p1")
+        let buttons = [sheet.cancel.frame, sheet.confirm.frame], row = buttons[0].union(buttons[1])
+        #expect(note.frame.minY >= row.minY - 1 && note.frame.maxY <= row.maxY + 1 && !note.frame.intersects(buttons[0]) && content.bounds.contains(note.frame), "the note stands in the footer beside the buttons")
+        #expect(direction == .rightToLeft ? note.frame.minX > buttons[0].maxX : note.frame.maxX < buttons[0].minX)
+        let start = direction == .rightToLeft ? Sheet.width - Double(note.frame.maxX) : Double(note.frame.minX)
+        #expect(start + NSTextField.labelPadding == SheetMeasure.padding, "its words start on the sheet's column, as the filter's and the rows' do")
+        #expect(direction == .rightToLeft ? buttons[1].maxX < buttons[0].minX + 1 && buttons[1].minX < Sheet.width / 2 : buttons[0].maxX < buttons[1].minX + 1 && buttons[1].maxX > Sheet.width / 2)
+        _ = shown(facts[4])
+        #expect(sheet.said.error == long && note.tip == long.trimmingCharacters(in: .whitespaces) && note.tooltip?.onlyWhenCut == true && note.maximumNumberOfLines == 2)
+        _ = shown(AddPeopleFacts(people: people, chosen: "p1", stage: .adding))
+        #expect(sheet.confirm.busyWord == "Adding" && !sheet.cancel.isEnabled && !field.isEnabled && sheet.said == Sheet.Said() && note.stringValue.isEmpty && note.tip == nil)
+        _ = shown(AddPeopleFacts(people: people, chosen: "p1"))
+        #expect(list.list.numberOfRows == 9 && list.chosen == "p1" && sheet.confirm.isEnabled && sheet.cancel.isEnabled && list.spinner.isHidden)
+        #expect(Double(list.scroll.frame.minX) == SheetMeasure.padding - RowStyle.list.leading && Double(list.scroll.frame.maxX) == Sheet.width - SheetMeasure.padding + RowStyle.list.leading)
+        list.move(1)
+        list.move(1)
+        #expect(list.chosen == "p3")
+        _ = shown(AddPeopleFacts(people: people, filter: "8", chosen: "p3"))
+        #expect(list.list.numberOfRows == 1 && list.chosen == nil, "one the filter hides is chosen no more")
+        _ = shown(AddPeopleFacts(people: people, closed: "Signed out"))
+        #expect(sheet.said == Sheet.Said(help: "Signed out") && note.stringValue == "Signed out" && !field.isEnabled && !sheet.confirm.isEnabled && sheet.cancel.isEnabled)
+    }
+
+    /// The list says what it is to VoiceOver and takes the keys after the filter, before the buttons; a hairline runs over its
+    /// first row only while rows are scrolled under it.
+    @Test func thePeopleListIsNamedReachedByTabAndRuledWhileScrolled() throws {
+        let titleFont = try TitleFont(directory: ControlsTests.fonts), mono = try ControlsTests.mono()
+        let list = PeopleList(look: .light, mono: mono, titleFont: titleFont)
+        let sheet = Sheet.addPeople(list: list.listed, look: .light, titleFont: titleFont, mono: mono)
+        let content = sheet.laidOut()
+        #expect(list.list.accessibilityLabel() == "People who can be added")
+        #expect(sheet.field?.field.nextKeyView === list.list && list.list.nextKeyView === sheet.cancel && sheet.cancel.nextKeyView === sheet.confirm && sheet.confirm.nextKeyView === sheet.field?.field)
+        let facts = AddPeopleFacts(people: .read((0 ..< 9).map { Candidate(id: "p\($0)", name: "Person \($0)", handle: "p\($0)") }))
+        list.show(facts)
+        sheet.show(facts)
+        content.layoutSubtreeIfNeeded()
+        #expect(list.edge.isHidden && Double(list.edge.frame.height) == Look.hairline && list.edge.frame.minY == 0 && list.edge.frame.width == list.bounds.width)
+        list.scroll.contentView.scroll(to: NSPoint(x: 0, y: RowStyle.list.height))
+        list.scrolled()
+        #expect(!list.edge.isHidden)
+        list.scroll.contentView.scroll(to: .zero)
+        list.scrolled()
+        #expect(list.edge.isHidden)
+    }
+
+    /// New Channel, which holds no list, still says what is wrong under its name, and nothing in its footer.
+    @Test func aSheetWithNoListSaysWhatIsWrongUnderItsField() throws {
+        let sheet = Sheet.newChannel(look: .light, titleFont: try TitleFont(directory: ControlsTests.fonts), mono: try ControlsTests.mono())
+        sheet.show(NewChannelFacts(name: "app", stage: .refused("Channel name 'app' is already taken.")))
+        #expect(sheet.note == nil && sheet.field?.error == "Channel name 'app' is already taken." && sheet.said == Sheet.Said(error: "Channel name 'app' is already taken."))
     }
 
     static func header(_ name: String = "app", width: Double = 640, connection: ChannelConnection = .live, direction: NSUserInterfaceLayoutDirection = .leftToRight, made: @escaping @MainActor () -> Void = {}) throws -> ChannelHeader {

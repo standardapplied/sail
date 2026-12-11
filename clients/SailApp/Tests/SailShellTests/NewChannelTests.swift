@@ -70,7 +70,7 @@ import Testing
         #expect(bench.window.attachedSheet === asking.sheet.window, "Esc ended the sheet while its create was under way")
         create.answer(try Wire.answer("channel-created", seq: 7) { $0["id"] = Self.made; $0["name"] = "design" })
         await bench.until { bench.view.newChannel == nil }
-        #expect(bench.store.creation(id) == nil, "the made create is let go with its sheet")
+        #expect(bench.store.outcome(of: id) == nil, "the made create is let go with its sheet")
         _ = try await bench.asked("GET /v1/channels/\(Self.made)/threads?limit=50")
         #expect(bench.window.attachedSheet == nil && bench.view.newChannel == nil && bench.view.chosen == Self.made)
         #expect(bench.view.sidebar.rows.map(\.id) == [Wire.channel, Self.made, ChannelsSidebar.thisMac] && bench.view.sidebar.list.chosen == Self.made)

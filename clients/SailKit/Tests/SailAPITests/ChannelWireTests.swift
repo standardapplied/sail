@@ -33,6 +33,7 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "channel-created": { try wrote(try await $0.send(.createChannel("app", clientID: ClientID(rawValue: "ch-app")))) },
     "channel-read": { try wrote(try await $0.send(.readChannel(channel, upTo: Cursor(8)))) },
     "channel-members": { try wrote(try await $0.send(.members(channel: channel))) },
+    "channel-candidates": { try wrote(try await $0.send(.candidates(channel: channel))) },
     "channel-member-added": { try wrote(try await $0.send(.addMember(bob, channel: channel))) },
     "channel-member-removed": { _ = try await $0.send(.removeMember(bob, channel: channel)); return Data() },
     "channel-threads": { try wrote(try await $0.send(.threads(channel: channel, limit: 50))) },
@@ -174,6 +175,13 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
             Member(channelID: channel, kind: .known(.person), id: bob, name: "Bob", left: false),
         ]))
         #expect(cursor == Cursor(3))
+    }
+
+    @Test func thePeopleWhoCanBeAddedAreReadWithTheCursorTheyAreTrueAt() async throws {
+        let (_, client) = served(try recorded("channel-candidates"))
+        let (listed, cursor) = try await client.read(.candidates(channel: channel))
+        #expect(listed == CandidateList(candidates: [Candidate(id: bob, name: "Bob", handle: "bob")]))
+        #expect(cursor == Cursor(1))
     }
 
     @Test func anAddedMemberIsTheMember() async throws {

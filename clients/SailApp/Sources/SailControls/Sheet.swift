@@ -3,16 +3,52 @@ import SailLook
 
 /// The library's sheet, attached to a window under its title bar: 440 pt on the pop surface, a
 /// Newsreader 18 title and a 13 pt secondary body (none where it is empty), padded 22 / 24 / 18 with
-/// 14 between, a field under them where it takes one, which holds the keys, and a footer under a
+/// 14 between, a field under them where it takes one, which holds the keys, under that a list where it
+/// holds one (``Listed``), from edge to edge at the height it names, and a footer under a
 /// hairline holding the buttons trailing, 8 pt apart, mirrored right to left. Esc is Cancel, which a
 /// question names by its own other answer ("Stop") where nothing is cancelled. Return is the
 /// primary, except on a destructive sheet (a destructive or destructive-quiet confirm): its
 /// destructive button comes last and never takes Return, and Cancel is the default, so Return
 /// cancels, as the kit draws Cancel focused. Esc and ⌘. cancel either way, while Cancel is on.
-/// VoiceOver names the sheet by its title.
+/// VoiceOver names the sheet by its title. What it says of what was asked (``say(error:remedy:help:)``) is
+/// said under its field, in room kept there so nothing moves; a sheet that holds a list keeps no such
+/// room over the list and says it in its footer, on the words' column before the buttons, where the list
+/// never moves for it.
 @MainActor
 public final class Sheet: NSObject {
     public static let width = 440.0
+
+    /// A list a sheet holds under its field, the view of it that takes the keys after the field, and how tall it is kept,
+    /// whatever it lists.
+    public struct Listed {
+        public let view: NSView
+        public let keys: NSView
+        public let tall: Double
+
+        public init(_ view: NSView, keys: NSView, tall: Double) {
+            self.view = view
+            self.keys = keys
+            self.tall = tall
+        }
+    }
+
+    /// What a sheet says of what was asked: what is wrong, what to do about it, or why nothing can be asked now.
+    public struct Said: Equatable {
+        public var error: String?
+        public var remedy: String?
+        public var help: String?
+
+        public init(error: String? = nil, remedy: String? = nil, help: String? = nil) {
+            self.error = error
+            self.remedy = remedy
+            self.help = help
+        }
+    }
+
+    /// What it says now.
+    public private(set) var said = Said()
+    /// Where a sheet with a list says it: two lines at most in its footer, cut at their end and whole on hover.
+    package let note: NSTextField?
 
     public let window: NSPanel
     package let title: NSTextField
@@ -33,6 +69,7 @@ public final class Sheet: NSObject {
             cancel.look = look
             confirm.look = look
             field?.look = look
+            say(error: said.error, remedy: said.remedy, help: said.help)
             (window.contentView as? SheetContent)?.look = look
             (window.contentView as? SheetContent)?.realign()
         }
@@ -45,13 +82,19 @@ public final class Sheet: NSObject {
         ])
     }
 
-    public init(title: String, body: String, field: SailTextField? = nil, confirm: String, cancel: String = "Cancel", kind: ButtonKind, look: Look, titleFont: TitleFont) {
+    public init(
+        title: String, body: String, field: SailTextField? = nil, list: Listed? = nil, confirm: String, cancel: String = "Cancel", kind: ButtonKind, look: Look,
+        titleFont: TitleFont
+    ) {
         let destructive = kind == .destructive || kind == .destructiveQuiet
         self.title = Words.wrapping(title)
         self.body = Words.wrapping(body)
         self.cancel = SailButton(cancel, kind: .secondary, look: look, target: nil, action: nil)
         self.confirm = SailButton(confirm, kind: kind, look: look, target: nil, action: nil)
         self.field = field
+        note = list.map { _ in Words.wrapping() }
+        note?.maximumNumberOfLines = 2
+        note?.cell?.truncatesLastVisibleLine = true
         let panel = SheetPanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 160), styleMask: [.titled], backing: .buffered, defer: true)
         panel.title = title
         window = panel
@@ -70,9 +113,9 @@ public final class Sheet: NSObject {
             guard let self, self.cancel.isEnabled else { return }
             end(false)
         }
-        window.contentView = SheetContent(title: self.title, body: self.body, field: field, cancel: self.cancel, confirm: self.confirm, look: look)
+        window.contentView = SheetContent(title: self.title, body: self.body, field: field, list: list, note: note, cancel: self.cancel, confirm: self.confirm, look: look)
         window.initialFirstResponder = field?.field ?? (destructive ? self.cancel : self.confirm)
-        let keys: [NSView] = [field?.field, self.cancel, self.confirm].compactMap(\.self)
+        let keys: [NSView] = [field?.field, list?.keys, self.cancel, self.confirm].compactMap(\.self)
         for (at, view) in keys.enumerated() { view.nextKeyView = keys[(at + 1) % keys.count] }
     }
 
@@ -105,6 +148,41 @@ public final class Sheet: NSObject {
     /// The height kept for `field` and what it says under it: its box, and two lines of the small style under that.
     public static func room(of field: SailTextField) -> Double {
         Double(field.box.maxY) - Look.controlRoom + FieldSize.gap + 2 * TextStyle<TextFace.Sans>.small.lineHeight
+    }
+
+    /// Says `error`, `remedy` under it, or `help`: under its field, the error cut at a word to the room the sheet keeps for it and
+    /// whole on hover; in a sheet with a list, in its footer, where a new error is announced as a field's is.
+    public func say(error: String?, remedy: String?, help: String?) {
+        let before = said.error
+        said = Said(error: error, remedy: remedy, help: help)
+        guard let note else { return sayUnderTheField() }
+        let lines = [error.map { ($0, Tint(look.error)) }, (error == nil ? help : remedy).map { ($0, look.textSecondary) }].compactMap(\.self)
+        let words = NSMutableAttributedString()
+        for (line, ink) in lines {
+            if words.length > 0 { words.append(NSAttributedString(string: "\n")) }
+            words.append(Draw.text(line.trimmingCharacters(in: .whitespaces), .interface(.small), ink))
+        }
+        note.attributedStringValue = words
+        note.tipWhenCut(lines.isEmpty ? nil : lines.map { $0.0.trimmingCharacters(in: .whitespaces) }.joined(separator: " "))
+        (window.contentView as? SheetContent)?.realign()
+        if let error, error != before {
+            NSAccessibility.post(element: note, notification: .announcementRequested, userInfo: [.announcement: error, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        }
+    }
+
+    private func sayUnderTheField() {
+        guard let field else { return }
+        field.help = said.help
+        field.remedy = said.remedy
+        field.error = said.error
+        field.tip = nil
+        guard let whole = said.error, field.height(forWidth: Self.fieldWidth) > Self.room(of: field) else { return }
+        var words = whole.split(separator: " ")
+        while words.count > 1, field.height(forWidth: Self.fieldWidth) > Self.room(of: field) {
+            words.removeLast()
+            field.error = words.joined(separator: " ") + "\u{2026}"
+        }
+        field.tip = whole
     }
 
     /// The content laid out again for what its field says under it now.
@@ -159,18 +237,20 @@ final class SheetContent: NSView {
         didSet { needsDisplay = true }
     }
 
-    private let title: NSTextField, body: NSTextField, field: SailTextField?, cancel: SailButton, confirm: SailButton
+    private let title: NSTextField, body: NSTextField, field: SailTextField?, list: Sheet.Listed?, note: NSTextField?, cancel: SailButton, confirm: SailButton
 
-    init(title: NSTextField, body: NSTextField, field: SailTextField?, cancel: SailButton, confirm: SailButton, look: Look) {
+    init(title: NSTextField, body: NSTextField, field: SailTextField?, list: Sheet.Listed?, note: NSTextField?, cancel: SailButton, confirm: SailButton, look: Look) {
         self.title = title
         self.body = body
         self.field = field
+        self.list = list
+        self.note = note
         self.cancel = cancel
         self.confirm = confirm
         self.look = look
         super.init(frame: NSRect(x: 0, y: 0, width: Sheet.width, height: 160))
         body.isHidden = body.stringValue.isEmpty
-        for view in [title, body, field, cancel, confirm].compactMap(\.self) as [NSView] { addSubview(view) }
+        for view in [title, body, field, list?.view, note, cancel, confirm].compactMap(\.self) as [NSView] { addSubview(view) }
     }
 
     @available(*, unavailable)
@@ -189,7 +269,7 @@ final class SheetContent: NSView {
 
     /// Its words set again to the side their direction reads from, after they were painted anew.
     func realign() {
-        for words in [title, body] { words.attributedStringValue = Self.aligned(words.attributedStringValue, right: userInterfaceLayoutDirection == .rightToLeft) }
+        for words in [title, body, note].compactMap(\.self) { words.attributedStringValue = Self.aligned(words.attributedStringValue, right: userInterfaceLayoutDirection == .rightToLeft) }
     }
 
     /// `words` set to the right edge, or the left.
@@ -202,9 +282,10 @@ final class SheetContent: NSView {
     }
 
     /// The words' column wide, the window as tall as its content. The field keeps room for a line under it and the remedy under
-    /// that (``Sheet/room(of:)``), so nothing moves as it says what is wrong and stops.
+    /// that (``Sheet/room(of:)``), so nothing moves as it says what is wrong and stops; over a list it keeps none, as what is wrong
+    /// is said in the footer.
     func fit() {
-        if let field { fieldRoom = Sheet.room(of: field) }
+        if let field { fieldRoom = list == nil ? Sheet.room(of: field) : Double(field.box.maxY) - Look.controlRoom }
         window?.setContentSize(NSSize(width: Sheet.width, height: tops.footer + 2 * SheetMeasure.footer + Double(confirm.intrinsicContentSize.height)))
         needsLayout = true
     }
@@ -213,12 +294,14 @@ final class SheetContent: NSView {
     /// The height kept for the field and what it says under it.
     private var fieldRoom: Double?
 
-    /// The tops of the body and the field, each with the gap before it where it shows, and the footer's.
-    private var tops: (body: Double, field: Double, footer: Double) {
+    /// The tops of the body, the field and the list, each with the gap before it where it shows, and the footer's: under the
+    /// sheet's padding, or straight under a list, which runs to its edges.
+    private var tops: (body: Double, field: Double, list: Double, footer: Double) {
         let bodyTop = SheetMeasure.padding + Self.height(title, Self.column) + SheetMeasure.gap
         let fieldTop = bodyTop + (body.isHidden ? 0 : Self.height(body, Self.column) + SheetMeasure.gap)
         let fieldHeight = field == nil ? -SheetMeasure.gap : fieldRoom ?? 0
-        return (bodyTop, fieldTop, fieldTop + fieldHeight + SheetMeasure.padding)
+        let listTop = fieldTop + fieldHeight + SheetMeasure.gap
+        return (bodyTop, fieldTop, listTop, list.map { listTop + $0.tall } ?? fieldTop + fieldHeight + SheetMeasure.padding)
     }
 
     /// A label's height as it draws its words at `width` (its cell, not the string's bounding rect,
@@ -238,12 +321,18 @@ final class SheetContent: NSView {
             let room = Look.controlRoom
             field.frame = NSRect(x: SheetMeasure.padding - room, y: tops.field - room, width: Self.fieldWidth, height: field.height(forWidth: Self.fieldWidth) + 2 * room)
         }
+        list?.view.frame = NSRect(x: 0, y: tops.list, width: Double(bounds.width), height: list?.tall ?? 0)
         var trailing = Double(bounds.width) - SheetMeasure.footer
         for button in [confirm, cancel] {
             let size = button.intrinsicContentSize
             let box = NSRect(x: trailing - Double(size.width), y: tops.footer + SheetMeasure.footer, width: Double(size.width), height: Double(size.height))
             button.frame = button.frame(forAlignmentRect: mirrored(box))
             trailing = Double(box.minX) - SheetMeasure.buttonGap
+        }
+        if let note {
+            let tall = 2 * TextStyle<TextFace.Sans>.small.lineHeight, row = Double(confirm.intrinsicContentSize.height)
+            let wide = max(trailing - SheetMeasure.gap + SheetMeasure.buttonGap - SheetMeasure.padding, 0)
+            note.frame = mirrored(NSRect(x: SheetMeasure.padding - inset, y: tops.footer + SheetMeasure.footer + ((row - tall) / 2).rounded(.down), width: wide + 2 * inset, height: tall))
         }
     }
 

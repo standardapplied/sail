@@ -247,16 +247,16 @@ private let threads = "POST /v1/channels/\(channelID)/threads"
         _ = try await bench.launch()
         let id = try #require(bench.store.createChannel(named: "design"))
         try await bench.asked("POST /v1/channels").reply(.failure(.unreachable("gone")))
-        await bench.until { bench.store.creation(id) != .underWay }
+        await bench.until { bench.store.outcome(of: id) != .underWay }
         bench.store.retry(id)
         try await bench.asked("POST /v1/channels").answer(try slowDown())
-        await bench.until { bench.store.creation(id) != .underWay }
-        #expect(bench.store.creation(id) == .unconfirmed("Slow down."))
+        await bench.until { bench.store.outcome(of: id) != .underWay }
+        #expect(bench.store.outcome(of: id) == .unconfirmed("Slow down."))
         #expect(bench.store.sidebar().contains(.creating(id, name: "design", unconfirmed: true)))
         bench.store.retry(id)
         try await bench.asked("POST /v1/channels").answer(try Wire.answer("refusal-client-id-reused", seq: 3) { $0 = taken($0) })
-        await bench.until { bench.store.creation(id) != .underWay }
-        #expect(bench.store.creation(id) == .refused("Channel name 'design' is already taken."))
+        await bench.until { bench.store.outcome(of: id) != .underWay }
+        #expect(bench.store.outcome(of: id) == .refused("Channel name 'design' is already taken."))
     }
 
     /// A new thread left stays with its channel, said once, while another channel is opened and its own again.

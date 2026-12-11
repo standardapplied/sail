@@ -275,16 +275,13 @@ extension SessionStore {
         }
     }
 
-    /// A member as the server tells it now, in a channel whose members are held: the one held is replaced, or one new is added where
-    /// the server lists it, among the people by the bytes of their ids, before the agents.
-    func place(_ member: Member, at cursor: Cursor) {
-        guard var list = members[member.channelID], fresh(&listsAt[member.channelID], cursor) else { return }
-        if let index = list.firstIndex(where: { $0.id == member.id }) {
-            list[index] = member
-        } else {
-            list.insert(member, at: list.firstIndex { $0.kind == .known(.agent) || member.id.utf8.lexicographicallyPrecedes($0.id.utf8) } ?? list.count)
-        }
-        members[member.channelID] = list
+    /// A member as the server tells it now, by an event or by the `answer` to an add, in a channel whose members are held; once,
+    /// whichever tells it first (the class's rule).
+    func place(_ member: Member, at cursor: Cursor, answer: Bool = false) {
+        let channel = member.channelID
+        guard let list = members[channel], fresh(&listsAt[channel], cursor, .member(channel, member.id), answer: answer) else { return }
+        members[channel] = list.placing(member)
+        settleAdds(to: channel)
     }
 
     /// The person read `channel` up to its `read_up_to`, told by its answer or by their own `channel.changed`, at any cursor: every
@@ -367,5 +364,19 @@ extension SessionStore {
         if message.author != me?.person.id, fresh(&meAt, cursor, .me(channel)), let held = me?.channels.first(where: { $0.id == channel }) {
             place(held.marked(true))
         }
+    }
+}
+
+extension [Member] {
+    /// `member` in place of the one held, or one new where the server lists it: among the people by the bytes of their ids, before
+    /// the agents.
+    func placing(_ member: Member) -> [Member] {
+        var list = self
+        if let index = firstIndex(where: { $0.id == member.id }) {
+            list[index] = member
+        } else {
+            list.insert(member, at: firstIndex { $0.kind == .known(.agent) || member.id.utf8.lexicographicallyPrecedes($0.id.utf8) } ?? count)
+        }
+        return list
     }
 }

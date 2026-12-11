@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000001/candidates"
+  },
+  "response": {
+    "body": {
+      "candidates": [
+        {
+          "handle": "bob",
+          "id": "fde_00000000000000000000000000000002",
+          "name": "Bob"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "1"
+    },
+    "status": 200
+  }
+}

@@ -21,6 +21,10 @@ public final class MessagingLimits {
   public static final int THREAD_PREVIEW_MAX = 280;
   public static final Pattern CLIENT_ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
   public static final int MEMBERS_MAX = 1_000;
+
+  /** The most people one answer lists as addable to a channel: the first by id. */
+  public static final int CANDIDATES_MAX = 1_000;
+
   public static final int MENTIONS_MAX = 20;
   public static final int STREAM_PAGE = 500;
   public static final int STREAM_QUEUE_MAX = 1_024;
