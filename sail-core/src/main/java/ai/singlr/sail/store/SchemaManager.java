@@ -47,7 +47,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1014;
+  public static final int CURRENT_VERSION = 1015;
 
   /** The version {@link #BASELINE} is: the oldest database this release walks forward. */
   public static final int BASELINE_VERSION = 1008;
@@ -928,7 +928,12 @@ public final class SchemaManager {
               1014,
               List.of(
                   "ALTER TABLE threads ADD COLUMN computer_project TEXT",
-                  "ALTER TABLE threads ADD COLUMN computer_workspace TEXT")));
+                  "ALTER TABLE threads ADD COLUMN computer_workspace TEXT")),
+          new Migration(
+              1015,
+              List.of(
+                  "UPDATE threads SET direct = 'owner'",
+                  "ALTER TABLE threads ADD COLUMN direct_since INTEGER NOT NULL DEFAULT 0")));
 
   private final Sqlite db;
 

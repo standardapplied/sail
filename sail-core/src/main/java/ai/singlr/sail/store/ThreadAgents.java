@@ -11,15 +11,22 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * The agent taking part in a thread and who directs it, over SQLite: putting one in, its owner
- * taking it out, and the owner's setting of who else may direct it. Every write runs in one {@code
- * BEGIN IMMEDIATE} transaction and appends one shared {@code thread.changed}.
+ * The agent taking part in a thread and who directs it, over SQLite: someone who would direct it
+ * putting one in, its owner taking it out, and the owner's setting of who else may direct it. Every
+ * write runs in one {@code BEGIN IMMEDIATE} transaction and appends one shared {@code
+ * thread.changed}.
  */
 public final class ThreadAgents {
 
   public enum Direct {
     OWNER("owner"),
     PARTICIPANTS("participants");
+
+    /**
+     * Who directs a new thread's agent until its owner says otherwise: the owner alone, since the
+     * agent works in the owner's workspace on the owner's sign-in.
+     */
+    public static final Direct OF_A_NEW_THREAD = OWNER;
 
     private final String wire;
 
@@ -66,6 +73,11 @@ public final class ThreadAgents {
           var thread = access.requireThread(personId, threadId);
           if (agent.equals(thread.agent())) {
             return new Positioned<>(thread, streamLog.position());
+          }
+          if (!access.mayAdd(personId, threadId, agent)) {
+            throw new MessagingRefusedException(
+                "Only this thread's owner adds an agent to it. Ask them to, or start a thread of"
+                    + " your own.");
           }
           if (!ChannelAgents.offered(db, thread.channelId()).contains(agent)) {
             throw new IllegalArgumentException(
@@ -114,7 +126,10 @@ public final class ThreadAgents {
           if (thread.direct() == direct) {
             return new Positioned<>(thread, streamLog.position());
           }
-          db.execute("UPDATE threads SET direct = ?1 WHERE id = ?2", direct.wire(), threadId);
+          db.execute(
+              "UPDATE threads SET direct = ?1, direct_since = last_seq WHERE id = ?2",
+              direct.wire(),
+              threadId);
           return new Positioned<>(announceThreadChanged(personId, threadId), streamLog.position());
         });
   }
@@ -128,6 +143,21 @@ public final class ThreadAgents {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);
     return db.read(() -> access.mayDirect(personId, threadId));
+  }
+
+  /**
+   * Whether the owner of {@code threadId} still acts in it, as {@code personId} who sees the thread
+   * is told when they may not direct its agent: once the owner does not, nobody directs it.
+   */
+  public boolean ownerActs(String personId, String threadId) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireThreadId(threadId);
+    return db.read(
+        () ->
+            access
+                .threadDirect(personId, threadId)
+                .map(MessagingAccess.DirectAccess::ownerActs)
+                .orElse(false));
   }
 
   private ThreadStore.Thread announceThreadChanged(String personId, String threadId) {

@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -105,6 +106,7 @@ final class TurnModelOracle {
   private final Map<String, Set<String>> participants = new HashMap<>();
   private final Map<String, String> modelAgent = new HashMap<>();
   private final Map<String, ThreadAgents.Direct> modelDirect = new HashMap<>();
+  private final Map<String, Long> modelDirectSince = new HashMap<>();
   private final Map<String, Long> modelJoinedAt = new HashMap<>();
   private final Map<String, List<PostedHuman>> humanMessages = new HashMap<>();
   private final Map<String, Set<Long>> handedWithoutRestart = new HashMap<>();
@@ -129,7 +131,8 @@ final class TurnModelOracle {
     this.people = Set.copyOf(everyone);
     channelMembers.addAll(everyone);
     for (var tid : threadIds) {
-      modelDirect.put(tid, ThreadAgents.Direct.PARTICIPANTS);
+      modelDirect.put(tid, ThreadAgents.Direct.OWNER);
+      modelDirectSince.put(tid, 0L);
       modelJoinedAt.put(tid, Long.MAX_VALUE);
       handedWithoutRestart.put(tid, new HashSet<>());
       lastHandedSeq.put(tid, 0L);
@@ -196,8 +199,11 @@ final class TurnModelOracle {
     }
   }
 
-  void setDirect(String tid, ThreadAgents.Direct direct) {
-    modelDirect.put(tid, direct);
+  /** The owner set {@code direct} when the thread's newest message was {@code lastSeq}. */
+  void setDirect(String tid, ThreadAgents.Direct direct, long lastSeq) {
+    if (modelDirect.put(tid, direct) != direct) {
+      modelDirectSince.put(tid, lastSeq);
+    }
   }
 
   int codexOwnerTurns() {
@@ -266,8 +272,28 @@ final class TurnModelOracle {
     if (person.equals(ownerId)) {
       return true;
     }
-    var asks = Harnesses.of(agent).chat().map(HarnessChat::asks).orElse(false);
-    return asks && modelDirect.get(tid) == ThreadAgents.Direct.PARTICIPANTS;
+    return asks(agent) && modelDirect.get(tid) == ThreadAgents.Direct.PARTICIPANTS;
+  }
+
+  /** Independent reading of who puts an agent in a thread: only someone who would direct it. */
+  boolean mayAdd(String person, String tid, String agent) {
+    return seesThread(person, tid)
+        && ownerActs(tid)
+        && (person.equals(ownerId)
+            || (asks(agent) && modelDirect.get(tid) == ThreadAgents.Direct.PARTICIPANTS));
+  }
+
+  /**
+   * Independent reading of what the agent is handed: a message of someone who directs it, and of
+   * anyone but the owner only one written after the owner last changed who directs.
+   */
+  private boolean hands(PostedHuman msg, String tid) {
+    return mayDirect(msg.authorId(), tid)
+        && (msg.authorId().equals(ownerId) || msg.seq() > modelDirectSince.get(tid));
+  }
+
+  private static boolean asks(String agent) {
+    return Harnesses.of(agent).chat().map(HarnessChat::asks).orElse(false);
   }
 
   void snapshotStoppedOwners() {
@@ -395,7 +421,6 @@ final class TurnModelOracle {
         ownerActs(tid),
         when + ": batch written to " + thName(tid) + " while owner cannot act: " + content);
     var parts = content.split("\n\n");
-    var anyMayDirect = false;
     var prevSeq = lastHandedSeq.get(tid);
     var joinedAt = modelJoinedAt.get(tid);
     for (var part : parts) {
@@ -403,7 +428,7 @@ final class TurnModelOracle {
       assertTrue(
           matched != null,
           when
-              + ": batch piece did not match '<authorName>: <text>' on "
+              + ": batch piece did not match '@<handle> (<name>): <text>' on "
               + thName(tid)
               + ": "
               + part);
@@ -427,13 +452,15 @@ final class TurnModelOracle {
               + " handed twice without restart on "
               + thName(tid));
       prevSeq = matched.seq();
-      if (mayDirect(matched.authorId(), tid)) {
-        anyMayDirect = true;
-      }
+      assertTrue(
+          hands(matched, tid),
+          when
+              + ": batch on "
+              + thName(tid)
+              + " held a message of someone who does not direct the agent, or a comment made"
+              + " before its author did: "
+              + part);
     }
-    assertTrue(
-        anyMayDirect,
-        when + ": batch on " + thName(tid) + " contained no message from a director: " + content);
     if ("codex".equals(agent)) {
       codexOwnerTurns++;
     }
@@ -442,7 +469,9 @@ final class TurnModelOracle {
 
   private PostedHuman matchHumanMessage(String tid, String formatted) {
     for (var msg : humanMessages.get(tid)) {
-      if ((msg.authorName() + ": " + msg.text()).equals(formatted)) {
+      var header =
+          "@" + msg.authorName().toLowerCase(Locale.ROOT) + " (" + msg.authorName() + "): ";
+      if ((header + msg.text()).equals(formatted)) {
         return msg;
       }
     }

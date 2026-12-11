@@ -10,7 +10,6 @@ import ai.singlr.sail.common.Strings;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -24,8 +23,12 @@ import java.util.function.Consumer;
  */
 public final class TurnStore {
 
+  /**
+   * A message handed to a thread's agent: one of someone who directs it, under their handle, which
+   * no one else has, and their name as it is now.
+   */
   public record WaitingMessage(
-      long seq, String authorId, String authorName, String text, boolean mayDirect) {}
+      long seq, String authorId, String handle, String authorName, String text) {}
 
   /**
    * A thread's messages waiting for its agent, and what a turn needs to start: {@code workspace} is
@@ -53,7 +56,12 @@ public final class TurnStore {
       String session,
       long handedFrom,
       long handedTo,
-      Instant since) {
+      Instant since,
+      List<WaitingMessage> handed) {
+
+    public Claimed {
+      handed = List.copyOf(handed);
+    }
 
     public String turnId() {
       return threadId + "." + turn;
@@ -83,8 +91,6 @@ public final class TurnStore {
       String workspace) {}
 
   private record Unclaimed(String agent, long handedFrom, long handedTo) {}
-
-  private record RawWaiting(long seq, String authorId, String authorName, String text) {}
 
   private record ClaimState(
       String agent, long agentHanded, boolean hasOpenTurn, long maxTurn, boolean conversation) {}
@@ -124,18 +130,27 @@ public final class TurnStore {
             SELECT 1 FROM thread_turns u
             WHERE u.thread_id = t.id AND u.ended_at IS NULL)""";
 
+  /**
+   * The newest {@code ?4} human text messages of thread {@code ?1} in {@code (?2, ?3]} that may be
+   * handed ({@link MessagingAccess#MAY_BE_HANDED}), each with its author's handle and name as the
+   * roster has them now.
+   */
   static final String WAITING_MESSAGES_SQL =
       """
-      SELECT m.seq, m.author_id, COALESCE(cm.name, m.author_id), m.text
+      SELECT m.seq, m.author_id, COALESCE(f.handle, m.author_id),
+             COALESCE(NULLIF(f.display_name, ''), f.handle, m.author_id), m.text
       FROM messages m
-      LEFT JOIN channel_members cm
-        ON cm.channel_id = ?2 AND cm.member_id = m.author_id
+      JOIN threads t ON t.id = m.thread_id
+      LEFT JOIN fdes f ON f.id = m.author_id
       WHERE m.thread_id = ?1
-        AND m.seq > ?3
+        AND m.seq > ?2
+        AND m.seq <= ?3
         AND m.kind = 'text'
         AND m.turn IS NULL
+        AND %s
       ORDER BY m.seq DESC
-      LIMIT ?4""";
+      LIMIT ?4"""
+          .formatted(MessagingAccess.MAY_BE_HANDED);
 
   static final String CLAIM_THREAD_SQL =
       """
@@ -163,18 +178,6 @@ public final class TurnStore {
           computer_project = (SELECT s.project FROM chat_sessions s WHERE s.id = ?3),
           computer_workspace = (SELECT s.workspace FROM chat_sessions s WHERE s.id = ?3)
       WHERE id = ?2""";
-
-  static final String CLAIM_AUTHORS_SQL =
-      """
-      SELECT author_id
-      FROM messages
-      WHERE thread_id = ?1
-        AND seq > ?2
-        AND seq <= ?3
-        AND kind = 'text'
-        AND turn IS NULL
-      ORDER BY seq DESC
-      LIMIT ?4""";
 
   static final String OPENED_LOOKUP_SQL =
       """
@@ -248,12 +251,14 @@ public final class TurnStore {
   }
 
   /**
-   * Reads a thread's unhanded human text messages in one snapshot, present only when the thread has
-   * an agent and no open turn. They are the newest {@link MessagingLimits#TURN_WAITING_MAX} whose
-   * text fits {@link MessagingLimits#TURN_TEXT_MAX} characters (always at least one), oldest first:
-   * what waits beyond that is never handed, so a flood from someone who may not direct cannot keep
-   * a later message of someone who may from starting a turn. The direction is checked once per
-   * distinct author through {@link MessagingAccess#threadDirect}.
+   * Reads, in one snapshot, the messages a thread's agent is handed next: present only when the
+   * thread has an agent, no open turn, and an unhanded text message of someone who directs the
+   * agent now ({@link MessagingAccess.DirectAccess#hands}). Nobody else's message is ever handed: a
+   * reply of someone who may not direct is a comment for people, and a line in it could otherwise
+   * tell the agent what to do in its owner's workspace. Of the newest {@link
+   * MessagingLimits#TURN_WAITING_MAX} unhanded messages, those handed are the newest whose text
+   * fits {@link MessagingLimits#TURN_TEXT_MAX} characters (always at least one), oldest first: what
+   * waits beyond that is never handed. The direction is read once per distinct author.
    */
   public Optional<Waiting> waiting(String threadId) {
     MessagingLimits.requireThreadId(threadId);
@@ -276,24 +281,9 @@ public final class TurnStore {
             return Optional.empty();
           }
           var h = header.get();
-          var raw =
-              db.query(
-                  WAITING_MESSAGES_SQL,
-                  row -> new RawWaiting(row.integer(0), row.text(1), row.text(2), row.text(3)),
-                  threadId,
-                  h.channelId(),
-                  h.agentHanded(),
-                  MessagingLimits.TURN_WAITING_MAX);
-          var taken = batchByTextLimit(raw);
-          var directByAuthor = new HashMap<String, Boolean>();
-          var messages = new ArrayList<WaitingMessage>(taken.size());
-          for (var msg : taken) {
-            var mayDirect =
-                directByAuthor.computeIfAbsent(
-                    msg.authorId(), author -> access.mayDirect(author, threadId));
-            messages.add(
-                new WaitingMessage(
-                    msg.seq(), msg.authorId(), msg.authorName(), msg.text(), mayDirect));
+          var messages = handed(threadId, h.agentHanded(), Long.MAX_VALUE);
+          if (messages.isEmpty()) {
+            return Optional.empty();
           }
           return Optional.of(
               new Waiting(
@@ -312,7 +302,9 @@ public final class TurnStore {
    * Atomically claims a turn over {@code (handedFrom, handedTo]}: succeeds only if the thread still
    * has {@code agent}, its {@code agent_handed} equals {@code handedFrom}, no turn is open, {@code
    * session} is the thread's open conversation with that agent, and at least one human text message
-   * in the range has an author who may direct now.
+   * in the range is still handed to the agent now. What is said to the agent is {@link
+   * Claimed#handed}, read here: a message that waited when the turn was prepared and is no longer
+   * handed, its author shut out since, is left out.
    */
   public Optional<Claimed> claim(
       String threadId, String agent, String session, long handedFrom, long handedTo) {
@@ -348,15 +340,8 @@ public final class TurnStore {
               || !state.conversation()) {
             return Optional.empty();
           }
-          var authors =
-              db.query(
-                  CLAIM_AUTHORS_SQL,
-                  row -> row.text(0),
-                  threadId,
-                  handedFrom,
-                  handedTo,
-                  MessagingLimits.TURN_WAITING_MAX);
-          if (!anyMayDirect(threadId, authors)) {
+          var handed = handed(threadId, handedFrom, handedTo);
+          if (handed.isEmpty()) {
             return Optional.empty();
           }
           var turn = state.maxTurn() + 1L;
@@ -366,7 +351,7 @@ public final class TurnStore {
           db.execute(CLAIM_HAND_SQL, handedTo, threadId, session);
           announceThreadChanged(db, streamLog, threadId, now);
           return Optional.of(
-              new Claimed(threadId, turn, agent, session, handedFrom, handedTo, now));
+              new Claimed(threadId, turn, agent, session, handedFrom, handedTo, now, handed));
         });
   }
 
@@ -617,14 +602,31 @@ public final class TurnStore {
         });
   }
 
-  private boolean anyMayDirect(String threadId, List<String> authors) {
-    var seen = new HashSet<String>();
-    for (var author : authors) {
-      if (seen.add(author) && access.mayDirect(author, threadId)) {
-        return true;
-      }
-    }
-    return false;
+  /**
+   * The messages of thread {@code threadId} in {@code (after, upTo]} its agent is handed now,
+   * oldest first, within a turn's bounds: each author's direction is read once.
+   */
+  private List<WaitingMessage> handed(String threadId, long after, long upTo) {
+    var mayBeHanded =
+        db.query(
+            WAITING_MESSAGES_SQL,
+            row ->
+                new WaitingMessage(
+                    row.integer(0), row.text(1), row.text(2), row.text(3), row.text(4)),
+            threadId,
+            after,
+            upTo,
+            MessagingLimits.TURN_WAITING_MAX);
+    var byAuthor = new HashMap<String, Optional<MessagingAccess.DirectAccess>>();
+    return batchByTextLimit(
+        mayBeHanded.stream()
+            .filter(
+                msg ->
+                    byAuthor
+                        .computeIfAbsent(msg.authorId(), id -> access.threadDirect(id, threadId))
+                        .filter(direct -> direct.hands(msg.seq()))
+                        .isPresent())
+            .toList());
   }
 
   /**
@@ -655,8 +657,8 @@ public final class TurnStore {
    * handed, the oldest are left out, so the newest message, the one that asked for the turn, is
    * always in it.
    */
-  private static List<RawWaiting> batchByTextLimit(List<RawWaiting> newestFirst) {
-    var taken = new ArrayList<RawWaiting>(newestFirst.size());
+  private static List<WaitingMessage> batchByTextLimit(List<WaitingMessage> newestFirst) {
+    var taken = new ArrayList<WaitingMessage>(newestFirst.size());
     var chars = 0;
     for (var msg : newestFirst) {
       var len = msg.text() == null ? 0 : msg.text().length();

@@ -95,9 +95,10 @@ class CommandPositionTest {
     commands.put("readChannel", () -> channels.readChannel(bob, channel, log.position()).seq());
     commands.put("addParticipant", () -> threads.addParticipant(ada, open, bob).seq());
     commands.put("addParticipant restricted", () -> threads.addParticipant(ada, secret, bob).seq());
-    commands.put("addAgent", () -> threadAgents.addAgent(bob, open, "claude-code").seq());
+    commands.put("addAgent", () -> threadAgents.addAgent(ada, open, "claude-code").seq());
     commands.put(
-        "setDirect", () -> threadAgents.setDirect(ada, open, ThreadAgents.Direct.OWNER).seq());
+        "setDirect",
+        () -> threadAgents.setDirect(ada, open, ThreadAgents.Direct.PARTICIPANTS).seq());
     commands.put("removeAgent", () -> threadAgents.removeAgent(ada, open, "claude-code").seq());
     commands.put("removeParticipant", () -> threads.removeParticipant(ada, secret, bob).seq());
     commands.put("removeMember", () -> channels.removeMember(ada, channel, bob));

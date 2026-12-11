@@ -26,8 +26,16 @@ public final class MessagingAccess {
   record ThreadAccess(
       String channelId, long lastSeq, List<String> restrictedTo, String agent, boolean unread) {}
 
+  /**
+   * What deciding who directs a thread's agent needs. {@code directSince} is the thread's newest
+   * message when its owner last changed who directs.
+   */
   record DirectAccess(
-      String agent, ThreadAgents.Direct direct, boolean callerIsOwner, boolean ownerActs) {
+      String agent,
+      ThreadAgents.Direct direct,
+      boolean callerIsOwner,
+      boolean ownerActs,
+      long directSince) {
 
     /** Whether the caller may direct the thread's agent under the one direction rule. */
     boolean mayDirect() {
@@ -35,7 +43,37 @@ public final class MessagingAccess {
           && ownerActs
           && (callerIsOwner || direct.effective(agent) == ThreadAgents.Direct.PARTICIPANTS);
     }
+
+    /**
+     * Whether the caller would direct {@code offered} were it the thread's agent, which is who may
+     * put it there: an agent is never armed for its owner by someone it would not listen to.
+     */
+    boolean wouldDirect(String offered) {
+      return new DirectAccess(offered, direct, callerIsOwner, ownerActs, directSince).mayDirect();
+    }
+
+    /**
+     * Whether the caller's message {@code seq} is handed to the agent: they may direct it, and
+     * anyone but the owner wrote it after the owner last changed who directs, so what was posted as
+     * a comment stays one when its author is let in. {@link #MAY_BE_HANDED} is the part of this a
+     * query decides. It reads who directs now, not when the message was posted: a reply made while
+     * the owner was out of the channel is handed once the owner is back, where the owner had let
+     * the others direct.
+     */
+    boolean hands(long seq) {
+      return mayDirect() && (callerIsOwner || seq > directSince);
+    }
   }
+
+  /**
+   * The part of {@link DirectAccess#hands} a query decides of message {@code m} of thread {@code
+   * t}, so that a bound on how many messages are read counts only those that may be handed: its
+   * author owns the thread, or the owner lets the others direct and it was written since. Every
+   * message {@code hands} takes passes it; {@code hands} decides the rest (the agent's harness,
+   * whether the owner still acts, whether the author still posts there).
+   */
+  static final String MAY_BE_HANDED =
+      "(m.author_id = t.owner_id OR (t.direct = 'participants' AND m.seq > t.direct_since))";
 
   /**
    * Whether the person the SQL expression {@code person} names may see thread {@code t}: every
@@ -240,11 +278,15 @@ public final class MessagingAccess {
 
   /**
    * What deciding who directs thread {@code ?1}'s agent needs, for the person {@code ?2} names when
-   * they may post in it: the agent, the setting, whether they own the thread, and whether its owner
-   * still acts in it ({@link #OWNER_ACTS}).
+   * they may post in it: the agent, the setting, whether they own the thread, whether its owner
+   * still acts in it ({@link #OWNER_ACTS}), and the thread's newest message when the setting last
+   * changed.
    */
   static final String THREAD_DIRECT_SQL =
-      "SELECT t.agent, t.direct, t.owner_id = ?2, " + OWNER_ACTS + " " + MEMBER_OF_THREADS_CHANNEL;
+      "SELECT t.agent, t.direct, t.owner_id = ?2, "
+          + OWNER_ACTS
+          + ", t.direct_since "
+          + MEMBER_OF_THREADS_CHANNEL;
 
   /**
    * Thread {@code ?1} as a shared stream event reads it, with no person caller and {@code
@@ -313,7 +355,8 @@ public final class MessagingAccess {
                 row.text(0),
                 ThreadAgents.Direct.of(row.text(1)).orElseThrow(),
                 row.integer(2) != 0,
-                row.integer(3) != 0),
+                row.integer(3) != 0,
+                row.integer(4)),
         threadId,
         personId);
   }
@@ -321,6 +364,11 @@ public final class MessagingAccess {
   /** Whether {@code personId} may direct thread {@code threadId}'s agent: the one rule. */
   boolean mayDirect(String personId, String threadId) {
     return threadDirect(personId, threadId).map(DirectAccess::mayDirect).orElse(false);
+  }
+
+  /** Whether {@code personId} may put {@code agent} in thread {@code threadId}. */
+  boolean mayAdd(String personId, String threadId, String agent) {
+    return threadDirect(personId, threadId).map(direct -> direct.wouldDirect(agent)).orElse(false);
   }
 
   static List<String> parseParticipants(String raw) {

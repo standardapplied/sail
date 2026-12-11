@@ -775,8 +775,8 @@ class MessagingRouterTest {
     var bobId = Map.<String, Object>of("id", bob.id());
     positioned(asked, "POST", inThread + "/participants", thread + "/participants", ada, bobId);
     var agent = Map.<String, Object>of("id", "claude-code");
-    positioned(asked, "POST", inThread + "/agents", thread + "/agents", bob, agent);
-    var direct = Map.<String, Object>of("direct", "owner");
+    positioned(asked, "POST", inThread + "/agents", thread + "/agents", ada, agent);
+    var direct = Map.<String, Object>of("direct", "participants");
     positioned(asked, "PUT", inThread + "/direct", thread + "/direct", ada, direct);
     var stopped = fixture.send("POST", thread + ":interrupt", ada.token(), null);
     assertEquals(200, stopped.statusCode());
@@ -976,9 +976,9 @@ class MessagingRouterTest {
             "for_person",
             ada.id(),
             "direct",
-            "participants",
+            "owner",
             "direct_effective",
-            "participants"),
+            "owner"),
         threadBody.get("agent"));
 
     var posted =
@@ -1068,7 +1068,7 @@ class MessagingRouterTest {
 
     var addConflict =
         fixture.send(
-            "POST", "/v1/threads/" + threadId + "/agents", bob.token(), Map.of("id", "codex"));
+            "POST", "/v1/threads/" + threadId + "/agents", ada.token(), Map.of("id", "codex"));
     assertEquals(409, addConflict.statusCode());
     assertEquals("conflict", errorCode(addConflict));
 
@@ -1076,7 +1076,7 @@ class MessagingRouterTest {
         fixture.send(
             "POST",
             "/v1/threads/" + threadId + "/agents",
-            bob.token(),
+            ada.token(),
             Map.of("id", "antigravity"));
     assert422("Agent 'antigravity' is not offered in this channel.", addNotOffered);
 
@@ -1127,7 +1127,7 @@ class MessagingRouterTest {
 
     var addCodex =
         fixture.send(
-            "POST", "/v1/threads/" + threadId + "/agents", bob.token(), Map.of("id", "codex"));
+            "POST", "/v1/threads/" + threadId + "/agents", ada.token(), Map.of("id", "codex"));
     assertEquals(200, addCodex.statusCode());
     assertEquals(
         Map.of(

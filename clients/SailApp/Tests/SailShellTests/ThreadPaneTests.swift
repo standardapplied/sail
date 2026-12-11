@@ -173,13 +173,28 @@ import Testing
         try await Self.launch(bench, as: Self.ada, channel: Self.agents, page: "channel-threads-ask", members: ("channel-members-agents", "wire-next"))
         try await Self.open(bench, Self.turn, thread: "thread-turn-open", messages: "thread-messages-turn", at: 9, Self.turnOpen)
         let composer = bench.view.pane.composer
-        #expect(composer.send.title == "Queue" && !composer.stop.isHidden)
+        #expect(composer.send.title == "Queue" && !composer.stop.isHidden && composer.notice.isHidden)
         composer.text = "Run it again."
         _ = composer.textView(composer.field, doCommandBy: #selector(NSResponder.insertNewline(_:)))
         let post = try await bench.asked("POST /v1/threads/\(Self.turn)/messages")
         #expect(try object(post.request.body)["when"] as? String == "after_this_step")
         composer.stopPressed()
         _ = try await bench.asked("POST /v1/threads/\(Self.turn):interrupt")
+    }
+
+    /// Someone who may not direct the thread's agent is offered no Queue and no Stop while its turn is open: Return posts their
+    /// reply, and the composer says theirs is a comment.
+    @Test func whoMayNotDirectTheAgentRepliesAsACommentAndIsToldSo() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench, as: Self.bob, channel: Self.agents, page: "channel-threads-ask", members: ("channel-members-agents", "wire-next"))
+        try await Self.open(bench, Self.turn, thread: "thread-turn-open", messages: "thread-messages-turn", at: 9, Self.turnOpen)
+        let composer = bench.view.pane.composer
+        #expect(composer.send.title == "Send" && composer.stop.isHidden)
+        #expect(!composer.notice.isHidden && composer.notice.stringValue == "Only this thread’s owner directs its agent. Your reply is a comment, and the agent does not see it.")
+        composer.text = "Looks red to me."
+        _ = composer.textView(composer.field, doCommandBy: #selector(NSResponder.insertNewline(_:)))
+        let post = try await bench.asked("POST /v1/threads/\(Self.turn)/messages")
+        #expect(try object(post.request.body)["when"] as? String == "now")
     }
 
     /// An agent's words as they come redraw its speaking line alone: no other line is made or drawn again, nor the header, nor the

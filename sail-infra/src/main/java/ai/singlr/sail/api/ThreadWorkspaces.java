@@ -19,6 +19,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -26,6 +27,8 @@ import java.util.stream.Collectors;
  * notice formatting for {@link ThreadTurns}.
  */
 final class ThreadWorkspaces {
+
+  private static final Pattern LINE_END = Pattern.compile("\\R");
 
   private ThreadWorkspaces() {}
 
@@ -87,9 +90,23 @@ final class ThreadWorkspaces {
     return fdes.logins().defaultFor(ownerId, Harnesses.of(agent)).isPresent();
   }
 
+  /**
+   * What a turn is handed: each message as {@code @handle (Name): text}, a blank line between two.
+   * The handle comes first because it is the part no one else can have: a name may be another
+   * person's, or hold a colon. Every line of a message after its first is indented, whatever ends a
+   * line, and a name is one line, so a line at the margin is the start of a message and no text can
+   * pass for another author's.
+   */
   static String batch(List<TurnStore.WaitingMessage> messages) {
     return messages.stream()
-        .map(msg -> msg.authorName() + ": " + msg.text())
+        .map(
+            msg ->
+                "@"
+                    + msg.handle()
+                    + " ("
+                    + LINE_END.matcher(msg.authorName()).replaceAll(" ")
+                    + "): "
+                    + LINE_END.matcher(msg.text()).replaceAll("\n    "))
         .collect(Collectors.joining("\n\n"));
   }
 

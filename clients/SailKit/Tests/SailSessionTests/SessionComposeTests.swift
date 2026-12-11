@@ -205,7 +205,7 @@ let theAsk = "\(askingThread).2"
         bench.store.interrupt()
         try await bench.asked("POST /v1/threads/\(turnThread):interrupt").answer(try Wire.answer("refusal-interrupt-not-director", in: "wire-next", seq: 10))
         await bench.until { bench.store.refusals[turnThread] != nil }
-        let words = "Only someone who directs this thread's agent stops it."
+        let words = "Only this thread's owner directs its agent. Ask them to stop it, or start a thread of your own."
         #expect(bench.store.threadScreen(now: .now)?.composer.refused == .refused(Refusal(code: .known(.forbidden), message: words)))
         stream.write(try Wire.frame("thread-changed-turn-closed"))
         await bench.until { bench.store.refusals.isEmpty }

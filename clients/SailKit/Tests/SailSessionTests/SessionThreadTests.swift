@@ -170,7 +170,7 @@ import Testing
             ThreadLine(key: .message("\(threadID).2"), facts: .message(.said(by: ada, at: ago, text: "Tests are green.", grouped: false))),
             ThreadLine(key: .mine(try #require(bench.store.pending.first?.clientID)), facts: .message(.mine(text: "Ready.", sending: .pending))),
         ])
-        #expect(screen.composer == ThreadComposer(canPost: true, sendOrQueue: false, canInterrupt: false, refused: nil) && !screen.older)
+        #expect(screen.composer == ThreadComposer(canPost: true, sendOrQueue: false, canInterrupt: false, refused: nil, commentsOnly: false) && !screen.older)
     }
 
     @Test func theOwnerGetsEveryPartAndARestrictedThreadSaysSo() async throws {
@@ -213,7 +213,7 @@ import Testing
     }
 
     /// Send or Queue and the stop are offered while the agent works, to whoever may direct it: its owner, or anyone when the owner
-    /// let participants direct it.
+    /// let participants direct it. Anyone else may still reply, and the composer says theirs is a comment.
     @Test(arguments: [(bob, "owner", true), (ada, "owner", false), (ada, "participants", true)])
     func sendQueueAndStopAreOfferedWhileTheAgentWorksToWhoeverDirectsIt(_ owner: String, _ direct: String, _ offered: Bool) async throws {
         let bench = Bench()
@@ -227,7 +227,7 @@ import Testing
         await bench.until { bench.store.thread != nil }
         let screen = try #require(bench.store.threadScreen(now: .now))
         #expect(screen.state == .working)
-        #expect(screen.composer == ThreadComposer(canPost: true, sendOrQueue: offered, canInterrupt: offered, refused: nil))
+        #expect(screen.composer == ThreadComposer(canPost: true, sendOrQueue: offered, canInterrupt: offered, refused: nil, commentsOnly: !offered))
         #expect(screen.lines.contains(ThreadLine(key: .message("\(turnThread).3"), facts: .message(.steps(MessageFacts.Steps(count: 1, worked: 0))))))
         #expect(screen.lines.contains { if $0.key == .message("\(turnThread).5"), case .message(.line) = $0.facts { true } else { false } })
     }

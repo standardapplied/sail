@@ -100,7 +100,12 @@ final class TurnRunner {
       MessagingRouter.Stores stores, String personId, String threadId) {
     var thread = stores.threads().thread(personId, threadId);
     if (thread.value().agent() != null && !stores.agents().mayDirect(personId, threadId)) {
-      throw new MessagingRefusedException("Only someone who directs this thread's agent stops it.");
+      throw new MessagingRefusedException(
+          stores.agents().ownerActs(personId, threadId)
+              ? "Only this thread's owner directs its agent. Ask them to stop it, or start a thread"
+                  + " of your own."
+              : "This thread's owner is no longer in it, so nobody directs its agent. Start a"
+                  + " thread of your own.");
     }
     return thread;
   }
@@ -122,9 +127,6 @@ final class TurnRunner {
       return;
     }
     var waiting = waitingOpt.get();
-    if (waiting.messages().stream().noneMatch(TurnStore.WaitingMessage::mayDirect)) {
-      return;
-    }
     var session = ensureSession(waiting);
     if (session == null || closing.getAsBoolean()) {
       return;
@@ -138,7 +140,7 @@ final class TurnRunner {
     var claimed = claimedOpt.get();
     var clientId = ThreadWorkspaces.clientIdOf(claimed.turnId());
     try {
-      seam.say(session, ThreadWorkspaces.batch(waiting.messages()), clientId);
+      seam.say(session, ThreadWorkspaces.batch(claimed.handed()), clientId);
     } catch (ApiException | IllegalArgumentException refused) {
       if (!seam.sent(session, clientId) && turnStore.unclaim(threadId, claimed.turn())) {
         stores.messages().note(threadId, waiting.agent(), refused.getMessage());

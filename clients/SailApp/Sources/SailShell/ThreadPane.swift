@@ -214,11 +214,13 @@ package final class ThreadPane: NSView {
     }
 
     /// What the composer offers: Send or Queue while the person may post, Stop while a turn they may stop is open, and the server's
-    /// refusal of the last stop on the line above it; while an ask waits on the person, its card's button is the one primary.
+    /// refusal of the last stop on the line above it, or else why the agent's controls are absent for a person who may not direct
+    /// it; while an ask waits on the person, its card's button is the one primary.
     private func offer(_ screen: ThreadScreen) {
         let composer = screen.composer
         let offers = Composer(verb: composer.canPost ? composer.sendOrQueue ? .queue : .send : nil, stop: composer.canInterrupt ? .stop : nil, changes: false)
         let line = composer.refused.flatMap(ChatWords.refusal).map { (words: $0, tone: Tint(look.error), tip: String?.none) }
+            ?? (composer.commentsOnly ? (words: ThreadWords.commentsOnly, tone: look.textSecondary, tip: String?.none) : nil)
         let asked = screen.lines.contains { if case let .ask(ask) = $0.facts { ask.state.open && !ask.buttons.isEmpty } else { false } }
         self.composer.show(offers, placeholder: ThreadWords.reply, answering: asked, queued: [], line: line, ended: nil)
     }

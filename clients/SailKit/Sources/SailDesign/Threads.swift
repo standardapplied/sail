@@ -16,6 +16,10 @@ public enum ThreadWords {
 
     /// What a thread's composer says before the person writes.
     public static let reply = "Reply", firstMessage = "Write the first message"
+    /// Over the composer of a thread whose agent the person may not direct: why it offers no Queue and no Stop, and that the
+    /// server hands the agent nothing they write.
+    public static let commentsOnly = "Only this thread’s owner directs its agent. Your reply is a comment, and the agent does not see it."
+
     /// A new thread's title field, which it may go without.
     public static let title = "Title (optional)"
     /// The thread pane when its thread is gone: removed, or no longer the person's to read.

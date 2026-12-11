@@ -2,10 +2,10 @@
   "data": {
     "channel_id": "00000000-0000-7000-8000-000000000008",
     "object": {
-      "activity": 24,
+      "activity": 23,
       "agent": {
-        "direct": "participants",
-        "direct_effective": "participants",
+        "direct": "owner",
+        "direct_effective": "owner",
         "for_person": "fde_00000000000000000000000000000001",
         "id": "claude-code"
       },
@@ -40,5 +40,5 @@
     "type": "thread.changed"
   },
   "event": "change",
-  "id": 26
+  "id": 25
 }

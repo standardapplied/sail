@@ -48,13 +48,14 @@ public struct ThreadLine: Equatable, Sendable {
 }
 
 /// What the composer offers: posting at all, and answering an ask, once the thread's read has answered; Send or Queue, while the
-/// agent's turn is open and the person may direct it (MODEL.md, threads rule 3); stopping the turn; and the server's refusal of the
-/// last stop.
+/// agent's turn is open and the person may direct it (MODEL.md, threads rule 3); stopping the turn; the server's refusal of the
+/// last stop; and that the thread has an agent the person may not direct, so their reply is a comment.
 public struct ThreadComposer: Equatable, Sendable {
     public let canPost: Bool
     public let sendOrQueue: Bool
     public let canInterrupt: Bool
     public let refused: SailError?
+    public let commentsOnly: Bool
 }
 
 extension SessionStore {
@@ -71,10 +72,11 @@ extension SessionStore {
         let head = thread.map { ThreadHeaderFacts(title: $0.title, restricted: $0.visibility == .known(.restricted), parts: ThreadPart.offered(owner: $0.owner == me)) }
         let directs = thread.map { $0.owner == me || $0.agent?.directEffective == .known(.participants) } ?? false
         let working = directs && thread?.turn != nil && writable
+        let commentsOnly = thread?.agent != nil && !directs
         return ThreadScreen(
             id: id, head: head, state: thread.map { state(of: $0, named: named) } ?? .quiet, lines: lines(me: me, named: named, now: now),
             older: (messages.first?.seq ?? 1) > 1, newest: messages.last?.seq,
-            composer: ThreadComposer(canPost: writable, sendOrQueue: working, canInterrupt: working, refused: refusals[id]), failed: failed[.thread(id)],
+            composer: ThreadComposer(canPost: writable, sendOrQueue: working, canInterrupt: working, refused: refusals[id], commentsOnly: commentsOnly), failed: failed[.thread(id)],
             connection: connection, computer: thread.map { $0.owner == me && $0.computer.kind == .known(.workspace) } ?? false
         )
     }

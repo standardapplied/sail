@@ -823,7 +823,7 @@ class ThreadStoreTest {
     assertEquals(openPostSeq, listeningThreads.thread(ada, open.id()).value().activity());
 
     published.clear();
-    var openDirect = listeningAgents.setDirect(ada, open.id(), ThreadAgents.Direct.OWNER);
+    var openDirect = listeningAgents.setDirect(ada, open.id(), ThreadAgents.Direct.PARTICIPANTS);
     assertEquals(1, published.size());
     assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
     assertEquals(openPostSeq, openDirect.value().activity());

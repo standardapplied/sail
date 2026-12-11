@@ -219,12 +219,13 @@ public final class ThreadMessages {
                 "Client id '" + clientId + "' was already used for another message.");
           }
           var mentionedAgent = Mentions.resolveAgent(db, threadAccess.channelId(), cleanMentions);
-          if (mentionedAgent != null
-              && threadAccess.agent() != null
-              && !threadAccess.agent().equals(mentionedAgent)) {
+          var joining =
+              mentionedAgent != null
+                  && !mentionedAgent.equals(threadAccess.agent())
+                  && access.mayAdd(personId, threadId, mentionedAgent);
+          if (joining && threadAccess.agent() != null) {
             throw ChannelAgents.alreadyHas(threadAccess.agent());
           }
-          var joining = mentionedAgent != null && threadAccess.agent() == null;
           var nextSeq = threadAccess.lastSeq() + 1;
           var now = DateTimeUtils.now();
           var draft =

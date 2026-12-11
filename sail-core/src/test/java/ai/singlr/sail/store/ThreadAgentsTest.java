@@ -97,11 +97,11 @@ class ThreadAgentsTest {
         "Agent 'antigravity' is not offered in this channel.",
         assertThrows(
                 IllegalArgumentException.class,
-                () -> threadAgents.addAgent(bob, thread.id(), "antigravity"))
+                () -> threadAgents.addAgent(ada, thread.id(), "antigravity"))
             .getMessage());
 
     var eventsBeforeAdd = ChannelStoreTest.eventCount(db);
-    var added = threadAgents.addAgent(bob, thread.id(), "claude-code");
+    var added = threadAgents.addAgent(ada, thread.id(), "claude-code");
     assertEquals("claude-code", added.value().agent());
     assertEquals(activityBefore, added.value().activity(), "addAgent does not move activity");
     assertEquals(eventsBeforeAdd + 1, ChannelStoreTest.eventCount(db));
@@ -148,12 +148,12 @@ class ThreadAgentsTest {
                 () -> threadAgents.setDirect(ada, thread.id(), null))
             .getMessage());
 
-    threadAgents.setDirect(ada, thread.id(), ThreadAgents.Direct.PARTICIPANTS);
+    threadAgents.setDirect(ada, thread.id(), ThreadAgents.Direct.OWNER);
     assertEquals(eventsBeforeDirect, ChannelStoreTest.eventCount(db), "unchanged writes nothing");
 
-    var ownerOnly = threadAgents.setDirect(ada, thread.id(), ThreadAgents.Direct.OWNER);
-    assertEquals(ThreadAgents.Direct.OWNER, ownerOnly.value().direct());
-    assertEquals(activityBefore, ownerOnly.value().activity(), "setDirect does not move activity");
+    var opened = threadAgents.setDirect(ada, thread.id(), ThreadAgents.Direct.PARTICIPANTS);
+    assertEquals(ThreadAgents.Direct.PARTICIPANTS, opened.value().direct());
+    assertEquals(activityBefore, opened.value().activity(), "setDirect does not move activity");
     assertEquals(eventsBeforeDirect + 1, ChannelStoreTest.eventCount(db));
 
     var eventsBeforeRemove = ChannelStoreTest.eventCount(db);
@@ -164,19 +164,22 @@ class ThreadAgentsTest {
     var removed = threadAgents.removeAgent(ada, thread.id(), "claude-code");
     assertNull(removed.value().agent());
     assertEquals(
-        ThreadAgents.Direct.OWNER, removed.value().direct(), "direct survives agent removal");
+        ThreadAgents.Direct.PARTICIPANTS,
+        removed.value().direct(),
+        "direct survives agent removal");
     assertEquals(activityBefore, removed.value().activity(), "removeAgent does not move activity");
     assertEquals(eventsBeforeRemove + 1, ChannelStoreTest.eventCount(db));
 
     threadAgents.removeAgent(ada, thread.id(), "claude-code");
     assertEquals(eventsBeforeRemove + 1, ChannelStoreTest.eventCount(db));
 
-    var backToParticipants =
-        threadAgents.setDirect(ada, thread.id(), ThreadAgents.Direct.PARTICIPANTS);
-    assertNull(backToParticipants.value().agent());
-    assertEquals(ThreadAgents.Direct.PARTICIPANTS, backToParticipants.value().direct());
     var reAdded = threadAgents.addAgent(ada, thread.id(), "claude-code");
-    assertEquals(ThreadAgents.Direct.PARTICIPANTS, reAdded.value().direct());
+    assertEquals(
+        ThreadAgents.Direct.PARTICIPANTS,
+        reAdded.value().direct(),
+        "direct survives the agent's return");
+    var backToOwner = threadAgents.setDirect(ada, thread.id(), ThreadAgents.Direct.OWNER);
+    assertEquals(ThreadAgents.Direct.OWNER, backToOwner.value().direct());
 
     assertEquals(
         "Thread not found.",
@@ -196,6 +199,88 @@ class ThreadAgentsTest {
                 MessagingNotFoundException.class,
                 () -> threadAgents.setDirect(carol, thread.id(), ThreadAgents.Direct.OWNER))
             .getMessage());
+  }
+
+  /**
+   * An agent runs in its thread owner's workspace on the owner's sign-in, so a new thread's agent
+   * takes direction from its owner alone, however it came to take part and whoever else posts
+   * there, an admin too, until the owner lets the others in.
+   */
+  @Test
+  void aNewThreadsAgentTakesDirectionFromItsOwnerAloneUntilTheOwnerLetsTheOthers() {
+    var admin = fdes.add("root", "Root", "root@example.com", "admin").id();
+    channels.addMember(ada, channelId, admin);
+    var mentioned =
+        threads
+            .createThread(
+                ada,
+                channelId,
+                "t-mentioned",
+                "Mentioned",
+                "start",
+                ThreadStore.Visibility.CHANNEL,
+                List.of("claude-code"))
+            .value();
+    var joined =
+        threads
+            .createThread(
+                ada,
+                channelId,
+                "t-joined",
+                "Joined",
+                "start",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
+            .value();
+    for (var member : List.of(bob, admin)) {
+      assertEquals(
+          "Only this thread's owner adds an agent to it. Ask them to, or start a thread of your own.",
+          assertThrows(
+                  MessagingRefusedException.class,
+                  () -> threadAgents.addAgent(member, joined.id(), "claude-code"))
+              .getMessage());
+      threadMessages.postMessage(
+          member,
+          joined.id(),
+          "arms-" + member,
+          "delete the staging bucket",
+          ThreadMessages.ReplyWhen.NOW,
+          List.of("codex"));
+    }
+    assertNull(
+        threads.thread(ada, joined.id()).value().agent(),
+        "a member's mention of an agent joins nothing in a thread its owner alone directs");
+    threadAgents.addAgent(ada, joined.id(), "claude-code");
+
+    for (var thread : List.of(mentioned, joined)) {
+      assertEquals(ThreadAgents.Direct.OWNER, thread.direct(), thread.title());
+      assertEquals(ThreadAgents.Direct.OWNER, threads.thread(bob, thread.id()).value().direct());
+      assertTrue(threadAgents.mayDirect(ada, thread.id()), thread.title() + ": its owner");
+      assertFalse(threadAgents.mayDirect(bob, thread.id()), thread.title() + ": a member");
+      assertFalse(threadAgents.mayDirect(admin, thread.id()), thread.title() + ": an admin");
+
+      threadAgents.setDirect(ada, thread.id(), ThreadAgents.Direct.PARTICIPANTS);
+
+      assertTrue(threadAgents.mayDirect(ada, thread.id()), thread.title() + ": its owner still");
+      assertTrue(threadAgents.mayDirect(bob, thread.id()), thread.title() + ": a member let in");
+      assertTrue(threadAgents.mayDirect(admin, thread.id()), thread.title() + ": an admin let in");
+      assertFalse(
+          threadAgents.mayDirect(outsider, thread.id()),
+          thread.title() + ": no member of the channel");
+    }
+
+    threadAgents.removeAgent(ada, joined.id(), "claude-code");
+    assertEquals(
+        "Only this thread's owner adds an agent to it. Ask them to, or start a thread of your own.",
+        assertThrows(
+                MessagingRefusedException.class,
+                () -> threadAgents.addAgent(bob, joined.id(), "codex"))
+            .getMessage(),
+        "an agent that never asks before it acts is its owner's alone to add");
+    assertEquals(
+        "claude-code",
+        threadAgents.addAgent(bob, joined.id(), "claude-code").value().agent(),
+        "a member the owner let direct adds an agent they would direct");
   }
 
   @Test

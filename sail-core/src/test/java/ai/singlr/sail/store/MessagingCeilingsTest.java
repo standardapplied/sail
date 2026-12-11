@@ -43,9 +43,9 @@ class MessagingCeilingsTest {
   static final long ADD_RESTRICTED_PARTICIPANT_STATEMENTS = 11L;
   static final long ADD_PARTICIPANT_STATEMENTS = 7L;
   static final long POST_MENTION_MEMBERS_STATEMENTS = 12L;
-  static final long POST_AGENT_JOIN_STATEMENTS = 17L;
+  static final long POST_AGENT_JOIN_STATEMENTS = 18L;
   static final long POST_AGENT_PRESENT_STATEMENTS = 14L;
-  static final long ADD_AGENT_STATEMENTS = 9L;
+  static final long ADD_AGENT_STATEMENTS = 10L;
   static final long REMOVE_AGENT_STATEMENTS = 7L;
   static final long SET_DIRECT_STATEMENTS = 7L;
   static final long MAY_DIRECT_STATEMENTS = 3L;
@@ -913,7 +913,7 @@ class MessagingCeilingsTest {
     assertFalse(threadsPagePlan.contains("USE TEMP B-TREE"), threadsPagePlan);
 
     var waitingMsgsPlan =
-        explain(TurnStore.WAITING_MESSAGES_SQL, thread.id(), channel.id(), 5_000L, 500);
+        explain(TurnStore.WAITING_MESSAGES_SQL, thread.id(), 5_000L, Long.MAX_VALUE, 500);
     assertFalse(waitingMsgsPlan.contains("SCAN"), waitingMsgsPlan);
     assertFalse(waitingMsgsPlan.contains("USE TEMP B-TREE"), waitingMsgsPlan);
 
@@ -1269,11 +1269,11 @@ class MessagingCeilingsTest {
     assertEquals(POST_AGENT_PRESENT_STATEMENTS, db.statements() - beforePresent, tag);
 
     var beforeSetDirect = db.statements();
-    threadAgents.setDirect(ada, openId, ThreadAgents.Direct.OWNER);
+    threadAgents.setDirect(ada, openId, ThreadAgents.Direct.PARTICIPANTS);
     assertEquals(SET_DIRECT_STATEMENTS, db.statements() - beforeSetDirect, tag);
 
     var beforeMayDirect = db.statements();
-    assertFalse(threadAgents.mayDirect(bob, openId));
+    assertTrue(threadAgents.mayDirect(bob, openId));
     assertEquals(MAY_DIRECT_STATEMENTS, db.statements() - beforeMayDirect, tag);
 
     var beforeRemove = db.statements();
@@ -1285,7 +1285,7 @@ class MessagingCeilingsTest {
     assertEquals(ADD_AGENT_STATEMENTS, db.statements() - beforeAdd, tag);
 
     threadAgents.removeAgent(ada, openId, "claude-code");
-    threadAgents.setDirect(ada, openId, ThreadAgents.Direct.PARTICIPANTS);
+    threadAgents.setDirect(ada, openId, ThreadAgents.Direct.OWNER);
 
     var beforeWhoOpen = db.statements();
     log.whoReads(openId, audience -> {});

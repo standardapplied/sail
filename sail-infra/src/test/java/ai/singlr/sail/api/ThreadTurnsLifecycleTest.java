@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.LiveStream;
 import ai.singlr.sail.identity.Acting;
+import ai.singlr.sail.store.ThreadAgents;
 import ai.singlr.sail.store.ThreadMessages;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -23,6 +24,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -117,7 +119,7 @@ class ThreadTurnsLifecycleTest {
 
       assertEquals(2, bench.chat.processes.starts.size());
       assertEquals(
-          List.of(LiveStream.userMessage("Sam: Waiting across restart")),
+          List.of(LiveStream.userMessage("@sam (Sam): Waiting across restart")),
           bench.chat.processes.latest().written);
     }
   }
@@ -176,7 +178,7 @@ class ThreadTurnsLifecycleTest {
     bench.chat.store.append(
         sentSession,
         ChatLog.MESSAGE,
-        "{\"text\":\"Sam: Already logged in chat\",\"client_id\":\""
+        "{\"text\":\"@sam (Sam): Already logged in chat\",\"client_id\":\""
             + ThreadWorkspaces.clientIdOf(sentClaim.turnId())
             + "\",\"queued\":false}",
         bench.chat.clock.instant());
@@ -201,8 +203,8 @@ class ThreadTurnsLifecycleTest {
       assertEquals(2, bench.chat.processes.starts.size());
       assertEquals(
           List.of(
-              LiveStream.userMessage("Sam: Already logged in chat"),
-              LiveStream.userMessage("Sam: Hand me once")),
+              LiveStream.userMessage("@sam (Sam): Already logged in chat"),
+              LiveStream.userMessage("@sam (Sam): Hand me once")),
           bench.chat.processes.processes.stream()
               .flatMap(fake -> fake.written.stream())
               .sorted()
@@ -236,7 +238,7 @@ class ThreadTurnsLifecycleTest {
     bench.chat.store.append(
         session,
         ChatLog.MESSAGE,
-        "{\"text\":\"Sam: Still with its process\",\"client_id\":\""
+        "{\"text\":\"@sam (Sam): Still with its process\",\"client_id\":\""
             + ThreadWorkspaces.clientIdOf(claimed.turnId())
             + "\",\"queued\":true}",
         bench.chat.clock.instant());
@@ -281,7 +283,8 @@ class ThreadTurnsLifecycleTest {
     assertEquals("claude-code", current.harness());
     assertEquals(2, bench.chat.processes.starts.size());
     assertEquals(
-        List.of(LiveStream.userMessage("Sam: Again")), bench.chat.processes.latest().written);
+        List.of(LiveStream.userMessage("@sam (Sam): Again")),
+        bench.chat.processes.latest().written);
   }
 
   /**
@@ -334,7 +337,7 @@ class ThreadTurnsLifecycleTest {
     var secondSession = bench.chat.store.openForThread(thread.id()).orElseThrow().id();
     assertNotEquals(firstSession, secondSession, "re-adding starts a NEW conversation");
     assertEquals(
-        List.of(LiveStream.userMessage("Sam: After re-add")),
+        List.of(LiveStream.userMessage("@sam (Sam): After re-add")),
         bench.chat.processes.latest().written);
   }
 
@@ -519,7 +522,7 @@ class ThreadTurnsLifecycleTest {
         "next message re-enters stopped workspace via enterWorkspace");
     assertEquals(2, bench.chat.processes.starts.size());
     assertEquals(
-        List.of(LiveStream.userMessage("Sam: Restart workspace")),
+        List.of(LiveStream.userMessage("@sam (Sam): Restart workspace")),
         bench.chat.processes.latest().written);
   }
 
@@ -558,7 +561,8 @@ class ThreadTurnsLifecycleTest {
     bench.executor.quiesce();
     assertEquals(2, bench.chat.processes.starts.size());
     assertEquals(
-        List.of(LiveStream.userMessage("Sam: Try again")), bench.chat.processes.latest().written);
+        List.of(LiveStream.userMessage("@sam (Sam): Try again")),
+        bench.chat.processes.latest().written);
   }
 
   /** l.(9) Same client_id posted twice starts one turn and hands the text once. */
@@ -577,7 +581,8 @@ class ThreadTurnsLifecycleTest {
 
     assertEquals(1, bench.chat.processes.starts.size());
     assertEquals(
-        List.of(LiveStream.userMessage("Sam: Send once")), bench.chat.processes.latest().written);
+        List.of(LiveStream.userMessage("@sam (Sam): Send once")),
+        bench.chat.processes.latest().written);
   }
 
   @Test
@@ -611,6 +616,65 @@ class ThreadTurnsLifecycleTest {
     assertNull(bench.registeredPass());
   }
 
+  /**
+   * The owner shuts the others out while a turn is being prepared, its workspace still being found:
+   * the turn says only what is handed when it is claimed, so the member's message that waited is
+   * left out.
+   */
+  @Test
+  void aTurnSaysOnlyWhatIsStillHandedWhenItIsClaimed() throws Exception {
+    var each = new EachOnItsOwnThread();
+    var found = ThreadWorkspaces.finder(new BoxInstances(bench.chat.incus));
+    var shutOut = new AtomicReference<String>();
+    try (var racing =
+        new ThreadTurns(
+            bench.stores,
+            bench.turnStore,
+            bench.chat.host.forThreads(),
+            each,
+            (owner, project, bound) -> {
+              bench.stores.agents().setDirect(owner, shutOut.get(), ThreadAgents.Direct.OWNER);
+              return found.find(owner, project, bound);
+            },
+            duration -> {},
+            (pass, interval) -> () -> {})) {
+      bench.chat.host.logs().setTap(racing.tap());
+      var thread =
+          bench.createThread(
+              bench.samId, bench.acmeChannel.id(), "th-race", "Race", "Start", List.of());
+      shutOut.set(thread.id());
+      bench.stores.agents().addAgent(bench.samId, thread.id(), "claude-code");
+      bench.stores.agents().setDirect(bench.samId, thread.id(), ThreadAgents.Direct.PARTICIPANTS);
+      bench
+          .stores
+          .messages()
+          .postMessage(
+              bench.tomId,
+              thread.id(),
+              "r-1",
+              "Tom directs",
+              ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
+              List.of());
+      bench
+          .stores
+          .messages()
+          .postMessage(
+              bench.samId,
+              thread.id(),
+              "r-2",
+              "Sam directs",
+              ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
+              List.of());
+
+      racing.posted(thread.id(), bench.samId, false);
+      each.quiesce();
+
+      assertEquals(
+          List.of(LiveStream.userMessage("@sam (Sam): Sam directs")),
+          bench.chat.processes.latest().written);
+    }
+  }
+
   /** l.(10) Two concurrent posts start one process and hand each message exactly once. */
   @Test
   void concurrentPostsStartOneProcessAndHandEachMessageOnce() throws Exception {
@@ -629,6 +693,7 @@ class ThreadTurnsLifecycleTest {
           bench.createThread(
               bench.samId, bench.acmeChannel.id(), "th-l10", "Concurrent", "Start", List.of());
       bench.stores.agents().addAgent(bench.samId, thread.id(), "claude-code");
+      bench.stores.agents().setDirect(bench.samId, thread.id(), ThreadAgents.Direct.PARTICIPANTS);
       var go = new CountDownLatch(1);
       var posts =
           List.of(
@@ -649,8 +714,8 @@ class ThreadTurnsLifecycleTest {
 
       assertEquals(1, bench.chat.processes.starts.size(), "only one process started");
       var allWritten = String.join("\n", fake.written);
-      assertEquals(1, countOccurrences(allWritten, "Sam: Alpha"), allWritten);
-      assertEquals(1, countOccurrences(allWritten, "Tom: Beta"), allWritten);
+      assertEquals(1, countOccurrences(allWritten, "@sam (Sam): Alpha"), allWritten);
+      assertEquals(1, countOccurrences(allWritten, "@tom (Tom): Beta"), allWritten);
     }
   }
 
@@ -752,7 +817,8 @@ class ThreadTurnsLifecycleTest {
     var newSession = bench.chat.store.openForThread(thread.id()).orElseThrow().id();
     assertNotEquals(oldSession, newSession);
     assertEquals(
-        List.of(LiveStream.userMessage("Sam: Fresh start")), bench.chat.processes.latest().written);
+        List.of(LiveStream.userMessage("@sam (Sam): Fresh start")),
+        bench.chat.processes.latest().written);
   }
 
   /**

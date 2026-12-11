@@ -123,9 +123,6 @@ final class TurnWireGoldens {
         assertEquals("thread.changed", turnOpenFrame.json().get("type"));
         recorder.recordFrame("stream-thread-changed-turn-open", turnOpenFrame);
 
-        http.send("PUT", "/v1/threads/" + threadId + "/direct", sam, Map.of("direct", "owner"));
-        assertEquals("thread.changed", live.nextFrame(WAIT).json().get("type"));
-
         recorder.record(
             http::send,
             "refusal-interrupt-not-director",

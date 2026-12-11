@@ -346,7 +346,6 @@ class ThreadTurnsIsolationTest {
                       .body())
               .get("id")
               .toString();
-      fixture.send("PUT", "/v1/threads/" + tId + "/direct", ada.token(), Map.of("direct", "owner"));
 
       var badInterruptBody =
           fixture.send(

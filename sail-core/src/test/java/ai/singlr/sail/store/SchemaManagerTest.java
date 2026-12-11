@@ -208,7 +208,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L),
+        List.of(1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     assertEquals(
@@ -241,7 +241,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1009L, 1010L, 1011L, 1012L, 1013L, 1014L),
+        List.of(1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     assertEquals(
@@ -290,7 +290,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1010L, 1011L, 1012L, 1013L, 1014L),
+        List.of(1010L, 1011L, 1012L, 1013L, 1014L, 1015L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     var thread =
@@ -299,7 +299,7 @@ class SchemaManagerTest {
                 row -> Arrays.asList(row.text(0), row.text(1)),
                 "00000000-0000-7000-8000-000000000002")
             .orElseThrow();
-    assertEquals(Arrays.asList(null, "participants"), thread);
+    assertEquals(Arrays.asList(null, "owner"), thread);
     var mentions =
         db.queryOne(
                 "SELECT mentions FROM messages WHERE thread_id = ? AND seq = 1",
@@ -311,7 +311,7 @@ class SchemaManagerTest {
     var threadMessages = new ThreadMessages(db, new StreamLog(db, StreamLog.Listener.NONE));
     var readThread = threads.thread("fde_ada", "00000000-0000-7000-8000-000000000002").value();
     assertNull(readThread.agent());
-    assertEquals(ThreadAgents.Direct.PARTICIPANTS, readThread.direct());
+    assertEquals(ThreadAgents.Direct.OWNER, readThread.direct());
     var readMessages =
         threadMessages
             .messages("fde_ada", "00000000-0000-7000-8000-000000000002", null, null)
@@ -361,7 +361,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1011L, 1012L, 1013L, 1014L),
+        List.of(1011L, 1012L, 1013L, 1014L, 1015L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     var chat = new ChatStore(db).find("chat-1").orElseThrow();
@@ -449,7 +449,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1012L, 1013L, 1014L),
+        List.of(1012L, 1013L, 1014L, 1015L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     var threadMessages = new ThreadMessages(db, new StreamLog(db, StreamLog.Listener.NONE));
@@ -509,7 +509,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1013L, 1014L),
+        List.of(1013L, 1014L, 1015L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     var thread =
         new ThreadStore(db, new StreamLog(db, StreamLog.Listener.NONE))
@@ -519,6 +519,85 @@ class SchemaManagerTest {
     assertEquals("claude-code", thread.agent());
     assertNull(thread.computer());
     try (var fresh = Sqlite.open(tempDir.resolve("fresh-1013.db"))) {
+      new SchemaManager(fresh).migrate();
+      assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
+    }
+  }
+
+  /**
+   * The database 1014 made, where every thread let all who post in it direct its agent, by a
+   * default no one chose: walked to this release, each thread's agent, and the one a thread with
+   * none may yet be given, takes direction from its owner alone, as a new thread's does, and the
+   * thread keeps everything else. A turn open across the upgrade stays open and runs to its end:
+   * its owner stops it, and no one else any longer.
+   */
+  @Test
+  void aV1014DatabaseIsWalkedToThisOneItsThreadsDirectedByTheirOwnersAlone() {
+    stageReleaseThrough(1014);
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, email, created_at)"
+            + " VALUES ('fde_ada', 'ada', 'Ada', 'ada@example.com', 1),"
+            + " ('fde_bob', 'bob', 'Bob', 'bob@example.com', 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
+            + " VALUES ('00000000-0000-7000-8000-000000000001', 'app', 'fde_ada', 'c1', 10)");
+    db.execute(
+        "INSERT INTO channel_members"
+            + " (channel_id, member_id, kind, name, read_through, unread_above, joined_at)"
+            + " VALUES ('00000000-0000-7000-8000-000000000001', 'fde_ada', 'person', 'Ada',"
+            + " 1, 1, 10),"
+            + " ('00000000-0000-7000-8000-000000000001', 'fde_bob', 'person', 'Bob', 1, 1, 10)");
+    db.execute(
+        "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
+            + " last_seq, last_author_id, last_text, last_at, activity, created_at, agent,"
+            + " direct, agent_handed, computer_project, computer_workspace)"
+            + " VALUES ('00000000-0000-7000-8000-000000000002',"
+            + " '00000000-0000-7000-8000-000000000001', 'Hi', 'channel', 'fde_ada', 't1',"
+            + " 1, 'fde_ada', 'hello', 10, 2, 10, 'claude-code', 'participants', 1, 'app', 'ada'),"
+            + " ('00000000-0000-7000-8000-000000000003',"
+            + " '00000000-0000-7000-8000-000000000001', 'Quiet', 'channel', 'fde_bob', 't2',"
+            + " 1, 'fde_bob', 'hello', 10, 3, 10, NULL, 'participants', 0, NULL, NULL)");
+    db.execute(
+        "INSERT INTO thread_turns"
+            + " (thread_id, turn, agent, session, handed_from, handed_to, since)"
+            + " VALUES ('00000000-0000-7000-8000-000000000002', 1, 'claude-code', 's1', 0, 1, 10)");
+    var schema = new SchemaManager(db);
+
+    schema.migrate();
+    schema.migrate();
+
+    assertEquals(
+        List.of(1014L, 1015L),
+        db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
+    assertEquals(
+        List.of("Hi|fde_ada|claude-code|owner|1|app|ada", "Quiet|fde_bob|null|owner|0|null|null"),
+        db.query(
+            "SELECT title, owner_id, agent, direct, agent_handed, computer_project,"
+                + " computer_workspace FROM threads ORDER BY title",
+            row ->
+                String.join(
+                    "|",
+                    row.text(0),
+                    row.text(1),
+                    String.valueOf(row.text(2)),
+                    row.text(3),
+                    String.valueOf(row.integer(4)),
+                    String.valueOf(row.text(5)),
+                    String.valueOf(row.text(6)))));
+    var log = new StreamLog(db, StreamLog.Listener.NONE);
+    var agents = new ThreadAgents(db, log);
+    assertTrue(agents.mayDirect("fde_ada", "00000000-0000-7000-8000-000000000002"));
+    assertFalse(agents.mayDirect("fde_bob", "00000000-0000-7000-8000-000000000002"));
+    assertTrue(
+        new ThreadStore(db, log)
+            .thread("fde_bob", "00000000-0000-7000-8000-000000000002")
+            .value()
+            .turnOpen(),
+        "the turn open across the upgrade is still open");
+    assertEquals(
+        List.of(0L, 0L),
+        db.query("SELECT direct_since FROM threads ORDER BY title", row -> row.integer(0)));
+    try (var fresh = Sqlite.open(tempDir.resolve("fresh-1014.db"))) {
       new SchemaManager(fresh).migrate();
       assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
     }
@@ -611,7 +690,8 @@ class SchemaManagerTest {
             1011, "37dc0429e2d7567da76fb9fd10222393cf7f25d9ff8ed77eae3104a12583648b",
             1012, "71ba008274c3b4d920f3ff71435b08d5787c2fadda9a33de34c8a3432fa3be27",
             1013, "444318d1931041f459555aa821e8d358aaed03a876462c0587199e31bbca7a1f",
-            1014, "89ab519060d6ea8bd0934aed8335d6c1639545d8ddb40977b2fe2012bb70543b"),
+            1014, "89ab519060d6ea8bd0934aed8335d6c1639545d8ddb40977b2fe2012bb70543b",
+            1015, "913dac6a260c258f0af8f51e44d4394579f809e2992e4544ec83947b109e70bd"),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(

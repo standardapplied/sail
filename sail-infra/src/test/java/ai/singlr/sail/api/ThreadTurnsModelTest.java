@@ -373,7 +373,11 @@ class ThreadTurnsModelTest {
               + " on "
               + oracle.thName(tid));
       var currentAgent = oracle.agent(tid);
-      if (mentioned != null && currentAgent != null && !mentioned.equals(currentAgent)) {
+      var joins =
+          mentioned != null
+              && !mentioned.equals(currentAgent)
+              && oracle.mayAdd(author, tid, mentioned);
+      if (joins && currentAgent != null) {
         assertThrows(
             MessagingConflictException.class,
             () -> stores.messages().postMessage(author, tid, cid, text, when, mentions));
@@ -386,7 +390,7 @@ class ThreadTurnsModelTest {
           tid,
           new TurnModelOracle.PostedHuman(
               msg.seq(), author, names.get(author), cid, text, when, mentions));
-      if (mentioned != null && oracle.agent(tid) == null) {
+      if (joins) {
         oracle.setAgent(tid, mentioned, msg.seq() - 1L);
       }
       var mayDirectNow = oracle.mayDirect(author, tid);
@@ -446,6 +450,11 @@ class ThreadTurnsModelTest {
       var actor = pick(random, visible);
       var agent = pick(random, AGENTS);
       ops.add(names.get(actor) + " addAgent " + agent + " on " + oracle.thName(tid));
+      if (!oracle.mayAdd(actor, tid, agent)) {
+        assertThrows(
+            MessagingRefusedException.class, () -> stores.agents().addAgent(actor, tid, agent));
+        return;
+      }
       var updated = stores.agents().addAgent(actor, tid, agent);
       oracle.setAgent(tid, agent, updated.value().last().seq());
     }
@@ -486,8 +495,8 @@ class ThreadTurnsModelTest {
       var direct =
           random.nextBoolean() ? ThreadAgents.Direct.OWNER : ThreadAgents.Direct.PARTICIPANTS;
       ops.add("Sam setDirect " + direct.wire() + " on " + oracle.thName(tid));
-      stores.agents().setDirect(ownerId, tid, direct);
-      oracle.setDirect(tid, direct);
+      var set = stores.agents().setDirect(ownerId, tid, direct);
+      oracle.setDirect(tid, direct, set.value().last().seq());
     }
 
     private void addOrRemoveParticipant(Random random) {

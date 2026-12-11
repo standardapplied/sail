@@ -267,7 +267,8 @@ class MentionsTest {
                 ada, channelId, "t1", "Work", "opening", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
     assertNull(thread.agent());
-    assertEquals(ThreadAgents.Direct.PARTICIPANTS, thread.direct());
+    assertEquals(ThreadAgents.Direct.OWNER, thread.direct());
+    threadAgents.setDirect(ada, thread.id(), ThreadAgents.Direct.PARTICIPANTS);
 
     var eventsBeforeJoin = ChannelStoreTest.eventCount(db);
     var joinPost =
@@ -343,7 +344,7 @@ class MentionsTest {
                 MessagingConflictException.class,
                 () ->
                     threadMessages.postMessage(
-                        bob,
+                        ada,
                         thread.id(),
                         "m-conflict",
                         "bring codex",
@@ -416,7 +417,7 @@ class MentionsTest {
             List.of("codex", bob));
     assertTrue(created.created());
     assertEquals("codex", created.value().agent());
-    assertEquals(ThreadAgents.Direct.PARTICIPANTS, created.value().direct());
+    assertEquals(ThreadAgents.Direct.OWNER, created.value().direct());
     assertEquals(
         eventsBefore + 2,
         ChannelStoreTest.eventCount(db),
@@ -431,15 +432,7 @@ class MentionsTest {
     var threadObj =
         (Map<String, Object>) YamlUtil.parseMap((String) threadAdded.get("payload")).get("object");
     assertEquals(
-        Map.of(
-            "id",
-            "codex",
-            "for_person",
-            ada,
-            "direct",
-            "participants",
-            "direct_effective",
-            "owner"),
+        Map.of("id", "codex", "for_person", ada, "direct", "owner", "direct_effective", "owner"),
         threadObj.get("agent"));
     @SuppressWarnings("unchecked")
     var messageObj =

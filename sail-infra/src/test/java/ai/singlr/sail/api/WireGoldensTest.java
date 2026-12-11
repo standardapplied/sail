@@ -390,7 +390,7 @@ class WireGoldensTest {
           "PUT",
           "/v1/threads/" + plainId + "/direct",
           ada.token(),
-          Map.of("direct", "owner"));
+          Map.of("direct", "participants"));
       live.nextFrame(wait);
 
       recorder.record(

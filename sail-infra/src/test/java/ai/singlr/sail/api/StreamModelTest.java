@@ -16,6 +16,7 @@ import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingLimits;
+import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
@@ -841,7 +842,6 @@ class StreamModelTest {
           var current = agents.get(pair.thread());
           var agent = current != null ? current : pick(random, AGENTS);
           mentions = List.of(agent);
-          agents.putIfAbsent(pair.thread(), agent);
         } else {
           var ch = threadChannel.get(pair.thread());
           mentions = List.of(pick(random, List.copyOf(members.get(ch))));
@@ -855,6 +855,10 @@ class StreamModelTest {
               + mentions);
       threadMessages.postMessage(
           pair.person(), pair.thread(), cid, "Msg " + cid, ThreadMessages.ReplyWhen.NOW, mentions);
+      var joined = threads.thread(pair.person(), pair.thread()).value().agent();
+      if (joined != null) {
+        agents.put(pair.thread(), joined);
+      }
       lengths.merge(pair.thread(), 1L, Long::sum);
     }
 
@@ -874,8 +878,12 @@ class StreamModelTest {
               + agent
               + " to th "
               + threadIds.indexOf(pair.thread()));
-      threadAgents.addAgent(pair.person(), pair.thread(), agent);
-      agents.put(pair.thread(), agent);
+      try {
+        threadAgents.addAgent(pair.person(), pair.thread(), agent);
+        agents.put(pair.thread(), agent);
+      } catch (MessagingRefusedException onlyWhoWouldDirectItAddsIt) {
+        ops.add("refused");
+      }
     }
 
     private void removeAgent(Random random) {

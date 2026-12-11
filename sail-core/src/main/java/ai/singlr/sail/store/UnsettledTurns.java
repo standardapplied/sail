@@ -100,7 +100,7 @@ public final class UnsettledTurns {
 
   /**
    * Open turn rows that never saw {@link TurnStore#opened} whose chat row still exists (asked at
-   * start).
+   * start), each without what it was handed: it is undone, never said again.
    */
   public List<TurnStore.Claimed> unsent() {
     return db.read(
@@ -115,7 +115,8 @@ public final class UnsettledTurns {
                         row.text(3),
                         row.integer(4),
                         row.integer(5),
-                        row.instant(6))));
+                        row.instant(6),
+                        List.of())));
   }
 
   /** Threads with an agent, no open turn, and at least one unhanded human text message. */

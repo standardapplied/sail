@@ -11,7 +11,7 @@
           "client_id": "00000000-0000-7000-8000-000000000012",
           "queued": false,
           "seq": 1,
-          "text": "Sam: Run the tests and report what failed.",
+          "text": "@sam (Sam): Run the tests and report what failed.",
           "type": "message"
         },
         {
@@ -146,7 +146,7 @@
       "schema_version": 1
     },
     "headers": {
-      "seq": "13"
+      "seq": "12"
     },
     "status": 200
   }

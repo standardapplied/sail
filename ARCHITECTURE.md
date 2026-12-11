@@ -6332,13 +6332,13 @@ rooms and specs and sharing nothing with them: no `ChangeLog`, no `EventBus`, no
 far: the tables, the stores, the access rule, the HTTP calls, the change stream (`GET /v1/stream`),
 agents in a thread and their turns. No screen uses it yet.
 
-### Tables (migrations 1010 to 1014)
+### Tables (migrations 1010 to 1015)
 
 | Table | Holds | Key and indexes, and what each is for |
 |---|---|---|
 | `channels` | a channel: its unique `name`, who created it and the `client_id` they named it by | `id`; unique `(created_by, client_id)`, which makes a retried create answer the same channel |
 | `channel_members` | everyone who is or was a member: `kind` (`person`; offered agents are never stored here), the `name` they were last known by, `left_at`, and the read marks `read_through` and `unread_above` (below) | `(channel_id, member_id)`, no rowid; `(member_id, channel_id)`, which lists a person's channels |
-| `threads` | a thread: title, `visibility` (`channel` or `restricted`), owner, `client_id`, its newest message's `last_seq`, author, preview (280 code points) and time, `activity`, `agent` (nullable harness name of the one agent taking part), `direct` (`owner` or `participants`, default `participants`), `agent_handed` (last message seq handed to the agent or present when it joined, default `0`), and `computer_project` and `computer_workspace` (the thread's computer, nullable: the owner's workspace its agent's turns run in) | `id`; unique `(channel_id, activity)`, which a channel's page, the unread check and the read mark walk; unique `(channel_id, owner_id, client_id)` for a retried create: a client id is its own person's, so another's is no clash and tells nothing; `idx_threads_agent` on `(agent) WHERE agent IS NOT NULL`, which `TurnStore.waitingThreads` walks at start |
+| `threads` | a thread: title, `visibility` (`channel` or `restricted`), owner, `client_id`, its newest message's `last_seq`, author, preview (280 code points) and time, `activity`, `agent` (nullable harness name of the one agent taking part), `direct` (`owner` or `participants`; a new thread's is `owner`, `ThreadAgents.Direct.OF_A_NEW_THREAD`, which the one insert names: the column's own default is still `participants`, as 1011 made it, and no row is written by it), `direct_since` (the thread's `last_seq` when its owner last changed `direct`, default `0`: no one but the owner is handed a message at or below it), `agent_handed` (last message seq handed to the agent or present when it joined, default `0`), and `computer_project` and `computer_workspace` (the thread's computer, nullable: the owner's workspace its agent's turns run in) | `id`; unique `(channel_id, activity)`, which a channel's page, the unread check and the read mark walk; unique `(channel_id, owner_id, client_id)` for a retried create: a client id is its own person's, so another's is no clash and tells nothing; `idx_threads_agent` on `(agent) WHERE agent IS NOT NULL`, which `TurnStore.waitingThreads` walks at start |
 | `thread_participants` | who takes part in a thread, and `since` which position | `(thread_id, member_id)`, no rowid; `(member_id, thread_id)`, by which one who leaves a channel or the roster is taken out of its threads |
 | `thread_reads` | how far a person has read a thread | `(thread_id, person_id)`, no rowid |
 | `messages` | a message: author, `kind`, text, `client_id`, `reply_when`, `event` (the position of its own row in the log), `mentions` (comma-joined ids in the order sent, nullable), `turn` (nullable turn number for messages written by a turn), `steps`/`seconds` (set only on `steps` messages), and `detail` (nullable JSON object holding `ask`, `answer`, or `clipped: true`) | `(thread_id, seq)`, no rowid: the table is stored in that order, so a page of a thread is one short range read; unique `(thread_id, author_id, client_id)` where there is one, for a retried post: a client id is its own author's. No id column and no other index |
@@ -6353,7 +6353,13 @@ enforcing at most one open conversation per thread and serving `ChatStore.openFo
 message object after `steps`. Migration 1014 adds `threads.computer_project` and `threads.computer_workspace`, which
 `TurnStore.claim` sets from the conversation a turn runs in, in the statement that hands the turn its messages, so the turn's
 own `thread.changed` says the thread's computer; `TurnStore.waiting` reads the workspace back, in the channel's project only, and
-`ThreadWorkspaces.finder` keeps a thread in it while its owner has it, whole or still being made.
+`ThreadWorkspaces.finder` keeps a thread in it while its owner has it, whole or still being made. Migration 1015 sets every
+thread's `direct` to `owner`: until it a thread was made with `participants`, a default the store could not tell from an owner's
+choice, and an agent works in its owner's workspace on the owner's sign-in, so each owner lets the others in again; it adds
+`threads.direct_since`; a database stamped 1015 while that entry was one statement (a development box of 15 Dec, never a
+release's or main's) lacks the column and is made again, not walked. It writes no event: a turn open across the upgrade stays open and runs to its end, stopped by its owner
+alone, and an app reads everything it holds again when its stream ends, as it does when Sail restarts
+(`SchemaManagerTest.aV1014DatabaseIsWalkedToThisOneItsThreadsDirectedByTheirOwnersAlone`).
 
 An agent is never a row of `channel_members`, `thread_participants` or `thread_reads`, so it never
 counts in read state, unread or any participants list.
@@ -6420,13 +6426,13 @@ whose thread carries `activity` (`channel-threads`, `thread-created`, `thread-pa
 | `GET /v1/channels/{c}/threads?before=&limit=` | a page, newest activity first, and `next` when there is more |
 | `POST /v1/channels/{c}/threads` `{client_id, title?, text, visibility?, mentions?}` | `201` the thread, with `channel: {id, unread}` as a post answers it; it, its first message and any agent joined by a mention are one transaction |
 | `POST {id}` · `DELETE …/{id}` `/v1/threads/{t}/participants` | the thread; its owner cannot be removed (`409`) |
-| `POST {id}` · `DELETE …/{id}` `/v1/threads/{t}/agents` | the thread; anyone who may post adds an offered agent (`409` if another is already taking part), and only the thread's owner removes its agent (`403`); neither moves `activity` |
+| `POST {id}` · `DELETE …/{id}` `/v1/threads/{t}/agents` | the thread; only someone who would direct the agent adds it, the owner, or anyone who posts there once `direct` is `participants` and the agent asks before it acts (`403` in words for anyone else; `409` if another is already taking part), and only the thread's owner removes its agent (`403`); neither moves `activity` |
 | `PUT /v1/threads/{t}/direct` `{direct}` | the thread; only the thread's owner sets `direct` (`owner` or `participants`, `403` otherwise); does not move `activity` |
 | `POST /v1/threads/{t}:read` `{seq}` | the thread, with `channel: {id, unread}`: whether the caller's channel still holds something unread once this read is stored; the mark never moves back |
 | `POST /v1/threads/{t}:interrupt` | the thread; stops the open turn asynchronously when the caller may direct (`403` otherwise while an agent is taking part; no-op with no agent or no open turn); no body or query |
 | `GET /v1/threads/{t}` | one thread as the caller sees it, with their `last_read_seq`, its open `turn` (with `words` and `next_index` while this server holds them) and `Seq` header |
 | `GET /v1/threads/{t}/messages?before_seq=&limit=` | a page, newest first, and the caller's `last_read_seq` of the thread: the value `GET /v1/threads/{t}` answers, the channel's read counted in, read in the page's snapshot with its `Seq` |
-| `POST /v1/threads/{t}/messages` `{client_id, text, when, mentions?}` | `201` the message, with `channel: {id, unread}`: the caller's channel once the post has read the thread for them; any agent joined by a mention joins in the same transaction; a newly created message with `when: "now"` from someone who may direct stops an open turn (from anyone else it stores normally and interrupts nothing) |
+| `POST /v1/threads/{t}/messages` `{client_id, text, when, mentions?}` | `201` the message, with `channel: {id, unread}`: the caller's channel once the post has read the thread for them; an agent mentioned by someone who may add it joins in the same transaction (anyone else's mention of an agent is stored and joins nothing); a newly created message with `when: "now"` from someone who may direct stops an open turn (from anyone else it stores normally and interrupts nothing); only a message of someone who directs the agent is ever handed to it |
 | `POST /v1/threads/{t}/messages/{m}:answer` `{client_id, decision, message?, answers?}` | `201` the `answer` message, with `channel: {id, unread}` as a post's answer (or `200` for a retried `client_id` with the same body); only the thread's owner may answer (`403`), and the reply goes through the chat engine's own parser and delivery path (`422` for bad shape or unsupported decision, `409` once answered, withdrawn or no longer waited for) |
 | `GET /v1/threads/{t}/steps/{message}?after=` | `{"items", "next"?}` with `Seq` header read in the same snapshot as `TurnStore.stepsOf`: one page of the turn's chat items as `ChatLog.wire` formats them; `404` when the thread is invisible, the message is not a `steps` message of this thread, or its chat log is no longer kept |
 
@@ -6467,16 +6473,24 @@ message, else `too_many`); any other remaining id is refused with `not_in_channe
 active person on the roster or a known harness name (`Harnesses.names()`), else `unknown`. Refusals
 throw `MessagingMentionException`, answered as `422 invalid_request` with
 `field_errors: [{"field": "mentions", "message": <why>}]`, and write nothing. Mentioning a person
-only stores the id and never adds anyone to a restricted thread. Mentioning an offered agent joins
-it in the same transaction when the thread has none (`message.added` then a shared
-`thread.changed` that does not move `activity`), does nothing more when that agent is already
-taking part, and refuses with `409` when a different agent is taking part. Retried `client_id`
+only stores the id and never adds anyone to a restricted thread. An offered agent mentioned by
+someone who may add it (`MessagingAccess.mayAdd`, below) joins in the same transaction when the
+thread has none (`message.added` then a shared `thread.changed` that does not move `activity`),
+and is refused with `409` when a different agent is taking part; mentioning the agent already
+taking part does nothing more, and anyone else's mention of an agent is stored with the message
+and joins nothing, the message posted as any other. Retried `client_id`
 creates and posts compare `mentions` alongside the rest of the body and write nothing (never
 re-adding an agent the owner removed since). `MessagingObjects.messageObject` adds `"mentions"` after
 `"text"` only when non-empty.
 
-Anyone who may post in a thread may add an offered agent (`POST /v1/threads/{t}/agents`,
-`Gate.MEMBERSHIP_WRITES`); only the thread's owner may remove its agent
+Only someone who would direct an agent puts it in a thread (`POST /v1/threads/{t}/agents`,
+`Gate.MEMBERSHIP_WRITES`, and a mention; `MessagingAccess.mayAdd`, which asks
+`DirectAccess.wouldDirect` of the one direction rule): the thread's owner, or, once `direct` is
+`participants`, anyone who posts there, and then only an agent that asks before it acts, so Codex
+is its owner's alone to add. Anyone else's `POST` is refused `403` `"Only this thread's owner adds
+an agent to it. Ask them to, or start a thread of your own."`: an agent is never armed for the
+owner's next message by someone it would not listen to
+(`ThreadTurnsTest.onlyWhoWouldDirectAnAgentPutsItInAThread`). Only the thread's owner may remove its agent
 (`DELETE /v1/threads/{t}/agents/{id}`) or change `direct` (`PUT /v1/threads/{t}/direct`), with
 `403` for another person who sees the thread and `404` for anyone who does not. Each mutation
 appends a shared `thread.changed` without moving `activity`. `ThreadAgents.Direct.effective(agent)`
@@ -6488,7 +6502,20 @@ able to post in the thread, the thread must have an agent, the thread's owner mu
 (active on the roster, a member of the channel who has not left, and still seeing the thread: the
 agent runs on the owner's sign-in, and an owner who left the channel and came back is no
 participant of a restricted thread), and either the caller is the owner or
-`direct.effective(agent)` is `participants`.
+`direct.effective(agent)` is `participants`. A new thread's `direct` is `owner`: the agent works in
+the owner's workspace on the owner's sign-in, so no one else directs it, an admin neither, until
+the owner sets `participants` (`PUT /v1/threads/{t}/direct`, the one way; creating a thread takes
+no `direct`). Everyone who sees the thread still posts in it: a reply of someone who may not direct
+is a comment for people, stored and shown, and never handed to the agent, with the owner's next
+message or later (`DirectAccess.hands`). Setting `direct` records the thread's `last_seq` as
+`direct_since`, and no one but the owner is handed a message at or below it: what a member posted
+as a comment stays one when the owner lets them in, and starts nothing
+(`ThreadAgentsTest.aNewThreadsAgentTakesDirectionFromItsOwnerAloneUntilTheOwnerLetsTheOthers`,
+`ThreadTurnsTest.aNewThreadsAgentIsDirectedByItsOwnerAloneAtEveryDoorUntilTheOwnerLetsTheOthersIn`).
+`direct_effective` does not say that an owner no longer acts: no event tells a thread's readers
+that its owner left, so an app goes on offering Queue and Stop in a thread set to `participants`
+whose owner is gone until it reads the thread again; the server hands and stops nothing there, and
+refuses the stop in words that say so.
 
 ### An agent's turns
 
@@ -6511,21 +6538,36 @@ a `note` message in the refusal's own words.
 
 **Starting a turn, what is handed, and the atomic claim.** `TurnStore.waiting` reads in one
 snapshot (present only when the thread has an agent and no open turn) the unhanded human text
-messages (`seq > agent_handed AND kind = 'text' AND turn IS NULL`): the newest `TURN_WAITING_MAX`
-whose text fits `TURN_TEXT_MAX` characters (always at least one), handed oldest first, asking
-`MessagingAccess.mayDirect` once per distinct author. What waits beyond those bounds is never
-handed: the claim moves `agent_handed` past it, so a flood from someone who may not direct cannot
-keep a later message of someone who may from starting a turn
-(`TurnStoreTest.aFloodFromSomeoneWhoMayNotDirectNeverKeepsALaterDirectorsMessageFromItsTurn`). Every waiting message is batched as
-`<author name>: <text>` joined by `"\n\n"` (`ThreadWorkspaces.batch`), non-directors' included as
-context, but a turn starts only when at least one waiting author may direct now. `threads.agent_handed`
+messages (`seq > agent_handed AND kind = 'text' AND turn IS NULL`) that are handed, by one rule
+in two places: `DirectAccess.hands` decides, read through `MessagingAccess.threadDirect` once per
+distinct author, and `MessagingAccess.MAY_BE_HANDED` is the part of it a query decides (the author
+owns the thread, or `direct` is `participants` and the message is past `direct_since`), so the
+newest `TURN_WAITING_MAX` read count only messages that may be handed and no number of comments,
+before or after it, buries what someone who directs said
+(`TurnStoreTest.aFloodOfCommentsAfterTheOwnersMessageNeverBuriesIt`,
+`aFloodOfCommentsIsNeverHandedAndNeverKeepsALaterDirectorsMessageFromItsTurn`;
+`theQueryThatBoundsATurnDropsNothingTheRuleHands` holds the two equal). Of those, the newest whose
+text fits `TURN_TEXT_MAX` characters (always at least one) are handed, oldest first. No one else's
+message is ever handed, as context or otherwise. The rule reads who directs now, not when a
+message was posted: a reply made while the owner was out of the channel is handed once the owner
+is back, where the owner had let the others direct. A batch is each handed message as
+`@<handle> (<name>): <text>`, joined by `"\n\n"` (`ThreadWorkspaces.batch`), the handle and name
+as the roster has them now: the handle comes first because no one else has it, whereas two people
+may carry one name and a name may hold `": "`. Every line of a text after its first is indented
+four spaces, whatever ends it (`\R`), and a line end in a name is a space, so a line at the margin
+begins a message and no text passes for another author's
+(`ThreadTurnsTest.aMessageHandedToTheAgentCannotSpeakInAnotherAuthorsName`,
+`aBatchNamesEachAuthorByTheirHandleAndKeepsEveryLineOfAMessageUnderIt`). With nothing to hand
+there is nothing waiting and no turn starts. `threads.agent_handed`
 is set alongside `threads.agent` (`addAgent`: `last_seq`, so earlier messages are never handed;
 mention-join in `postMessage`: `seq - 1`, so the joining message is handed; `createThread` with a
 mention: `0`). `TurnStore.claim` is the one atomic decision in a write transaction: it re-checks
 that the thread still has that agent, `agent_handed` has not moved, no open turn exists, the
 session is the thread's open conversation with that very agent (a conversation left open for an
 agent since taken out is never spoken to: `TurnRunner.ensureSession` ends it and opens the new
-agent's) and at least one author in `(handedFrom, handedTo]` may direct now, then inserts the `thread_turns` row
+agent's) and at least one message in `(handedFrom, handedTo]` is still handed now, reads those that are (`Claimed.handed`,
+which alone is said to the agent: a member's message that waited while the turn was prepared is left out once the owner has
+shut them out, `ThreadTurnsLifecycleTest.aTurnSaysOnlyWhatIsStillHandedWhenItIsClaimed`), then inserts the `thread_turns` row
 (`first_item NULL`), moves `agent_handed` to `handedTo`, and appends one shared `thread.changed`
 without moving `activity`. `ChatOfThread.say` then hands the batch under the deterministic client
 id `Ids.named("<thread>.<turn>")`; if `say` throws and `ChatOfThread.sent` confirms the chat log
@@ -6569,8 +6611,10 @@ with `index >= next_index`. A newly created post with `when: "now"` runs `onPost
 `threadLock`: if the author may direct (`ThreadAgents.mayDirect`), it calls `ChatOfThread.stop` on
 the open conversation before calling `startLocked`; a retried `client_id` or a non-director's
 `when: "now"` never stops a turn. `POST /v1/threads/{t}:interrupt` checks visibility and direction
-(`TurnRunner.authorizeInterrupt`, `403` with `"Only someone who directs this thread's agent stops
-it."` for a non-director) and stops the open conversation asynchronously under `threadLock`.
+(`TurnRunner.authorizeInterrupt`, `403` with `"Only this thread's owner directs its agent. Ask
+them to stop it, or start a thread of your own."` for a non-director, or `"This thread's owner is
+no longer in it, so nobody directs its agent. Start a thread of your own."` once the owner no
+longer acts) and stops the open conversation asynchronously under `threadLock`.
 
 **Lifecycle and recovery.** `TurnSettling.settle` (`ThreadTurns.settleNow`) ends every `UnsettledTurns.unowned()` conversation
 (thread deleted, agent removed or switched, or owner no longer acts under `MessagingAccess.OWNER_ACTS`)
@@ -7024,11 +7068,11 @@ read from the plans of the very SQL the stores run (`MessagingCeilingsTest`, `St
 |---|---|---|
 | post a message | 11, and 12 with the caller's channel flag the route adds (`ChannelStore.flagged`, one keyed read that finds the thread's channel and its flag); 3 more when its author had not read the thread to its end (the thread as they now see it, their channel's flag, the `thread.read` for their other devices) | one of them reads the position the message carries as `event` (`StreamLog.appendMoving`); one write transaction; the same on a thread of 2 and of 5,001 messages, for channel-visible and restricted threads, with a hub listening and connections open; no scan; `messages` read only through the `client_id` index; the event row and publication gone with a rolled-back post |
 | post a message mentioning 2 active members | 12 | one extra `json_each` membership query; the same on a thread of 2 and of 5,001 messages; no scan |
-| post a message mentioning an agent that joins | 17 | adds the offered-agent lookup, `threads` update and `thread.changed` event in the same transaction; the same on 2 and 5,001 messages; no scan |
+| post a message mentioning an agent that joins | 18 | adds the offered-agent lookup, whether its author may add it, `threads` update and `thread.changed` event in the same transaction; the same on 2 and 5,001 messages; no scan |
 | post a message mentioning the agent already taking part | 14 | the same on 2 and 5,001 messages; no scan |
 | start a thread | 14, and 15 with the caller's channel flag the route adds | two of them read the positions its `thread.added` carries as `activity` and its first message as `event` (`StreamLog.appendMoving`); the same after 0 and 40 earlier threads |
 | add someone to a restricted thread | 11 | one of them reads the position its `thread.changed` carries; a channel-visible thread's takes 7 |
-| `addAgent` | 9 | the same on 2 and 5,001 messages; no scan |
+| `addAgent` | 10 | the same on 2 and 5,001 messages; no scan |
 | `removeAgent` | 7 | the same on 2 and 5,001 messages; no scan |
 | `setDirect` | 7 | the same on 2 and 5,001 messages; no scan |
 | `mayDirect` | 3 | one read snapshot, one query (`MessagingAccess.THREAD_DIRECT_SQL`); the same on 2 and 5,001 messages; no scan |

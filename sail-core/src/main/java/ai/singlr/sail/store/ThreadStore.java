@@ -373,7 +373,7 @@ public final class ThreadStore {
                   personId,
                   participants,
                   agent,
-                  ThreadAgents.Direct.PARTICIPANTS,
+                  ThreadAgents.Direct.OF_A_NEW_THREAD,
                   0L,
                   null,
                   null,
@@ -432,7 +432,7 @@ public final class ThreadStore {
               activity,
               now,
               agent,
-              ThreadAgents.Direct.PARTICIPANTS.wire());
+              ThreadAgents.Direct.OF_A_NEW_THREAD.wire());
           db.execute(INSERT_PARTICIPANT_SQL, threadId, personId, added);
           db.execute(
               ThreadMessages.INSERT_MESSAGE_SQL,

@@ -1,7 +1,7 @@
 {
   "request": {
     "body": {
-      "direct": "owner"
+      "direct": "participants"
     },
     "method": "PUT",
     "path": "/v1/threads/00000000-0000-7000-8000-000000000007/direct"
@@ -10,8 +10,8 @@
     "body": {
       "activity": 33,
       "agent": {
-        "direct": "owner",
-        "direct_effective": "owner",
+        "direct": "participants",
+        "direct_effective": "participants",
         "for_person": "fde_00000000000000000000000000000001",
         "id": "claude-code"
       },

@@ -16,8 +16,8 @@
     "body": {
       "activity": 30,
       "agent": {
-        "direct": "participants",
-        "direct_effective": "participants",
+        "direct": "owner",
+        "direct_effective": "owner",
         "for_person": "fde_00000000000000000000000000000001",
         "id": "claude-code"
       },

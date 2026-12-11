@@ -405,7 +405,7 @@ class ThreadAsksTest {
       assertEquals(403, refused.statusCode());
       assertEquals("Only Sam answers this.", errorMessage(refused));
     }
-    bench.stores.agents().setDirect(bench.samId, openThread, ThreadAgents.Direct.OWNER);
+    bench.stores.agents().setDirect(bench.samId, openThread, ThreadAgents.Direct.PARTICIPANTS);
     var memberRefused =
         answerAsk(openThread, askId, "tom", Map.of("client_id", "c-tom-mem", "decision", "allow"));
     assertEquals(403, memberRefused.statusCode());

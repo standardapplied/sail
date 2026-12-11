@@ -239,7 +239,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         let (read, cursor) = try await client.read(.thread(turned))
         #expect(read.turn == .init(turnID: "\(turned).1", agent: "claude-code", since: read.turn?.since ?? .distantPast, words: "done", nextIndex: 1))
         #expect(read.computer == .init(kind: .known(.workspace), state: .known(.running)))
-        #expect(cursor == Cursor(10))
+        #expect(cursor == Cursor(9))
     }
 
     /// Its owner asks the thread which workspace its computer is, and for a ticket to its terminal by the thread alone: the
@@ -247,7 +247,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
     @Test func theOwnerAsksTheThreadForItsComputerAndATerminalTicket() async throws {
         let (_, computerClient) = served(try recorded("thread-computer"))
         let (computer, at) = try await computerClient.read(.threadComputer(turned))
-        #expect(computer.place == ThreadPlace(project: "acme", workspace: "try") && computer.kind == .known(.workspace) && at == Cursor(10))
+        #expect(computer.place == ThreadPlace(project: "acme", workspace: "try") && computer.kind == .known(.workspace) && at == Cursor(9))
         let (_, ticketClient) = served(try recorded("thread-terminal-ticket"))
         let ticket = try await ticketClient.send(try .threadTerminalTicket(turned))
         #expect(ticket.session == "app-shell" && ticket.start == .attach && ticket.place == ThreadPlace(project: "acme", workspace: "try"))

@@ -8,10 +8,10 @@
       "schema_version": 1,
       "threads": [
         {
-          "activity": 22,
+          "activity": 21,
           "agent": {
-            "direct": "participants",
-            "direct_effective": "participants",
+            "direct": "owner",
+            "direct_effective": "owner",
             "for_person": "fde_00000000000000000000000000000001",
             "id": "claude-code"
           },
@@ -47,7 +47,7 @@
           "visibility": "channel"
         },
         {
-          "activity": 17,
+          "activity": 16,
           "agent": {
             "direct": "owner",
             "direct_effective": "owner",
@@ -79,7 +79,7 @@
       ]
     },
     "headers": {
-      "seq": "23"
+      "seq": "22"
     },
     "status": 200
   }

@@ -103,10 +103,14 @@ class TurnStoreTest {
     return sessionId;
   }
 
+  /**
+   * The agent is handed the messages of who directs it and no one else's: a member's reply is a
+   * comment for people. Let in by the owner, a member is handed what they say from then on, never
+   * what they had said as a comment; shut out again, nothing of theirs still waiting.
+   */
   @Test
-  void waitingReturnsUnhandedMessagesWithNamesAndDirectFlagsIncludingNonDirectableContext() {
+  void waitingHoldsTheMessagesOfWhoDirectsTheAgentAndNoComment() {
     var thread = createAgentThread("t1", "claude-code", ThreadStore.Visibility.CHANNEL);
-    threadAgents.setDirect(ada, thread.id(), ThreadAgents.Direct.OWNER);
     threadMessages.postMessage(
         bob, thread.id(), "m2", "bob context", ThreadMessages.ReplyWhen.NOW, List.of());
 
@@ -119,10 +123,28 @@ class TurnStoreTest {
     assertEquals(0L, waiting.agentHanded());
     assertNull(waiting.workspace(), "no turn ran yet, so the thread has no computer");
     assertEquals(
+        List.of(new TurnStore.WaitingMessage(1L, ada, "ada", "Ada", "start")), waiting.messages());
+
+    threadAgents.setDirect(ada, thread.id(), ThreadAgents.Direct.PARTICIPANTS);
+    assertEquals(
+        List.of(new TurnStore.WaitingMessage(1L, ada, "ada", "Ada", "start")),
+        turns.waiting(thread.id()).orElseThrow().messages(),
+        "what was posted as a comment stays one");
+    threadMessages.postMessage(
+        bob, thread.id(), "m3", "bob directs", ThreadMessages.ReplyWhen.NOW, List.of());
+    assertEquals(
         List.of(
-            new TurnStore.WaitingMessage(1L, ada, "Ada", "start", true),
-            new TurnStore.WaitingMessage(2L, bob, "Bob", "bob context", false)),
-        waiting.messages());
+            new TurnStore.WaitingMessage(1L, ada, "ada", "Ada", "start"),
+            new TurnStore.WaitingMessage(3L, bob, "bob", "Bob", "bob directs")),
+        turns.waiting(thread.id()).orElseThrow().messages());
+
+    threadAgents.setDirect(ada, thread.id(), ThreadAgents.Direct.OWNER);
+    assertEquals(
+        List.of(new TurnStore.WaitingMessage(1L, ada, "ada", "Ada", "start")),
+        turns.waiting(thread.id()).orElseThrow().messages());
+    db.execute("UPDATE threads SET agent_handed = 1 WHERE id = ?", thread.id());
+    assertEquals(
+        Optional.empty(), turns.waiting(thread.id()), "comments alone are nothing to hand");
   }
 
   @Test
@@ -265,10 +287,33 @@ class TurnStoreTest {
     assertTrue(turns.claim(thread.id(), "claude-code", open, 0L, 1L).isPresent());
   }
 
+  /**
+   * Comments posted after what the owner said, however many, never push it out of what the agent is
+   * handed: only messages that may be handed count toward the most a turn reads.
+   */
   @Test
-  void aFloodFromSomeoneWhoMayNotDirectNeverKeepsALaterDirectorsMessageFromItsTurn() {
+  void aFloodOfCommentsAfterTheOwnersMessageNeverBuriesIt() {
+    var thread = createAgentThread("t-buried", "claude-code", ThreadStore.Visibility.CHANNEL);
+    for (var i = 0; i < MessagingLimits.TURN_WAITING_MAX; i++) {
+      threadMessages.postMessage(
+          bob,
+          thread.id(),
+          "comment-" + i,
+          "noise",
+          ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
+          List.of());
+    }
+
+    assertEquals(
+        List.of(1L),
+        turns.waiting(thread.id()).orElseThrow().messages().stream()
+            .map(TurnStore.WaitingMessage::seq)
+            .toList());
+  }
+
+  @Test
+  void aFloodOfCommentsIsNeverHandedAndNeverKeepsALaterDirectorsMessageFromItsTurn() {
     var thread = createAgentThread("t-flood", "claude-code", ThreadStore.Visibility.CHANNEL);
-    threadAgents.setDirect(ada, thread.id(), ThreadAgents.Direct.OWNER);
     var chunk = "x".repeat(16_000);
     for (var i = 2; i <= 15; i++) {
       threadMessages.postMessage(
@@ -290,10 +335,11 @@ class TurnStoreTest {
 
     var waiting = turns.waiting(thread.id()).orElseThrow();
 
-    assertEquals(16L, waiting.messages().getLast().seq());
-    assertTrue(waiting.messages().getLast().mayDirect());
-    assertEquals("Fix the build", waiting.messages().getLast().text());
-    assertTrue(waiting.messages().size() < 16, "the oldest of the flood are left out");
+    assertEquals(
+        List.of(
+            new TurnStore.WaitingMessage(1L, ada, "ada", "Ada", "start"),
+            new TurnStore.WaitingMessage(16L, ada, "ada", "Ada", "Fix the build")),
+        waiting.messages());
     assertTrue(turns.claim(thread.id(), "claude-code", session, 0L, 16L).isPresent());
     assertEquals(Optional.empty(), turns.waiting(thread.id()));
   }
@@ -390,7 +436,6 @@ class TurnStoreTest {
   @Test
   void claimRefusesParticipantWhenOwnerOnlyDirectionOrCodex() {
     var claude = createAgentThread("t-owner-only", "claude-code", ThreadStore.Visibility.CHANNEL);
-    threadAgents.setDirect(ada, claude.id(), ThreadAgents.Direct.OWNER);
     db.execute("UPDATE threads SET agent_handed = 1 WHERE id = ?", claude.id());
     threadMessages.postMessage(
         bob, claude.id(), "m2", "bob asks", ThreadMessages.ReplyWhen.NOW, List.of());
@@ -454,20 +499,86 @@ class TurnStoreTest {
         List.of(new UnsettledTurns.Unowned("s-sec", secret.id())), turns.unsettled().unowned());
   }
 
+  /**
+   * A claim says what the turn is handed as the rule stands when it is made, not as it stood when
+   * the turn was prepared: a comment in its range is left out, and so is the message of a member
+   * the owner has shut out since.
+   */
   @Test
-  void claimSucceedsWhenBatchHoldsNonDirectableAndDirectableMessagesTogether() {
+  void aClaimHandsOnlyWhatIsStillHandedWhenItIsMade() {
     var thread = createAgentThread("t-mix", "claude-code", ThreadStore.Visibility.CHANNEL);
-    threadAgents.setDirect(ada, thread.id(), ThreadAgents.Direct.OWNER);
     db.execute("UPDATE threads SET agent_handed = 1 WHERE id = ?", thread.id());
     threadMessages.postMessage(
-        bob, thread.id(), "m2", "context", ThreadMessages.ReplyWhen.NOW, List.of());
+        bob, thread.id(), "m2", "a comment", ThreadMessages.ReplyWhen.NOW, List.of());
+    threadAgents.setDirect(ada, thread.id(), ThreadAgents.Direct.PARTICIPANTS);
     threadMessages.postMessage(
-        ada, thread.id(), "m3", "go", ThreadMessages.ReplyWhen.NOW, List.of());
+        bob, thread.id(), "m3", "bob directs", ThreadMessages.ReplyWhen.NOW, List.of());
+    threadMessages.postMessage(
+        ada, thread.id(), "m4", "go", ThreadMessages.ReplyWhen.NOW, List.of());
     openThreadChat("s1", thread.id(), "claude-code");
+    assertEquals(
+        List.of(3L, 4L),
+        turns.waiting(thread.id()).orElseThrow().messages().stream()
+            .map(TurnStore.WaitingMessage::seq)
+            .toList());
 
-    var claimed = turns.claim(thread.id(), "claude-code", "s1", 1L, 3L).orElseThrow();
+    threadAgents.setDirect(ada, thread.id(), ThreadAgents.Direct.OWNER);
+    var claimed = turns.claim(thread.id(), "claude-code", "s1", 1L, 4L).orElseThrow();
+
     assertEquals(1L, claimed.handedFrom());
-    assertEquals(3L, claimed.handedTo());
+    assertEquals(4L, claimed.handedTo());
+    assertEquals(
+        List.of(new TurnStore.WaitingMessage(4L, ada, "ada", "Ada", "go")), claimed.handed());
+  }
+
+  /**
+   * The query that bounds what a turn reads and the rule that decides what is handed are one rule:
+   * whoever owns the thread, whatever the owner set and when, and whichever agent takes part, the
+   * query drops no message the rule hands.
+   */
+  @Test
+  void theQueryThatBoundsATurnDropsNothingTheRuleHands() {
+    var access = new MessagingAccess(db);
+    for (var agent : List.of("claude-code", "codex")) {
+      var thread = createAgentThread("t-one-" + agent, agent, ThreadStore.Visibility.CHANNEL);
+      for (var setting :
+          List.of(
+              ThreadAgents.Direct.PARTICIPANTS,
+              ThreadAgents.Direct.OWNER,
+              ThreadAgents.Direct.PARTICIPANTS)) {
+        for (var author : List.of(bob, ada)) {
+          threadMessages.postMessage(
+              author,
+              thread.id(),
+              "m-" + setting + author + ChannelStoreTest.eventCount(db),
+              "said",
+              ThreadMessages.ReplyWhen.NOW,
+              List.of());
+        }
+        threadAgents.setDirect(ada, thread.id(), setting);
+        var all = threadMessages.messages(ada, thread.id(), null, null).value().messages();
+        var ruled =
+            db.read(
+                () ->
+                    all.stream()
+                        .filter(
+                            msg ->
+                                access
+                                    .threadDirect(msg.authorId(), thread.id())
+                                    .orElseThrow()
+                                    .hands(msg.seq()))
+                        .map(ThreadMessages.Message::seq)
+                        .sorted()
+                        .toList());
+
+        assertEquals(
+            ruled,
+            turns.waiting(thread.id()).orElseThrow().messages().stream()
+                .map(TurnStore.WaitingMessage::seq)
+                .toList(),
+            agent + " " + setting);
+      }
+    }
   }
 
   @Test
@@ -679,8 +790,8 @@ class TurnStoreTest {
     var after = threads.thread(ada, thread.id()).value();
     assertFalse(after.turnOpen());
     assertEquals(
-        List.of(),
-        turns.waiting(thread.id()).orElseThrow().messages(),
+        Optional.empty(),
+        turns.waiting(thread.id()),
         "agent turn messages above agent_handed are never returned as waiting");
     assertEquals(6L, after.last().seq());
     assertEquals("claude-code", after.last().authorId());

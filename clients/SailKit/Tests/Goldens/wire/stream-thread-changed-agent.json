@@ -4,7 +4,7 @@
     "object": {
       "activity": 33,
       "agent": {
-        "direct": "participants",
+        "direct": "owner",
         "direct_effective": "owner",
         "for_person": "fde_00000000000000000000000000000001",
         "id": "codex"

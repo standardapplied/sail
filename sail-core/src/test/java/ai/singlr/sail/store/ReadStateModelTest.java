@@ -6,6 +6,7 @@
 package ai.singlr.sail.store;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
@@ -248,7 +249,9 @@ class ReadStateModelTest {
           var thread = pick(random, visible);
           var agent = agents.get(thread) != null ? agents.get(thread) : pick(random, AGENTS);
           post(actor, thread, List.of(agent));
-          agents.putIfAbsent(thread, agent);
+          if (mayAdd(actor, thread, agent)) {
+            agents.putIfAbsent(thread, agent);
+          }
         }
         case 12 -> {
           var thread = pick(random, visible);
@@ -297,7 +300,7 @@ class ReadStateModelTest {
       restricted.put(thread, visibility == ThreadStore.Visibility.RESTRICTED);
       owners.put(thread, actor);
       participants.put(thread, new HashSet<>(Set.of(actor)));
-      directs.put(thread, ThreadAgents.Direct.PARTICIPANTS);
+      directs.put(thread, ThreadAgents.Direct.OWNER);
       lengths.put(thread, 1L);
       read.get(actor).put(thread, 1L);
       events.put(thread, new ArrayList<>(List.of(started.answer().value().activity())));
@@ -339,8 +342,22 @@ class ReadStateModelTest {
 
     void addAgent(String actor, String thread, String agent) {
       said.add(name(actor) + " adds agent " + agent + " to thread " + order.indexOf(thread));
-      threadAgents.addAgent(actor, thread, agent);
-      agents.put(thread, agent);
+      if (mayAdd(actor, thread, agent)) {
+        threadAgents.addAgent(actor, thread, agent);
+        agents.put(thread, agent);
+      } else {
+        assertThrows(
+            MessagingRefusedException.class, () -> threadAgents.addAgent(actor, thread, agent));
+      }
+    }
+
+    /** Only someone who would direct the agent puts it in the thread. */
+    private boolean mayAdd(String actor, String thread, String agent) {
+      var owner = owners.get(thread);
+      return sees(owner, thread)
+          && (actor.equals(owner)
+              || (!"codex".equals(agent)
+                  && directs.get(thread) == ThreadAgents.Direct.PARTICIPANTS));
     }
 
     void removeAgent(String actor, String thread, String agent) {
