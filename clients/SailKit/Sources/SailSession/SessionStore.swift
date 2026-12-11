@@ -408,7 +408,7 @@ public final class SessionStore {
                 for change in kept where change.id > at { changed.formUnion((try? apply(change)) ?? []) }
                 onChange(changed)
             case let .failure(error):
-                guard asked == generation, !ends(error) else { return }
+                guard asked == generation, !ends(error), still() else { return }
                 if let failure { return failure(error) }
                 guard let scope else { return }
                 failed[scope] = error
@@ -447,17 +447,20 @@ public final class SessionStore {
     }
 
     func readThread(_ id: String) async throws(SailError) -> ((ChannelThread, MessagePage), Cursor) {
-        try await read(.thread(id), then: .messages(thread: id, limit: Self.page))
+        try await read(.thread(id), then: .messages(thread: id, limit: Self.page), while: { [self] in openThread == id })
     }
 
     func readChannel(_ id: String) async throws(SailError) -> ((ThreadPage, MemberList), Cursor) {
         try await read(.threads(channel: id, limit: Self.page), then: .members(channel: id))
     }
 
-    /// Two reads, true together at the older of their cursors; the second is not asked once the task is cancelled.
-    private func read<First, Second>(_ first: Endpoint<First>, then second: Endpoint<Second>) async throws(SailError) -> ((First, Second), Cursor) {
+    /// Two reads, true together at the older of their cursors; the second is not asked once the task is cancelled or `wanted` no
+    /// longer holds, as when the thread the reads are of was let go while the first was asked.
+    private func read<First, Second>(
+        _ first: Endpoint<First>, then second: Endpoint<Second>, while wanted: () -> Bool = { true }
+    ) async throws(SailError) -> ((First, Second), Cursor) {
         let (one, at) = try await client.read(first)
-        guard !Task.isCancelled else { throw .unreachable("cancelled") }
+        guard !Task.isCancelled, wanted() else { throw .unreachable("cancelled") }
         let (two, then) = try await client.read(second)
         return ((one, two), min(at, then))
     }

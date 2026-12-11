@@ -210,7 +210,6 @@ import Testing
         let late = try await bench.asked("GET /v1/threads/\(threadID)")
         try await bench.open(thread: turnThread, "thread-turn-open", "thread-messages-turn")
         late.answer(try Wire.answer("thread", seq: 3))
-        try await bench.asked("GET /v1/threads/\(threadID)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 3))
         await bench.until { bench.store.running == 1 }
         #expect(bench.store.thread?.id == turnThread)
     }

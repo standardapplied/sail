@@ -49,6 +49,22 @@ import Testing
         #expect(bench.store.messages.map(\.text) == ["Changed.", "Tests are green.", "Ready to ship."])
     }
 
+    /// A thread let go while its read is asked is not read further when that answers: the messages are not asked, and nothing is
+    /// placed or said failed for it.
+    @Test func aThreadLetGoWhileItsReadIsAskedIsNotReadFurther() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        bench.store.open(thread: threadID)
+        let thread = try await bench.asked("GET /v1/threads/\(threadID)")
+        bench.store.closeThread()
+        thread.answer(try Wire.answer("thread", seq: 0))
+        bench.store.open(channel: channelID)
+        try await bench.answerChannel()
+        await bench.until { bench.store.reading == 0 }
+        #expect(bench.gets.last == "GET /v1/channels/\(channelID)/members" && !bench.gets.contains { $0.hasSuffix("/messages?limit=50") })
+        #expect(bench.store.thread == nil && bench.store.messages.isEmpty && bench.store.failed.isEmpty)
+    }
+
     @Test(arguments: [(0, 1), (1, 2), (2, nil)] as [(Int, Int?)])
     func theNewDividerStandsBeforeTheFirstMessageUnreadWhenTheThreadWasOpened(_ read: Int, _ first: Int?) async throws {
         let bench = Bench()

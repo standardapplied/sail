@@ -55,7 +55,6 @@ import Testing
             late.answer(HTTPResponse(status: gone.status, body: gone.body))
         } else {
             late.answer(try Wire.answer("thread", seq: 30))
-            try await bench.asked("GET /v1/threads/\(threadID)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 30))
         }
         _ = try #require(await bench.desk.opened.next())
         #expect(bench.store.openThread == turnThread && bench.store.thread == nil && bench.store.messages.isEmpty)

@@ -1,0 +1,1 @@
+- **The Mac app no longer asks for the messages of a thread it has let go.** Choosing another channel while a thread's first read was still unanswered let that read go on to ask for the thread's messages, a request nobody was waiting for that could reach the server before the new channel's thread list.
