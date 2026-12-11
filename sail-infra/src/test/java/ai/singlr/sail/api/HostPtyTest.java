@@ -162,13 +162,13 @@ class HostPtyTest {
    * denied} refusing; each ask recorded with its bound.
    */
   /**
-   * R10 and R15 at the terminal: workspace {@code try} is entered by its owner or an admin, found
-   * by its own instance's name and keys; another member is refused naming the owner; one the
-   * project does not have is not found; entering a stopped one starts it and gives its owner
-   * theirs.
+   * R10 and R15 at the terminal: workspace {@code try} is found by its own instance's name and keys
+   * and entered by its owner; an admin may enter it as a workspace but opens no terminal in it and
+   * starts none; another member is refused naming the owner; one the project does not have is not
+   * found; entering a stopped one starts it and gives its owner theirs.
    */
   @Test
-  void aWorkspaceIsEnteredByItsOwnerOrAnAdminAndAStoppedOneIsStartedForIt() throws IOException {
+  void aWorkspaceIsEnteredByItsOwnerAndAStoppedOneIsStartedForThemAlone() throws IOException {
     var stopped =
         """
         {"name": "acme-try", "status": "Stopped", "type": "container",
@@ -206,6 +206,9 @@ class HostPtyTest {
         assertThrows(
             PtyAdmission.Absent.class,
             () -> lane.admitWorkspace("acme", "gone", Action.ENTER_WORKSPACE, ada));
+    var adminsStart =
+        assertThrows(IOException.class, () -> lane.enterWorkspace("acme", "try", root));
+    assertFalse(box.invocations().contains("incus start acme-try"), "refused before it is started");
     lane.enterWorkspace("acme", "try", ada);
     lane.admitWorkspace("acme", "try", Action.USE_WORKSPACE, ada);
     var adminsTerminal =
@@ -216,6 +219,10 @@ class HostPtyTest {
         "Workspace 'try' belongs to 'ada', not you. Ask ada to enter it.",
         adminsTerminal.getMessage(),
         "an admin opens no terminal in another person's workspace");
+    assertEquals(
+        adminsTerminal.getMessage(),
+        adminsStart.getMessage(),
+        "nor is a stopped one started for them: the lock decides it as the door does");
 
     assertEquals(
         "Workspace 'try' belongs to 'ada', not you. Ask ada to enter it, or have an admin do it.",
@@ -231,10 +238,10 @@ class HostPtyTest {
 
   /**
    * A terminal opened by an admin in a workspace whose labelled person is no longer active here is
-   * refused saying so, and nothing is started until the box's pass leaves it nobody's.
+   * refused as no one's, and nothing is started: an admin overrules no owner, and none is left.
    */
   @Test
-  void aWorkspaceWhosePersonIsGoneIsNotStartedForATerminalSayingSo() {
+  void aWorkspaceWhosePersonIsGoneIsNotStartedForAnAdminsTerminal() {
     var stopped =
         """
         {"name": "acme-try", "status": "Stopped", "type": "container",
@@ -263,11 +270,10 @@ class HostPtyTest {
     var refused = assertThrows(IOException.class, () -> lane.enterWorkspace("acme", "try", root));
 
     assertEquals(
-        "try is zed's workspace, and zed is no longer active here, so it is not started until the"
-            + " box's pass leaves it nobody's. Delete it meanwhile with: sail project workspace delete"
-            + " acme try --force.",
+        "Workspace 'try' has no owner, so no one may enter it. Create a workspace of your own; an"
+            + " admin may delete this one.",
         refused.getMessage());
-    assertEquals("owner_gone", ((Remedied) refused).code(), "the app tells it apart by its code");
+    assertEquals("", ((Remedied) refused).code(), "no owner_gone: Access refuses it as no one's");
     assertTrue(box.invocations().stream().noneMatch(c -> c.startsWith("incus start")));
   }
 
@@ -643,7 +649,7 @@ class HostPtyTest {
     var refused = assertThrows(IOException.class, () -> lane.enterWorkspace("acme", "try", bob));
 
     assertEquals(
-        "Workspace 'try' belongs to 'ada', not you. Ask ada to enter it, or have an admin do it.",
+        "Workspace 'try' belongs to 'ada', not you. Ask ada to enter it.",
         refused.getMessage(),
         "words written for a person are told as they are");
     assertEquals("The runner could not finish that.", unstarted.reason());

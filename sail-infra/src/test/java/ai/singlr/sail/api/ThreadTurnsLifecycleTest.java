@@ -18,9 +18,11 @@ import ai.singlr.sail.engine.LiveStream;
 import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.store.ThreadAgents;
 import ai.singlr.sail.store.ThreadMessages;
+import ai.singlr.sail.store.ThreadStore;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
@@ -524,6 +526,149 @@ class ThreadTurnsLifecycleTest {
     assertEquals(
         List.of(LiveStream.userMessage("@sam (Sam): Restart workspace")),
         bench.chat.processes.latest().written);
+  }
+
+  /**
+   * The owner's workspace a thread's conversation ran in is gone: the conversation is ended, never
+   * reused in a workspace the thread no longer holds, and the next message starts a new one in the
+   * workspace the owner has.
+   */
+  @Test
+  void aConversationInAWorkspaceTheOwnerNoLongerHasIsEndedAndStartedAgain() {
+    var thread =
+        bench.createThread(
+            bench.samId,
+            bench.acmeChannel.id(),
+            "th-l7b",
+            "Workspace gone",
+            "First",
+            List.of("claude-code"));
+    bench.executor.quiesce();
+    var old = bench.chat.store.openForThread(thread.id()).orElseThrow();
+    bench.chat.says(INIT, ENDS).settle();
+    bench.executor.quiesce();
+    var other = ChatBench.workspace("other", "sam", bench.samId);
+    bench.chat.incus.onOk("incus list ^acme-other$", "[" + other + "]");
+    bench.chat.incus.onOk("incus list --format json", "[" + other + "]");
+    bench.chat.processes.container().holdsInstance("acme-other");
+
+    bench.post(
+        bench.samId,
+        thread.id(),
+        "msg-l7b-next",
+        "Elsewhere",
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
+        List.of());
+    bench.executor.quiesce();
+
+    assertEquals("try", old.workspace());
+    assertTrue(bench.chat.store.find(old.id()).orElseThrow().ended());
+    var current = bench.chat.store.openForThread(thread.id()).orElseThrow();
+    assertEquals("other", current.workspace());
+    assertEquals(2, bench.chat.processes.starts.size());
+  }
+
+  /** A thread whose first turn is over, its conversation open and idle in sam's workspace. */
+  private ThreadStore.Thread idleConversation(String clientId) {
+    var thread =
+        bench.createThread(
+            bench.samId, bench.acmeChannel.id(), clientId, "Idle", "First", List.of("claude-code"));
+    bench.executor.quiesce();
+    bench.chat.says(INIT, ENDS).settle();
+    bench.executor.quiesce();
+    return thread;
+  }
+
+  /**
+   * Sam's next message to {@code thread}, handed to a turn runner whose finder is {@code found}.
+   */
+  private void postsAfter(ThreadStore.Thread thread, ThreadTurns.WorkspaceFinder found) {
+    try (var turns =
+        new ThreadTurns(
+            bench.stores,
+            bench.turnStore,
+            bench.chat.host.forThreads(),
+            bench.executor,
+            found,
+            duration -> {},
+            (pass, interval) -> () -> {})) {
+      bench.chat.host.logs().setTap(turns.tap());
+      bench
+          .stores
+          .messages()
+          .postMessage(
+              bench.samId,
+              thread.id(),
+              "msg-" + thread.id(),
+              "Next",
+              ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
+              List.of());
+      turns.posted(thread.id(), bench.samId, false);
+      bench.executor.quiesce();
+    }
+  }
+
+  private List<String> notes(ThreadStore.Thread thread) {
+    return bench.messages(bench.samId, thread.id()).stream()
+        .filter(message -> message.kind() == ThreadMessages.MessageKind.NOTE)
+        .map(ThreadMessages.Message::text)
+        .toList();
+  }
+
+  /**
+   * A workspace that cannot be found leaves the conversation as it is: not ended, nothing said to
+   * it, and the turn says why it did not start.
+   */
+  @Test
+  void aWorkspaceThatCannotBeFoundLeavesTheOpenConversationAloneAndSaysSo() {
+    var thread = idleConversation("th-find-fails");
+    var open = bench.chat.store.openForThread(thread.id()).orElseThrow();
+    var written = bench.chat.processes.latest().written.size();
+
+    postsAfter(
+        thread,
+        (owner, project, bound) -> {
+          throw new IllegalArgumentException("Could not list workspaces for acme.");
+        });
+
+    assertFalse(bench.chat.store.find(open.id()).orElseThrow().ended());
+    assertEquals(written, bench.chat.processes.latest().written.size());
+    assertEquals(1, bench.chat.processes.starts.size());
+    assertEquals(List.of("Could not list workspaces for acme."), notes(thread));
+  }
+
+  /** A conversation opened for another project than the channel's is ended, never reused. */
+  @Test
+  void aConversationOfAnotherProjectIsEndedAndStartedAgain() {
+    var thread = idleConversation("th-project");
+    var old = bench.chat.store.openForThread(thread.id()).orElseThrow();
+    bench.chat.db.execute("UPDATE chat_sessions SET project = ? WHERE id = ?", "beta", old.id());
+
+    postsAfter(thread, (owner, project, bound) -> Optional.of(bound));
+
+    assertTrue(bench.chat.store.find(old.id()).orElseThrow().ended());
+    var current = bench.chat.store.openForThread(thread.id()).orElseThrow();
+    assertNotEquals(old.id(), current.id());
+    assertEquals("acme", current.project());
+    assertEquals(2, bench.chat.processes.starts.size());
+  }
+
+  /** An owner left with no workspace has their conversation ended, told so, and none opened. */
+  @Test
+  void anOwnerWithNoWorkspaceHasTheConversationEndedAndNoneOpened() {
+    var thread = idleConversation("th-none");
+    var old = bench.chat.store.openForThread(thread.id()).orElseThrow();
+
+    postsAfter(thread, (owner, project, bound) -> Optional.empty());
+
+    assertTrue(bench.chat.store.find(old.id()).orElseThrow().ended());
+    assertTrue(bench.chat.store.openForThread(thread.id()).isEmpty());
+    assertEquals(1, bench.chat.processes.starts.size());
+    assertEquals(
+        List.of(
+            ThreadWorkspaces.noWorkspaceSentence(
+                bench.chat.fdes, bench.samId, "acme", "claude-code")),
+        notes(thread));
   }
 
   /** l.(8) Process dies mid-turn: closed with note, next message starts a fresh process. */

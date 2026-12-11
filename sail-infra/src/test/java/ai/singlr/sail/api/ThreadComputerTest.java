@@ -290,7 +290,7 @@ class ThreadComputerTest {
    * A thread's terminal ticket is chosen by the server: the owner's own newest live shell in the
    * computer with no client attached, never an agent's session, another person's or one attached
    * elsewhere; a new shell when there is none, or when asked to open one; the session the client
-   * holds when it names one, refused when it is not the owner's live session there.
+   * holds when it names one, refused when it is not the owner's live shell there.
    */
   @Test
   void theServerChoosesTheThreadsTerminalSession() {
@@ -340,6 +340,10 @@ class ThreadComputerTest {
         assertThrows(
             MessagingNotFoundException.class,
             () -> computers.terminal(bench.samId, "tok", thread.id(), "app-gone", false));
+    var agents =
+        assertThrows(
+            MessagingNotFoundException.class,
+            () -> computers.terminal(bench.samId, "tok", thread.id(), "app-agent", false));
     var toms =
         assertThrows(
             MessagingRefusedException.class,
@@ -354,6 +358,10 @@ class ThreadComputerTest {
         List.of("attach app-shell ", "attach app-held ", "open acme try", "open acme try"), asked);
     assertEquals(
         "No live session 'app-gone' of yours in this thread's computer.", gone.getMessage());
+    assertEquals(
+        "No live session 'app-agent' of yours in this thread's computer.",
+        agents.getMessage(),
+        "an agent's session is never a terminal to attach");
     assertEquals("Only the thread's owner opens its Terminal and Files.", toms.getMessage());
   }
 

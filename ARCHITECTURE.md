@@ -1718,8 +1718,8 @@ Each row with the tests that prove it:
   and the ticket, start, stop, delete with or without force, what can start, and an agent start): a
   workspace labelled for a person the node does not hold by the id its label stores is no one's to
   act on there, its own person included, until the box's disown pass strips it and clears its
-  label. One labelled for a person gone is refused `owner_gone` ("gone is zed's workspace, and zed
-  is no longer active here, so it is not stopped until the box's pass leaves it nobody's."), one for
+  label. On a node, one labelled for a person gone is refused `owner_gone` ("gone is zed's workspace, and
+  zed is no longer active here, so it is not stopped until the box's pass leaves it nobody's."), one for
   another person of the handle `not_your_workspace` ("old is labelled for a person this box does
   not know as ada, so no terminal opens in it; …"), and one with no id `not_your_workspace` too
   ("old is labelled for ada without the id that says which ada, …"), each before Incus is asked
@@ -1745,8 +1745,9 @@ Each row with the tests that prove it:
   (`PtySessionHost.inWorkspace`), which refuses everyone there; the pass strips
   the workspace's files under it, and what a running process already read stays with it until it
   exits. On main an admin still stops and deletes it
-  (`owner_gone` there names the forced delete) and a start or terminal in a gone person's
-  workspace is refused, so its person's credentials stay unread. The
+  (`owner_gone` there names the forced delete); a start is refused so, and a terminal or a chat
+  in a gone person's workspace is refused as one with no owner ("Workspace 'try' has no owner, so no
+  one may enter it. ..."), an admin's too, so its person's credentials stay unread. The
   routes are `POST /v1/projects/{p}/workspaces` (`{"name"}`, from the current template, which the
   server never builds: none is refused naming its build, a stale one is cloned and the answer says
   so), `POST …/workspaces/{w}/start` and `…/stop`, and `DELETE …/workspaces/{w}[?force=true]`,
@@ -5073,7 +5074,7 @@ everything. An item is at most `ChatStore.MAX_PAYLOAD_CHARS`, which every reader
 `POST /v1/sessions/{id}:end` answers 204 once the chat is marked ended (it takes no message, `409
 conflict`) and its process ended (`ProcessEnd`: stdin closed, then INT and TERM, each under
 `ProcessEnd.Grace`, which the live member's end uses too); the chat's folder in the workspace goes
-with its process. Every route declares Enter a workspace and is decided on the chat's workspace for
+with its process. Every route declares Use a workspace and is decided on the chat's workspace for
 its opener alone: any other caller, an admin included, and an id of no chat, are `404 not_found`
 "There is no chat <id> of yours here.", so an id grants nothing. Every item is logged
 (`chat_items`) before it is read; text is gathered over `LiveMembers.DELTA_WINDOW` into one item a
@@ -6532,8 +6533,13 @@ posts, interrupts and settlements hand work to `ThreadTurns`'s executor (a virtu
 in production), serialized per thread by a lock object in `TurnRunner.threadLocks`.
 
 **Owner, workspace and sign-in.** An agent in a thread always acts as the thread's owner, in one of
-the owner's own workspaces of the channel's project, never another person's. When a thread has no
-open conversation (`ChatOfThread.openSession`), `ThreadWorkspaces.finder` runs
+the owner's own workspaces of the channel's project, never another person's.
+A thread's terminal ticket (`ThreadComputers.terminal`) attaches only to a live shell its owner
+opened in the computer, chosen or named; an agent's pty session is never handed out. When a thread has no
+open conversation (`ChatOfThread.openSession`), or one that is not the agent's, not in the channel's
+project, or in a workspace the finder no longer returns for its owner (`TurnRunner.ensureSession`,
+which runs the finder on every turn: one that fails leaves an open conversation as it is and notes
+why, and the next message tries again), that conversation is ended and `ThreadWorkspaces.finder` runs
 `BoxInstances.wholeWorkspacesOf(ownerId)` filtered to the channel's name and picks the most
 recently started workspace (ties by name). With none, `ThreadMessages.note` posts Sail's no-workspace
 notice and returns. Otherwise `ChatOfThread.open` runs as the owner (`ChatLaunch.asPerson`),

@@ -136,6 +136,7 @@ public final class ApiRouter implements HttpHandler, RouteTable {
     var keepLogins = Gate.decides(Action.KEEP_LOGINS);
     var keepPasskeys = Gate.decides(Action.KEEP_PASSKEYS);
     var enterWorkspace = Gate.decides(Action.ENTER_WORKSPACE);
+    var useWorkspace = Gate.decides(Action.USE_WORKSPACE);
     var keepPreferences = Gate.decides(Action.KEEP_PREFERENCES);
     return List.of(
         route(GET, "/v1/health", Gate.unauthenticated("the liveness probe"), this::health),
@@ -248,13 +249,13 @@ public final class ApiRouter implements HttpHandler, RouteTable {
         route(POST, "/v1/reviews/{review}/dismiss/{finding}", journal, this::dismissFinding),
         route(POST, "/v1/terminal/tickets", Gate.TERMINAL, this::terminalTicket),
         route(Route.ANY, "/v1/terminal/tickets", unserved, ApiRouter::absent),
-        route(GET, SESSION + "/chat", enterWorkspace, this::readChat),
-        route(POST, SESSION + "/chat/messages", enterWorkspace, this::sendChat),
-        route(POST, SESSION + ":end", enterWorkspace, this::endChat),
-        route(POST, SESSION + "/chat/requests/{request}", enterWorkspace, this::answerChat),
-        route(POST, SESSION + "/chat:interrupt", enterWorkspace, this::interruptChat),
-        route(PUT, SESSION + "/chat/mode", enterWorkspace, this::setChatMode),
-        route(PUT, SESSION + "/chat/model", enterWorkspace, this::setChatModel),
+        route(GET, SESSION + "/chat", useWorkspace, this::readChat),
+        route(POST, SESSION + "/chat/messages", useWorkspace, this::sendChat),
+        route(POST, SESSION + ":end", useWorkspace, this::endChat),
+        route(POST, SESSION + "/chat/requests/{request}", useWorkspace, this::answerChat),
+        route(POST, SESSION + "/chat:interrupt", useWorkspace, this::interruptChat),
+        route(PUT, SESSION + "/chat/mode", useWorkspace, this::setChatMode),
+        route(PUT, SESSION + "/chat/model", useWorkspace, this::setChatModel),
         route(Route.ANY, "/v1/sessions/{rest...}", unserved, ApiRouter::absent),
         route(GET, "/v1/runs", reads, this::runs),
         route(

@@ -538,7 +538,7 @@ public final class ChatHost implements AutoCloseable {
   }
 
   /**
-   * The caller's chat {@code session}, which they may still enter the workspace of; refused as no
+   * The caller's chat {@code session}, which they may still use the workspace of; refused as no
    * chat at all when there is none, it is another person's or it is a thread's conversation, so an
    * id says nothing of a chat that is not the caller's own.
    */

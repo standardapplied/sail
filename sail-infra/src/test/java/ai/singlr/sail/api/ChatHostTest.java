@@ -803,6 +803,48 @@ class ChatHostTest {
     assertTrue(malformed.getMessage().contains("../../etc"), malformed.getMessage());
   }
 
+  /**
+   * An admin's chat in a workspace that is no longer theirs is refused as any caller's, in every
+   * verb: an admin overrules no owner of a workspace they do not hold, whoever it was when the chat
+   * was opened.
+   */
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void anAdminsChatInAWorkspaceThatIsNotTheirsIsRefusedInEveryVerb() {
+    var session = bench.samsChat();
+    var ada = bench.fdes.byHandle("ada").orElseThrow().id();
+    bench.db.execute("UPDATE chat_sessions SET opener = ? WHERE id = ?", ada, session);
+    var verbs =
+        Map.<String, Runnable>of(
+            "read", () -> bench.host.read(session, 0),
+            "send", () -> bench.host.send(session, "hi", null, null),
+            "end", () -> bench.host.end(session),
+            "interrupt", () -> bench.host.answers().interrupt(session),
+            "mode", () -> bench.host.answers().mode(session, Map.of("mode", "default")));
+
+    var refused = new LinkedHashMap<String, List<String>>();
+    verbs.forEach(
+        (verb, call) -> {
+          var failure =
+              assertThrows(
+                  ApiException.class,
+                  () ->
+                      as(
+                          "ada",
+                          () -> {
+                            call.run();
+                            return null;
+                          }),
+                  verb);
+          refused.put(verb, List.of(failure.code(), failure.reason()));
+        });
+
+    var said = List.of("forbidden", "Workspace 'try' belongs to 'sam', not you.");
+    assertEquals(
+        Map.of("read", said, "send", said, "end", said, "interrupt", said, "mode", said), refused);
+    assertFalse(bench.store.find(session).orElseThrow().ended(), "an admin ends no one's chat");
+  }
+
   /** Sail stopping ends every process; their chats stay open, to resume. */
   @Test
   @Timeout(value = 60, unit = TimeUnit.SECONDS)

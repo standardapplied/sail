@@ -148,14 +148,15 @@ final class TurnRunner {
     }
   }
 
+  /**
+   * The conversation to hand {@code waiting}'s turn to: the thread's open one while it is the
+   * agent's, in the channel's project and in a workspace its owner still has; otherwise it is ended
+   * and one is opened in the workspace the owner has now. Null, the reason noted to the thread,
+   * when the workspace cannot be found, an open conversation then left as it is, or the owner has
+   * none.
+   */
   private String ensureSession(TurnStore.Waiting waiting) {
     var existing = seam.openSession(waiting.threadId()).orElse(null);
-    if (existing != null && existing.harness().equals(waiting.agent())) {
-      return existing.id();
-    }
-    if (existing != null) {
-      seam.end(existing.id());
-    }
     String workspace;
     try {
       workspace =
@@ -165,6 +166,14 @@ final class TurnRunner {
     } catch (ApiException | IllegalArgumentException refused) {
       stores.messages().note(waiting.threadId(), waiting.agent(), refused.getMessage());
       return null;
+    }
+    if (existing != null) {
+      if (existing.harness().equals(waiting.agent())
+          && existing.project().equals(waiting.channelName())
+          && existing.workspace().equals(workspace)) {
+        return existing.id();
+      }
+      seam.end(existing.id());
     }
     if (workspace == null) {
       stores

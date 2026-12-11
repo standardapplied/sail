@@ -237,11 +237,7 @@ public final class WorkspaceDoors {
 
   /** Starts workspace {@code name}, given its owner's credentials again. */
   public Workspaces.Changed start(ProjectDefinition config, String name) throws Exception {
-    return workspaces.start(
-        config,
-        name,
-        owners,
-        found -> entering(config.name(), name, found, Action.ENTER_WORKSPACE, STARTED));
+    return workspaces.start(config, name, owners, found -> entering(config.name(), name, found));
   }
 
   /** Starts workspace {@code name} for a shell, and answers its instance. */
@@ -250,7 +246,7 @@ public final class WorkspaceDoors {
         config,
         name,
         owners,
-        found -> entering(config.name(), name, found, Action.USE_WORKSPACE, TERMINAL));
+        found -> decide(config.name(), name, found, Action.USE_WORKSPACE, TERMINAL));
   }
 
   /**
@@ -397,10 +393,12 @@ public final class WorkspaceDoors {
         });
   }
 
-  /** As {@link #decide}, and refused when its owner is no longer active here, so none is given. */
-  private void entering(
-      String project, String name, BoxInstances.Instance found, Action action, String act) {
-    decide(project, name, found, action, act);
+  /**
+   * As {@link #decide} for starting the workspace, and refused when its owner is no longer active
+   * here, so none is given.
+   */
+  private void entering(String project, String name, BoxInstances.Instance found) {
+    decide(project, name, found, Action.ENTER_WORKSPACE, STARTED);
     Workspaces.goneOwner(found, owners)
         .ifPresent(
             gone -> {

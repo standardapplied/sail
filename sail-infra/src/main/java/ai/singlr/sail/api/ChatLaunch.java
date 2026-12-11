@@ -129,7 +129,7 @@ final class ChatLaunch {
 
   /**
    * Whether {@code chat} is the caller's, its opener's; when it is, the caller must still be one
-   * who may enter its workspace, or is refused as the door refuses.
+   * who may use its workspace, or is refused as the door refuses.
    */
   boolean opens(ChatStore.Chat chat) {
     var caller = fdes.byHandle(Actor.current().handle()).map(FdeStore.Fde::id);
@@ -138,8 +138,7 @@ final class ChatLaunch {
     }
     act(
         () ->
-            doors.admitWorkspace(
-                chat.project(), chat.workspace(), Action.ENTER_WORKSPACE, person()));
+            doors.admitWorkspace(chat.project(), chat.workspace(), Action.USE_WORKSPACE, person()));
     return true;
   }
 

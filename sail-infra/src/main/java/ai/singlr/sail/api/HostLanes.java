@@ -396,8 +396,8 @@ final class HostLanes {
     }
 
     /**
-     * Admits {@code who} to the files of workspace {@code workspace} of {@code project} as entering
-     * it is decided ({@link #admitWorkspace}, N1 on a node included), in the act's own words, and
+     * Admits {@code who} to the files of workspace {@code workspace} of {@code project} as using it
+     * is decided ({@link #admitWorkspace}, N1 on a node included), in the act's own words, and
      * refuses it {@link PtyAdmission.Stopped} unless it is running: nothing here starts it.
      */
     @Override
@@ -555,21 +555,9 @@ final class HostLanes {
             definitions.require(project),
             workspace,
             owners,
-            found -> {
-              decide(
-                  project, workspace, found, who, Action.ENTER_WORKSPACE, WorkspaceDoors.TERMINAL);
-              Workspaces.goneOwner(found, owners)
-                  .ifPresent(
-                      gone -> {
-                        throw WorkspaceDoors.goneOwner(
-                            project,
-                            workspace,
-                            found,
-                            gone,
-                            WorkspaceDoors.STARTED,
-                            roles.nodeFde().isPresent());
-                      });
-            });
+            found ->
+                decide(
+                    project, workspace, found, who, Action.USE_WORKSPACE, WorkspaceDoors.TERMINAL));
       } catch (Exception failed) {
         if (failed instanceof InterruptedException) {
           Thread.currentThread().interrupt();

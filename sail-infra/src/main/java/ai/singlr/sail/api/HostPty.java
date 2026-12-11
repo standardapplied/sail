@@ -31,9 +31,9 @@ public interface HostPty {
 
   /**
    * Refuses {@code who} taking {@code action} in workspace {@code workspace} of {@code project}, as
-   * the table decides it on the workspace's owner: {@link Action#ENTER_WORKSPACE} for a chat,
-   * theirs or an admin's; {@link Action#USE_WORKSPACE} for a terminal, theirs alone; {@link
-   * PtyAdmission.Absent} when the project has no such workspace here.
+   * the table decides it on the workspace's owner: {@link Action#ENTER_WORKSPACE} for opening a
+   * chat, theirs or an admin's; {@link Action#USE_WORKSPACE} for a terminal and for a chat already
+   * open, theirs alone; {@link PtyAdmission.Absent} when the project has no such workspace here.
    */
   void admitWorkspace(String project, String workspace, Action action, PtyIdentity.Person who)
       throws IOException;

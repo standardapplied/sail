@@ -94,15 +94,15 @@ final class ThreadComputers {
     var handle = fdes.byId(personId).map(FdeStore.Fde::handle).orElse(personId);
     var listed =
         door.sessions(credential, computer.project(), computer.workspace(), null).sessions();
-    var mine = listed.stream().filter(row -> row.live() && row.opener().equals(handle));
+    var mine =
+        listed.stream()
+            .filter(row -> row.live() && row.agent().none() && row.opener().equals(handle));
     var chosen =
         session != null
             ? mine.filter(row -> row.name().equals(session))
                 .findFirst()
                 .orElseThrow(() -> MessagingNotFoundException.session(session))
-            : mine.filter(row -> row.agent().none() && row.attached() == 0)
-                .findFirst()
-                .orElse(null);
+            : mine.filter(row -> row.attached() == 0).findFirst().orElse(null);
     if (chosen == null) {
       return opened(door, credential, computer, own.seq());
     }
