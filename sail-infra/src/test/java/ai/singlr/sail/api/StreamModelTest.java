@@ -338,7 +338,7 @@ class StreamModelTest {
           localMessages.remove(event.threadId());
         }
         case MESSAGE_ADDED -> applyMessage(event, obj);
-        case MESSAGE_CHANGED -> {}
+        case MESSAGE_CHANGED, TASK_CHANGED, TASK_REMOVED -> {}
       }
     }
 

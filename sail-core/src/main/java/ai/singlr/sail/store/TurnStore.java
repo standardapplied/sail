@@ -195,9 +195,9 @@ public final class TurnStore {
       SELECT u.thread_id, u.turn, u.agent, u.handed_to, u.first_item, u.since,
              t.channel_id, t.last_seq,
              CASE WHEN t.visibility = 'restricted'
-                  THEN (SELECT group_concat(p.member_id)
-                        FROM thread_participants p
-                        WHERE p.thread_id = t.id) END,
+                  THEN COALESCE((SELECT group_concat(p.member_id)
+                         FROM thread_participants p
+                         WHERE p.thread_id = t.id), '') END,
              COALESCE(NULLIF(f.display_name, ''), f.handle, om.name, t.owner_id)
       FROM thread_turns u
       JOIN threads t ON t.id = u.thread_id

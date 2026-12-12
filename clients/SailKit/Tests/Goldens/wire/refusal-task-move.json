@@ -1,0 +1,20 @@
+{
+  "request": {
+    "body": {
+      "stage": "in_review"
+    },
+    "method": "PUT",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000020/task"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "A task that is ready cannot be moved to in_review."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

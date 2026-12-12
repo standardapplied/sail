@@ -31,7 +31,8 @@ extension SessionStore {
         waiting?.cancel()
     }
 
-    /// The person, the open channel's threads and the open thread, read again, each held in place of what was when its answer comes.
+    /// The person, the open channel's threads, the open thread and the open board, read again, each held in place of what was when its
+    /// answer comes.
     /// One the server refuses now (gone, or no longer the person's) is let go, not asked for again and again; one whose read fails
     /// stays as it was, at no cursor, its failure said. The lists no screen has open are let go once the person is read.
     private func readAgain() async throws(SailError) {
@@ -71,14 +72,27 @@ extension SessionStore {
             default: break
             }
         }
+        if let channel = board?.channel {
+            let opening = opens[.board(channel)]
+            switch await again(asked, { [self] () async throws(SailError) in try await readBoard(channel) }) {
+            case let .success((page, at))? where unchanged(.board(channel), since: opening): hold(page, of: channel, at: at)
+            case .failure(.refused)? where unchanged(.board(channel), since: opening): board = nil
+            case let .failure(error)? where unchanged(.board(channel), since: opening):
+                failed[.board(channel)] = error
+                board?.at = nil
+            case nil: return
+            default: break
+            }
+        }
         onChange(.held)
     }
 
-    /// Whether the channel or thread `scope` is still the open one and has not been opened again since `opening` was counted.
+    /// Whether the channel, thread or board `scope` is still the open one and has not been opened again since `opening` was counted.
     private func unchanged(_ scope: Scope, since opening: Int?) -> Bool {
         let open = switch scope {
         case let .channel(id): openChannel == id
         case let .thread(id): openThread == id
+        case let .board(id): board?.channel == id
         default: false
         }
         return open && opens[scope] == opening
@@ -208,6 +222,7 @@ extension SessionStore {
             recent = recent.filter { $0.value.thread.channelID != id }
             if openChannel == id { openChannel = nil }
             if thread?.channelID == id { show(thread: nil) }
+            if board?.channel == id { board = nil }
         case "thread.added", "thread.changed", "thread.read":
             place(try change.object(ChannelThread.self), at: change.id, adds: change.type == "thread.added")
         case "thread.removed": remove(try change.object(ChannelThread.self), at: change.id)
@@ -216,6 +231,7 @@ extension SessionStore {
         case "member.added", "member.changed":
             place(try change.object(Member.self), at: change.id)
             return .threads
+        case "task.changed", "task.removed": return try apply(task: change)
         default: return []
         }
         return .held
@@ -273,6 +289,7 @@ extension SessionStore {
         if let unread, let held = me?.channels.first(where: { $0.id == thread.channelID }), fresh(&meAt, cursor, .me(thread.channelID), answer: answer) {
             place(held.marked(unread))
         }
+        placeCard(thread, at: cursor, answer: answer)
     }
 
     /// A thread taken away. One told to the person alone says their channel's `unread`; one told to everyone does not, so the person
@@ -281,6 +298,7 @@ extension SessionStore {
         if fresh(&listsAt[thread.channelID], cursor) { threads[thread.channelID]?.removeAll { $0.id == thread.id } }
         recent[thread.id] = nil
         if openThread == thread.id, fresh(&threadAt, cursor) { show(thread: nil) }
+        removeCard(thread.id, in: thread.channelID, at: cursor)
         if let channel = thread.channel {
             if fresh(&meAt, cursor, .me(channel.id)), let held = me?.channels.first(where: { $0.id == channel.id }) { place(held.marked(channel.unread)) }
         } else if let at = meAt, cursor > at, me?.channels.first(where: { $0.id == thread.channelID })?.unread == true {
@@ -367,6 +385,7 @@ extension SessionStore {
             }
         }
         guard added, let channel else { return }
+        moveCard(by: message, in: channel, at: cursor, answer: answer)
         if fresh(&listsAt[channel], cursor, answer: answer), let list = threads[channel] {
             if list.contains(where: { $0.id == message.threadID }) {
                 threads[channel] = list.map { $0.id == message.threadID ? $0.moved(by: message, reader: me?.person.id, readTo: readTo[channel]) : $0 }.sorted(by: Self.newest)

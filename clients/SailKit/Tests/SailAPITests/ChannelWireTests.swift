@@ -27,6 +27,7 @@ private func wrote(_ value: some Encodable) throws -> Data {
 private let turned = "00000000-0000-7000-8000-000000000009"
 private let asked = "00000000-0000-7000-8000-000000000014"
 private let agents = "00000000-0000-7000-8000-000000000008"
+private let (tasked, waiting, board) = ("00000000-0000-7000-8000-000000000020", "00000000-0000-7000-8000-000000000019", "00000000-0000-7000-8000-000000000021")
 
 private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "me": { try wrote(try await $0.send(.me)) },
@@ -58,12 +59,28 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "message-posted-again": { try wrote(try await $0.send(.postMessage("Tests are green.", thread: thread, clientID: ClientID(rawValue: "msg-2"), when: .now))) },
     "thread-computer": { try wrote(try await $0.send(.threadComputer(turned))) },
     "thread-terminal-ticket": { try wrote(try await $0.send(try .threadTerminalTicket(turned))) },
+    "board": { try wrote(try await $0.send(.board(channel: board, limit: 1))) },
+    "board-next-page": {
+        try wrote(try await $0.send(.board(channel: board, before: "My4xNzk0Mzg3NjAwNjU2LjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDAxOQ", limit: 1)))
+    },
+    "task-put": { try wrote(try await $0.send(try .changeTask(tasked, TaskChange(limit: .init(usd: 5, seconds: 3600))))) },
+    "task-changed": { try wrote(try await $0.send(try .changeTask(tasked, TaskChange(stage: .inReview)))) },
+    "task-claimed": { try wrote(try await $0.send(try .claimTask(tasked, clientID: ClientID(rawValue: "claim-1")))) },
+    "task-claim-retried": { try wrote(try await $0.send(try .claimTask(tasked, clientID: ClientID(rawValue: "claim-1")))) },
+    "task-released": { try wrote(try await $0.send(try .releaseClaim(tasked))) },
+    "task-removed": { try wrote(try await $0.send(.removeTask(waiting))) },
 ]
+
+/// The keys of an answer this client does not keep, by the golden's name: a claim's token, as a person's claim is theirs by who they
+/// are and the app writes to it without one.
+private let unkept: [String: [String]] = ["task-claimed": ["claim_token"], "task-claim-retried": ["claim_token"]]
 
 private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) async throws -> Void)] = [
     "refusal-client-id-reused": (.conflict, { _ = try await $0.send(.postMessage("Different body.", thread: thread, clientID: ClientID(rawValue: "msg-2"), when: .now)) }),
     "refusal-not-found": (.notFound, { _ = try await $0.send(.members(channel: channel)) }),
     "refusal-thread-computer-not-owner": (.forbidden, { _ = try await $0.send(.threadComputer(turned)) }),
+    "refusal-task-claimed": (.conflict, { _ = try await $0.send(try .claimTask(tasked, clientID: ClientID(rawValue: "claim-2"))) }),
+    "refusal-task-move": (.conflict, { _ = try await $0.send(try .changeTask(tasked, TaskChange(stage: .inReview))) }),
 ]
 
 private func the(_ thread: ChannelThread.Last, read: Int, participants: [String], activity: Int, channel unread: ChannelThread.ChannelUnread? = nil) -> ChannelThread {
@@ -121,7 +138,8 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         guard !exchange.body.isEmpty else { #expect(answer.isEmpty); return }
         let envelope = try #require(try json(exchange.body))
         #expect(envelope["schema_version"] as? Int == 1)
-        #expect(try json(answer) == json(try exchange.altered(at: ["schema_version"], to: nil).body), "\(name) holds a key this client drops")
+        let kept = try (unkept[name] ?? []).reduce(try exchange.altered(at: ["schema_version"], to: nil)) { try $0.altered(at: [$1], to: nil) }
+        #expect(try json(answer) == json(kept.body), "\(name) holds a key this client drops")
     }
 
     @Test func aKeyTheModelDoesNotHoldIsSeenAsADifference() async throws {
@@ -301,21 +319,19 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         #expect(read.ask == open && read.turn?.turnID == "\(asked).1" && read.task == nil)
     }
 
-    /// A thread on its channel's board carries its task as WIRE.md section 2 says it; a stage this client does not know is kept.
-    @Test func aThreadsTaskIsReadAsTheContractSaysAndWrittenBackWhole() async throws {
+    /// A thread on its channel's board carries its task as the server sends it: a limit only when one is set, a claimant and when
+    /// the claim began only while one holds it, no `spent` and no `claim_lapses_at`; a stage this client does not know is kept.
+    @Test func aThreadsTaskIsReadAsTheServerSendsItAndWrittenBackWhole() async throws {
         let task: [String: Any] = [
-            "stage": "in_review", "needs": bob, "accountable": ada, "claimant": "claude-code", "claim_lapses_at": "2026-11-11T09:05:00.656Z",
-            "waits_for": [thread], "spent": ["usd": 1.25, "seconds": 90], "limit": ["usd": 5, "seconds": 3600],
+            "stage": "in_review", "stage_at": "2026-11-11T09:06:00.656Z", "needs": bob, "accountable": ada, "claimant": bob, "claimed_at": "2026-11-11T09:05:00.656Z", "waits_for": [thread],
         ]
         let exchange = try recorded("thread-ask-open").altered(at: ["task"], to: task)
-        let (_, client) = served(exchange)
-        let read = try await client.send(.thread(asked))
-        let lapses = try #require(read.task?.claimLapsesAt)
+        let read = try await served(exchange).1.send(.thread(asked))
         #expect(read.task == .init(
-            stage: .known(.inReview), needs: bob, accountable: ada, claimant: "claude-code", claimLapsesAt: lapses, waitsFor: [thread],
-            spent: .init(usd: 1.25, seconds: 90), limit: .init(usd: 5, seconds: 3600)
+            stage: .known(.inReview), stageAt: instant.addingTimeInterval(360), needs: bob, accountable: ada, claimant: bob,
+            claimedAt: instant.addingTimeInterval(300), waitsFor: [thread]
         ))
-        #expect(lapses == instant.addingTimeInterval(300) && read.task?.waitsOn == bob)
+        #expect(read.task?.waitsOn == bob && read.task?.limit == nil)
         #expect(try json(wrote(read))?["task"] as? NSDictionary == task as NSDictionary)
         let nobody = try await served(try exchange.altered(at: ["task", "needs"], to: "nobody").altered(at: ["task", "stage"], to: "parked")).1.send(.thread(asked))
         #expect(nobody.task?.waitsOn == nil && nobody.task?.stage == .unknown("parked"))

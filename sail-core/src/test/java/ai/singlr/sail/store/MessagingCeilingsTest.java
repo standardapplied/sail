@@ -23,6 +23,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -74,6 +75,20 @@ class MessagingCeilingsTest {
   static final long ASK_WITHDRAW_OPEN_STATEMENTS = 6L;
   static final long ASK_READ_STATEMENTS = 4L;
   static final long ASK_ANSWERED_STATEMENTS = 19L;
+  static final long TASK_PUT_ON_BOARD_STATEMENTS = 6L;
+  static final long TASK_CHANGE_STATEMENTS = 7L;
+  static final long TASK_CLAIM_STATEMENTS = 6L;
+  static final long TASK_RENEW_STATEMENTS = 6L;
+  static final long TASK_RELEASE_STATEMENTS = 7L;
+
+  /**
+   * Taking a task off the board: one more read lists the done or dropped tasks that wait for it,
+   * each of which then takes two more (its thread read and its {@code task.changed}).
+   */
+  static final long TASK_REMOVE_STATEMENTS = 8L;
+
+  static final long TASK_LAPSE_ONE_STATEMENTS = 9L;
+  static final long BOARD_PAGE_STATEMENTS = 5L;
 
   private Sqlite db;
   private StreamLog log;
@@ -1144,6 +1159,151 @@ class MessagingCeilingsTest {
       expectedWalks.forEach(walk -> assertTrue(plan.contains(walk), plan));
       assertFalse(plan.contains("SCAN"), plan);
       assertFalse(plan.contains("USE TEMP B-TREE"), plan);
+    }
+  }
+
+  @Test
+  void taskOperationsAndBoardHaveFixedStatementCountsAndIndexedPlans() {
+    var clock = new AtomicReference<>(Instant.parse("2026-12-08T12:00:00Z"));
+    var tasks = new TaskStore(db, log, clock::get);
+    var channel = channels.createChannel(ada, "c-task", "app").value();
+    channels.addMember(ada, channel.id(), bob);
+    var t1 =
+        threads
+            .createThread(
+                ada,
+                channel.id(),
+                "t-k1",
+                "Task 1",
+                "one",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
+            .value();
+    var t2 =
+        threads
+            .createThread(
+                ada,
+                channel.id(),
+                "t-k2",
+                "Task 2",
+                "two",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
+            .value();
+
+    var beforePut = db.statements();
+    tasks.put(ada, t1.id(), new TaskStore.Change(null, null, null, null, null, null));
+    assertEquals(TASK_PUT_ON_BOARD_STATEMENTS, db.statements() - beforePut, "put-on-board");
+
+    var beforeChange = db.statements();
+    tasks.put(ada, t1.id(), new TaskStore.Change(null, null, bob, null, null, null));
+    assertEquals(TASK_CHANGE_STATEMENTS, db.statements() - beforeChange, "task change");
+    tasks.put(
+        ada,
+        t1.id(),
+        new TaskStore.Change(null, null, MessagingLimits.TASK_NEEDS_NOBODY, null, null, null));
+
+    var beforeClaim = db.statements();
+    var claimed = tasks.claim(ada, t1.id(), "cl-1", false, TaskStore.Claimer.AGENT);
+    assertEquals(TASK_CLAIM_STATEMENTS, db.statements() - beforeClaim, "claim");
+
+    var beforeRenew = db.statements();
+    tasks.renew(ada, t1.id(), claimed.token());
+    assertEquals(TASK_RENEW_STATEMENTS, db.statements() - beforeRenew, "renew");
+
+    var beforeRelease = db.statements();
+    tasks.release(ada, t1.id(), claimed.token());
+    assertEquals(TASK_RELEASE_STATEMENTS, db.statements() - beforeRelease, "release");
+
+    tasks.claim(ada, t1.id(), "cl-2", false, TaskStore.Claimer.AGENT);
+    clock.set(clock.get().plus(MessagingLimits.TASK_CLAIM_LAPSE));
+    var beforeLapse = db.statements();
+    assertEquals(1, tasks.lapse());
+    assertEquals(TASK_LAPSE_ONE_STATEMENTS, db.statements() - beforeLapse, "one lapse");
+
+    tasks.put(ada, t2.id(), new TaskStore.Change(null, null, null, null, null, null));
+    var beforeBoardSmall = db.statements();
+    var smallBoard = new TaskBoard(db, log).page(ada, channel.id(), null, 50);
+    assertEquals(BOARD_PAGE_STATEMENTS, db.statements() - beforeBoardSmall, "board at 2 tasks");
+    assertEquals(2, smallBoard.value().cards().size());
+
+    tasks.put(ada, t1.id(), new TaskStore.Change(null, null, null, List.of(t2.id()), null, null));
+    var beforeChangeOfAWaiter = db.statements();
+    tasks.put(ada, t1.id(), new TaskStore.Change(null, null, bob, null, null, null));
+    assertEquals(
+        TASK_CHANGE_STATEMENTS,
+        db.statements() - beforeChangeOfAWaiter,
+        "a change that leaves what the task waits for alone rewrites none of it");
+
+    var beforeRemove = db.statements();
+    tasks.remove(ada, t1.id());
+    assertEquals(TASK_REMOVE_STATEMENTS, db.statements() - beforeRemove, "remove");
+
+    var pos = log.position();
+    db.transaction(
+        () -> {
+          db.execute(
+              "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1999)"
+                  + " INSERT INTO threads (id, channel_id, visibility, owner_id, last_seq,"
+                  + " last_author_id, last_text, last_at, activity, created_at)"
+                  + " SELECT printf('00000000-0000-7000-9000-%012d', i), ?1, 'channel', ?2, 1, ?2,"
+                  + " 'x', 1, ?3 + i, 1 FROM n",
+              channel.id(), ada, pos);
+          db.execute(
+              "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1999)"
+                  + " INSERT INTO thread_tasks (thread_id, channel_id, stage, stage_at, accountable)"
+                  + " SELECT printf('00000000-0000-7000-9000-%012d', i), ?1,"
+                  + " CASE i % 4 WHEN 0 THEN 'ready' WHEN 1 THEN 'in_review' WHEN 2 THEN 'done'"
+                  + " ELSE 'dropped' END, i % 7, ?2 FROM n",
+              channel.id(), ada);
+        });
+
+    var beforeBoardLarge = db.statements();
+    var largeBoard = new TaskBoard(db, log).page(ada, channel.id(), null, 50);
+    assertEquals(BOARD_PAGE_STATEMENTS, db.statements() - beforeBoardLarge, "board at 2,000 tasks");
+    assertEquals(50, largeBoard.value().cards().size());
+
+    var nextToken = largeBoard.value().nextToken().orElseThrow();
+    var beforeBoardNext = db.statements();
+    var nextBoard = new TaskBoard(db, log).page(ada, channel.id(), nextToken, 50);
+    assertEquals(
+        BOARD_PAGE_STATEMENTS, db.statements() - beforeBoardNext, "board next page at 2,000 tasks");
+    assertEquals(50, nextBoard.value().cards().size());
+
+    var boardFirstPlan = explain(TaskBoard.BOARD_FIRST_PAGE_SQL, channel.id(), ada, 51);
+    assertTrue(boardFirstPlan.contains("idx_thread_tasks_board"), boardFirstPlan);
+    assertFalse(boardFirstPlan.contains("SCAN"), boardFirstPlan);
+    assertFalse(boardFirstPlan.contains("USE TEMP B-TREE"), boardFirstPlan);
+
+    var boardBeforePlan =
+        explain(
+            TaskBoard.BOARD_BEFORE_PAGE_SQL,
+            channel.id(),
+            ada,
+            1,
+            3,
+            "00000000-0000-7000-9000-000000000500",
+            51);
+    assertTrue(
+        boardBeforePlan.contains(
+            "idx_thread_tasks_board (channel_id=? AND board_order>? AND"
+                + " (board_order,stage_at,thread_id)<(?,?,?))"),
+        boardBeforePlan);
+    assertFalse(boardBeforePlan.contains("SCAN"), boardBeforePlan);
+    assertFalse(boardBeforePlan.contains("USE TEMP B-TREE"), boardBeforePlan);
+
+    var dueClaimsPlan =
+        explain(TaskLapse.DUE_CLAIMS_SQL, Instant.parse("2026-12-09T12:00:00Z"), 100);
+    assertTrue(dueClaimsPlan.contains("idx_thread_tasks_lapse"), dueClaimsPlan);
+    assertFalse(dueClaimsPlan.contains("SCAN"), dueClaimsPlan);
+    assertFalse(dueClaimsPlan.contains("USE TEMP B-TREE"), dueClaimsPlan);
+
+    for (var waitersPlan :
+        List.of(
+            explain(TaskWaits.HAS_WAITERS_SQL, t2.id()), explain(TaskWaits.WAITERS_SQL, t2.id()))) {
+      assertTrue(waitersPlan.contains("idx_task_waits_target"), waitersPlan);
+      assertFalse(waitersPlan.contains("SCAN"), waitersPlan);
+      assertFalse(waitersPlan.contains("USE TEMP B-TREE"), waitersPlan);
     }
   }
 

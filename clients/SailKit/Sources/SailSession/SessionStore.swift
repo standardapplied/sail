@@ -95,18 +95,22 @@ public final class SessionStore {
         }
 
         public static let me = Self(rawValue: 1), threads = Self(rawValue: 2), thread = Self(rawValue: 4), messages = Self(rawValue: 8)
-        public static let spoken = Self(rawValue: 16), connection = Self(rawValue: 32)
-        static let held: Self = [.me, .threads, .thread, .messages, .spoken]
+        public static let spoken = Self(rawValue: 16), connection = Self(rawValue: 32), board = Self(rawValue: 64)
+        static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board]
     }
 
     /// What is asked of the server one at a time: a read, whose failure a screen says and asks again, or, quietly, a thread's read
-    /// mark or a thread read alone for its row.
+    /// mark, a thread read alone for its row, or one read alone for its card on the open board. A board's first page and its next are
+    /// asked apart (`board` and `cards`), so the one never holds the other back.
     public enum Scope: Hashable, Sendable {
         case me
         case channel(String)
         case thread(String)
+        case board(String)
+        case cards(String)
         case mark(String)
         case row(String)
+        case card(String)
 
         var changed: Changed {
             switch self {
@@ -115,6 +119,7 @@ public final class SessionStore {
             case .thread: [.thread, .messages, .spoken]
             case .mark: .held
             case .row: [.threads, .thread]
+            case .board, .cards, .card: .board
             }
         }
     }
@@ -127,9 +132,9 @@ public final class SessionStore {
     }
 
     /// An object a command's answer placed, by the piece it placed it in: the person's channels (a channel's `unread`), a list's
-    /// row, a member of a channel's list, or the open thread.
+    /// row, a member of a channel's list, the open thread, or a card of the open board.
     enum Placed: Hashable {
-        case me(String), list(String), member(String, String), thread(String)
+        case me(String), list(String), member(String, String), thread(String), card(String)
     }
 
     /// The people who can be added to a channel, as Add People holds them: being read, read, or why they could not be.
@@ -149,6 +154,10 @@ public final class SessionStore {
     public internal(set) var thread: ChannelThread?
     /// The open thread's messages, oldest first.
     public internal(set) var messages: [ChannelMessage] = []
+    /// The channel's board a screen shows (``open(board:)``).
+    public internal(set) var board: Board?
+    /// The person's writes to tasks not answered yet, or not taken, by thread: one a thread at a time.
+    public internal(set) var taskWrites: [String: TaskWrite] = [:]
     /// The people who can be added to the channel Add People shows, held only while it shows (``readCandidates(of:)``).
     public internal(set) var candidates: (channel: String, list: Roster)?
     /// How many reads of them were asked: only the last one's answer is held.
@@ -180,9 +189,10 @@ public final class SessionStore {
     /// The longest wait before an unattended create is asked again by itself.
     static let resendCeiling = Duration.seconds(300)
     /// The page a list asks for: WIRE.md's default, said as the recorded examples ask it.
-    static let page = 50
+    public static let page = 50
 
     let client: SailClient
+    let boardPage: Int
     let sleep: @Sendable (Duration) async throws -> Void
     let uptime: @Sendable () -> Duration
     var meAt: Cursor?
@@ -229,12 +239,13 @@ public final class SessionStore {
     private var started = false
 
     /// With the waits and the clock handed in, as a test plays them; else the wall clock's sleep (``WallClock/sleep``, a value: why,
-    /// it says) and the time since it was made.
+    /// it says) and the time since it was made. A board is read `boardPage` cards a page.
     public init(
         client: SailClient, sleep: @escaping @Sendable (Duration) async throws -> Void = WallClock.sleep,
-        uptime: @escaping @Sendable () -> Duration = { [start = ContinuousClock.now] in start.duration(to: .now) }
+        uptime: @escaping @Sendable () -> Duration = { [start = ContinuousClock.now] in start.duration(to: .now) }, boardPage: Int = SessionStore.page
     ) {
         self.client = client
+        self.boardPage = boardPage
         self.sleep = sleep
         self.uptime = uptime
     }
@@ -263,10 +274,12 @@ public final class SessionStore {
         spawn { [self] in await run() }
     }
 
-    /// Ends every task of the store's, for good; an answer that comes after is not used. What is held stays.
+    /// Ends every task of the store's, for good; an answer that comes after is not used. What is held stays, but the board and the
+    /// writes of tasks, which nothing would answer or keep true any more.
     public func stop() {
         moveOn()
         for task in tasks.values { task.cancel() }
+        (board, taskWrites) = (nil, [:])
         set(.stopped)
     }
 
@@ -313,8 +326,8 @@ public final class SessionStore {
     }
 
     /// Asks again the read of `scope` that failed: the person's (the wait before the next connection is cut, or they are read
-    /// again), a channel's (its first page, or the next when it holds one at a cursor) or the open thread's (the page before the
-    /// oldest held when it is held at a cursor and has one, or else the thread).
+    /// again), a channel's (its first page, or the next when it holds one at a cursor), the board's first page or its next, or the
+    /// open thread's (the page before the oldest held when it is held at a cursor and has one, or else the thread).
     public func retry(_ scope: Scope) {
         guard failed[scope] != nil else { return }
         switch scope {
@@ -324,7 +337,9 @@ public final class SessionStore {
         case let .channel(id): open(channel: id)
         case let .thread(id) where openThread == id && threadAt != nil && (messages.first?.seq ?? 1) > 1: older(id)
         case let .thread(id) where openThread == id: open(thread: id)
-        case .thread, .mark, .row: break
+        case let .board(id): open(board: id)
+        case let .cards(id) where board?.channel == id: moreCards()
+        case .thread, .mark, .row, .cards, .card: break
         }
     }
 

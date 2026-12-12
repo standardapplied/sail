@@ -4,8 +4,9 @@ import SailAPI
 import Testing
 
 /// The differential check's run: random valid operations by Ada's and Bob's apps (post now or after the step, start a thread, read
-/// a thread or a channel, open and close channels and threads, older messages, the next page of threads, a dropped connection),
-/// by their other devices and by Carol over plain HTTP (post, start, read, a channel made, a person added), chosen by a seeded
+/// a thread or a channel, open and close channels and threads, older messages, the next page of threads, a dropped connection, open
+/// a channel's board and write its tasks: put on, move, wait on, claim, take over, release, take off), by their other devices and by
+/// Carol over plain HTTP (post, start, read, a channel made, a person added, a task's write), chosen by a seeded
 /// generator; at quiet points each app's store is set beside the server's view of its person. The first difference ends the run,
 /// said with the seed, every operation since the last quiet point and both sides: none is tolerated. The same seed asks the same
 /// operations; the network's timing, which the run does not hold, may still order their answers otherwise.
@@ -101,13 +102,15 @@ final class LiveRun {
         case 64 ..< 76: said = try await device(app)
         case 76 ..< 86: said = try await carol()
         case 86 ..< 89: said = try await join()
+        case 89 ..< 95: said = board(app)
+        case 95 ..< 98: said = try await task(app)
         default: said = try await settle(app)
         }
         let name = said.split(separator: " ").drop { ["Ada", "Bob", "Ada's", "Bob's"].contains($0) }.prefix { !$0.allSatisfy(\.isNumber) }.prefix(2)
             .joined(separator: " ")
         done[name, default: 0] += 1
         since.append("#\(index) \(said)")
-        if roll < 64, Int.random(in: 0 ..< 10, using: &random) < 6 { try await app.until("settle after #\(index)") { app.settled } }
+        if roll < 64 || (89 ..< 95).contains(roll), Int.random(in: 0 ..< 10, using: &random) < 6 { try await app.until("settle after #\(index)") { app.settled } }
     }
 
     /// The threads the apps started join those of the run, for the devices and Carol to write in too.
@@ -193,6 +196,60 @@ final class LiveRun {
         guard let channel = app.store.openChannel else { return openChannel(app) }
         app.store.more(channel: channel)
         return "\(app.name) more threads of \(short(channel)) past \(app.store.threads[channel]?.count ?? 0)"
+    }
+
+    /// The app opens its channel's board, or writes a task of a thread it lists there: each write one the server may refuse in
+    /// words, which the run lets go.
+    private func board(_ app: LiveApp) -> String {
+        guard let channel = app.store.openChannel, channels[channel] != nil else { return openChannel(app) }
+        guard app.store.board?.channel == channel else {
+            app.store.open(board: channel)
+            return "\(app.name) open board of \(short(channel))"
+        }
+        for (id, write) in app.store.taskWrites where write.failed != nil { app.store.discard(task: id) }
+        guard let thread = pick(app.store.threads[channel] ?? []) else { return "\(app.name) board has no thread" }
+        let id = thread.id
+        let cards = app.store.board?.cards.map(\.thread.id) ?? []
+        switch Int.random(in: 0 ..< 9, using: &random) {
+        case 0: app.store.change(task: id, TaskChange())
+        case 8:
+            app.store.moreCards()
+            return "\(app.name) more cards of \(short(channel)) past \(cards.count)"
+        case 1: app.store.claim(task: id)
+        case 2: app.store.release(task: id)
+        case 3: app.store.takeOver(task: id)
+        case 4: app.store.takeOff(task: id)
+        case 5: app.store.change(task: id, TaskChange(needs: Bool.random(using: &random) ? app.person : ChannelThread.BoardTask.nobody))
+        case 6: app.store.change(task: id, TaskChange(waitsFor: pick(cards.filter { $0 != id }).map { [$0] } ?? []))
+        default: app.store.change(task: id, TaskChange(stage: pick([.ready, .inReview, .done, .dropped])))
+        }
+        return "\(app.name) board write on \(short(id)): \(app.store.taskWrites[id].map { "\($0.kind)" } ?? "none")"
+    }
+
+    /// The person's other device writes a task of a thread of a channel they are in, as another app would: refusals are the server's.
+    private func task(_ app: LiveApp) async throws -> String {
+        let device = app === world.a ? world.aDevice : world.bDevice
+        let mine = threads.filter { channels[$0.value]?.contains(letter(app)) == true }.keys.sorted()
+        guard let thread = pick(mine) else { return "\(app.name)'s device has no task" }
+        let kind = Int.random(in: 0 ..< 4, using: &random), stage = pick([TaskStage.ready, .inReview, .done])
+        let said: String
+        do throws(SailError) {
+            said = try await write(kind, on: thread, stage: stage, by: device)
+        } catch {
+            guard case let .refused(refusal) = error else { throw error }
+            said = "refused: \(refusal.message)"
+        }
+        return "\(app.name)'s device task \(short(thread)) \(said)"
+    }
+
+    /// The device's write `kind` of thread `thread`'s task: put it on the board, claim it, move it to `stage`, or take it off.
+    private func write(_ kind: Int, on thread: String, stage: TaskStage?, by device: LiveDevice) async throws(SailError) -> String {
+        switch kind {
+        case 0: "put \(try await device.client.send(try .changeTask(thread, TaskChange())).task?.stage.rawValue ?? "none")"
+        case 1: "claim \(try await device.client.send(try .claimTask(thread, clientID: ClientID())).task?.stage.rawValue ?? "none")"
+        case 2: "move to \(stage?.rawValue ?? "none"): \(try await device.client.send(try .changeTask(thread, TaskChange(stage: stage))).task?.stage.rawValue ?? "none")"
+        default: "take off: \(try await device.client.send(.removeTask(thread)).task == nil)"
+        }
     }
 
     private func drop(_ app: LiveApp) async throws -> String {

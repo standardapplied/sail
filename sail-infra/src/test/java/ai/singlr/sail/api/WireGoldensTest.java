@@ -222,6 +222,7 @@ class WireGoldensTest {
 
       recordAgentExamples(fixture, recorder, ada, bob);
       TurnWireGoldens.record(turnDir, recorder, ADA_ID, BOB_ID);
+      TaskWireGoldens.record(recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());
@@ -484,7 +485,9 @@ class WireGoldensTest {
     }
 
     for (var type : StreamLog.EventType.values()) {
-      if (type == StreamLog.EventType.MESSAGE_CHANGED) {
+      if (type == StreamLog.EventType.MESSAGE_CHANGED
+          || type == StreamLog.EventType.TASK_CHANGED
+          || type == StreamLog.EventType.TASK_REMOVED) {
         continue;
       }
       var frame = recorded.get(type.wire());
@@ -564,6 +567,11 @@ class WireGoldensTest {
 
     void pinId(String actual, String canonical) {
       pinned.put(actual, canonical);
+    }
+
+    String canonicalId(String uuid) {
+      return uuids.computeIfAbsent(
+          uuid, id -> String.format("00000000-0000-7000-8000-%012d", uuids.size() + 1));
     }
 
     private Map<String, Object> record(

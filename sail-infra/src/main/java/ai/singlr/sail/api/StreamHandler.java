@@ -30,6 +30,7 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
   private final RateLimitGate rateLimits;
   private final PeriodicPass heartbeats;
   private final PeriodicPass trimmer;
+  private final PeriodicPass taskClaims;
   private final List<Route<StreamHandler>> routes =
       List.of(new Route<>("GET", "/v1/stream", Gate.MEMBERSHIP, this));
 
@@ -39,6 +40,7 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
     this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
     this.heartbeats = new PeriodicPass("stream-heartbeat", stores.hub()::heartbeat);
     this.trimmer = new PeriodicPass("stream-trim", this::trim);
+    this.taskClaims = new PeriodicPass("task-claims", this::lapseTaskClaims);
   }
 
   @Override
@@ -49,6 +51,7 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
   void start() {
     heartbeats.start(MessagingLimits.STREAM_HEARTBEAT);
     trimmer.start(TRIM_INTERVAL);
+    taskClaims.start(MessagingLimits.TASK_LAPSE_PASS);
   }
 
   /**
@@ -66,10 +69,22 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
     return total;
   }
 
+  /** Lapses due task claims in bounded batches until a batch comes back short. */
+  int lapseTaskClaims() {
+    var total = 0;
+    int lapsed;
+    do {
+      lapsed = stores.tasks().lapse();
+      total += lapsed;
+    } while (lapsed == MessagingLimits.TASK_LAPSE_BATCH);
+    return total;
+  }
+
   @Override
   public void close() {
     heartbeats.close();
     trimmer.close();
+    taskClaims.close();
     stores.hub().close();
   }
 

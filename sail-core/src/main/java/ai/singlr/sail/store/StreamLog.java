@@ -37,7 +37,9 @@ public final class StreamLog {
     THREAD_REMOVED("thread.removed"),
     THREAD_READ("thread.read"),
     MESSAGE_ADDED("message.added"),
-    MESSAGE_CHANGED("message.changed");
+    MESSAGE_CHANGED("message.changed"),
+    TASK_CHANGED("task.changed"),
+    TASK_REMOVED("task.removed");
 
     private final String wire;
 

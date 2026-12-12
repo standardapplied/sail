@@ -168,6 +168,50 @@ public final class MessagingAccess {
    * the unread ones. {@code tail} orders and limits them.
    */
   static String threadsSeen(String where, String tail) {
+    return threadsQuery(
+        """
+        FROM threads t
+        JOIN channel_members m
+          ON m.channel_id = t.channel_id AND m.member_id = ?2 AND m.left_at IS NULL
+        LEFT JOIN thread_turns u
+          ON u.thread_id = t.id AND u.ended_at IS NULL
+        LEFT JOIN thread_tasks k
+          ON k.thread_id = t.id""",
+        "",
+        "",
+        where,
+        tail);
+  }
+
+  /**
+   * The tasks the person {@code ?2} names sees on a channel's board, driving from {@code
+   * thread_tasks} through {@code idx_thread_tasks_board} and carrying the same columns as {@link
+   * #threadsSeen} plus column 32 ({@code task_blocked_by}) and column 33 ({@code
+   * task_board_order}), so {@link ThreadStore#mapThread} maps both under the one {@link #VISIBLE}
+   * predicate.
+   */
+  static String boardSeen(String where, String tail) {
+    return threadsQuery(
+        """
+        FROM thread_tasks k
+        CROSS JOIN threads t ON t.id = k.thread_id
+        JOIN channel_members m
+          ON m.channel_id = t.channel_id AND m.member_id = ?2 AND m.left_at IS NULL
+        LEFT JOIN thread_turns u
+          ON u.thread_id = t.id AND u.ended_at IS NULL""",
+        ", s.task_blocked_by, s.task_board_order",
+        """
+        , (SELECT group_concat(w.waits_for)
+           FROM task_waits w
+           JOIN thread_tasks dep ON dep.thread_id = w.waits_for
+           WHERE w.thread_id = t.id AND dep.stage <> 'done') AS task_blocked_by,
+          k.board_order AS task_board_order""",
+        where,
+        tail);
+  }
+
+  private static String threadsQuery(
+      String fromClause, String extraOuter, String extraInner, String where, String tail) {
     return """
         SELECT s.id, s.client_id, s.channel_id, s.title, s.visibility, s.owner_id,
                s.last_seq, s.last_author_id, s.last_text, s.last_at, s.activity, s.created_at,
@@ -185,7 +229,9 @@ public final class MessagingAccess {
                s.agent, s.direct,
                s.open_turn, s.open_turn_agent, s.open_turn_since,
                s.open_ask, s.open_ask_to,
-               s.computer_project, s.computer_workspace
+               s.computer_project, s.computer_workspace,
+               s.task_stage, s.task_stage_at, s.task_accountable, s.task_needs, s.task_claimant,
+               s.task_claimed_at, s.task_limit_cents, s.task_limit_seconds, s.task_waits_for%s
         FROM (SELECT t.id, t.client_id, t.channel_id, t.title, t.visibility, t.owner_id,
                      t.last_seq, t.last_author_id, t.last_text, t.last_at, t.activity,
                      t.created_at,
@@ -203,16 +249,29 @@ public final class MessagingAccess {
                      t.agent, t.direct,
                      u.turn AS open_turn, u.agent AS open_turn_agent, u.since AS open_turn_since,
                      %s,
-                     t.computer_project, t.computer_workspace
-              FROM threads t
-              JOIN channel_members m
-                ON m.channel_id = t.channel_id AND m.member_id = ?2 AND m.left_at IS NULL
-              LEFT JOIN thread_turns u
-                ON u.thread_id = t.id AND u.ended_at IS NULL
+                     t.computer_project, t.computer_workspace,
+                     k.stage AS task_stage, k.stage_at AS task_stage_at,
+                     k.accountable AS task_accountable,
+                     k.needs AS task_needs, k.claimant AS task_claimant,
+                     k.claimed_at AS task_claimed_at, k.limit_cents AS task_limit_cents,
+                     k.limit_seconds AS task_limit_seconds,
+                     (SELECT group_concat(w.waits_for)
+                      FROM task_waits w
+                      WHERE w.thread_id = t.id) AS task_waits_for%s
+              %s
               %s
               WHERE %s AND %s
               %s) s"""
-        .formatted(ownRead("?2"), OPEN_ASK_COLUMNS, OPEN_ASK, where, VISIBLE, tail);
+        .formatted(
+            extraOuter,
+            ownRead("?2"),
+            OPEN_ASK_COLUMNS,
+            extraInner,
+            fromClause,
+            OPEN_ASK,
+            where,
+            VISIBLE,
+            tail);
   }
 
   /**
@@ -245,10 +304,15 @@ public final class MessagingAccess {
       JOIN channels c ON c.id = m.channel_id
       WHERE m.channel_id = ?1 AND m.member_id = ?2 AND m.left_at IS NULL""";
 
+  /**
+   * Whom a restricted thread {@code t} is told to, NULL for one its whole channel sees. A
+   * restricted thread nobody takes part in any more answers the empty text, never NULL: its events
+   * reach nobody, not the channel.
+   */
   private static final String RESTRICTED_PARTICIPANTS_SQL =
       "CASE WHEN t.visibility = 'restricted'"
-          + " THEN (SELECT group_concat(p.member_id)"
-          + " FROM thread_participants p WHERE p.thread_id = t.id) END";
+          + " THEN COALESCE((SELECT group_concat(p.member_id)"
+          + " FROM thread_participants p WHERE p.thread_id = t.id), '') END";
 
   static final String THREAD_ACCESS_SQL =
       "SELECT t.channel_id, t.last_seq, "
@@ -264,17 +328,22 @@ public final class MessagingAccess {
           + " FROM threads t WHERE t.id = ?1";
 
   /**
-   * Whether the owner of thread {@code t} still acts in it: active on the roster, a member of its
-   * channel who has not left, and still seeing the thread (an owner who left the channel and came
-   * back is no participant of a restricted thread).
+   * Whether the person the SQL expression {@code person} names still acts in thread {@code t}:
+   * active on the roster, a member of its channel who has not left, and still seeing the thread (a
+   * person who left the channel and came back is no participant of a restricted thread).
    */
-  static final String OWNER_ACTS =
-      "EXISTS (SELECT 1 FROM channel_members om"
-          + " JOIN fdes f ON f.id = om.member_id"
-          + " WHERE om.channel_id = t.channel_id AND om.member_id = t.owner_id"
-          + " AND om.left_at IS NULL AND f.status = 'active' AND "
-          + visible("t.owner_id")
-          + ")";
+  static String acts(String person) {
+    return "EXISTS (SELECT 1 FROM channel_members om"
+        + " JOIN fdes f ON f.id = om.member_id"
+        + " WHERE om.channel_id = t.channel_id AND om.member_id = "
+        + person
+        + " AND om.left_at IS NULL AND f.status = 'active' AND "
+        + visible(person)
+        + ")";
+  }
+
+  /** Whether the owner of thread {@code t} still acts in it ({@link #acts}). */
+  static final String OWNER_ACTS = acts("t.owner_id");
 
   /**
    * What deciding who directs thread {@code ?1}'s agent needs, for the person {@code ?2} names when
@@ -304,10 +373,17 @@ public final class MessagingAccess {
              t.agent, t.direct,
              u.turn, u.agent, u.since,
              %s,
-             t.computer_project, t.computer_workspace
+             t.computer_project, t.computer_workspace,
+             k.stage, k.stage_at, k.accountable, k.needs, k.claimant, k.claimed_at,
+             k.limit_cents, k.limit_seconds,
+             (SELECT group_concat(w.waits_for)
+              FROM task_waits w
+              WHERE w.thread_id = t.id)
       FROM threads t
       LEFT JOIN thread_turns u
         ON u.thread_id = t.id AND u.ended_at IS NULL
+      LEFT JOIN thread_tasks k
+        ON k.thread_id = t.id
       %s
       WHERE t.id = ?1"""
           .formatted(OPEN_ASK_COLUMNS, OPEN_ASK);

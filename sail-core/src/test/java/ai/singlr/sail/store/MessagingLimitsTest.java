@@ -427,6 +427,7 @@ class MessagingLimitsTest {
             null,
             null,
             null,
+            null,
             new ThreadStore.LastMessage(1L, "fde_a", "hi", at),
             0L,
             42L,
@@ -459,6 +460,7 @@ class MessagingLimitsTest {
             at,
             new ThreadStore.OpenAsk(new MessageId(codexThreadId, 3L), "fde_a"),
             new ThreadStore.Computer("acme", "try"),
+            null,
             new ThreadStore.LastMessage(1L, "fde_a", "hi", at),
             1L,
             99L,
@@ -510,6 +512,91 @@ class MessagingLimitsTest {
             new ChannelStore.Member(
                 channelId, ChannelStore.MemberKind.AGENT, "claude-code", "Claude Code", false));
     assertEquals("claude-code", agentMember.get("harness"));
+
+    var waitId = Ids.newId().toString();
+    var withTask =
+        threadWithCodex.withTask(
+            new Task(
+                Task.Stage.IN_PROGRESS,
+                at.minusSeconds(60),
+                "fde_a",
+                null,
+                "fde_b",
+                at,
+                List.of(waitId),
+                new Task.Limit(1250L, 3600L)));
+    var taskThreadMap = MessagingObjects.threadObject(withTask, true);
+    var taskThreadKeys = List.copyOf(taskThreadMap.keySet());
+    assertEquals(
+        taskThreadKeys.indexOf("last_read_seq") + 1,
+        taskThreadKeys.indexOf("task"),
+        "task follows last_read_seq");
+    assertEquals(
+        taskThreadKeys.indexOf("task") + 1,
+        taskThreadKeys.indexOf("computer"),
+        "task precedes computer");
+    assertEquals(
+        Map.of(
+            "stage",
+            "in_progress",
+            "stage_at",
+            DateTimeUtils.format(at.minusSeconds(60)),
+            "needs",
+            "nobody",
+            "accountable",
+            "fde_a",
+            "claimant",
+            "fde_b",
+            "claimed_at",
+            DateTimeUtils.format(at),
+            "waits_for",
+            List.of(waitId),
+            "limit",
+            Map.of("usd", 12.5, "seconds", 3600L)),
+        taskThreadMap.get("task"));
+    assertEquals(false, encodedThread.containsKey("task"));
+
+    var position = new PageToken.BoardPosition(2L, 1_765_000_000_123L, codexThreadId);
+    var encodedPosition = PageToken.encodeBoard(position);
+    assertEquals(
+        "2.1765000000123." + codexThreadId,
+        new String(Base64.getUrlDecoder().decode(encodedPosition), StandardCharsets.US_ASCII));
+    assertEquals(position, PageToken.decodeBoard(encodedPosition));
+    assertEquals(
+        new PageToken.BoardPosition(0L, 0L, codexThreadId),
+        PageToken.decodeBoard(
+            PageToken.encodeBoard(new PageToken.BoardPosition(0L, 0L, codexThreadId))));
+    for (var bad :
+        List.of(
+            "",
+            "!!!",
+            encodedPosition + "=",
+            PageToken.encode(1L),
+            board("4.1." + codexThreadId),
+            board("02.1." + codexThreadId),
+            board("2.01." + codexThreadId),
+            board("2.-1." + codexThreadId),
+            board("2.99999999999999999999." + codexThreadId),
+            board("2.1.not-an-id"),
+            board("2.1"))) {
+      assertThrows(IllegalArgumentException.class, () -> PageToken.decodeBoard(bad), bad);
+    }
+    assertThrows(IllegalArgumentException.class, () -> PageToken.decodeBoard(null));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> PageToken.encodeBoard(new PageToken.BoardPosition(-1L, 1L, codexThreadId)));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> PageToken.encodeBoard(new PageToken.BoardPosition(1L, -1L, codexThreadId)));
+    assertThrows(IllegalArgumentException.class, () -> MessagingLimits.requireClaimToken("bad"));
+    assertThrows(IllegalArgumentException.class, () -> MessagingLimits.requireLimitCents(0L));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> MessagingLimits.requireLimitCents(MessagingLimits.TASK_LIMIT_CENTS_MAX + 1L));
+    assertThrows(IllegalArgumentException.class, () -> MessagingLimits.requireLimitSeconds(0L));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> MessagingLimits.requireLimitSeconds(MessagingLimits.TASK_LIMIT_SECONDS_MAX + 1L));
   }
 
   @Test
@@ -541,5 +628,11 @@ class MessagingLimitsTest {
                 IllegalStateException.class,
                 () -> access.threadDirect("fde_a", Ids.newId().toString()))
             .getMessage());
+  }
+
+  private static String board(String text) {
+    return Base64.getUrlEncoder()
+        .withoutPadding()
+        .encodeToString(text.getBytes(StandardCharsets.US_ASCII));
   }
 }

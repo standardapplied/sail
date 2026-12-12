@@ -1,0 +1,20 @@
+{
+  "request": {
+    "body": {
+      "claim_token": "00000000-0000-7000-8000-000000000022"
+    },
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000020/task:renew"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "The claim was lost."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

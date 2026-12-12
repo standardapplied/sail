@@ -114,7 +114,7 @@ extension SessionStore {
     }
 
     /// A command's answer, not used once the store is stopped, as a cancelled request's would not be.
-    private func answered<Response>(_ endpoint: Endpoint<Response>) async throws(SailError) -> (Response, Cursor) {
+    func answered<Response>(_ endpoint: Endpoint<Response>) async throws(SailError) -> (Response, Cursor) {
         let answer = try await client.read(endpoint)
         guard !Task.isCancelled else { throw .unreachable("cancelled") }
         return answer

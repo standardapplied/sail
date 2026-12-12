@@ -95,6 +95,7 @@ public final class ThreadStore {
       Instant turnSince,
       OpenAsk ask,
       Computer computer,
+      Task task,
       LastMessage last,
       long lastReadSeq,
       long activity,
@@ -121,6 +122,7 @@ public final class ThreadStore {
           turnSince,
           ask,
           computer,
+          task,
           last,
           lastReadSeq,
           activity,
@@ -143,6 +145,7 @@ public final class ThreadStore {
           turnSince,
           ask,
           computer,
+          task,
           last,
           updated,
           activity,
@@ -165,9 +168,33 @@ public final class ThreadStore {
           turnSince,
           ask,
           computer,
+          task,
           last,
           lastReadSeq,
           updated,
+          createdAt);
+    }
+
+    Thread withTask(Task updated) {
+      return new Thread(
+          id,
+          clientId,
+          channelId,
+          title,
+          visibility,
+          ownerId,
+          participants,
+          agent,
+          direct,
+          turn,
+          turnAgent,
+          turnSince,
+          ask,
+          computer,
+          updated,
+          last,
+          lastReadSeq,
+          activity,
           createdAt);
     }
   }
@@ -375,6 +402,7 @@ public final class ThreadStore {
                   agent,
                   ThreadAgents.Direct.OF_A_NEW_THREAD,
                   0L,
+                  null,
                   null,
                   null,
                   null,
@@ -597,6 +625,7 @@ public final class ThreadStore {
             ? null
             : new OpenAsk(new MessageId(row.text(0), row.integer(19)), row.text(20)),
         row.isNull(22) ? null : new Computer(row.text(21), row.text(22)),
+        Task.map(row, 23),
         new LastMessage(row.integer(6), row.text(7), row.text(8), row.instant(9)),
         row.integer(13),
         row.integer(10),

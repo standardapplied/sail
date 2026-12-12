@@ -25,6 +25,10 @@ enum Live {
     /// does is answered 429 with no `Retry-After`, and the check's transport then waits a second and asks again.
     static let budgetWait = Duration.seconds(1)
 
+    /// The cards a page of a board holds in the live check: few, so a run crosses the boundary of its pages often
+    /// (`SAIL_LIVE_BOARD_PAGE`, 3 unless it says otherwise).
+    static let boardPage = environment["SAIL_LIVE_BOARD_PAGE"].flatMap(Int.init) ?? 3
+
     /// A name no other run of the check has given a channel.
     static func name(_ prefix: String) -> String {
         "\(prefix)-\(UUID().uuidString.lowercased().prefix(12))"
@@ -139,7 +143,7 @@ final class LiveApp {
         self.name = name
         transport = LiveTransport(base: try #require(Live.url))
         let client = SailClient(transport: transport, token: try Live.value("TOKEN_\(token)"))
-        store = SessionStore(client: client)
+        store = SessionStore(client: client, boardPage: Live.boardPage)
         store.onChange = { [changes] _ in changes.put(0) }
     }
 
@@ -150,10 +154,11 @@ final class LiveApp {
         }
     }
 
-    /// Nothing the store asked of the server is on its way: it listens, no read is in flight, every post, new thread and answer is
-    /// answered.
+    /// Nothing the store asked of the server is on its way: it listens, no read is in flight, every post, new thread, answer and
+    /// write of a task is answered.
     var settled: Bool {
         store.connection == .live && store.reading == 0 && store.pending.allSatisfy { $0.failed != nil } && store.answering.isEmpty
+            && store.taskWrites.values.allSatisfy { $0.failed != nil }
     }
 
     var person: String {

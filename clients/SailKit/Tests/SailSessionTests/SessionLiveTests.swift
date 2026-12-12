@@ -135,6 +135,52 @@ struct SessionLiveTests {
         #expect(lost.isEmpty, "threads Ada started and does not list: \(lost)")
     }
 
+    /// Ada puts threads on her board, a page of three at a time, Bob's other device claims one and is refused a second claim in the
+    /// server's words, Ada takes it over and closes it, claims another and gives it back, and her stream breaks while she holds the
+    /// second page: her board hears each change by `task.changed` alone, reads again from its first page, and matches the server.
+    @Test(.timeLimit(.minutes(10))) func aBoardIsKeptTrueByTheTasksEvents() async throws {
+        let world = try await LiveWorld.make()
+        defer { world.stop() }
+        let a = world.a
+        let channel = try await world.aDevice.createChannel(Live.name("board")).id
+        _ = try await world.aDevice.add(world.ids.b, to: channel)
+        var tasks: [String] = []
+        for index in 1 ... 5 { tasks.append(try await world.aDevice.startThread(in: channel, text: "task \(index)").id) }
+        try await a.until("hear the board's channel") { a.store.me?.channels.contains { $0.id == channel } == true }
+        a.store.open(channel: channel)
+        a.store.open(board: channel)
+        try await a.until("hold the empty board") { a.store.board?.isRead == true && a.settled }
+        for task in tasks {
+            a.store.change(task: task, TaskChange(waitsFor: task == tasks[1] ? [tasks[0]] : nil))
+            try await a.until("put \(task) on the board") { a.settled }
+        }
+        a.store.closeBoard()
+        a.store.open(board: channel)
+        try await a.until("read the board's first page") { a.store.board?.isRead == true && a.settled }
+        #expect(a.store.board?.cards.count == Live.boardPage && a.store.board?.more == true)
+        a.store.moreCards()
+        try await a.until("read the board's next page") { a.store.board?.cards.count == min(5, 2 * Live.boardPage) && a.settled }
+        _ = try await world.bDevice.client.send(try .claimTask(tasks[0], clientID: ClientID()))
+        try await a.until("hear Bob's claim") { a.store.board?.cards.first { $0.thread.id == tasks[0] }?.thread.task?.claimant == world.ids.b }
+        await #expect(throws: SailError.refused(Refusal(code: .known(.conflict), message: "Bob holds this task."))) {
+            _ = try await world.bDevice.client.send(try .claimTask(tasks[0], clientID: ClientID()))
+        }
+        a.store.takeOver(task: tasks[0])
+        try await a.until("take it over") { a.store.board?.cards.first { $0.thread.id == tasks[0] }?.thread.task?.claimant == world.ids.a && a.settled }
+        a.store.change(task: tasks[0], TaskChange(stage: .done))
+        try await a.until("unblock the second") { a.store.board?.cards.first { $0.thread.id == tasks[1] }?.blockedBy == [] && a.settled }
+        a.store.claim(task: tasks[2])
+        try await a.until("claim the third") { a.store.board?.cards.first?.thread.id == tasks[2] && a.settled }
+        try await world.expectSameAsServer("after the board's writes")
+        #expect(a.transport.cut() == 1)
+        try await a.until("lose the stream") { a.store.connection == .reconnecting }
+        a.store.reconnectNow()
+        try await a.until("read the board again") { a.store.board?.isRead == true && a.settled }
+        a.store.release(task: tasks[2])
+        try await a.until("give it back") { a.store.board?.cards.first { $0.thread.id == tasks[2] }?.thread.task?.claimant == nil && a.settled }
+        try await world.expectSameAsServer("after the board was read again and the claim given back")
+    }
+
     /// The differential check: a seeded random run of both apps, their other devices and Carol, set beside the server at quiet
     /// points (``LiveRun``).
     /// Its bound is long enough for a run of a few thousand operations.

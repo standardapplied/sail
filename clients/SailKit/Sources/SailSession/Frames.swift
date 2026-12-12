@@ -75,6 +75,16 @@ extension ChannelThread {
         return marked(mark)
     }
 
+    /// This thread with its task as a `task.changed` tells it, or off the board (nil) as a `task.removed` does: a task change is
+    /// told alone, with no `thread.changed` (WIRE.md section 4).
+    func tasked(_ task: BoardTask?) -> ChannelThread {
+        ChannelThread(
+            id: id, clientID: clientID, channelID: channelID, title: title, visibility: visibility, owner: owner, participants: participants,
+            last: last, activity: activity, lastReadSeq: lastReadSeq, computer: computer, createdAt: createdAt, agent: agent, channel: channel, turn: turn,
+            ask: ask, task: task
+        )
+    }
+
     /// The first 280 Unicode scalars of `text`, as the server's preview is (`Strings.clip`, which counts code points).
     static func preview(_ text: String) -> String {
         String(text.unicodeScalars.prefix(280))

@@ -16,6 +16,8 @@ import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.TaskBoard;
+import ai.singlr.sail.store.TaskStore;
 import ai.singlr.sail.store.ThreadAgents;
 import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
@@ -58,6 +60,8 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       ThreadStore threads,
       ThreadMessages messages,
       ThreadAgents agents,
+      TaskStore tasks,
+      TaskBoard board,
       InstantSource clock) {
 
     private static final InstantSource SYSTEM_CLOCK = InstantSource.system();
@@ -71,6 +75,8 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       Objects.requireNonNull(threads, "threads");
       Objects.requireNonNull(messages, "messages");
       Objects.requireNonNull(agents, "agents");
+      Objects.requireNonNull(tasks, "tasks");
+      Objects.requireNonNull(board, "board");
       Objects.requireNonNull(clock, "clock");
     }
 
@@ -93,6 +99,8 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
           new ThreadStore(db, log),
           new ThreadMessages(db, log),
           new ThreadAgents(db, log),
+          new TaskStore(db, log, clock),
+          new TaskBoard(db, log),
           clock);
     }
   }
@@ -171,6 +179,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
   }
 
   private final MessagingEndpoints endpoints;
+  private final TaskEndpoints taskEndpoints;
   private final ApiAuth auth;
   private final RateLimitGate rateLimits;
   private final List<Route<MessagingEndpoints.Endpoint>> routes;
@@ -187,6 +196,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       ApiAuth auth,
       RateLimitGate rateLimits) {
     this.endpoints = new MessagingEndpoints(stores, turns, terminal);
+    this.taskEndpoints = new TaskEndpoints(stores.tasks(), stores.board());
     this.auth = Objects.requireNonNull(auth, "auth");
     this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
     this.routes = table();
@@ -235,11 +245,17 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
         route(DELETE, CHANNEL + "/members/{id}", writes, endpoints::removeMember),
         route(GET, CHANNEL + "/threads", membership, endpoints::threads),
         route(POST, CHANNEL + "/threads", writes, endpoints::createThread),
+        route(GET, CHANNEL + "/board", membership, taskEndpoints::board),
         route(POST, THREAD + "/participants", writes, endpoints::addParticipant),
         route(DELETE, THREAD + "/participants/{id}", writes, endpoints::removeParticipant),
         route(POST, THREAD + "/agents", writes, endpoints::addAgent),
         route(DELETE, THREAD + "/agents/{id}", writes, endpoints::removeAgent),
         route(PUT, THREAD + "/direct", writes, endpoints::setDirect),
+        route(PUT, THREAD + "/task", writes, taskEndpoints::put),
+        route(DELETE, THREAD + "/task", writes, taskEndpoints::remove),
+        route(POST, THREAD + "/task:claim", writes, taskEndpoints::claim),
+        route(POST, THREAD + "/task:renew", writes, taskEndpoints::renew),
+        route(POST, THREAD + "/task:release", writes, taskEndpoints::release),
         route(POST, THREAD + ":read", membership, endpoints::readThread),
         route(POST, THREAD + ":interrupt", writes, endpoints::interrupt),
         route(GET, THREAD, membership, endpoints::thread),

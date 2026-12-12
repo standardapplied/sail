@@ -1,0 +1,21 @@
+{
+  "data": {
+    "channel_id": "00000000-0000-7000-8000-000000000021",
+    "object": {
+      "accountable": "fde_00000000000000000000000000000001",
+      "limit": {
+        "seconds": 3600,
+        "usd": 5.0
+      },
+      "needs": "nobody",
+      "stage": "ready",
+      "stage_at": "2026-11-11T09:00:00.656Z",
+      "waits_for": []
+    },
+    "schema_version": 1,
+    "thread_id": "00000000-0000-7000-8000-000000000020",
+    "type": "task.changed"
+  },
+  "event": "change",
+  "id": 8
+}

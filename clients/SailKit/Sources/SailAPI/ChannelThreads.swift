@@ -99,31 +99,34 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
-    /// A thread's task on its channel's board (WIRE.md section 2, `task`). `needs` is the person it waits on, or "nobody".
+    /// A thread's task on its channel's board, as the server sends it (WIRE.md section 2, `task`, less what it does not send: no
+    /// `spent`, and no `claim_lapses_at`, which is in no task). `stageAt` is when it entered its stage; `needs` is the
+    /// person it waits on, or "nobody"; `claimant` and `claimedAt` are present only while someone holds it, and `limit` only when one
+    /// is set.
     public struct BoardTask: Codable, Equatable, Sendable {
         public let stage: Open<TaskStage>
+        public let stageAt: Date
         public let needs: String
         public let accountable: String
         public let claimant: String?
-        public let claimLapsesAt: Date?
+        public let claimedAt: Date?
         public let waitsFor: [String]
-        public let spent: Budget
-        public let limit: Budget
+        public let limit: Limit?
 
         /// What `needs` says when the task waits on nobody.
         public static let nobody = "nobody"
 
         public init(
-            stage: Open<TaskStage>, needs: String, accountable: String, claimant: String? = nil, claimLapsesAt: Date? = nil, waitsFor: [String] = [],
-            spent: Budget, limit: Budget
+            stage: Open<TaskStage>, stageAt: Date, needs: String = Self.nobody, accountable: String, claimant: String? = nil,
+            claimedAt: Date? = nil, waitsFor: [String] = [], limit: Limit? = nil
         ) {
             self.stage = stage
+            self.stageAt = stageAt
             self.needs = needs
             self.accountable = accountable
             self.claimant = claimant
-            self.claimLapsesAt = claimLapsesAt
+            self.claimedAt = claimedAt
             self.waitsFor = waitsFor
-            self.spent = spent
             self.limit = limit
         }
 
@@ -132,8 +135,8 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
             needs == Self.nobody ? nil : needs
         }
 
-        /// Money and time, spent or allowed.
-        public struct Budget: Codable, Equatable, Sendable {
+        /// The money and time a task is allowed: kept and answered by the server, not enforced yet.
+        public struct Limit: Codable, Equatable, Sendable {
             public let usd: Double
             public let seconds: Int
 
@@ -144,8 +147,9 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case stage, needs, accountable, claimant, spent, limit
-            case claimLapsesAt = "claim_lapses_at"
+            case stage, needs, accountable, claimant, limit
+            case stageAt = "stage_at"
+            case claimedAt = "claimed_at"
             case waitsFor = "waits_for"
         }
     }

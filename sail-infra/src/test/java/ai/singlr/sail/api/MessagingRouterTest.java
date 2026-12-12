@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.Ids;
@@ -588,6 +589,11 @@ class MessagingRouterTest {
     assertEquals(
         200,
         fixture
+            .send("GET", "/v1/channels/" + channel + "/board", viewer.token(), null)
+            .statusCode());
+    assertEquals(
+        200,
+        fixture
             .send("POST", "/v1/threads/" + thread + ":read", viewer.token(), Map.of("seq", 1))
             .statusCode());
     assertEquals(
@@ -643,7 +649,24 @@ class MessagingRouterTest {
                 "POST",
                 "/v1/threads/" + thread + "/messages/" + thread + ".1:answer",
                 viewer.token(),
-                Map.of("client_id", "v-ans", "decision", "allow")));
+                Map.of("client_id", "v-ans", "decision", "allow")),
+            fixture.send("PUT", "/v1/threads/" + thread + "/task", viewer.token(), Map.of()),
+            fixture.send("DELETE", "/v1/threads/" + thread + "/task", viewer.token(), null),
+            fixture.send(
+                "POST",
+                "/v1/threads/" + thread + "/task:claim",
+                viewer.token(),
+                Map.of("client_id", "v-cl")),
+            fixture.send(
+                "POST",
+                "/v1/threads/" + thread + "/task:renew",
+                viewer.token(),
+                Map.of("claim_token", Ids.newId().toString())),
+            fixture.send(
+                "POST",
+                "/v1/threads/" + thread + "/task:release",
+                viewer.token(),
+                Map.of("claim_token", Ids.newId().toString())));
     for (var refused : writes) {
       assertEquals(403, refused.statusCode(), refused.body());
       assertEquals("read_only_credential", errorCode(refused));
@@ -847,6 +870,32 @@ class MessagingRouterTest {
     positioned(asked, "POST", inThread + "/agents", thread + "/agents", ada, agent);
     var direct = Map.<String, Object>of("direct", "participants");
     positioned(asked, "PUT", inThread + "/direct", thread + "/direct", ada, direct);
+    positioned(asked, "PUT", inThread + "/task", thread + "/task", ada, Map.of());
+    positioned(asked, "GET", inChannel + "/board", channel + "/board", bob, null);
+    var claimed =
+        positioned(
+            asked,
+            "POST",
+            inThread + "/task:claim",
+            thread + "/task:claim",
+            ada,
+            Map.of("client_id", "cl-1"));
+    var claimToken = claimed.get("claim_token").toString();
+    var renewed =
+        fixture.send(
+            "POST", thread + "/task:renew", ada.token(), Map.of("claim_token", claimToken));
+    assertEquals(200, renewed.statusCode());
+    assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(renewed));
+    asked.add("POST " + inThread + "/task:renew");
+    var beforeRelease = fixture.stores().streamLog().position();
+    var released =
+        fixture.send(
+            "POST", thread + "/task:release", ada.token(), Map.of("claim_token", claimToken));
+    assertEquals(200, released.statusCode());
+    assertTrue(fixture.stores().streamLog().position() > beforeRelease);
+    assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(released));
+    asked.add("POST " + inThread + "/task:release");
+    positioned(asked, "DELETE", inThread + "/task", thread + "/task", ada, null);
     var stopped = fixture.send("POST", thread + ":interrupt", ada.token(), null);
     assertEquals(200, stopped.statusCode());
     assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(stopped));
@@ -1225,6 +1274,443 @@ class MessagingRouterTest {
     assertEquals(noMentions.body(), again.body());
   }
 
+  @Test
+  void tasksAndBoardRoutesCoverHappyPathsRefusalsLimitValidationAndSeqHeaders() throws Exception {
+    var chId =
+        YamlUtil.parseMap(
+                fixture
+                    .send(
+                        "POST",
+                        "/v1/channels",
+                        ada.token(),
+                        Map.of("client_id", "c-t", "name", "board-app"))
+                    .body())
+            .get("id")
+            .toString();
+    fixture.send("POST", "/v1/channels/" + chId + "/members", ada.token(), Map.of("id", bob.id()));
+    var t1Id =
+        YamlUtil.parseMap(
+                fixture
+                    .send(
+                        "POST",
+                        "/v1/channels/" + chId + "/threads",
+                        ada.token(),
+                        Map.of("client_id", "tt1", "title", "Task One", "text", "first"))
+                    .body())
+            .get("id")
+            .toString();
+    var t2Id =
+        YamlUtil.parseMap(
+                fixture
+                    .send(
+                        "POST",
+                        "/v1/channels/" + chId + "/threads",
+                        ada.token(),
+                        Map.of("client_id", "tt2", "title", "Task Two", "text", "second"))
+                    .body())
+            .get("id")
+            .toString();
+
+    var put1 =
+        fixture.send(
+            "PUT",
+            "/v1/threads/" + t1Id + "/task",
+            ada.token(),
+            Map.of("limit", Map.of("usd", 12.5, "seconds", 3600)));
+    assertEquals(201, put1.statusCode());
+    assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(put1));
+    var put1Again =
+        fixture.send(
+            "PUT",
+            "/v1/threads/" + t1Id + "/task",
+            ada.token(),
+            Map.of("limit", Map.of("usd", 12.5, "seconds", 3600)));
+    assertEquals(200, put1Again.statusCode());
+
+    var put2 =
+        fixture.send(
+            "PUT",
+            "/v1/threads/" + t2Id + "/task",
+            ada.token(),
+            Map.of("waits_for", List.of(t1Id)));
+    assertEquals(201, put2.statusCode());
+
+    var boardPage1 =
+        fixture.send("GET", "/v1/channels/" + chId + "/board?limit=1", bob.token(), null);
+    assertEquals(200, boardPage1.statusCode());
+    assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(boardPage1));
+    var boardBody1 = YamlUtil.parseMap(boardPage1.body());
+    @SuppressWarnings("unchecked")
+    var cards1 = (List<Map<String, Object>>) boardBody1.get("cards");
+    assertEquals(1, cards1.size());
+    assertEquals(List.of(t1Id), cards1.getFirst().get("blocked_by"));
+    var boardNext = boardBody1.get("next").toString();
+
+    var boardPage2 =
+        fixture.send(
+            "GET",
+            "/v1/channels/" + chId + "/board?before=" + boardNext + "&limit=1",
+            bob.token(),
+            null);
+    assertEquals(200, boardPage2.statusCode());
+    assertFalse(YamlUtil.parseMap(boardPage2.body()).containsKey("next"));
+
+    var claimed =
+        fixture.send(
+            "POST",
+            "/v1/threads/" + t1Id + "/task:claim",
+            bob.token(),
+            Map.of("client_id", "cl-bob"));
+    assertEquals(201, claimed.statusCode());
+    var claimedBody = YamlUtil.parseMap(claimed.body());
+    var token = claimedBody.get("claim_token").toString();
+    assertFalse(claimedBody.containsKey("claim_lapses_at"), "a person's claim has no bound");
+
+    var retried =
+        fixture.send(
+            "POST",
+            "/v1/threads/" + t1Id + "/task:claim",
+            bob.token(),
+            Map.of("client_id", "cl-bob"));
+    assertEquals(200, retried.statusCode());
+    assertEquals(token, YamlUtil.parseMap(retried.body()).get("claim_token"));
+
+    var conflictClaim =
+        fixture.send(
+            "POST",
+            "/v1/threads/" + t1Id + "/task:claim",
+            ada.token(),
+            Map.of("client_id", "cl-ada"));
+    assertEquals(409, conflictClaim.statusCode());
+    assertEquals("bob holds this task.", errorMessage(conflictClaim));
+
+    var renewed =
+        fixture.send(
+            "POST",
+            "/v1/threads/" + t1Id + "/task:renew",
+            bob.token(),
+            Map.of("claim_token", token));
+    assertEquals(200, renewed.statusCode());
+    var renewedBody = YamlUtil.parseMap(renewed.body());
+    assertFalse(renewedBody.containsKey("claim_lapses_at"));
+    assertFalse(renewedBody.containsKey("claim_token"));
+
+    var refusedDrop =
+        fixture.send(
+            "PUT",
+            "/v1/threads/" + t1Id + "/task",
+            bob.token(),
+            Map.of("stage", "dropped", "claim_token", token));
+    assertEquals(403, refusedDrop.statusCode());
+    assertEquals("forbidden", errorCode(refusedDrop));
+
+    var takenOver =
+        fixture.send(
+            "POST",
+            "/v1/threads/" + t1Id + "/task:claim",
+            ada.token(),
+            Map.of("client_id", "cl-take", "take_over", true));
+    assertEquals(201, takenOver.statusCode());
+    var takeToken = YamlUtil.parseMap(takenOver.body()).get("claim_token").toString();
+
+    var released =
+        fixture.send(
+            "POST",
+            "/v1/threads/" + t1Id + "/task:release",
+            ada.token(),
+            Map.of("claim_token", takeToken));
+    assertEquals(200, released.statusCode());
+
+    var removedBlocked = fixture.send("DELETE", "/v1/threads/" + t1Id + "/task", ada.token(), null);
+    assertEquals(409, removedBlocked.statusCode());
+    assertEquals("Other tasks wait for this one.", errorMessage(removedBlocked));
+
+    var removed2 = fixture.send("DELETE", "/v1/threads/" + t2Id + "/task", ada.token(), null);
+    assertEquals(200, removed2.statusCode());
+    assertFalse(YamlUtil.parseMap(removed2.body()).containsKey("task"));
+
+    assert422(
+        "Unknown field 'extra'.",
+        fixture.send("PUT", "/v1/threads/" + t1Id + "/task", ada.token(), Map.of("extra", 1)));
+    assert422(
+        "stage must be \"ready\", \"in_progress\", \"in_review\", \"done\", or \"dropped\".",
+        fixture.send("PUT", "/v1/threads/" + t1Id + "/task", ada.token(), Map.of("stage", "bad")));
+    assert422(
+        "stage must be \"ready\", \"in_progress\", \"in_review\", \"done\", or \"dropped\".",
+        fixture.send("PUT", "/v1/threads/" + t1Id + "/task", ada.token(), Map.of("stage", 42)));
+    assert422(
+        "waits_for must be a list of thread ids.",
+        fixture.send(
+            "PUT", "/v1/threads/" + t1Id + "/task", ada.token(), Map.of("waits_for", "x")));
+    assert422(
+        "waits_for must be a list of thread ids.",
+        fixture.send(
+            "PUT", "/v1/threads/" + t1Id + "/task", ada.token(), Map.of("waits_for", List.of(1))));
+    assert422(
+        "limit must be an object with usd and seconds.",
+        fixture.send("PUT", "/v1/threads/" + t1Id + "/task", ada.token(), Map.of("limit", 5)));
+    assert422(
+        "Unknown field 'null'.",
+        fixture.sendRaw(
+            "PUT",
+            "/v1/threads/" + t1Id + "/task",
+            ada.token(),
+            "application/json",
+            "{\"limit\": {null: 1}}"));
+    assert422(
+        "Unknown field 'extra'.",
+        fixture.send(
+            "PUT",
+            "/v1/threads/" + t1Id + "/task",
+            ada.token(),
+            Map.of("limit", Map.of("usd", 1, "seconds", 60, "extra", 1))));
+    assert422(
+        "limit.usd is required.",
+        fixture.send(
+            "PUT",
+            "/v1/threads/" + t1Id + "/task",
+            ada.token(),
+            Map.of("limit", Map.of("seconds", 60))));
+    assert422(
+        "limit.usd must be a number.",
+        fixture.send(
+            "PUT",
+            "/v1/threads/" + t1Id + "/task",
+            ada.token(),
+            Map.of("limit", Map.of("usd", "1.00", "seconds", 60))));
+    assert422(
+        "limit.usd must be greater than 0.",
+        fixture.send(
+            "PUT",
+            "/v1/threads/" + t1Id + "/task",
+            ada.token(),
+            Map.of("limit", Map.of("usd", 0, "seconds", 60))));
+    assert422(
+        "limit.usd must have at most 2 decimal places.",
+        fixture.send(
+            "PUT",
+            "/v1/threads/" + t1Id + "/task",
+            ada.token(),
+            Map.of("limit", Map.of("usd", 1.234, "seconds", 60))));
+    assert422(
+        "limit.usd must be at most 100000.",
+        fixture.send(
+            "PUT",
+            "/v1/threads/" + t1Id + "/task",
+            ada.token(),
+            Map.of("limit", Map.of("usd", 100000.01, "seconds", 60))));
+    assertEquals(
+        "limit.usd must be a finite number.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                    TaskRequest.putTask(Map.of("limit", Map.of("usd", Double.NaN, "seconds", 60))))
+            .getMessage());
+    assert422(
+        "limit.seconds is required.",
+        fixture.send(
+            "PUT",
+            "/v1/threads/" + t1Id + "/task",
+            ada.token(),
+            Map.of("limit", Map.of("usd", 10))));
+    assert422(
+        "limit.seconds must be an integer.",
+        fixture.send(
+            "PUT",
+            "/v1/threads/" + t1Id + "/task",
+            ada.token(),
+            Map.of("limit", Map.of("usd", 10, "seconds", 1.5))));
+    assert422(
+        "take_over must be a boolean.",
+        fixture.send(
+            "POST",
+            "/v1/threads/" + t1Id + "/task:claim",
+            ada.token(),
+            Map.of("client_id", "c-bad", "take_over", "yes")));
+    assert422(
+        "Unknown query parameter 'extra'.",
+        fixture.send(
+            "POST",
+            "/v1/threads/" + t1Id + "/task:claim?extra=1",
+            ada.token(),
+            Map.of("client_id", "c-q")));
+    assert422(
+        "Unknown query parameter 'extra'.",
+        fixture.send(
+            "POST",
+            "/v1/threads/" + t1Id + "/task:renew?extra=1",
+            ada.token(),
+            Map.of("claim_token", Ids.newId().toString())));
+    assert422(
+        "Unknown query parameter 'extra'.",
+        fixture.send(
+            "POST",
+            "/v1/threads/" + t1Id + "/task:release?extra=1",
+            ada.token(),
+            Map.of("claim_token", Ids.newId().toString())));
+    assert422(
+        "Unknown query parameter 'extra'.",
+        fixture.send("GET", "/v1/channels/" + chId + "/board?extra=1", ada.token(), null));
+    assert422(
+        "Unknown field 'extra'.",
+        fixture.send(
+            "POST",
+            "/v1/threads/" + t1Id + "/task:claim",
+            ada.token(),
+            Map.of("client_id", "c-extra", "extra", 1)));
+    assert422(
+        "Unknown field 'extra'.",
+        fixture.send(
+            "POST",
+            "/v1/threads/" + t1Id + "/task:renew",
+            ada.token(),
+            Map.of("claim_token", Ids.newId().toString(), "extra", 1)));
+    assert422(
+        "Task limit seconds must be between 1 and 2592000.",
+        fixture.send(
+            "PUT",
+            "/v1/threads/" + t1Id + "/task",
+            ada.token(),
+            Map.of("limit", Map.of("usd", 10, "seconds", 3_000_000_000L))));
+  }
+
+  @Test
+  void aTaskChangeOverHttpKeepsWhatItDoesNotSendAndAClaimTakesOverOnlyWhenAsked() throws Exception {
+    var chId = created("POST", "/v1/channels", Map.of("client_id", "c-k", "name", "keeps-app"));
+    var bobId = bob.id();
+    fixture.send("POST", "/v1/channels/" + chId + "/members", ada.token(), Map.of("id", bobId));
+    var threadsPath = "/v1/channels/" + chId + "/threads";
+    var dep = created("POST", threadsPath, Map.of("client_id", "k1", "title", "Dep", "text", "a"));
+    var tid =
+        created("POST", threadsPath, Map.of("client_id", "k2", "title", "Keeps", "text", "b"));
+    fixture.send("PUT", "/v1/threads/" + dep + "/task", ada.token(), Map.of());
+    var put =
+        fixture.send(
+            "PUT",
+            "/v1/threads/" + tid + "/task",
+            ada.token(),
+            Map.of("waits_for", List.of(dep), "limit", Map.of("usd", 100000, "seconds", 60)));
+    assertEquals(201, put.statusCode());
+
+    var changed =
+        fixture.send("PUT", "/v1/threads/" + tid + "/task", ada.token(), Map.of("needs", bobId));
+
+    assertEquals(200, changed.statusCode());
+    @SuppressWarnings("unchecked")
+    var task = (Map<String, Object>) YamlUtil.parseMap(changed.body()).get("task");
+    assertEquals(List.of(dep), task.get("waits_for"));
+    assertEquals(Map.of("usd", 100000.0, "seconds", 60), task.get("limit"));
+    assertEquals(bobId, task.get("needs"));
+
+    var claimed =
+        fixture.send(
+            "POST",
+            "/v1/threads/" + dep + "/task:claim",
+            bob.token(),
+            Map.of("client_id", "c-1", "take_over", false));
+
+    assertEquals(201, claimed.statusCode(), "a claim that says it is no take-over is none");
+  }
+
+  @Test
+  void anAdminWhoTakesNoPartInARestrictedThreadNeitherSeesNorWritesItsTask() throws Exception {
+    var chId = created("POST", "/v1/channels", Map.of("client_id", "c-adm", "name", "adm-board"));
+    fixture.send(
+        "POST", "/v1/channels/" + chId + "/members", ada.token(), Map.of("id", admin.id()));
+    var threadsPath = "/v1/channels/" + chId + "/threads";
+    var open = created("POST", threadsPath, Map.of("client_id", "a1", "title", "O", "text", "a"));
+    var secret =
+        created(
+            "POST",
+            threadsPath,
+            Map.of("client_id", "a2", "title", "S", "text", "b", "visibility", "restricted"));
+    fixture.send("PUT", "/v1/threads/" + open + "/task", ada.token(), Map.of());
+    fixture.send("PUT", "/v1/threads/" + secret + "/task", ada.token(), Map.of());
+
+    var board = fixture.send("GET", "/v1/channels/" + chId + "/board", admin.token(), null);
+    @SuppressWarnings("unchecked")
+    var cards = (List<Map<String, Object>>) YamlUtil.parseMap(board.body()).get("cards");
+    assertEquals(
+        List.of(open),
+        cards.stream().map(card -> ((Map<?, ?>) card.get("thread")).get("id")).toList());
+    var notFound = fixture.send("GET", "/v1/threads/" + secret, admin.token(), null);
+    assertEquals(404, notFound.statusCode());
+    var taskPath = "/v1/threads/" + secret + "/task";
+    for (var call :
+        List.of(
+            fixture.send("PUT", taskPath, admin.token(), Map.of("stage", "dropped")),
+            fixture.send("DELETE", taskPath, admin.token(), null),
+            fixture.send("POST", taskPath + ":claim", admin.token(), Map.of("client_id", "a-c")),
+            fixture.send("POST", taskPath + ":renew", admin.token(), Map.of()),
+            fixture.send("POST", taskPath + ":release", admin.token(), Map.of()))) {
+      assertEquals(404, call.statusCode(), "no admin bypass");
+      assertEquals(notFound.body(), call.body());
+    }
+    @SuppressWarnings("unchecked")
+    var task =
+        (Map<String, Object>)
+            YamlUtil.parseMap(
+                    fixture.send("GET", "/v1/threads/" + secret, ada.token(), null).body())
+                .get("task");
+    assertEquals("ready", task.get("stage"));
+    assertFalse(task.containsKey("claimant"));
+  }
+
+  @Test
+  void aPersonWritesToTheirClaimWithoutItsTokenAndAnyoneElseIsToldWhoHoldsIt() throws Exception {
+    var chId = created("POST", "/v1/channels", Map.of("client_id", "c-tl", "name", "tokenless"));
+    fixture.send("POST", "/v1/channels/" + chId + "/members", ada.token(), Map.of("id", bob.id()));
+    fixture.send(
+        "POST", "/v1/channels/" + chId + "/members", ada.token(), Map.of("id", admin.id()));
+    var tid =
+        created(
+            "POST",
+            "/v1/channels/" + chId + "/threads",
+            Map.of("client_id", "tl", "title", "T", "text", "a"));
+    var taskPath = "/v1/threads/" + tid + "/task";
+    fixture.send("PUT", taskPath, ada.token(), Map.of());
+    var claim = fixture.send("POST", taskPath + ":claim", bob.token(), Map.of("client_id", "tl-1"));
+    assertEquals(201, claim.statusCode());
+
+    var renewed = fixture.send("POST", taskPath + ":renew", bob.token(), Map.of());
+    assertEquals(200, renewed.statusCode());
+    assertFalse(YamlUtil.parseMap(renewed.body()).containsKey("claim_lapses_at"));
+    for (var displaced :
+        List.of(
+            fixture.send("POST", taskPath + ":renew", admin.token(), Map.of()),
+            fixture.send("POST", taskPath + ":release", admin.token(), Map.of()),
+            fixture.send("PUT", taskPath, admin.token(), Map.of("stage", "done")))) {
+      assertEquals(409, displaced.statusCode());
+      assertEquals("bob holds this task.", errorMessage(displaced));
+    }
+
+    var review = fixture.send("PUT", taskPath, bob.token(), Map.of("stage", "in_review"));
+    assertEquals(200, review.statusCode());
+    fixture.send("PUT", taskPath, ada.token(), Map.of("stage", "ready"));
+    fixture.send("POST", taskPath + ":claim", bob.token(), Map.of("client_id", "tl-2"));
+    var released = fixture.send("POST", taskPath + ":release", bob.token(), null);
+    assertEquals(200, released.statusCode());
+    var again = fixture.send("POST", taskPath + ":release", bob.token(), null);
+    assertEquals(409, again.statusCode());
+    assertEquals("Nobody holds this task.", errorMessage(again));
+
+    fixture.send("POST", taskPath + ":claim", bob.token(), Map.of("client_id", "tl-3"));
+    var takenBack = fixture.send("PUT", taskPath, ada.token(), Map.of("stage", "ready"));
+    assertEquals(200, takenBack.statusCode());
+    @SuppressWarnings("unchecked")
+    var task = (Map<String, Object>) YamlUtil.parseMap(takenBack.body()).get("task");
+    assertEquals("ready", task.get("stage"));
+    assertFalse(task.containsKey("claimant"));
+    var closed = fixture.send("PUT", taskPath, ada.token(), Map.of("stage", "done"));
+    assertEquals(200, closed.statusCode());
+  }
+
+  private String created(String method, String path, Map<String, Object> body) throws Exception {
+    return YamlUtil.parseMap(fixture.send(method, path, ada.token(), body).body())
+        .get("id")
+        .toString();
+  }
+
   private void assertChannel404(String expectedBody, String channelId, String token)
       throws Exception {
     for (var call :
@@ -1237,6 +1723,7 @@ class MessagingRouterTest {
             fixture.send(
                 "DELETE", "/v1/channels/" + channelId + "/members/" + ada.id(), token, null),
             fixture.send("GET", "/v1/channels/" + channelId + "/threads", token, null),
+            fixture.send("GET", "/v1/channels/" + channelId + "/board", token, null),
             fixture.send(
                 "POST",
                 "/v1/channels/" + channelId + "/threads",
@@ -1261,6 +1748,23 @@ class MessagingRouterTest {
             fixture.send("DELETE", "/v1/threads/" + threadId + "/agents/claude-code", token, null),
             fixture.send(
                 "PUT", "/v1/threads/" + threadId + "/direct", token, Map.of("direct", "owner")),
+            fixture.send("PUT", "/v1/threads/" + threadId + "/task", token, Map.of()),
+            fixture.send("DELETE", "/v1/threads/" + threadId + "/task", token, null),
+            fixture.send(
+                "POST",
+                "/v1/threads/" + threadId + "/task:claim",
+                token,
+                Map.of("client_id", "x-c")),
+            fixture.send(
+                "POST",
+                "/v1/threads/" + threadId + "/task:renew",
+                token,
+                Map.of("claim_token", Ids.newId().toString())),
+            fixture.send(
+                "POST",
+                "/v1/threads/" + threadId + "/task:release",
+                token,
+                Map.of("claim_token", Ids.newId().toString())),
             fixture.send("POST", "/v1/threads/" + threadId + ":read", token, Map.of("seq", 1)),
             fixture.send("GET", "/v1/threads/" + threadId + "/messages", token, null),
             fixture.send(

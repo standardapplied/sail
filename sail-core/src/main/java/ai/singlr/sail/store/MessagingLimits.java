@@ -40,6 +40,18 @@ public final class MessagingLimits {
   public static final Duration STREAM_HEARTBEAT = Duration.ofSeconds(15);
   public static final Duration STREAM_WINDOW = Duration.ofDays(7);
   public static final int STREAM_TRIM_BATCH = 1_000;
+  public static final String TASK_NEEDS_NOBODY = "nobody";
+  public static final int TASK_WAITS_MAX = 20;
+
+  /** The bound of an agent's claim, renewed while it works; a person's claim has none. */
+  public static final Duration TASK_CLAIM_LAPSE = Duration.ofHours(24);
+
+  public static final int TASK_LAPSE_BATCH = 100;
+  public static final Duration TASK_LAPSE_PASS = Duration.ofMinutes(1);
+  public static final long TASK_LIMIT_CENTS_MIN = 1L;
+  public static final long TASK_LIMIT_CENTS_MAX = 10_000_000L;
+  public static final long TASK_LIMIT_SECONDS_MIN = 1L;
+  public static final long TASK_LIMIT_SECONDS_MAX = 2_592_000L;
 
   /** Matches {@code fdes.id} ({@code fde_<hex>} or canonical UUIDs for future agent members). */
   public static final Pattern PERSON_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}");
@@ -52,6 +64,26 @@ public final class MessagingLimits {
 
   public static String requireThreadId(String threadId) {
     return requireUuid(threadId, "Thread id");
+  }
+
+  public static String requireClaimToken(String token) {
+    return requireUuid(token, "Claim token");
+  }
+
+  public static long requireLimitCents(long cents) {
+    if (cents < TASK_LIMIT_CENTS_MIN || cents > TASK_LIMIT_CENTS_MAX) {
+      throw new IllegalArgumentException(
+          "Task limit usd must be greater than 0 and at most 100000.");
+    }
+    return cents;
+  }
+
+  public static long requireLimitSeconds(long seconds) {
+    if (seconds < TASK_LIMIT_SECONDS_MIN || seconds > TASK_LIMIT_SECONDS_MAX) {
+      throw new IllegalArgumentException(
+          "Task limit seconds must be between 1 and " + TASK_LIMIT_SECONDS_MAX + ".");
+    }
+    return seconds;
   }
 
   public static String requirePersonId(String personId, String field) {

@@ -85,10 +85,13 @@ extension SessionStore {
     /// Someone the members held do not name: a thread's newest line is never shown without an author.
     public static let someone = "Someone"
 
-    /// What `id`, a person or an agent of `channel`, is called there; one who left is still named. Nil while the channel's members
-    /// are not held, or when they do not list `id`.
+    /// Who writes Sail's own notes (an agent's claim that lapsed), and what they are called.
+    public static let sail = (id: "sail", name: "Sail")
+
+    /// What `id`, a person or an agent of `channel`, or Sail, is called there; one who left is still named. Nil while the channel's
+    /// members are not held, or when they do not list `id`.
     public func name(of id: String, in channel: String) -> String? {
-        members[channel]?.first { $0.id == id }?.name
+        id == Self.sail.id ? Self.sail.name : members[channel]?.first { $0.id == id }?.name
     }
 
     /// The threads started in `channel` not answered yet, or not taken: the top of its list.

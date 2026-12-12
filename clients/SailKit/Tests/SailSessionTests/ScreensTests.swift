@@ -129,7 +129,7 @@ import Testing
         if let askTo { thread["ask"] = ["message": "\(threadID).2", "to": askTo] }
         if let needs, let stage {
             thread["task"] = [
-                "stage": stage, "needs": needs, "accountable": ada, "waits_for": [] as [String], "spent": ["usd": 0, "seconds": 0],
+                "stage": stage, "stage_at": "2026-11-11T09:00:00.656Z", "needs": needs, "accountable": ada, "waits_for": [] as [String],
                 "limit": ["usd": 5, "seconds": 3600],
             ] as [String: Any]
         }

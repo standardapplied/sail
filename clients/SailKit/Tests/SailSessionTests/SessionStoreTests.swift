@@ -48,7 +48,10 @@ import Testing
         await bench.until { bench.store.threads[channel] != nil }
         if let thread {
             bench.store.open(thread: thread)
-            await bench.desk.asked.next()?.answer(try Wire.answer("thread", seq: 0) { $0["id"] = thread; $0["channel_id"] = channel })
+            await bench.desk.asked.next()?.answer(try Wire.answer("thread", seq: 0) { held in
+                (held["id"], held["channel_id"]) = (thread, channel)
+                if data["type"] as? String == "task.removed" { held["task"] = object }
+            })
             await bench.desk.asked.next()?.answer(try Wire.answer("thread-messages", seq: 0) { page in
                 page["messages"] = data["type"] as? String == "message.changed" ? [asked(object)] : []
             })
