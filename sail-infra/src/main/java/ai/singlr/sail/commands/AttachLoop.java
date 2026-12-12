@@ -9,6 +9,7 @@ import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.engine.OperatorCommand;
 import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.pty.PtyWire;
+import ai.singlr.sail.pty.TermModes;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -22,6 +23,12 @@ import java.util.concurrent.atomic.AtomicLong;
  * {@code Output} bytes to stdout, narrates flow control, the write token's holder, a replay that
  * starts mid-sequence, and the host's refusals inline (a rejected keystroke is never silently
  * lost). Returns the ending reason, or null when the operator detached and the session lives on.
+ *
+ * <p>The person's own terminal is shown the program's modes as it sets them (bracketed paste, its
+ * Kitty keyboard flags, the mouse, the alternate screen), and a replay restores them from a fresh
+ * terminal's ({@link TermModes}): before each replay, and on the way out however the loop ends, it
+ * is sent the bytes that take them off again, so an attach never stacks Kitty flags on an earlier
+ * one and the shell it returns to types as it did before.
  */
 public final class AttachLoop {
 
@@ -108,6 +115,8 @@ public final class AttachLoop {
                     var unused = ignored;
                   }
                 });
+    var shown = new TermModes(0);
+    var fed = 0L;
     try {
       while (true) {
         var message = PtyWire.read(channel);
@@ -115,6 +124,8 @@ public final class AttachLoop {
           case PtyMessage.Output(var inputSeq, var bytes) -> {
             stdout.write(bytes);
             stdout.flush();
+            shown.feed(fed, bytes, bytes.length);
+            fed += bytes.length;
           }
           case PtyMessage.SessionEnded(var reason) -> {
             return reason;
@@ -133,6 +144,10 @@ public final class AttachLoop {
                           ? "nobody holds the write token"
                           : fde + " holds the write token");
           case PtyMessage.ReplayBegin(var safe) -> {
+            stdout.write(shown.leave());
+            stdout.flush();
+            shown = new TermModes(0);
+            fed = 0;
             if (!safe) {
               narrate(
                   stdout, "history resumes mid-sequence; the screen settles on the next redraw");
@@ -148,6 +163,8 @@ public final class AttachLoop {
     } finally {
       pump.interrupt();
       resizer.interrupt();
+      stdout.write(shown.leave());
+      stdout.flush();
     }
   }
 

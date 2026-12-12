@@ -46,14 +46,30 @@ public enum Goldens {
         return object
     }
 
-    /// Every pty frame the host's `PtyWire` wrote, by its message name, as its full wire bytes.
-    public static func frames() throws -> [(name: String, wire: [UInt8])] {
-        let frames = try object("frames/frames.json")["frames"] as? [[String: String]] ?? []
+    /// Pty frames the host's `PtyWire` wrote, by their message name, as their full wire bytes: one of
+    /// every frame (`frames/frames.json`), or what the host sent one attach (`replay/…`).
+    public static func frames(_ path: String = "frames/frames.json") throws -> [(name: String, wire: [UInt8])] {
+        let frames = try object(path)["frames"] as? [[String: String]] ?? []
         return try frames.map { frame in
             guard let name = frame["name"], let hex = frame["hex"] else {
                 throw GoldenError(reason: "a frame without a name or hex")
             }
             return (name, try bytes(hex: hex))
+        }
+    }
+
+    /// Each stream the host's `TermModes` was fed, the bytes it restores the modes the stream left
+    /// with before a replay that starts after them, and the bytes that take those modes off a
+    /// terminal that was shown the stream.
+    public static func restores() throws -> [(stream: String, restore: String, leave: String)] {
+        guard let pairs = try JSONSerialization.jsonObject(with: Data(bytes("modes/restores.json"))) as? [[String: String]] else {
+            throw GoldenError(reason: "restores.json does not hold a list of streams")
+        }
+        return try pairs.map { pair in
+            guard let stream = pair["stream"], let restore = pair["restore"], let leave = pair["leave"] else {
+                throw GoldenError(reason: "a stream without its restore or its leave")
+            }
+            return (stream, restore, leave)
         }
     }
 

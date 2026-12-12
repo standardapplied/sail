@@ -73,8 +73,10 @@ public enum Typing {
     }
 
     /// The event's own text, as Ghostty takes it: a control character is replaced by what the key
-    /// types without control, so the encoder sees the key; function keys' private-use characters
-    /// are no text.
+    /// types without control, so the encoder sees the key; what is still a control character then
+    /// (Return, Tab, Escape, Delete) and function keys' private-use characters are no text, so the
+    /// Shift held on such a key is a modifier the encoder sends (Shift-Return under the Kitty
+    /// protocol is `CSI 13;2u`), never one used up typing it.
     static func ownText(_ event: MacKeyEvent) -> String {
         guard let scalar = event.characters.unicodeScalars.first, event.characters.unicodeScalars.count == 1 else {
             return plain(event.characters) ?? ""
@@ -86,7 +88,9 @@ public enum Typing {
     }
 
     private static func plain(_ text: String) -> String? {
-        guard !text.isEmpty, !text.unicodeScalars.contains(where: { (0xF700 ... 0xF8FF).contains($0.value) }) else { return nil }
+        guard !text.isEmpty, !text.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F || (0xF700 ... 0xF8FF).contains($0.value) }) else {
+            return nil
+        }
         return text
     }
 

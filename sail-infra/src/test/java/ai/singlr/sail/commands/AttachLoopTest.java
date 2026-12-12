@@ -108,6 +108,32 @@ class AttachLoopTest {
     }
   }
 
+  /**
+   * The person's terminal is shown the modes the program set and a replay's restore of them: each
+   * replay starts by taking them off, so the Kitty flags are never pushed twice, and leaving takes
+   * them off again, so the shell it returns to gets no bracketed paste and no Kitty keys.
+   */
+  @Test
+  void aReplayAndTheWayOutTakeOffTheModesThePersonsTerminalWasShown() throws Exception {
+    var modes = "\u001b[?2004h\u001b[>1u";
+    var off = "\u001b[<1u\u001b[?2004l";
+    var frames = new ByteArrayOutputStream();
+    var sink = java.nio.channels.Channels.newChannel(frames);
+    PtyWire.write(sink, new PtyMessage.ReplayBegin(true));
+    PtyWire.write(sink, new PtyMessage.Output(-1, (modes + "a").getBytes(StandardCharsets.UTF_8)));
+    PtyWire.write(sink, new PtyMessage.ReplayEnd());
+    PtyWire.write(sink, new PtyMessage.ReplayBegin(true));
+    PtyWire.write(sink, new PtyMessage.Output(-1, modes.getBytes(StandardCharsets.UTF_8)));
+    PtyWire.write(sink, new PtyMessage.Output(-1, "b".getBytes(StandardCharsets.UTF_8)));
+    PtyWire.write(sink, new PtyMessage.ReplayEnd());
+    PtyWire.write(sink, new PtyMessage.SessionEnded("exited(0)"));
+    var stdout = new ByteArrayOutputStream();
+
+    AttachLoop.run(new ScriptedChannel(frames.toByteArray()), new PipedInputStream(), stdout);
+
+    assertEquals(modes + "a" + off + modes + "b" + off, stdout.toString(StandardCharsets.UTF_8));
+  }
+
   @Test
   void aHostsRefusalIsNarratedAsItsReaderTypesTheFix() throws Exception {
     var frames = new ByteArrayOutputStream();

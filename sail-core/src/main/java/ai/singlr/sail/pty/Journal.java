@@ -27,6 +27,9 @@ public interface Journal extends AutoCloseable {
   /** The newest at-most-{@code maxBytes} of history, starting at a safe boundary when one fits. */
   Tail tail(int maxBytes) throws IOException;
 
+  /** Everything the history holds, from its oldest byte, safe or not. */
+  Tail window() throws IOException;
+
   /** The fixed capacity of the history window. */
   long capacity();
 

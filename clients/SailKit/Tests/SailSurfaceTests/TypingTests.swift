@@ -48,6 +48,59 @@ import Testing
         #expect(Typing.inserted("ü").map { screen.encode($0) } == Array("ü".utf8))
     }
 
+    /// Return, Tab, Escape and Delete type no text, so a modifier held on one is sent, never used
+    /// up typing it: Shift-Return is `CSI 13;2u` under each Kitty flag (agents read it as a new
+    /// line, where `\r` sends the prompt), and each chord is what the protocol the program asked
+    /// for makes of it. With neither protocol asked, and under modifyOtherKeys, every chord is sent
+    /// byte for byte as it was before Return lost its text: libghostty's legacy encoding sends a
+    /// modified Return or Escape as `CSI 27;…~` whatever text it is given.
+    @Test func aModifierOnAKeyThatTypesNoTextIsSentInEveryProtocol() throws {
+        let chords: [(String, MacKeyEvent)] = [
+            ("Shift-Return", MacKeyEvent(keyCode: 0x24, modifierFlags: shift | 0x02, characters: "\r", charactersWithoutControl: "\r", unmodified: "\r")),
+            ("Shift-Tab", MacKeyEvent(keyCode: 0x30, modifierFlags: shift | 0x02, characters: "\u{19}", charactersWithoutControl: "\u{19}", unmodified: "\t")),
+            ("Ctrl-Return", MacKeyEvent(keyCode: 0x24, modifierFlags: control | 0x01, characters: "\r", charactersWithoutControl: "\r", unmodified: "\r")),
+            ("Alt-Return", MacKeyEvent(keyCode: 0x24, modifierFlags: option | 0x20, characters: "\r", charactersWithoutControl: "\r", unmodified: "\r")),
+            ("Shift-Escape", MacKeyEvent(keyCode: 0x35, modifierFlags: shift | 0x02, characters: "\u{1b}", charactersWithoutControl: "\u{1b}", unmodified: "\u{1b}")),
+            ("Shift-Delete", MacKeyEvent(keyCode: 0x33, modifierFlags: shift | 0x02, characters: "\u{7f}", charactersWithoutControl: "\u{7f}", unmodified: "\u{7f}")),
+        ]
+        let kitty = { (code: Int, modifier: Int) in "\u{1b}[\(code);\(modifier)u" }
+        let protocols: [(String, [String])] = [
+            ("", ["\u{1b}[27;2;13~", "\u{1b}[Z", "\u{1b}[27;5;13~", "\u{1b}\r", "\u{1b}[27;2;27~", "\u{7f}"]),
+            ("\u{1b}[>4;2m", ["\u{1b}[27;2;13~", "\u{1b}[27;2;9~", "\u{1b}[27;5;13~", "\u{1b}[27;3;13~", "\u{1b}[27;2;27~", "\u{1b}[27;2;127~"]),
+        ] + [1, 2, 4, 8, 16].map { flags in
+            ("\u{1b}[>\(flags)u", [kitty(13, 2), kitty(9, 2), kitty(13, 5), kitty(13, 3), kitty(27, 2), kitty(127, 2)])
+        }
+        for (asked, expected) in protocols {
+            let screen = try screen(20, 2).fed(asked)
+            for ((name, chord), sent) in zip(chords, expected) {
+                let inputs = Typing.inputs(for: chord, committed: [], composedBefore: false, composingNow: false)
+                #expect(bytes(inputs, on: screen) == Array(sent.utf8), "\(name) after \(asked.debugDescription)")
+            }
+        }
+    }
+
+    /// The keypad's Enter (whose character is ETX) and Ctrl-Delete type no text either, and are sent
+    /// as before: Return and Ctrl-H to a program that asked for neither protocol, the keypad's own
+    /// key and Delete with Ctrl to one that asked for Kitty's.
+    @Test func theKeypadsEnterAndCtrlDeleteAreTheirKeys() throws {
+        let chords: [(String, MacKeyEvent)] = [
+            ("Enter", MacKeyEvent(keyCode: 0x4C, characters: "\u{3}", charactersWithoutControl: "\u{3}", unmodified: "\u{3}")),
+            ("Shift-Enter", MacKeyEvent(keyCode: 0x4C, modifierFlags: shift | 0x02, characters: "\u{3}", charactersWithoutControl: "\u{3}", unmodified: "\u{3}")),
+            ("Ctrl-Delete", MacKeyEvent(keyCode: 0x33, modifierFlags: control | 0x01, characters: "\u{7f}", charactersWithoutControl: "\u{7f}", unmodified: "\u{7f}")),
+        ]
+        let kitty = ["\u{1b}[57414u", "\u{1b}[57414;2u", "\u{1b}[127;5u"]
+        let protocols: [(String, [String])] = [
+            ("", ["\r", "\r", "\u{8}"]), ("\u{1b}[>4;2m", ["\r", "\r", "\u{8}"]), ("\u{1b}[>1u", kitty), ("\u{1b}[>8u", kitty),
+        ]
+        for (asked, expected) in protocols {
+            let screen = try screen(20, 2).fed(asked)
+            for ((name, chord), sent) in zip(chords, expected) {
+                let inputs = Typing.inputs(for: chord, committed: [], composedBefore: false, composingNow: false)
+                #expect(bytes(inputs, on: screen) == Array(sent.utf8), "\(name) after \(asked.debugDescription)")
+            }
+        }
+    }
+
     @Test func typedTextKeepsItsKeyAndWhatTheLayoutUsedUp() throws {
         let shifted = MacKeyEvent(keyCode: 0x00, modifierFlags: shift | 0x02, characters: "A", charactersWithoutControl: "A", unmodified: "a")
         let input = try #require(Typing.inputs(for: shifted, committed: ["A"], composedBefore: false, composingNow: false).first)

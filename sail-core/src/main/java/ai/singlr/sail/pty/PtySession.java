@@ -45,9 +45,11 @@ import java.util.concurrent.atomic.AtomicLong;
  * foreign write or growing the host heap. Attach answers with the pty's live geometry ({@code
  * Resized}), the journal tail bracketed by {@code ReplayBegin}/{@code ReplayEnd}, then who holds
  * the write token ({@code WriterChanged}) — so the replay is parsed in the geometry that produced
- * it and an observer knows it is one — and streams from there. When the child exits — or a pty or
- * journal failure ends it — every subscriber hears {@code SessionEnded} and the corpse stays
- * readable until the host reaps it.
+ * it and an observer knows it is one — and streams from there. The tail is preceded by the input
+ * modes in force where it starts ({@link TermModes}), which the client's reset before a replay
+ * would otherwise lose with the bytes that set them. When the child exits — or a pty or journal
+ * failure ends it — every subscriber hears {@code SessionEnded} and the corpse stays readable until
+ * the host reaps it.
  *
  * <p>A session outlives its host. At creation the master is pushed into systemd's descriptor store
  * ({@link SdNotify}) and a {@link SessionMeta} sidecar is kept current beside the ring; a host that
@@ -310,6 +312,7 @@ public final class PtySession implements AutoCloseable {
   private final String hostVersion;
   private final long createdAtMillis;
   private final TermBoundary boundary = new TermBoundary();
+  private final TermModes modes;
 
   /**
    * Whether {@link #boundary} reflects the stream exactly. Always for a session born here; for a
@@ -400,6 +403,7 @@ public final class PtySession implements AutoCloseable {
     this.cols = cols;
     this.rows = rows;
     this.replayMax = (int) Math.min(journal.capacity(), Integer.MAX_VALUE);
+    this.modes = new TermModes(journal.capacity());
   }
 
   /**
@@ -607,7 +611,7 @@ public final class PtySession implements AutoCloseable {
     session.writerFde = meta.writerFde();
     session.subscriberIds.set(Math.max(0, meta.writerId()));
     session.everAttached = meta.everAttached();
-    session.rebuildBoundary();
+    session.rebuildTrackers();
     child.exited().thenRun(pty::endOnceDrained);
     session.startThreads();
     return session;
@@ -628,8 +632,16 @@ public final class PtySession implements AutoCloseable {
         .orElse(true);
   }
 
-  private void rebuildBoundary() {
+  /**
+   * Rebuilds the boundary and the input modes from the ring a predecessor wrote. The modes are read
+   * from all the ring holds, its oldest byte on, safe or not: a sequence cut at its start reads as
+   * text, as it does to a client. Those set before the ring's oldest byte are not in it, so they
+   * are taken for a fresh terminal's.
+   */
+  private void rebuildTrackers() {
     try {
+      var window = journal.window();
+      modes.feed(window.startOffset(), window.bytes(), window.bytes().length);
       var retained = journal.tail((int) Math.min(Integer.MAX_VALUE, journal.capacity()));
       boundaryKnown = retained.safe() || retained.startOffset() == 0;
       if (boundaryKnown) {
@@ -735,8 +747,10 @@ public final class PtySession implements AutoCloseable {
           break;
         }
         synchronized (fanout) {
+          var at = journal.totalWritten();
           journal.append(buf, n);
           boundary.feed(buf, n);
+          modes.feed(at, buf, n);
           if (boundaryKnown && boundary.atSafeLineStart()) {
             journal.markSafe();
           }
@@ -833,9 +847,11 @@ public final class PtySession implements AutoCloseable {
   }
 
   /**
-   * At most {@code maxBytes} of history as a bracketed replay: {@code ReplayBegin}, then the tail
-   * in {@code Output} frames of at most {@link #REPLAY_CHUNK} bytes each, then {@code ReplayEnd}.
-   * The wire refuses frames over 1 MiB, so a wide replay must cross as a run of frames; a client
+   * At most {@code maxBytes} of history as a bracketed replay: {@code ReplayBegin}, an {@code
+   * Output} frame that restores the input modes in force where the tail starts when they are not a
+   * fresh terminal's (a tail from the stream's first byte needs none), then the tail in {@code
+   * Output} frames of at most {@link #REPLAY_CHUNK} bytes each, then {@code ReplayEnd}. The wire
+   * refuses frames over 1 MiB, so a wide replay must cross as a run of frames; a client
    * concatenates {@code Output} frames regardless, so the bracket is all it sees. Attach replays
    * the whole ring ({@link #replayMax}); a resync replays only a recent {@link #RESYNC_TAIL} tail.
    */
@@ -843,6 +859,10 @@ public final class PtySession implements AutoCloseable {
     var tail = journal.tail(maxBytes);
     var messages = new java.util.ArrayList<PtyMessage>();
     messages.add(new PtyMessage.ReplayBegin(tail.safe()));
+    var restore = modes.restore(tail.startOffset());
+    if (restore.length > 0) {
+      messages.add(new PtyMessage.Output(lastInputSeq.get(), restore));
+    }
     var bytes = tail.bytes();
     for (var offset = 0; offset < bytes.length; offset += REPLAY_CHUNK) {
       var chunk =

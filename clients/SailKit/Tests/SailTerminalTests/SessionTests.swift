@@ -1,6 +1,7 @@
 import Foundation
 import SailAPI
 import SailKitTestSupport
+import SailSurface
 @testable import SailTerminal
 import SailTerminalWire
 import SailVT
@@ -154,6 +155,30 @@ import Testing
         try peer.send([.replayBegin(safe: true), output("\u{1b}[?1004hafter"), .replayEnd])
         #expect(try await peer.read() == .input(sequence: 1, bytes: Array("\u{1b}[O".utf8)))
         #expect(try session.screen.text() == "after")
+        session.close()
+        _ = host
+    }
+
+    /// A reattach to a program that set bracketed paste and pushed its Kitty keyboard flags before
+    /// the host's journal let go of them, answered with the frames the host sends then (its
+    /// `PtySessionTest` records them): the replay starts the screen again from nothing and its
+    /// first bytes restore both, so a paste is bracketed without asking and Shift-Return is still
+    /// `CSI 13;2u`.
+    @Test func aReattachAfterTheJournalLetGoOfTheProgramsModesKeepsThem() async throws {
+        let (host, session, peer, watch) = try await attachedLocally()
+        try peer.send(output("\u{1b}[?2004h\u{1b}[>1u"))
+        try await watch.until("took the modes") { session.screen.paste("a\nb") != .needsConfirmation }
+        peer.close()
+        let again = try await host.accept()
+        try await again.welcome()
+        #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false))
+        try again.send(.accepted)
+        try again.send(raw: Goldens.frames("replay/modes-restored.json").flatMap(\.wire))
+        try await watch.until("replayed") { session.replays == 2 }
+        #expect(session.screen.paste("a\nb") == .send(Array("\u{1b}[200~a\nb\u{1b}[201~".utf8)))
+        let shiftReturn = MacKeyEvent(keyCode: 0x24, modifierFlags: 1 << 17 | 0x02, characters: "\r", charactersWithoutControl: "\r", unmodified: "\r")
+        let keys = Typing.inputs(for: shiftReturn, committed: [], composedBefore: false, composingNow: false)
+        #expect(keys.flatMap { session.screen.encode($0) } == Array("\u{1b}[13;2u".utf8))
         session.close()
         _ = host
     }

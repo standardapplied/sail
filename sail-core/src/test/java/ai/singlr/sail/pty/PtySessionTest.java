@@ -11,18 +11,27 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.access.baseline.GoldenFiles;
+import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.Child;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;
 import java.lang.foreign.ValueLayout;
+import java.nio.channels.Channels;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
@@ -166,6 +175,11 @@ class PtySessionTest {
     @Override
     public Tail tail(int maxBytes) {
       return new Tail(0, true, new byte[0]);
+    }
+
+    @Override
+    public Tail window() {
+      return tail(0);
     }
 
     @Override
@@ -1210,6 +1224,119 @@ class PtySessionTest {
     }
   }
 
+  /**
+   * A program sets bracketed paste and pushes its Kitty keyboard flags once, then writes enough to
+   * wrap the ring: an attach while the ring still holds its first byte replays them as they came,
+   * and one after they were let go hears them restored right after {@code ReplayBegin}. The late
+   * attach's frames are written where the kit's tests read them ({@code replay/}), which feed them
+   * to a client as a reattach.
+   */
+  @Test
+  void aReplayAfterTheRingLetGoOfTheModesAProgramSetStartsByRestoringThem() throws Exception {
+    var modes = "\u001b[?2004h\u001b[>1u";
+    var capacity = 1024;
+    try (var session =
+        session(
+            "printf '\\033[?2004h\\033[>1uREADY'; read a; head -c 4000 /dev/zero | tr '\\0' x;"
+                + " printf DONE; read b",
+            PtyEvents.NONE,
+            capacity)) {
+      var writer = new Collector();
+      var writerId = session.attach(writer, true, "uday");
+      writer.awaitOutput("READY");
+      assertEquals(
+          wires(
+              new PtyMessage.ReplayBegin(true),
+              new PtyMessage.Output(-1, (modes + "READY").getBytes(StandardCharsets.UTF_8)),
+              new PtyMessage.ReplayEnd()),
+          wires(replayOf(session).toArray(PtyMessage[]::new)),
+          "a ring that holds the stream's first byte needs nothing restored");
+
+      session.input(writerId, 1, "\n".getBytes(StandardCharsets.UTF_8));
+      writer.awaitOutput("DONE");
+      var late = new Collector();
+      session.attach(late, false, "uday");
+      late.awaitFrame(PtyMessage.WriterChanged.class);
+      var frames = late.messages.toArray(PtyMessage[]::new);
+      assertEquals(
+          wires(
+              new PtyMessage.Resized(80, 24),
+              new PtyMessage.ReplayBegin(false),
+              new PtyMessage.Output(1, modes.getBytes(StandardCharsets.UTF_8)),
+              new PtyMessage.Output(
+                  1, ("x".repeat(capacity - 4) + "DONE").getBytes(StandardCharsets.UTF_8)),
+              new PtyMessage.ReplayEnd(),
+              new PtyMessage.WriterChanged("uday", false)),
+          wires(frames));
+      var golden =
+          Arrays.stream(frames)
+              .map(
+                  frame ->
+                      new TreeMap<>(
+                          Map.of(
+                              "name",
+                              frame.getClass().getSimpleName(),
+                              "hex",
+                              wires(frame).getFirst())))
+              .toList();
+      GoldenFiles.check(
+          Path.of("..", "clients", "SailKit", "Tests", "Goldens", "replay"),
+          new TreeMap<>(
+              Map.of(
+                  "modes-restored.json",
+                  YamlUtil.dumpJsonPretty(Map.of("frames", golden)) + "\n")));
+    }
+  }
+
+  /**
+   * A host restarted in place reads the modes from all its ring holds, though the ring starts at no
+   * safe boundary, so a replay after they too have been let go still restores them.
+   */
+  @Test
+  void aResumedSessionRestoresTheModesItsWrappedUnsafeRingHeld() throws Exception {
+    var files = SessionFiles.in(dir, "wrapped");
+    var modes = "\u001b[?2004h\u001b[>1u";
+    var journal = ringWith(files, 64, "x".repeat(100) + modes + "y".repeat(20));
+    var session =
+        resumed(files, journal, "head -c 100 /dev/zero | tr '\\0' z; printf END; read a", false);
+    try {
+      var writer = new Collector();
+      session.attach(writer, true, "uday");
+      writer.awaitOutput("END");
+      var replay = replayOf(session);
+      assertEquals(
+          wires(new PtyMessage.Output(-1, modes.getBytes(StandardCharsets.UTF_8))),
+          wires(replay.get(1)),
+          "the replay after ReplayBegin starts by restoring them: " + replay);
+    } finally {
+      session.close();
+    }
+  }
+
+  /** The replay an observer that attaches now is sent, without its geometry and writer. */
+  private static List<PtyMessage> replayOf(PtySession session) throws Exception {
+    var observer = new Collector();
+    session.attach(observer, false, "uday");
+    observer.awaitFrame(PtyMessage.WriterChanged.class);
+    var frames = List.copyOf(observer.messages);
+    return frames.subList(1, frames.size() - 1);
+  }
+
+  /** Each message as {@link PtyWire} writes it, in hex: what a client reads. */
+  private static List<String> wires(PtyMessage... messages) {
+    var hex = new ArrayList<String>();
+    for (var message : messages) {
+      var out = new ByteArrayOutputStream();
+      try {
+        PtyWire.write(Channels.newChannel(out), message);
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+      hex.add(HexFormat.of().formatHex(out.toByteArray()));
+    }
+    return hex;
+  }
+
   @Test
   void onlyTheTokenHolderWritesAndTakeoverIsExplicitAndAnnounced() throws Exception {
     try (var session = session("read a; echo done:$a")) {
@@ -1676,7 +1803,9 @@ class PtySessionTest {
         PtySession.start(
             origin("longline", "uday", "acme"),
             PtyEvents.NONE,
-            sh("read _; head -c 400000 /dev/zero | tr '\\0' x; printf BURST-END; echo; read _"),
+            sh(
+                "printf '\\033[?2004h\\033[>1u'; read _; head -c 400000 /dev/zero | tr '\\0' x;"
+                    + " printf BURST-END; echo; read _"),
             Map.of("TERM", "dumb"),
             Path.of("/tmp"),
             dir.resolve("longline.ring"),
@@ -1707,6 +1836,19 @@ class PtySessionTest {
           text.length() > 200_000,
           "the resync replays the window, not the empty tail after the line's end: "
               + text.length());
+      var messages = List.copyOf(client.messages);
+      var resync = messages.subList(messages.indexOf(new PtyMessage.Continued()), messages.size());
+      assertEquals(
+          wires(
+              new PtyMessage.Output(1, "\u001b[?2004h\u001b[>1u".getBytes(StandardCharsets.UTF_8))),
+          wires(
+              resync.get(
+                  resync.stream()
+                          .map(PtyMessage::getClass)
+                          .toList()
+                          .indexOf(PtyMessage.ReplayBegin.class)
+                      + 1)),
+          "a resync's tail starts after the modes the program set, so it restores them first");
     } finally {
       session.close();
     }

@@ -211,6 +211,16 @@ public final class RingJournal implements Journal {
         break;
       }
     }
+    return new Journal.Tail(from, safe, read(from));
+  }
+
+  @Override
+  public Journal.Tail window() throws IOException {
+    var from = windowStart();
+    return new Journal.Tail(from, false, read(from));
+  }
+
+  private byte[] read(long from) throws IOException {
     var length = (int) (totalWritten - from);
     var bytes = new byte[length];
     var read = 0;
@@ -221,7 +231,7 @@ public final class RingJournal implements Journal {
       channel.read(slice, HEADER_BYTES + position);
       read += chunk;
     }
-    return new Journal.Tail(from, safe, bytes);
+    return bytes;
   }
 
   @Override

@@ -1,0 +1,172 @@
+[
+  {
+    "leave": "\u001b[<1u\u001b[?2004l",
+    "restore": "\u001b[?2004h\u001b[>1u",
+    "stream": "\u001b[?2004h\u001b[>1u"
+  },
+  {
+    "leave": "\u001b[?1;66;1004;1000;1006l",
+    "restore": "\u001b[?1;66;1004;1000;1006h",
+    "stream": "\u001b[?1000;1006h\u001b[?1004h\u001b[?1h\u001b="
+  },
+  {
+    "leave": "\u001b[?1000;1006l",
+    "restore": "\u001b[?1000;1006h",
+    "stream": "\u001b[?1002h\u001b[?1000h\u001b[?1015h\u001b[?1006h"
+  },
+  {
+    "leave": "",
+    "restore": "",
+    "stream": "\u001b[?1003h\u001b[?1000l\u001b[?1006h\u001b[?1005l"
+  },
+  {
+    "leave": "\u001b[?2031;2048l\u001b[?1007h",
+    "restore": "\u001b[?2031;2048h\u001b[?1007l",
+    "stream": "\u001b[?1007l\u001b[?2031h\u001b[?2048h"
+  },
+  {
+    "leave": "\u001b[>4m",
+    "restore": "\u001b[>4;2m",
+    "stream": "\u001b[>4;2m"
+  },
+  {
+    "leave": "\u001b[?1l",
+    "restore": "\u001b[?1h",
+    "stream": "\u001b[>4;2m\u001b[?66h\u001b[!p\u001b[?1h"
+  },
+  {
+    "leave": "",
+    "restore": "",
+    "stream": "\u001b[>4;2m\u001b[>1;2m"
+  },
+  {
+    "leave": "",
+    "restore": "",
+    "stream": "\u001b[>4;2m\u001b[>4n"
+  },
+  {
+    "leave": "\u001b[<1u\u001b[?1049l\u001b[<1u",
+    "restore": "\u001b[>1u\u001b[?1049h\u001b[>7u",
+    "stream": "\u001b[>1u\u001b[?1049h\u001b[>5u\u001b[=2;2u"
+  },
+  {
+    "leave": "\u001b[?47h\u001b[<1u\u001b[?47l\u001b[<1u",
+    "restore": "\u001b[>1u\u001b[?47h\u001b[>5u\u001b[?47l",
+    "stream": "\u001b[>1u\u001b[?1049h\u001b[>5u\u001b[?1049l"
+  },
+  {
+    "leave": "\u001b[<6u",
+    "restore": "\u001b[>2u\u001b[>3u\u001b[>4u\u001b[>5u\u001b[>6u\u001b[>7u",
+    "stream": "\u001b[>1u\u001b[>2u\u001b[>3u\u001b[>4u\u001b[>5u\u001b[>6u\u001b[>7u\u001b[>8u\u001b[>9u\u001b[<2u"
+  },
+  {
+    "leave": "\u001b[<1u",
+    "restore": "\u001b[>1u",
+    "stream": "\u001b[>3u\u001b[>2u\u001b[<8u\u001b[>1u"
+  },
+  {
+    "leave": "\u001b[<1u",
+    "restore": "\u001b[>2u",
+    "stream": "\u001b[>3u\u001b[=99u\u001b[>99u\u001b[=1;3u\u001b[=1;4u\u001b[=1;0u\u001b[<0u"
+  },
+  {
+    "leave": "\u001b[<4u",
+    "restore": "\u001b[>3u\u001b[>1u\u001b[>0u\u001b[>0u",
+    "stream": "\u001b[>3u\u001b[>4u\u001b[>5;u\u001b[<1;5u\u001b[=;2u\u001b[=1;1;5u\u001b[>2;5u\u001b[>99;1u"
+  },
+  {
+    "leave": "",
+    "restore": "",
+    "stream": "\u001b[>3u\u001b[>4u\u001b[<3;u"
+  },
+  {
+    "leave": "\u001b[<1u",
+    "restore": "\u001b[>7u",
+    "stream": "\u001b[=5u\u001b[=2;2u"
+  },
+  {
+    "leave": "\u001b[?1l",
+    "restore": "\u001b[?1h",
+    "stream": "\u001b[?2004h\u001b[>1u\u001bc\u001b[?1h"
+  },
+  {
+    "leave": "\u001b[?47l\u001b[?2004l",
+    "restore": "\u001b[?2004h\u001b[?47h",
+    "stream": "\u001b]0;title\u0007\u001b[?2004h\u001bP+q\u001b\\\u001b[?1:2h\u001b[?1004\u0018h\u001b[?47h"
+  },
+  {
+    "leave": "\u001b[<1u",
+    "restore": "\u001b[>2u",
+    "stream": "\u001b[?1049h\u001b[?47l\u001b[>2u"
+  },
+  {
+    "leave": "\u001b[?1;1004;2004l",
+    "restore": "\u001b[?1;1004;2004h",
+    "stream": "\u001b[?1;;2004h\u001b[?20\u001b[?1004h\u001b(B\u001b[4h\u001b[ q"
+  },
+  {
+    "leave": "\u001b[?1004;2004l",
+    "restore": "\u001b[?1004;2004h",
+    "stream": "\u001b[?2004éh\u001b[?1004h"
+  },
+  {
+    "leave": "",
+    "restore": "",
+    "stream": "\u001b[?2004h\u001béc"
+  },
+  {
+    "leave": "\u001b[?1;2004l",
+    "restore": "\u001b[?1;2004h",
+    "stream": "\u001b[?1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;2004h"
+  },
+  {
+    "leave": "",
+    "restore": "",
+    "stream": "\u001b[?2004h\u001b\u0007c"
+  },
+  {
+    "leave": "",
+    "restore": "",
+    "stream": "\u001b[?1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;2004h"
+  },
+  {
+    "leave": "\u001b[?1004l",
+    "restore": "\u001b[?1004h",
+    "stream": "\u001b[2004?h\u001b[?1004h"
+  },
+  {
+    "leave": "",
+    "restore": "",
+    "stream": "\u001b[?2004h\u001b\u007fc"
+  },
+  {
+    "leave": "\u001b[?2004l",
+    "restore": "\u001b[?2004h",
+    "stream": "\u001b[?2004h\u001b(\u007fc"
+  },
+  {
+    "leave": "\u001b[?2004l",
+    "restore": "\u001b[?2004h",
+    "stream": "\u001b]0;\u001b[?2004h\u0007"
+  },
+  {
+    "leave": "",
+    "restore": "",
+    "stream": "\u001b]0;[?1004h\u0007\u001bP$q[?1h\u001b\\"
+  },
+  {
+    "leave": "\u001b[?1004l",
+    "restore": "\u001b[?1004h",
+    "stream": "\u001bP1$r\u001b[?1004h\u001b\\"
+  },
+  {
+    "leave": "\u001b[<1u",
+    "restore": "\u001b[>1u",
+    "stream": "\u001b_G\u001b[>1u\u001b\\"
+  },
+  {
+    "leave": "",
+    "restore": "",
+    "stream": "\u001b[>q\u001b[?u\u001b[>c\u001b[<1q\u001b[=1q\u001b[?1$p"
+  }
+]
