@@ -1,15 +1,33 @@
 import AppKit
 import SailLook
 
-/// A channel's header bar over its threads (``ChannelHeaderMeasure``): the channel's `#` and its
-/// name, cut at its end and said whole on hover while it is; at its end New Thread, the screen's one
+/// A view of a channel its header switches between: its threads, or its board.
+public enum ChannelPart: CaseIterable, Equatable, Sendable {
+    case threads, board
+
+    /// What VoiceOver calls the switch.
+    public static let voice = "Channel views"
+
+    public var said: String {
+        switch self {
+        case .threads: "Threads"
+        case .board: "Board"
+        }
+    }
+}
+
+/// A channel's header bar over its views (``ChannelHeaderMeasure``): the channel's `#` and its
+/// name, cut at its end and said whole on hover while it is; after the name, where it is given them,
+/// the switch between the channel's views (``Segments``, as a thread's header switches its parts),
+/// which keeps its width and follows the name; at its end New Thread, the screen's one
 /// primary action, and before it the members button (``MembersButton``); before those, room kept
 /// always for the widest word the connection says (``ChannelConnection``), its word at the room's
 /// end and nothing there while live, so the name ends at the same place whatever the connection
-/// does. A hairline runs along its foot. Narrow, the name is cut; the count and New Thread stay
-/// whole. The bar is laid from its end: New Thread and the members first, then the name, which
-/// keeps at least ``ChannelHeaderMeasure/nameLeast``; the connection's room is given only from what
-/// is left (``Fit``), so nothing overlaps at any width. Placed by arithmetic, mirrored right to left.
+/// does. A hairline runs along its foot. Narrow, the name is cut; the count, the switch and New
+/// Thread stay whole. The bar is laid from its end: New Thread and the members first, then the
+/// switch's room, then the name, which keeps at least ``ChannelHeaderMeasure/nameLeast``; the
+/// connection's room is given only from what is left (``Fit``), so nothing overlaps at any width.
+/// Placed by arithmetic, mirrored right to left.
 @MainActor
 public final class ChannelHeader: NSView {
     public var look: Look {
@@ -22,6 +40,8 @@ public final class ChannelHeader: NSView {
 
     public let members: MembersButton
     public let newThread: SailButton
+    /// The switch between the channel's views; none where it is given fewer than two.
+    package let parts: Segments<ChannelPart>?
     package let sign: Tile
     package let title = NSTextField(labelWithString: "")
     package let word = NSTextField(labelWithString: "")
@@ -29,8 +49,10 @@ public final class ChannelHeader: NSView {
     private let name: String
     private let onNewThread: @MainActor () -> Void
 
+    /// The bar of channel `name`, switching between `parts` with `chosen` chosen, telling `onPart` of a part chosen.
     public init(
-        name: String, members: ChannelMembers, connection: ChannelConnection = .live, look: Look, mono: LabelFont, onNewThread: @escaping @MainActor () -> Void
+        name: String, members: ChannelMembers, connection: ChannelConnection = .live, parts: [ChannelPart] = [], chosen: ChannelPart = .threads, look: Look, mono: LabelFont,
+        onPart: @escaping @MainActor (ChannelPart) -> Void = { _ in }, onNewThread: @escaping @MainActor () -> Void
     ) {
         self.name = name
         self.connection = connection
@@ -40,13 +62,15 @@ public final class ChannelHeader: NSView {
         newThread = SailButton(ChannelWords.newThread, kind: .primary, size: ChannelHeaderMeasure.control, look: look, target: nil, action: nil)
         sign = Tile(ChannelRow.sign, bare: true, look: look, mono: mono)
         spinner = Spinner(look: look)
+        self.parts = parts.count > 1 ? Segments(parts, chosen: chosen, height: ChannelHeaderMeasure.control.height, voice: ChannelPart.voice, look: look, said: \.said) : nil
         super.init(frame: .zero)
+        self.parts?.onChoose = onPart
         newThread.target = self
         newThread.action = #selector(pressNewThread(_:))
         title.lineBreakMode = .byTruncatingTail
         title.maximumNumberOfLines = 1
         title.tipWhenCut(name)
-        for view: NSView in [sign, title, spinner, word, self.members.button, newThread] {
+        for view: NSView in [sign, title, self.parts, spinner, word, self.members.button, newThread].compactMap(\.self) {
             addSubview(view)
         }
         repaint()
@@ -85,6 +109,7 @@ public final class ChannelHeader: NSView {
         word.attributedStringValue = Self.said(connection, look: look) ?? NSAttributedString()
         spinner.look = look
         sign.look = look
+        parts?.look = look
         members.look = look
         newThread.look = look
         needsLayout = true
@@ -112,9 +137,10 @@ public final class ChannelHeader: NSView {
         case kept, word, mark, onHover
     }
 
-    /// Where its parts stand from the leading edge: the sign, the name's room, the connection's
-    /// room, the two buttons' boxes, each centred in the bar, and how the connection is said.
-    package var arrangement: (sign: NSRect, title: NSRect, room: NSRect, members: NSRect, newThread: NSRect, fit: Fit) {
+    /// Where its parts stand from the leading edge: the sign, the name's room, the switch, the
+    /// connection's room, the two buttons' boxes, each centred in the bar, and how the connection is
+    /// said.
+    package var arrangement: (sign: NSRect, title: NSRect, parts: NSRect, room: NSRect, members: NSRect, newThread: NSRect, fit: Fit) {
         let width = Double(bounds.width), height = Double(bounds.height)
         func box(_ wide: Double, endingAt end: Double, tall: Double) -> NSRect {
             NSRect(x: end - wide, y: ((height - tall) / 2).rounded(.down), width: wide, height: tall)
@@ -124,11 +150,14 @@ public final class ChannelHeader: NSView {
         let counted = box(Double(members.button.intrinsicContentSize.width), endingAt: Double(made.minX) - gap, tall: control)
         let sign = box(ChannelHeaderMeasure.sign, endingAt: ChannelHeaderMeasure.leading + ChannelHeaderMeasure.sign, tall: ChannelHeaderMeasure.sign)
         let start = Double(sign.maxX) + ChannelHeaderMeasure.signGap, end = Double(counted.minX) - gap
-        let (fit, wide) = Self.fit(connection, spare: end - start - ChannelHeaderMeasure.nameLeast - gap, word: Self.fitting(word).width)
+        let switched = parts.map { Double($0.fittingSize.width) + gap } ?? 0
+        let (fit, wide) = Self.fit(connection, spare: end - start - ChannelHeaderMeasure.nameLeast - switched - gap, word: Self.fitting(word).width)
         let room = box(wide, endingAt: end, tall: ChannelHeaderMeasure.word.lineHeight)
-        let named = wide > 0 ? Double(room.minX) - gap : end
+        let named = (wide > 0 ? Double(room.minX) - gap : end) - switched
         let title = box(max(0, named - start), endingAt: max(start, named), tall: Self.fitting(self.title).height)
-        return (sign, title, room, counted, made, fit)
+        let after = start + min(Double(title.width), Self.fitting(self.title).width) + gap
+        let parts = self.parts.map { box(Double($0.fittingSize.width), endingAt: after + Double($0.fittingSize.width), tall: ChannelHeaderMeasure.control.height) } ?? .zero
+        return (sign, title, parts, room, counted, made, fit)
     }
 
     /// How `connection` is said with `spare` beside the name's least, its word `word` wide, and
@@ -157,25 +186,26 @@ public final class ChannelHeader: NSView {
     override public func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let parts = arrangement
-        sign.frame = reading(parts.sign)
-        let named = min(Double(parts.title.width), Self.fitting(title).width)
-        title.frame = reading(NSRect(x: Double(parts.title.minX), y: Double(parts.title.minY), width: named, height: Double(parts.title.height)))
-        let said = connection.said, worded = said != nil && [.kept, .word].contains(parts.fit)
-        let wide = worded ? Self.fitting(word).width : 0, room = parts.room
+        let laid = arrangement
+        sign.frame = reading(laid.sign)
+        let named = min(Double(laid.title.width), Self.fitting(title).width)
+        title.frame = reading(NSRect(x: Double(laid.title.minX), y: Double(laid.title.minY), width: named, height: Double(laid.title.height)))
+        let said = connection.said, worded = said != nil && [.kept, .word].contains(laid.fit)
+        let wide = worded ? Self.fitting(word).width : 0, room = laid.room
         word.isHidden = !worded
         word.frame = reading(NSRect(x: Double(room.maxX) - wide, y: Double(room.minY), width: wide, height: Double(room.height)))
         let side = SpinnerRing.size
-        spinner.isHidden = !connection.working || parts.fit == .onHover
+        spinner.isHidden = !connection.working || laid.fit == .onHover
         spinner.frame = reading(NSRect(x: Double(room.maxX) - wide - (worded ? ChannelHeaderMeasure.gap : 0) - side, y: ((Double(bounds.height) - side) / 2).rounded(.down), width: side, height: side))
-        let marked = parts.fit == .mark ? said : nil, hovered = parts.fit == .onHover ? said.map { name + " · " + $0 } : nil
+        let marked = laid.fit == .mark ? said : nil, hovered = laid.fit == .onHover ? said.map { name + " · " + $0 } : nil
         if spinner.tip != marked { spinner.tip = marked }
         if title.tip != (hovered ?? name) || (title.tooltip?.onlyWhenCut == true) == (hovered != nil) {
             if let hovered { title.tip = hovered } else { title.tipWhenCut(name) }
             title.tooltip?.onlyWhenCut = hovered == nil
         }
-        members.button.frame = members.button.frame(forAlignmentRect: reading(parts.members))
-        newThread.frame = newThread.frame(forAlignmentRect: reading(parts.newThread))
+        parts?.frame = reading(laid.parts)
+        members.button.frame = members.button.frame(forAlignmentRect: reading(laid.members))
+        newThread.frame = newThread.frame(forAlignmentRect: reading(laid.newThread))
     }
 
     override public func draw(_: NSRect) {

@@ -5,15 +5,22 @@ import SailLook
 import SailSession
 
 /// The Channels section, live from the app's ``SessionStore``: the sidebar of the person's channels
-/// and This Mac (``ChannelsSidebar``), the chosen channel's threads under its header
-/// (``ThreadsPane``), and beside them the thread chosen (``ThreadPane``), which says to choose one
-/// while none is. The first channel is opened when the section is first shown, then the one chosen
+/// and This Mac (``ChannelsSidebar``), and beside it the chosen channel's header (``ChannelHeader``),
+/// whose room is kept whatever it shows so nothing under it moves, over the channel's view its switch
+/// chose: its threads (``ThreadsPane``) and beside them the thread chosen (``ThreadPane``), which says
+/// to choose one while none is; or its board (``BoardPane``), across both, which the store holds open
+/// only while it shows. Each channel's view is the one chosen for it last this launch, its threads
+/// at first. Clicking a card opens its thread in the threads, where the switch goes back to the
+/// board. A board the store let go (its read refused after a break) is opened again while it shows, its first read then saying
+/// why. The board is let go while the section is hidden or its window closed, and opened again when it shows. The first channel is
+/// opened when the section is first shown, then the one chosen
 /// last this launch. Each part is drawn again only for what touched it: the sidebar for the person
 /// and their channels, the threads for them too and, with the header's members, for the channel's
 /// list, the header's word for the connection (and the sidebar while it shows a channel being
-/// created, which goes once the store no longer asks), the row chosen for the open thread, and the thread
-/// for its own changes (``ThreadPane/changed(_:)``); an agent's words draw its speaking line alone.
-/// New Thread writes a new thread in the thread's place, and opens it once the channel holds it; the row of one not started yet
+/// created, which goes once the store no longer asks), the row chosen for the open thread, the thread
+/// for its own changes (``ThreadPane/changed(_:)``), and the board, while it shows, for its own and
+/// for the names and states its cards say; an agent's words draw its speaking line alone.
+/// New Thread writes a new thread in the thread's place, the threads shown, and opens it once the channel holds it; the row of one not started yet
 /// writes it there again, and offers Ask Again while it may be started, or Discard once it was not;
 /// New Channel, at the sidebar's head, asks for a channel's name (``NewChannelSheet``), and opens the
 /// channel the server made once the person's channels hold it. Add People, at the end of the header's
@@ -36,6 +43,19 @@ public final class ChannelsView: NSView {
         var sidebar = 0, threads = 0, header = 0
     }
 
+    /// What the header says: the channel, its members, how the connection stands, whether New Thread can start one (the store
+    /// still asks the server), and the view shown.
+    package struct Head: Equatable {
+        let id: String
+        let name: String
+        let members: ChannelMembers
+        let connection: ChannelConnection
+        let starts: Bool
+        /// Whether Add People is offered among the members: they are read, and the store still asks the server.
+        let adds: Bool
+        let part: ChannelPart
+    }
+
     /// The store of the person signed in; nil, no one is. The thread open in the store it replaces opens again once this one has
     /// read the person, when they are the same.
     var store: SessionStore? {
@@ -49,6 +69,7 @@ public final class ChannelsView: NSView {
             store?.onChange = { [weak self] changed in self?.changed(changed) }
             pane.clear()
             pane.store = store
+            board.store = store
             changed([.me, .threads, .connection])
         }
     }
@@ -77,9 +98,14 @@ public final class ChannelsView: NSView {
     }
 
     package let sidebar: ChannelsSidebar
+    package private(set) var header: ChannelHeader?
+    private var head: Head?
     package let threads: ThreadsPane
     package let pane: ThreadPane
+    package let board: BoardPane
     package private(set) var draws = Draws()
+    /// The view chosen last this launch for each channel that was not shown its threads.
+    package private(set) var parts: [String: ChannelPart] = [:]
     private let mono: LabelFont, titleFont: TitleFont
     /// The channel chosen last this launch, kept across a store made again for a new sign-in; one
     /// not among the person's channels gives way to their first.
@@ -96,11 +122,14 @@ public final class ChannelsView: NSView {
         sidebar = ChannelsSidebar(look: look, mono: mono)
         threads = ThreadsPane(look: look, mono: mono, titleFont: titleFont)
         pane = ThreadPane(look: look, mono: mono, titleFont: titleFont)
+        board = BoardPane(look: look, mono: mono, titleFont: titleFont)
         super.init(frame: .zero)
         pane.clipsToBounds = true
-        for view in [sidebar, threads, pane] as [NSView] {
+        board.isHidden = true
+        for view in [sidebar, threads, pane, board] as [NSView] {
             addSubview(view)
         }
+        board.onOpen = { [weak self] id in self?.openFromTheBoard(id) }
         sidebar.onChoose = { [weak self] id in
             self?.made = nil
             self?.choose(id)
@@ -129,13 +158,6 @@ public final class ChannelsView: NSView {
                 store.discard(sent)
             }
         }
-        threads.onNewThread = { [weak self] in
-            guard let self, let chosen else { return }
-            pane.compose(in: chosen)
-            store?.closeThread()
-            threads.choose(chosenRow)
-        }
-        threads.onAddPeople = { [weak self] in self?.askAddPeople() }
         threads.onMore = { [weak self] in
             guard let self, let store, let chosen else { return }
             if store.failed[.channel(chosen)] != nil { store.retry(.channel(chosen)) } else { store.more(channel: chosen) }
@@ -171,23 +193,58 @@ public final class ChannelsView: NSView {
         }
     }
 
-    /// Its window becoming key, which the thread is read in; watched only while it is in a window.
+    /// Its window becoming key, which the thread is read in, and closing, which lets the board go; watched only while it is in a
+    /// window.
     package private(set) var keyWatch: (any NSObjectProtocol)?
+    private var closeWatch: (any NSObjectProtocol)?
+    /// Its window was closed and has not been key since: closing a window hides none of its views, so the board is let go here, and
+    /// opened again when the window is key again.
+    private var closed = false
 
     override public func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { ages = nil }
-        keyWatch.map(NotificationCenter.default.removeObserver)
+        for watch in [keyWatch, closeWatch].compactMap(\.self) {
+            NotificationCenter.default.removeObserver(watch)
+        }
         keyWatch = window.map { window in
             NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: nil) { [weak self] _ in
-                MainActor.assumeIsolated { self?.pane.cameIntoSight() }
+                MainActor.assumeIsolated { self?.becameKey() }
+            }
+        }
+        closeWatch = window.map { window in
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.closed = true
+                    self?.store?.closeBoard()
+                }
             }
         }
     }
 
+    /// The window key: what is in sight is read, and the board shown again after the window was closed.
+    private func becameKey() {
+        if closed, !isHiddenOrHasHiddenAncestor {
+            closed = false
+            showThePart()
+        }
+        pane.cameIntoSight()
+    }
+
+    /// The channel's members the board last named its cards' people by: a change of a channel's list touches the board only when it
+    /// changes them, not at every thread's change.
+    private var boardNamed: [Member]?
+
+    /// Whether the board shows: chosen, in a section shown, in a window not closed.
+    private var boardShows: Bool {
+        part == .board && !isHiddenOrHasHiddenAncestor && !closed
+    }
+
+    /// Hidden, the section lets the board go: the store holds it open only while it shows, and showing the section again opens it.
     override public func viewDidHide() {
         super.viewDidHide()
         ages = nil
+        store?.closeBoard()
     }
 
     /// What a change of the store's touched, drawn again. The person's read touches the threads'
@@ -208,8 +265,13 @@ public final class ChannelsView: NSView {
         if !opened, !changed.isDisjoint(with: [.me, .threads, .connection]) { drawThreads() }
         if changed.contains(.thread) { threads.choose(chosenRow) }
         if changed.contains(.threads) { openTheStarted() }
-        if !changed.isDisjoint(with: [.thread, .messages, .spoken, .connection]) || changed.isEmpty && pane.starting != nil { pane.changed(changed) }
+        if !changed.isDisjoint(with: [.thread, .messages, .spoken, .board, .connection]) || changed.isEmpty && pane.starting != nil { pane.changed(changed) }
         if !changed.isDisjoint(with: [.me, .threads, .connection]) { drawHeader() }
+        let named = chosen.flatMap { store?.members[$0] }
+        if boardShows, !changed.isDisjoint(with: [.board, .me, .connection]) || changed.contains(.threads) && named != boardNamed {
+            boardNamed = named
+            if let store, store.asks, store.board == nil { showThePart() } else { board.show() }
+        }
         if let addPeople, !changed.isDisjoint(with: [.me, .threads, .connection]) {
             if addPeople.channel == chosen { addPeople.show() } else { addPeople.withdraw() }
         }
@@ -221,10 +283,62 @@ public final class ChannelsView: NSView {
     private func openTheChosen() -> Bool {
         guard let store, !isHiddenOrHasHiddenAncestor, let channels = store.me?.channels else { return false }
         if !channels.contains(where: { $0.id == chosen }) { chosen = channels.first?.id }
+        showThePart()
         guard let chosen, store.openChannel != chosen else { return false }
         store.open(channel: chosen)
         drawSidebar()
         return true
+    }
+
+    /// The view chosen for the channel shown, its threads at first.
+    package var part: ChannelPart {
+        chosen.flatMap { parts[$0] } ?? .threads
+    }
+
+    /// The chosen channel's view shown: its board held open in the store while it shows, and let go otherwise.
+    private func showThePart() {
+        let onBoard = part == .board
+        threads.isHidden = onBoard
+        pane.isHidden = onBoard
+        board.isHidden = !onBoard
+        board.channel = onBoard ? chosen : nil
+        guard let store else { return }
+        if onBoard, let chosen, store.board?.channel != chosen {
+            store.open(board: chosen)
+        } else if !onBoard, store.board != nil {
+            store.closeBoard()
+        }
+        if onBoard { board.show() }
+    }
+
+    /// The view `part` chosen on the header's switch for the channel shown.
+    private func choose(part: ChannelPart) {
+        guard let chosen, part != self.part else { return }
+        parts[chosen] = part == .threads ? nil : part
+        header?.parts?.chosen = part
+        showThePart()
+        drawHeader()
+        if part == .threads {
+            drawThreads()
+            pane.cameIntoSight()
+        }
+    }
+
+    /// The view `part` chosen as a click on the header's switch chooses it: whether it shows now.
+    package func pick(_ part: ChannelPart) -> Bool {
+        guard let parts = header?.parts, let at = ChannelPart.allCases.firstIndex(of: part), let now = ChannelPart.allCases.firstIndex(of: self.part) else { return false }
+        parts.step(at - now)
+        return self.part == part
+    }
+
+    /// A card of the board clicked: its thread opened, then the threads shown, where the switch goes back to the board; the thread
+    /// shown before is let go first, so it is never seen again on the way and marked read.
+    private func openFromTheBoard(_ id: String) {
+        if store?.openThread != id {
+            pane.clear()
+            store?.open(thread: id)
+        }
+        choose(part: .threads)
     }
 
     /// Channel `id` chosen in the sidebar: opened, unless it is open; the thread shown is let go when another channel is chosen,
@@ -293,12 +407,48 @@ public final class ChannelsView: NSView {
 
     private func drawHeader() {
         draws.header += 1
-        guard let store, let chosen, let me = store.me, let channel = me.channels.first(where: { $0.id == chosen }) else { return threads.show(nil) }
+        guard let store, let chosen, let me = store.me, let channel = me.channels.first(where: { $0.id == chosen }) else { return show(nil) }
         let members = store.members[chosen].map { ChannelMembers($0, me: me.person.id) { store.name(of: $0, in: chosen) ?? SessionStore.someone } } ?? .unknown
-        let head = ThreadsPane.Head(
-            id: chosen, name: channel.name, members: members, connection: ChannelConnection(store.connection), starts: store.asks, adds: store.asks && members.known
+        let head = Head(
+            id: chosen, name: channel.name, members: members, connection: ChannelConnection(store.connection), starts: store.asks, adds: store.asks && members.known, part: part
         )
-        threads.show(head)
+        show(head)
+    }
+
+    /// The header for `head`: made again for another channel, else told only what changed.
+    private func show(_ head: Head?) {
+        guard head != self.head else { return }
+        if head?.id != self.head?.id || head?.name != self.head?.name {
+            header?.removeFromSuperview()
+            header = head.map { head in
+                let made = ChannelHeader(
+                    name: head.name, members: head.members, connection: head.connection, parts: ChannelPart.allCases, chosen: head.part, look: look, mono: mono,
+                    onPart: { [weak self] part in self?.choose(part: part) }, onNewThread: { [weak self] in self?.newThread() }
+                )
+                made.members.onAddPeople = { [weak self] in self?.askAddPeople() }
+                made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+                addSubview(made)
+                return made
+            }
+        } else if let head {
+            header?.members.members = head.members
+            header?.connection = head.connection
+            header?.parts?.chosen = head.part
+            header?.needsLayout = true
+        }
+        header?.newThread.isEnabled = head?.starts == true
+        header?.members.adds = head?.adds == true
+        self.head = head
+        needsLayout = true
+    }
+
+    /// New Thread: a new thread written in the thread's place, the threads shown.
+    private func newThread() {
+        guard let chosen else { return }
+        choose(part: .threads)
+        pane.compose(in: chosen)
+        store?.closeThread()
+        threads.choose(chosenRow)
     }
 
     /// What the threads' place shows: the sign-in the server ended, the person's read failed or
@@ -317,8 +467,10 @@ public final class ChannelsView: NSView {
         addPeople?.sheet.look = look
         addPeople?.people.look = look
         sidebar.look = look
+        header?.look = look
         threads.look = look
         pane.look = look
+        board.look = look
         needsDisplay = true
     }
 
@@ -342,11 +494,12 @@ public final class ChannelsView: NSView {
         super.layout()
         LayoutPasses.ran(in: self)
         let height = Double(bounds.height), widths = Self.columns(Double(bounds.width), sidebar: sidebar.chosenWidth)
-        let frames = [(sidebar as NSView, 0.0, widths.sidebar), (threads, widths.sidebar, widths.threads)]
-        for (view, x, width) in frames {
-            view.frame = reading(NSRect(x: x, y: 0, width: width, height: height))
-        }
-        pane.frame = reading(NSRect(x: widths.sidebar + widths.threads, y: 0, width: widths.rest, height: height))
+        let top = ChannelHeaderMeasure.height, under = max(height - top, 0)
+        sidebar.frame = reading(NSRect(x: 0, y: 0, width: widths.sidebar, height: height))
+        header?.frame = reading(NSRect(x: widths.sidebar, y: 0, width: widths.threads + widths.rest, height: top))
+        threads.frame = reading(NSRect(x: widths.sidebar, y: top, width: widths.threads, height: under))
+        pane.frame = reading(NSRect(x: widths.sidebar + widths.threads, y: top, width: widths.rest, height: under))
+        board.frame = reading(NSRect(x: widths.sidebar, y: top, width: widths.threads + widths.rest, height: under))
     }
 
     /// `rect`, measured from the leading edge, where it stands in the reading direction.

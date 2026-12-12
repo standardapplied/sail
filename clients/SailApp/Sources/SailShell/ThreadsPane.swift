@@ -4,14 +4,13 @@ import SailControls
 import SailLook
 import SailSession
 
-/// A channel's threads: its header (``ChannelHeader``), and under it its threads as two-line rows
+/// A channel's threads, under its header (``ChannelsView`` lays it over the threads and the thread), as two-line rows
 /// (``TwoLineRowCell``), newest activity first, the one open chosen. Before the first are read,
 /// skeleton rows; with none, that there are none; a read that failed, why, with Try Again where
 /// asking again may mend it. While older threads are left to read, a quiet row at the list's end
 /// reads them when chosen; a read of the list that failed with rows held (an older page, or the
-/// first again after a break) is said in that row under them, and choosing it asks again. The
-/// header's room is kept whatever it shows, so nothing under it moves as the list comes, changes
-/// or fails; a hairline runs down its trailing edge, mirrored right to left.
+/// first again after a break) is said in that row under them, and choosing it asks again. A
+/// hairline runs down its trailing edge, mirrored right to left.
 @MainActor
 package final class ThreadsPane: NSView {
     /// What the list shows.
@@ -28,34 +27,19 @@ package final class ThreadsPane: NSView {
         case failed(SailError)
     }
 
-    /// What the header says: the channel, its members, how the connection stands, and whether New Thread can start one (the store
-    /// still asks the server).
-    package struct Head: Equatable {
-        let id: String
-        let name: String
-        let members: ChannelMembers
-        let connection: ChannelConnection
-        let starts: Bool
-        /// Whether Add People is offered among the members: they are read, and the store still asks the server.
-        let adds: Bool
-    }
-
     /// The row at the list's end that reads older threads.
     static let more = "\u{0}more"
     static let older = "Show older threads", readFailed = "Threads could not be read. Try again."
     static let empty = "No threads yet", noChannels = "No channels yet", failed = "Sail can’t list the threads"
 
     /// A thread chosen; the row that reads older threads chosen; Try Again, or Sign In Again where
-    /// the sign-in ended, pressed; New Thread pressed.
+    /// the sign-in ended, pressed.
     var onChoose: @MainActor (ThreadRowFacts.Key) -> Void = { _ in }
     /// What the row of a thread not started offers, pressed: Ask Again for one that may be started, Discard for one that was
     /// not.
     var onOffer: @MainActor (ClientID, ThreadRowFacts.Offer) -> Void = { _, _ in }
     var onMore: @MainActor () -> Void = {}
     var onTryAgain: @MainActor () -> Void = {}
-    var onNewThread: @MainActor () -> Void = {}
-    /// Add People chosen among the members.
-    var onAddPeople: @MainActor () -> Void = {}
 
     var look: Look {
         didSet { relook() }
@@ -64,13 +48,11 @@ package final class ThreadsPane: NSView {
     package let list: SailList
     package let scroll: QuietScrollView
     let skeleton: SkeletonRows
-    package private(set) var header: ChannelHeader?
     /// What the list's place says instead of rows: none, empty, no channels, or a failure.
     package private(set) var state: EmptyState?
     package private(set) var body: Body?
     /// The title of what says why there are no rows, while it shows.
     private var stated: String?
-    private var head: Head?
     package private(set) var drawn: [String: TwoLineRow] = [:]
     /// What each row drawn is of, by the id the list knows it by.
     private var keys: [String: ThreadRowFacts.Key] = [:]
@@ -107,28 +89,6 @@ package final class ThreadsPane: NSView {
 
     override package var isFlipped: Bool {
         true
-    }
-
-    /// The header for `head`: made again for another channel, else told only what changed.
-    func show(_ head: Head?) {
-        guard head != self.head else { return }
-        if head?.id != self.head?.id || head?.name != self.head?.name {
-            header?.removeFromSuperview()
-            header = head.map { head in
-                let made = ChannelHeader(name: head.name, members: head.members, connection: head.connection, look: look, mono: mono) { [weak self] in self?.onNewThread() }
-                made.members.onAddPeople = { [weak self] in self?.onAddPeople() }
-                addSubview(made)
-                return made
-            }
-        } else if let head {
-            header?.members.members = head.members
-            header?.connection = head.connection
-            header?.needsLayout = true
-        }
-        header?.newThread.isEnabled = head?.starts == true
-        header?.members.adds = head?.adds == true
-        self.head = head
-        needsLayout = true
     }
 
     /// The list as `body` says, `chosen` the thread chosen: only rows that changed are made again.
@@ -224,7 +184,6 @@ package final class ThreadsPane: NSView {
     private func relook() {
         scroll.look = look
         skeleton.look = look
-        header?.look = look
         state?.look = look
         let rows: [SailList.Entry] = list.entries.map { entry in
             guard case let .item(item) = entry else { return entry }
@@ -235,18 +194,16 @@ package final class ThreadsPane: NSView {
         needsDisplay = true
     }
 
-    /// The list's place: everything under the header's room.
+    /// The list's place: all of it but its hairline.
     private var place: NSRect {
-        let top = ChannelHeaderMeasure.height
         let leading = userInterfaceLayoutDirection == .rightToLeft ? Look.hairline : 0
-        return NSRect(x: leading, y: top, width: max(Double(bounds.width) - Look.hairline, 0), height: max(Double(bounds.height) - top, 0))
+        return NSRect(x: leading, y: 0, width: max(Double(bounds.width) - Look.hairline, 0), height: Double(bounds.height))
     }
 
     override package func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
         let place = place
-        header?.frame = NSRect(x: Double(place.minX), y: 0, width: Double(place.width), height: ChannelHeaderMeasure.height)
         scroll.frame = place
         let rows = list.numberOfRows > 0 ? Double(list.rect(ofRow: list.numberOfRows - 1).maxY) : 0
         list.frame = NSRect(x: 0, y: 0, width: Double(scroll.contentSize.width), height: rows)

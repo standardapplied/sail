@@ -27,8 +27,11 @@ import SailSession
 /// While the thread is not ``SessionStore/writable`` (its read has not answered, or the store no longer asks the server) nothing is
 /// sent from it and it is not marked read: the composer keeps what is typed with Send and Stop off, and an ask's card takes no
 /// press; once the store no longer asks, New Thread sends nothing either. A thread whose read failed while its rows are held says
-/// so in a banner over them, with Try Again where asking again may mend it. A store made again for another person lets go of what
-/// this one wrote.
+/// so in a banner over them, with Try Again where asking again may mend it. Its header's chip says the thread's task (``TaskChip``):
+/// Add to Board off the board, else its stage and claimant with what the person may do with it (``TaskOffer``) as its own fields
+/// allow; a write of it is in flight on the chip, offering nothing until it is answered, and its
+/// failure is said in a banner under the header as a new thread's row says one: refused, in the server's words with Discard; or not
+/// known, with Ask Again. A store made again for another person lets go of what this one wrote.
 @MainActor
 package final class ThreadPane: NSView {
     /// How many times its header was made or told its state, and its screen derived whole from the store.
@@ -93,6 +96,9 @@ package final class ThreadPane: NSView {
     /// Why the thread's read failed while its rows are held, over them.
     package private(set) var banner: Banner?
     private var warned: SailError?
+    /// What became of a write of the thread's task that failed, under the header.
+    package private(set) var taskNote: Banner?
+    private var noted: TaskOutcome?
     /// The composer was made in a look before the one shown, while it was hidden.
     private var composerStale = false
     private var screen: ThreadScreen?
@@ -162,7 +168,7 @@ package final class ThreadPane: NSView {
         }
         let fresh = showing != .thread(screen.id)
         if fresh { open(screen.id) }
-        if fresh || !changed.isDisjoint(with: [.thread, .connection]) { drawHeader(screen) }
+        if fresh || !changed.isDisjoint(with: [.thread, .board, .connection]) { drawHeader(screen) }
         if fresh || !changed.isDisjoint(with: [.messages, .connection]) {
             conversation.show(screen.lines)
         } else if changed.contains(.spoken) {
@@ -196,6 +202,7 @@ package final class ThreadPane: NSView {
         screen = nil
         conversation.show([])
         warn(nil)
+        note(nil)
         say(gone ? .gone : .choose)
     }
 
@@ -205,12 +212,33 @@ package final class ThreadPane: NSView {
         if header?.facts != facts {
             header?.removeFromSuperview()
             let made = ThreadHeader(facts, state: screen.state, chosen: part, look: look) { [weak self] part in self?.choose(part) }
+            made.onTask = { [weak self] offer in
+                guard let self, case let .thread(id) = showing else { return }
+                store?.act(offer, on: id)
+            }
             made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             addSubview(made)
             header = made
             needsLayout = true
         }
         header?.state = screen.state
+        header?.chip = chip(screen.id)
+        note(store?.outcome(ofTask: screen.id).flatMap(TaskOutcome.init))
+    }
+
+    /// Thread `id`'s task as its header's chip says it to the person, once the thread is read and while the store asks the server:
+    /// the stage and claimant of its task, what they may do with it, and a write of it under way. It offers exactly what the task's
+    /// own fields allow: whether the tasks it waits for are done, and whether another waits for it, only the board knows, so Claim,
+    /// Drop and Take Off the Board are offered here and the server's words refuse them where those say no (the board's card, which
+    /// knows, withholds them).
+    private func chip(_ id: String) -> TaskChip? {
+        guard let store, store.writable, let thread = store.thread, thread.id == id, let me = store.me?.person.id else { return nil }
+        let said = thread.task.flatMap { task -> String? in
+            guard case let .known(stage) = task.stage else { return nil }
+            return BoardWords.staged(stage, claimant: task.claimant.map { store.name(of: $0, in: thread.channelID) ?? SessionStore.someone })
+        }
+        guard thread.task == nil || said != nil else { return nil }
+        return TaskChip(said: said, offers: TaskOffer.offered(thread.task, me: me, blocked: false, waitedOn: false), busy: store.busy(task: id))
     }
 
     /// What the composer offers: Send or Queue while the person may post, Stop while a turn they may stop is open, and the server's
@@ -418,6 +446,7 @@ package final class ThreadPane: NSView {
         endComputer()
         screen = nil
         warn(nil)
+        note(nil)
         header?.removeFromSuperview()
         let made = ThreadHeader(ThreadHeaderFacts(title: ChannelWords.newThread), look: look) { _ in }
         made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
@@ -541,6 +570,36 @@ package final class ThreadPane: NSView {
         needsLayout = true
     }
 
+    /// The banner under the header saying what became of a write of the thread's task that failed, made again only when that
+    /// changes.
+    private func note(_ outcome: TaskOutcome?) {
+        guard outcome != noted else { return }
+        noted = outcome
+        taskNote?.removeFromSuperview()
+        taskNote = outcome.map { outcome in
+            let made: Banner = switch outcome {
+            case let .refused(words):
+                Banner(.error, title: words, bold: false, action: SailButton(ThreadWords.discard, kind: .secondary, size: .small, look: look, target: self, action: #selector(discardTask)), look: look)
+            case .unconfirmed:
+                Banner(.warning, title: BoardWords.notConfirmed, line: BoardWords.notKnown, action: SailButton(ThreadWords.askAgain, kind: .secondary, size: .small, look: look, target: self, action: #selector(retryTask)), look: look)
+            }
+            made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            addSubview(made)
+            return made
+        }
+        needsLayout = true
+    }
+
+    @objc private func discardTask() {
+        guard case let .thread(id) = showing else { return }
+        store?.discard(task: id)
+    }
+
+    @objc private func retryTask() {
+        guard case let .thread(id) = showing else { return }
+        store?.retry(task: id)
+    }
+
     private var isComposing: Bool {
         if case .composing = showing { true } else { false }
     }
@@ -559,6 +618,7 @@ package final class ThreadPane: NSView {
         header?.look = look
         state?.look = look
         banner?.look = look
+        taskNote?.look = look
         if composer.isHidden { composerStale = true } else { remakeComposer() }
         needsDisplay = true
     }
@@ -580,7 +640,7 @@ package final class ThreadPane: NSView {
 
     override package var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
         didSet {
-            for view: NSView in [conversation, composer, title, header, state, banner, computer?.terminal].compactMap(\.self) {
+            for view: NSView in [conversation, composer, title, header, state, banner, taskNote, computer?.terminal].compactMap(\.self) {
                 view.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             }
             needsLayout = true
@@ -596,9 +656,8 @@ package final class ThreadPane: NSView {
         let composerHeight = composer.isHidden ? 0 : composer.fit(column.width + 2 * room)
         composer.frame = NSRect(x: column.start - room, y: height - composerHeight, width: column.width + 2 * room, height: composerHeight)
         var body = NSRect(x: 0, y: top, width: width, height: max(0, height - top - composerHeight))
-        if let banner {
-            banner.frame = NSRect(x: column.start, y: top + Look.Space.m, width: column.width, height: Double(banner.frame.height))
-            banner.frame.size.height = banner.intrinsicContentSize.height
+        for banner in [taskNote, banner].compactMap(\.self) {
+            banner.frame = NSRect(x: column.start, y: Double(body.minY) + Look.Space.m, width: column.width, height: banner.height(width: column.width))
             body = NSRect(x: 0, y: Double(banner.frame.maxY), width: width, height: max(0, height - Double(banner.frame.maxY) - composerHeight))
         }
         if !title.isHidden {

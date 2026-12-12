@@ -2,11 +2,14 @@ import SailAPI
 
 extension SessionStore {
     /// A screen shows `channel`'s board: its first page of cards is read unless it is held at a cursor, and held in place of any other
-    /// channel's. It is kept true by the stream as every piece is, read again after a break as the open channel and thread are, and
+    /// channel's, what failed of a board let go forgotten with it. It is kept true by the stream as every piece is, read again after a break as the open channel and thread are, and
     /// the next page is read by ``moreCards()``.
     public func open(board channel: String) {
         guard asks else { return }
-        if board?.channel != channel { board = Board(channel: channel) }
+        if board?.channel != channel {
+            board.map { forgetFailures(of: $0.channel) }
+            board = Board(channel: channel)
+        }
         onChange(.board)
         guard board?.at == nil else { return }
         opens[.board(channel), default: 0] += 1
@@ -16,11 +19,18 @@ extension SessionStore {
         }
     }
 
-    /// A screen shows no board: what was held of it is let go.
+    /// A screen shows no board: what was held of it is let go, and what failed of it, so a board opened again says only its own reads.
     public func closeBoard() {
-        guard board != nil else { return }
+        guard let held = board else { return }
+        forgetFailures(of: held.channel)
         board = nil
         onChange(.board)
+    }
+
+    /// The failures of the reads of `channel`'s board and of its next page forgotten.
+    private func forgetFailures(of channel: String) {
+        failed[.board(channel)] = nil
+        failed[.cards(channel)] = nil
     }
 
     /// The next page of the open board joins the cards held, when there is one, asked as its own scope (``Scope/cards(_:)``) so a

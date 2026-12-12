@@ -105,9 +105,13 @@ public final class Banner: NSView {
     }
 
     override public var intrinsicContentSize: NSSize {
-        let width = bounds.width > 0 ? Double(bounds.width) : 10000
+        NSSize(width: NSView.noIntrinsicMetric, height: height(width: bounds.width > 0 ? Double(bounds.width) : 10000))
+    }
+
+    /// Its height `width` wide: its words' lines, or its mark or its action where taller, inside its padding.
+    package func height(width: Double) -> Double {
         let content = max(Double(wordsRect(width: width).height), Self.mark + 1, Double(action?.intrinsicContentSize.height ?? 0))
-        return NSSize(width: NSView.noIntrinsicMetric, height: Self.padding + content + Self.padding)
+        return Self.padding + content + Self.padding
     }
 
     override public func setFrameSize(_ newSize: NSSize) {
