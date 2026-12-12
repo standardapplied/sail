@@ -329,7 +329,7 @@ import Testing
         let bench = try Bench()
         try await Self.launch(bench)
         try await Self.open(bench)
-        try #require(bench.view.threads.header?.newThread).performClick(nil)
+        try #require(bench.view.header?.newThread).performClick(nil)
         let pane = bench.view.pane
         #expect(pane.showing == .composing(channel: Wire.channel, sent: nil) && !pane.title.isHidden && pane.header?.facts.title == ChannelWords.newThread)
         pane.title.field.stringValue = "Launch"
@@ -358,7 +358,7 @@ import Testing
         try await Self.open(bench)
         let list = bench.view.threads.list
         #expect(list.chosen == Wire.thread)
-        try #require(bench.view.threads.header?.newThread).performClick(nil)
+        try #require(bench.view.header?.newThread).performClick(nil)
         #expect(bench.store.openThread == nil && list.chosen == nil && bench.view.pane.starting == nil)
         list.choose(Wire.thread)
         #expect(bench.store.openThread == Wire.thread && list.chosen == Wire.thread, "the row could not be chosen")
@@ -368,7 +368,7 @@ import Testing
     @Test func aNewThreadsTitleHoldsNoKeysOnceItIsHidden() async throws {
         let bench = try Bench()
         try await Self.launch(bench)
-        try #require(bench.view.threads.header?.newThread).performClick(nil)
+        try #require(bench.view.header?.newThread).performClick(nil)
         let pane = bench.view.pane
         #expect(bench.window.makeFirstResponder(pane.title.field) && KeyHolder.isFirst(pane.title.field))
         bench.view.threads.list.choose(Wire.thread)
@@ -400,7 +400,7 @@ import Testing
         try await Self.failRead(bench, stream)
         let pane = bench.view.pane
         #expect(pane.banner != nil)
-        try #require(bench.view.threads.header?.newThread).performClick(nil)
+        try #require(bench.view.header?.newThread).performClick(nil)
         #expect(pane.banner == nil && pane.showing == .composing(channel: Wire.channel, sent: nil))
         key = true
         pane.cameIntoSight()
@@ -493,7 +493,7 @@ import Testing
     @Test func aStoppedStoreStartsNoThread() async throws {
         let bench = try Bench()
         try await Self.launch(bench)
-        let header = try #require(bench.view.threads.header)
+        let header = try #require(bench.view.header)
         #expect(header.newThread.isEnabled)
         header.newThread.performClick(nil)
         bench.view.pane.composer.text = "Ready to ship."
@@ -553,7 +553,7 @@ import Testing
         #expect(try object(other.request.body)["client_id"] as? String == second.rawValue && second != sent && bench.store.pending.map(\.text) == ["Ready to ship today."])
         other.reply(.failure(.unreachable("gone")))
         await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
-        try #require(bench.view.threads.header?.newThread).performClick(nil)
+        try #require(bench.view.header?.newThread).performClick(nil)
         #expect(pane.showing == .composing(channel: Wire.channel, sent: nil) && pane.composer.text.isEmpty && pane.title.field.stringValue.isEmpty)
         #expect((pane.drafts["\u{0}" + Wire.channel] ?? "").isEmpty && !pane.composer.send.isEnabled)
         let again = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
@@ -569,7 +569,7 @@ import Testing
 
     /// The new thread written, sent and on its way: the client id it was sent under and its request.
     static func startLaunch(_ bench: Bench) async throws -> (sent: ClientID, asked: StreamDesk.Asked) {
-        try #require(bench.view.threads.header?.newThread).performClick(nil)
+        try #require(bench.view.header?.newThread).performClick(nil)
         let pane = bench.view.pane
         pane.title.field.stringValue = "Launch"
         pane.composer.text = "Ready to ship."
@@ -608,7 +608,7 @@ import Testing
         let pane = bench.view.pane
         first.answer(try Self.slowDown())
         await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
-        try #require(bench.view.threads.header?.newThread).performClick(nil)
+        try #require(bench.view.header?.newThread).performClick(nil)
         #expect(pane.composer.text.isEmpty && bench.view.threads.drawn[sent.rawValue]?.detail == "Not started", "left, it stays as its row")
         pane.composer.text = "Another thread."
         bench.view.threads.list.choose(sent.rawValue)
@@ -618,7 +618,7 @@ import Testing
         #expect(pane.composer.text == "Ready to ship, edited.", "the row already written changes nothing")
         bench.view.threads.list.choose(Wire.thread)
         #expect(bench.store.pending.map(\.clientID) == [sent] && bench.view.threads.drawn[sent.rawValue]?.detail == "Not started")
-        try #require(bench.view.threads.header?.newThread).performClick(nil)
+        try #require(bench.view.header?.newThread).performClick(nil)
         #expect(pane.showing == .composing(channel: Wire.channel, sent: nil) && pane.composer.text == "Another thread.")
     }
 
@@ -702,7 +702,7 @@ import Testing
     func aNewThreadNotKnownThatIsLeftIsAskedAgainAndStartedOnce(_ newThreadAgain: Bool) async throws {
         let bench = try Bench()
         try await Self.launch(bench)
-        try #require(bench.view.threads.header?.newThread).performClick(nil)
+        try #require(bench.view.header?.newThread).performClick(nil)
         let pane = bench.view.pane
         pane.title.field.stringValue = "Launch"
         pane.composer.text = "Ready to ship."
@@ -712,7 +712,7 @@ import Testing
         first.reply(.failure(.unreachable("gone")))
         await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
         if newThreadAgain {
-            try #require(bench.view.threads.header?.newThread).performClick(nil)
+            try #require(bench.view.header?.newThread).performClick(nil)
             #expect(pane.showing == .composing(channel: Wire.channel, sent: nil) && pane.composer.text.isEmpty && pane.title.field.stringValue.isEmpty)
             #expect(pane.title.isEnabled && pane.composer.field.isEditable && !pane.composer.send.isEnabled)
         } else {

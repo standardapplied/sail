@@ -1156,8 +1156,12 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item("Actual Size", #selector(TerminalView.resetFontSize(_:)), "0"), .separator(),
             Command.renameTab.item(target: terminals),
             item("Show Latency", #selector(WorkbenchView.toggleLatency(_:)), "l", [.command, .option], target: terminals), .separator(),
-            item("Show Sidebar", #selector(ShellApp.toggleSidebar(_:)), WorkbenchBar.filesShortcut.key, WorkbenchBar.filesShortcut.modifiers, target: self),
-        ]
+            item("Show Sidebar", #selector(ShellApp.toggleSidebar(_:)), WorkbenchBar.filesShortcut.key, WorkbenchBar.filesShortcut.modifiers, target: self), .separator(),
+        ] + ChannelPart.allCases.enumerated().map { index, part in
+            let shows = item("Show \(part.said)", #selector(ShellApp.showChannelPart(_:)), "\(index + 1)", [.command, .option], target: self)
+            shows.tag = index
+            return shows
+        }
         func directed(_ title: String, _ action: Selector, _ direction: Direction, _ modifiers: NSEvent.ModifierFlags) -> NSMenuItem {
             let keys: [Direction: Int] = [.left: NSLeftArrowFunctionKey, .right: NSRightArrowFunctionKey, .up: NSUpArrowFunctionKey, .down: NSDownArrowFunctionKey]
             let made = item(title, action, arrow(keys[direction] ?? 0), modifiers, target: terminals)
@@ -1214,6 +1218,17 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         for (offset, item) in listed().enumerated() { windowMenu.insertItem(item, at: at + offset) }
     }
 
+    /// ⌥⌘1 and ⌥⌘2 (a view a digit, in the switch's order), View ▸ Show Threads and Show Board: the channel shown switches to that view, as its header's switch does.
+    @objc func showChannelPart(_ sender: Any?) {
+        guard let part = Self.channelPart(of: sender as? NSMenuItem) else { return }
+        _ = channels.pick(part)
+    }
+
+    /// The channel view a View item shows, by its place among them.
+    private static func channelPart(of item: NSMenuItem?) -> ChannelPart? {
+        item.flatMap { ChannelPart.allCases.indices.contains($0.tag) ? ChannelPart.allCases[$0.tag] : nil }
+    }
+
     /// ⌃⌘S, one View item for what is in front: a workspace's tab shows or hides its files; the
     /// Workspaces section, its projects sidebar.
     @objc func toggleSidebar(_ sender: Any?) {
@@ -1238,6 +1253,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
 extension ShellApp: NSMenuItemValidation {
     /// View ▸ ⌃⌘S says what it will do right now, and is off, with its reason, where it does nothing;
+    /// View ▸ Show Threads and Show Board are on only while Channels shows a channel and no sheet, the view shown ticked;
     /// File ▸ Add Workspace is off while Workspaces shows no workspace of this Mac's (signed out);
     /// Sail ▸ Check for Updates is off, with its reason, for a build that is no release or while
     /// no one is signed in; Sail ▸ Change Server and Sign Out are off where there is no session to
@@ -1252,6 +1268,11 @@ extension ShellApp: NSMenuItemValidation {
         if item.action == #selector(downloadFiles(_:)) {
             item.title = FilesPanel.download
             return false
+        }
+        if item.action == #selector(showChannelPart(_:)) {
+            let part = Self.channelPart(of: item)
+            item.state = channels.part == part ? .on : .off
+            return rail.selected == .channels && channels.header?.parts != nil && window.attachedSheet == nil
         }
         guard item.action == #selector(toggleSidebar(_:)) else { return true }
         let command = sidebarCommand

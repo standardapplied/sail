@@ -166,7 +166,7 @@ import Testing
         let reads = { desk.requests.withLock { $0 }.filter { $0 == "GET /v1/me" }.count }
         #expect(reads() == 1 && old.connection == .signedOut && shell.sessions === old && shell.flow.standing != nil, "\(reads()) reads of the person on one session")
         let threads = shell.channels.threads
-        #expect(threads.body == .failed(.signIn(.ended)) && threads.said == [ThreadsPane.failed] && threads.header?.connection == nil)
+        #expect(threads.body == .failed(.signIn(.ended)) && threads.said == [ThreadsPane.failed] && shell.channels.header?.connection == nil)
         let signIn = try #require(threads.state?.actions.first)
         #expect(signIn.title == "Sign In Again")
         signIn.performClick(nil)
@@ -291,7 +291,7 @@ import Testing
             page["threads"] = [try? Self.row("t-old", "Old", activity: 3), try? Self.row("t-new", "New", activity: 9, seq: 3)].compactMap(\.self)
         }
         #expect(bench.view.threads.skeleton.isHidden && bench.view.threads.said == ["New, new", "Old"])
-        #expect(bench.view.threads.header?.members.members.count == 2 && bench.view.threads.header?.newThread.isEnabled == true)
+        #expect(bench.view.header?.members.members.count == 2 && bench.view.header?.newThread.isEnabled == true)
     }
 
     @Test func anEmptyChannelSaysSo() async throws {
@@ -309,7 +309,7 @@ import Testing
         await bench.until { bench.view.threads.body == .failed(.unreachable("gone")) }
         let state = try #require(bench.view.threads.state)
         #expect(bench.view.threads.said == [ThreadsPane.failed] && bench.view.threads.skeleton.isHidden)
-        #expect(bench.view.threads.header?.members.members == .unknown && bench.view.threads.header?.members.button.title == "", "a count of members never read")
+        #expect(bench.view.header?.members.members == .unknown && bench.view.header?.members.button.title == "", "a count of members never read")
         let again = try #require(state.actions.first)
         #expect(again.title == "Try Again")
         again.performClick(nil)
@@ -339,7 +339,7 @@ import Testing
         let bench = try Bench()
         try await bench.launch(channels: [])
         #expect(bench.view.threads.body == .noChannels && bench.view.threads.said == [ThreadsPane.noChannels] && bench.view.threads.skeleton.isHidden)
-        #expect(bench.view.threads.header == nil && bench.desk.gets == ["GET /v1/me"])
+        #expect(bench.view.header == nil && bench.desk.gets == ["GET /v1/me"])
     }
 
     /// The last channel taken away while it shows, whether the stream says so or the person is read
@@ -362,7 +362,7 @@ import Testing
             stream.write(try Wire.frame("channel-removed"))
         }
         await bench.until { bench.store.me?.channels.isEmpty == true }
-        #expect(bench.view.threads.body == .noChannels && bench.view.threads.said == [ThreadsPane.noChannels] && bench.view.threads.header == nil)
+        #expect(bench.view.threads.body == .noChannels && bench.view.threads.said == [ThreadsPane.noChannels] && bench.view.header == nil)
         #expect(bench.view.chosen == nil && bench.view.sidebar.rows.map(\.id) == [ChannelsSidebar.thisMac])
     }
 
@@ -549,12 +549,12 @@ import Testing
         let bench = try Bench()
         let stream = try await bench.launch()
         try await bench.answerChannel()
-        let header = try #require(bench.view.threads.header)
+        let header = try #require(bench.view.header)
         let stood = [header.members.button.frame, header.newThread.frame]
         stream.writer.finish()
         await bench.until { header.connection == .reconnecting }
         bench.view.layoutSubtreeIfNeeded()
-        #expect(bench.view.threads.header === header && [header.members.button.frame, header.newThread.frame] == stood && header.connection.said == "Reconnecting")
+        #expect(bench.view.header === header && [header.members.button.frame, header.newThread.frame] == stood && header.connection.said == "Reconnecting")
     }
 
     /// Times are said again as of the time it is now.
@@ -613,9 +613,9 @@ import Testing
         }
     }
 
-    /// A channel's long name is cut in its header before the connection's room, at the drive's
-    /// window; there and at the least window its controls stand whole inside the threads' column, in
-    /// both looks.
+    /// A channel's long name is cut in its header before its views' switch and the connection's room,
+    /// at the drive's window; there and at the least window the header spans the threads and the
+    /// thread, and its controls stand whole inside it, in both looks.
     @Test(arguments: [Look.light, .dark])
     func aLongNameIsCutAndTheControlsStayWhole(look: Look) async throws {
         for width in [Self.leastCard, Self.card] {
@@ -624,14 +624,15 @@ import Testing
             long["name"] = String(repeating: "harbour-", count: 8)
             try await bench.launch(channels: [long])
             try await bench.answerChannel()
-            let header = try #require(bench.view.threads.header)
-            let pane = bench.view.threads.bounds
-            for control in [header.members.button as NSView, header.newThread] {
-                #expect(pane.contains(control.convert(control.bounds, to: bench.view.threads)), "\(width) pt: \(control) leaves the threads \(pane)")
+            let header = try #require(bench.view.header), threads = bench.view.threads.frame, thread = bench.view.pane.frame
+            #expect(header.frame.minX == threads.minX && header.frame.maxX == thread.maxX && header.frame.maxY == threads.minY, "\(width) pt: the header at \(header.frame)")
+            for control in [header.members.button as NSView, header.newThread, try #require(header.parts)] {
+                #expect(header.bounds.contains(control.convert(control.bounds, to: header)), "\(width) pt: \(control) leaves the header \(header.bounds)")
             }
             #expect(header.look == look)
             if width == Self.card {
-                #expect(header.title.frame.width > 0 && header.title.frame.maxX <= header.arrangement.room.minX && header.title.tooltip?.onlyWhenCut == true)
+                let parts = try #require(header.parts).frame
+                #expect(header.title.frame.width > 0 && header.title.frame.maxX <= parts.minX && parts.maxX <= header.arrangement.room.minX && header.title.tooltip?.onlyWhenCut == true)
             }
         }
     }

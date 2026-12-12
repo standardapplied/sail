@@ -5,11 +5,14 @@ import SailLook
 /// cut at its end and said whole on hover while it is; after the title a restricted thread's lock,
 /// which says on hover who reads the thread; at its end the switch between the thread's parts
 /// (``Segments``, the pane's), only where it offers more than one; before that the thread's state
-/// (``ThreadStateLabel``) at a place of its own, so it moves with nothing else. A hairline runs
-/// along its foot. Laid from its end: the switch, then the state, then the title, which keeps at
-/// least ``ThreadHeaderMeasure/titleLeast``; where the state's word would take that, its mark
-/// stands alone and says its word on hover (``Fit``). Nothing overlaps down to ``least``.
-/// Placed by arithmetic, mirrored right to left.
+/// (``ThreadStateLabel``) at a place of its own, so it moves with nothing else; before the state,
+/// where it is given one, the thread's task (``TaskChip``): Add to Board off the board, else its
+/// stage and claimant on a small pop-up button whose menu is what the person may do with it. A
+/// hairline runs along its foot. Laid from its end: the switch, then the state, then the task, then
+/// the title, which keeps at least ``ThreadHeaderMeasure/titleLeast``; where the state's word would
+/// take that, its mark stands alone and says its word on hover (``Fit``); the task is cut at its end
+/// to what the title whole leaves it, or to a few letters past the title's least, and gives way
+/// below those. Nothing overlaps down to ``least``. Placed by arithmetic, mirrored right to left.
 @MainActor
 public final class ThreadHeader: NSView {
     public var look: Look {
@@ -24,7 +27,17 @@ public final class ThreadHeader: NSView {
         }
     }
 
+    /// The thread's task as the chip says it; nil, no chip.
+    public var chip: TaskChip? {
+        didSet { if chip != oldValue { makeTask() } }
+    }
+
+    /// What the person chose of the chip: Add to Board, or an item of its menu.
+    public var onTask: @MainActor (TaskOffer) -> Void = { _ in }
+
     public let facts: ThreadHeaderFacts
+    /// The chip's button, while there is a chip.
+    package private(set) var task: SailButton?
     package let title = NSTextField(labelWithString: "")
     package let lock: IconMark?
     package let stateLabel: ThreadStateLabel
@@ -67,8 +80,40 @@ public final class ThreadHeader: NSView {
         lock?.look = look
         stateLabel.look = look
         parts?.look = look
+        task?.look = look
+        if let chip, chip.said != nil, chip.busy == nil { task?.menu = menu(chip) }
         needsLayout = true
         needsDisplay = true
+    }
+
+    /// The chip's button made again for ``chip``: Add to Board, which puts the thread on the board, or the task's words opening its
+    /// menu, off while it offers nothing; in flight under its word, with no menu, while a write of the task is under way.
+    private func makeTask() {
+        task?.removeFromSuperview()
+        task = chip.map { chip in
+            let made: SailButton
+            if let said = chip.said {
+                made = SailButton(said, kind: .secondary, size: ChannelHeaderMeasure.control, popUp: true, look: look, target: MenuOpener.shared, action: #selector(MenuOpener.open(_:)))
+                made.menu = chip.busy == nil ? menu(chip) : nil
+            } else {
+                made = SailButton(TaskOffer.addToBoard.title, kind: .secondary, size: ChannelHeaderMeasure.control, look: look, target: self, action: #selector(addToBoard(_:)))
+            }
+            made.isEnabled = !chip.offers.isEmpty
+            made.fly(chip.busy)
+            made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            addSubview(made)
+            return made
+        }
+        needsLayout = true
+    }
+
+    /// The chip's menu in the look: what the person may do with the task.
+    private func menu(_ chip: TaskChip) -> RowMenu {
+        RowMenu(TaskOffer.actions(chip.offers) { [weak self] in self?.onTask($0) }, look: look)
+    }
+
+    @objc private func addToBoard(_: Any?) {
+        onTask(.addToBoard)
     }
 
     /// How the state is said: its word whole, or its mark alone with its word on hover, where the
@@ -91,8 +136,9 @@ public final class ThreadHeader: NSView {
     }
 
     /// Where its parts stand from the leading edge, each centred in the bar: the title's room, the
-    /// lock, the state, the switch; and how the state is said.
-    package var arrangement: (title: NSRect, lock: NSRect, state: NSRect, parts: NSRect, fit: Fit) {
+    /// lock, the task's chip, the state, the switch; how the state is said; and the room the chip is
+    /// given, beyond the title's least and the lock.
+    package var arrangement: (title: NSRect, lock: NSRect, task: NSRect, state: NSRect, parts: NSRect, fit: Fit, taskRoom: Double) {
         let width = Double(bounds.width), height = Double(bounds.height), gap = ThreadHeaderMeasure.gap
         func box(_ wide: Double, endingAt end: Double, tall: Double) -> NSRect {
             NSRect(x: end - wide, y: ((height - tall) / 2).rounded(.down), width: wide, height: tall)
@@ -104,11 +150,26 @@ public final class ThreadHeader: NSView {
         let fit: Fit = stateEnd - start - word - gap >= ThreadHeaderMeasure.titleLeast + lockRoom ? .word : .mark
         let said = fit == .word ? word : mark
         let stated = box(said, endingAt: stateEnd, tall: ThreadHeaderMeasure.state.lineHeight)
-        let titleEnd = said > 0 ? Double(stated.minX) - gap - lockRoom : stateEnd - lockRoom
+        let taskEnd = said > 0 ? Double(stated.minX) - gap : stateEnd
+        let taskRoom = taskEnd - start - ThreadHeaderMeasure.titleLeast - lockRoom - gap
+        let tasked = task.flatMap { task in
+            task.isHidden ? nil : box(Double(task.intrinsicContentSize.width), endingAt: taskEnd, tall: ChannelHeaderMeasure.control.height)
+        }
+        let titleEnd = (tasked.map { Double($0.minX) - gap } ?? taskEnd) - lockRoom
         let named = min(Self.fitting(title).width, max(0, titleEnd - start))
         let titled = box(named, endingAt: start + named, tall: Self.fitting(title).height)
         let locked = box(lockRoom > 0 ? ThreadHeaderMeasure.lock : 0, endingAt: Double(titled.maxX) + lockRoom, tall: ThreadHeaderMeasure.lock)
-        return (titled, locked, stated, switched ?? .zero, fit)
+        return (titled, locked, tasked ?? .zero, stated, switched ?? .zero, fit, taskRoom)
+    }
+
+    /// The task's chip given `room` beyond the title's least: what the title whole leaves it, or at least a few letters, cut to
+    /// that; hidden where the room is under those.
+    private func fitTask(_ room: Double) {
+        guard let task else { return }
+        let least = ChannelHeaderMeasure.control.width(label: ThreadHeaderMeasure.titleLeast, mark: task.busyWord != nil, hint: ButtonSize.chevron)
+        let titleBeyond = max(0, Self.fitting(title).width - ThreadHeaderMeasure.titleLeast)
+        task.widest = min(room, max(least, room - titleBeyond))
+        task.isHidden = room < least
     }
 
     /// The size that shows all of `label`'s words on its line, in whole points.
@@ -126,9 +187,11 @@ public final class ThreadHeader: NSView {
     override public func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
+        fitTask(arrangement.taskRoom)
         let laid = arrangement
         title.frame = reading(laid.title)
         lock?.frame = reading(laid.lock)
+        if let task, !task.isHidden { task.frame = task.frame(forAlignmentRect: reading(laid.task)) }
         stateLabel.frame = reading(laid.state)
         let hovered = laid.fit == .mark ? state.said : nil
         if stateLabel.tip != hovered { stateLabel.tip = hovered }
@@ -138,5 +201,19 @@ public final class ThreadHeader: NSView {
     override public func draw(_: NSRect) {
         NSColor(look.separator).setFill()
         NSRect(x: 0, y: Double(bounds.height) - Look.hairline, width: Double(bounds.width), height: Look.hairline).fill()
+    }
+}
+
+/// A thread's task as its header's chip says it: its stage and who claimed it, nil while the thread is off the board (the chip is
+/// then Add to Board); what the person may do with it (``TaskOffer``); and the word of a write of it under way.
+public struct TaskChip: Equatable, Sendable {
+    public let said: String?
+    public let offers: [TaskOffer]
+    public let busy: String?
+
+    public init(said: String?, offers: [TaskOffer], busy: String? = nil) {
+        self.said = said
+        self.offers = offers
+        self.busy = busy
     }
 }

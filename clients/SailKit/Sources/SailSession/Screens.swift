@@ -154,8 +154,8 @@ extension SessionStore {
 }
 
 extension SessionStore {
-    /// The state `thread` says to the person, in its row and its pane, with whom it waits on named by `named`.
-    func state(of thread: ChannelThread, named: (String) -> String) -> ThreadState {
+    /// The state `thread` says to the person, in its row, its pane and its card on the board, with whom it waits on named by `named`.
+    public func state(of thread: ChannelThread, named: (String) -> String) -> ThreadState {
         let paused = me?.channels.first { $0.id == thread.channelID }?.agentsPaused ?? false
         let facts = ThreadState.Facts(
             turn: thread.turn != nil, askTo: thread.ask?.to, needs: thread.task?.waitsOn, stage: thread.task?.known, agent: thread.agent != nil,

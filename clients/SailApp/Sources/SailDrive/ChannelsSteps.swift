@@ -32,7 +32,7 @@ extension Driver {
             return (says, "the threads say \(view.threads.said); \(rows) wanted")
         }
         if let word = step.channelHeaderSays {
-            let said = { view.threads.header.map { $0.connection.said ?? "" } }
+            let said = { view.header.map { $0.connection.said ?? "" } }
             let says = await waitUntil(step.seconds ?? 10) { said() == word }
             return (says, "the header says \(said().map { "“\($0)”" } ?? "nothing, as there is none"); “\(word)” wanted")
         }
@@ -81,6 +81,7 @@ extension Driver {
             return (true, "the Channels section is laid out \(rightToLeft ? "right to left" : "left to right")")
         }
         if let done = await performThread(step) { return done }
+        if let done = await performBoard(step) { return done }
         if let done = await performNewChannel(step) { return done }
         if let done = await performAddPeople(step) { return done }
         if step.channelsFit == true {
@@ -141,6 +142,93 @@ extension Driver {
         return nil
     }
 
+    /// The board's steps: the channel's view chosen on its header's switch, what the board says, what a card's menu offers and an
+    /// item of it chosen as a click on it chooses it, a button under a card clicked, a card clicked, and the open thread's task chip.
+    private func performBoard(_ step: Step) async -> (Bool, String)? {
+        let view = shell.channels, board = view.board.board
+        let tile = { (title: String) in board.columns.lazy.flatMap(\.tiles).first { $0.facts.card.title == title } }
+        if let named = step.channelPart {
+            guard let part = ChannelPart.allCases.first(where: { "\($0)" == named }) else { return (false, "no view \(named)") }
+            let shown = await waitUntil(step.seconds ?? 10) { view.pick(part) }
+            return (shown, "the channel shows its \(view.part)")
+        }
+        if let columns = step.boardSays {
+            let says = await waitUntil(step.seconds ?? 10) { board.said == columns }
+            return (says, "the board says \(board.said); \(columns) wanted")
+        }
+        if let wanted = step.cardOffers, let title = wanted.first {
+            let offered = { tile(title).map { $0.card.menu?.items.filter { !$0.isSeparatorItem }.map(\.title) ?? [] } }
+            let same = await waitUntil(step.seconds ?? 10) { offered() == Array(wanted.dropFirst()) }
+            return (same, "\(title) offers \(offered().map { "\($0)" } ?? "nothing, as no card says it"); \(wanted.dropFirst()) wanted")
+        }
+        if let asked = step.cardDoes, let title = asked.first, let item = asked.last {
+            let found = { tile(title)?.card.menu.flatMap { menu in menu.items.firstIndex { $0.title == item }.map { (menu, $0) } } }
+            guard await waitUntil(step.seconds ?? 10, { found() != nil }), let (menu, index) = found() else { return (false, "no card \(title) offers \(item)") }
+            menu.performActionForItem(at: index)
+            return (true, "chose \(item) on \(title)")
+        }
+        if let asked = step.cardNoteClick, let title = asked.first, let words = asked.last {
+            view.layoutSubtreeIfNeeded()
+            let button = { tile(title)?.note?.action.flatMap { $0.title == words ? $0 : nil } }
+            guard await waitUntil(step.seconds ?? 10, { button() != nil }), let target = button() else { return (false, "no card \(title) says \(words) under it") }
+            return (await click(target), "clicked \(words) under \(title)")
+        }
+        if let title = step.chooseCard {
+            view.layoutSubtreeIfNeeded()
+            guard await waitUntil(step.seconds ?? 10, { tile(title) != nil }), let card = tile(title)?.card else { return (false, "no card says \(title): \(board.said)") }
+            return (await click(card), "clicked \(title)")
+        }
+        if let name = step.boardMore {
+            view.layoutSubtreeIfNeeded()
+            let more = { board.columns.first { $0.facts.title == name }.flatMap { $0.more.isHidden ? nil : $0.more } }
+            guard await waitUntil(step.seconds ?? 10, { more() != nil }), let button = more() else { return (false, "the column \(name) shows no Show More: \(board.said)") }
+            return (await click(button), "clicked Show More in \(name)")
+        }
+        if let asked = step.cardMenu, asked.count == 3 {
+            return await openCardMenu(on: asked[0], by: asked[1], choosing: asked[2], within: step.seconds ?? 10)
+        }
+        if let words = step.threadChip {
+            let said = { view.pane.header?.task?.title ?? "" }
+            let says = await waitUntil(step.seconds ?? 10) { said() == words }
+            return (says, "the thread's chip says “\(said())”; “\(words)” wanted")
+        }
+        return nil
+    }
+
+    /// The menu of the card titled `title` opened by a real click on its ⋯, the pointer put over the card first, or by a right-click
+    /// on the card, and its item `item` chosen once the menu itself says AppKit tracks it (``MenuTracked``).
+    private func openCardMenu(on title: String, by way: String, choosing item: String, within seconds: Double) async -> (Bool, String) {
+        let board = shell.channels.board.board
+        shell.channels.layoutSubtreeIfNeeded()
+        guard await waitUntil(seconds, { board.columns.lazy.flatMap(\.tiles).contains { $0.facts.card.title == title } }),
+              let tile = board.columns.lazy.flatMap(\.tiles).first(where: { $0.facts.card.title == title }), tile.card.menu?.items.contains(where: { $0.title == item }) == true
+        else { return (false, "no card \(title) offers \(item): \(board.said)") }
+        let tracked = MenuTracked(titled: item)
+        switch way {
+        case "ellipsis":
+            Hover.put(over: tile, true)
+            guard !tile.more.isHidden, await click(tile.more) else {
+                tracked.abandon()
+                return (false, "\(title)'s ⋯ did not show under the pointer, or could not be clicked")
+            }
+        case "right-click":
+            guard let window = tile.window, let event = NSEvent.mouseEvent(
+                with: .rightMouseDown, location: clickPoint(NSPoint(x: tile.card.bounds.midX, y: tile.card.bounds.midY), in: tile.card), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ) else {
+                tracked.abandon()
+                return (false, "no right-click could be made on \(title)")
+            }
+            NSApp.postEvent(event, atStart: false)
+        default:
+            tracked.abandon()
+            return (false, "no way \(way) to open a menu")
+        }
+        let chose = await tracked.chosen(within: seconds, by: self)
+        Hover.put(over: tile, false)
+        return (chose, chose ? "chose \(item) from \(title)'s menu, opened by \(way)" : "the \(way) on \(title) opened no menu")
+    }
+
     /// New Channel's steps: its name typed as a person types it, a button of it clicked, and what it says read as facts.
     private func performNewChannel(_ step: Step) async -> (Bool, String)? {
         let asking = { self.shell.channels.newChannel.flatMap { $0.sheet.window.sheetParent == nil ? nil : $0 } }
@@ -187,7 +275,7 @@ extension Driver {
         let view = shell.channels
         let asking = { view.addPeople.flatMap { $0.sheet.window.sheetParent == nil ? nil : $0 } }
         if step.addPeopleOpen == true {
-            guard let members = view.threads.header?.members, await click(members.button), await waitUntil(step.seconds ?? 5, { members.picker.isOpen }) else {
+            guard let members = view.header?.members, await click(members.button), await waitUntil(step.seconds ?? 5, { members.picker.isOpen }) else {
                 return (false, "the members' list did not open")
             }
             guard let row = members.picker.list.rows.last, row.content.title == ChannelWords.addPeople, await click(row) else {
@@ -220,12 +308,12 @@ extension Driver {
             return (found, "Add People: " + facts().joined(separator: ", "))
         }
         if let count = step.membersSay {
-            let said = { view.threads.header?.members.button.title }
+            let said = { view.header?.members.button.title }
             let says = await waitUntil(step.seconds ?? 10) { said() == count }
             return (says, "the members' button says \(said() ?? "nothing, as there is no header"); \(count) wanted")
         }
         if let how = step.membersListLetGo {
-            guard let header = view.threads.header, await click(header.members.button), await waitUntil(step.seconds ?? 5, { header.members.picker.isOpen }) else {
+            guard let header = view.header, await click(header.members.button), await waitUntil(step.seconds ?? 5, { header.members.picker.isOpen }) else {
                 return (false, "the members' list did not open")
             }
             let place = header.superview, siblings = place?.subviews ?? [], below = siblings.firstIndex(of: header).flatMap { $0 > 0 ? siblings[$0 - 1] : nil }
@@ -260,8 +348,8 @@ extension Driver {
     }
 
     /// What does not fit in the Channels section now: the threads or the thread under their least
-    /// width, a column past the section's edge or over another, or the header's controls outside the
-    /// threads'.
+    /// width, a column past the section's edge or over another, or the header's controls outside its
+    /// bar.
     private func channelsFault(_ view: ChannelsView) -> String? {
         let sidebar = view.sidebar.frame, threads = view.threads.frame, bounds = view.bounds
         guard Double(threads.width) >= ChannelsView.threadsWidth.least - 0.5 else { return "the threads are \(threads.width) pt wide, under their least" }
@@ -269,9 +357,9 @@ extension Driver {
         guard bounds.contains(sidebar), bounds.contains(threads), sidebar.intersection(threads).width < 0.5 else {
             return "the sidebar \(sidebar) and the threads \(threads) do not stand side by side in \(bounds)"
         }
-        guard let header = view.threads.header else { return nil }
-        let controls = [header.members.button as NSView, header.newThread].map { $0.convert($0.bounds, to: view.threads) }
-        guard controls.allSatisfy({ view.threads.bounds.insetBy(dx: -0.5, dy: -0.5).contains($0) }) else { return "the header's controls \(controls) leave the threads \(view.threads.bounds)" }
+        guard let header = view.header else { return nil }
+        let controls = ([header.members.button as NSView, header.newThread] + [header.parts].compactMap(\.self)).map { $0.convert($0.bounds, to: header) }
+        guard controls.allSatisfy({ header.bounds.insetBy(dx: -0.5, dy: -0.5).contains($0) }) else { return "the header's controls \(controls) leave its bar \(header.bounds)" }
         return nil
     }
 }

@@ -1,0 +1,113 @@
+import AppKit
+import SailAPI
+import SailLook
+
+/// What a person may do with a thread's task, offered only where the server takes it from them (WIRE.md section 4g): a thread off
+/// the board goes on it; a ready task is claimed once everything it waits for is done; the claimant or the accountable person moves a
+/// claimed one to review or done; the claimant gives the claim back, and the accountable person takes it over or sends it back to
+/// ready; the accountable person alone closes a ready or reviewed task as done, sends a reviewed one back, reopens a done or dropped
+/// one, drops it and takes it off the board, the last two never while another task not yet done waits for it. Moving a ready task to
+/// review, or anything to in progress but a claim, is no one's. A read-only credential is refused every write in the server's words:
+/// the app is not told which credential it holds, so it offers as to anyone.
+public enum TaskOffer: CaseIterable, Equatable, Sendable {
+    case addToBoard, claim, moveToReview, moveToDone, release, takeOver, sendBack, reopen, drop, takeOff
+
+    /// The word a write of it is said with while it is under way.
+    public var busy: String {
+        switch self {
+        case .addToBoard: "Adding"
+        case .claim: "Claiming"
+        case .moveToReview, .moveToDone, .sendBack, .reopen: "Moving"
+        case .release: "Releasing"
+        case .takeOver: "Taking Over"
+        case .drop: "Dropping"
+        case .takeOff: "Taking Off"
+        }
+    }
+
+    /// Its menu item's words.
+    public var title: String {
+        switch self {
+        case .addToBoard: "Add to Board"
+        case .claim: "Claim"
+        case .moveToReview: "Move to In Review"
+        case .moveToDone: "Move to Done"
+        case .release: "Release"
+        case .takeOver: "Take Over"
+        case .sendBack: "Send Back to Ready"
+        case .reopen: "Reopen"
+        case .drop: "Drop"
+        case .takeOff: "Take Off the Board"
+        }
+    }
+
+    /// The groups of a menu: moving the task along, who holds it, and taking it away.
+    private enum Group {
+        case moves, holds, away
+    }
+
+    private var group: Group {
+        switch self {
+        case .addToBoard, .claim, .moveToReview, .moveToDone: .moves
+        case .release, .takeOver, .sendBack, .reopen: .holds
+        case .drop, .takeOff: .away
+        }
+    }
+
+    /// What `me` is offered of `task` (none: the thread is not on the board), `blocked` while a task it waits for is not done and
+    /// `waitedOn` while a task not yet done waits for it, in the order a menu lists them.
+    public static func offered(_ task: ChannelThread.BoardTask?, me: String, blocked: Bool, waitedOn: Bool) -> [TaskOffer] {
+        guard let task else { return [.addToBoard] }
+        guard case let .known(stage) = task.stage else { return [] }
+        let accountable = task.accountable == me, claimant = task.claimant == me
+        var offers: [TaskOffer] = []
+        switch stage {
+        case .ready:
+            if !blocked { offers.append(.claim) }
+            if accountable { offers.append(.moveToDone) }
+        case .inProgress:
+            if claimant || accountable { offers += [.moveToReview, .moveToDone] }
+            if claimant { offers.append(.release) } else if accountable { offers += [.takeOver, .sendBack] }
+        case .inReview:
+            if accountable { offers += [.moveToDone, .sendBack] }
+        case .done, .dropped:
+            if accountable { offers.append(.reopen) }
+        }
+        if accountable, !waitedOn { offers += stage == .dropped ? [.takeOff] : [.drop, .takeOff] }
+        return offers
+    }
+
+    /// `offers` as a menu's actions, each group under a separator, those that take the task away in the error's ink; each runs
+    /// `run`.
+    public static func actions(_ offers: [TaskOffer], run: @escaping @MainActor (TaskOffer) -> Void) -> [SailList.Action] {
+        offers.enumerated().map { index, offer in
+            let starts = index > 0 && offers[index - 1].group != offer.group
+            return SailList.Action(offer.title, onRow: false, startsGroup: starts, destructive: offer.group == .away) { run(offer) }
+        }
+    }
+}
+
+/// The words of a channel's board and of a task's chip, each once.
+public enum BoardWords {
+    /// The column of the tasks that wait on the person.
+    public static let needsYou = "Needs you"
+    /// The board with no task on it, and what to do about it.
+    public static let empty = "No tasks yet", emptyBody = "Open a thread and choose Add to Board in its header."
+    /// The board's first read failed; a later read failed while its cards are held.
+    public static let failed = "Sail can’t read the board", readFailed = "The board could not be read."
+    /// What a column says at its foot: that it holds or may hold more, which pressed or scrolled into sight it shows; that the
+    /// pages read reach none of it yet.
+    public static let showMore = "Show More", notReadYet = "Not read yet"
+    /// A write to a task whose answer never came.
+    public static let notConfirmed = "Not confirmed", notKnown = "Not known whether the task changed."
+    /// What a card says at its foot in place of its claim: under Needs you, its stage; in Ready, the tasks it waits for that are
+    /// not done.
+    public static func waitsFor(_ count: Int) -> String {
+        count == 1 ? "Waits for 1 task" : "Waits for \(count) tasks"
+    }
+
+    /// A task's stage, and who claimed it: its chip in its thread's header, and its card's foot under Needs you.
+    public static func staged(_ stage: TaskStage, claimant: String?) -> String {
+        claimant.map { "\(stage.said) · \($0)" } ?? stage.said
+    }
+}

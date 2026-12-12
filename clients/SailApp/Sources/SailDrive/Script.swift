@@ -1170,6 +1170,25 @@ struct Step: Decodable {
     var threadDraftHolds: String?
     /// The thread's terminal shows this, attached once in all.
     var threadTerminalShows: String?
+    /// The chosen channel's view chosen on its header's switch: `threads` or `board`.
+    var channelPart: String?
+    /// The board says these, column by column (``BoardView/said``), within `seconds`.
+    var boardSays: [String]?
+    /// The card of the first title offers the rest in its menu, in order, within `seconds`.
+    var cardOffers: [String]?
+    /// The card of the first title has the item of the second chosen in its menu, as a click on it chooses it.
+    var cardDoes: [String]?
+    /// The button of the second title under the card of the first clicked.
+    var cardNoteClick: [String]?
+    /// The card of this title clicked.
+    var chooseCard: String?
+    /// The Show More at the foot of the board's column of this name clicked.
+    var boardMore: String?
+    /// The menu of the card of the first title opened as a person opens it, by the second (`ellipsis`: a click on its ⋯, the
+    /// pointer over the card; `right-click`), and its item of the third chosen once AppKit tracks it.
+    var cardMenu: [String]?
+    /// The open thread's header says this on its task's chip within `seconds`.
+    var threadChip: String?
 
     /// A route and the recorded example of `folder` (`wire` by default) that answers it from now on: a page of messages only up to
     /// message `upTo`, numbers of its body given anew (`fields`, as a thread's `last_read_seq` and `activity` the server would say
