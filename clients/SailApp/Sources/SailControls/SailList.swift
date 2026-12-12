@@ -572,6 +572,17 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         return row
     }
 
+    /// What a right-click where no row stands offers (a tree's New File at its root), asked each
+    /// time; nil, nothing.
+    public var emptyActions: (@MainActor () -> [Action])?
+
+    /// A right-click where no row stands, below the last one too, offers ``emptyActions``; on a
+    /// row, its own menu.
+    override public func menu(for event: NSEvent) -> NSMenu? {
+        guard row(at: convert(event.locationInWindow, from: nil)) == -1, let actions = emptyActions?(), !actions.isEmpty else { return super.menu(for: event) }
+        return RowMenu(actions, look: look)
+    }
+
     // MARK: Keys
 
     override public func keyDown(with event: NSEvent) {

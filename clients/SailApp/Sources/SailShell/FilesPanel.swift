@@ -215,6 +215,7 @@ final class FilesPanel: NSView {
             lands: { [weak self] over in self?.landing(over) }, drop: { [weak self] ids, into in self?.drop(ids, into: into) }, files: files,
             held: { [weak self] id in self?.open(restedOver: id) }, refused: { [weak self] in self?.dropRefused() }
         )
+        list.emptyActions = { [weak self] in self?.rootActions() ?? [] }
         list.target = self
         list.doubleAction = #selector(doubleClicked(_:))
         line.onAction = { [weak self] action in self?.act(action) }
@@ -1164,18 +1165,37 @@ extension FilesPanel {
     /// Row `path`'s actions, Open as Root first on a `folder`: told, not looked up, as every row
     /// drawn asks, and a lookup each would cost the rows of a 5,000-entry folder squared.
     private func rowActions(_ path: FileName, folder: Bool) -> [SailList.Action] {
-        let reveal = SailList.Action("Reveal in Terminal", onRow: false, enabled: { [weak self] in self?.pasteInTerminal() != nil }) { [weak self] in self?.reveal(from: path) }
         let root = folder ? [SailList.Action("Open as Root", onRow: false) { [weak self] in self?.reroot(path) }] : []
-        return root + [
-            SailList.Action("New File", key: "n", modifiers: [.option, .command], onRow: false, startsGroup: !root.isEmpty) { [weak self] in self?.beginNew(folder: false, at: path) },
-            SailList.Action("New Folder", key: "n", modifiers: [.shift, .command], onRow: false) { [weak self] in self?.beginNew(folder: true, at: path) },
+        return root + newActions(at: path, startsGroup: !root.isEmpty) + [
             SailList.Action("Rename", key: Self.renameKey, onRow: false, startsGroup: true) { [weak self] in self?.beginRename(path) },
-            reveal,
+            revealAction(from: path),
             download(from: path),
             SailList.Action("Delete", key: Self.deleteKey, modifiers: .command, onRow: false, startsGroup: true, destructive: true) { [weak self] in
                 self?.askToDelete(from: path)
             },
         ]
+    }
+
+    /// What a right-click where no row stands offers, as the root's own row would: New File and New
+    /// Folder at the root, Reveal in Terminal, and Show in Finder for a workspace on this Mac.
+    private func rootActions() -> [SailList.Action] {
+        let root = tree.root
+        return newActions(at: nil, startsGroup: false) + [revealAction(from: root, startsGroup: true)] + (place.isLocal ? [download(from: root)] : [])
+    }
+
+    /// New File and New Folder, made in row `path`'s folder, or at the root for none.
+    private func newActions(at path: FileName?, startsGroup: Bool) -> [SailList.Action] {
+        [
+            SailList.Action("New File", key: "n", modifiers: [.option, .command], onRow: false, startsGroup: startsGroup) { [weak self] in self?.beginNew(folder: false, at: path) },
+            SailList.Action("New Folder", key: "n", modifiers: [.shift, .command], onRow: false) { [weak self] in self?.beginNew(folder: true, at: path) },
+        ]
+    }
+
+    /// Reveal in Terminal, on while the tab has a terminal to paste into.
+    private func revealAction(from path: FileName, startsGroup: Bool = false) -> SailList.Action {
+        SailList.Action("Reveal in Terminal", onRow: false, startsGroup: startsGroup, enabled: { [weak self] in self?.pasteInTerminal() != nil }) { [weak self] in
+            self?.reveal(from: path)
+        }
     }
 
     /// Download, a workspace's files brought to this Mac; for a workspace on this Mac, whose files
