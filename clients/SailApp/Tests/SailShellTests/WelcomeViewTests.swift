@@ -101,7 +101,9 @@ final class Reached: Sendable {
 
     /// Continue sends one health check to the address typed, a bare host taken as https; while it
     /// asks, Continue says Connecting with its spinner at its width, the field dims and takes no
-    /// input, and the address is not yet remembered; once Sail's health answered, Enroll.
+    /// input, and the address is not yet remembered; once Sail's health answered, Enroll. The chip's
+    /// gap is measured only after the welcome is laid out: the swap to Enroll shows the chip and sets
+    /// its host, and whether a pass ran before the flow's answer resumed the test is the run loop's.
     @Test func continueReachesTheControlPlaneThenEnroll() async throws {
         let transport = Held(RecordedServer([try Exchange("health")]), holding: "health")
         let defaults = ReattachTests.defaults(), reached = Reached()
@@ -121,6 +123,7 @@ final class Reached: Sendable {
         #expect(reached.asked == ["https://sail.example.com"] && transport.routes == ["GET /v1/health"])
         #expect(welcome.welcome.screen == .ticket && welcome.text == "Enroll this Mac\nsail.example.com" && welcome.proceed.busyWord == nil)
         #expect(SignInMemory(defaults).plane?.description == "https://sail.example.com")
+        welcome.layoutSubtreeIfNeeded()
         let chip = welcome.chip, gap = NSRect(x: chip.host.frame.maxX, y: 2, width: chip.change.frame.minX - chip.host.frame.maxX, height: chip.bounds.height - 4)
         let between = gap.insetBy(dx: 1, dy: 0), ink = try ChatPaneTests.ink(in: chip, between)
         #expect(ink == nil, "ink at \(String(describing: ink)) between the host and Change in \(between)")
