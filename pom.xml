@@ -6,7 +6,7 @@
 
     <groupId>ai.singlr</groupId>
     <artifactId>sail</artifactId>
-    <version>0.82.5</version>
+    <version>0.82.6</version>
     <packaging>pom</packaging>
 
     <modules>
