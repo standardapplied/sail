@@ -644,11 +644,13 @@ extension Driver {
             }
             return !ran.contains(nil)
         }
-        var budgets = [
+        var timed = [
             "echo key to echo p95 <= 50 ms (\(echoJudged))": keyToEchoOurs <= 50,
             "echo output to committed p95 <= 2 refreshes, each less the time a drawable was awaited behind a frame late at the GPU "
                 + "(net \(Self.ms(echoed.outputToCommittedOurs.p95)) ms, raw \(Self.ms(echoed.outputToCommitted.p95)) ms)":
                 echoed.outputToCommittedOurs.p95 <= 2 * refresh,
+        ]
+        var budgets = [
             "every flood begun within 10 s": begun,
             "every flood shown to its last bytes": shown,
         ]
@@ -659,8 +661,8 @@ extension Driver {
                 print(String(format: "panes4 flood %d longest gap %.3f–%.3f; refresh max %.1f ms", index + 1, span.start, span.end, figures.refresh.max))
                 mainStacks.told(span).forEach { print("panes4 flood \(index + 1) in its longest gap: \($0)") }
             }
-            budgets["flood \(index + 1): no output waited, nor the main thread held, over 100 ms in its \(frames[index]) frames (\(judged.said))"] =
-                frames[index] > 0 && judged.ours <= 100
+            budgets["flood \(index + 1) committed a frame"] = frames[index] > 0
+            timed["flood \(index + 1): no output waited, nor the main thread held, over 100 ms in its \(frames[index]) frames (\(judged.said))"] = judged.ours <= 100
             measures.append(measurement("panes4-flood-\(index + 1)", keys: 0, figures: figures, budgets: [:]))
             panes4["flood \(index + 1) longest gap between committed frames ms"] = (gaps.longestBetweenCommits?.length ?? 0) * 1000
             panes4["flood \(index + 1), ours (the larger of its longest output wait and the main thread's longest hold, less the machine's share), ms"] = judged.ours
@@ -678,7 +680,7 @@ extension Driver {
         // floods, so the bound is on the least of the three, above that.
         let waits = floods.indices.map { panes4["flood \($0 + 1) ms a drawable was being asked for in its longest commit gap"] ?? 0 }
         let waited = waits.map { String(format: "%.1f", $0) }.joined(separator: ", ")
-        budgets["the least of the floods' drawable waits in their longest commit gaps <= \(Int(Self.drawableWaitBound)) ms (\(waited))"] =
+        timed["the least of the floods' drawable waits in their longest commit gaps <= \(Int(Self.drawableWaitBound)) ms (\(waited))"] =
             (waits.min() ?? 0) <= Self.drawableWaitBound
         for gap in mainThread.stalls.gaps where gap.length > 0.06 {
             print(String(format: "panes4 main thread held %.3f–%.3f (%.1f ms), the drive's own thread %.1f ms of it", gap.start, gap.end, gap.length * 1000,
@@ -686,7 +688,7 @@ extension Driver {
             mainStacks.told(gap).forEach { print("panes4 main thread held: \($0)") }
         }
         let work = grid.map { $0.terminal.latency.refreshWork.p95 }.reduce(0, +)
-        budgets["the four views' refresh work p95 summed <= 8 ms (CPU time, the main thread's own clock)"] = work <= 8
+        timed["the four views' refresh work p95 summed <= 8 ms (CPU time, the main thread's own clock)"] = work <= 8
         panes4["four views' refresh work p95 summed, CPU time, ms"] = work
         panes4["four views' refresh p95 summed, wall time, ms"] = grid.map { $0.terminal.latency.refresh.p95 }.reduce(0, +)
         panes4["echo key to echo p95 ms"] = keyToEcho
@@ -704,9 +706,9 @@ extension Driver {
         print("panes4 splits: \(splits.said)")
         let unclosed = (gridClosed.0 ? [] : [gridClosed.1]) + splits.unclosed
         budgets["every tab the step closed was gone before it went on" + (unclosed.isEmpty ? "" : ": " + unclosed.joined(separator: "; "))] = unclosed.isEmpty
-        budgets["⌘D: our own time to the new pane's first frame <= \(Int(Self.splitOursBound)) ms in every one of ten splits, the worst \(Self.ms(splits.oursWorst)) ms"] =
+        timed["⌘D: our own time to the new pane's first frame <= \(Int(Self.splitOursBound)) ms in every one of ten splits, the worst \(Self.ms(splits.oursWorst)) ms"] =
             splits.oursWorst <= Self.splitOursBound
-        budgets["⌘D: the new pane's first drawable waited <= \(Int(Self.splitDrawableBound)) ms at the median of ten splits, \(Self.ms(splits.drawableMedian)) ms (the worst \(Self.ms(splits.drawableWorst)) ms)"] =
+        timed["⌘D: the new pane's first drawable waited <= \(Int(Self.splitDrawableBound)) ms at the median of ten splits, \(Self.ms(splits.drawableMedian)) ms (the worst \(Self.ms(splits.drawableWorst)) ms)"] =
             splits.drawableMedian <= Self.splitDrawableBound
         panes4["⌘D to first committed frame p95 ms"] = splits.total
         panes4["⌘D to first committed frame, less the drive's own thread's hold, p95 ms"] = splits.ours
@@ -716,9 +718,9 @@ extension Driver {
         panes4["of which ⌘D handled (pane, view, session made) p95 ms"] = splits.handled
         panes4["main thread's longest stall within a split p95 ms"] = splits.held
 
-        let missed = budgets.filter { !$0.value }.keys.sorted()
+        let verdict = Budgets.judge(missed: budgets.filter { !$0.value }.keys.sorted(), late: timed.filter { !$0.value }.keys.sorted(), gated: gatesTiming)
         let numbers = panes4.sorted { $0.key < $1.key }.map { "\($0.key) \(String(format: "%.1f", $0.value))" }.joined(separator: ", ")
-        return (ok && missed.isEmpty, (missed.isEmpty ? "within every budget" : "missed: \(missed.joined(separator: "; "))") + "; echo: \(said); \(numbers)")
+        return (ok && verdict.ok, verdict.said + "; echo: \(said); \(numbers)")
     }
 
     /// The bound on the least of the three floods' drawable waits, in ms.

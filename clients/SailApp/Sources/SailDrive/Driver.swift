@@ -30,6 +30,10 @@ final class Driver {
     /// size CI's screen gives it, and every script goes on past a failed step, so an author sees
     /// every frame and every failure at once.
     let local: Bool
+    /// A missed wall-clock budget fails its step (`SAIL_DRIVE_TIMING` unset, or anything but
+    /// `report`); on a shared runner it is said and not gated (`SAIL_DRIVE_TIMING=report`), the
+    /// rest of the step gating as ever (``Budgets``).
+    let gatesTiming: Bool
     var tokens: Set<String> = []
     /// The zoom the last image step saw, -1 at the fit: the next step waits for another.
     var zoomSaid = -1.0
@@ -160,11 +164,12 @@ final class Driver {
         let panes4: [String: Double]
     }
 
-    init(shell: ShellApp, passkey: SoftwarePasskey, signed: Bool, local: Bool, script: Script, plan: [Int], out: URL) {
+    init(shell: ShellApp, passkey: SoftwarePasskey, signed: Bool, local: Bool, gatesTiming: Bool, script: Script, plan: [Int], out: URL) {
         self.shell = shell
         self.passkey = passkey
         self.signed = signed
         self.local = local
+        self.gatesTiming = gatesTiming
         steps = script.steps
         self.plan = plan
         scriptGoesOn = script.goesOn == true
@@ -536,11 +541,12 @@ final class Driver {
                 mainStacks.told(gap).forEach { print("main thread in its longest hold of the flood: \($0)") }
             }
             let covered = Self.measuredFromItsStart(figures)
-            let ok = covered && judged.ours <= limit
-            let measured = measurement(name, keys: 0, figures: figures, budgets: ["every output shown within \(Self.ms(limit)) ms": ok])
+            let shown = judged.ours <= limit
+            let measured = measurement(name, keys: 0, figures: figures, budgets: ["every output shown within \(Self.ms(limit)) ms": covered && shown])
             measures.append(measured)
-            return (ok, (covered ? "" : "FAILED: the measure missed the flood's start: no key typed after its reset was seen echoed; ")
-                + "\(judged.said); the longest refresh took \(Self.ms(figures.refresh.max)) ms, \(figures.lateOutputs) outputs were late; "
+            let verdict = Budgets.judge(missed: [], late: shown ? [] : ["every output shown within \(Self.ms(limit)) ms"], gated: gatesTiming)
+            return (covered && verdict.ok, (covered ? "" : "FAILED: the measure missed the flood's start: no key typed after its reset was seen echoed; ")
+                + (shown ? "" : verdict.said + "; ") + "\(judged.said); the longest refresh took \(Self.ms(figures.refresh.max)) ms, \(figures.lateOutputs) outputs were late; "
                 + "the main thread was held at most \(Self.ms(measured.mainThreadHeld)) ms")
         }
         if let text = step.text {
@@ -618,7 +624,7 @@ final class Driver {
         let measured = figures.outputToPresented.count > 0
         let stale = figures.unpresented.filter { $0.ageMs > 6 * refresh }
         let written = Percentiles(MachineShare.net(figures.keyWrites, own: ownThread.stalls).map { Duration.seconds($0) })
-        let budgets = [
+        let timed = [
             "every committed frame told presented within 6 refreshes (reported presents only)": figures.reportedPresents == 0 || stale.isEmpty,
             "key to bytes written p95 <= 2 ms, each net of the drive's own thread's stall over it "
                 + "(net \(Self.ms(written.p95)) ms, raw \(Self.ms(figures.keyToWritten.p95)) ms)": written.p95 <= 2,
@@ -629,14 +635,14 @@ final class Driver {
             "output to presented p50 <= 2 refreshes (reported presents only)": !measured || figures.outputToPresented.p50 <= 2 * refresh,
             "output to presented p95 <= 3 refreshes (reported presents only)": !measured || figures.outputToPresented.p95 <= 3 * refresh,
             "key to echo presented p95 <= 50 ms (reported presents only)": figures.keyToEcho.count == 0 || figures.keyToEcho.p95 <= 50,
-            "every echo measured": figures.keyToEcho.count + figures.keyToEchoEstimated.count >= keys * 9 / 10,
         ]
-        measures.append(measurement(name, keys: keys, figures: figures, budgets: budgets))
-        let missed = budgets.filter { !$0.value }.keys.sorted()
+        let echoed = ["every echo measured": figures.keyToEcho.count + figures.keyToEchoEstimated.count >= keys * 9 / 10]
+        measures.append(measurement(name, keys: keys, figures: figures, budgets: timed.merging(echoed) { kept, _ in kept }))
+        let verdict = Budgets.judge(missed: echoed.filter { !$0.value }.keys.sorted(), late: timed.filter { !$0.value }.keys.sorted(), gated: gatesTiming)
         let presents = figures.reportedPresents > 0
             ? "\(stale.count) committed frames not told presented within 6 refreshes" : "the display tells no presentation time, so a frame never presented is not caught here"
         let keys = "key to bytes written p95 \(Self.ms(written.p95)) ms net of the drive's own thread's stall, \(Self.ms(figures.keyToWritten.p95)) ms raw"
-        return (missed.isEmpty, (missed.isEmpty ? "within every budget" : "missed: \(missed.joined(separator: "; "))") + "; " + keys + "; " + presents)
+        return (verdict.ok, verdict.said + "; " + keys + "; " + presents)
     }
 
     /// A flood judged as the app's, in ms (``FloodVerdict``): the larger of its longest output's
@@ -831,10 +837,10 @@ final class Driver {
 
     /// A step's line from its gates' verdicts: what missed, then every figure, then how the
     /// machine read over the step.
-    static func line(_ judged: (verdicts: [TimingGate.Verdict], machine: MachineReading, said: String), missed more: [String] = []) -> (ok: Bool, said: String) {
-        let missed = judged.verdicts.compactMap(\.missed) + more
+    func line(_ judged: (verdicts: [TimingGate.Verdict], machine: MachineReading, said: String), missed more: [String] = []) -> (ok: Bool, said: String) {
+        let verdict = Budgets.judge(missed: more, late: judged.verdicts.compactMap(\.missed), gated: gatesTiming, within: "within every ceiling")
         let figures = judged.verdicts.map(\.said) + [judged.said]
-        return (missed.isEmpty, (missed.isEmpty ? "within every ceiling; " : "missed: \(missed.joined(separator: "; ")); ") + figures.joined(separator: "; "))
+        return (verdict.ok, verdict.said + "; " + figures.joined(separator: "; "))
     }
 
     /// The main thread's longest hold, its heartbeat's longest gap (in `span` when given) less one

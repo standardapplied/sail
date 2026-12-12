@@ -921,6 +921,9 @@ jobs:
       - name: Drive the app against this Mac's own host and two control planes
         env:
           SAIL_SIGNING: ${{ env.SIGNING }}
+          # The smoke drive's wall-clock budgets are said, not gated, on a shared runner; the full
+          # drive's parts stay gated.
+          SAIL_DRIVE_TIMING: ${{ matrix.part == 'smoke' && 'report' || 'gated' }}
         # The Dock hides, so every runner leaves windows the screen less its menu bar: AppKit keeps a
         # window inside the screen's visible frame, and a runner whose Dock stood 2 pt taller cut the
         # design's 684 pt window to 682. A person's Sail setting stands in this account's settings

@@ -1445,6 +1445,7 @@ import Testing
         try #require(await RunnerTabTests.until(10) { panel.tree.folders[panel.tree.root]?.entries.contains { $0.name == "notes.md" } == true }, "the folder was not listed")
         #expect(!bench.bar.root.isHidden && bench.bar.root.stringValue == "~/sail" && panel.tree.onThisMac, "the bar names \(bench.bar.root.stringValue)")
         #expect(panel.rowActions(FileName(sail + "/notes.md")).map(\.title) == ["New File", "New Folder", "Rename", "Reveal in Terminal", "Show in Finder", "Delete"] && panel.list.moves != nil)
+        bench.bar.layoutSubtreeIfNeeded()
         #expect(bench.bar.root.tip == "~/sail" && bench.bar.root.tooltip?.shows != true, "a whole path's tooltip shows")
         let long = "a-folder-whose-name-runs-far-past-the-files-panels-header"
         try FileManager.default.createDirectory(atPath: bench.locals.home + "/" + long, withIntermediateDirectories: false)

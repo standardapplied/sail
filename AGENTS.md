@@ -171,6 +171,11 @@ tests bite, and the deletion count in the body.
   on main and other branches, with that range written beside it. Every run's figures, marks and
   reading are in `figures.tsv` and the job summary; `clients/SailApp/ci/figures-trend` prints
   main's last 30 runs as one series a figure.
+  A budget on a clock (a latency, a hold, a wait) is one `Budgets.judge` is given as late, never
+  as missed: with `SAIL_DRIVE_TIMING=report` (the hosted smoke drive's, in `clients.yml`; a build
+  Mac's and the VM's drive leave it unset and gate) a late budget is said and does not fail its
+  step, while what must hold on any machine (an echo received, a flood shown to its last bytes,
+  a tab closed) fails it either way. Nothing passes or fails on a runner's speed there.
 - Nothing a layout pass of the Mac app reaches (`layout()` and what it calls, `updateConstraints`,
   `viewDidLayout`, `resizeSubviews`, `setFrameSize`) changes what forces another pass: an intrinsic
   size, `preferredMaxLayoutWidth`, a label's text or font, a constraint's `constant` or `isActive`.

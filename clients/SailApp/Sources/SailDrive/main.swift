@@ -12,6 +12,8 @@ import SailTestPasskey
 /// when unset) so a later launch signs in with them; `SAIL_DRIVE_PRIVATE` names the run's private
 /// folder, where the drive makes the files its steps use; `SAIL_SIGNING=on` says the build is signed;
 /// `SAIL_DRIVE_GOLDENS=on` answers every control-plane call from the server's goldens;
+/// `SAIL_DRIVE_TIMING=report` says a missed wall-clock budget is said and not gated (a shared
+/// runner's; ``Budgets``), every other budget gating as ever;
 /// `SAIL_DRIVE_LOCAL=on` says it runs on a build Mac, not CI's runner; `--steps` runs the script's
 /// opening and then only the chosen steps (``Script/plan(choosing:)``), whose numbers it writes to
 /// `<out>/plan`, so `ci/drive` knows which step a run is in. Never shipped: it is its own
@@ -63,6 +65,7 @@ let passkey = SoftwarePasskey(
 let goldens = environment["SAIL_DRIVE_GOLDENS"] == "on"
 let local = environment["SAIL_DRIVE_LOCAL"] == "on"
 let signed = environment["SAIL_SIGNING"] == "on"
+let gatesTiming = environment["SAIL_DRIVE_TIMING"] != "report"
 /// An unsigned build cannot keep a sign-in in the data-protection keychain
 /// (errSecMissingEntitlement), and a build Mac holds no signing identity; there the goldens run,
 /// whose control plane is the goldens, keeps its sign-in in memory for the launch, so the parts of
@@ -76,6 +79,6 @@ ShellApp.run(passkeys: { _ in passkey }, connect: { plane in
 }, vault: vault) { shell in
     SailList.stopsOnMisuse = true
     Hover.driven = { _ in nil }
-    let driver = Driver(shell: shell, passkey: passkey, signed: signed, local: local, script: script, plan: plan, out: out)
+    let driver = Driver(shell: shell, passkey: passkey, signed: signed, local: local, gatesTiming: gatesTiming, script: script, plan: plan, out: out)
     Task { @MainActor in driver.start() }
 }

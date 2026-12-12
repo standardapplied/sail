@@ -200,17 +200,17 @@ extension Driver {
         let figures = view.terminal.latency, judged = flood(figures), frames = Self.committed(view.terminal) - before
         let held = max(mainThread.longest - Heartbeat.interval * 1000, 0)
         let step = self.judged([toChanged], changes), change = step.verdicts[0]
-        let budgets = [
-            "the flood's ours <= 100 ms in its \(frames) frames (\(judged.said))": frames > 0 && judged.ours <= 100,
+        let timed = [
+            "the flood's ours <= 100 ms in its \(frames) frames (\(judged.said))": judged.ours <= 100,
             "its drawable wait in its longest commit gap <= \(Int(Self.drawableWaitBound)) ms (\(Self.ms(figures.longestGapFetching)) ms)": figures.longestGapFetching <= Self.drawableWaitBound,
             change.said: change.met,
         ]
-        let missed = budgets.filter { !$0.value }.keys.sorted()
+        let verdict = Budgets.judge(missed: frames > 0 ? [] : ["the flood committed no frame"], late: timed.filter { !$0.value }.keys.sorted(), gated: gatesTiming)
         let said = "ours \(Self.ms(judged.ours)) ms, longest gap between commits \(Self.ms((figures.longestBetweenCommits?.length ?? 0) * 1000)) ms, "
             + "drawable wait \(Self.ms(figures.longestGapFetching)) ms, \(change.said), \(step.said), the main thread's longest hold \(Self.ms(held)) ms"
         print("files under a flood: \(said)")
         door.setFolder(root, ["src/", "README.md", "Package.swift"].map(Self.fileEntry))
-        return (missed.isEmpty, (missed.isEmpty ? "within every budget" : "missed: \(missed.joined(separator: "; "))") + "; " + said)
+        return (verdict.ok, verdict.said + "; " + said)
     }
 
     /// Clicks the tree row of `path` on its name, as a person chooses a row, clear of the folder's
@@ -667,7 +667,7 @@ extension Driver {
         print("file figures: \((step.verdicts.map(\.said) + [step.said]).joined(separator: "; ")); loading p95 \(all(hold)) and a key p95 \(all(key)); the marks, said and never gated: \(marks.joined(separator: "; "))")
         print("file figures, where the last load's time went: \(loadingPhases)")
         print("file figures, where the last key's time went: \(keyPhases)")
-        let verdict = Self.line(step)
+        let verdict = self.line(step)
         return (verdict.ok, verdict.said + "; loading p95 \(all(hold)), a key p95 \(all(key)) (reported); " + marks.joined(separator: "; ") + " (reported)")
     }
 
@@ -1001,7 +1001,7 @@ extension Driver {
         door.setFolder(root, base.map(Self.fileEntry))
         _ = await waitForState(10) { self.filesShown?.list.numberOfRows == base.count }
         let over = zip(gates, step.verdicts).filter { !step.machine.starved && $1.met && $1.value > $0.budget }.map { gate, _ in "\(gate.name) over its \(Int(gate.budget)) ms budget" }
-        let verdict = Self.line(step, missed: structure.filter { !$0.value }.map(\.key).sorted())
+        let verdict = self.line(step, missed: structure.filter { !$0.value }.map(\.key).sorted())
         func p95(_ samples: [Double]) -> String {
             Self.ms(Percentiles(milliseconds: samples.map { $0 * 1000 }).p95)
         }
