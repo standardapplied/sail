@@ -14,7 +14,8 @@ import SailWorkbench
 /// zoom ends. Hiding the files panel leaves the pane open, and its connection with it. The pane
 /// slides in as it opens and out as it closes (``FileSlide``), the terminals beside it laid out
 /// once, as the slide ends; another file opened over it takes its place with no slide, the
-/// terminals left as they are.
+/// terminals left as they are. A Markdown file opens in Preview or Raw as the person last chose on
+/// this Mac, Preview at first.
 extension WorkbenchView {
     static let filePaneWidthsKey = "files.paneWidths"
     /// The least the pane keeps; the terminals keep ``filesBeside``.
@@ -51,8 +52,10 @@ extension WorkbenchView {
                 if let view { self?.showFile(path, entry, in: view, line: line, sliding: false) }
             })
         }
-        let pane = FilePane(path: path, entry: entry, workspace: panel.workspace, look: look, mono: labels)
+        let pane = FilePane(path: path, entry: entry, workspace: panel.workspace, look: look, mono: labels, titles: titles)
         pane.wantsLayer = true
+        pane.mode = MarkdownMode.stored(in: defaults)
+        pane.onMode = { [defaults] mode in mode.store(in: defaults) }
         pane.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         pane.send = { [weak panel] frames in panel?.send(frames) }
         pane.downloadTitle = panel.place.isLocal ? FilesPanel.showInFinder : FilesPanel.download

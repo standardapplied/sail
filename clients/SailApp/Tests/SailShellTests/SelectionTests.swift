@@ -162,7 +162,7 @@ import Testing
     /// is not: the tint is their `selectedTextAttributes`, in each look and after a change of look.
     @Test func theFileViewerAndAConflictSelectInTheLookAndFollowItsChange() throws {
         let entry = FileEntry(name: "tide.ts", kind: .known(.file), target: .known(.none), size: 4, mtimeNanos: 0, mode: 0o100644)
-        let pane = FilePane(path: FileName(FilePaneTests.path), entry: entry, workspace: "dock", look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        let pane = FilePane(path: FileName(FilePaneTests.path), entry: entry, workspace: "dock", look: .light, mono: try LabelFont(directory: LookTests.fonts), titles: try TitleFont(directory: LookTests.fonts))
         #expect(Self.isTheLooks(pane.editor, .light), "the file viewer's selection is \(pane.editor.selectedTextAttributes)")
         pane.look = .dark
         #expect(Self.isTheLooks(pane.editor, .dark), "after the look changed, the file viewer's selection is \(pane.editor.selectedTextAttributes)")

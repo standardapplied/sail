@@ -40,6 +40,12 @@ public struct MessageBlocks: Sendable {
         public let alignments: [Alignment]
         public let header: [String]
         public let rows: [[String]]
+
+        public init(alignments: [Alignment], header: [String], rows: [[String]]) {
+            self.alignments = alignments
+            self.header = header
+            self.rows = rows
+        }
     }
 
     public static let depth = 8

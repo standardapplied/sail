@@ -1156,6 +1156,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item("Actual Size", #selector(TerminalView.resetFontSize(_:)), "0"), .separator(),
             Command.renameTab.item(target: terminals),
             item("Show Latency", #selector(WorkbenchView.toggleLatency(_:)), "l", [.command, .option], target: terminals), .separator(),
+            item("Show Preview", #selector(FilePane.toggleMarkdown(_:)), "P", [.command, .shift]),
             item("Show Sidebar", #selector(ShellApp.toggleSidebar(_:)), WorkbenchBar.filesShortcut.key, WorkbenchBar.filesShortcut.modifiers, target: self),
         ]
         func directed(_ title: String, _ action: Selector, _ direction: Direction, _ modifiers: NSEvent.ModifierFlags) -> NSMenuItem {

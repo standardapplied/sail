@@ -4,15 +4,18 @@ import SailLook
 
 /// The conversation's type, from the approved chat (4a): `body` for the agent's text, its inline
 /// code in `code` on the hover fill, links in the accent's text ink; headings in the body's size;
-/// code blocks in `code`. Every line is as tall as its style says.
+/// code blocks in `code`. Every line is as tall as its style says. A document read in it (a
+/// Markdown file's preview) has `titles`, for its first headings.
 @MainActor
 package struct ChatInk {
     package let look: Look
     package let mono: LabelFont
+    package let titles: TitleFont?
 
-    package init(look: Look, mono: LabelFont) {
+    package init(look: Look, mono: LabelFont, titles: TitleFont? = nil) {
         self.look = look
         self.mono = mono
+        self.titles = titles
     }
 
     package var bodyFont: NSFont {
@@ -23,10 +26,15 @@ package struct ChatInk {
         mono.font(.code) as NSFont
     }
 
-    /// A heading in what the agent says, at any level: the body's size at the weight of a title in
-    /// a line, since the conversation's sizes are `body`, `label`, `small` and `code` alone.
-    package var heading: TextSetting {
-        .interface(.body.weighted(.semibold))
+    /// A heading of `level` in what the agent says, at any level: the body's size at the weight of
+    /// a title in a line, since the conversation's sizes are `body`, `label`, `small` and `code`
+    /// alone. In a document its first two levels are a page's titles: a sheet's, then a section's.
+    package func heading(_ level: Int) -> TextSetting {
+        switch (titles, level) {
+        case let (titles?, 1): .title(.title, titles)
+        case let (titles?, 2): .title(.heading, titles)
+        default: .interface(.body.weighted(.semibold))
+        }
     }
 
     /// Code as a block sets it.
@@ -353,7 +361,7 @@ package final class Paragraph: Fitted {
             text.show(ink.inline(words, .interface(.body), ink: ink.look.text))
         case let .heading(level, words):
             self.level = level
-            text.show(ink.inline(words, ink.heading, ink: ink.look.text))
+            text.show(ink.inline(words, ink.heading(level), ink: ink.look.text))
         default:
             return false
         }
