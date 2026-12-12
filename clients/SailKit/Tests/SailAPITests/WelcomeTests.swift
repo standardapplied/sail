@@ -284,7 +284,7 @@ final class Silent: Transport, Sendable {
     static func listed(_ reason: AccountRefusal.Reason) -> AccountRefusal.Reason {
         switch reason {
         case .notAnAddress, .notATicket, .addressNotAllowed, .unreachable, .passkeysNotConfigured, .foreignRelyingParty, .ticketRefused, .originNotAllowed,
-             .notAccepted, .alreadyHeld, .associationNotConfirmed, .cannotCreate, .cancelled, .keychain, .ended, .unreadableSignIn, .redirected, .refused,
+             .notAccepted, .alreadyHeld, .associationNotConfirmed, .cannotCreate, .cancelled, .keychain, .keychainLocked, .ended, .unreadableSignIn, .redirected, .refused,
              .unreadable, .authenticatorFailed: reason
         }
     }
@@ -292,7 +292,7 @@ final class Silent: Transport, Sendable {
     static let reasons: [AccountRefusal.Reason] = [
         .notAnAddress, .notATicket, .addressNotAllowed("sail.example.com"), .unreachable, .passkeysNotConfigured, .foreignRelyingParty("example.com"),
         .ticketRefused, .originNotAllowed("https://elsewhere.example"), .notAccepted, .alreadyHeld, .associationNotConfirmed, .cannotCreate,
-        .cancelled(signingIn: false), .cancelled(signingIn: true), .keychain("read", "User interaction is not allowed."), .ended, .unreadableSignIn,
+        .cancelled(signingIn: false), .cancelled(signingIn: true), .keychain("read", "User interaction is not allowed."), .keychainLocked, .ended, .unreadableSignIn,
         .redirected, .refused, .unreadable, .authenticatorFailed,
     ].map(listed)
 

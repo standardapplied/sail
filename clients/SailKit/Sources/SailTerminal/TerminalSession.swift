@@ -458,6 +458,9 @@ public final class TerminalSession: Sendable {
             }
             retrying = !first
             first = false
+            // A ring before this attempt (a wake and an unlock together) is answered by it; only
+            // one while it is under way has the next try at once.
+            alarm.clear()
             let began = now()
             let outcome = await attempt(generation)
             guard core.withLock({ $0.generation == generation }) else { return }

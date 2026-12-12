@@ -56,6 +56,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     package private(set) var sessions: SessionStore?
     /// Whose sessions are held: the control plane, the person and the sign-in whose session asks.
     private var sessionsOf: Holder?
+    /// The person's sign-in the terminals last stood on: one made since has each terminal whose
+    /// session ended for want of it attach again.
+    private var terminalsSignIn = 0
     private struct Holder: Equatable {
         let plane: ControlPlane, fde: String, signIn: Int
     }
@@ -164,9 +167,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         compose()
         channels.pane.machine = ThreadMachine(
             signedIn: { [weak self] in
-                guard let self, let reached = signedIn(), let client = flow.client() else { return nil }
-                return (reached.handle, client)
-            }, host: thisMac.host, fonts: mono, onSignIn: { [weak self] in self?.select(.workspaces) },
+                guard let self, let reached = signedIn(), let api = client() else { return nil }
+                return (reached.handle, api)
+            }, host: thisMac.host, fonts: mono, onSignIn: { [weak self] in self?.signInAgain() },
             openInSessions: { [weak self] project, name in self?.thisMac.openWorkspace(project: project, name: name) }
         )
     }
@@ -539,6 +542,23 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    /// Sign In where a lapsed sign-in offers it (a terminal's banner, a thread's terminal, the
+    /// channels): the passkey ceremony at once, as Account's Sign In Again while someone is signed
+    /// in here, else as the welcome's Sign In with Passkey.
+    /// While the launch's check is still out, the welcome's sign-in runs once it answers and leaves
+    /// no one signed in.
+    private func signInAgain() {
+        guard flow.standing == nil else {
+            select(.account)
+            return account.signInAgainNow(nil)
+        }
+        select(.workspaces)
+        if welcoming { welcome.signInWithPasskey(nil) } else { signInOnceChecked = true }
+    }
+
+    /// Sign In was pressed while the launch's check was out.
+    private var signInOnceChecked = false
+
     /// Sign Out, from the menu bar, the user menu or a card: the account forgets the session at once.
     /// A refusal is seen: in the Account pane where someone still stands, else in a sheet, as the
     /// check that lands would clear what the pane says.
@@ -557,7 +577,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Who is signed in, as the flow learnt it: Workspaces and the runner's tickets are theirs, and
     /// go with them. Signed out, the welcome shows this Mac's screen; a person's sign-in opens
-    /// Workspaces.
+    /// Workspaces, and has every terminal whose session ended for want of it attach again.
     private func standing(_ signedIn: SignedIn?, byAPerson: Bool) {
         let person = WorkspacesModel.Person(signedIn)
         if let whoami = signedIn.flatMap({ try? $0.whoami.get() }) { updates?.check(server: whoami.version) }
@@ -567,6 +587,11 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         readPreference(of: person)
         holdSessions(of: signedIn)
         thisMac.standingChanged()
+        if signedIn != nil, terminalsSignIn != flow.signIns {
+            terminalsSignIn = flow.signIns
+            thisMac.signedInAgain()
+            channels.pane.signedInAgain()
+        }
         if signedIn == nil {
             workspaces.signedOut()
             welcome.reset()
@@ -635,6 +660,10 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let waited = flow.standing == nil && workspaces.asking
         if waited { workspaces.signedOut() }
         if endedOn != nil || (waited && rail.selected == .workspaces) { select(.workspaces) }
+        if signInOnceChecked {
+            signInOnceChecked = false
+            if welcoming { welcome.signInWithPasskey(nil) }
+        }
     }
 
     /// What a person does on a workspace of this Mac's, done in Sessions: a row's Open shows its tab
@@ -660,8 +689,49 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Who is signed in now and the API as them, which every runner tab asks at each ticket.
     private func signedIn() -> (handle: String, tickets: any TicketSource)? {
-        guard let standing = flow.standing, let client = flow.client() else { return nil }
-        return ((try? standing.whoami.get())?.fde ?? standing.fde, client)
+        guard let standing = flow.standing, let api = client() else { return nil }
+        return ((try? standing.whoami.get())?.fde ?? standing.fde, api)
+    }
+
+    /// The API as the person signed in now, nil when no one is or the vault holds no session.
+    private func client() -> SailClient? {
+        held(flow.signedInClient)
+    }
+
+    /// What reads a chat as the person signed in now, nil as for ``client()``.
+    private func reader() -> SailClient? {
+        held(flow.signedInReader)
+    }
+
+    /// The API `make` gives. A session the vault cannot give up signs no one out: every call fails
+    /// in the vault's words, as not sent while the Keychain is locked (from a wake until the Mac is
+    /// unlocked), which a terminal, a files panel or a chat tries again, and refused otherwise.
+    private func held(_ make: () throws(AccountRefusal) -> SailClient?) -> SailClient? {
+        do throws(AccountRefusal) {
+            return try make()
+        } catch {
+            return SailClient(transport: Unsent(refusal: error), token: "")
+        }
+    }
+
+    /// The API of a person signed in whose session the vault cannot give up: each call fails for
+    /// `refusal`, as not sent while the Keychain is locked, else refused in its words.
+    private struct Unsent: Transport {
+        let refusal: AccountRefusal
+
+        private var failure: SailError {
+            let sentence = refusal.sentence(on: .mac)
+            guard refusal.reason != .keychainLocked else { return .unsendable(sentence) }
+            return .refused(Refusal(code: .unknown("keychain"), message: sentence, action: refusal.remedy(on: .mac)))
+        }
+
+        func send(_: HTTPRequest) async throws(SailError) -> HTTPResponse {
+            throw failure
+        }
+
+        func open(_: HTTPRequest) async throws(SailError) -> HTTPStream {
+            throw failure
+        }
     }
 
     /// Draws the window in `look`: the chrome, the rail and the panes.
@@ -978,16 +1048,13 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         welcome.onTerminals = { [weak self] in self?.select(.sessions) }
         channels.onThisMac = { [weak self] in self?.select(.sessions) }
-        channels.onSignInAgain = { [weak self] in
-            self?.select(.account)
-            self?.account.signInAgainNow(nil)
-        }
+        channels.onSignInAgain = { [weak self] in self?.signInAgain() }
         userMenu.popover.fallback = { [weak self] in self?.restingResponder }
         thisMac.signedIn = { [weak self] in self?.signedIn() }
-        thisMac.chatClient = { [weak self] in self?.flow.client() }
-        thisMac.chatReader = { [weak self] in self?.flow.reader() }
+        thisMac.chatClient = { [weak self] in self?.client() }
+        thisMac.chatReader = { [weak self] in self?.reader() }
         thisMac.controlPlane = { [weak self] in self?.workspaces.person.controlPlane ?? "" }
-        thisMac.onSignIn = { [weak self] in self?.select(.workspaces) }
+        thisMac.onSignIn = { [weak self] in self?.signInAgain() }
         thisMac.onWorkspaces = { [weak self] in self?.select(.workspaces) }
         thisMac.memory = { [weak self] in self?.workspaces.memory ?? ModeMemory() }
         thisMac.keepModels = { [weak self] models, harness in self?.workspaces.memory.remember(models, of: harness) }

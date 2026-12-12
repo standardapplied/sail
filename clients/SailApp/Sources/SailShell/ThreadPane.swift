@@ -301,6 +301,12 @@ package final class ThreadPane: NSView {
         computer?.terminal?.reached()
     }
 
+    /// The person signed in again: the thread's terminal, ended for want of their sign-in, attaches
+    /// again.
+    func signedInAgain() {
+        computer?.terminal?.signedInAgain()
+    }
+
     /// Open in Sessions: the thread asked, as the person signed in now, which workspace its computer is, which Sessions opens;
     /// once at a time, and nothing once another thread, part or person is in front.
     @objc private func openInSessions() {

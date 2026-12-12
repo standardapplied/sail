@@ -55,9 +55,12 @@ public struct KeychainVault: TokenVault {
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Self.failure(status) }
     }
 
+    /// The vault's failure for `status`. Only `errSecInteractionNotAllowed` is the device being
+    /// locked, which a data-protection item kept "when unlocked" answers until it is unlocked; every
+    /// other status is a fault that waiting does not mend.
     static func failure(_ status: OSStatus) -> VaultFailure {
         let words = SecCopyErrorMessageString(status, nil) as String? ?? "status \(status)"
-        guard status == errSecMissingEntitlement else { return VaultFailure(status: "\(words) (\(status))") }
+        guard status == errSecMissingEntitlement else { return VaultFailure(status: "\(words) (\(status))", locked: status == errSecInteractionNotAllowed) }
         return VaultFailure(status: "errSecMissingEntitlement (\(status))", remedy: "This build is unsigned. Use a signed build.")
     }
 }

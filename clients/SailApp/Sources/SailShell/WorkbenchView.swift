@@ -32,7 +32,7 @@ public final class WorkbenchView: NSView {
     /// Who is signed in now and where they ask tickets, nil while no one is: a tab in a workspace
     /// asks it at every ticket (``SignedInTickets``), so it never holds a sign-in of its own.
     var signedIn: @MainActor @Sendable () -> (handle: String, tickets: any TicketSource)? = { nil }
-    /// Asked to show the account, where a runner tab's lapsed sign-in is signed in again.
+    /// Asked to sign in again, for a runner tab whose sign-in lapsed.
     var onSignIn: @MainActor () -> Void = {}
     /// A runner tab in a workspace attached or went, or a chat there opened or went, so what counts
     /// its sessions counts again.
@@ -565,6 +565,13 @@ public final class WorkbenchView: NSView {
     /// The person the runner panes `views` were reached as.
     private static func runnerPerson(of views: [TerminalPane]) -> String? {
         views.map(\.person).first { !$0.isEmpty }
+    }
+
+    /// The person signed in again: each of their runner terminals whose session ended for want of a
+    /// sign-in attaches again by itself.
+    func signedInAgain() {
+        guard let person = signedIn()?.handle else { return }
+        panes.values.filter { $0.person == person }.forEach { $0.signedInAgain() }
     }
 
     /// The Mac woke, or its network reaches somewhere again: every terminal and every files panel

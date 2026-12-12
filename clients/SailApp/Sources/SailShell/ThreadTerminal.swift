@@ -12,7 +12,7 @@ import SailWorkbench
 import Synchronization
 
 /// What a thread's Terminal is made with: whoever is signed in now and the API as them, this Mac's host and the terminal's fonts,
-/// what Sign In shows, and how a workspace is opened in Sessions.
+/// what Sign In does, and how a workspace is opened in Sessions.
 struct ThreadMachine {
     let signedIn: @MainActor @Sendable () -> (handle: String, client: SailClient)?
     let host: LocalHost
@@ -175,6 +175,13 @@ final class ThreadTerminal: NSView {
     /// The Mac woke or reaches its network again: a session waiting to try again tries now.
     func reached() {
         pane?.reconnect()
+    }
+
+    /// The person signed in again: its session, ended for want of their sign-in, attaches again
+    /// when it is theirs.
+    func signedInAgain() {
+        guard let pane, machine.signedIn()?.handle == pane.person else { return }
+        pane.signedInAgain()
     }
 
     /// Close on its ended session: the pane let go and the terminal started again, as it was first.

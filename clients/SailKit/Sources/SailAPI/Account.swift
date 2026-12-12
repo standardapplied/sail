@@ -40,16 +40,19 @@ public protocol TokenVault: Sendable {
 }
 
 /// The vault refused: its status in words, and what to do when the vault knows. `unreadable` is a
-/// session it held and could not read, which it has removed.
+/// session it held and could not read, which it has removed; `locked`, one it holds and cannot give
+/// up just now, as the Keychain cannot from a wake until the device is unlocked.
 public struct VaultFailure: Error, Equatable, Sendable {
     public let status: String
     public let remedy: String?
     public let unreadable: Bool
+    public let locked: Bool
 
-    public init(status: String, remedy: String? = nil, unreadable: Bool = false) {
+    public init(status: String, remedy: String? = nil, unreadable: Bool = false, locked: Bool = false) {
         self.status = status
         self.remedy = remedy
         self.unreadable = unreadable
+        self.locked = locked
     }
 }
 
@@ -204,11 +207,13 @@ public struct Account: Sendable {
         try held(at: plane).map { SailClient(transport: longPoll(plane), token: $0.sessionToken, ended: ended) }
     }
 
-    /// The session the vault holds for `plane`; one it could not read is said as gone.
+    /// The session the vault holds for `plane`; one it could not read is said as gone, and one it
+    /// cannot give up while the device is locked as that.
     private func held(at plane: ControlPlane) throws(AccountRefusal) -> PasskeySession? {
         do {
             return try vault.session(for: plane)
         } catch {
+            if error.locked { throw AccountRefusal(.keychainLocked) }
             guard error.unreadable else { throw AccountRefusal(.keychain("read", error.status), remedy: error.remedy) }
             throw AccountRefusal(.unreadableSignIn, at: plane)
         }

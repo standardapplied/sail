@@ -201,20 +201,23 @@ actor Proxied: Transport {
         bench.detachAll()
     }
 
-    /// A wake is the Mac reaching again; the network's first report is where it stands, a later
-    /// one that reaches nowhere is no reason to try, and one that reaches somewhere is.
-    @Test func aWakeAndANetworkThatReachesAgainAreSaidOnce() {
-        let center = NotificationCenter()
+    /// A wake is the Mac reaching again, and so is an unlock, after which the Keychain gives the
+    /// sign-in up again; the network's first report is where it stands, a later one that reaches
+    /// nowhere is no reason to try, and one that reaches somewhere is.
+    @Test func aWakeAnUnlockAndANetworkThatReachesAgainAreSaidOnce() {
+        let center = NotificationCenter(), unlocks = NotificationCenter()
         var said = 0
-        let reach = Reach(center: center, network: nil) { said += 1 }
+        let reach = Reach(center: center, unlocks: unlocks, network: nil) { said += 1 }
         center.post(name: NSWorkspace.didWakeNotification, object: nil)
         #expect(said == 1, "a wake said \(said) times")
+        unlocks.post(name: Reach.unlocked, object: nil)
+        #expect(said == 2, "an unlock said \(said - 1) times")
         reach.heard(reaches: true)
-        #expect(said == 1, "the network's first report said it")
+        #expect(said == 2, "the network's first report said it")
         reach.heard(reaches: false)
-        #expect(said == 1, "a network that reaches nowhere said it")
+        #expect(said == 2, "a network that reaches nowhere said it")
         reach.heard(reaches: true)
-        #expect(said == 2, "a network that reaches again said \(said - 1) times")
+        #expect(said == 3, "a network that reaches again said \(said - 2) times")
     }
 
     /// A tab in a workspace is made only for a person signed in: its tickets are theirs.

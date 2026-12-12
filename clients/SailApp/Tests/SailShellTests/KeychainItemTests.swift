@@ -1,4 +1,5 @@
 import Foundation
+import Security
 @testable import SailAccount
 import SailAPI
 import SailKitTestSupport
@@ -16,6 +17,14 @@ import Testing
     @Test func aSessionThisBuildKeptReadsBack() throws {
         let kept = PasskeySession(sessionToken: "sess_item", fde: "uday", expiresAt: Date(timeIntervalSince1970: 1_800_000_000))
         #expect(KeychainVault.session(in: try JSONEncoder().encode(kept)) == kept)
+    }
+
+    /// Only the status a locked device answers is the Keychain being locked; any other is a fault.
+    @Test func onlyInteractionNotAllowedIsLocked() {
+        #expect(KeychainVault.failure(errSecInteractionNotAllowed).locked)
+        for status in [errSecMissingEntitlement, errSecAuthFailed, errSecNotAvailable, errSecDecode] {
+            #expect(!KeychainVault.failure(status).locked, "\(status) said locked")
+        }
     }
 
     @Test func anItemOfTheEarlierShapeIsNotASession() {

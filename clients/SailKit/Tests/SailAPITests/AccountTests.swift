@@ -364,6 +364,15 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
         #expect(refused?.lines(on: .mac) == ["Your sign-in to \(preview) could not be read from the Keychain.", "Sign in again with your passkey."])
     }
 
+    /// A vault that cannot give the session up while the device is locked says so, signing no one
+    /// out, where any other refusal says the Keychain's words and what to do.
+    @Test func aLockedVaultSaysItCanReadOnceUnlocked() async throws {
+        let (account, _) = try makeAccount([], vault: MemoryVault(failing: VaultFailure(status: "User interaction is not allowed. (-25308)", locked: true)))
+        let refused = await refusal { () async throws(AccountRefusal) in try await account.current(at: try! plane()) }
+        #expect(refused?.reason == .keychainLocked)
+        #expect(refused?.lines(on: .mac) == ["Sail can read your sign-in from the Keychain once this Mac is unlocked.", "Unlock this Mac."])
+    }
+
     @Test func aVaultThatCannotBeReadSaysItCouldNotRead() async throws {
         let (account, _) = try makeAccount([], vault: MemoryVault(failing: VaultFailure(status: "User interaction is not allowed. (-25308)")))
         let refused = await refusal { () async throws(AccountRefusal) in try await account.current(at: try! plane()) }

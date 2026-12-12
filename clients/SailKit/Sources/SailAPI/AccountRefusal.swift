@@ -19,6 +19,8 @@ public struct AccountRefusal: Error, Equatable, Sendable {
         case cannotCreate
         case cancelled(signingIn: Bool)
         case keychain(String, String)
+        /// The Keychain holds the sign-in and cannot give it up until the device is unlocked.
+        case keychainLocked
         case ended
         case unreadableSignIn
         case redirected
@@ -150,7 +152,9 @@ public struct AccountRefusal: Error, Equatable, Sendable {
         case let .cancelled(signingIn):
             return ("Cancelled.", signingIn ? "If \(device.this) holds no passkey for \(host), enroll with a ticket from your admin." : nil)
         case let .keychain(verb, status):
-            return ("Sail could not \(verb) your sign-in in the Keychain: \(status).", nil)
+            return ("Sail could not \(verb) your sign-in in the Keychain: \(status).", verb == "read" ? "Sign in again with your passkey." : nil)
+        case .keychainLocked:
+            return ("Sail can read your sign-in from the Keychain once \(device.this) is unlocked.", "Unlock \(device.this).")
         case .ended:
             return ("Your sign-in to \(address) has ended.", "Sign in again with your passkey.")
         case .unreadableSignIn:

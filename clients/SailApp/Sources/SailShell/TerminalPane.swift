@@ -39,7 +39,7 @@ public final class TerminalPane: NSView {
     public let opened = ContinuousClock.now
     public private(set) var session: TerminalSession?
     var onEvent: @MainActor (TerminalPane, SessionEvent) -> Void = { _, _ in }
-    /// Asked to show the account, where a runner tab whose sign-in lapsed is signed in again.
+    /// Asked to sign in again, its Sign In pressed where its sign-in lapsed.
     var onSignIn: @MainActor () -> Void = {}
     /// Asked to close the pane, its session already over: Close on an ended or gone runner tab.
     var onClose: @MainActor (TerminalPane) -> Void = { _ in }
@@ -238,6 +238,15 @@ public final class TerminalPane: NSView {
         session = nil
         start = .open
         begin()
+    }
+
+    /// Its session ended for want of a sign-in, and the person signed in again: it attaches again
+    /// on a new ticket where the host may hold it, as a sign-in coming back does, and opens as
+    /// first asked where the host never made it.
+    func signedInAgain() {
+        guard let session, case .ended(.signIn) = session.state.phase else { return }
+        if session.atHost != .none { start = .resume }
+        attachAgain()
     }
 
     /// Reconnect Now, Try Again, or the Mac woke or its network reaches somewhere again: a session
