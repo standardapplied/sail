@@ -138,6 +138,8 @@ final class LiveApp {
     let transport: LiveTransport
     let store: SessionStore
     private let changes = WaitQueue<Int>()
+    /// How many bounded waits were made: each one's time running out is told by its own negative number.
+    private var waits = 0
 
     init(_ name: String, token: String) throws {
         self.name = name
@@ -152,6 +154,23 @@ final class LiveApp {
         while !condition() {
             guard await changes.next() != nil else { throw LiveStuck(description: "\(name) never got to: \(what())") }
         }
+    }
+
+    /// As ``until(_:_:)``, for at most `bound`: whether `condition` came to hold in it. Each wait's time is told apart from any other's
+    /// left in the queue, so one that ran out after its wait ended ends no later one.
+    func until(_ what: @autoclosure () -> String, within bound: Duration, _ condition: () -> Bool) async throws -> Bool {
+        waits += 1
+        let changes = changes, up = -waits
+        let timer = Task {
+            try await Task.sleep(for: bound)
+            changes.put(up)
+        }
+        defer { timer.cancel() }
+        while !condition() {
+            guard let change = await changes.next() else { throw LiveStuck(description: "\(name) never got to: \(what())") }
+            if change == up { return condition() }
+        }
+        return true
     }
 
     /// Nothing the store asked of the server is on its way: it listens, no read is in flight, every post, new thread, answer and
@@ -273,6 +292,46 @@ final class LiveWorld {
     func differences(_ app: LiveApp) async throws -> [String] {
         let view = try await LiveView.read(for: app.store, with: try Live.client(app === a ? "A_VIEW" : "B_VIEW"))
         return LiveView.differences(app.store, view)
+    }
+
+    /// Waits until `condition` holds, the store of `app` having changed for it, for at most `bound`: past it, the step fails naming
+    /// itself, with what the store holds of its board beside what the server answers for it, so one run says which step never came.
+    func step(_ app: LiveApp, _ what: String, within bound: Duration = .seconds(60), _ condition: () -> Bool) async throws {
+        let reached = try await app.until(what, within: bound, condition)
+        guard reached else {
+            let said = "SessionLiveTests: STUCK: \(app.name) never got to \(what) within \(bound).\n\(try await board(of: app))"
+            print(said)
+            throw LiveStuck(description: said)
+        }
+        print("SessionLiveTests: \(app.name): \(what)")
+    }
+
+    /// What `app`'s store holds of its board, its connection and its writes, beside every card the server answers for that board now.
+    func board(of app: LiveApp) async throws -> String {
+        let store = app.store
+        guard let board = store.board else { return "\(app.name) holds no board (connection \(store.connection))" }
+        let mine = board.cards.map(Self.card).joined(separator: "\n  ")
+        let client = try Live.client(app === a ? "A_VIEW" : "B_VIEW")
+        var theirs: [BoardCard] = []
+        var next: String?
+        repeat {
+            let page = try await client.read(.board(channel: board.channel, before: next, limit: 100)).response
+            theirs += page.cards
+            next = page.next
+        } while next != nil
+        return """
+        \(app.name)'s store: connection \(store.connection), reading \(store.reading), board read \(board.isRead), more \(board.more), \
+        failed \(store.failed), writes \(store.taskWrites), pending \(store.pending.count)
+          \(mine)
+        the server's board:
+          \(theirs.map(Self.card).joined(separator: "\n  "))
+        """
+    }
+
+    private static func card(_ card: BoardCard) -> String {
+        let task = card.thread.task
+        return "\(card.thread.id) '\(card.thread.title)' \(task?.stage.rawValue ?? "none") since \(task?.stageAt.timeIntervalSince1970 ?? 0) "
+            + "claimant \(task?.claimant ?? "none") needs \(task?.needs ?? "none") waits for \(task?.waitsFor ?? []) blocked by \(card.blockedBy)"
     }
 
     /// Quiet, then each app beside the server; a test fails on any difference, named with what it shows.

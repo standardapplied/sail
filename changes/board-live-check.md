@@ -1,0 +1,1 @@
+- **The live check's board walk waits for each step a minute at most and, when one never comes, names it beside the store's board and the server's.** It waited for a claimed task to lead the board, which the board's order (ready first) never gives, and so ran out its whole ten minutes saying nothing; it now waits for the claim itself.
