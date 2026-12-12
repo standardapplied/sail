@@ -8,7 +8,9 @@ import SailTerminalWire
 /// only by ⌘S, following the file while clean and never replacing typed text by itself (the spec
 /// `sail-app-reads-a-file-and-opens-it-at-a-line-from-the-terminal`). Its title (``FileHeader``)
 /// stands in the workbench's bar over the pane, so the pane starts with the one line when the file
-/// changed or went underneath; then the text, or the sentence saying why there is none.
+/// changed or went underneath; then the text, or the sentence saying why there is none. A Markdown
+/// file is read as a page (``MarkdownPreview``) or as its raw text, as the title's switch says: the
+/// page shows the text as typed, saved or not, and leaves it as it was.
 @MainActor
 final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     static let lineHeight = ButtonSize.small.height + Look.Space.xs
@@ -63,6 +65,23 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     private let numbers: LineNumbers
     /// The file drawn, when it is an image: where the text would be.
     let image: ImageView
+    /// A Markdown file's text read as a page, in its place while Preview is chosen.
+    let preview: MarkdownPreview
+    /// Preview or Raw, for a Markdown file: the switch in its title, set by the person's last choice.
+    var mode = MarkdownMode.preview {
+        didSet {
+            guard mode != oldValue else { return }
+            header.mode.chosen = mode
+            show()
+        }
+    }
+
+    /// The person chose Preview or Raw: their choice for the next Markdown file opened.
+    var onMode: @MainActor (MarkdownMode) -> Void = { _ in }
+    /// The edits of the view's text, counted, and the count the preview last read it at: a text it
+    /// shows already is not read again.
+    private var edits = 0
+    private var previewed: Int?
     /// The quiet line over an image: its kind, pixels and bytes, or how far its read is.
     let facts = NSTextField(labelWithString: "")
     private var pixels: (width: Int, height: Int)?
@@ -96,7 +115,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     private var applying = false
     var clock: @MainActor () -> Double = { CACurrentMediaTime() }
 
-    init(path: FileName, entry: FileEntry, workspace: String, look: Look, mono: LabelFont) {
+    init(path: FileName, entry: FileEntry, workspace: String, look: Look, mono: LabelFont, titles: TitleFont) {
         file = OpenFile(path: path, entry: entry)
         self.workspace = workspace
         self.look = look
@@ -109,6 +128,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         scroll = QuietScrollView(look: look)
         numbers = LineNumbers(scrollView: scroll, orientation: .verticalRuler)
         image = ImageView(look: look)
+        preview = MarkdownPreview(look: look, mono: mono, titles: titles)
         super.init(frame: .zero)
         build()
         paint()
@@ -139,6 +159,10 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         header.showTerminal.action = #selector(showTerminalPressed)
         header.close.target = self
         header.close.action = #selector(closePressed)
+        header.mode.onChoose = { [weak self] mode in
+            self?.mode = mode
+            self?.onMode(mode)
+        }
         compare.target = self
         compare.action = #selector(comparePressed)
         discard.target = self
@@ -172,7 +196,8 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         image.onOutcome = { [weak self] in self?.imageEnded($0) }
         image.onZoom = { [weak self] in self?.show() }
         image.onKeys = { [weak self] in self?.heldKeysLast = true }
-        for view in [note, compare, discard, facts, scroll, image, sentence, copyPath] as [NSView] { addSubview(view) }
+        preview.onKeys = { [weak self] in self?.heldKeysLast = true }
+        for view in [note, compare, discard, facts, scroll, image, preview, sentence, copyPath] as [NSView] { addSubview(view) }
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         show()
@@ -326,8 +351,37 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         if file.clean { finishLeaving() }
     }
 
+    /// View > Show Preview or Show Raw, for a Markdown file: the other of the two, as the switch
+    /// chooses it.
+    @objc func toggleMarkdown(_: Any?) {
+        guard previewable else { return }
+        mode = mode == .preview ? .raw : .preview
+        onMode(mode)
+    }
+
+    /// Whether the file is Markdown by its name (`.md`, `.markdown`, in any case): read as a page
+    /// or as its text.
+    var markdown: Bool {
+        Self.markdown(file.name)
+    }
+
+    static func markdown(_ name: String) -> Bool {
+        ["md", "markdown"].contains((name as NSString).pathExtension.lowercased())
+    }
+
+    /// Whether it offers Preview and Raw: a Markdown file that is text, not one shown as an image or
+    /// a sentence in its place.
+    var previewable: Bool {
+        markdown && file.state == .text
+    }
+
+    /// Whether the preview stands in the text's place: Preview chosen where it is offered.
+    private var previewing: Bool {
+        previewable && mode == .preview
+    }
+
     /// The view's whole text as one string, which a consumer then walks: the one way the pane reads
-    /// it, counted. (Reading the view's string copies nothing; walking what it gives costs the length.)
+    /// all of it, counted (the preview copies its start alone). (Reading the view's string copies nothing; walking what it gives costs the length.)
     private var wholeText: String {
         wholeTextReads += 1
         return editor.string
@@ -555,6 +609,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         guard mask.contains(.editedCharacters) else { return }
         let location = range.location
         MainActor.assumeIsolated {
+            edits += 1
             numbers.forget(from: location)
             guard !applying, !editedUnseen else { return }
             editedUnseen = true
@@ -620,9 +675,10 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         show()
     }
 
-    /// The view the keys go to when the pane takes them: the image when one is drawn, else the text.
+    /// The view the keys go to when the pane takes them: the image when one is drawn, the preview
+    /// while it stands in the text's place, else the text.
     var keyView: NSView {
-        image.isHidden ? editor : image
+        !image.isHidden ? image : !preview.isHidden ? preview : editor
     }
 
     /// The quiet line's words, nil while none shows.
@@ -805,7 +861,8 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         keysWatch.watch(newWindow)
     }
 
-    /// The title's unsaved mark and status, the one line, and the text or the sentence, as the file says now.
+    /// The title's unsaved mark, status and switch, the one line, and the text, its preview or the
+    /// sentence, as the file says now; the keys, where they were in what it hides, to what it shows.
     private func show() {
         if file.note != shownNote {
             shownNote = file.note
@@ -820,16 +877,16 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         sayNote()
         compare.isHidden = file.note != .changed || said != nil
         discard.isHidden = !(file.note == .changed || file.note == .deletedWhileTyped) || said != nil
+        header.markdown = previewable
         let drawn = if case .image = file.state { true } else { false }
+        let previewing = self.previewing, holder = window?.firstResponder, keys = keyView
+        let heldTheKeys = (holder as? NSView).map { $0 === keys || $0.isDescendant(of: preview) } ?? heldKeysLast
         if drawn == image.isHidden {
-            let holder = window?.firstResponder
-            let heldTheKeys = holder === keyView || heldKeysLast && !(holder is NSView)
             if !drawn {
                 image.clear()
                 pixels = nil
             }
             image.isHidden = !drawn
-            if heldTheKeys { window?.makeFirstResponder(keyView) }
         }
         image.alphaValue = file.note == .deleted ? Look.dim : 1
         sayFacts()
@@ -840,8 +897,12 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         sentence.stringValue = sentenceWords ?? ""
         sentence.isHidden = sentenceWords == nil
         copyPath.isHidden = sentenceWords == nil
-        scroll.isHidden = sentenceWords != nil || drawn
+        scroll.isHidden = sentenceWords != nil || drawn || previewing
         scroll.alphaValue = file.note == .deleted ? Look.dim : 1
+        preview.isHidden = !previewing
+        preview.alphaValue = scroll.alphaValue
+        if keyView !== keys, heldTheKeys { window?.makeFirstResponder(keyView) }
+        if previewing { showPreview() }
         numbers.barred = barred.flatMap { clock() < $0.until ? $0.lines : nil } ?? IndexSet()
         if let theirs = file.theirs { readTime(of: theirs) }
         if watched != shownWatch {
@@ -851,8 +912,18 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         needsLayout = true
     }
 
+    /// The preview in the look now, showing the text as it is now, whole in the view: given the
+    /// view's own storage, of which it copies the start, and again only once the text changed.
+    private func showPreview() {
+        preview.look = look
+        guard previewed != edits, slices.isEmpty else { return }
+        previewed = edits
+        preview.show(editor.textStorage?.mutableString ?? "")
+    }
+
     private func paint() {
         layer?.backgroundColor = NSColor(Tint(look.surface)).cgColor
+        if !preview.isHidden { preview.look = look }
         header.look = look
         note.textColor = NSColor(look.text)
         sentence.textColor = NSColor(look.text)
@@ -908,6 +979,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         }
         scroll.frame = NSRect(x: 0, y: top, width: width, height: max(height - top, 0))
         image.frame = scroll.frame
+        preview.frame = scroll.frame
         let sentenceSize = sentence.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(width - 2 * pad, 0), height: .greatestFiniteMagnitude)) ?? .zero
         sentence.frame = NSRect(x: pad, y: top + pad, width: max(width - 2 * pad, 0), height: Double(sentenceSize.height))
         let copySize = copyPath.intrinsicContentSize
@@ -915,28 +987,64 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     }
 }
 
+/// How a Markdown file is read in its pane: as a page, or as the text it is; the person's last
+/// choice kept on this Mac, for the next file.
+package enum MarkdownMode: String, CaseIterable, Sendable {
+    case preview, raw
+
+    static let key = "files.markdownMode"
+
+    /// The choice kept in `defaults`; Preview until one is made, or for a value it does not know.
+    static func stored(in defaults: UserDefaults) -> Self {
+        defaults.string(forKey: key).flatMap(Self.init(rawValue:)) ?? .preview
+    }
+
+    func store(in defaults: UserDefaults) {
+        defaults.set(rawValue, forKey: Self.key)
+    }
+
+    var said: String {
+        switch self {
+        case .preview: "Preview"
+        case .raw: "Raw"
+        }
+    }
+}
+
 /// An open file's title, set in the workbench's bar over its pane's column (``WorkbenchBar``), so
 /// the page has one header row: the file's folder quiet and its name in full ink, the state mark in
-/// ink while it is unsaved (`StateMark`), a word of its state, Show Terminal while the pane covers the terminals, and Close
-/// at its trailing end. Narrow, the folder is cut at its head first, the name in its middle last;
-/// Close never leaves. Either part cut says the whole path on hover.
+/// ink while it is unsaved (`StateMark`), a word of its state, for a Markdown file the switch
+/// between Preview and Raw (``Segments``, the pane's), Show Terminal while the pane covers the
+/// terminals, and Close at its trailing end. Narrow, the folder is cut at its head first, the name
+/// in its middle last; Close never leaves. Either part cut says the whole path on hover.
 @MainActor
-final class FileHeader: NSView {
+package final class FileHeader: NSView {
     let folder = NSTextField(labelWithString: "")
     let name = NSTextField(labelWithString: "")
     let unsavedMark = StateMark()
     let status = NSTextField(labelWithString: "")
     let close: SailButton
     let showTerminal: SailButton
+    package let mode: Segments<MarkdownMode>
 
-    var look: Look {
+    package var look: Look {
         didSet { if look != oldValue { paint() } }
     }
 
-    var unsaved: Bool {
+    package var unsaved: Bool {
         get { !unsavedMark.isHidden }
         set {
             unsavedMark.isHidden = !newValue
+            needsLayout = true
+        }
+    }
+
+    /// The file is Markdown: the switch between Preview and Raw shows.
+    package var markdown: Bool {
+        get { !mode.isHidden }
+        set {
+            guard newValue == mode.isHidden else { return }
+            mode.isHidden = !newValue
             needsLayout = true
         }
     }
@@ -953,7 +1061,7 @@ final class FileHeader: NSView {
         }
     }
 
-    override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+    override package var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
         didSet {
             for view in subviews {
                 view.userInterfaceLayoutDirection = userInterfaceLayoutDirection
@@ -962,10 +1070,11 @@ final class FileHeader: NSView {
         }
     }
 
-    init(look: Look) {
+    package init(look: Look) {
         self.look = look
         close = SailButton(icon: .close, label: "Close", size: .small, look: look, target: nil, action: nil)
         showTerminal = SailButton("Show Terminal", kind: .quiet, size: .small, look: look, target: nil, action: nil)
+        mode = Segments(MarkdownMode.allCases, chosen: .preview, height: ButtonSize.small.height, voice: "View", look: look, said: \.said)
         super.init(frame: .zero)
         wantsLayer = true
         folder.lineBreakMode = .byTruncatingHead
@@ -974,21 +1083,22 @@ final class FileHeader: NSView {
         unsavedMark.setAccessibilityElement(true)
         unsavedMark.setAccessibilityLabel("Unsaved")
         showTerminal.isHidden = true
-        for view in [folder, name, unsavedMark, status, showTerminal, close] as [NSView] { addSubview(view) }
+        mode.isHidden = true
+        for view in [folder, name, unsavedMark, status, mode, showTerminal, close] as [NSView] { addSubview(view) }
         paint()
     }
 
     @available(*, unavailable)
-    required init?(coder _: NSCoder) {
+    package required init?(coder _: NSCoder) {
         nil
     }
 
-    override var isFlipped: Bool {
+    override package var isFlipped: Bool {
         true
     }
 
     /// The file as named now: `folder` quiet before its name `file`, `path` whole on hover.
-    func title(folder words: String, file: String, path: String) {
+    package func title(folder words: String, file: String, path: String) {
         folder.stringValue = words
         name.stringValue = file
         folder.tipWhenCut(path)
@@ -1002,14 +1112,16 @@ final class FileHeader: NSView {
         status.textColor = NSColor(look.textTertiary)
         unsavedMark.paint = .unsaved(look)
         for button in [close, showTerminal] { button.look = look }
+        mode.look = look
         for label in [folder, name, status] { label.font = .interface(.label) }
         needsLayout = true
     }
 
-    /// Close's box at the trailing edge and Show Terminal 8 pt before it; the folder and the name
-    /// from the leading edge, the folder given what the name leaves, the unsaved mark 6 pt after the name and
-    /// the status 8 pt after the mark. Right to left, mirrored.
-    override func layout() {
+    /// Close's box at the trailing edge, Show Terminal 8 pt before it and the switch 8 pt before
+    /// that; the folder and the name from the leading edge, the folder given what the name leaves,
+    /// the unsaved mark 6 pt after the name and the status 8 pt after the mark. Right to left,
+    /// mirrored.
+    override package func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
         let width = Double(bounds.width), middle = Double(bounds.height) / 2
@@ -1022,6 +1134,11 @@ final class FileHeader: NSView {
             let size = showTerminal.intrinsicContentSize
             showTerminal.frame = showTerminal.frame(forAlignmentRect: centred(size, at: end - Look.Space.s - Double(size.width)))
             end = Double(showTerminal.alignmentRect(forFrame: showTerminal.frame).minX)
+        }
+        if !mode.isHidden {
+            let size = mode.fittingSize
+            mode.frame = centred(size, at: end - Look.Space.s - Double(size.width))
+            end = Double(mode.frame.minX)
         }
         let folderSize = FilePane.measured(folder), nameSize = FilePane.measured(name), room = end - Look.Space.s
         let folderWidth = min(Double(folderSize.width), max(room - Double(nameSize.width) - RowStyle.fileName.clear, 0))
@@ -1184,6 +1301,13 @@ final class PaneTextView: NSTextView {
         if taken { onKeys() }
         return taken
     }
+
+    /// Hidden, with the preview in its place or the pane behind the terminals, it gives up the
+    /// keys: no one sees what is typed in it.
+    override func viewDidHide() {
+        super.viewDidHide()
+        if window?.firstResponder === self { window?.makeFirstResponder(nil) }
+    }
 }
 
 /// Where the main thread's time goes in a file pane, by phase, while the drive measures: each
@@ -1210,9 +1334,12 @@ package enum PanePhases {
 }
 
 extension FilePane: NSMenuItemValidation {
-    /// Every item that reaches the pane can be done; Download is named for the pane's workspace.
+    /// Every item that reaches the pane can be done, Show Preview or Show Raw where it offers them
+    /// alone, named for the other mode; Download is named for the pane's workspace.
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(downloadFiles(_:)) { item.title = downloadTitle }
-        return true
+        guard item.action == #selector(toggleMarkdown(_:)) else { return true }
+        item.title = mode == .preview ? "Show Raw" : "Show Preview"
+        return previewable
     }
 }

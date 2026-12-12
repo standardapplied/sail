@@ -20,13 +20,13 @@ import Testing
     /// The windows the tests' workbenches are in, kept while the suite runs.
     static var windows: [NSWindow] = []
 
-    /// A shell with the files panel shown over a door holding `tide.ts` as `text`, at the root or in
-    /// `folder` (opened in the tree), the file opened; the workbench in a window of its own, so the
-    /// keys have somewhere to be.
-    static func opened(_ text: [UInt8], in folder: String? = nil, width: Double = 1180) async throws -> (FakeRunnerDoor, ShellApp, WorkbenchView, FilesPanel, FilePane) {
+    /// A shell with the files panel shown over a door holding `name` (`tide.ts`) as `text`, at the
+    /// root or in `folder` (opened in the tree), the file opened; the workbench in a window of its
+    /// own, so the keys have somewhere to be.
+    static func opened(_ text: [UInt8], named name: String = "tide.ts", in folder: String? = nil, width: Double = 1180) async throws -> (FakeRunnerDoor, ShellApp, WorkbenchView, FilesPanel, FilePane) {
         let door = try FakeRunnerDoor(person: "uday")
-        let tide = FileEntry(name: "tide.ts", kind: .known(.file), target: .known(.none), size: Int64(text.count), mtimeNanos: 0, mode: 0o100644)
-        let holder = folder.map { FilesPanelTests.root + "/" + $0 }, file = (holder ?? FilesPanelTests.root) + "/tide.ts"
+        let tide = FileEntry(name: FileName(name), kind: .known(.file), target: .known(.none), size: Int64(text.count), mtimeNanos: 0, mode: 0o100644)
+        let holder = folder.map { FilesPanelTests.root + "/" + $0 }, file = (holder ?? FilesPanelTests.root) + "/" + name
         if let folder, let holder {
             door.setFolder(FilesPanelTests.root, [FilesPanelTests.folder(folder)])
             door.setFolder(holder, [tide])
@@ -227,7 +227,7 @@ import Testing
     /// full width, the scroller in the pane's look.
     @Test func theFileScrollsUnderAnOverlayScrollerWithNoLane() throws {
         let entry = FileEntry(name: "tide.ts", kind: .known(.file), target: .known(.none), size: 4, mtimeNanos: 0, mode: 0o100644)
-        let pane = FilePane(path: FileName(Self.path), entry: entry, workspace: "dock", look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        let pane = FilePane(path: FileName(Self.path), entry: entry, workspace: "dock", look: .light, mono: try LabelFont(directory: LookTests.fonts), titles: try TitleFont(directory: LookTests.fonts))
         pane.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
         pane.scroll.scrollerStyle = .legacy
         pane.scroll.tile()
@@ -634,7 +634,7 @@ import Testing
         hash.update(text)
         let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
         let entry = FileEntry(name: "tide.ts", kind: .known(.file), target: .known(.none), size: Int64(text.count), mtimeNanos: 0, mode: 0o100644)
-        let pane = FilePane(path: FileName(Self.path), entry: entry, workspace: "dock", look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        let pane = FilePane(path: FileName(Self.path), entry: entry, workspace: "dock", look: .light, mono: try LabelFont(directory: LookTests.fonts), titles: try TitleFont(directory: LookTests.fonts))
         var sent: [Frame] = []
         pane.send = { sent += $0 }
         let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
@@ -1308,6 +1308,29 @@ import Testing
         #expect(abs(Double(shown.midX - pane.image.bounds.midX)) <= 0.5 && abs(Double(shown.midY - pane.image.bounds.midY)) <= 0.5)
         #expect(Double(pane.facts.frame.minX) == Look.Space.m && Double(pane.facts.frame.maxX) <= Double(pane.bounds.width) - Look.Space.m && pane.facts.lineBreakMode == .byTruncatingTail)
         #expect(pane.image.frame.minY >= pane.facts.frame.maxY && pane.bounds.contains(pane.image.frame), "the image runs under its line or out of the pane")
+    }
+
+    /// A Markdown file opens in Preview, the keys in it, and Raw puts them in the text; the hidden
+    /// view never keeps them. The choice is the person's for the next Markdown file, on this Mac
+    /// across launches; View's Show Raw and Show Preview, ⇧⌘P, switch as the title's switch does.
+    @Test func aMarkdownFileOpensInTheModeLastChosenWithTheKeysInIt() async throws {
+        let (_, shell, bench, panel, pane) = try await Self.opened(Array("# Tide\n\nWords.\n".utf8), named: "README.md")
+        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        let window = try #require(pane.window)
+        #expect(pane.mode == .preview && !pane.preview.isHidden && window.firstResponder === pane.preview, "the keys are in \(String(describing: window.firstResponder))")
+        pane.header.mode.step(1)
+        #expect(pane.preview.isHidden && window.firstResponder === pane.editor, "in Raw the keys are in \(String(describing: window.firstResponder))")
+        #expect(MarkdownMode.stored(in: bench.defaults) == .raw)
+        let view = try #require(shell.menu().items.compactMap(\.submenu).first { $0.title == "View" })
+        let item = try #require(view.items.first { $0.action == #selector(FilePane.toggleMarkdown(_:)) })
+        #expect(item.keyEquivalent == "P" && item.keyEquivalentModifierMask == [.command, .shift] && item.target == nil)
+        #expect(window.firstResponder?.tryToPerform(#selector(FilePane.toggleMarkdown(_:)), with: item) == true && pane.mode == .preview)
+        #expect(window.firstResponder === pane.preview, "the keys are in \(String(describing: window.firstResponder)), not the preview")
+        pane.header.mode.step(1)
+        pane.onClose(false)
+        #expect(panel.openFile(FileName(FilesPanelTests.root + "/README.md")))
+        let again = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane })
+        #expect(again !== pane && again.mode == .raw && again.header.mode.chosen == .raw, "the next Markdown file did not open in Raw")
     }
 
     /// ⌘+ ⌘− ⌘0 are the View menu's own three items, sent down the responder chain: the image

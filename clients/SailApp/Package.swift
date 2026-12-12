@@ -44,7 +44,7 @@ let package = Package(
             ],
             swiftSettings: strict
         ),
-        .executableTarget(name: "SailGallery", dependencies: ["SailControls", "SailLook", kit("SailAPI"), kit("SailChat")], swiftSettings: strict),
+        .executableTarget(name: "SailGallery", dependencies: ["SailControls", "SailLook", "SailShell", kit("SailAPI"), kit("SailChat")], swiftSettings: strict),
         .testTarget(
             name: "SailRendererTests",
             dependencies: [kit("SailRenderer"), "SailLook", kit("SailSurface"), kit("SailVT"), kit("SailKitTestSupport")],
