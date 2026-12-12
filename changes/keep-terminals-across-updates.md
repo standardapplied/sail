@@ -1,1 +1,0 @@
-- **Your terminals on this Mac are still there after Sail updates itself.** When an update keeps the terminal protocol's version, the app now uses the terminal host that is already running instead of ending it, so every open terminal comes back with its scrollback and its running program.

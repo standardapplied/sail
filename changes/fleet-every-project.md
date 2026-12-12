@@ -1,1 +1,0 @@
-- **The fleet gate no longer fails its own "eng holds every project" check on a fleet that holds exactly its three projects.** The check that reads which projects main holds asked for `acme`, `beta` and `gamma` in a pattern that no list could match, so every group of a fleet run at 0.82.4 stopped there with a FAIL although eng held all three. It now looks for each name by itself.

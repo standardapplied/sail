@@ -1,1 +1,0 @@
-- **The Mac app's drive saves a picture only of a step that failed.** Passing steps no longer write a window image or take a screen shot, which should take about 7 minutes of work out of the drive's 13 (an estimate until CI's times confirm it); `SAIL_DRIVE_FRAMES=all` brings every frame back, in both looks, for a review by eye.

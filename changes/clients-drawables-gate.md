@@ -1,1 +1,0 @@
-- **The Mac app's drive no longer fails a terminal's speed check for a stall of the test machine's graphics.** The check of how soon typed output is drawn now leaves out the time the app waited for the machine's graphics to finish an earlier frame; a terminal that is itself slow to draw still fails it.

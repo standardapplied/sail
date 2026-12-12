@@ -1,1 +1,0 @@
-- **The phone's terminal golden test no longer fails on the iOS 26.3.1 simulator for a missing emoji font.** That runtime ships Apple Color Emoji as a seven-glyph stub, so every emoji drew as a small box there; the test now records it as a known issue and still requires colour wherever the font is present.
