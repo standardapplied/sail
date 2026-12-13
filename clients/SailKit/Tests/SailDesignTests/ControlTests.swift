@@ -90,7 +90,7 @@ import Testing
         #expect(measures == [[28, 10, 6], [32, 14, 6], [36, 18, 6]])
         #expect(ButtonSize.small.height == FieldSize.small.height && ButtonSize.row.height == FieldSize.row.height, "a small button and a small field stand on one line, as a row's do")
         #expect([ButtonSize.small, .regular, .large, .row].map(\.label) == [.small, .label, .body, .small])
-        #expect(ButtonSize.row.radius == Look.Corner.mark && ButtonSize.small.rounded(8).radius == 8 && ButtonSize.small.rounded(8).height == 28)
+        #expect([ButtonSize.row, .small, .regular, .large, .touch].allSatisfy { $0.radius == Look.Corner.control }, "a row's ⋯ rounds as every button does")
         #expect(ButtonSize.regular.width(label: 40, mark: false, hint: nil) == 70)
         #expect(ButtonSize.regular.width(label: 40, mark: true, hint: nil) == 90)
         #expect(ButtonSize.small.width(label: 40, mark: false, hint: 7) == 77)

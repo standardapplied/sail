@@ -478,10 +478,10 @@ final class Kit {
         row("Shadows · raised, floating", Look.Shadow.allCases.map { held("shadow-\($0)", ShadowSwatch($0, look: look)) }, spacing: 8)
     }
 
-    /// Each step of the corner scale on a box of one size, and the disc a full corner makes of it.
+    /// Each step of the corner family on a box of one size, and the disc a full corner makes of it.
     private func corners() {
-        let steps = [("mark", Look.Corner.mark), ("control", Look.Corner.control), ("panel", Look.Corner.panel), ("surface", Look.Corner.surface), ("full", Look.Corner.full(CornerSwatch.side))]
-        row("Corners · mark 4, control 6, panel 10, surface 16, full", steps.map { held("corner-\($0.0)", CornerSwatch(corner: $0.1, look: look)) }, spacing: 8)
+        let steps = [("mark", Look.Corner.mark), ("control", Look.Corner.control), ("panel", Look.Corner.panel), ("full", Look.Corner.full(CornerSwatch.side))]
+        row("Corners · mark 4, control 6, panel 10, full", steps.map { held("corner-\($0.0)", CornerSwatch(corner: $0.1, look: look)) }, spacing: 8)
     }
 
     /// Every style of the one type scale, a row a face, each style naming itself in its own face,

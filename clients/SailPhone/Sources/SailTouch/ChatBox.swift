@@ -26,8 +26,8 @@ public final class ChatBox: UIView, UITextViewDelegate {
     public var onStop: @MainActor () -> Void = {}
     public var onMode: @MainActor () -> Void = {}
 
-    private let box = Box(corner: Look.Corner.surface)
-    private let raised = Raised(radius: Look.Corner.surface)
+    private let box = Box(corner: Look.Corner.panel)
+    private let raised = Raised(radius: Look.Corner.panel)
     private let queue = UIStackView()
     private let column = UIStackView()
     private let tall: NSLayoutConstraint

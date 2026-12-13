@@ -946,14 +946,16 @@ import Testing
             window.makeFirstResponder(focused ? composer.field : nil)
             let beside = try outside()
             #expect((beside?.alphaComponent ?? 0) < 0.1 || (beside?.redComponent ?? 0) - (beside?.blueComponent ?? 0) < 0.1, "\(name) focused \(focused): a halo outside the composer: \(String(describing: beside))")
-            #expect(composer.box.layer?.borderColor == NSColor(FieldPaint.quiet(look: look)).cgColor && FieldPaint.quiet(look: look) == look.separatorStrong && composer.box.layer?.cornerRadius == CGFloat(Look.Corner.surface) && Look.Corner.surface == 16, "\(name) focused \(focused): the box's edge or corners are not the neutral hairline's at 16 pt")
+            #expect(composer.box.layer?.borderColor == NSColor(FieldPaint.quiet(look: look)).cgColor && FieldPaint.quiet(look: look) == look.separatorStrong && composer.box.layer?.cornerRadius == CGFloat(Look.Corner.panel) && Look.Corner.panel == 10, "\(name) focused \(focused): the box's edge or corners are not the neutral hairline's at 10 pt")
             let layer = try #require(composer.box.layer), size = composer.box.bounds.size
             for scale in [1.0, 2.0] {
                 let drawn = try JoinedTabTests.Drawn(layer, size: size, shift: 0, scale: scale, ground: look.canvas, row: look.canvas)
-                let edge = drawn.at(Double(size.width) / 2, 0.25), corner = drawn.at(3, 3)
+                // Halfway along the diagonal from the box's corner to its arc: the page, where a square corner would be the box.
+                let into = Look.Corner.panel * (1 - 0.5.squareRoot()) / 2
+                let edge = drawn.at(Double(size.width) / 2, 0.25), corner = drawn.at(into, into)
                 let channels = [Int(edge.red), Int(edge.green), Int(edge.blue)]
                 #expect((channels.max() ?? 0) - (channels.min() ?? 0) <= 10 && edge != look.surface, "\(name) focused \(focused) at \(scale)x: the box's edge is \(edge), not a neutral hairline")
-                #expect(Self.apart(corner, look.canvas) < Self.apart(corner, look.surface), "\(name) focused \(focused) at \(scale)x: 3 pt into the corner is \(corner), the box's, not the page's: its corners are not 16 pt round")
+                #expect(Self.apart(corner, look.canvas) < Self.apart(corner, look.surface), "\(name) focused \(focused) at \(scale)x: \(into) pt into the corner is \(corner), the box's, not the page's: its corners are not 10 pt round")
             }
         }
     }
@@ -1065,7 +1067,7 @@ import Testing
         let empty = place()
         #expect(empty.width == ButtonSize.small.height && empty.height == ButtonSize.small.height, "\(name): Send is \(empty)")
         let raised = composer.raised, drawn = raised.cast.map { [-Double($0.shadowOffset.height), 2 * Double($0.shadowRadius)] }
-        #expect(raised.depth == .raised && raised.frame == composer.box.frame && raised.radius == Look.Corner.surface && drawn == Look.Shadow.raised.layers(look).map { [$0.y, $0.blur] }, "\(name): the box is not raised on the one shadow: \(drawn)")
+        #expect(raised.depth == .raised && raised.frame == composer.box.frame && raised.radius == Look.Corner.panel && drawn == Look.Shadow.raised.layers(look).map { [$0.y, $0.blur] }, "\(name): the box is not raised on the one shadow: \(drawn)")
         #expect(composer.box.layer?.shadowOpacity == 0 && composer.subviews.firstIndex(of: raised).map { $0 < composer.subviews.firstIndex(of: composer.box) ?? 0 } == true, "\(name): the box casts a shadow of its own, or stands under its shadow")
         #expect(abs(Double(composer.box.bounds.width - empty.maxX) - ComposerView.edge) < 0.5 && abs(Double(composer.box.bounds.height - empty.maxY) - ComposerView.edge) < 0.5, "\(name): Send \(empty) is not \(ComposerView.edge) pt in from the box's end and foot")
         #expect(!send.isEnabled && send.kind == .secondary && send.paint.opacity < 1, "\(name): with nothing to send Send is \(send.kind), enabled \(send.isEnabled)")

@@ -228,23 +228,25 @@ public struct Look: Equatable, Sendable {
         Tint(ground, alpha: scrim)
     }
 
-    /// The one scale every rounded corner of the app comes from, by what it rounds, so things of a
-    /// kind round alike wherever they sit; windows, sheets, menus and system controls keep the
-    /// platform's own.
+    /// The one family every rounded corner of the app comes from, by what it rounds, so things of a
+    /// kind round alike wherever they sit: 6 for what is pressed or chosen, 10 for a box, 4 only for
+    /// a mark inside a line of text. Windows, sheets, menus and system controls keep the platform's
+    /// own.
     public enum Corner {
-        /// A mark in a line: a keycap, a check box, inline code, a 20 pt icon button, a skeleton bar.
+        /// A mark inside a line of text: a keycap, a check box, inline code, a skeleton bar.
         public static let mark = 4.0
-        /// What is pressed or typed in, and its tile: a button, a field, segments, a row's tile, a
-        /// chip, a letter tile, a tooltip, a tab and the pane it joins.
+        /// What is pressed, typed in or chosen, and its tile: a button (a row's ⋯, a tab's close,
+        /// Send in the chat box), a field, a segment and its thumb, a row's tile, a chip, a letter
+        /// tile, a tooltip, a tab and the pane it joins.
         public static let control = 6.0
         /// A box in or over a page: a banner, a card, a code block, a list's frame, a popover, a
-        /// picker, a sheet's content, an empty state's tile, a detail box.
+        /// picker, a sheet's content, an empty state's tile, a detail box, the chat box, a person's
+        /// message, a chat card and an ask's card.
         public static let panel = 10.0
-        /// The conversation's shapes alone: the chat box, a person's message, a chat card.
-        public static let surface = 16.0
-        /// A state mark under 12 pt, where a mark's own corner would make a disc of it.
+        /// A state mark under 12 pt, where a mark's own corner would make a disc of it; it goes with
+        /// the state mark, which the state glyphs are replacing.
         public static let stateMark = mark / 2
-        /// How near a rounder box's edge a control follows the box's corner instead of its own.
+        /// How near a rounder box's edge what stands in it follows the box's corner instead of its own.
         public static let reach = 8.0
 
         /// A disc or a capsule whose short side is `side`.
@@ -252,8 +254,10 @@ public struct Look: Equatable, Sendable {
             side / 2
         }
 
-        /// The corner of a control `inset` from the edge of a box rounded at `outer`: within `reach`
-        /// the box's corner less the inset, and never less than the control's `own` step.
+        /// The corner of what stands `inset` inside the edge of a box rounded at `outer` (a face inside
+        /// its hairline, a thumbnail in its chip): within `reach` the box's corner less the inset, and
+        /// never less than its `own` step. A ring drawn round a box is the other way: the box's corner
+        /// and the ring's reach.
         public static func inside(_ outer: Double, inset: Double, own: Double = control) -> Double {
             inset <= reach ? max(own, outer - inset) : own
         }

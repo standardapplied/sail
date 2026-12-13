@@ -39,7 +39,7 @@ public final class MessageBubble: UIView, UIContextMenuInteractionDelegate {
     public private(set) var words = ""
     /// Its menu is up: the conversation keeps it where it is until the menu has gone.
     public private(set) var menuUp = false
-    private let box = Box(corner: Look.Corner.surface)
+    private let box = Box(corner: Look.Corner.panel)
     private let label = UILabel()
     private let type: TouchType
 

@@ -122,6 +122,6 @@ import Testing
         for state in [AskState.answered("Ada allowed it."), .withdrawn("Claude stopped.")] {
             #expect(!state.open && AskCardPaint(state, look: look).edge == look.separatorStrong && AskCardPaint(state, look: look).eyebrow == look.textTertiary, "\(name)")
         }
-        #expect(AskCardMeasure.radius == Look.Corner.surface && AskCardMeasure.padding == Look.Space.l && AskCardMeasure.question == TextStyle.body.weighted(.semibold))
+        #expect(AskCardMeasure.radius == Look.Corner.panel && AskCardMeasure.padding == Look.Space.l && AskCardMeasure.question == TextStyle.body.weighted(.semibold))
     }
 }

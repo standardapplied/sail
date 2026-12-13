@@ -6,9 +6,9 @@ import SailLook
 import SailWorkbench
 import Testing
 
-/// Every rounded corner is a step of the look's one scale (`Look.Corner`), by what it rounds: the
-/// conversation's shapes a surface's, a box in or over a page a panel's, what is pressed a
-/// control's, a mark in a line a mark's. `ci/rules corners` holds the sources to the scale.
+/// Every rounded corner is a step of the look's one family (`Look.Corner`), by what it rounds: every
+/// box a panel's, the conversation's too, what is pressed or chosen a control's, a mark inside a
+/// line of text a mark's. `ci/rules corners` holds the sources to the family.
 @MainActor @Suite struct CornerTests {
     static let long = "/Users/uday/Desktop/Screenshot 2026-12-01 at 1.22.56 PM.png and what it shows, the path on the Mac the chat cannot open, said again so it wraps"
 
@@ -38,21 +38,21 @@ import Testing
         return Double(reach) / ((1 - 0.5.squareRoot()) * scale)
     }
 
-    /// A person's message, short or wrapped, rounds as the chat box does: a surface's corner.
+    /// A person's message, short or wrapped, rounds as the chat box does: a box's corner.
     @Test func aPersonsMessageRoundsAsTheChatBoxDoes() throws {
         let composer = ComposerView(ink: try Self.ink(.light))
         composer.frame.size = NSSize(width: 700, height: 300)
         _ = composer.fit(700)
-        #expect(Self.corner(composer.box) == Look.Corner.surface)
+        #expect(Self.corner(composer.box) == Look.Corner.panel)
         let short = try Self.bubble("hi", look: .light), long = try Self.bubble(Self.long, look: .light)
         #expect(long.box.frame.height > short.box.frame.height + 10, "the long message is \(long.box.frame.height) pt, \"hi\" \(short.box.frame.height): it did not wrap")
-        #expect([short, long].map { Self.corner($0.box) } == [Look.Corner.surface, Look.Corner.surface])
+        #expect([short, long].map { Self.corner($0.box) } == [Look.Corner.panel, Look.Corner.panel])
     }
 
-    /// The chat box's foot buttons sit its edge inside its corner, near enough to follow it: the
-    /// box's corner less that edge.
+    /// The chat box's foot buttons sit its edge inside its corner and keep a control's corner, as
+    /// every button does: Send, 8 pt into a 10 pt box, rounds at 6.
     @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
-    func theChatBoxsButtonsFollowItsCorner(_ direction: NSUserInterfaceLayoutDirection) throws {
+    func theChatBoxsButtonsKeepAControlsCorner(_ direction: NSUserInterfaceLayoutDirection) throws {
         let composer = ComposerView(ink: try Self.ink(.light))
         composer.userInterfaceLayoutDirection = direction
         composer.frame.size = NSSize(width: 700, height: 300)
@@ -61,15 +61,18 @@ import Testing
         let side = direction == .leftToRight ? box.maxX - send.maxX : send.minX - box.minX
         #expect(Double(side) == ComposerView.edge && Double(box.maxY - send.maxY) == ComposerView.edge, "Send's box \(send) is not \(ComposerView.edge) pt inside the corner of \(box)")
         for button in [composer.send, composer.stop, composer.mode.button] {
-            #expect(button.size.radius == Look.Corner.surface - ComposerView.edge, "a foot button rounds at \(button.size.radius)")
+            #expect(button.size.radius == Look.Corner.control, "a foot button rounds at \(button.size.radius)")
         }
     }
 
-    /// A chat card is the conversation's; a code block, a detail box, the card over a pane and the
-    /// picker's list are boxes in or over a page; a choice in a card keeps a control's corner there.
+    /// A chat card, a code block, a detail box, the card over a pane and the picker's list are
+    /// boxes in or over a page, a box in a box too; a choice in a card keeps a control's corner
+    /// there. A chat card's ring, needing you, is drawn round its box: the box's corner and its reach.
     @Test func eachBoxTakesItsStepWhereverItSits() throws {
-        let ink = try Self.ink(.light)
-        #expect(Self.corner(FailedCard(ink: ink, host: nil)) == Look.Corner.surface)
+        let ink = try Self.ink(.light), card = FailedCard(ink: ink, host: nil)
+        #expect(Self.corner(card) == Look.Corner.panel)
+        let ring = try #require(card.layer?.sublayers?.first { $0.borderWidth == StateMarkPaint.ringReach }, "the card has no ring")
+        #expect(Double(ring.cornerRadius) == Look.Corner.panel + StateMarkPaint.ringReach && Double(ring.cornerRadius) == 13)
         #expect(Self.corner(CodeBlock(language: "swift", text: "let a = 1", ink: ink)) == Look.Corner.panel)
         #expect(Self.corner(DetailBox("ls -la", ink: ink)) == Look.Corner.panel)
         #expect(Self.corner(Card(look: .light)) == Look.Corner.panel)
@@ -88,11 +91,10 @@ import Testing
         #expect(box.corner == Look.Corner.panel && box.fill == NSColor(Tint(look.surfacePop)).cgColor && box.edge == NSColor(look.separatorStrong).cgColor, "the popover's box is \(box)")
     }
 
-    /// A tab's 16 pt close button washes in a mark's corner, where a control's would make a disc
-    /// of it; the strip's own 24 pt buttons keep a control's.
-    @Test func aTabsCloseButtonIsAMarkAndTheStripsButtonsAreControls() throws {
+    /// A tab's 16 pt close button washes in a control's corner, as the strip's own 24 pt buttons do.
+    @Test func aTabsCloseButtonAndTheStripsButtonsAreControls() throws {
         let strip = TabStrip(look: .light)
-        #expect(Self.corner(TabButton(id: TabID(1), look: .light).close) == Look.Corner.mark)
+        #expect(Self.corner(TabButton(id: TabID(1), look: .light).close) == Look.Corner.control)
         #expect([strip.add, strip.count].map(Self.corner) == [Look.Corner.control, Look.Corner.control])
     }
 }

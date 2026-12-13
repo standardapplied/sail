@@ -404,7 +404,7 @@ public struct AskCardPaint: Equatable, Sendable {
 /// gap under their question and a cluster's gap apart; its sentence once closed in the small style;
 /// its buttons a row of controls apart, under a group's gap, wrapping where the card is too narrow.
 public enum AskCardMeasure {
-    public static let padding = Look.Space.l, radius = Look.Corner.surface, head = ConversationMeasure.cardHead
+    public static let padding = Look.Space.l, radius = Look.Corner.panel, head = ConversationMeasure.cardHead
     public static let question = TextStyle<TextFace.Sans>.body.weighted(.semibold), said = TextStyle<TextFace.Sans>.small
     public static let header = TextStyle<TextFace.Sans>.small.weighted(.semibold)
     public static let footGap = Look.Space.m, buttonGap = Look.Space.s

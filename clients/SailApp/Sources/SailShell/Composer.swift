@@ -26,8 +26,8 @@ final class ComposerView: NSView {
     static let edge = Look.Space.s
     /// Its foot: the controls, their room under them and a cluster's over them.
     static let bar = edge + ButtonSize.small.height + Look.Space.xs
-    /// Its foot's buttons: small, so near the box's edge they follow its corner.
-    static let control = ButtonSize.small.rounded(Look.Corner.inside(Look.Corner.surface, inset: edge))
+    /// Its foot's buttons: small, in a control's corners like every button, `edge` inside the box's.
+    static let control = ButtonSize.small
     /// The least room the model control's name is read in, cut: a few letters and the mark of the cut.
     static let leastName = 40.0
     /// The margin the composer keeps around its box.
@@ -94,11 +94,11 @@ final class ComposerView: NSView {
         waiting.textColor = NSColor(ink.look.textTertiary)
         waiting.isHidden = true
         box.wantsLayer = true
-        box.layer?.cornerRadius = Look.Corner.surface
+        box.layer?.cornerRadius = Look.Corner.panel
         box.layer?.borderWidth = Look.hairline
         box.layer?.borderColor = NSColor(FieldPaint.quiet(look: ink.look)).cgColor
         box.layer?.backgroundColor = NSColor(ink.look.surface).cgColor
-        raised.radius = Look.Corner.surface
+        raised.radius = Look.Corner.panel
         field.composer = self
         field.font = ink.bodyFont
         field.textColor = NSColor(ink.look.text)

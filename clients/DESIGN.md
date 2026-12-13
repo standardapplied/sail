@@ -50,16 +50,17 @@ Never use the accent for a selected row, tab, rail item, option or menu item, fo
 
 ## Corners
 
+One squarish family: 6 for everything pressed or chosen, 10 for every box, 4 only inside a line of text.
+
 | Step | Value | Takes it |
 |---|---|---|
-| `corner-mark` | 4 | a mark in a line: keycap, check box, inline code, 20 pt icon button, skeleton |
-| `corner-state-mark` | 2 | the state mark: half of `corner-mark`, the one corner for a mark under 12 pt |
-| `corner-control` | 6 | what you press or type in, and its tile: button, field, segments, row tile, chip, letter tile, tooltip, tab |
-| `corner-panel` | 10 | a box in or over a page: banner, card, code block, list frame, popover, picker, sheet, empty-state tile |
-| `corner-surface` | 16 | the conversation's shapes: chat box, a person's message, a chat card |
-| `corner-full` | half the height | discs and capsules |
+| `corner-control` | 6 | what you press, type in or choose, and its tile: button (a row's ⋯, a tab's close, Send in the chat box), field, segments and their thumb, row tile, chip, letter tile, tooltip, tab |
+| `corner-panel` | 10 | every box in or over a page: banner, card, board card, code block, detail box, list frame, popover, picker, sheet, empty-state tile, toast, the chat box, a person's message, a chat card, an ask's card |
+| `corner-mark` | 4 | only a mark inside a line of text: keycap, check box, inline code, skeleton bar |
+| `corner-state-mark` | 2 | the state mark alone, half of `corner-mark`, where a mark's corner would make a disc of an 8 pt square; it goes with the state mark, which the state glyphs replace |
+| `corner-full` | half the height | discs and capsules: a radio's dot, a meter, the scroller's thumb (3, half its 6 pt width) |
 
-A thing keeps its own step wherever it sits. One exception, for a control within 8 pt of a rounder box's edge: its corner is the box's corner less the inset, never less than its own step (Send in the chat box: 16 − 8 = 8).
+A thing keeps its own step wherever it sits: a box in a box is a box (a code block or a detail box in a card, 10 in 10), a button in a box a control (Send, 8 pt in from the chat box's edge, 6). Two shapes follow another's corner instead: what stands within 8 pt inside a box's edge takes the box's corner less the inset, never less than its own step (a toast's face inside its hairline, 10 − 1 = 9; a thumbnail 4 pt into its chip keeps its 4); and a ring drawn round a box takes the box's corner and the ring's reach (an ask's card needing you: 10 + 3 = 13).
 
 A list's frame cuts its rows to its corner inside its hairline (the frame's corner less the hairline): a first or last row's fill follows the frame's corner and never lies on the hairline. The frame does this once; no row rounds itself.
 
@@ -159,7 +160,7 @@ A rule nobody checks decays. Each rule below is a check in `ci/rules` or a test,
 |---|---|
 | `colours` | any colour literal or system colour: `NSColor(`, `RGB(0x`, `Tint(0x`, `.white`, `.black`, an alpha or blend factor written as a number |
 | `accent` | the words `accent`, `focusHalo`, `textSelection` in a screen file. Only kit components paint the accent, so its rule lives in one place |
-| `corners` | any corner that is not `Look.Corner.*`: `cornerRadius`, `xRadius`, `radius:`, a `static let … radius`, in every spelling (number, `CGFloat(n)`, ternary) |
+| `corners` | any corner that is not `Look.Corner.*` or a named radius: `cornerRadius`, `xRadius`, `cornerWidth`, `radius:`, a `static let … radius`, in every spelling (number, `CGFloat(n)`, ternary), and any arithmetic on one but one offset: named, half a named one, or a 1 pt stroke's half or whole |
 | `type` | `systemFont(ofSize:`, `codeFont(n)`, `NSFont(name:`, `points: n`, with or without the leading dot. Text is set by `TextStyle` only |
 | `spacing` | a numeric constant named gap, padding, inset, margin, spacing, top, bottom, leading, trailing, side, above, below or under that is not `Look.Space.*` |
 | `sizes` | a numeric height for a row, bar, control or tile declared in a screen |

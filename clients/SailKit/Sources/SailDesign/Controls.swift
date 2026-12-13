@@ -42,22 +42,22 @@ public enum ButtonKind: CaseIterable, Sendable {
     case primary, secondary, quiet, destructive, destructiveQuiet
 }
 
-/// Height, side padding, the label's style and corners, small to large. The side padding is the
-/// component's own and no step of the layout scale: it grows with the label, 10, 14 and 18 pt, so
-/// a button's sides stay in one proportion to its height (28, 32, 36) at every size.
+/// Height, side padding and the label's style, small to large; every size in a control's corners.
+/// The side padding is the component's own and no step of the layout scale: it grows with the
+/// label, 10, 14 and 18 pt, so a button's sides stay in one proportion to its height (28, 32, 36)
+/// at every size.
 public struct ButtonSize: Equatable, Sendable {
     public let height: Double
     public let padding: Double
     public let label: TextStyle<TextFace.Sans>
-    public let radius: Double
 
-    public static let small = ButtonSize(height: Look.Size.controlSmall, padding: 10, label: .small, radius: Look.Corner.control)
-    public static let regular = ButtonSize(height: Look.Size.controlRegular, padding: 14, label: .label, radius: Look.Corner.control)
-    public static let large = ButtonSize(height: Look.Size.controlLarge, padding: 18, label: .body, radius: Look.Corner.control)
+    public static let small = ButtonSize(height: Look.Size.controlSmall, padding: 10, label: .small)
+    public static let regular = ButtonSize(height: Look.Size.controlRegular, padding: 14, label: .label)
+    public static let large = ButtonSize(height: Look.Size.controlLarge, padding: 18, label: .body)
     /// A button under a finger: as tall as the least a finger needs.
-    public static let touch = ButtonSize(height: Look.touchTarget, padding: 18, label: .body, radius: Look.Corner.control)
+    public static let touch = ButtonSize(height: Look.touchTarget, padding: 18, label: .body)
     /// A tree row's ⋯: 20 pt inside its 24 pt row, as the mockup's `.act`.
-    public static let row = ButtonSize(height: Look.Size.controlRow, padding: Look.Space.xs, label: .small, radius: Look.Corner.mark)
+    public static let row = ButtonSize(height: Look.Size.controlRow, padding: Look.Space.xs, label: .small)
 
     /// A leading icon or the spinner, and the gaps after them and before a shortcut hint: a mark
     /// stands 6 pt before its label, nearer than two controls do, so the two read as one thing.
@@ -76,9 +76,9 @@ public struct ButtonSize: Equatable, Sendable {
         2 * (padding + Look.hairline) + label + (mark ? Self.mark + Self.markGap : 0) + (hint.map { Self.hintGap + $0 } ?? 0)
     }
 
-    /// This size in `radius` corners: a button near the edge of a rounder box (`Look.Corner.inside`).
-    public func rounded(_ radius: Double) -> ButtonSize {
-        ButtonSize(height: height, padding: padding, label: label, radius: radius)
+    /// Its corners: a control's, at every size and wherever it stands, a box's edge or a row's.
+    public var radius: Double {
+        Look.Corner.control
     }
 }
 

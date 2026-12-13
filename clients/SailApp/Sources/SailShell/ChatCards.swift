@@ -16,10 +16,10 @@ protocol CardHost: AnyObject {
     func keysLeft()
 }
 
-/// A card on the conversation's column (2a, 4c, 4i): the surface in content corners under a
+/// A card on the conversation's column (2a, 4c, 4i): the surface in a box's corners under a
 /// hairline, its parts one under the other at 12 pt sides, each its own room above it, and a footer
 /// of buttons that wrap when they run out of room. Needs you edges it in the error's ink and its
-/// 3 pt ring.
+/// 3 pt ring, drawn round the box in the box's corner and the ring's reach.
 @MainActor
 class CardRow: RowView {
     static let pad = Look.Space.l, gap = Look.Space.s
@@ -35,10 +35,10 @@ class CardRow: RowView {
         self.host = host
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = Look.Corner.surface
+        layer?.cornerRadius = Look.Corner.panel
         layer?.borderWidth = Look.hairline
         layer?.masksToBounds = false
-        ring.cornerRadius = Look.Corner.surface + StateMarkPaint.ringReach
+        ring.cornerRadius = Look.Corner.panel + StateMarkPaint.ringReach
         ring.borderWidth = StateMarkPaint.ringReach
         layer?.addSublayer(ring)
         foot.look = ink.look

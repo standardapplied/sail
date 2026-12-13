@@ -330,13 +330,15 @@ import Testing
         #expect(Look.Shadow.raised.reach == 30 && Look.Shadow.floating.reach == 62)
     }
 
-    /// The contract's corner table: four steps, half a mark's for a state mark, half the short
-    /// side for a disc. A control within 8 pt of a rounder box's edge takes the box's corner less
-    /// its inset and never less than its own step; farther in, or in a box no rounder, its own.
-    @Test func cornersComeFromOneScale() {
-        #expect([Look.Corner.mark, Look.Corner.control, Look.Corner.panel, Look.Corner.surface, Look.Corner.stateMark] == [4, 6, 10, 16, 2])
+    /// The contract's corner table: one family of a control's 6, a box's 10 and a mark's 4 in a
+    /// line of text, half a mark's for a state mark, half the short side for a disc. What stands
+    /// within 8 pt inside a box's edge takes the box's corner less its inset and never less than its
+    /// own step; farther in, its own. A ring round a box takes the box's corner and its reach.
+    @Test func cornersComeFromOneFamily() {
+        #expect([Look.Corner.control, Look.Corner.panel, Look.Corner.mark, Look.Corner.stateMark] == [6, 10, 4, 2])
         #expect([Look.Corner.full(6), Look.Corner.full(28)] == [3, 14])
-        #expect([Look.Corner.inside(16, inset: 8), Look.Corner.inside(16, inset: 5), Look.Corner.inside(10, inset: 6), Look.Corner.inside(16, inset: 9), Look.Corner.inside(16, inset: 12)] == [8, 11, 6, 6, 6])
-        #expect([Look.Corner.inside(10, inset: 2, own: Look.Corner.mark), Look.Corner.inside(6, inset: 4, own: Look.Corner.mark)] == [8, 4])
+        #expect([Look.Corner.inside(Look.Corner.panel, inset: Look.hairline), Look.Corner.inside(Look.Corner.panel, inset: 8), Look.Corner.inside(Look.Corner.panel, inset: 12)] == [9, 6, 6])
+        #expect(Look.Corner.inside(Look.Corner.control, inset: 4, own: Look.Corner.mark) == 4)
+        #expect(Look.Corner.panel + StateMarkPaint.ringReach == 13)
     }
 }

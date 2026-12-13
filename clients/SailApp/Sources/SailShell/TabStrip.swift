@@ -533,7 +533,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     init(id: TabID, look: Look) {
         self.id = id
         self.look = look
-        close = RingedButton(symbol: "xmark", tip: "Close Tab", look: look, corner: Look.Corner.mark)
+        close = RingedButton(symbol: "xmark", tip: "Close Tab", look: look)
         glyph = StateGlyph(side: 9, look: look)
         super.init(frame: .zero)
         wantsLayer = true
@@ -864,9 +864,9 @@ public final class RingedButton: PointerButton {
     private let symbol: String
     private var look: Look
 
-    /// A button showing the strip symbol `symbol`, coloured for `look`, its wash in `corner`: a
-    /// mark's for a tab's 16 pt close button, which a control's would make a disc.
-    init(symbol: String, tip: String, look: Look, corner: Double = Look.Corner.control) {
+    /// A button showing the strip symbol `symbol`, coloured for `look`, its wash in a control's
+    /// corners, as every button's, a tab's 16 pt close too.
+    init(symbol: String, tip: String, look: Look) {
         self.symbol = symbol
         self.look = look
         super.init(frame: .zero)
@@ -876,7 +876,7 @@ public final class RingedButton: PointerButton {
         focusRingType = .none
         self.tip = tip
         wantsLayer = true
-        layer?.cornerRadius = corner
+        layer?.cornerRadius = Look.Corner.control
     }
 
     @available(*, unavailable)

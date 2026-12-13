@@ -42,7 +42,7 @@ public final class ChatCard: UIView {
     public private(set) var fold: TouchRow?
     public let mark = NeedsYouMark()
 
-    private let box = Box(corner: Look.Corner.surface)
+    private let box = Box(corner: Look.Corner.panel)
     private let eyebrow: UILabel
     private let parts = UIStackView()
     private let refusal: UILabel

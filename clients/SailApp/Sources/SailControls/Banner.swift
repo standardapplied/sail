@@ -2,7 +2,7 @@ import AppKit
 import SailLook
 
 /// A banner in the flow above what it is about (`BannerPaint`): the tone mixed into the surface in
-/// content corners, a 16 pt mark, a semibold title (regular where the banner is one calm sentence,
+/// a box's corners, a 16 pt mark, a semibold title (regular where the banner is one calm sentence,
 /// not `bold`), an optional line under it, and at most one small secondary action at its trailing
 /// edge, padded 10, 10, 10 and 12 pt inside its 1 pt edge and mirrored right to left. Its words are
 /// a ``SaidText``: selected and copied as text, the command it is given offered to copy. VoiceOver reads it

@@ -124,10 +124,11 @@ class CiRulesTest {
                   + " menu item's (item.toolTip) is AppKit's, drawn by the system with its menu."),
           Map.entry(
               "corners",
-              "A corner is a step of the one scale, written Look.Corner.*"
+              "A corner is a step of the one family, written Look.Corner.*"
                   + " (clients/SailKit/Sources/SailDesign/Look.swift, the contract in"
-                  + " clients/DESIGN.md): never a number, and no arithmetic on one but an offset"
-                  + " added or taken."),
+                  + " clients/DESIGN.md): never a number, and no arithmetic on one but one offset"
+                  + " added or taken: a named one or its half, or the half or whole of a 1 pt"
+                  + " stroke."),
           Map.entry(
               "colours",
               "A view takes its colours from the design system (Look and the paints of"
@@ -716,6 +717,8 @@ class CiRulesTest {
             let shape = NSBezierPath(roundedRect: box, xRadius: 3, yRadius: side / 2)
             let radii = (card: 12.0, row: Look.Corner.control)
             static let gap = 4.0, rounding = 9.0
+            ring.cornerRadius = Look.Corner.control + 4
+            let edge = NSBezierPath(roundedRect: box, xRadius: foo - 3, yRadius: foo - 3)
             """,
             List.of(
                 "1: corner 7.0",
@@ -728,15 +731,19 @@ class CiRulesTest {
                 "8: xRadius 3",
                 "8: yRadius side / 2",
                 "9: radii (card: 12.0, row: Look.Corner.control)",
-                "10: rounding 9.0"),
+                "10: rounding 9.0",
+                "11: cornerRadius Look.Corner.control + 4",
+                "12: xRadius foo - 3",
+                "12: yRadius foo - 3"),
             """
             static let side = 20.0, radius = Look.Corner.control, gap = 4.0
             layer.cornerRadius = big ? Look.Corner.panel : Look.Corner.control
             layer.cornerRadius = 0
             layer.shadowRadius = 9
             shadow.shadowBlurRadius = each.blur
-            ring.cornerRadius = Look.Corner.surface + 3
-            let foot = Look.Corner.inside(Look.Corner.surface, inset: 8)
+            ring.cornerRadius = Look.Corner.panel + StateMarkPaint.ringReach
+            let inner = NSBezierPath(roundedRect: box, xRadius: Look.Corner.mark - 1, yRadius: radius + 0.5)
+            let foot = Look.Corner.inside(Look.Corner.panel, inset: 8)
             dot.cornerRadius = Look.Corner.full(Double(dot.frame.width))
             let edge = NSBezierPath(roundedRect: box, xRadius: radius - 0.5, yRadius: Look.Corner.control - width / 2)
             func box(_ box: NSRect, radius: Double, corner: Double = Look.Corner.control) {}

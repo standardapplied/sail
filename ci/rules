@@ -173,7 +173,7 @@ BEGIN {
   FLOATERS = "^" CONTROLS "(Popover|Tooltip)[.]swift$"
   SAY["lists"] = "A list is a SailList and its rows are SailList's: a view outside " CONTROLS " neither makes nor subclasses an AppKit table, outline, collection, row or cell view."
   SAY["tooltips"] = "A view says what it is on hover with the app's tooltip (view.tip, " CONTROLS "Tooltip.swift), never AppKit's toolTip; only a menu item's (item.toolTip) is AppKit's, drawn by the system with its menu."
-  SAY["corners"] = "A corner is a step of the one scale, written Look.Corner.* (clients/SailKit/Sources/SailDesign/Look.swift, the contract in clients/DESIGN.md): never a number, and no arithmetic on one but an offset added or taken."
+  SAY["corners"] = "A corner is a step of the one family, written Look.Corner.* (clients/SailKit/Sources/SailDesign/Look.swift, the contract in clients/DESIGN.md): never a number, and no arithmetic on one but one offset added or taken: a named one or its half, or the half or whole of a 1 pt stroke."
   SAY["type"] = "Text is set by a style's name, TextStyle.* (clients/SailKit/Sources/SailDesign/TextStyle.swift, the contract in clients/DESIGN.md): never a system font, a font by name or from a descriptor, a Core Text font or a font resized, and never a size written as a number."
   SAY["spacing"] = "Layout spacing is a step of Look.Space (clients/SailKit/Sources/SailDesign/Look.swift, the contract in clients/DESIGN.md) and a component's own metrics are its size type's in clients/SailKit/Sources/SailDesign/: what a gap, a padding, an inset, a margin, a spacing, a top, a bottom, a leading, a trailing, a left, a right, sides, above, below, under, horizontal, vertical, an indent or air is given holds no number but one that halves or doubles; and in the controls and the screens (clients/SailApp/Sources/SailControls/, SailShell/) a frame is laid from no number added, taken or given as an x, a y, an inset or a constraint's constant, but 0, the half a hairline is centred by (0.5) and a stroke's 1."
   SAY["sizes"] = "A height belongs to a component (Look.Size and the size types of clients/SailKit/Sources/SailDesign/, the contract in clients/DESIGN.md): a screen declares no number under 100 for a height, a row, a bar, a tile, a header or a control."
@@ -183,6 +183,7 @@ BEGIN {
   LAID = "^clients/SailApp/Sources/(SailControls|SailShell)/"
   FACES = "^clients/(SailApp/Sources/SailLook/InterfaceFont|SailPhone/Sources/SailTouch/TouchType)[.]swift$"
   MAKERS = "^clients/(SailKit/Sources/(SailDesign/(LabelFont|TitleFont)|SailRenderer/TerminalFonts))[.]swift$"
+  CORNER_OFFSET = "[ \t]*[-+][ \t]*([A-Za-z_][A-Za-z0-9_.]*([ \t]*/[ \t]*2)?|0[.]5|1)"
   GLYPHS = "^clients/(SailKit/Sources/SailDesign/(Look|LineIcon|BrandGlyph)|SailApp/Sources/SailControls/(BrandMark|Spinner)|SailKit/Sources/SailSurface/BoxDrawing)[.]swift$"
   SAY["function-lines"] = "A function is at most 80 code lines (lines that are not blank and not only a comment): split it."
   SAY["parameters"] = "A func or subscript takes at most 6 parameters (an init takes its type's stored properties): pass a value that groups them."
@@ -557,8 +558,9 @@ function motion(code,    rest, name, value) {
 
 # The value given to each name that says corner, radius or rounding (a shadow's and a blur's are
 # not corners), to the end of its argument: a finding when it holds a number other than 0 and is
-# neither a step of Look.Corner, alone or with an offset added or taken, nor a named radius with
-# one (a stroke drawn half its width inside its shape).
+# neither a step of Look.Corner nor a named radius, alone or with one offset added or taken; an
+# offset is named (a hairline, a ring's reach) or half a named one (a stroke's width), or is the
+# half or whole of a 1 pt stroke drawn inside its shape, so no other number rides in on one.
 function corners(code,    rest, name, value, flat) {
   rest = code
   while (match(rest, /[A-Za-z0-9_]*([rR]adi(us|i)|[cC]orner|[rR]ounding)[A-Za-z0-9_]*[ \t]*[:=]/)) {
@@ -568,7 +570,7 @@ function corners(code,    rest, name, value, flat) {
     value = given(rest)
     flat = value
     while (gsub(/[(][^()]*[)]/, "", flat)) ;
-    if (flat ~ /^Look[.]Corner[.][A-Za-z]+([ \t]*[-+].*)?$/ || value ~ /^[A-Za-z_][A-Za-z0-9_.]*[ \t]*[-+][ \t]*[0-9.]+$/) continue
+    if (flat ~ ("^Look[.]Corner[.][A-Za-z]+(" CORNER_OFFSET ")?$") || value ~ ("^[A-Za-z_][A-Za-z0-9_.]*" CORNER_OFFSET "$")) continue
     if (numbered(value)) { sub(/[ \t]+$/, "", name); finding("corners", FNR, name " " value) }
   }
 }

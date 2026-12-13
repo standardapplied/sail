@@ -2,7 +2,7 @@ import AppKit
 import SailChat
 import SailLook
 
-/// The person's message: its words as typed, in a quiet 6 pt card on the right, at most 80% of the
+/// The person's message: its words as typed, in a quiet card in a box's corners on the right, at most 80% of the
 /// column, and under them a chip for each file it carried, by the name it is stored under. Its
 /// words stand in the middle of the card, as much room over them as under. It knows no chat's
 /// model: the chat's row (``SaidRow`` in the shell) and a thread's (``MessageRow``) give it words.
@@ -49,7 +49,7 @@ package final class SaidCard: Fitted {
     }
 
     /// The card on the trailing side, as wide as its words or its chips in one row, up to its share
-    /// of the column, in the chat box's corners; at the left right to left.
+    /// of the column; at the left right to left.
     override package func fit(_ width: Double) -> Double {
         let most = (width * ConversationMeasure.saidShare).rounded(.down) - 2 * ConversationMeasure.saidPadding.x
         let chips = carried.reduce(-FileChipMeasure.gap) { $0 + $1.width(in: most) + FileChipMeasure.gap }
@@ -63,7 +63,7 @@ package final class SaidCard: Fitted {
         }
         let wide = inner + 2 * ConversationMeasure.saidPadding.x
         box.frame = NSRect(x: userInterfaceLayoutDirection == .rightToLeft ? 0 : width - wide, y: 0, width: wide, height: height + 2 * ConversationMeasure.saidPadding.y)
-        box.layer?.cornerRadius = Look.Corner.surface
+        box.layer?.cornerRadius = Look.Corner.panel
         return Double(box.frame.height)
     }
 }

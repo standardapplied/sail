@@ -157,7 +157,7 @@ package final class Segments<Choice: Equatable>: NSView {
     package override func draw(_: NSRect) {
         Draw.box(bounds, radius: Look.Corner.control, fill: trackFill, edge: highlighted ? look.textSecondary : look.separatorStrong)
         for (index, (choice, rect)) in zip(choices, rects).enumerated() {
-            if choice == chosen { Draw.box(rect, radius: Look.Corner.mark, fill: thumb.fill, edge: thumb.edge) }
+            if choice == chosen { Draw.box(rect, radius: Look.Corner.control, fill: thumb.fill, edge: thumb.edge) }
             let words = NSAttributedString(string: said(choice), attributes: [.font: font, .foregroundColor: NSColor(ink(index))])
             let measure = words.size()
             words.draw(at: NSPoint(x: Double(rect.midX) - Double(measure.width) / 2, y: Double(rect.midY) - Double(measure.height) / 2))
