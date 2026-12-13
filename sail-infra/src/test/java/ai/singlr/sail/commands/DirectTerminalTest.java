@@ -62,7 +62,11 @@ import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -328,13 +332,22 @@ class DirectTerminalTest {
    */
   @Test
   void theBoxsOwnPersonIsAnsweredATicketToOpenInAProjectItHolds() throws Exception {
-    var answer = YamlUtil.parseMap(body(post(ada, OPEN_ACME), 201));
+    // The clock is pinned a second before a minute turns, so the ticket's life crosses it: the API
+    // and this test read one instant, and a turn of the wall clock between them cannot fail it.
+    var pinned = Instant.now().truncatedTo(ChronoUnit.MINUTES).plusSeconds(59);
+    var wallClock = DateTimeUtils.clock;
+    Map<String, Object> answer;
+    try {
+      DateTimeUtils.clock = Clock.fixed(pinned, ZoneOffset.UTC);
+      answer = YamlUtil.parseMap(body(post(ada, OPEN_ACME), 201));
+    } finally {
+      DateTimeUtils.clock = wallClock;
+    }
 
     assertTrue(answer.get("ticket").toString().matches("tkt_[0-9a-f]{64}"), answer.toString());
     assertEquals(ListenConfig.hostPort(host.tcpAddress().orElseThrow()), answer.get("address"));
     assertEquals(
-        DateTimeUtils.format(DateTimeUtils.now().plus(PtyMessage.TICKET_LIFE)).substring(0, 16),
-        answer.get("expires_at").toString().substring(0, 16));
+        DateTimeUtils.format(pinned.plus(PtyMessage.TICKET_LIFE)), answer.get("expires_at"));
   }
 
   /**

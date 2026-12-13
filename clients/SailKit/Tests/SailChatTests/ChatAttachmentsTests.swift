@@ -190,7 +190,10 @@ import Testing
         #expect(bench.box.chips.map(\.name) == ["small.txt"])
         paused.go()
         await Self.until { !bench.box.uploading }
-        #expect(bench.door.dropped.contains("cancel") && bench.deleted.isEmpty)
+        // The door reads the cancel on a thread of its own, after the client is done: the next chip's
+        // drop may land before it has, so the cancel is awaited, not read at the moment the box idles.
+        await Self.until { bench.door.dropped.contains("cancel") }
+        #expect(bench.deleted.isEmpty)
         #expect(try bench.stored("1-big.bin") == nil)
         #expect(try bench.stored("2-small.txt") == [4])
         #expect(bench.states == [.landed(path: "\(try bench.folder())/2-small.txt")])

@@ -18,6 +18,15 @@ usage() {
   exit 2
 }
 
+# Swift Testing prints a failure where it happened, among the passes of the tests that ran beside
+# it, and the console's last lines are whichever tests ended last: CI's tail then reads as a run
+# that stopped after some unrelated tests. So a run that fails says its failed tests last, in one
+# place, whatever else it printed.
+failed_said() {
+  echo "scripts/suites: what failed, from $1:" >&2
+  grep -a -A3 '✘' "$1" >&2 || echo "scripts/suites: no test named a failure in $1" >&2
+}
+
 [[ $# -ge 1 ]] || usage
 case $1 in
   rest)
@@ -25,7 +34,7 @@ case $1 in
     "$(dirname "$0")/ends-check"
     "$(dirname "$0")/descriptor-watch-check"
     rm -f "$2" "$2.log"
-    SAIL_DESCRIPTOR_WATCH=1 swift test --skip "$FILTER" --event-stream-output-path "$2" --event-stream-version 0 2>&1 | tee "$2.log"
+    SAIL_DESCRIPTOR_WATCH=1 swift test --skip "$FILTER" --event-stream-output-path "$2" --event-stream-version 0 2>&1 | tee "$2.log" || { failed_said "$2.log"; exit 1; }
     "$(dirname "$0")/descriptor-watch" "$2.log"
     "$(dirname "$0")/ends" "$2"
     ;;
@@ -33,7 +42,7 @@ case $1 in
     [[ $# -eq 2 ]] || usage
     log=$2
     rm -f "$log.events"
-    swift test --skip-build --filter "$FILTER" --event-stream-output-path "$log.events" --event-stream-version 0 2>&1 | tee "$log"
+    swift test --skip-build --filter "$FILTER" --event-stream-output-path "$log.events" --event-stream-version 0 2>&1 | tee "$log" || { failed_said "$log"; exit 1; }
     "$(dirname "$0")/ends" "$log.events"
     grep -q 'WholenessTests ran 10000 sequences' "$log"
     grep -q 'ReviewPropertyTests ran 20000 sequences' "$log"
