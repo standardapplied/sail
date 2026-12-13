@@ -142,12 +142,21 @@ final class WakingVault: TokenVault, Sendable {
     static let thread = ThreadPaneTests.asking
     static let threadTickets = "POST /v1/threads/\(thread)/terminal:ticket"
 
+    /// The thread's computer running, as the store tells it to `watch` and as its owner's read of it answers on `desk`.
+    static func running(_ watch: ComputerWatch, on desk: Desk) async throws {
+        watch.tell(ChannelThread.Computer(kind: .known(.workspace), state: .known(.running), since: Date(timeIntervalSince1970: 1_800_000_000)))
+        let body: [String: Any] = [
+            "kind": "workspace", "state": "running", "since": "2027-01-15T08:00:00.000Z", "project": "acme", "workspace": "try", "schema_version": 1,
+        ]
+        await desk.answer(Exchange(method: "GET", path: "/v1/threads/\(thread)/computer", status: 200, body: try JSONSerialization.data(withJSONObject: body)))
+    }
+
     /// A thread's terminal made with `shell`'s own machine, its reconnects waiting for a ring.
     static func threadTerminal(_ shell: ShellApp) throws -> ThreadTerminal {
         var machine = try #require(shell.channels.pane.machine)
         machine.reconnectWait = RunnerTabTests.unending
         return ThreadTerminal(
-            thread: thread, machine: machine, look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts)
+            thread: thread, machine: machine, current: { false }, look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts)
         )
     }
 
@@ -158,9 +167,11 @@ final class WakingVault: TokenVault, Sendable {
         let desk = try Desk(SessionEndedViewTests.signingIn), vault = WakingVault()
         let shell = try WelcomeViewTests.shell(desk, defaults: WelcomeViewTests.reached(), vault: vault)
         await shell.checking?.value
-        let machine = try #require(shell.channels.pane.machine)
+        let machine = try #require(shell.channels.pane.machine), watch = ComputerWatch(current: { false })
+        try await Self.running(watch, on: desk)
         let tickets = ThreadTickets(
-            thread: Self.thread, handle: "uday", first: TerminalTicket(ticket: "tkt", address: "127.0.0.1:1", expiresAt: Date()), current: machine.signedIn
+            thread: Self.thread, handle: "uday", first: TerminalTicket(ticket: "tkt", address: "127.0.0.1:1", expiresAt: Date()), watch: watch,
+            current: machine.signedIn
         )
         _ = try await tickets.ticket(for: .attach(session: "s1"))
         vault.set(.locked)
@@ -187,6 +198,7 @@ final class WakingVault: TokenVault, Sendable {
         ]
         await desk.answer(Exchange(method: "POST", path: "/v1/threads/\(Self.thread)/terminal:ticket", status: 201, body: try JSONSerialization.data(withJSONObject: body)))
         let terminal = try Self.threadTerminal(shell)
+        try await Self.running(terminal.watch, on: desk)
         terminal.start()
         await terminal.asking?.value
         let pane = try #require(terminal.pane, "\(terminal.saidTitle ?? "nothing")")

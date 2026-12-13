@@ -82,11 +82,12 @@ public enum Place: Hashable, Codable, Sendable {
     }
 
     /// What a tab here is called until the person names it, words only: nil on this Mac, where its
-    /// program's title names it; in a workspace, where it is ("acme · try").
-    public var label: String? {
+    /// program's title names it; in a workspace, where it is ("acme · try"), a thread's computer by
+    /// its thread's `title` ("acme · Build check").
+    public func label(titled title: String?) -> String? {
         switch self {
         case .thisMac: nil
-        case let .workspace(project, name): "\(project) · \(name)"
+        case let .workspace(project, name): "\(project) · \(title ?? name)"
         }
     }
 }
@@ -154,11 +155,12 @@ public struct Pane: Hashable, Sendable {
     }
 
     /// What its tab is called until the person names it: a chat by its title, else "New chat"; an
-    /// agent by its harness and workspace ("Claude Code · dock"); else its place's label.
-    public var label: String? {
+    /// agent by its harness and workspace ("Claude Code · dock"), a thread's computer by its thread's
+    /// `title`; else its place's label.
+    public func label(titled title: String?) -> String? {
         if converses { return chatTitle ?? Workbench.newChat }
-        guard let agent, case let .workspace(_, name) = place else { return place.label }
-        return "\(agent.display) · \(name)"
+        guard let agent, case let .workspace(_, name) = place else { return place.label(titled: title) }
+        return "\(agent.display) · \(title ?? name)"
     }
 
     /// The host the shell's first report named ("" for none), nil before its first report.

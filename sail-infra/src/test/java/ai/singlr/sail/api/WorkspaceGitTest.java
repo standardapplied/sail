@@ -366,7 +366,40 @@ class WorkspaceGitTest {
     args.addAll(repos);
     var read = bash(args);
     assertEquals(0, read.exit(), read.output());
-    return read.output();
+    return read.output().replace('\0', '\n');
+  }
+
+  /**
+   * {@link WorkspaceGit#REPOS} finds every repository under a folder, the folder itself, one cloned
+   * inside another and one whose name holds a newline among them, each ended by a NUL; never one in
+   * a hidden folder, in {@code node_modules}, or deeper than {@link WorkspaceGit#REPO_DEPTH}. A
+   * repository at the folder itself reads as {@code .}.
+   */
+  @Test
+  void theRepositoriesUnderAFolderAreFoundAndTheFolderItselfReadsAsDot() throws Exception {
+    var vendored = app.resolve("vendor/lib");
+    run(List.of("git", "clone", "--quiet", remote.toString(), vendored.toString()));
+    var odd = workspace.resolve("odd\nname");
+    run(List.of("git", "clone", "--quiet", remote.toString(), odd.toString()));
+    for (var hidden : List.of(".cache/x", "app/node_modules/y", "a/b/c/d/e/f/g/h/deep")) {
+      run(List.of("git", "init", "--quiet", workspace.resolve(hidden).toString()));
+    }
+    run(List.of("git", "init", "--quiet", "-b", "main", workspace.toString()));
+
+    var found =
+        exec(List.of("bash", "-c", WorkspaceGit.REPOS, "sail-repos", workspace.toString()), false);
+
+    assertEquals(0, found.exit(), found.output());
+    assertEquals(
+        List.of(
+            "./.git",
+            "./app/.git",
+            "./app/vendor/lib/.git",
+            "./odd\nname/.git",
+            "./org/team/svc/.git"),
+        java.util.Arrays.stream(found.output().split("\0")).sorted().toList());
+    Files.writeString(workspace.resolve("draft"), "x\n");
+    assertEquals("untracked .\n", left(BRANCH, List.of(".")));
   }
 
   private record Ran(int exit, String output) {}

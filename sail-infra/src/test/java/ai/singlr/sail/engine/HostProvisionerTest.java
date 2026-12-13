@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.Remedied;
+import ai.singlr.sail.config.ComputerConfig;
 import ai.singlr.sail.config.FileLimits;
 import ai.singlr.sail.config.HostYaml;
 import ai.singlr.sail.config.ListenConfig;
@@ -775,7 +776,8 @@ class HostProvisionerTest {
             node,
             limits,
             retention,
-            ListenConfig.none());
+            ListenConfig.none(),
+            new ComputerConfig(6));
     YamlUtil.dumpToFile(before.toMap(), path);
 
     var after = reProvision(path);
@@ -786,6 +788,7 @@ class HostProvisionerTest {
     assertEquals(passkeys, after.webauthn());
     assertEquals(limits, after.limits());
     assertEquals(retention, after.retention());
+    assertEquals(new ComputerConfig(6), after.computers(), "the computers block is kept");
     assertEquals(
         List.of("dir", "devpool", "incusbr0", "singlr-base", "ubuntu/24.04", "6.3", "192.0.2.4"),
         List.of(

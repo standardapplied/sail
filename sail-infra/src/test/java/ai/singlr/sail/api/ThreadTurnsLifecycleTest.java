@@ -16,13 +16,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.LiveStream;
 import ai.singlr.sail.identity.Acting;
+import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.ThreadAgents;
 import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
@@ -480,13 +480,14 @@ class ThreadTurnsLifecycleTest {
   @Test
   void workspaceStoppingMidTurnClosesWithNoteAndNextMessageReEnters() {
     var thread =
-        bench.createThread(
+        bench.createSharedThread(
             bench.samId,
             bench.acmeChannel.id(),
             "th-l7",
             "Workspace stops",
             "First",
-            List.of("claude-code"));
+            List.of("claude-code"),
+            "try");
     bench.executor.quiesce();
     var first = bench.chat.says(INIT);
 
@@ -529,20 +530,21 @@ class ThreadTurnsLifecycleTest {
   }
 
   /**
-   * The owner's workspace a thread's conversation ran in is gone: the conversation is ended, never
-   * reused in a workspace the thread no longer holds, and the next message starts a new one in the
-   * workspace the owner has.
+   * The owner's workspace a thread shared is gone: the conversation is ended, never reused in a
+   * workspace the thread no longer holds, and the next message makes the thread its own computer
+   * and starts a new conversation there, never in another workspace of the owner's.
    */
   @Test
   void aConversationInAWorkspaceTheOwnerNoLongerHasIsEndedAndStartedAgain() {
     var thread =
-        bench.createThread(
+        bench.createSharedThread(
             bench.samId,
             bench.acmeChannel.id(),
             "th-l7b",
             "Workspace gone",
             "First",
-            List.of("claude-code"));
+            List.of("claude-code"),
+            "try");
     bench.executor.quiesce();
     var old = bench.chat.store.openForThread(thread.id()).orElseThrow();
     bench.chat.says(INIT, ENDS).settle();
@@ -560,15 +562,28 @@ class ThreadTurnsLifecycleTest {
         ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
+    assertFalse(bench.chat.store.find(old.id()).orElseThrow().ended(), "missed once: waits");
+    bench
+        .stores
+        .computers()
+        .moved(thread.id(), ComputerStore.State.RUNNING, ComputerStore.State.GONE);
+    bench.post(
+        bench.samId,
+        thread.id(),
+        "msg-l7b-gone",
+        "Gone now",
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
+        List.of());
+    bench.executor.quiesce();
 
     assertEquals("try", old.workspace());
     assertTrue(bench.chat.store.find(old.id()).orElseThrow().ended());
     var current = bench.chat.store.openForThread(thread.id()).orElseThrow();
-    assertEquals("other", current.workspace());
+    assertEquals(ThreadBench.computerOf(thread.id()), current.workspace());
     assertEquals(2, bench.chat.processes.starts.size());
   }
 
-  /** A thread whose first turn is over, its conversation open and idle in sam's workspace. */
+  /** A thread whose first turn is over, its conversation open and idle in its own computer. */
   private ThreadStore.Thread idleConversation(String clientId) {
     var thread =
         bench.createThread(
@@ -580,16 +595,38 @@ class ThreadTurnsLifecycleTest {
   }
 
   /**
-   * Sam's next message to {@code thread}, handed to a turn runner whose finder is {@code found}.
+   * A thread bound before V5 to sam's workspace {@code try}, which it shares (rule 9), its first
+   * turn over and its conversation open and idle there.
    */
-  private void postsAfter(ThreadStore.Thread thread, ThreadTurns.WorkspaceFinder found) {
+  private ThreadStore.Thread idleSharedConversation(String clientId) {
+    var thread =
+        bench.createSharedThread(
+            bench.samId,
+            bench.acmeChannel.id(),
+            clientId,
+            "Idle",
+            "First",
+            List.of("claude-code"),
+            "try");
+    bench.executor.quiesce();
+    bench.chat.says(INIT, ENDS).settle();
+    bench.executor.quiesce();
+    return thread;
+  }
+
+  /**
+   * Sam's next message to {@code thread}, handed to a turn runner whose shared workspaces are held
+   * as {@code holder} says.
+   */
+  private void postsAfter(ThreadStore.Thread thread, ThreadTurns.WorkspaceHolder holder) {
     try (var turns =
         new ThreadTurns(
             bench.stores,
             bench.turnStore,
             bench.chat.host.forThreads(),
             bench.executor,
-            found,
+            holder,
+            bench.computers.machines(),
             duration -> {},
             (pass, interval) -> () -> {})) {
       bench.chat.host.logs().setTap(turns.tap());
@@ -616,18 +653,19 @@ class ThreadTurnsLifecycleTest {
   }
 
   /**
-   * A workspace that cannot be found leaves the conversation as it is: not ended, nothing said to
-   * it, and the turn says why it did not start.
+   * A shared workspace that cannot be looked up leaves the conversation as it is: not ended,
+   * nothing said to it, and the turn says why it did not start.
    */
   @Test
-  void aWorkspaceThatCannotBeFoundLeavesTheOpenConversationAloneAndSaysSo() {
-    var thread = idleConversation("th-find-fails");
+  void aSharedWorkspaceThatCannotBeLookedUpLeavesTheOpenConversationAloneAndSaysSo() {
+    var thread = idleSharedConversation("th-find-fails");
     var open = bench.chat.store.openForThread(thread.id()).orElseThrow();
+    assertEquals("try", open.workspace());
     var written = bench.chat.processes.latest().written.size();
 
     postsAfter(
         thread,
-        (owner, project, bound) -> {
+        (owner, project, workspace, threadId) -> {
           throw new IllegalArgumentException("Could not list workspaces for acme.");
         });
 
@@ -637,38 +675,68 @@ class ThreadTurnsLifecycleTest {
     assertEquals(List.of("Could not list workspaces for acme."), notes(thread));
   }
 
-  /** A conversation opened for another project than the channel's is ended, never reused. */
+  /** A conversation opened for another project than the computer's is ended, never reused. */
   @Test
   void aConversationOfAnotherProjectIsEndedAndStartedAgain() {
     var thread = idleConversation("th-project");
     var old = bench.chat.store.openForThread(thread.id()).orElseThrow();
     bench.chat.db.execute("UPDATE chat_sessions SET project = ? WHERE id = ?", "beta", old.id());
 
-    postsAfter(thread, (owner, project, bound) -> Optional.of(bound));
+    postsAfter(thread, (owner, project, workspace, threadId) -> true);
 
     assertTrue(bench.chat.store.find(old.id()).orElseThrow().ended());
     var current = bench.chat.store.openForThread(thread.id()).orElseThrow();
     assertNotEquals(old.id(), current.id());
     assertEquals("acme", current.project());
+    assertEquals(ThreadBench.computerOf(thread.id()), current.workspace());
     assertEquals(2, bench.chat.processes.starts.size());
   }
 
-  /** An owner left with no workspace has their conversation ended, told so, and none opened. */
+  /**
+   * The workspace a thread shared with its owner is gone (rule 9): its conversation is ended, the
+   * shared computer is none, and the thread's own is made, as its owner, and the turn runs there.
+   */
   @Test
-  void anOwnerWithNoWorkspaceHasTheConversationEndedAndNoneOpened() {
-    var thread = idleConversation("th-none");
+  void aSharedWorkspaceGoneEndsTheConversationAndTheThreadGetsItsOwn() {
+    var thread = idleSharedConversation("th-none");
     var old = bench.chat.store.openForThread(thread.id()).orElseThrow();
 
-    postsAfter(thread, (owner, project, bound) -> Optional.empty());
+    postsAfter(thread, (owner, project, workspace, threadId) -> false);
+
+    assertFalse(
+        bench.chat.store.find(old.id()).orElseThrow().ended(),
+        "a shared workspace not found once is left for the lifecycle to say gone");
+    assertEquals(List.of(), notes(thread));
+    assertEquals(List.of(), bench.computers.broughtUp);
+    assertTrue(bench.stores.threads().thread(bench.samId, thread.id()).value().computer().shared());
+
+    bench
+        .stores
+        .computers()
+        .moved(thread.id(), ComputerStore.State.RUNNING, ComputerStore.State.GONE);
+    bench.post(
+        bench.samId,
+        thread.id(),
+        "msg-own",
+        "Own",
+        ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
+        List.of());
+    bench.executor.quiesce();
 
     assertTrue(bench.chat.store.find(old.id()).orElseThrow().ended());
-    assertTrue(bench.chat.store.openForThread(thread.id()).isEmpty());
-    assertEquals(1, bench.chat.processes.starts.size());
+    var current = bench.chat.store.openForThread(thread.id()).orElseThrow();
+    assertEquals(ThreadBench.computerOf(thread.id()), current.workspace());
+    var computer = bench.stores.threads().thread(bench.samId, thread.id()).value().computer();
+    assertFalse(computer.shared());
+    assertEquals(ComputerStore.State.RUNNING, computer.state());
     assertEquals(
         List.of(
-            ThreadWorkspaces.noWorkspaceSentence(
-                bench.chat.fdes, bench.samId, "acme", "claude-code")),
-        notes(thread));
+            new FakeComputers.BroughtUp(
+                new ComputerMaker.Place("acme", ThreadBench.computerOf(thread.id())),
+                thread.id(),
+                false,
+                "sam")),
+        bench.computers.broughtUp);
   }
 
   /** l.(8) Process dies mid-turn: closed with note, next message starts a fresh process. */
@@ -769,7 +837,7 @@ class ThreadTurnsLifecycleTest {
   @Test
   void aTurnSaysOnlyWhatIsStillHandedWhenItIsClaimed() throws Exception {
     var each = new EachOnItsOwnThread();
-    var found = ThreadWorkspaces.finder(new BoxInstances(bench.chat.incus));
+    var found = ThreadWorkspaces.holder(new BoxInstances(bench.chat.incus));
     var shutOut = new AtomicReference<String>();
     try (var racing =
         new ThreadTurns(
@@ -777,10 +845,11 @@ class ThreadTurnsLifecycleTest {
             bench.turnStore,
             bench.chat.host.forThreads(),
             each,
-            (owner, project, bound) -> {
+            (owner, project, workspace, threadId) -> {
               bench.stores.agents().setDirect(owner, shutOut.get(), ThreadAgents.Direct.OWNER);
-              return found.find(owner, project, bound);
+              return found.holds(owner, project, workspace, threadId);
             },
+            bench.computers.machines(),
             duration -> {},
             (pass, interval) -> () -> {})) {
       bench.chat.host.logs().setTap(racing.tap());
@@ -788,6 +857,7 @@ class ThreadTurnsLifecycleTest {
           bench.createThread(
               bench.samId, bench.acmeChannel.id(), "th-race", "Race", "Start", List.of());
       shutOut.set(thread.id());
+      bench.share(thread.id(), "try");
       bench.stores.agents().addAgent(bench.samId, thread.id(), "claude-code");
       bench.stores.agents().setDirect(bench.samId, thread.id(), ThreadAgents.Direct.PARTICIPANTS);
       bench
@@ -830,7 +900,8 @@ class ThreadTurnsLifecycleTest {
             bench.turnStore,
             bench.chat.host.forThreads(),
             each,
-            ThreadWorkspaces.finder(new BoxInstances(bench.chat.incus)),
+            ThreadWorkspaces.holder(new BoxInstances(bench.chat.incus)),
+            bench.computers.machines(),
             duration -> {},
             (pass, interval) -> () -> {})) {
       bench.chat.host.logs().setTap(concurrentTurns.tap());
@@ -943,7 +1014,7 @@ class ThreadTurnsLifecycleTest {
     var oldSession = bench.chat.store.openForThread(thread.id()).orElseThrow().id();
     var oldFake = bench.chat.says(INIT, TEXT_STARTS, TEXT);
 
-    bench.chat.host.forgetWorkspace("acme", "try");
+    bench.chat.host.forgetWorkspace("acme", ThreadBench.computerOf(thread.id()));
     bench.turns.settle();
     bench.executor.quiesce();
 

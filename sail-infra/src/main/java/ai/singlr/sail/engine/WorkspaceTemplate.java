@@ -548,7 +548,7 @@ public final class WorkspaceTemplate {
    * The ZFS pools Incus has; refused before anything changes on a box with none (W8), naming the
    * command that adds one.
    */
-  static List<String> requireZfs(ShellExec observer)
+  public static List<String> requireZfs(ShellExec observer)
       throws IOException, InterruptedException, TimeoutException {
     var zfs = zfsPools(observer);
     if (zfs.isEmpty()) {

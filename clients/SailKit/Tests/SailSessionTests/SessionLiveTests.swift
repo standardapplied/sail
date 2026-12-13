@@ -69,6 +69,48 @@ struct SessionLiveTests {
         try await world.expectSameAsServer("at the walk's end")
     }
 
+    /// A thread's own computer on a server with no Incus (WIRE.md section 4i), as far as it can be provoked here: Start Computer is
+    /// refused in the server's words to another member (403), for a thread the caller does not see (404), with a body (422), and to
+    /// the owner in a channel no project is (409), by a request and by the store's own write, which says the refusal and made
+    /// nothing; and the owner's read of a thread with no computer says so (409). Nothing here makes a computer, so no
+    /// `computer.changed` is ever sent: a refused start writes nothing, and a server with no Incus has nothing to start, which is
+    /// why the change and the `container_error` of a box with no Incus are not walked.
+    @Test(.timeLimit(.minutes(5))) func aThreadsComputerIsRefusedInTheServersWords() async throws {
+        let world = try await LiveWorld.make()
+        defer { world.stop() }
+        let (ada, bob) = (world.aDevice.client, world.bDevice.client)
+        let channel = try await world.aDevice.createChannel(Live.name("computer")).id
+        _ = try await world.aDevice.add(world.ids.b, to: channel)
+        let mine = try await world.aDevice.startThread(in: channel, text: "a thread with no computer").id
+        let hidden = try await ada.read(try .startThread(channel: channel, clientID: ClientID(), text: "Ada's alone", visibility: .restricted)).response.id
+        func refused(_ what: String, _ call: () async throws -> Void) async throws -> Refusal {
+            do {
+                try await call()
+            } catch let SailError.refused(refusal) {
+                print("SessionLiveTests: computer: \(what): \(refusal.code) '\(refusal.message)'")
+                return refusal
+            }
+            throw LiveStuck(description: "\(what) was not refused")
+        }
+        let other = try await refused("another member's start") { _ = try await bob.send(.startComputer(mine)) }
+        #expect(other == Refusal(code: .known(.forbidden), message: "Only this thread's owner starts its computer."))
+        let unseen = try await refused("a start of a thread Bob does not see") { _ = try await bob.send(.startComputer(hidden)) }
+        #expect(unseen.code == .known(.notFound))
+        let bodied = Endpoint<StartedComputer>(.post, Route.thread(mine) + ["computer"], action: "start", body: Data(#"{"template":"v1"}"#.utf8))
+        let field = try await refused("a start with a body") { _ = try await ada.send(bodied) }
+        #expect(field.code == .known(.invalidRequest))
+        let none = try await refused("the owner's start in a channel with no project") { _ = try await ada.send(.startComputer(mine)) }
+        #expect(none == Refusal(code: .known(.conflict), message: "This channel has no Environment yet."))
+        let read = try await refused("the owner's read of a thread with no computer") { _ = try await ada.send(.threadComputer(mine)) }
+        #expect(read == Refusal(code: .known(.conflict), message: "This thread has no computer yet: Start Computer creates one."))
+
+        let a = world.a
+        a.store.startComputer(thread: mine)
+        try await a.until("hear the store's start refused") { a.store.computerStarts[mine]?.failed != nil }
+        let start = try #require(a.store.computerStarts[mine])
+        #expect(start.failed == .refused(none) && !start.mayBeTaken, "the store's start says the server's words and made nothing")
+    }
+
     /// Ada's stream is cut, again and again, while Bob's other device posts and starts threads; she reads again and goes on, and
     /// then holds exactly what the server holds: nothing twice, nothing missing.
     @Test(.timeLimit(.minutes(10))) func aBrokenStreamIsMendedByReadingAgain() async throws {

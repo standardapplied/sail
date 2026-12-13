@@ -3,8 +3,8 @@ import SailAPI
 import SailControls
 import SailLook
 
-/// A workspace row's words as the approved list sets them: the name in 14 medium over its instance
-/// in `code`, in a column that takes what is left; the state in words in a 112 pt column, only when
+/// A workspace row's words as the approved list sets them: the name in 14 medium (a thread's
+/// computer's thread's title, its instance under it naming it) over its instance in `code`, in a column that takes what is left; the state in words in a 112 pt column, only when
 /// it is not running; and a 104 pt
 /// column with someone else's initial and handle, or on the person's own how many of their sessions
 /// run in it ("2 sessions"). Narrow, as under a 720 pt card, it drops the owner's column, says whose
@@ -33,7 +33,7 @@ final class WorkspaceLine: NSStackView {
         let owned = narrow ? nil : line.owner.map { WorkspaceLine.owner($0, look: look) }
         let counted = narrow ? nil : line.sessionsSaid.map { WorkspaceLine.secondary($0, look: look) }
         self.init(
-            line.name, below: below, cut: theirs == nil ? .byTruncatingMiddle : .byTruncatingTail, state: WorkspaceLine.state(line), whose: owned?.view ?? counted,
+            line.named, below: below, cut: theirs == nil ? .byTruncatingMiddle : .byTruncatingTail, state: WorkspaceLine.state(line), whose: owned?.view ?? counted,
             ownerTip: owned?.tip, narrow: narrow, look: look, mono: mono
         )
     }

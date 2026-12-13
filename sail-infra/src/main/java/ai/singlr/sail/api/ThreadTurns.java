@@ -5,12 +5,11 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.store.ChannelStore;
+import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.Created;
 import ai.singlr.sail.store.Positioned;
-import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TurnStore;
@@ -18,7 +17,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.concurrent.Executor;
 
 /**
@@ -33,12 +31,14 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
   public record Steps(List<Map<String, Object>> items, Long next, long seq) {}
 
   /**
-   * Locates an owner's workspace in {@code project}, {@code bound} (the thread's computer, null
-   * before its first turn) while they still have it, or empty when they have none.
+   * Whether workspace {@code workspace} of {@code project} is still {@code ownerId}'s, as a thread
+   * keeps the workspace it shares with its owner's other threads: not once it is gone, or its name
+   * is another person's; and, for thread {@code threadId}'s own computer (null for a shared one),
+   * only while it is labelled for that thread.
    */
   @FunctionalInterface
-  interface WorkspaceFinder {
-    Optional<String> find(String ownerId, String project, String bound);
+  interface WorkspaceHolder {
+    boolean holds(String ownerId, String project, String workspace, String threadId);
   }
 
   /**
@@ -53,42 +53,19 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
   private final Executor executor;
   private final ThreadTurnTap tap;
   private final TurnRunner runner;
-  private final WorkspaceFinder workspaces;
+  private final TurnComputers computers;
   private final ThreadAsks asks;
   private final PassRunner passRunner;
   private Runnable stopPass = () -> {};
   private volatile boolean closing;
-
-  /**
-   * Builds and wires a production {@link ThreadTurns}: installs its tap on {@code chats} (call
-   * before {@link ChatHost#start}) and subscribes to {@link StreamHub#onPersonEnded}.
-   */
-  public static ThreadTurns open(
-      MessagingRouter.Stores stores, ChatHost chats, Sqlite db, BoxInstances instances) {
-    Objects.requireNonNull(stores, "stores");
-    Objects.requireNonNull(chats, "chats");
-    Objects.requireNonNull(db, "db");
-    Objects.requireNonNull(instances, "instances");
-    var turns =
-        new ThreadTurns(
-            stores,
-            new TurnStore(db, stores.streamLog()),
-            chats.forThreads(),
-            task -> Thread.ofVirtual().name("sail-thread-turn").start(task),
-            ThreadWorkspaces.finder(instances),
-            Thread::sleep,
-            (pass, interval) -> PeriodicPass.start("thread-turns", pass, interval));
-    chats.logs().setTap(turns.tap());
-    stores.hub().onPersonEnded(turns::settle);
-    return turns;
-  }
 
   ThreadTurns(
       MessagingRouter.Stores stores,
       TurnStore turnStore,
       ChatOfThread seam,
       Executor executor,
-      WorkspaceFinder workspaces,
+      WorkspaceHolder holder,
+      ThreadMachines machines,
       RoomWakeReactor.Delay wordsDelay,
       PassRunner passRunner) {
     this.stores = Objects.requireNonNull(stores, "stores");
@@ -100,24 +77,44 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
     this.tap =
         new ThreadTurnTap(
             stores, turnStore, this::wake, stores.clock()::instant, wordsDelay, asks::record);
-    this.runner = new TurnRunner(stores, turnStore, seam, workspaces, tap, () -> closing);
-    this.workspaces = Objects.requireNonNull(workspaces, "workspaces");
+    this.computers =
+        new TurnComputers(
+            stores,
+            Objects.requireNonNull(holder, "holder"),
+            Objects.requireNonNull(machines, "machines"),
+            executor,
+            this::wake);
+    this.runner = new TurnRunner(stores, turnStore, seam, computers, tap, () -> closing);
   }
 
   @Override
-  public boolean holds(String ownerId, String project, String workspace) {
-    return workspaces.find(ownerId, project, workspace).filter(workspace::equals).isPresent();
+  public boolean holds(String ownerId, String project, String workspace, String threadId) {
+    return computers.holds(ownerId, project, workspace, threadId);
+  }
+
+  @Override
+  public Positioned<ComputerStore.Begun> startComputer(String personId, String threadId) {
+    return computers.start(personId, threadId);
   }
 
   ThreadTurnTap tap() {
     return tap;
   }
 
-  /** Starts the periodic settlement pass catching roster or membership changes made out-of-band. */
+  /**
+   * Starts the periodic settlement pass catching roster or membership changes made out-of-band, on
+   * {@code interval}, and the pass that keeps threads' computers ({@link ComputerLifecycle}).
+   */
   public synchronized void start(Duration interval) {
     if (!closing) {
       stopPass.run();
-      stopPass = passRunner.start(this::settleNow, interval);
+      var settling = passRunner.start(this::settleNow, interval);
+      var keeping = passRunner.start(computers::sweep, ComputerRules.PASS);
+      stopPass =
+          () -> {
+            settling.run();
+            keeping.run();
+          };
     }
   }
 
@@ -149,12 +146,14 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
   }
 
   /**
-   * Reconciles unowned turns/conversations, unclaims turns interrupted before the chat logged their
-   * message, and wakes every thread with waiting messages. Call after {@link ChatHost#start} and
-   * before {@link ChatHost#deliverWaiting}, so no message left waiting in a conversation that
-   * should have ended (its agent taken out, its owner gone) is delivered.
+   * Makes again the threads' computers a restart left starting, reconciles unowned
+   * turns/conversations, unclaims turns interrupted before the chat logged their message, and wakes
+   * every thread with waiting messages. Call after {@link ChatHost#start} and before {@link
+   * ChatHost#deliverWaiting}, so no message left waiting in a conversation that should have ended
+   * (its agent taken out, its owner gone) is delivered.
    */
   public void recover() {
+    computers.recover();
     runner.recover(this::wake);
   }
 
@@ -183,8 +182,12 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
     return asks.answer(personId, threadId, messageId, clientId, reply);
   }
 
-  /** One settling pass, now ({@link TurnSettling#settle}). */
+  /**
+   * One settling pass, now ({@link TurnSettling#settle}), and the computers of owners no longer in
+   * their threads stopped ({@link ComputerLifecycle#ownersGone}).
+   */
   void settleNow() {
     runner.settle();
+    computers.ownersGone();
   }
 }

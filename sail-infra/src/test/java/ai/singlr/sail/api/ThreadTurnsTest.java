@@ -102,7 +102,10 @@ class ThreadTurnsTest {
 
     assertEquals(1, bench.chat.processes.starts.size());
     var started = bench.chat.processes.starts.getFirst();
-    assertEquals("acme-try", started.container(), "runs in owner's workspace, never poster's");
+    assertEquals(
+        "acme-" + ThreadBench.computerOf(thread.id()),
+        started.container(),
+        "runs in the thread's computer, its owner's, never the poster's");
     var samKeys =
         bench.chat.incus.inputs().stream().filter(in -> in.contains("fake-key-sam")).toList();
     assertEquals(1, samKeys.size(), "owner's stored key reaches the workspace once");
@@ -942,7 +945,7 @@ class ThreadTurnsTest {
       assertEquals(1, ((List<?>) page2Body.get("items")).size());
       assertFalse(page2Body.containsKey("next"));
 
-      bench.chat.host.forgetWorkspace("acme", "try");
+      bench.chat.host.forgetWorkspace("acme", ThreadBench.computerOf(thread.id()));
       var erased =
           http.send(
               "GET",
@@ -961,9 +964,8 @@ class ThreadTurnsTest {
    * unchanged; once a workspace exists the next message hands everything.
    */
   @Test
-  void noWorkspacePostsExactNoteAndLaterWorkspaceHandsEverything() {
-    bench.chat.incus.onOk(
-        "incus list --format json", "[" + ChatBench.workspace("tom", "tom", bench.tomId) + "]");
+  void noTemplateVersionPostsExactNoteAndLaterVersionHandsEverything() {
+    bench.computers.readiness = new ComputerMaker.NoTemplate();
     var thread =
         bench.createThread(
             bench.samId,
@@ -976,14 +978,15 @@ class ThreadTurnsTest {
 
     assertEquals(0, bench.chat.chats());
     assertEquals(0, bench.chat.processes.starts.size());
+    assertEquals(List.of(), bench.computers.broughtUp, "nothing is made");
     var msgs = bench.messages(bench.samId, thread.id());
     var notes = msgs.stream().filter(m -> m.kind() == ThreadMessages.MessageKind.NOTE).toList();
     assertEquals(1, notes.size());
     assertNull(notes.getFirst().turn());
     assertEquals("claude-code", notes.getFirst().authorId());
     assertEquals(
-        "Sam has no workspace in acme, so Claude Code cannot work in this thread. Sam creates one"
-            + " there, and the next message here starts it.",
+        "Claude Code cannot work in this thread yet: this channel's template has no version, and"
+            + " an admin builds it in Environment. The next message here tries again.",
         notes.getFirst().text());
     var handed =
         bench
@@ -994,25 +997,22 @@ class ThreadTurnsTest {
             .orElseThrow();
     assertEquals(0L, handed);
 
-    bench.chat.incus.onOk(
-        "incus list --format json",
-        "["
-            + ChatBench.workspace("try", "sam", bench.samId)
-            + ", "
-            + ChatBench.workspace("tom", "tom", bench.tomId)
-            + "]");
+    bench.computers.readiness = new ComputerMaker.Ready("v2");
     bench.post(
         bench.samId,
         thread.id(),
         "msg-j2",
-        "Created it",
+        "Built it",
         ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
 
     assertEquals(1, bench.chat.processes.starts.size());
     assertEquals(
-        List.of(LiveStream.userMessage("@sam (Sam): Need help\n\n@sam (Sam): Created it")),
+        "acme-" + ThreadBench.computerOf(thread.id()),
+        bench.chat.processes.starts.getLast().container());
+    assertEquals(
+        List.of(LiveStream.userMessage("@sam (Sam): Need help\n\n@sam (Sam): Built it")),
         bench.chat.processes.latest().written);
   }
 
@@ -1120,41 +1120,27 @@ class ThreadTurnsTest {
         List.of());
     bench.executor.quiesce();
     assertEquals(1, bench.chat.processes.starts.size());
-    assertEquals("beta-dock", bench.chat.processes.starts.getFirst().container());
+    assertEquals(
+        "beta-" + ThreadBench.computerOf(thread.id()),
+        bench.chat.processes.starts.getFirst().container());
   }
 
   /**
-   * k. Workspace finder never returns another person's workspace, prefers most recent then name,
-   * and turns IO/interrupt errors into ApiException; admission refusals and signed_out become notes
-   * and leave messages for the next turn.
+   * k. The holder of a shared workspace never holds another person's, and turns IO/interrupt errors
+   * into ApiException; admission refusals and signed_out become notes and leave messages for the
+   * next turn.
    */
   @Test
-  void workspaceFinderAndAdmissionRefusalsAndSignedOutWorkAsSpecified() {
+  void workspaceHolderAndAdmissionRefusalsAndSignedOutWorkAsSpecified() {
     var onlyTom =
         new ScriptedShellExecutor(new ShellExec.Result(0, "[]", ""))
             .onOk(
                 "incus list --format json",
                 "[" + ChatBench.workspace("tom", "tom", bench.tomId) + "]");
-    assertEquals(
-        Optional.empty(),
-        ThreadWorkspaces.finder(new BoxInstances(onlyTom)).find(bench.samId, "acme", null));
-
-    var multiJson =
-        "["
-            + workspaceAt("acme", "older", "sam", bench.samId, "2026-11-27T08:00:00Z")
-            + ", "
-            + workspaceAt("acme", "zeta", "sam", bench.samId, "2026-11-27T09:00:00Z")
-            + ", "
-            + workspaceAt("acme", "alpha", "sam", bench.samId, "2026-11-27T09:00:00Z")
-            + ", "
-            + workspaceAt("beta", "newest", "sam", bench.samId, "2026-11-27T10:00:00Z")
-            + "]";
-    var multiIncus =
-        new ScriptedShellExecutor(new ShellExec.Result(0, "[]", ""))
-            .onOk("incus list --format json", multiJson);
-    assertEquals(
-        Optional.of("alpha"),
-        ThreadWorkspaces.finder(new BoxInstances(multiIncus)).find(bench.samId, "acme", null));
+    assertFalse(
+        ThreadWorkspaces.holder(new BoxInstances(onlyTom)).holds(bench.samId, "acme", "tom", null));
+    assertTrue(
+        ThreadWorkspaces.holder(new BoxInstances(onlyTom)).holds(bench.tomId, "acme", "tom", null));
 
     var failingShell =
         new ScriptedShellExecutor().onThrow("incus list", new IOException("incus down"));
@@ -1162,9 +1148,9 @@ class ThreadTurnsTest {
         assertThrows(
             ApiException.class,
             () ->
-                ThreadWorkspaces.finder(new BoxInstances(failingShell))
-                    .find(bench.samId, "acme", null));
-    assertTrue(ioErr.getMessage().contains("incus down"));
+                ThreadWorkspaces.holder(new BoxInstances(failingShell))
+                    .holds(bench.samId, "acme", "try", null));
+    assertEquals(IncusComputers.UNREACHABLE, ioErr.getMessage());
 
     var interruptingShell =
         (ShellExec)
@@ -1178,10 +1164,14 @@ class ThreadTurnsTest {
         assertThrows(
             ApiException.class,
             () ->
-                ThreadWorkspaces.finder(new BoxInstances(interruptingShell))
-                    .find(bench.samId, "acme", null));
+                ThreadWorkspaces.holder(new BoxInstances(interruptingShell))
+                    .holds(bench.samId, "acme", "try", null));
     assertTrue(Thread.interrupted(), "interrupt flag restored");
     assertTrue(intErr.getMessage().contains("Interrupted"));
+    var nameless = Acting.system(() -> bench.chat.fdes.add("nameless", "", null, "member")).id();
+    assertEquals("nameless", ThreadWorkspaces.ownerName(bench.chat.fdes, nameless));
+    assertEquals("Sam", ThreadWorkspaces.ownerName(bench.chat.fdes, bench.samId));
+    assertEquals("fde_gone", ThreadWorkspaces.ownerName(bench.chat.fdes, "fde_gone"));
 
     var thread =
         bench.createThread(
@@ -1283,7 +1273,8 @@ class ThreadTurnsTest {
                 bench.turnStore,
                 customHost.forThreads(),
                 bench.executor,
-                ThreadWorkspaces.finder(new BoxInstances(bench.chat.incus)),
+                ThreadWorkspaces.holder(new BoxInstances(bench.chat.incus)),
+                bench.computers.machines(),
                 duration -> {},
                 (pass, interval) -> () -> {})) {
       customHost.logs().setTap(customTurns.tap());
@@ -1309,7 +1300,9 @@ class ThreadTurnsTest {
               .findFirst()
               .orElseThrow();
       assertEquals(
-          "No Claude Code login stored for tom, so a Claude Code session cannot start in tom.",
+          "No Claude Code login stored for tom, so a Claude Code session cannot start in "
+              + ThreadBench.computerOf(thread.id())
+              + ".",
           note.text());
       assertEquals(0, bench.chat.chats());
 

@@ -78,6 +78,11 @@ final class TurnWireGoldens {
         Optional.of(new TerminalTickets(host, new InetSocketAddress("127.0.0.1", 7900))));
   }
 
+  /**
+   * Records a turn's examples in threads bound before V5 to sam's workspace {@code try}, which they
+   * share (rule 9), so the cursors the kit and the drive hold stay as they were; a thread's own
+   * computer is {@link ComputerWireGoldens}'.
+   */
   static void record(Path dir, WireGoldensTest.Recorder recorder, String ownerPin, String otherPin)
       throws Exception {
     try (var bench =
@@ -96,6 +101,7 @@ final class TurnWireGoldens {
         assertEquals("hello", live.nextFrame(WAIT).event());
         assertEquals("live", live.nextFrame(WAIT).event());
 
+        bench.executor.hold();
         var created =
             YamlUtil.parseMap(
                 http.send(
@@ -115,7 +121,8 @@ final class TurnWireGoldens {
                             List.of("claude-code")))
                     .body());
         var threadId = created.get("id").toString();
-        bench.executor.quiesce();
+        bench.share(threadId, "try");
+        bench.executor.release();
 
         assertEquals("thread.added", live.nextFrame(WAIT).json().get("type"));
         assertEquals("message.added", live.nextFrame(WAIT).json().get("type"));
@@ -254,6 +261,7 @@ final class TurnWireGoldens {
       String tom)
       throws Exception {
     bench.chat.clock.advance(Duration.ofSeconds(2));
+    bench.executor.hold();
     var created =
         YamlUtil.parseMap(
             http.send(
@@ -273,7 +281,8 @@ final class TurnWireGoldens {
                         List.of("claude-code")))
                 .body());
     var askThread = created.get("id").toString();
-    bench.executor.quiesce();
+    bench.share(askThread, "try");
+    bench.executor.release();
     assertEquals("thread.added", live.nextFrame(WAIT).json().get("type"));
     assertEquals("message.added", live.nextFrame(WAIT).json().get("type"));
     assertEquals("thread.changed", live.nextFrame(WAIT).json().get("type"));

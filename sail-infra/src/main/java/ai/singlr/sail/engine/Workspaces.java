@@ -53,7 +53,7 @@ public final class Workspaces {
   /** The name the project's own container goes by among its workspaces. */
   public static final String DEFAULT = "main";
 
-  static final String TEMPLATE_KEY = "user.sail.template";
+  public static final String TEMPLATE_KEY = "user.sail.template";
   static final String CREATED_KEY = "user.sail.created_ms";
 
   /**
@@ -268,7 +268,9 @@ public final class Workspaces {
    * One workspace as Incus has it: its name, instance and state ({@code incomplete} for one that
    * was never made whole), the template version it was cloned from (none for the default
    * workspace), when it was created, its IPv4 address, the spec whose runs live in it (none for a
-   * person's) and the person it belongs to (none for the default workspace).
+   * person's), the person it belongs to (none for the default workspace) and, for a thread's own
+   * computer, its thread's title, which its owner's list shows in place of its name (none
+   * otherwise, and none in anyone else's list).
    */
   public record Row(
       String name,
@@ -278,7 +280,8 @@ public final class Workspaces {
       String createdAt,
       String ipv4,
       String spec,
-      String owner)
+      String owner,
+      String title)
       implements Mappable {
 
     @Override
@@ -292,6 +295,9 @@ public final class Workspaces {
       map.put("ipv4", ipv4);
       map.put("spec", spec);
       map.put("owner", owner);
+      if (title != null) {
+        map.put("title", title);
+      }
       return map;
     }
 
@@ -725,7 +731,8 @@ public final class Workspaces {
    * Makes workspace {@code name} of {@code config}'s project for {@code handle}, as {@link #create}
    * does but from the project's current template as it is: none is refused naming its build, and
    * one older than the definition is cloned as a dispatch clones it. What an API door makes, which
-   * builds nothing. {@code held} names the projects whose containers no workspace may take.
+   * builds nothing. {@code held} names the projects whose containers no workspace may take; {@code
+   * keys} are labels ({@code key=value}) the copy carries besides its own.
    */
   public Created createFromCurrent(
       ProjectDefinition config,
@@ -733,7 +740,8 @@ public final class Workspaces {
       Path files,
       String handle,
       Function<String, WorkspaceOwner> owners,
-      Predicate<String> held)
+      Predicate<String> held,
+      List<String> keys)
       throws Exception {
     var project = config.name();
     var instance = requireNewName(project, name);
@@ -750,7 +758,7 @@ public final class Workspaces {
           name,
           instance,
           template,
-          List.of(),
+          keys,
           new Owning(handle, owners),
           name,
           unfinished,
@@ -1303,23 +1311,46 @@ public final class Workspaces {
    * with no ZFS pool has only the default one, which is answered as on any other box. A workspace's
    * owner is shown by the id its label stores: one {@code activeId} does not hold is shown as
    * {@link #REMOVED_OWNER}, never under the handle someone else may hold now; a label with a handle
-   * alone is shown by it.
+   * alone is shown by it. No row carries a thread's title: {@link #list(String, Predicate, String)}
+   * gives one to its owner alone.
    */
   public Listing list(String project, Predicate<String> activeId)
       throws IOException, InterruptedException, TimeoutException {
+    return list(project, activeId, null);
+  }
+
+  /**
+   * Project {@code project}'s workspaces as {@link #list(String, Predicate)} answers them, read by
+   * the person whose id is {@code viewerId}: a thread computer's row carries its thread's title
+   * only when its label stores that id and {@code activeId} holds it, so the title of a thread
+   * someone may not read never reaches them. None for {@code viewerId} null.
+   */
+  public Listing list(String project, Predicate<String> activeId, String viewerId)
+      throws IOException, InterruptedException, TimeoutException {
     NameValidator.requireValidProjectName(project);
+    Predicate<String> owns = id -> id.equals(viewerId) && activeId.test(id);
     var instances = box.all();
     var rows = new ArrayList<Row>();
     rows.add(
         instances.stream()
             .filter(i -> i.name().equals(project) && i.plain())
             .findFirst()
-            .map(i -> row(DEFAULT, i, word(i.state()), null, fromIncus(i.createdAt()), activeId))
+            .map(
+                i ->
+                    row(
+                        DEFAULT,
+                        i,
+                        word(i.state()),
+                        null,
+                        fromIncus(i.createdAt()),
+                        activeId,
+                        owns))
             .orElse(
                 new Row(
                     DEFAULT,
                     project,
                     word(new ContainerState.NotCreated()),
+                    null,
                     null,
                     null,
                     null,
@@ -1337,7 +1368,8 @@ public final class Workspaces {
                   workspace.ready() ? word(i.state()) : "incomplete",
                   i.key(TEMPLATE_KEY).orElse(null),
                   i.key(CREATED_KEY).map(Workspaces::fromMillis).orElse(null),
-                  activeId);
+                  activeId,
+                  owns);
             })
         .forEach(rows::add);
     return new Listing(project, List.copyOf(rows));
@@ -2154,7 +2186,8 @@ public final class Workspaces {
       String state,
       String template,
       String createdAt,
-      Predicate<String> activeId) {
+      Predicate<String> activeId,
+      Predicate<String> owns) {
     var ipv4 = instance.state() instanceof ContainerState.Running running ? running.ipv4() : null;
     var owner = instance.key(BoxInstances.OWNER_KEY).filter(Strings::isNotBlank).orElse(null);
     var ownerId = instance.key(BoxInstances.OWNER_ID_KEY).filter(Strings::isNotBlank);
@@ -2168,7 +2201,8 @@ public final class Workspaces {
         instance.key(BoxInstances.SPEC_KEY).orElse(null),
         owner == null || ownerId.isEmpty()
             ? null
-            : activeId.test(ownerId.get()) ? owner : REMOVED_OWNER);
+            : activeId.test(ownerId.get()) ? owner : REMOVED_OWNER,
+        ownerId.filter(owns).flatMap(id -> instance.key(BoxInstances.TITLE_KEY)).orElse(null));
   }
 
   private static String word(ContainerState state) {

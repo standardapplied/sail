@@ -167,10 +167,10 @@ public final class TerminalPane: NSView {
             TerminalSession(attach: name, write: true, takes: false, door: door, screen: screen, wait: reconnectWait)
         }
         session = next
-        if let agent, start == .open, let label = place.label {
+        if let agent, start == .open, let label = place.label(titled: nil) {
             banner.show(NewSessionWords.starting(agent, in: label), working: true)
         } else {
-            banner.show(place.label.map(RunnerLine.connecting) ?? "Connecting to this Mac's terminal host", working: true)
+            banner.show(place.label(titled: nil).map(RunnerLine.connecting) ?? "Connecting to this Mac's terminal host", working: true)
         }
         terminal.onEvent = { [weak self] event in self?.handle(event) }
         terminal.recolour(look.palette)
@@ -367,7 +367,7 @@ public final class TerminalPane: NSView {
             refusedSaid = true
             beep()
         case .phase(.reconnecting) where place.onRunner:
-            banner.show(RunnerLine.reconnecting(to: place.label), working: true, button: RunnerLine.reconnectNow) { [weak self] in
+            banner.show(RunnerLine.reconnecting(to: place.label(titled: nil)), working: true, button: RunnerLine.reconnectNow) { [weak self] in
                 MainActor.assumeIsolated { self?.reconnect() }
             }
         case .phase(.reconnecting):

@@ -6,7 +6,7 @@ import SailLook
 /// The gallery's components, one entry each: a new component is one more entry here.
 @MainActor
 extension GalleryEntry {
-    static let all: [GalleryEntry] = [threadRow, boardCard, board, boardMenus, inboxRow, inbox, inboxMenus, askCard, channelRow, membersButton, channelHeader, newChannel, addPeople, threadHeader, messageRow, markdownPreview, lineIcons]
+    static let all: [GalleryEntry] = [threadRow, boardCard, board, boardMenus, inboxRow, inbox, inboxMenus, askCard, channelRow, membersButton, channelHeader, newChannel, addPeople, threadHeader, threadComputer, messageRow, markdownPreview, lineIcons]
 
     /// The instant every specimen's times are said from.
     static let now = Date.distantFuture

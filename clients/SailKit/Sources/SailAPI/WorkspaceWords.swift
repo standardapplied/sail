@@ -136,7 +136,7 @@ public struct WorkspaceListing: Sendable {
     public mutating func settle(_ name: String, in project: String, as state: WorkspaceState?) {
         guard let listed = rows[project] else { return }
         guard let state else { return rows[project] = listed.filter { $0.name != name } }
-        rows[project] = listed.map { $0.name == name ? WorkspaceRow(name: $0.name, instance: $0.instance, state: .known(state), owner: $0.owner) : $0 }
+        rows[project] = listed.map { $0.name == name ? WorkspaceRow(name: $0.name, instance: $0.instance, state: .known(state), owner: $0.owner, title: $0.title) : $0 }
     }
 
     /// Lists nothing: no project to list, every answer on its way dropped.

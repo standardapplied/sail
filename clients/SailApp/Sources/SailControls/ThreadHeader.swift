@@ -8,7 +8,7 @@ import SailLook
 /// thread's lock, which says on hover who reads the thread; then, while the thread is on the board, its task as quiet words, its
 /// stage and who claimed it (``ThreadTask``), the words of a write of it in their place while one is under way. At its end the
 /// owner's Terminal and Files, each opening the pane beside the conversation on its part (``onOpen``), the one open drawn held, both
-/// off with why before the thread has a computer or while Sail does not ask the server (``off``); and, for a thread read, ⋯, whose
+/// off with why while Sail does not ask the server (``off``), on whatever the thread's computer; and, for a thread read, ⋯, whose
 /// menu, hung from its trailing corner as it stands at the bar's end, is what the person may do with its task (``TaskOffer``), off
 /// while that is nothing and in flight, a spinner in place of its dots, while a write of it is under way. Laid from its end: ⋯, Files and Terminal a cluster's gap apart; from its start the
 /// glyph's place, the title, the lock and the task's words, which give way first, whole, where they and the title whole do not fit;
@@ -31,7 +31,8 @@ public final class ThreadHeader: NSView {
         didSet { if task != oldValue { showTask() } }
     }
 
-    /// Why its Terminal and Files cannot be opened now: no computer yet, or Sail not connected; nil, they can.
+    /// Why its Terminal and Files cannot be opened now: Sail not connected; nil, they can, whatever the thread's computer, whose
+    /// state their pane says.
     public var off: ThreadPartsOff? {
         didSet { if off != oldValue { showOpeners() } }
     }

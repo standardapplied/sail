@@ -1335,7 +1335,8 @@ class SpecWorkspacesTest {
     }
 
     /** What a command inside a workspace is, in a word or two, for a test to read the order by. */
-    static String what(List<String> inner) {
+    static String what(List<String> command) {
+      var inner = unbounded(command);
       if (inner.get(0).equals("bash") && inner.get(2).equals(WorkspaceGit.LEFT)) {
         return "left " + String.join(" ", inner.subList(6, inner.size()));
       }
@@ -1460,7 +1461,13 @@ class SpecWorkspacesTest {
       return unexpected(String.join(" ", command));
     }
 
-    private Result inside(String name, Held held, List<String> inner) throws TimeoutException {
+    /** {@code inner} without the {@code timeout -k grace limit} it is bounded by, when it is. */
+    static List<String> unbounded(List<String> inner) {
+      return inner.get(0).equals("timeout") ? inner.subList(4, inner.size()) : inner;
+    }
+
+    private Result inside(String name, Held held, List<String> bounded) throws TimeoutException {
+      var inner = unbounded(bounded);
       if (!held.state.equals("Running")) {
         return fail("Error: Instance is not running");
       }
@@ -1488,7 +1495,7 @@ class SpecWorkspacesTest {
       for (var path : inner.subList(6, inner.size())) {
         var kinds = held.repos.get(path);
         if (kinds == null) {
-          lines.append("missing ").append(path).append('\n');
+          lines.append("missing ").append(path).append('\0');
           continue;
         }
         if (held.ahead.getOrDefault(path, 0) > 0) {
@@ -1504,7 +1511,7 @@ class SpecWorkspacesTest {
                     + "\n");
           }
           if (held.pushRefused) {
-            lines.append("refused ").append(path).append('\n');
+            lines.append("refused ").append(path).append('\0');
           } else {
             held.ahead.put(path, 0);
           }
@@ -1512,7 +1519,7 @@ class SpecWorkspacesTest {
         for (var kind : List.of("changes", "untracked", "stash", "commits")) {
           var aheadStill = kind.equals("commits") && held.ahead.getOrDefault(path, 0) > 0;
           if (kinds.contains(kind) || aheadStill) {
-            lines.append(kind).append(' ').append(path).append('\n');
+            lines.append(kind).append(' ').append(path).append('\0');
           }
         }
       }

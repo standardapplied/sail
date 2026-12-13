@@ -459,7 +459,8 @@ class MessagingLimitsTest {
             "codex",
             at,
             new ThreadStore.OpenAsk(new MessageId(codexThreadId, 3L), "fde_a"),
-            new ThreadStore.Computer("acme", "try"),
+            new ThreadStore.Computer(
+                "acme", "t-00000009", ComputerStore.State.RUNNING, "v4", at, false),
             null,
             new ThreadStore.LastMessage(1L, "fde_a", "hi", at),
             1L,
@@ -491,13 +492,50 @@ class MessagingLimitsTest {
             "turn_id", codexThreadId + ".2", "agent", "codex", "since", DateTimeUtils.format(at)),
         encodedCodexThread.get("turn"));
     assertEquals(
-        Map.of("kind", "workspace", "state", "running"),
+        Map.of(
+            "kind",
+            "workspace",
+            "state",
+            "running",
+            "template_version",
+            "v4",
+            "since",
+            DateTimeUtils.format(at)),
         encodedCodexThread.get("computer"),
-        "a thread whose agent ran in its owner's workspace says it has one, naming none");
+        "a thread with a computer says its state to everyone, naming no workspace");
     assertEquals(
-        Map.of("kind", "workspace", "state", "running", "project", "acme", "workspace", "try"),
-        MessagingObjects.ownComputerObject(threadWithCodex.computer()),
-        "its owner is told which workspace it is");
+        List.of("kind", "state", "template_version", "since", "project", "workspace", "reason"),
+        List.copyOf(
+            MessagingObjects.ownComputerObject(threadWithCodex.computer(), "no pool").keySet()),
+        "its owner is told which workspace it is, and why it failed");
+    assertEquals(
+        Map.of(
+            "kind",
+            "workspace",
+            "state",
+            "running",
+            "template_version",
+            "v4",
+            "since",
+            DateTimeUtils.format(at),
+            "project",
+            "acme",
+            "workspace",
+            "t-00000009"),
+        MessagingObjects.ownComputerObject(threadWithCodex.computer(), null),
+        "with no reason while it has none");
+    var gone =
+        new ThreadStore.Computer("acme", "t-00000009", ComputerStore.State.GONE, null, at, false);
+    assertEquals(
+        Map.of("kind", "none", "state", "none"),
+        MessagingObjects.computerObject(gone),
+        "a computer that is gone is none");
+    var shared =
+        new ThreadStore.Computer("acme", "try", ComputerStore.State.STOPPED, null, at, true);
+    assertEquals(
+        Map.of("kind", "workspace", "state", "stopped", "since", DateTimeUtils.format(at)),
+        MessagingObjects.computerObject(shared),
+        "one whose template version is not known says none");
     assertEquals(
         Map.of("kind", "none", "state", "none"),
         encodedThread.get("computer"),

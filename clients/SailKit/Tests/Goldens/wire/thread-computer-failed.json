@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000034/computer"
+  },
+  "response": {
+    "body": {
+      "kind": "workspace",
+      "project": "acme",
+      "reason": "Incus could not clone the channel's template: the storage pool is full.",
+      "schema_version": 1,
+      "since": "2026-11-27T09:00:00.000Z",
+      "state": "failed",
+      "workspace": "t-00000034"
+    },
+    "headers": {
+      "seq": "15"
+    },
+    "status": 200
+  }
+}

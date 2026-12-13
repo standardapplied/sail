@@ -121,6 +121,8 @@ public struct WorkspacesModel: Sendable {
     /// One of the person's own workspaces under its project in the panel, as its page's row says it.
     public struct Workspace: Equatable, Sendable {
         public let name: String
+        /// Its thread's title, a thread's computer's alone (``WorkspaceRow/title(for:)``).
+        public let title: String?
         public let state: Open<WorkspaceState>
         /// What is under way on it, its state said so.
         public let busy: Action?
@@ -131,8 +133,9 @@ public struct WorkspacesModel: Sendable {
         /// What can start in it is being asked, its + in flight as its page's row's is.
         public let askingAgents: Bool
 
-        public init(name: String, state: Open<WorkspaceState>, busy: Action?, primary: Primary?, newSession: Bool, askingAgents: Bool = false) {
+        public init(name: String, title: String? = nil, state: Open<WorkspaceState>, busy: Action?, primary: Primary?, newSession: Bool, askingAgents: Bool = false) {
             self.name = name
+            self.title = title
             self.state = state
             self.busy = busy
             self.primary = primary
@@ -140,8 +143,13 @@ public struct WorkspacesModel: Sendable {
             self.askingAgents = askingAgents
         }
 
+        /// What a person reads as its name: its thread's title, else its name.
+        public var named: String {
+            title ?? name
+        }
+
         init(_ line: Line) {
-            self.init(name: line.name, state: line.state, busy: line.busy, primary: line.primary, newSession: line.menu.contains(.newSession), askingAgents: line.askingAgents)
+            self.init(name: line.name, title: line.title, state: line.state, busy: line.busy, primary: line.primary, newSession: line.menu.contains(.newSession), askingAgents: line.askingAgents)
         }
     }
 
@@ -281,6 +289,8 @@ public struct WorkspacesModel: Sendable {
 
     public struct Line: Equatable, Sendable {
         public let name: String
+        /// Its thread's title, a thread's computer's alone and to its owner alone (``WorkspaceRow/title(for:)``).
+        public let title: String?
         public let instance: String
         public let state: Open<WorkspaceState>
         /// It is the create under way here, not a row the server listed.
@@ -299,6 +309,11 @@ public struct WorkspacesModel: Sendable {
         /// How many of the person's sessions are live in it, terminals and chats, on their own
         /// running workspace.
         public let sessions: Int
+
+        /// What a person reads as its name: its thread's title, else its name.
+        public var named: String {
+            title ?? name
+        }
 
         /// What the row says of its sessions beside its state: nothing for none.
         public var sessionsSaid: String? {
@@ -1109,7 +1124,7 @@ public struct WorkspacesModel: Sendable {
     private func creating(in project: String) -> Line? {
         guard let create = creates[project], create.underWay else { return nil }
         return Line(
-            name: create.name, instance: "\(project)-\(create.name)", state: .known(.notCreated), creating: true, mine: true, owner: nil, chosen: false,
+            name: create.name, title: nil, instance: "\(project)-\(create.name)", state: .known(.notCreated), creating: true, mine: true, owner: nil, chosen: false,
             primary: nil, why: "about 3 s", menu: [], sessions: 0, busy: nil, askingAgents: false
         )
     }
@@ -1138,7 +1153,7 @@ public struct WorkspacesModel: Sendable {
         case let handle?: .person(handle)
         }
         return Line(
-            name: row.name, instance: row.instance, state: row.state, creating: false, mine: mine, owner: owner, chosen: shown && row.name == chosenRow,
+            name: row.name, title: row.title(for: person.handle), instance: row.instance, state: row.state, creating: false, mine: mine, owner: owner, chosen: shown && row.name == chosenRow,
             primary: underWay == nil ? primary : nil, why: row.whyNotOpened(for: person.handle),
             menu: underWay == nil ? entry + agents + [.copyName] + acts : [.copyName],
             sessions: shown && mine && row.state == .known(.running) ? sessions[row.name] ?? 0 : 0, busy: underWay, askingAgents: shown && askingAgentsIn.map { $0.project == project && $0.workspace == row.name } == true

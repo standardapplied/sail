@@ -83,7 +83,8 @@ class ProjectWorkspaceCommandTest {
         new Workspaces.Listing(
             "acme",
             List.of(
-                new Workspaces.Row("main", "acme", "running", null, null, "10.0.0.2", null, null),
+                new Workspaces.Row(
+                    "main", "acme", "running", null, null, "10.0.0.2", null, null, null),
                 new Workspaces.Row(
                     "fix-login",
                     "acme-fix-login",
@@ -92,7 +93,8 @@ class ProjectWorkspaceCommandTest {
                     "2026-11-12T10:00:00.000Z",
                     null,
                     "fix-login",
-                    "uday")));
+                    "uday",
+                    null)));
 
     assertEquals(
         List.of(

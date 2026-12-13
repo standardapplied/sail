@@ -10,6 +10,7 @@ import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.ChannelCandidates;
 import ai.singlr.sail.store.ChannelStore;
+import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.Created;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.InboxStore;
@@ -65,6 +66,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       TaskStore tasks,
       TaskBoard board,
       InboxStore inbox,
+      ComputerStore computers,
       InstantSource clock) {
 
     private static final InstantSource SYSTEM_CLOCK = InstantSource.system();
@@ -81,6 +83,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       Objects.requireNonNull(tasks, "tasks");
       Objects.requireNonNull(board, "board");
       Objects.requireNonNull(inbox, "inbox");
+      Objects.requireNonNull(computers, "computers");
       Objects.requireNonNull(clock, "clock");
     }
 
@@ -106,6 +109,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
           new TaskStore(db, log, clock),
           new TaskBoard(db, log),
           new InboxStore(db, log, clock),
+          new ComputerStore(db, log, clock),
           clock);
     }
   }
@@ -131,9 +135,16 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
 
     /**
      * Whether workspace {@code workspace} of {@code project} is still {@code ownerId}'s, as a
-     * thread keeps its computer: not once it is gone, or its name is another person's.
+     * thread keeps its computer: not once it is gone, or its name is another person's; and, for
+     * thread {@code threadId}'s own computer (null for a shared one), only while labelled for it.
      */
-    boolean holds(String ownerId, String project, String workspace);
+    boolean holds(String ownerId, String project, String workspace, String threadId);
+
+    /**
+     * {@code POST /v1/threads/{t}/computer:start} by {@code personId}: their thread's computer
+     * begun, or as it is when it is starting or running already ({@link ComputerStarts#start}).
+     */
+    Positioned<ComputerStore.Begun> startComputer(String personId, String threadId);
 
     static Turns none(Stores stores) {
       return new NoTurns(stores);
@@ -155,8 +166,15 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
 
     /** No turns, so no workspace: no thread's computer is held here. */
     @Override
-    public boolean holds(String ownerId, String project, String workspace) {
+    public boolean holds(String ownerId, String project, String workspace, String threadId) {
       return false;
+    }
+
+    /** No turns, so no computers: the thread's owner is told this server makes none. */
+    @Override
+    public Positioned<ComputerStore.Begun> startComputer(String personId, String threadId) {
+      stores.computers().owned(personId, threadId, ComputerStarts.NOT_OWNER);
+      throw new ApiException(ErrorCode.CONTAINER_ERROR, "This server makes no computers.");
     }
 
     @Override
@@ -271,6 +289,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
         route(POST, THREAD + "/messages/{message}:answer", writes, endpoints::answerAsk),
         route(GET, THREAD + "/steps/{message}", membership, endpoints::steps),
         route(GET, THREAD + "/computer", membership, endpoints::computer),
+        route(POST, THREAD + "/computer:start", writes, endpoints::startComputer),
         route(POST, THREAD + "/terminal:ticket", Gate.TERMINAL, endpoints::terminalTicket),
         route(GET, INBOX, membership, inboxEndpoints::page),
         route(POST, INBOX + "/{item}:snooze", writes, inboxEndpoints::snooze),

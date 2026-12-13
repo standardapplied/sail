@@ -5,7 +5,7 @@ import SailLook
 
 /// A thread's header bar over its conversation, as the owner chose it ("D"): its glyph, its title, its task's quiet words, the
 /// owner's Terminal and Files and ⋯, in every state of the approved sheet (off the board; on it, unclaimed; in progress with Ada's
-/// agent working; needing the person; waiting on Grace; done; someone else's thread; its owner's with no computer yet; narrow; right
+/// agent working; needing the person; waiting on Grace; done; someone else's thread; its owner's with no computer yet, its buttons on; narrow; right
 /// to left); then restricted, a long title, at its least, a write of the task under way, Files open and its button under the
 /// pointer, signed out, its channel's agents paused; and the header of the pane beside the conversation, beside it with Close and in its place with Back, and the two headers
 /// side by side as the thread lays them.
@@ -67,7 +67,7 @@ extension GalleryEntry {
             bar("waits on Grace", .waiting(on: "Grace"), stage: .inReview, task: ThreadTask(said: BoardWords.staged(.inReview, claimant: "Ada"), offers: [.moveToDone, .sendBack])),
             bar("done", .done, stage: .done, task: ThreadTask(said: BoardWords.staged(.done, claimant: nil), offers: [.reopen])),
             bar("someone else's: no Terminal or Files", .working, facts: member, stage: .inProgress, task: ThreadTask(said: ada, offers: [])),
-            bar("its owner's, no computer yet", stage: .ready, task: ThreadTask(said: BoardWords.staged(.ready, claimant: nil), offers: [.claim]), off: .noComputer),
+            bar("its owner's, no computer yet", stage: .ready, task: ThreadTask(said: BoardWords.staged(.ready, claimant: nil), offers: [.claim])),
             bar("its owner's, signed out", stage: .ready, task: ThreadTask(said: BoardWords.staged(.ready, claimant: nil), offers: []), off: .notConnected(ChannelConnection.signedOut.said)),
             bar("its channel's agents paused", .paused, stage: .inProgress, task: ThreadTask(said: ada, offers: offered)),
             bar("narrow: the task's words give way", .working, stage: .inProgress, task: ThreadTask(said: ada, offers: offered), pose: Pose(width: threadNarrow)),

@@ -16,7 +16,7 @@ import Synchronization
 /// every item it logs starts as the server's own of its type, in `chat/items.json`. It answers a
 /// workspace's agents asked with their sign-ins as a golden says them (``agents(as:)``), what a
 /// chat reads of its harness's sign-in, and lists a person's sessions once told to
-/// (``lists(_:owner:failing:)``) from the server's recorded listings, held when told (``holdListings()``). Any other route is unreachable through it.
+/// (``lists(_:owner:failing:titles:)``) from the server's recorded listings, held when told (``holdListings()``). Any other route is unreachable through it.
 public final class ChatDesk: Transport, Sendable {
     private struct Chat {
         var workspace = "dock"
@@ -47,11 +47,12 @@ public final class ChatDesk: Transport, Sendable {
         var listingsInFlight = 0, mostListings = 0, nextListing = 0
     }
 
-    /// What it lists as the server lists a person's sessions (``lists(_:owner:failing:)``).
+    /// What it lists as the server lists a person's sessions (``lists(_:owner:failing:titles:)``).
     private struct Listed {
         let workspaces: [String]
         let owner: String
         let failing: Set<String>
+        let titles: [String: String]
         var holding = false
         var heedsCancel = true
         var held: Set<String>?
@@ -183,9 +184,10 @@ public final class ChatDesk: Transport, Sendable {
 
     /// From now on it lists project harbor, its `workspaces`, each running and `owner`'s, and in
     /// each the chats opened there (a seeded chat's is dock) as live chats of `owner`'s; the sessions
-    /// of those in `failing` cannot be listed.
-    public func lists(_ workspaces: [String], owner: String = "uday", failing: Set<String> = []) {
-        state.withLock { $0.listed = Listed(workspaces: workspaces, owner: owner, failing: failing) }
+    /// of those in `failing` cannot be listed; a workspace in `titles` is a thread's computer listed
+    /// with its thread's title.
+    public func lists(_ workspaces: [String], owner: String = "uday", failing: Set<String> = [], titles: [String: String] = [:]) {
+        state.withLock { $0.listed = Listed(workspaces: workspaces, owner: owner, failing: failing, titles: titles) }
     }
 
     /// From now on each sessions listing is held, as a control plane that does not answer, until
@@ -215,7 +217,7 @@ public final class ChatDesk: Transport, Sendable {
         }.forEach { $0.resume() }
     }
 
-    /// Whether it lists a person's sessions now (``lists(_:owner:failing:)``).
+    /// Whether it lists a person's sessions now (``lists(_:owner:failing:titles:)``).
     public var listsSessions: Bool {
         state.withLock { $0.listed != nil }
     }
@@ -501,7 +503,7 @@ public final class ChatDesk: Transport, Sendable {
         }
     }
 
-    /// The projects listing, harbor's workspaces, or one's sessions, as ``lists(_:owner:failing:)``
+    /// The projects listing, harbor's workspaces, or one's sessions, as ``lists(_:owner:failing:titles:)``
     /// says them, each the server's recorded answer with only its names changed; nil for any other
     /// path, or before it says any.
     private func listing(_ path: String) -> HTTPResponse? {
@@ -514,7 +516,7 @@ public final class ChatDesk: Transport, Sendable {
             return Self.renamed("workspaces", "workspaces") { rows in
                 let owned = rows.first { $0["owner"] != nil } ?? [:]
                 return rows.filter { $0["owner"] == nil } + listed.workspaces.map { name in
-                    owned.merging(["name": name, "instance": "harbor-\(name)", "owner": listed.owner] as [String: Any]) { $1 }
+                    owned.merging(["name": name, "instance": "harbor-\(name)", "owner": listed.owner, "title": listed.titles[name]].compactMapValues { $0 } as [String: Any]) { $1 }
                 }
             }
         }

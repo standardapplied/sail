@@ -48,6 +48,7 @@ class ApiJsonMappableGuardTest {
           "ai.singlr.sail.api.EventBus$SubscriberStats",
           "ai.singlr.sail.api.WebhookMessage",
           "ai.singlr.sail.api.MessagingServerFixture$SseFrame",
+          "ai.singlr.sail.api.FakeComputers$BroughtUp",
           "ai.singlr.sail.api.RoomRelayDeliveryIT$ScriptResult",
           "ai.singlr.sail.api.SessionReportDeliveryIT$ScriptResult");
 

@@ -101,7 +101,8 @@ public final class SessionStore {
     }
 
     /// What is asked of the server one at a time: a read, whose failure a screen says and asks again, or, quietly, a thread's read
-    /// mark, a thread read alone for its row, or one read alone for its card on the open board. A board's first page and its next are
+    /// mark, a thread read alone for its row, one read alone for its card on the open board, or why the open thread's computer
+    /// failed, read by its owner. A board's first page and its next are
     /// asked apart (`board` and `cards`), so the one never holds the other back, and the inbox's likewise (`inbox` and `inboxPage`).
     public enum Scope: Hashable, Sendable {
         case me
@@ -114,6 +115,7 @@ public final class SessionStore {
         case mark(String)
         case row(String)
         case card(String)
+        case computer(String)
 
         var changed: Changed {
             switch self {
@@ -122,6 +124,7 @@ public final class SessionStore {
             case .thread: [.thread, .messages, .spoken]
             case .mark: .held
             case .row: [.threads, .thread]
+            case .computer: .thread
             case .board, .cards, .card: .board
             case .inbox, .inboxPage: .inbox
             }
@@ -136,9 +139,10 @@ public final class SessionStore {
     }
 
     /// An object a command's answer placed, by the piece it placed it in: the person's channels (a channel's `unread`), a list's
-    /// row, a member of a channel's list, the open thread, a card of the open board, or an item of the open inbox.
+    /// row, a member of a channel's list, the open thread, a card of the open board, an item of the open inbox, or the open
+    /// thread's computer.
     enum Placed: Hashable {
-        case me(String), list(String), member(String, String), thread(String), card(String), item(String)
+        case me(String), list(String), member(String, String), thread(String), card(String), item(String), computer(String)
     }
 
     /// The people who can be added to a channel, as Add People holds them: being read, read, or why they could not be.
@@ -162,6 +166,11 @@ public final class SessionStore {
     public internal(set) var board: Board?
     /// The person's writes to tasks not answered yet, or not taken, by thread: one a thread at a time.
     public internal(set) var taskWrites: [String: TaskWrite] = [:]
+    /// The person's starts of threads' computers not answered yet, or not taken, by thread: one a thread at a time.
+    public internal(set) var computerStarts: [String: ComputerStart] = [:]
+    /// Why the open thread's computer failed, as its owner's read of it said, for the failure that entered `failed` at `since`; no
+    /// reason while it is read, or when its read failed.
+    var whyFailed: (thread: String, since: Date?, reason: String?)?
     /// The person's inbox a screen shows (``openInbox()``).
     public internal(set) var inbox: Inbox?
     /// The person's writes to inbox items not answered yet, or not taken, by item: one an item at a time.
@@ -232,6 +241,8 @@ public final class SessionStore {
     var recent: [String: (thread: ChannelThread, messages: [ChannelMessage])] = [:]
     var order: [String] = []
     var heard = Duration.zero
+    /// A `change` or `words` frame of the stream was skipped as unreadable since it last went live.
+    var skipped = false
     var failures = 0
     var generation = 0
     /// How many reads the opening of each channel and thread has started since everything was last read again, which a read of it
@@ -270,6 +281,20 @@ public final class SessionStore {
         started && [.connecting, .live, .reconnecting].contains(connection)
     }
 
+    /// Whether the stream is live now with no gap since it went live: heard (an event or its heartbeat) within ``silence``, after
+    /// which it is taken as lost, and no frame of it skipped as unreadable since. False through a sleep, which the clock counts,
+    /// until the stream is heard again or taken as lost; while it reconnects; and from a skipped frame until it is live again.
+    public var liveWithoutGap: Bool {
+        connection == .live && !skipped && uptime() - heard < Self.silence
+    }
+
+    /// Whether what is held of thread `id` is the server's word as it stands: the stream ``liveWithoutGap``, and the thread the open
+    /// one, held at a cursor. Everything held was read again before the stream went live and kept true by it since; a thread whose
+    /// read again failed is held at no cursor and takes no event, so its word may be stale.
+    public func holdsCurrent(thread id: String) -> Bool {
+        liveWithoutGap && openThread == id && threadAt != nil
+    }
+
     /// Whether the open thread can be written from and marked read: the store asks, and the thread's read has answered.
     public var writable: Bool {
         asks && threadAt != nil
@@ -285,11 +310,11 @@ public final class SessionStore {
     }
 
     /// Ends every task of the store's, for good; an answer that comes after is not used. What is held stays, but the board, the inbox
-    /// and the writes of tasks and items, which nothing would answer or keep true any more.
+    /// and the writes of tasks, items and computers, which nothing would answer or keep true any more.
     public func stop() {
         moveOn()
         for task in tasks.values { task.cancel() }
-        (board, taskWrites, inbox, inboxWrites) = (nil, [:], nil, [:])
+        (board, taskWrites, inbox, inboxWrites, computerStarts) = (nil, [:], nil, [:], [:])
         set(.stopped)
     }
 
@@ -351,7 +376,7 @@ public final class SessionStore {
         case let .cards(id) where board?.channel == id: moreCards()
         case .inbox: openInbox()
         case .inboxPage where inbox != nil: moreInbox()
-        case .thread, .mark, .row, .cards, .card, .inboxPage: break
+        case .thread, .mark, .row, .cards, .card, .inboxPage, .computer: break
         }
     }
 
@@ -446,7 +471,7 @@ public final class SessionStore {
 
     /// Everything asked before is let go: its answers, the events kept for them, their failures, and what the server refused; and the
     /// cursor the count of open items was told at, so the next read of the person is held whatever cursor it is at (a server put in
-    /// place of another starts its cursors again lower).
+    /// place of another starts its cursors again lower); and why the open thread's computer failed, unless that was read.
     func moveOn() {
         generation += 1
         inboxOpenAt = nil
@@ -458,6 +483,7 @@ public final class SessionStore {
         opens = [:]
         unmarked = unmarked.filter { !$0.value.again }
         (readTo, readRise, remarked, firstUnheard) = ([:], [:], [:], nil)
+        if whyFailed?.reason == nil { whyFailed = nil }
     }
 
     /// The threads, members and pages held of channel `id` are let go.
@@ -474,6 +500,7 @@ public final class SessionStore {
         spoken = nil
         (steps, stepsReads) = ([:], [:])
         threadAt = nil
+        whyFailed = nil
     }
 
     func readThread(_ id: String) async throws(SailError) -> ((ChannelThread, MessagePage), Cursor) {
@@ -514,13 +541,15 @@ public final class SessionStore {
     /// As a channel's; what was pressed on each ask it says is settled is let go too.
     func hold(_ thread: ChannelThread, _ page: MessagePage, at: Cursor) {
         if threadAt == nil { unreadFrom = page.messages.map(\.seq).filter { $0 > page.lastReadSeq }.min() }
-        self.thread = (threadAt != nil && answered(.thread(thread.id), after: at) ? self.thread ?? thread : thread).read(upTo: readTo[thread.channelID])
+        let read = (threadAt != nil && answered(.thread(thread.id), after: at) ? self.thread ?? thread : thread).read(upTo: readTo[thread.channelID])
+        self.thread = keepingStart(read, below: at)
         reread([thread], of: thread.channelID, at: at)
         messages = page.messages.sorted { $0.seq < $1.seq }
         threadAt = at
         spoken = Spoken(self.thread?.turn?.turnID == thread.turn?.turnID ? thread.turn : self.thread?.turn)
         pending.removeAll { outgoing in page.messages.contains { $0.clientID == outgoing.clientID } }
         for message in page.messages where message.ask?.answered != nil || message.ask?.withdrawn != nil { pressed[message.id] = nil }
+        readWhy()
     }
 
     /// The person as a read at `at` tells them, but for what a command answered above it placed: a channel's `unread`, the only part

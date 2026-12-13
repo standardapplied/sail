@@ -171,7 +171,7 @@ extension Drive {
     /// cut connection on a thread of its own, and the link tries again by its own clock, so what the
     /// door holds at any one moment is not the drive's to say.
     private func cut(_ screen: TerminalScreen, by door: FakeRunnerDoor) async {
-        let view = screen.terminal, attaches = door.attaches(to: Planes.terminal), left = door.left(Planes.terminal), reconnecting = RunnerLine.reconnecting(to: screen.place.label ?? screen.place.names.name)
+        let view = screen.terminal, attaches = door.attaches(to: Planes.terminal), left = door.left(Planes.terminal), reconnecting = RunnerLine.reconnecting(to: screen.place.label(titled: nil) ?? screen.place.names.name)
         let heard = view.onEvent
         var said: [(line: String?, offers: Bool)] = []
         view.onEvent = { event in

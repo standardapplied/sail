@@ -210,28 +210,33 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
-    /// The computer behind a thread, if it has one: which it is, its owner alone asks the thread for (``ThreadComputer``).
+    /// The computer behind a thread, if it has one: which it is, its owner alone asks the thread for (``ThreadComputer``). The
+    /// same for everyone who reads the thread: never why it failed. `since` is when it entered its state, absent with `none`;
+    /// `templateVersion` the version of the channel's template it was cloned from, once known.
     public struct Computer: Codable, Equatable, Sendable {
         public let kind: Open<Kind>
         public let state: Open<State>
         public let templateVersion: String?
+        public let since: Date?
 
-        public init(kind: Open<Kind>, state: Open<State>, templateVersion: String? = nil) {
+        public init(kind: Open<Kind>, state: Open<State>, templateVersion: String? = nil, since: Date? = nil) {
             self.kind = kind
             self.state = state
             self.templateVersion = templateVersion
+            self.since = since
         }
 
         public enum Kind: String, CaseIterable, Sendable {
             case none, workspace, mac
         }
 
+        /// `failed`: the last make or start did not succeed, and its owner's Start Computer tries again.
         public enum State: String, CaseIterable, Sendable {
-            case none, starting, running, stopped
+            case none, starting, running, stopped, failed
         }
 
         private enum CodingKeys: String, CodingKey {
-            case kind, state
+            case kind, state, since
             case templateVersion = "template_version"
         }
     }
@@ -340,15 +345,41 @@ public struct ThreadPlace: Codable, Equatable, Sendable {
     }
 }
 
-/// A thread's computer as its owner is told it (`GET /v1/threads/{t}/computer`).
+/// A thread's computer as its owner is told it (`GET /v1/threads/{t}/computer`): as the thread says it, which workspace it is, and
+/// `reason`, in words, why its last make or start failed, present only while it is `failed`.
 public struct ThreadComputer: Codable, Equatable, Sendable {
     public let kind: Open<ChannelThread.Computer.Kind>
     public let state: Open<ChannelThread.Computer.State>
+    public let templateVersion: String?
+    public let since: Date?
     public let project: String
     public let workspace: String
+    public let reason: String?
 
     public var place: ThreadPlace {
         ThreadPlace(project: project, workspace: workspace)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, state, since, project, workspace, reason
+        case templateVersion = "template_version"
+    }
+}
+
+/// What `POST /v1/threads/{t}/computer:start` answers: the thread and its computer as the start leaves it, `starting` when it began
+/// making or starting it, or as it was when it was already `starting` or `running`.
+public struct StartedComputer: Codable, Equatable, Sendable {
+    public let threadID: String
+    public let computer: ChannelThread.Computer
+
+    public init(threadID: String, computer: ChannelThread.Computer) {
+        self.threadID = threadID
+        self.computer = computer
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case computer
+        case threadID = "thread_id"
     }
 }
 
@@ -395,6 +426,13 @@ extension Endpoint where Response == ThreadComputer {
     /// Which workspace thread `id`'s computer is: its owner's to ask.
     public static func threadComputer(_ id: String) -> Self {
         Self(.get, Route.thread(id) + ["computer"])
+    }
+}
+
+extension Endpoint where Response == StartedComputer {
+    /// Thread `id`'s computer made or started: its owner's to ask. It names nothing, so asked again it makes nothing twice.
+    public static func startComputer(_ id: String) -> Self {
+        Self(.post, Route.thread(id) + ["computer"], action: "start")
     }
 }
 

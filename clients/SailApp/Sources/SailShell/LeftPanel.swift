@@ -333,12 +333,12 @@ package final class LeftPanel: SidePanel {
         let id = Self.id(project, workspace.name), look = look, mono = mono, state = RunState.of(workspace.state, busy: workspace.busy)
         kinds[id] = .workspace(project, workspace)
         let cell = SidebarRowCell(
-            workspace.name, lead: .state(state), indent: RowStyle.indent, plus: workspace.newSession ? NewSessionWords.newSession : nil, look: look, mono: mono,
+            workspace.named, lead: .state(state), indent: RowStyle.indent, plus: workspace.newSession ? NewSessionWords.newSession : nil, look: look, mono: mono,
             onPlus: { [weak self] in self?.onNewSession(project, workspace.name) }
         )
         cell.held = id == opened
         cell.asking = workspace.askingAgents ? NewSessionWords.asking : nil
-        return SailList.Item(id: id, name: workspace.name, voice: "\(workspace.name), \(state.label.lowercased())", content: cell)
+        return SailList.Item(id: id, name: workspace.named, voice: "\(workspace.named), \(state.label.lowercased())", content: cell)
     }
 
     /// A quiet row under a project: other people's workspaces counted, shut, which chooses the

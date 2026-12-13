@@ -51,13 +51,13 @@ public struct Workbench: Hashable, Sendable {
     /// numbered again among the tabs called so, in their order: "sail", "sail 2".
     public var localWorkspaces: [LocalWorkspace] = [] {
         didSet {
-            guard localWorkspaces != oldValue else { return }
-            for tab in tabs where tab.name == nil && numbers[tab.id]?.label != panes[tab.focused].flatMap(named) ?? Self.untitled {
-                numbers[tab.id] = nil
-                number(tab.id, focused: tab.focused)
-            }
+            if localWorkspaces != oldValue { renumber() }
         }
     }
+    /// The runner's workspaces a person reads by another name than their own, by place: a thread's
+    /// computer of theirs by its thread's title (ruling 15), as each project's workspaces were last listed
+    /// (``titled(_:for:)``). Changed, its unnamed tabs are numbered again as ``localWorkspaces`` does.
+    public private(set) var workspaceTitles: [Place: String] = [:]
     public private(set) var selected: TabID? {
         didSet { cameToFront() }
     }
@@ -462,9 +462,42 @@ public struct Workbench: Hashable, Sendable {
         return named(pane) ?? (pane.programTitle.isEmpty ? Self.untitled : nil)
     }
 
-    /// What `pane` is called by where it is: this Mac's workspace it is in, else its own label.
+    /// What `pane` is called by where it is: this Mac's workspace it is in, else its own label, a
+    /// thread's computer by its thread's title.
     public func named(_ pane: Pane) -> String? {
-        localWorkspace(of: pane)?.name ?? pane.label
+        localWorkspace(of: pane)?.name ?? pane.label(titled: workspaceTitles[pane.place])
+    }
+
+    /// Where `pane` is as a person reads it: this Mac's workspace it is in, else its place's label,
+    /// a thread's computer by its thread's title; ``untitled`` for neither.
+    public func whereIs(_ pane: Pane) -> String {
+        localWorkspace(of: pane)?.name ?? pane.place.label(titled: workspaceTitles[pane.place]) ?? Self.untitled
+    }
+
+    /// `list`'s project's workspaces as listed now for `person`: those of theirs with a title (a
+    /// thread's computer) are called by it, and that project's others by their names again, someone
+    /// else's whatever title it carries (``WorkspaceRow/title(for:)``). True when a title changed,
+    /// which the window then draws.
+    public mutating func titled(_ list: WorkspaceList, for person: String) -> Bool {
+        var titles = workspaceTitles.filter { place, _ in
+            guard case let .workspace(project, _) = place else { return true }
+            return project != list.project
+        }
+        for row in list.workspaces {
+            if let title = row.title(for: person) { titles[.workspace(project: list.project, name: row.name)] = title }
+        }
+        guard titles != workspaceTitles else { return false }
+        workspaceTitles = titles
+        renumber()
+        return true
+    }
+
+    /// Each unnamed tab now called anew numbered again among the tabs called so, in their order.
+    private mutating func renumber() {
+        for tab in tabs where tab.name == nil && numbers[tab.id]?.label != panes[tab.focused].flatMap(named) ?? Self.untitled {
+            numbers[tab.id] = nil
+            number(tab.id, focused: tab.focused)
+        }
     }
 
     /// This Mac's workspace `pane` is in; nil for a pane on the runner, or with none listed.

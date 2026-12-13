@@ -428,12 +428,12 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
                 }
             }
         }
-        var said = [line.name, WorkspaceLine.state(line).label.lowercased()]
+        var said = [line.named, WorkspaceLine.state(line).label.lowercased()]
         if let owner = line.owner { said.append(WorkspaceLine.said(owner)) }
         if let sessions = line.sessionsSaid { said.append(sessions) }
         if let why = line.why { said.append(why) }
         return SailList.Item(
-            id: line.name, name: line.name, voice: said.joined(separator: ", "), content: WorkspaceLine(line, narrow: narrow, look: look, mono: mono), actions: actions, note: line.why
+            id: line.name, name: line.named, voice: said.joined(separator: ", "), content: WorkspaceLine(line, narrow: narrow, look: look, mono: mono), actions: actions, note: line.why
         )
     }
 

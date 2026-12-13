@@ -296,6 +296,49 @@ import Testing
         #expect(place.onRunner && !Place.thisMac(folder: "/").onRunner)
     }
 
+    /// Ruling 15: a tab in a thread's computer is called by its thread's title once its project's
+    /// workspaces are listed, numbered as any workspace's tabs are, and so is its card's place in
+    /// Show All Sessions; its pane still addresses the computer by its name. Listed again with no
+    /// title, it is called by its name again; another project's listing and a listing that changes
+    /// nothing leave it.
+    @Test func aTabInAThreadsComputerIsCalledByItsThreadsTitle() throws {
+        var bench = Workbench()
+        let place = Place.workspace(project: "harbor", name: "t-00000009")
+        _ = bench.newTab(session: "app-1", place: place)
+        _ = bench.newTab(session: "app-2", place: place)
+        #expect(bench.tabs.map { bench.title(of: $0.id) } == ["harbor · t-00000009", "harbor · t-00000009 2"])
+        let listed = WorkspaceList(project: "harbor", workspaces: [
+            WorkspaceRow(name: "dock", instance: "harbor-dock", state: .known(.running), owner: "uday"),
+            WorkspaceRow(name: "t-00000009", instance: "harbor-t-00000009", state: .known(.stopped), owner: "uday", title: "Build check"),
+        ])
+        let titled = bench.titled(listed, for: "uday")
+        #expect(titled)
+        #expect(bench.tabs.map { bench.title(of: $0.id) } == ["harbor · Build check", "harbor · Build check 2"])
+        #expect(SessionsOverview(bench, ended: [:], fitting: 4).shown.map(\.workspace) == ["harbor · Build check", "harbor · Build check"])
+        #expect(bench.panes.values.allSatisfy { $0.place == place })
+        let again = bench.titled(listed, for: "uday"), elsewhere = bench.titled(WorkspaceList(project: "lighthouse", workspaces: []), for: "uday")
+        #expect(!again && !elsewhere)
+        #expect(bench.title(of: try #require(bench.tabs.first).id) == "harbor · Build check")
+        let untitled = bench.titled(WorkspaceList(project: "harbor", workspaces: listed.workspaces.map {
+            WorkspaceRow(name: $0.name, instance: $0.instance, state: $0.state, owner: $0.owner)
+        }), for: "uday")
+        #expect(untitled)
+        #expect(bench.tabs.map { bench.title(of: $0.id) } == ["harbor · t-00000009", "harbor · t-00000009 2"])
+    }
+
+    /// A thread's title is its owner's alone: a tab in someone else's thread's computer, listed
+    /// with its title, keeps its name, as does its card's place in Show All Sessions.
+    @Test func aTabInSomeoneElsesThreadsComputerKeepsItsName() {
+        var bench = Workbench()
+        _ = bench.newTab(session: "app-1", place: .workspace(project: "harbor", name: "t-00000009"))
+        let listed = WorkspaceList(project: "harbor", workspaces: [
+            WorkspaceRow(name: "t-00000009", instance: "harbor-t-00000009", state: .known(.running), owner: "ana", title: "Build check"),
+        ])
+        #expect(!bench.titled(listed, for: "uday") && bench.workspaceTitles.isEmpty)
+        #expect(bench.tabs.map { bench.title(of: $0.id) } == ["harbor · t-00000009"])
+        #expect(SessionsOverview(bench, ended: [:], fitting: 4).shown.map(\.workspace) == ["harbor · t-00000009"])
+    }
+
     /// This Mac's untitled shells are told apart as two tabs in one workspace are: "This Mac", then
     /// "This Mac 2"; a shell its program titles shows that title and keeps its number for when the
     /// title goes, and a tab the person named gives its number up.

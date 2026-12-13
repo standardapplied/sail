@@ -13,7 +13,6 @@ import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessageId;
 import ai.singlr.sail.store.TurnStore;
 import java.io.IOException;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -23,8 +22,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Owner workspace lookup, deterministic turn client ids, waiting-message batching and no-workspace
- * notice formatting for {@link ThreadTurns}.
+ * Whether a shared workspace is still its owner's, deterministic turn client ids, waiting-message
+ * batching and the owner's name for {@link ThreadTurns}.
  */
 final class ThreadWorkspaces {
 
@@ -33,22 +32,21 @@ final class ThreadWorkspaces {
   private ThreadWorkspaces() {}
 
   /**
-   * Finds {@code ownerId}'s workspace {@code bound} in {@code project} while they have it, whole or
-   * still being made, so a thread keeps the computer its first turn ran in, else their most
-   * recently started whole one (ties by instance name), never returning another person's workspace
-   * nor a spec's, whose runs whoever operates them attaches to, so it is never a thread's computer.
+   * Whether workspace {@code workspace} of {@code project} is {@code ownerId}'s, whole or still
+   * being made, as a thread keeps the workspace it shares with its owner's other threads (rule 9):
+   * never another person's, nor a spec's, whose runs whoever operates them attaches to; and, for a
+   * thread's own computer ({@code threadId} not null), only while it is labelled for that thread.
+   * Incus that does not answer is said in fixed words, its own on the server's log.
    */
-  static ThreadTurns.WorkspaceFinder finder(BoxInstances instances) {
+  static ThreadTurns.WorkspaceHolder holder(BoxInstances instances) {
     Objects.requireNonNull(instances, "instances");
-    return (ownerId, project, bound) -> {
+    return (ownerId, project, workspace, threadId) -> {
       List<BoxInstances.Instance> owned;
       try {
         owned = instances.all();
       } catch (IOException | TimeoutException unreachable) {
-        throw new ApiException(
-            ErrorCode.CONTAINER_ERROR,
-            "Could not list workspaces for " + project + ": " + unreachable.getMessage(),
-            unreachable);
+        ApiLog.unexpected("listing the workspaces of " + project, unreachable);
+        throw new ApiException(ErrorCode.CONTAINER_ERROR, IncusComputers.UNREACHABLE, unreachable);
       } catch (InterruptedException interrupted) {
         Thread.currentThread().interrupt();
         throw new ApiException(
@@ -56,33 +54,17 @@ final class ThreadWorkspaces {
             "Interrupted while listing workspaces for " + project + ".",
             interrupted);
       }
-      var theirs =
-          owned.stream()
-              .filter(
-                  instance ->
-                      instance.kind() instanceof BoxInstances.Workspace ws
-                          && ws.project().equals(project)
-                          && instance.key(BoxInstances.SPEC_KEY).isEmpty()
-                          && instance
-                              .key(BoxInstances.OWNER_ID_KEY)
-                              .filter(ownerId::equals)
-                              .isPresent())
-              .toList();
-      if (theirs.stream().anyMatch(instance -> workspaceOf(instance).workspace().equals(bound))) {
-        return Optional.of(bound);
-      }
-      return theirs.stream()
-          .filter(instance -> workspaceOf(instance).ready())
-          .min(
-              Comparator.comparing(BoxInstances.Instance::lastStarted)
-                  .reversed()
-                  .thenComparing(BoxInstances.Instance::name))
-          .map(instance -> workspaceOf(instance).workspace());
+      return owned.stream()
+          .anyMatch(
+              instance ->
+                  instance.kind() instanceof BoxInstances.Workspace held
+                      && held.project().equals(project)
+                      && held.workspace().equals(workspace)
+                      && instance.key(BoxInstances.SPEC_KEY).isEmpty()
+                      && instance.key(BoxInstances.OWNER_ID_KEY).filter(ownerId::equals).isPresent()
+                      && (threadId == null
+                          || instance.key(BoxInstances.THREAD_KEY).equals(Optional.of(threadId))));
     };
-  }
-
-  private static BoxInstances.Workspace workspaceOf(BoxInstances.Instance instance) {
-    return (BoxInstances.Workspace) instance.kind();
   }
 
   /** Whether {@code ownerId} has a stored login that {@code agent} starts with. */
@@ -135,18 +117,10 @@ final class ThreadWorkspaces {
         + " again.";
   }
 
-  static String noWorkspaceSentence(FdeStore fdes, String ownerId, String project, String agent) {
-    var ownerName =
-        fdes.byId(ownerId)
-            .map(fde -> Strings.isNotBlank(fde.displayName()) ? fde.displayName() : fde.handle())
-            .orElse(ownerId);
-    return ownerName
-        + " has no workspace in "
-        + project
-        + ", so "
-        + Harnesses.displayName(agent)
-        + " cannot work in this thread. "
-        + ownerName
-        + " creates one there, and the next message here starts it.";
+  /** The name thread owner {@code ownerId} goes by here: their display name, else handle. */
+  static String ownerName(FdeStore fdes, String ownerId) {
+    return fdes.byId(ownerId)
+        .map(fde -> Strings.isNotBlank(fde.displayName()) ? fde.displayName() : fde.handle())
+        .orElse(ownerId);
   }
 }

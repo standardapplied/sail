@@ -1285,9 +1285,9 @@ extension ShellApp: NSMenuItemValidation {
     /// View ▸ Show Threads and Show Board are on only while Channels shows a channel in the window shown and no sheet, the view
     /// shown ticked; View ▸ Show Inbox is on only while Channels shows in the window shown and its sidebar offers the Inbox (the
     /// person read), and no sheet, ticked while it shows;
-    /// View ▸ Show Terminal and Show Files are on only for the owner of the thread shown in the window shown, and no sheet, while its
-    /// computer is there to open them or the part is open to close, each saying Hide while its part is open, and why it is off where
-    /// the thread has no computer yet or Sail does not ask the server; off, each lets go of its key (⌥⌘T, ⌥⌘F), so the chord goes on
+    /// View ▸ Show Terminal and Show Files are on only for the owner of the thread shown in the window shown, and no sheet, while Sail
+    /// asks the server (whatever the thread's computer, whose state the part says) or the part is open to close, each saying Hide
+    /// while its part is open, and why it is off where Sail does not ask the server; off, each lets go of its key (⌥⌘T, ⌥⌘F), so the chord goes on
     /// to whatever holds the keys, a terminal in Sessions among them: AppKit asks the menu bar for its items' state before it matches
     /// a key, and an item that is off but keeps its key takes the chord and does nothing;
     /// File ▸ Add Workspace is off while Workspaces shows no workspace of this Mac's (signed out);

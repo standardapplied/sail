@@ -176,7 +176,9 @@ public final class MessagingAccess {
         LEFT JOIN thread_turns u
           ON u.thread_id = t.id AND u.ended_at IS NULL
         LEFT JOIN thread_tasks k
-          ON k.thread_id = t.id""",
+          ON k.thread_id = t.id
+        LEFT JOIN thread_computers h
+          ON h.thread_id = t.id""",
         "",
         "",
         where,
@@ -186,7 +188,7 @@ public final class MessagingAccess {
   /**
    * The tasks the person {@code ?2} names sees on a channel's board, driving from {@code
    * thread_tasks} through {@code idx_thread_tasks_board} and carrying the same columns as {@link
-   * #threadsSeen} plus column 32 ({@code task_blocked_by}) and column 33 ({@code
+   * #threadsSeen} plus column 36 ({@code task_blocked_by}) and column 37 ({@code
    * task_board_order}), so {@link ThreadStore#mapThread} maps both under the one {@link #VISIBLE}
    * predicate.
    */
@@ -198,7 +200,9 @@ public final class MessagingAccess {
         JOIN channel_members m
           ON m.channel_id = t.channel_id AND m.member_id = ?2 AND m.left_at IS NULL
         LEFT JOIN thread_turns u
-          ON u.thread_id = t.id AND u.ended_at IS NULL""",
+          ON u.thread_id = t.id AND u.ended_at IS NULL
+        LEFT JOIN thread_computers h
+          ON h.thread_id = t.id""",
         ", s.task_blocked_by, s.task_board_order",
         """
         , (SELECT group_concat(w.waits_for)
@@ -229,7 +233,8 @@ public final class MessagingAccess {
                s.agent, s.direct,
                s.open_turn, s.open_turn_agent, s.open_turn_since,
                s.open_ask, s.open_ask_to,
-               s.computer_project, s.computer_workspace,
+               s.computer_project, s.computer_workspace, s.computer_state,
+               s.computer_template_version, s.computer_since, s.computer_shared,
                s.task_stage, s.task_stage_at, s.task_accountable, s.task_needs, s.task_claimant,
                s.task_claimed_at, s.task_limit_cents, s.task_limit_seconds, s.task_waits_for%s
         FROM (SELECT t.id, t.client_id, t.channel_id, t.title, t.visibility, t.owner_id,
@@ -249,7 +254,9 @@ public final class MessagingAccess {
                      t.agent, t.direct,
                      u.turn AS open_turn, u.agent AS open_turn_agent, u.since AS open_turn_since,
                      %s,
-                     t.computer_project, t.computer_workspace,
+                     h.project AS computer_project, h.workspace AS computer_workspace,
+                     h.state AS computer_state, h.template_version AS computer_template_version,
+                     h.since AS computer_since, h.shared AS computer_shared,
                      k.stage AS task_stage, k.stage_at AS task_stage_at,
                      k.accountable AS task_accountable,
                      k.needs AS task_needs, k.claimant AS task_claimant,
@@ -373,7 +380,7 @@ public final class MessagingAccess {
              t.agent, t.direct,
              u.turn, u.agent, u.since,
              %s,
-             t.computer_project, t.computer_workspace,
+             h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
              k.stage, k.stage_at, k.accountable, k.needs, k.claimant, k.claimed_at,
              k.limit_cents, k.limit_seconds,
              (SELECT group_concat(w.waits_for)
@@ -384,6 +391,8 @@ public final class MessagingAccess {
         ON u.thread_id = t.id AND u.ended_at IS NULL
       LEFT JOIN thread_tasks k
         ON k.thread_id = t.id
+      LEFT JOIN thread_computers h
+        ON h.thread_id = t.id
       %s
       WHERE t.id = ?1"""
           .formatted(OPEN_ASK_COLUMNS, OPEN_ASK);

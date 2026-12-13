@@ -901,15 +901,20 @@ class ThreadAsksTest {
         refused.getMessage());
   }
 
+  /**
+   * A thread of sam's whose agent's first turn is open, in the workspace it shares with his other
+   * threads (rule 9), so the many this suite starts are held to no cap of computers.
+   */
   private String startAgentThread(String clientId) {
     var thread =
-        bench.createThread(
+        bench.createSharedThread(
             bench.samId,
             bench.acmeChannel.id(),
             clientId,
             "Ask " + clientId,
             "Run the check",
-            List.of("claude-code"));
+            List.of("claude-code"),
+            "try");
     bench.executor.quiesce();
     return thread.id();
   }

@@ -5,8 +5,8 @@ import SailDesign
 
 /// What the open thread's pane draws: its header and the state it says, nil until the thread is read; its lines, oldest first, each
 /// as its component's facts; whether older messages are left to read; the newest message held, which reading to the end marks read;
-/// what its composer offers; the failure of the last read of it; the connection; and whether it has a computer its owner's Terminal
-/// and Files are in, for its owner alone.
+/// what its composer offers; the failure of the last read of it; the connection; and the computer its owner's Terminal and Files are
+/// in, for its owner alone.
 public struct ThreadScreen: Equatable, Sendable {
     public let id: String
     public let head: ThreadHeaderFacts?
@@ -17,7 +17,24 @@ public struct ThreadScreen: Equatable, Sendable {
     public let composer: ThreadComposer
     public let failed: SailError?
     public let connection: SessionStore.Connection
-    public let computer: Bool
+    public let computer: ThreadComputerFacts?
+}
+
+/// A thread's computer as its owner's Terminal and Files say it: where it stands, why it failed when its owner's read of it has said
+/// (WIRE.md section 4i), and where the person's start of it stands: under way, refused in the server's words, or not confirmed.
+public struct ThreadComputerFacts: Equatable, Sendable {
+    public enum State: Equatable, Sendable {
+        case none, starting, running, stopped
+        case failed(reason: String?)
+    }
+
+    public let state: State
+    public let start: CommandOutcome?
+
+    public init(state: State, start: CommandOutcome? = nil) {
+        self.state = state
+        self.start = start
+    }
 }
 
 /// A line of the conversation: what it is of, by which the pane keeps its view and acts on it, and what its component draws.
@@ -77,8 +94,32 @@ extension SessionStore {
             id: id, head: head, state: thread.map { state(of: $0, named: named) } ?? .quiet, lines: lines(me: me, named: named, now: now),
             older: (messages.first?.seq ?? 1) > 1, newest: messages.last?.seq,
             composer: ThreadComposer(canPost: writable, sendOrQueue: working, canInterrupt: working, refused: refusals[id], commentsOnly: commentsOnly), failed: failed[.thread(id)],
-            connection: connection, computer: thread.map { $0.owner == me && $0.computer.kind == .known(.workspace) } ?? false
+            connection: connection, computer: thread.flatMap { computer(of: $0, me: me) }
         )
+    }
+
+    /// The open thread's computer as its owner's Terminal and Files say it; nil for anyone else, or for a computer this app does not
+    /// know.
+    private func computer(of thread: ChannelThread, me: String?) -> ThreadComputerFacts? {
+        guard thread.owner == me else { return nil }
+        let computer = thread.computer
+        let state: ThreadComputerFacts.State
+        switch (computer.kind, computer.state) {
+        case (.known(.none), _), (_, .known(.none)): state = .none
+        case (.known(.workspace), .known(.starting)): state = .starting
+        case (.known(.workspace), .known(.running)): state = .running
+        case (.known(.workspace), .known(.stopped)): state = .stopped
+        case (.known(.workspace), .known(.failed)):
+            state = .failed(reason: whyFailed.flatMap { $0.thread == thread.id && $0.since == computer.since ? $0.reason : nil })
+        default: return nil
+        }
+        let start = computerStarts[thread.id].flatMap { start -> CommandOutcome? in
+            guard let error = start.failed else { return .underWay }
+            guard start.on == computer else { return nil }
+            let words = Self.refused(error)
+            return start.mayBeTaken ? .unconfirmed(words) : .refused(words)
+        }
+        return ThreadComputerFacts(state: state, start: start)
     }
 
     /// The open thread's line of what its agent has said so far in its open turn, alone, as ``threadScreen(now:)`` says it: none

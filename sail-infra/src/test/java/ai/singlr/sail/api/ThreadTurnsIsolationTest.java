@@ -135,11 +135,12 @@ class ThreadTurnsIsolationTest {
     }
 
     var listing = new ChatListing(bench.chat.store, bench.chat.fdes, ChatTiming.real());
-    assertEquals(List.of(), as("sam", () -> listing.of("acme", "try")));
+    var computer = ThreadBench.computerOf(thread.id());
+    assertEquals(List.of(), as("sam", () -> listing.of("acme", computer)));
 
     var samPerson = new PtyIdentity.Person(new Actor("sam", Role.MEMBER, Actor.Lane.API));
     assertFalse(
-        bench.chat.door.chat("acme", "try", session, samPerson),
+        bench.chat.door.chat("acme", computer, session, samPerson),
         "HostLanes.Pty.chat refuses a thread's conversation");
 
     var personal = bench.chat.samsChat();
@@ -170,8 +171,12 @@ class ThreadTurnsIsolationTest {
           started.countDown();
         });
     try (var wired =
-        ThreadTurns.open(
-            bench.stores, bench.chat.host, bench.chat.db, new BoxInstances(bench.chat.incus))) {
+        ThreadTurnsOnTheBox.open(
+            bench.stores,
+            bench.chat.host,
+            bench.chat.db,
+            new BoxInstances(bench.chat.incus),
+            bench.computers.machines())) {
       var thread =
           bench
               .stores
@@ -200,7 +205,9 @@ class ThreadTurnsIsolationTest {
       wired.posted(thread.id(), bench.samId, false);
       started.await();
 
-      assertEquals("acme-try", bench.chat.processes.starts.getFirst().container());
+      assertEquals(
+          "acme-" + ThreadBench.computerOf(thread.id()),
+          bench.chat.processes.starts.getFirst().container());
     }
   }
 
@@ -403,15 +410,17 @@ class ThreadTurnsIsolationTest {
         bench.createThread(
             bench.samId, bench.acmeChannel.id(), "th-wserr", "WS failure", "Opening", List.of());
     bench.stores.agents().addAgent(bench.samId, wsErrThread.id(), "claude-code");
+    bench.share(wsErrThread.id(), "try");
     try (var failingTurns =
         new ThreadTurns(
             bench.stores,
             bench.turnStore,
             bench.chat.host.forThreads(),
             bench.executor,
-            (owner, project, bound) -> {
+            (owner, project, workspace, threadId) -> {
               throw new ApiException(ErrorCode.CONTAINER_ERROR, "Incus unreachable");
             },
+            bench.computers.machines(),
             duration -> {},
             (pass, interval) -> () -> {})) {
       bench
@@ -438,16 +447,18 @@ class ThreadTurnsIsolationTest {
         bench.createThread(
             bench.samId, bench.acmeChannel.id(), "th-race", "Claim race", "Opening", List.of());
     bench.stores.agents().addAgent(bench.samId, raceThread.id(), "claude-code");
+    bench.share(raceThread.id(), "try");
     try (var racingTurns =
         new ThreadTurns(
             bench.stores,
             bench.turnStore,
             bench.chat.host.forThreads(),
             bench.executor,
-            (owner, project, bound) -> {
+            (owner, project, workspace, threadId) -> {
               bench.stores.agents().removeAgent(bench.samId, raceThread.id(), "claude-code");
-              return Optional.of("try");
+              return true;
             },
+            bench.computers.machines(),
             duration -> {},
             (pass, interval) -> () -> {})) {
       bench
@@ -489,8 +500,12 @@ class ThreadTurnsIsolationTest {
     bench.chat.host.forgetWorkspace("acme", "try");
 
     try (var opened =
-        ThreadTurns.open(
-            bench.stores, bench.chat.host, bench.chat.db, new BoxInstances(bench.chat.incus))) {
+        ThreadTurnsOnTheBox.open(
+            bench.stores,
+            bench.chat.host,
+            bench.chat.db,
+            new BoxInstances(bench.chat.incus),
+            bench.computers.machines())) {
       opened.start(Duration.ofHours(1));
       opened.settleNow();
       assertEquals(

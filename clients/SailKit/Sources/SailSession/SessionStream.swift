@@ -172,7 +172,7 @@ extension SessionStore {
             case "hello": return try SailJSON.decode(Hello.self, from: Data(sent.data.utf8), route: Self.route).serverID == me?.server.id
             case "live":
                 _ = try SailJSON.decode(Live.self, from: Data(sent.data.utf8), route: Self.route)
-                failures = 0
+                (failures, skipped) = (0, false)
                 set(.live)
                 resendUnattended()
             case "reset": return false
@@ -188,6 +188,7 @@ extension SessionStore {
         } catch {
             if case .newerThanThisApp = error { throw error }
             guard ["hello", "live", "reset"].contains(sent.type) else {
+                skipped = true
                 onUnreadable(error)
                 return true
             }
@@ -245,6 +246,7 @@ extension SessionStore {
             place(try change.object(Member.self), at: change.id)
             return .threads
         case "task.changed", "task.removed": return try apply(task: change)
+        case "computer.changed": return try apply(computer: change)
         case "inbox.added", "inbox.changed", "inbox.removed": return try apply(inbox: change)
         default: return []
         }
@@ -291,13 +293,14 @@ extension SessionStore {
             read(row: thread.id, of: thread.channelID, adds: true)
         }
         if openThread == thread.id, fresh(&threadAt, cursor, .thread(thread.id), answer: answer) {
-            self.thread = thread.keeping(self.thread, met: me?.person.id)
+            self.thread = keepingStart(thread.keeping(self.thread, met: me?.person.id), below: cursor)
             refusals[thread.id] = nil
             if let turn = thread.turn {
                 if spoken?.turnID != turn.turnID { spoken = Spoken(turnID: turn.turnID, text: "", next: 0) }
             } else {
                 spoken = nil
             }
+            readWhy()
         }
         let unread = thread.channel?.unread ?? (adds && thread.lastReadSeq != nil && thread.isUnread ? true : nil)
         if let unread, let held = me?.channels.first(where: { $0.id == thread.channelID }), fresh(&meAt, cursor, .me(thread.channelID), answer: answer) {

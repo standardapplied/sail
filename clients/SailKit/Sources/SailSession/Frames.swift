@@ -59,7 +59,7 @@ extension ChannelThread {
         let line = message.seq > last.seq ? Last(seq: message.seq, author: message.author, text: Self.preview(message.text ?? last.text), at: message.at) : last
         let read = message.author == person || readTo.map { message.event <= $0 } == true
         let mark = read ? max(lastReadSeq ?? 0, message.seq) : lastReadSeq
-        return moved(last: line, activity: max(activity ?? 0, message.event), lastReadSeq: mark)
+        return with(last: line, activity: max(activity ?? 0, message.event), lastReadSeq: mark, computer: computer, task: task)
     }
 
     /// This thread as a channel read up to `cursor`, if any, leaves it: read to its last message when its newest activity is at or
@@ -78,11 +78,13 @@ extension ChannelThread {
     /// This thread with its task as a `task.changed` tells it, or off the board (nil) as a `task.removed` does: a task change is
     /// told alone, with no `thread.changed` (WIRE.md section 4).
     func tasked(_ task: BoardTask?) -> ChannelThread {
-        ChannelThread(
-            id: id, clientID: clientID, channelID: channelID, title: title, visibility: visibility, owner: owner, participants: participants,
-            last: last, activity: activity, lastReadSeq: lastReadSeq, computer: computer, createdAt: createdAt, agent: agent, channel: channel, turn: turn,
-            ask: ask, task: task
-        )
+        with(last: last, activity: activity, lastReadSeq: lastReadSeq, computer: computer, task: task)
+    }
+
+    /// This thread with its computer as a `computer.changed` or a start's answer tells it: a computer's change is told alone, with no
+    /// `thread.changed` (WIRE.md section 4i).
+    func computed(_ computer: Computer) -> ChannelThread {
+        with(last: last, activity: activity, lastReadSeq: lastReadSeq, computer: computer, task: task)
     }
 
     /// The first 280 Unicode scalars of `text`, as the server's preview is (`Strings.clip`, which counts code points).
@@ -91,10 +93,10 @@ extension ChannelThread {
     }
 
     private func marked(_ mark: Int?) -> ChannelThread {
-        moved(last: last, activity: activity, lastReadSeq: mark)
+        with(last: last, activity: activity, lastReadSeq: mark, computer: computer, task: task)
     }
 
-    private func moved(last: Last, activity: Int?, lastReadSeq: Int?) -> ChannelThread {
+    private func with(last: Last, activity: Int?, lastReadSeq: Int?, computer: Computer, task: BoardTask?) -> ChannelThread {
         ChannelThread(
             id: id, clientID: clientID, channelID: channelID, title: title, visibility: visibility, owner: owner, participants: participants,
             last: last, activity: activity, lastReadSeq: lastReadSeq, computer: computer, createdAt: createdAt, agent: agent, channel: channel, turn: turn,

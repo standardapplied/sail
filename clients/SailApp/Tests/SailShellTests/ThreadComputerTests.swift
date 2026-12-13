@@ -19,6 +19,9 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct ThreadComputerTests {
     typealias Bench = ChannelsViewTests.Bench
     static let ticket = "POST /v1/threads/\(ThreadPaneTests.asking)/terminal:ticket", computer = "GET /v1/threads/\(ThreadPaneTests.asking)/computer"
+    /// The working thread's start of its computer, its terminal ticket and its owner's read of its computer.
+    static let start = "POST /v1/threads/\(ThreadPaneTests.turn)/computer:start", turnTicket = "POST /v1/threads/\(ThreadPaneTests.turn)/terminal:ticket"
+    static let turnComputer = "GET /v1/threads/\(ThreadPaneTests.turn)/computer"
 
     /// What Open in Sessions opened, as "project · workspace".
     final class Opened {
@@ -80,6 +83,42 @@ import Testing
         asked.answer(HTTPResponse(status: 201, headers: ["Seq": "23"], body: (try? JSONSerialization.data(withJSONObject: body)) ?? Data()))
     }
 
+    /// The working thread chosen and read at 23, its computer as `computer` says it.
+    static func turn(_ bench: Bench, computer: [String: Any]) async throws {
+        bench.view.threads.list.choose(ThreadPaneTests.turn)
+        try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)").answer(try Wire.answer("thread-turn-open", seq: 23) { $0["computer"] = computer })
+        try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)/messages?limit=50").answer(try Wire.answer("thread-messages-turn", seq: 23, ThreadPaneTests.turnOpen))
+        await bench.until { bench.store.thread?.id == ThreadPaneTests.turn && bench.view.pane.header != nil }
+    }
+
+    /// The button the pane offers in place of its part, as its own control.
+    static func offered(_ bench: Bench) throws -> SailButton {
+        try #require(bench.view.pane.stateAction as? SailButton)
+    }
+
+    /// The recorded `computer.changed` of `state`, at `id`, told of the working thread in the agents channel.
+    static func changed(_ state: String, id: Int) throws -> [UInt8] {
+        try Wire.frame("computer-changed-\(state)", id: id) { frame in (frame["thread_id"], frame["channel_id"]) = (ThreadPaneTests.turn, ThreadPaneTests.agents) }
+    }
+
+    /// A `computer.changed` at `id` telling the asking thread's computer `state` since `since`.
+    static func told(_ state: String, since: String, id: Int) throws -> [UInt8] {
+        try Wire.frame("computer-changed-running", id: id) { frame in
+            (frame["thread_id"], frame["channel_id"]) = (ThreadPaneTests.asking, ThreadPaneTests.agents)
+            frame["object"] = ["kind": "workspace", "state": state, "since": since, "template_version": "v4"]
+        }
+    }
+
+    /// The asking thread's terminal, attached, whose connection is cut while its computer is told `state`: it waits to try again.
+    static func cut(told state: String, _ bench: Bench, _ door: FakeRunnerDoor, _ stream: StreamDesk.Opened) async throws -> ThreadTerminal {
+        let terminal = try await attached(bench, door)
+        stream.write(try told(state, since: "2026-11-27T11:00:00.000Z", id: 24))
+        try #require(await RunnerTabTests.until { bench.store.thread?.computer.state == .known(ChannelThread.Computer.State(rawValue: state) ?? .none) })
+        door.cut("app-new")
+        try #require(await RunnerTabTests.until { terminal.pane?.status.offers == ["Reconnect Now"] }, "the pane says \(terminal.pane?.status.says ?? "nothing")")
+        return terminal
+    }
+
     static func requests(_ bench: Bench) -> [String] {
         bench.desk.requests.withLock { $0 }
     }
@@ -133,7 +172,8 @@ import Testing
         #expect(door.sessions == [session], "closing the thread ended its session")
     }
 
-    /// A ticket the thread refuses opens nothing and says why, with Try Again, which asks again.
+    /// A ticket the thread refuses opens nothing and says why, with Try Again, which asks again: a press for the terminal, which
+    /// keeps the keys for it, held by no view while it is asked.
     @Test func aRefusedTicketOpensNothingAndSaysWhyWithTryAgain() async throws {
         let (bench, _, _, _) = try await Self.opened()
         try Self.press(bench, .terminal)
@@ -143,7 +183,9 @@ import Testing
         #expect(terminal.pane == nil && terminal.saidTitle == "Sail can’t open this thread’s terminal")
         let again = try #require(terminal.said?.actions.first)
         #expect(again.title == ChatWords.tryAgain && Self.requests(bench).filter { $0 == Self.ticket }.count == 1)
+        try #require(bench.window.makeFirstResponder(bench.view.threads.list))
         again.performClick(nil)
+        #expect(!(bench.window.firstResponder is NSView), "Try Again left the keys with \(String(describing: bench.window.firstResponder))")
         try await bench.asked(Self.ticket).answer(HTTPResponse(status: 502, headers: [:], body: Data()))
         #expect(Self.requests(bench).filter { $0 == Self.ticket }.count == 2 && !Self.requests(bench).contains { $0.hasPrefix("POST /v1/terminal") })
     }
@@ -161,39 +203,101 @@ import Testing
         #expect(opened.places.isEmpty)
     }
 
-    /// A thread with no computer has its header's Terminal and Files off, each saying why; pressed, or asked for as View ▸ Show
-    /// Terminal and Show Files ask, they open nothing and ask nothing.
-    @Test func aThreadWithNoComputerOpensNeitherAndAsksNothing() async throws {
+    /// A thread with no computer yet is no dead end: its header's Terminal and Files are on, saying nothing on hover, and pressed, or
+    /// asked for as View ▸ Show Terminal and Show Files ask, they open beside the conversation, each saying there is no computer yet
+    /// and offering Start Computer, and ask nothing; pressed again, the pane closes.
+    @Test func aThreadWithNoComputerOpensBothSayingSoAndAsksNothing() async throws {
         let (bench, _, _, _) = try await Self.opened()
-        bench.view.threads.list.choose(ThreadPaneTests.turn)
-        try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)").answer(try Wire.answer("thread-turn-open", seq: 23) { $0["computer"] = ["kind": "none", "state": "none"] })
-        try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)/messages?limit=50").answer(try Wire.answer("thread-messages-turn", seq: 23, ThreadPaneTests.turnOpen))
-        await bench.until { bench.store.thread?.id == ThreadPaneTests.turn && bench.view.pane.header != nil }
+        try await Self.turn(bench, computer: ["kind": "none", "state": "none"])
         let before = Self.requests(bench).count, pane = bench.view.pane, header = try #require(pane.header)
-        #expect(header.off == .noComputer && header.openers.map { "\($0.button.isEnabled) \($0.button.why ?? "")" } == ["false Terminal: no computer yet", "false Files: no computer yet"])
+        #expect(header.off == nil && header.openers.map { "\($0.button.isEnabled) \($0.button.why ?? "")" } == ["true ", "true "])
+        #expect(pane.offers(.terminal) == (true, false, nil) && pane.offers(.files) == (true, false, nil))
         try Self.press(bench, .terminal)
+        #expect(try pane.part == .terminal && pane.stated == ThreadWords.noComputer && Self.offered(bench).title == ThreadWords.startComputer)
+        try Self.tab(bench, .files)
+        #expect(try pane.part == .files && pane.stated == ThreadWords.noComputer && Self.offered(bench).title == ThreadWords.startComputer)
+        #expect(pane.toggle(.files) && pane.part == .conversation && pane.sideHeader == nil && pane.stated == nil)
+        #expect(pane.toggle(.terminal) && pane.part == .terminal && pane.offers(.terminal) == (true, true, nil))
+        #expect(pane.computer?.terminal == nil && Self.requests(bench).count == before)
+    }
+
+    /// A thread with no computer says so in Terminal and Files and asks nothing, offering Start Computer, which starts it: busy from
+    /// the press and while the computer starts, which makes no terminal; its Terminal asks its ticket once it runs, and takes the
+    /// keys, which the press in it kept for it.
+    @Test func aThreadWithNoComputerOffersStartComputerAndItsTerminalOpensOnceItRuns() async throws {
+        let (bench, door, stream, _) = try await Self.opened()
+        try await Self.turn(bench, computer: ["kind": "none", "state": "none"])
+        let before = Self.requests(bench).count
         try Self.press(bench, .files)
-        #expect(!pane.toggle(.terminal) && !pane.toggle(.files))
-        #expect(pane.offers(.terminal) == (false, false, "Terminal: no computer yet") && pane.offers(.files) == (false, false, "Files: no computer yet"))
-        #expect(pane.part == .conversation && pane.sideHeader == nil && pane.computer == nil && pane.stated == nil && Self.requests(bench).count == before)
+        #expect(try bench.view.pane.stated == ThreadWords.noComputer && Self.offered(bench).title == ThreadWords.startComputer)
+        try Self.tab(bench, .terminal)
+        #expect(bench.view.pane.stated == ThreadWords.noComputer && bench.view.pane.computer == nil && Self.requests(bench).count == before)
+        try #require(bench.window.makeFirstResponder(bench.view.threads.list))
+        try Self.offered(bench).performClick(nil)
+        let asked = try await bench.asked(Self.start)
+        #expect(try Self.offered(bench).busyWord == ThreadWords.startingWord)
+        asked.answer(try Wire.answer("thread-computer-start", seq: 24))
+        await bench.until { bench.view.pane.stated == ThreadWords.startingComputer }
+        #expect(try bench.view.pane.computer?.terminal == nil && Self.offered(bench).busyWord == ThreadWords.startingWord)
+        stream.write(try Self.changed("running", id: 25))
+        Self.answer(try await bench.asked(Self.turnTicket), at: door)
+        let terminal = try #require(bench.view.pane.computer?.terminal)
+        #expect(bench.view.pane.stated == nil && Self.requests(bench).count - before == 2)
+        #expect(await RunnerTabTests.until { terminal.pane?.attachedOnce == true }, "the door holds \(door.sessions)")
+        #expect(bench.window.firstResponder === terminal.pane?.terminal, "the keys went to \(String(describing: bench.window.firstResponder))")
+    }
+
+    /// A computer that failed says so to its owner with why, read once, and Try Again, which starts it again; a refusal of that start
+    /// is said in the server's words in place of why, and Try Again stays.
+    @Test func aFailedComputerSaysWhyAndTryAgainSaysARefusalInTheServersWords() async throws {
+        let (bench, _, _, _) = try await Self.opened()
+        try await Self.turn(bench, computer: ["kind": "workspace", "state": "failed", "since": "2026-11-27T09:00:00.000Z"])
+        try await bench.asked(Self.turnComputer).answer(try Wire.answer("thread-computer-failed", seq: 23))
+        try Self.press(bench, .terminal)
+        let why = "Incus could not clone the channel's template: the storage pool is full."
+        await bench.until { bench.view.pane.state?.body.stringValue == why }
+        #expect(try bench.view.pane.stated == ThreadWords.couldNotStart && Self.offered(bench).title == ThreadWords.tryAgain)
+        try Self.offered(bench).performClick(nil)
+        try await bench.asked(Self.start).answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
+        await bench.until { bench.view.pane.state?.body.stringValue == "You have 4 computers running: “Build check”, “Build check”, “Build check” and 1 more. Stop one in Workspaces first." }
+        #expect(try bench.view.pane.stated == ThreadWords.couldNotStart && Self.offered(bench).title == ThreadWords.tryAgain && Self.offered(bench).busyWord == nil)
+        #expect(Self.requests(bench).filter { $0 == Self.turnComputer }.count == 1 && !Self.requests(bench).contains(Self.turnTicket))
+    }
+
+    /// A stopped computer's Files offer Start Computer; its Terminal asks its ticket, which starts it, and stays while it starts.
+    @Test func aStoppedComputersFilesOfferStartComputerAndItsTerminalStaysWhileItStarts() async throws {
+        let (bench, door, stream, _) = try await Self.opened()
+        try await Self.turn(bench, computer: ["kind": "workspace", "state": "stopped"])
+        try Self.press(bench, .files)
+        #expect(try bench.view.pane.stated == ThreadWords.computerStopped && Self.offered(bench).title == ThreadWords.startComputer)
+        try Self.tab(bench, .terminal)
+        Self.answer(try await bench.asked(Self.turnTicket), at: door)
+        let terminal = try #require(bench.view.pane.computer?.terminal)
+        stream.write(try Self.changed("starting", id: 24))
+        await bench.until { bench.store.thread?.computer.state == .known(.starting) }
+        #expect(bench.view.pane.computer?.terminal === terminal && bench.view.pane.stated == nil && !terminal.isHidden)
+        try Self.tab(bench, .files)
+        #expect(bench.view.pane.stated == ThreadWords.startingComputer && terminal.isHidden)
     }
 
     /// Someone who does not own the thread gets no Terminal or Files, though the thread names its computer, and asks nothing for it.
     @Test func aNonOwnerHasNoPartsAndAsksNoTicket() async throws {
         let (bench, _, _, _) = try await Self.opened(as: ThreadPaneTests.bob)
         let screen = try #require(bench.store.threadScreen(now: ChannelsViewTests.now))
-        #expect(bench.store.thread?.computer.kind == .known(.workspace) && !screen.computer && bench.view.pane.header?.openers.isEmpty == true)
+        #expect(bench.store.thread?.computer.kind == .known(.workspace) && screen.computer == nil && bench.view.pane.header?.openers.isEmpty == true)
         #expect(!bench.view.pane.toggle(.terminal) && bench.view.pane.offers(.files) == (false, false, nil) && bench.view.pane.part == .conversation)
         #expect(!Self.requests(bench).contains { $0.hasSuffix("/terminal:ticket") || $0.hasSuffix("/computer") || $0.contains("/terminal/") })
     }
 
-    /// Once the store no longer asks (stopped, signed out) the thread's terminal is ended, its open place says there is no computer
-    /// to reach, and asks nothing; closed, it cannot be opened again while Sail is not connected, and asks nothing.
+    /// Once the store no longer asks (stopped, signed out) the thread's terminal is ended, its open place says Sail is not connected,
+    /// never that there is no computer, though its computer runs, and asks nothing; closed, it cannot be opened again while Sail is
+    /// not connected, and asks nothing.
     @Test func aStoreThatNoLongerAsksEndsTheTerminalAndAsksNothingMore() async throws {
         let (bench, door, _, _) = try await Self.opened()
         let terminal = try await Self.attached(bench, door)
         bench.store.stop()
-        #expect(bench.view.pane.computer == nil && terminal.superview == nil && bench.view.pane.stated == ThreadWords.noComputer)
+        #expect(bench.store.thread?.computer.state == .known(.running) && bench.view.pane.computer == nil && terminal.superview == nil)
+        #expect(bench.view.pane.stated == ThreadWords.notConnected(.terminal, nil) && bench.view.pane.stateAction == nil, "it says \(bench.view.pane.stated ?? "nothing")")
         let before = Self.requests(bench).count
         try Self.close(bench)
         try Self.press(bench, .terminal)
@@ -318,14 +422,16 @@ import Testing
         #expect(pane.inPlace && pane.banner == nil, "Files took the conversation's place with its banner still over it")
     }
 
-    /// A terminal that lost its connection waits; the Mac reaching its network again has it ask the thread at once for a ticket
-    /// to the session it holds, by the thread alone.
+    /// A terminal that lost its connection waits; the Mac reaching its network again has it read the thread's computer, which the
+    /// store held running but may have heard of before the wake, and, running, ask the thread at once for a ticket to the session it
+    /// holds, by the thread alone: two requests after a wake.
     @Test func reachingAgainHasAWaitingTerminalAskTheThreadForItsSession() async throws {
         let (bench, door, _, _) = try await Self.opened()
         let terminal = try await Self.attached(bench, door)
         door.cut("app-new")
         #expect(await RunnerTabTests.until { terminal.pane?.status.offers == ["Reconnect Now"] }, "the pane says \(terminal.pane?.status.says ?? "nothing")")
         bench.view.pane.reached()
+        try await bench.asked(Self.computer).answer(try Wire.answer("thread-computer", seq: 23))
         let again = try await bench.asked(Self.ticket)
         #expect(String(decoding: again.request.body ?? Data(), as: UTF8.self) == #"{"session":"app-new"}"#)
         Self.answer(again, at: door, attach: "app-new")
@@ -460,13 +566,13 @@ import Testing
         #expect(side.frame.minY == ThreadHeaderMeasure.height && terminal.frame.minY == 2 * ThreadHeaderMeasure.height)
     }
 
-    /// The pane's tabs open nothing the header's buttons would not: once the thread has no computer, Terminal's tab leaves Files
-    /// where they are, and the tab chosen says so; the pane still closes.
+    /// The pane's tabs open nothing the header's buttons would not: once they are off (Sail not connected), Terminal's tab leaves
+    /// Files where they are, and the tab chosen says so; the pane still closes.
     @Test func theTabsOpenNothingTheButtonsWouldNot() async throws {
         let (bench, _, _, _) = try await Self.opened(width: Self.wide)
         let pane = bench.view.pane
         try Self.press(bench, .files)
-        pane.header?.off = .noComputer
+        pane.header?.off = .notConnected(nil)
         try Self.tab(bench, .terminal)
         #expect(pane.part == .files && pane.sideHeader?.tabs.chosen == .files && pane.computer?.terminal == nil)
         try Self.close(bench)
@@ -516,8 +622,8 @@ import Testing
         #expect(bench.window.firstResponder === terminal.pane?.terminal)
     }
 
-    /// A terminal made again with no one asking for it (Open Again on its ended session, the pane left open) takes no keys the
-    /// person gave the composer beside it.
+    /// A terminal made again by Open Again on its ended session, a press that keeps the keys for it, takes none the person gave the
+    /// composer beside it while its ticket was asked.
     @Test func aTerminalMadeAgainTakesNoKeysHeldElsewhere() async throws {
         let (bench, door, _, _) = try await Self.opened(width: Self.wide)
         let pane = bench.view.pane, field = pane.composer.field
@@ -622,5 +728,352 @@ import Testing
         try Self.close(bench)
         view.layoutSubtreeIfNeeded()
         #expect(near(view.threads.frame.width, ChannelsView.threadsWidth.standard) && pane.part == .conversation)
+    }
+
+    /// A terminal whose computer the store tells stopped (an idle stop, a sleep) asks no ticket when the Mac wakes, which would
+    /// start it: Terminal says the computer is stopped with Start Computer, the terminal hidden. Pressed, the start alone is asked,
+    /// and once the computer is told running the terminal asks for its session and takes the keys, which the press asked for.
+    @Test func aTerminalWhoseComputerStoppedAsksNoTicketOnWakeAndStartComputerReconnectsIt() async throws {
+        let (bench, door, stream, _) = try await Self.opened()
+        let terminal = try await Self.cut(told: "stopped", bench, door, stream)
+        let before = Self.requests(bench)
+        #expect(bench.view.pane.stated == ThreadWords.computerStopped && terminal.isHidden)
+        #expect(try Self.offered(bench).title == ThreadWords.startComputer && bench.view.pane.state?.body.stringValue == ThreadWords.computerStoppedTerminalBody)
+        bench.view.pane.reached()
+        #expect(await RunnerTabTests.until { terminal.watch.waits }, "the reconnect asked \(Self.requests(bench).dropFirst(before.count))")
+        #expect(Self.requests(bench) == before)
+        let list = bench.view.threads.list
+        try #require(bench.window.makeFirstResponder(list))
+        try Self.offered(bench).performClick(nil)
+        let start = "POST /v1/threads/\(ThreadPaneTests.asking)/computer:start"
+        try await bench.asked(start).answer(try Wire.answer("thread-computer-start", seq: 25) { body in
+            body["thread_id"] = ThreadPaneTests.asking
+            body["computer"] = ["kind": "workspace", "state": "starting", "since": "2026-11-27T12:00:00.000Z"]
+        })
+        stream.write(try Self.told("running", since: "2026-11-27T12:01:00.000Z", id: 26))
+        let again = try await bench.asked(Self.ticket)
+        #expect(String(decoding: again.request.body ?? Data(), as: UTF8.self) == #"{"session":"app-new"}"#)
+        Self.answer(again, at: door, attach: "app-new")
+        #expect(await RunnerTabTests.until { terminal.pane?.attaches == 2 }, "attached \(terminal.pane?.attaches ?? 0) times")
+        #expect(Array(Self.requests(bench).dropFirst(before.count)) == [start, Self.ticket], "a computer told running is read again")
+        #expect(bench.view.pane.stated == nil && !terminal.isHidden && bench.window.firstResponder === terminal.pane?.terminal)
+    }
+
+    /// A reconnect while the computer starts asks no ticket, which the server refuses while it starts: it waits for the computer to
+    /// be told running, and then asks for its session once, at once.
+    @Test func aTerminalWaitsForItsStartingComputerToRunBeforeAskingAgain() async throws {
+        let (bench, door, stream, _) = try await Self.opened()
+        let terminal = try await Self.cut(told: "starting", bench, door, stream)
+        let before = Self.requests(bench)
+        bench.view.pane.reached()
+        #expect(await RunnerTabTests.until { terminal.watch.waits }, "the reconnect asked \(Self.requests(bench).dropFirst(before.count))")
+        #expect(Self.requests(bench) == before)
+        stream.write(try Self.told("running", since: "2026-11-27T11:01:00.000Z", id: 25))
+        Self.answer(try await bench.asked(Self.ticket), at: door, attach: "app-new")
+        #expect(await RunnerTabTests.until { terminal.pane?.attaches == 2 }, "attached \(terminal.pane?.attaches ?? 0) times")
+        #expect(Array(Self.requests(bench).dropFirst(before.count)) == [Self.ticket])
+    }
+
+    /// The store's word may be stale after a wake: a computer held running is read before the reconnect the wake rings asks a ticket,
+    /// and one read stopped asks none; the stream telling it running later than that read has the terminal ask for its session, read no more.
+    @Test func aComputerHeldRunningIsReadBeforeAReconnectAndOneReadStoppedAsksNoTicket() async throws {
+        let (bench, door, stream, _) = try await Self.opened()
+        let terminal = try await Self.attached(bench, door)
+        door.cut("app-new")
+        try #require(await RunnerTabTests.until { terminal.pane?.status.offers == ["Reconnect Now"] }, "the pane says \(terminal.pane?.status.says ?? "nothing")")
+        let before = Self.requests(bench)
+        bench.view.pane.reached()
+        try await bench.asked(Self.computer).answer(try Wire.answer("thread-computer", seq: 23) { body in
+            (body["state"], body["since"]) = ("stopped", "2026-11-27T11:00:00.000Z")
+        })
+        #expect(await RunnerTabTests.until { terminal.watch.waits }, "the reconnect asked \(Self.requests(bench).dropFirst(before.count))")
+        #expect(Self.requests(bench).dropFirst(before.count) == [Self.computer])
+        stream.write(try Self.told("running", since: "2026-11-27T10:00:00.000Z", id: 24))
+        await bench.until { bench.store.thread?.computer.since == ISO8601DateFormatter().date(from: "2026-11-27T10:00:00Z") }
+        #expect(terminal.watch.waits, "a running told no later than the read ended the wait")
+        stream.write(try Self.told("running", since: "2026-11-27T12:00:00.000Z", id: 25))
+        Self.answer(try await bench.asked(Self.ticket), at: door, attach: "app-new")
+        #expect(await RunnerTabTests.until { terminal.pane?.attaches == 2 }, "attached \(terminal.pane?.attaches ?? 0) times")
+        #expect(Array(Self.requests(bench).dropFirst(before.count)) == [Self.computer, Self.ticket])
+    }
+
+    /// A computer told stopped while Terminal is shown with no terminal made in it (it had failed) makes none and asks no ticket,
+    /// which would start it: Terminal says it is stopped and offers Start Computer.
+    @Test func aComputerToldStoppedMakesNoTerminalWithoutAPress() async throws {
+        let (bench, _, stream, _) = try await Self.opened()
+        try await Self.turn(bench, computer: ["kind": "workspace", "state": "failed", "since": "2026-11-27T09:00:00.000Z"])
+        try await bench.asked(Self.turnComputer).answer(try Wire.answer("thread-computer-failed", seq: 23))
+        try Self.press(bench, .terminal)
+        await bench.until { bench.view.pane.stated == ThreadWords.couldNotStart }
+        stream.write(try Wire.frame("computer-changed-running", id: 24) { frame in
+            (frame["thread_id"], frame["channel_id"]) = (ThreadPaneTests.turn, ThreadPaneTests.agents)
+            frame["object"] = ["kind": "workspace", "state": "stopped", "since": "2026-11-27T11:00:00.000Z"]
+        })
+        await bench.until { bench.store.thread?.computer.state == .known(.stopped) }
+        #expect(bench.view.pane.stated == ThreadWords.computerStopped && bench.view.pane.computer?.terminal == nil)
+        #expect(try Self.offered(bench).title == ThreadWords.startComputer && !Self.requests(bench).contains(Self.turnTicket))
+    }
+
+    /// A terminal the pane makes because the computer was told running, Terminal chosen before it had one, takes no keys from
+    /// where the person left them.
+    @Test func aTerminalMadeWhenTheComputerRunsTakesNoKeys() async throws {
+        let (bench, door, stream, _) = try await Self.opened()
+        try await Self.turn(bench, computer: ["kind": "none", "state": "none"])
+        try Self.press(bench, .terminal)
+        #expect(bench.view.pane.stated == ThreadWords.noComputer)
+        let list = bench.view.threads.list
+        try #require(bench.window.makeFirstResponder(list))
+        stream.write(try Self.changed("starting", id: 24))
+        stream.write(try Self.changed("running", id: 25))
+        Self.answer(try await bench.asked(Self.turnTicket), at: door)
+        let terminal = try #require(bench.view.pane.computer?.terminal)
+        #expect(await RunnerTabTests.until { terminal.pane?.attachedOnce == true }, "the door holds \(door.sessions)")
+        #expect(bench.window.firstResponder === list, "the keys went to \(String(describing: bench.window.firstResponder))")
+    }
+
+    /// A reconnect while the store's stream has been live with no gap, and the Mac has not woken, takes the store's running computer
+    /// as the server's word and asks its ticket alone: one request (WIRE.md section 4e).
+    @Test func aReconnectOnALiveStreamAsksItsTicketAlone() async throws {
+        let (bench, door, _, _) = try await Self.opened()
+        let terminal = try await Self.attached(bench, door), pane = try #require(terminal.pane)
+        door.cut("app-new")
+        try #require(await RunnerTabTests.until { pane.status.offers == ["Reconnect Now"] }, "the pane says \(pane.status.says)")
+        let before = Self.requests(bench)
+        #expect(bench.store.liveWithoutGap && pane.press("Reconnect Now"))
+        Self.answer(try await bench.asked(Self.ticket), at: door, attach: "app-new")
+        #expect(await RunnerTabTests.until { pane.attaches == 2 }, "attached \(pane.attaches) times")
+        #expect(Array(Self.requests(bench).dropFirst(before.count)) == [Self.ticket])
+    }
+
+    /// A reconnect after a gap in the store's stream (it ended and waits to reconnect) reads the computer the store held running
+    /// before it asks its ticket: two requests.
+    @Test func aReconnectAfterAGapInTheStreamReadsTheComputerFirst() async throws {
+        let (bench, door, stream, _) = try await Self.opened()
+        let terminal = try await Self.attached(bench, door), pane = try #require(terminal.pane)
+        door.cut("app-new")
+        try #require(await RunnerTabTests.until { pane.status.offers == ["Reconnect Now"] }, "the pane says \(pane.status.says)")
+        stream.writer.finish()
+        await bench.until { bench.store.connection == .reconnecting }
+        let before = Self.requests(bench)
+        #expect(!bench.store.liveWithoutGap && pane.press("Reconnect Now"))
+        try await bench.asked(Self.computer).answer(try Wire.answer("thread-computer", seq: 23))
+        Self.answer(try await bench.asked(Self.ticket), at: door, attach: "app-new")
+        #expect(await RunnerTabTests.until { pane.attaches == 2 }, "attached \(pane.attaches) times")
+        #expect(Array(Self.requests(bench).dropFirst(before.count)) == [Self.computer, Self.ticket])
+    }
+
+    /// Terminal chosen again on a computer that stopped under the terminal made in it (an idle stop while the Mac slept) starts it,
+    /// a press as choosing it on a stopped computer with no terminal is: the start is asked, Terminal shows its terminal through the
+    /// start and gives it the keys; told running, the terminal asks for its session, on the live stream with no read first.
+    @Test func choosingTerminalAgainOnAComputerThatStoppedStartsIt() async throws {
+        let (bench, door, stream, _) = try await Self.opened()
+        let terminal = try await Self.cut(told: "stopped", bench, door, stream)
+        try Self.close(bench)
+        let before = Self.requests(bench), list = bench.view.threads.list
+        try #require(bench.window.makeFirstResponder(list))
+        try Self.press(bench, .terminal)
+        try #require(bench.view.pane.stated == nil && !terminal.isHidden, "Terminal says \(bench.view.pane.stated ?? "nothing")")
+        #expect(bench.window.firstResponder === terminal.pane?.terminal, "the keys went to \(String(describing: bench.window.firstResponder))")
+        let start = "POST /v1/threads/\(ThreadPaneTests.asking)/computer:start"
+        try await bench.asked(start).answer(try Wire.answer("thread-computer-start", seq: 25) { body in
+            body["thread_id"] = ThreadPaneTests.asking
+            body["computer"] = ["kind": "workspace", "state": "starting", "since": "2026-11-27T12:00:00.000Z"]
+        })
+        await bench.until { bench.store.thread?.computer.state == .known(.starting) }
+        #expect(bench.view.pane.stated == nil && !terminal.isHidden)
+        stream.write(try Self.told("running", since: "2026-11-27T12:01:00.000Z", id: 26))
+        Self.answer(try await bench.asked(Self.ticket), at: door, attach: "app-new")
+        #expect(await RunnerTabTests.until { terminal.pane?.attaches == 2 }, "attached \(terminal.pane?.attaches ?? 0) times")
+        #expect(Array(Self.requests(bench).dropFirst(before.count)) == [start, Self.ticket])
+    }
+
+    /// Start Computer pressed in Terminal keeps the keys for the terminal to come, on no view; the start refused (over the cap),
+    /// none comes, and the keys go to the composer.
+    @Test func keysKeptForATerminalWhoseStartIsRefusedGoToTheComposer() async throws {
+        let (bench, _, _, _) = try await Self.opened(width: Self.wide)
+        try await Self.turn(bench, computer: ["kind": "none", "state": "none"])
+        try Self.press(bench, .terminal)
+        try #require(bench.view.pane.stated == ThreadWords.noComputer && !bench.view.pane.inPlace)
+        try Self.offered(bench).performClick(nil)
+        #expect(!(bench.window.firstResponder is NSView), "Start Computer left the keys with \(String(describing: bench.window.firstResponder))")
+        try await bench.asked(Self.start).answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
+        await bench.until { bench.view.pane.state?.body.stringValue.hasPrefix("You have 4 computers running") == true }
+        #expect(KeyHolder.isFirst(bench.view.pane.composer.field), "the keys are with \(String(describing: bench.window.firstResponder))")
+    }
+
+    /// Terminal chosen while the computer starts keeps the keys for the terminal to come, on no view; the start failing, none comes,
+    /// and the keys go to the composer.
+    @Test func keysKeptForATerminalWhoseStartFailsGoToTheComposer() async throws {
+        let (bench, _, stream, _) = try await Self.opened(width: Self.wide)
+        try await Self.turn(bench, computer: ["kind": "workspace", "state": "starting", "since": "2026-11-27T09:00:00.000Z"])
+        try #require(bench.window.makeFirstResponder(bench.view.threads.list))
+        try Self.press(bench, .terminal)
+        try #require(bench.view.pane.stated == ThreadWords.startingComputer && !bench.view.pane.inPlace)
+        #expect(!(bench.window.firstResponder is NSView), "Terminal left the keys with \(String(describing: bench.window.firstResponder))")
+        stream.write(try Self.changed("failed", id: 24))
+        await bench.until { bench.view.pane.stated == ThreadWords.couldNotStart }
+        #expect(KeyHolder.isFirst(bench.view.pane.composer.field), "the keys are with \(String(describing: bench.window.firstResponder))")
+    }
+
+    /// A reconnect waiting in the watch for its computer to run is let go when the thread lets go of its terminal: it asks nothing
+    /// and waits no more.
+    @Test func aReconnectWaitingForItsComputerIsLetGoWhenTheThreadCloses() async throws {
+        let (bench, door, stream, _) = try await Self.opened()
+        let terminal = try await Self.cut(told: "stopped", bench, door, stream)
+        let before = Self.requests(bench)
+        bench.view.pane.reached()
+        try #require(await RunnerTabTests.until { terminal.watch.waits }, "the reconnect never waited")
+        bench.view.pane.clear()
+        #expect(await RunnerTabTests.until { !terminal.watch.waits }, "the wait outlived the terminal")
+        #expect(Self.requests(bench) == before)
+    }
+
+    /// A computer told running to a reconnect waiting for it has that reconnect ask its ticket, and rings no session as well, which
+    /// would have a failure of that ticket ask again at once; told running with no reconnect waiting, it rings one.
+    @Test func aRunningToldToAWaitingReconnectRingsNoSessionAsWell() async throws {
+        let watch = ComputerWatch(current: { true }), client = SailClient(transport: StreamDesk(), token: "tok")
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        watch.tell(ChannelThread.Computer(kind: .known(.workspace), state: .known(.starting), since: at))
+        let waiting = Task { try await watch.runs(ThreadPaneTests.asking, client: client) }
+        try #require(await RunnerTabTests.until { watch.waits }, "the reconnect never waited")
+        let rings = watch.tell(ChannelThread.Computer(kind: .known(.workspace), state: .known(.running), since: at.addingTimeInterval(60)))
+        try await waiting.value
+        #expect(!rings && !watch.waits)
+        watch.tell(ChannelThread.Computer(kind: .known(.workspace), state: .known(.stopped), since: at.addingTimeInterval(120)))
+        #expect(watch.tell(ChannelThread.Computer(kind: .known(.workspace), state: .known(.running), since: at.addingTimeInterval(180))))
+    }
+
+    /// The open thread whose read again failed after a break is held at no cursor and takes no `computer.changed`: though the stream
+    /// is live again, a reconnect reads the computer before it asks its ticket.
+    @Test func aReconnectReadsTheComputerOfAThreadWhoseReadAgainFailed() async throws {
+        let (bench, door, stream, _) = try await Self.opened()
+        let terminal = try await Self.attached(bench, door), pane = try #require(terminal.pane)
+        door.cut("app-new")
+        try #require(await RunnerTabTests.until { pane.status.offers == ["Reconnect Now"] }, "the pane says \(pane.status.says)")
+        try await ThreadPaneTests.failRead(
+            bench, stream, channel: ThreadPaneTests.agents, thread: ThreadPaneTests.asking, page: "channel-threads-ask", members: ("channel-members-agents", "wire-next")
+        )
+        let opened = try #require(await bench.desk.opened.next())
+        opened.write(Wire.hello(), Wire.live(cursor: 7))
+        await bench.until { bench.store.connection == .live }
+        let before = Self.requests(bench)
+        #expect(bench.store.liveWithoutGap && !bench.store.holdsCurrent(thread: ThreadPaneTests.asking) && pane.press("Reconnect Now"))
+        try await bench.asked(Self.computer).answer(try Wire.answer("thread-computer", seq: 23))
+        Self.answer(try await bench.asked(Self.ticket), at: door, attach: "app-new")
+        #expect(await RunnerTabTests.until { pane.attaches == 2 }, "attached \(pane.attaches) times")
+        #expect(Array(Self.requests(bench).dropFirst(before.count)) == [Self.computer, Self.ticket])
+    }
+
+    /// A start refused before the person chose Terminal (Files' Start Computer, over the cap) does not hide the Terminal they then
+    /// chose, whose ticket starts the computer.
+    @Test func aStartRefusedBeforeTerminalWasChosenDoesNotHideIt() async throws {
+        let (bench, _, _, _) = try await Self.opened()
+        try await Self.turn(bench, computer: ["kind": "workspace", "state": "stopped"])
+        try Self.press(bench, .files)
+        try Self.offered(bench).performClick(nil)
+        try await bench.asked(Self.start).answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
+        await bench.until { bench.view.pane.state?.body.stringValue.hasPrefix("You have 4 computers running") == true }
+        try Self.tab(bench, .terminal)
+        _ = try await bench.asked(Self.turnTicket)
+        let terminal = try #require(bench.view.pane.computer?.terminal)
+        bench.view.changed([.thread])
+        #expect(bench.view.pane.stated == nil && !terminal.isHidden, "Terminal says \(bench.view.pane.stated ?? "nothing")")
+    }
+
+    /// Terminal chosen again on a stopped computer gives the keys to its terminal; the start that choice asked refused, the terminal
+    /// hides behind the refusal and the keys it held go to the composer beside it, never to whatever view AppKit picks next.
+    @Test func aRefusedRestartGivesTheTerminalsKeysToTheComposer() async throws {
+        let (bench, door, stream, _) = try await Self.opened(width: Self.wide)
+        let terminal = try await Self.cut(told: "stopped", bench, door, stream)
+        try Self.close(bench)
+        try Self.press(bench, .terminal)
+        try #require(bench.window.firstResponder === terminal.pane?.terminal && !bench.view.pane.inPlace)
+        let start = "POST /v1/threads/\(ThreadPaneTests.asking)/computer:start"
+        try await bench.asked(start).answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
+        await bench.until { bench.view.pane.state?.body.stringValue.hasPrefix("You have 4 computers running") == true }
+        #expect(bench.view.pane.stated == ThreadWords.computerStopped && terminal.isHidden)
+        #expect(KeyHolder.isFirst(bench.view.pane.composer.field), "the keys are with \(String(describing: bench.window.firstResponder))")
+    }
+
+    /// Keys kept for a terminal whose start is refused while the section is hidden go to no view there: the hidden composer takes
+    /// none.
+    @Test func keysKeptWhileTheSectionIsHiddenGoToNoHiddenComposer() async throws {
+        let (bench, _, _, _) = try await Self.opened(width: Self.wide)
+        try await Self.turn(bench, computer: ["kind": "none", "state": "none"])
+        try Self.press(bench, .terminal)
+        try Self.offered(bench).performClick(nil)
+        let asked = try await bench.asked(Self.start)
+        bench.view.isHidden = true
+        asked.answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
+        await bench.until { bench.view.pane.state?.body.stringValue.hasPrefix("You have 4 computers running") == true }
+        #expect(!KeyHolder.isFirst(bench.view.pane.composer.field), "the hidden composer took the keys")
+    }
+
+    /// A wake while the computer is being read is not answered by that read, which began before it: the next reconnect reads again.
+    @Test func aWakeDuringAReadIsAnsweredByTheNextRead() async throws {
+        let desk = StreamDesk(), watch = ComputerWatch(current: { true }), client = SailClient(transport: desk, token: "tok")
+        watch.tell(ChannelThread.Computer(kind: .known(.workspace), state: .known(.running), since: Date(timeIntervalSince1970: 1_800_000_000)))
+        watch.reached()
+        let first = Task { try await watch.runs(ThreadPaneTests.asking, client: client) }
+        let read = try #require(await desk.asked.next())
+        #expect(read.line == Self.computer)
+        watch.reached()
+        read.answer(try Wire.answer("thread-computer", seq: 23))
+        try await first.value
+        let done = Opened()
+        let second = Task {
+            try await watch.runs(ThreadPaneTests.asking, client: client)
+            done.places.append("done")
+        }
+        let asked = { desk.requests.withLock { $0 } }
+        #expect(await RunnerTabTests.until { !done.places.isEmpty || asked().count == 2 })
+        try #require(done.places.isEmpty && asked() == [Self.computer, Self.computer], "the wake during the first read was taken as read: \(asked())")
+        try #require(await desk.asked.next()).answer(try Wire.answer("thread-computer", seq: 23))
+        try await second.value
+    }
+
+    /// Terminal chosen again on a stopped computer whose terminal has no session view (its ticket failed, offering Try Again) starts
+    /// the computer and says it connects, asking no ticket; once the computer is told running it asks its ticket and opens.
+    @Test func aRestartOfATerminalWithNoSessionOpensItOnceItRuns() async throws {
+        let (bench, door, stream, _) = try await Self.opened()
+        try Self.press(bench, .terminal)
+        try await bench.asked(Self.ticket).answer(HTTPResponse(status: 502, headers: [:], body: Data()))
+        let terminal = try #require(bench.view.pane.computer?.terminal)
+        await terminal.asking?.value
+        try #require(terminal.said?.actions.first?.title == ChatWords.tryAgain)
+        stream.write(try Self.told("stopped", since: "2026-11-27T11:00:00.000Z", id: 24))
+        await bench.until { bench.view.pane.stated == ThreadWords.computerStopped }
+        try Self.close(bench)
+        let before = Self.requests(bench)
+        try Self.press(bench, .terminal)
+        let start = "POST /v1/threads/\(ThreadPaneTests.asking)/computer:start"
+        try await bench.asked(start).answer(try Wire.answer("thread-computer-start", seq: 25) { body in
+            body["thread_id"] = ThreadPaneTests.asking
+            body["computer"] = ["kind": "workspace", "state": "starting", "since": "2026-11-27T12:00:00.000Z"]
+        })
+        #expect(terminal.saidTitle == RunnerLine.connecting(to: "this thread’s computer") && terminal.asking == nil)
+        stream.write(try Self.told("running", since: "2026-11-27T12:01:00.000Z", id: 26))
+        Self.answer(try await bench.asked(Self.ticket), at: door)
+        #expect(await RunnerTabTests.until { terminal.pane?.attachedOnce == true }, "the door holds \(door.sessions)")
+        #expect(Array(Self.requests(bench).dropFirst(before.count)) == [start, Self.ticket])
+    }
+
+    /// Try Again on a terminal with no session view while its computer starts asks no ticket, which the server refuses while it
+    /// starts: it says it connects and asks once the computer is told running.
+    @Test func tryAgainWhileTheComputerStartsWaitsForItToRun() async throws {
+        let (bench, door, stream, _) = try await Self.opened()
+        try Self.press(bench, .terminal)
+        try await bench.asked(Self.ticket).answer(HTTPResponse(status: 502, headers: [:], body: Data()))
+        let terminal = try #require(bench.view.pane.computer?.terminal)
+        await terminal.asking?.value
+        stream.write(try Self.told("starting", since: "2026-11-27T11:00:00.000Z", id: 24))
+        await bench.until { bench.store.thread?.computer.state == .known(.starting) }
+        let before = Self.requests(bench)
+        try #require(terminal.said?.actions.first).performClick(nil)
+        #expect(terminal.saidTitle == RunnerLine.connecting(to: "this thread’s computer") && terminal.asking == nil && Self.requests(bench) == before)
+        stream.write(try Self.told("running", since: "2026-11-27T11:01:00.000Z", id: 25))
+        Self.answer(try await bench.asked(Self.ticket), at: door)
+        #expect(await RunnerTabTests.until { terminal.pane?.attachedOnce == true }, "the door holds \(door.sessions)")
+        #expect(Array(Self.requests(bench).dropFirst(before.count)) == [Self.ticket])
     }
 }

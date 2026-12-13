@@ -124,7 +124,7 @@ class WorkspaceRoutesTest {
                 "incus list --format json",
                 "[" + template + "," + trying("Running") + "," + fix + "]")
             .onThrow("incus start acme-fix", new IOException("Error: Failed to start device"))
-            .onOk("sail-left", "changes app\n");
+            .onOk("sail-left", "changes app\0");
     var operations =
         TestControlPlane.on(
             OperationsFactory.create(db, incus, null, SyncScheduler.disabled(), SessionYield.NONE),

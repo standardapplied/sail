@@ -34,7 +34,8 @@ public record HostYaml(
     SyncConfig sync,
     FileLimits limits,
     RetentionConfig retention,
-    ListenConfig listen) {
+    ListenConfig listen,
+    ComputerConfig computers) {
 
   public HostYaml {
     webauthn = webauthn == null ? WebauthnConfig.disabled() : webauthn;
@@ -42,6 +43,7 @@ public record HostYaml(
     limits = limits == null ? FileLimits.defaults() : limits;
     retention = retention == null ? RetentionConfig.none() : retention;
     listen = listen == null ? ListenConfig.none() : listen;
+    computers = computers == null ? ComputerConfig.none() : computers;
   }
 
   public HostYaml(
@@ -70,7 +72,8 @@ public record HostYaml(
         sync,
         FileLimits.defaults(),
         RetentionConfig.none(),
-        ListenConfig.none());
+        ListenConfig.none(),
+        ComputerConfig.none());
   }
 
   /** Constructor without a sync role; leaves the box undeclared in the sync star. */
@@ -179,7 +182,8 @@ public record HostYaml(
         SyncConfig.fromMap((Map<String, Object>) map.get("sync")),
         FileLimits.fromMap((Map<String, Object>) map.get("limits")),
         RetentionConfig.fromMap((Map<String, Object>) map.get("retention")),
-        ListenConfig.fromMap((Map<String, Object>) map.get("listen")));
+        ListenConfig.fromMap((Map<String, Object>) map.get("listen")),
+        ComputerConfig.fromMap((Map<String, Object>) map.get("computers")));
   }
 
   /** This host with its sync block replaced and everything else kept. */
@@ -198,7 +202,8 @@ public record HostYaml(
         sync,
         limits,
         retention,
-        listen);
+        listen,
+        computers);
   }
 
   /** This host with its server IP replaced and everything else kept. */
@@ -217,7 +222,8 @@ public record HostYaml(
         sync,
         limits,
         retention,
-        listen);
+        listen,
+        computers);
   }
 
   /** This host with its passkey settings replaced and everything else kept. */
@@ -236,7 +242,28 @@ public record HostYaml(
         sync,
         limits,
         retention,
-        listen);
+        listen,
+        computers);
+  }
+
+  /** This host with its computers block replaced and everything else kept. */
+  public HostYaml withComputers(ComputerConfig computers) {
+    return new HostYaml(
+        storageBackend,
+        pool,
+        poolSource,
+        bridge,
+        baseProfile,
+        image,
+        incusVersion,
+        serverIp,
+        initializedAt,
+        webauthn,
+        sync,
+        limits,
+        retention,
+        listen,
+        computers);
   }
 
   /** This host with its listen block replaced and everything else kept. */
@@ -255,7 +282,8 @@ public record HostYaml(
         sync,
         limits,
         retention,
-        listen);
+        listen,
+        computers);
   }
 
   public Map<String, Object> toMap() {
@@ -282,6 +310,9 @@ public record HostYaml(
     }
     if (!listen.isEmpty()) {
       map.put("listen", listen.toMap());
+    }
+    if (!computers.isEmpty()) {
+      map.put("computers", computers.toMap());
     }
     return map;
   }

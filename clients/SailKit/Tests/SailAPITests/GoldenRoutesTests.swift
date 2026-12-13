@@ -51,6 +51,8 @@ let routeCalls: [String: @Sendable (SailClient) async throws -> Void] = [
     "workspaces-three": { _ = try await $0.send(.workspaces(project: "harbor")) },
     "workspaces-none": { _ = try await $0.send(.workspaces(project: "harbor")) },
     "workspaces-made": { _ = try await $0.send(.workspaces(project: "harbor")) },
+    "workspaces-thread": { _ = try await $0.send(.workspaces(project: "harbor")) },
+    "workspaces-thread-other": { _ = try await $0.send(.workspaces(project: "harbor")) },
     "refusal-read-only-credential-workspace": { _ = try await $0.send(.createWorkspace("new", project: "harbor")) },
     "refusal-conflict-workspace-exists": { _ = try await $0.send(.createWorkspace("dock", project: "harbor")) },
     "refusal-forbidden-not-assignee": { _ = try await $0.send(.startWorkspace("dock", project: "harbor")) },
@@ -364,6 +366,24 @@ func answer<Response>(
             WorkspaceRow(name: "main", instance: "harbor", state: .known(.notCreated), owner: nil),
             WorkspaceRow(name: "dock", instance: "harbor-dock", state: .known(.running), owner: "uday"),
         ]))
+    }
+
+    /// Ruling 15: a thread's computer is listed with its thread's title, which a person reads in
+    /// place of its name; the project's container and an ordinary workspace carry none, and a row
+    /// of an older server, which omits it, reads as none (``theWorkspacesOfAProjectAreReadAsListed``).
+    @Test func aThreadsComputerIsListedWithItsThreadsTitle() throws {
+        let listed = try Endpoint.workspaces(project: "harbor").decode(response(try Exchange("workspaces-thread")))
+        #expect(listed.workspaces.map(\.name) == ["main", "dock", "t-00000009"])
+        #expect(listed.workspaces.map(\.title) == [nil, nil, "Build check"])
+        #expect(listed.workspaces.map { $0.title(for: "uday") } == [nil, nil, "Build check"])
+        #expect(listed.workspaces.map { $0.title(for: "dana") } == [nil, nil, nil], "a title was read by someone not its owner")
+    }
+
+    /// Ruling 15: the same thread's computer listed for someone else carries no title.
+    @Test func someoneElsesThreadsComputerIsListedWithNoTitle() throws {
+        let listed = try Endpoint.workspaces(project: "harbor").decode(response(try Exchange("workspaces-thread-other")))
+        #expect(listed.workspaces.map(\.name) == ["main", "dock", "t-00000009"])
+        #expect(listed.workspaces.map(\.title) == [nil, nil, nil] && listed.workspaces.last?.owner == "uday")
     }
 
     /// A workspace's terminal sessions as the runner's host lists them for the caller, newest first:

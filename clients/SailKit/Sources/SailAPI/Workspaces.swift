@@ -10,18 +10,28 @@ public struct WorkspaceList: Codable, Equatable, Sendable {
     }
 }
 
-/// One workspace: its name, its instance, its state, and its owner while that person is active.
+/// One workspace: its name, its instance, its state, its owner while that person is active, and,
+/// for a thread's own computer alone, its thread's title (ruling 15), which an older server omits.
 public struct WorkspaceRow: Codable, Equatable, Sendable {
     public let name: String
     public let instance: String
     public let state: Open<WorkspaceState>
     public let owner: String?
+    public let title: String?
 
-    public init(name: String, instance: String, state: Open<WorkspaceState>, owner: String?) {
+    public init(name: String, instance: String, state: Open<WorkspaceState>, owner: String?, title: String? = nil) {
         self.name = name
         self.instance = instance
         self.state = state
         self.owner = owner
+        self.title = title
+    }
+
+    /// Its thread's title as `person` may read it: its owner alone (threads rule 1), whatever an
+    /// answer carries for anyone else. A person reads it in place of ``name``; everything that
+    /// addresses it (a route, a session, a ticket, a choice) keeps ``name``.
+    public func title(for person: String) -> String? {
+        owner == person ? title : nil
     }
 }
 

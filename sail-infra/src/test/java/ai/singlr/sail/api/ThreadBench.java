@@ -63,8 +63,11 @@ final class ThreadBench implements AutoCloseable {
   final ChannelStore.Channel acmeChannel;
   final ChannelStore.Channel betaChannel;
 
+  final FakeComputers computers;
+
   private final Clock savedClock;
   private volatile Runnable registeredPass;
+  private volatile Runnable computersPass;
   private volatile boolean passStopped;
 
   /**
@@ -89,15 +92,7 @@ final class ThreadBench implements AutoCloseable {
     this.adaId = chat.fdes.byHandle("ada").orElseThrow().id();
     chat.processes.container().holdsInstance("acme-tom");
     chat.processes.container().holdsInstance("beta-dock");
-    chat.incus.onOk(
-        "incus list --format json",
-        "["
-            + ChatBench.workspace("try", "sam", samId)
-            + ", "
-            + ChatBench.workspace("tom", "tom", tomId)
-            + ", "
-            + ChatBench.workspace("beta", "dock", "sam", samId)
-            + "]");
+    this.computers = BenchComputers.over(chat, samId, tomId);
     this.hub = new StreamHub(StreamHub.Limits.DEFAULT);
     this.stores = MessagingRouter.Stores.open(chat.db, hub, chat.clock);
     this.turnStore = new TurnStore(chat.db, stores.streamLog());
@@ -108,9 +103,14 @@ final class ThreadBench implements AutoCloseable {
             turnStore,
             chat.host.forThreads(),
             executor,
-            ThreadWorkspaces.finder(new BoxInstances(chat.incus)),
+            ThreadWorkspaces.holder(new BoxInstances(chat.incus)),
+            computers.machines(),
             wordsDelay,
             (pass, interval) -> {
+              if (interval.equals(ComputerRules.PASS)) {
+                computersPass = pass;
+                return () -> {};
+              }
               registeredPass = pass;
               passStopped = false;
               return () -> passStopped = true;
@@ -133,12 +133,27 @@ final class ThreadBench implements AutoCloseable {
             turnStore,
             newHost.forThreads(),
             executor,
-            ThreadWorkspaces.finder(new BoxInstances(chat.incus)),
+            ThreadWorkspaces.holder(new BoxInstances(chat.incus)),
+            computers.machines(),
             duration -> {},
             (pass, interval) -> () -> {});
     newHost.logs().setTap(newTurns.tap());
     hub.onPersonEnded(newTurns::settle);
     return new Restarted(newHost, newTurns);
+  }
+
+  /**
+   * Thread {@code threadId} bound to its owner's workspace {@code workspace} of its channel, as the
+   * upgrade to V5 (migration 1018) leaves a thread whose agent ran there before: it shares that
+   * workspace (rule 9).
+   */
+  void share(String threadId, String workspace) {
+    BenchComputers.share(chat.db, threadId, workspace);
+  }
+
+  /** The workspace thread {@code threadId}'s own computer is ({@link ComputerRules#nameOf}). */
+  static String computerOf(String threadId) {
+    return ComputerRules.nameOf(threadId);
   }
 
   ThreadStore.Thread createThread(
@@ -163,6 +178,26 @@ final class ThreadBench implements AutoCloseable {
       turns.posted(created.value().id(), ownerId, false);
     }
     return created.value();
+  }
+
+  /**
+   * As {@link #createThread}, the thread bound before its first turn to its owner's workspace
+   * {@code workspace}, which it shares ({@link #share}): the turn its mention asks for waits until
+   * it is.
+   */
+  ThreadStore.Thread createSharedThread(
+      String ownerId,
+      String channelId,
+      String clientId,
+      String title,
+      String text,
+      List<String> mentions,
+      String workspace) {
+    executor.hold();
+    var thread = createThread(ownerId, channelId, clientId, title, text, mentions);
+    share(thread.id(), workspace);
+    executor.release();
+    return thread;
   }
 
   ThreadMessages.Message post(
@@ -200,6 +235,11 @@ final class ThreadBench implements AutoCloseable {
 
   List<ThreadMessages.Message> messages(String personId, String threadId) {
     return stores.messages().messages(personId, threadId, null, 100).value().messages();
+  }
+
+  /** The computers' lifecycle pass {@link ThreadTurns#start} registered, null before. */
+  Runnable computersPass() {
+    return computersPass;
   }
 
   Runnable registeredPass() {

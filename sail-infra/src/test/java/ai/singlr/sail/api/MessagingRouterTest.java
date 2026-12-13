@@ -820,10 +820,14 @@ class MessagingRouterTest {
   private static final String ANSWER_ASK = "POST /v1/threads/{thread}/messages/{message}:answer";
 
   /**
-   * A thread's computer and its terminal ticket: their cursors are {@code ThreadComputerTest}'s.
+   * A thread's computer, its start and its terminal ticket: their cursors are {@code
+   * ThreadComputerTest}'s and {@code ComputerStartsTest}'s.
    */
   private static final List<String> COMPUTER =
-      List.of("GET /v1/threads/{thread}/computer", "POST /v1/threads/{thread}/terminal:ticket");
+      List.of(
+          "GET /v1/threads/{thread}/computer",
+          "POST /v1/threads/{thread}/computer:start",
+          "POST /v1/threads/{thread}/terminal:ticket");
 
   @Test
   void everyRouteAnswersTheCursorItsAnswerIsTrueAtAndACommandSentAgainTheCurrentOne()

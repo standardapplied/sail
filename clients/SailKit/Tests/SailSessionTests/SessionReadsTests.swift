@@ -231,6 +231,66 @@ let nextThread = "00000000-0000-7000-8000-000000000004"
         #expect(bench.clock.now == .zero)
     }
 
+    /// The stream is live without a gap while it was heard within its silence: each frame heard keeps it so; the silence passed (a
+    /// sleep, which the clock counts) it is not, at once, though the store has yet to take the stream as lost; and not while it
+    /// reconnects.
+    @Test func theStreamIsLiveWithoutAGapOnlyWhileItIsHeard() async throws {
+        let bench = Bench()
+        #expect(!bench.store.liveWithoutGap)
+        let stream = try await bench.launch()
+        #expect(bench.store.liveWithoutGap)
+        #expect(await bench.clock.sleeps.next() == SessionStore.silence)
+        bench.clock.advance(by: SessionStore.silence - .seconds(1))
+        #expect(bench.store.liveWithoutGap)
+        stream.write(try Wire.frame("channel-changed", id: 5))
+        await bench.until { bench.store.cursor == Cursor(5) }
+        bench.clock.advance(by: .seconds(2))
+        #expect(bench.store.liveWithoutGap, "a frame heard did not keep the stream live")
+        bench.clock.advance(by: SessionStore.silence)
+        #expect(bench.store.connection == .live && !bench.store.liveWithoutGap, "a silence past the stream's own was taken as no gap")
+        await bench.until { bench.store.connection == .reconnecting }
+        #expect(!bench.store.liveWithoutGap)
+    }
+
+    /// The open thread whose read again after a break failed is held at no cursor and takes no event, so the store holds no current
+    /// word of it though the stream went live again; another thread it never held current either.
+    @Test func aThreadWhoseReadAgainFailedIsNotHeldCurrent() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        try await bench.open(thread: threadID)
+        #expect(bench.store.holdsCurrent(thread: threadID) && !bench.store.holdsCurrent(thread: elsewhere))
+        try await breakStream(bench, stream)
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 20))
+        try await bench.asked("GET /v1/threads/\(threadID)").reply(.failure(.unreachable("gone")))
+        let opened = try #require(await bench.desk.opened.next())
+        opened.write(Wire.hello(), Wire.live(cursor: 20))
+        await bench.until { bench.store.connection == .live }
+        #expect(bench.store.liveWithoutGap && bench.store.thread != nil && !bench.store.holdsCurrent(thread: threadID))
+    }
+
+    /// A frame skipped as unreadable while the stream stays live is a gap: nothing held is current from then until the stream is
+    /// live again, its reads answered.
+    @Test func aFrameSkippedAsUnreadableIsAGapUntilTheStreamIsLiveAgain() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        try await bench.open(thread: threadID)
+        stream.write(try Wire.frame("computer-changed-running", id: 5) { frame in
+            (frame["thread_id"], frame["channel_id"]) = (threadID, channelID)
+            frame["object"] = ["kind": 7, "state": 7]
+        })
+        stream.write(try Wire.frame("channel-changed", id: 6))
+        await bench.until { bench.store.cursor == Cursor(6) }
+        #expect(bench.store.connection == .live && !bench.store.liveWithoutGap && !bench.store.holdsCurrent(thread: threadID))
+        try await breakStream(bench, stream)
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 20))
+        try await bench.asked("GET /v1/threads/\(threadID)").answer(try Wire.answer("thread", seq: 20))
+        try await bench.asked("GET /v1/threads/\(threadID)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 20))
+        let opened = try #require(await bench.desk.opened.next())
+        opened.write(Wire.hello(), Wire.live(cursor: 20))
+        await bench.until { bench.store.connection == .live }
+        #expect(bench.store.holdsCurrent(thread: threadID))
+    }
+
     /// An agent's words, one frame every 50 ms, say they changed what was said and nothing else.
     @Test func aBurstOfWordsSaysOnlyWhatWasSaid() async throws {
         let bench = Bench()

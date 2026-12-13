@@ -1,0 +1,133 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.api;
+
+import ai.singlr.sail.identity.Actor;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+
+/**
+ * A box's computers for tests of {@link ComputerStarts}, {@link ComputerLifecycle} and the turns
+ * that ask for them: workspaces it holds by place, each running or not, made and started only as
+ * asked, and every call it was asked, with the actor it was asked as. It answers only for what it
+ * holds: a shared place it does not hold is {@link ComputerMaker.Gone}.
+ */
+final class FakeComputers implements ComputerMaker {
+
+  /** One call to make or start a computer: where, for which thread, shared, and as whom. */
+  record BroughtUp(Place place, String threadId, boolean shared, String as) {}
+
+  final Set<String> projects = new HashSet<>(Set.of("acme", "beta"));
+  final Map<Place, Boolean> running = new LinkedHashMap<>();
+  final Set<Place> inUse = new HashSet<>();
+  final Set<Place> kept = new HashSet<>();
+
+  /** Why each place is kept when retired; one not here is deleted. */
+  final Map<Place, Why> holdsWork = new HashMap<>();
+
+  final Map<Place, String> threads = new LinkedHashMap<>();
+  final List<BroughtUp> broughtUp = new ArrayList<>();
+  final List<Place> stopped = new ArrayList<>();
+  final List<Place> retired = new ArrayList<>();
+  volatile Readiness readiness = new Ready("v1");
+  volatile Exception failure;
+  volatile Exception unseen;
+  volatile Runnable onSeen = () -> {};
+  volatile Runnable onHasProject = () -> {};
+
+  private final BiConsumer<Place, String> made;
+  private final Function<String, Optional<Actor>> people;
+
+  /**
+   * {@code made} is told each place it makes and for which thread, so a bench can hold it where
+   * chats look; {@code people} is whom each person acts as ({@link #machines}).
+   */
+  FakeComputers(BiConsumer<Place, String> made, Function<String, Optional<Actor>> people) {
+    this.made = made;
+    this.people = people;
+  }
+
+  FakeComputers() {
+    this((place, thread) -> {}, id -> Optional.empty());
+  }
+
+  /** The box's side of threads' computers: these, each person acting as {@code people} says. */
+  ThreadMachines machines() {
+    return new ThreadMachines(this, people, ComputerRules.RUNNING_CAP);
+  }
+
+  @Override
+  public boolean hasProject(String project) {
+    onHasProject.run();
+    return projects.contains(project);
+  }
+
+  @Override
+  public Readiness readiness(String project) {
+    return readiness;
+  }
+
+  @Override
+  public synchronized String bringUp(Place place, String threadId, String title, boolean shared)
+      throws Exception {
+    broughtUp.add(new BroughtUp(place, threadId, shared, Actor.current().handle()));
+    if (failure != null) {
+      throw failure;
+    }
+    if (running.containsKey(place)) {
+      running.put(place, true);
+      return null;
+    }
+    if (shared) {
+      throw new Gone(place);
+    }
+    running.put(place, true);
+    threads.put(place, threadId);
+    made.accept(place, threadId);
+    return readiness instanceof Ready(var version) ? version : null;
+  }
+
+  @Override
+  public synchronized Seen seen() throws Exception {
+    if (unseen != null) {
+      throw unseen;
+    }
+    var seen = new Seen(running, inUse, kept, threads);
+    onSeen.run();
+    return seen;
+  }
+
+  @Override
+  public synchronized void stop(Place place, String threadId) throws Exception {
+    if (failure != null) {
+      throw failure;
+    }
+    stopped.add(place);
+    running.put(place, false);
+  }
+
+  @Override
+  public synchronized Optional<Kept> retire(Place place, String threadId) {
+    retired.add(place);
+    var why = holdsWork.get(place);
+    if (why != null) {
+      kept.add(place);
+      running.put(place, false);
+      return Optional.of(new Kept(why, "main holds commits origin lacks"));
+    }
+    running.remove(place);
+    kept.remove(place);
+    return Optional.empty();
+  }
+}

@@ -547,7 +547,7 @@ public final class PtySelfTestCommand implements Callable<Integer> {
             "p",
             List.of(
                 new Workspaces.Row(
-                    "w", "p-w", "running", "v1", "2026-11-12", null, "spec", "eng")));
+                    "w", "p-w", "running", "v1", "2026-11-12", null, "spec", "eng", null)));
     return List.of(listing, preview, dry, idle, created, changed, rows);
   }
 }

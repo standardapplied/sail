@@ -6,7 +6,7 @@
 package ai.singlr.sail.store;
 
 /** Raised when a messaging write conflicts with existing state or a reused {@code client_id}. */
-public final class MessagingConflictException extends RuntimeException {
+public class MessagingConflictException extends RuntimeException {
 
   public MessagingConflictException(String message) {
     super(message);

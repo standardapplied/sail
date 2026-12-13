@@ -20,6 +20,7 @@
       "client_id": "th-ask-1",
       "computer": {
         "kind": "workspace",
+        "since": "2026-11-27T09:00:11.000Z",
         "state": "running"
       },
       "created_at": "2026-11-27T09:00:11.000Z",

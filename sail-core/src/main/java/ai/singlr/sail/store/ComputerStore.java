@@ -1,0 +1,536 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.store;
+
+import ai.singlr.sail.common.Strings;
+import java.time.Instant;
+import java.time.InstantSource;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * Each thread's own computer ({@code thread_computers}, V5): at most one a thread, which workspace
+ * of which project it is, its state, and why its last make or start failed, which only its owner is
+ * told. Every change of state is one {@code BEGIN IMMEDIATE} transaction that appends one shared
+ * {@code computer.changed} to the thread's own audience, moving neither {@code last} nor {@code
+ * activity}. Each is a compare-and-set on the state it changes (and the end of a make on its
+ * attempt too), so a start, the turn that asks, the lifecycle's pass and a restart never overwrite
+ * a newer word than their own.
+ */
+public final class ComputerStore {
+
+  /** A computer's state; {@code gone} is told as {@code none}. */
+  public enum State {
+    STARTING("starting"),
+    RUNNING("running"),
+    STOPPED("stopped"),
+    FAILED("failed"),
+    GONE("gone");
+
+    private final String wire;
+
+    State(String wire) {
+      this.wire = wire;
+    }
+
+    public String wire() {
+      return wire;
+    }
+
+    public static Optional<State> of(String wire) {
+      return Arrays.stream(values()).filter(value -> value.wire.equals(wire)).findFirst();
+    }
+
+    /** Whether a start is under way or done: one in either is not started again. */
+    public boolean up() {
+      return this == STARTING || this == RUNNING;
+    }
+  }
+
+  /**
+   * A thread its owner reads for its computer: its channel's name, which is the name of the project
+   * its computer is a workspace of, its computer (null while it never had one) and why its last
+   * make or start failed (null unless it is {@code failed}).
+   */
+  public record Owned(
+      String threadId,
+      String channelName,
+      String ownerId,
+      ThreadStore.Computer computer,
+      String reason) {}
+
+  /**
+   * What {@link #begin} found or did: the thread's computer after it, and whether it began a make
+   * or a start ({@code attempt} that one's number), or found one starting or running already.
+   */
+  public record Begun(ThreadStore.Computer computer, boolean begun, long attempt) {}
+
+  /**
+   * A make or start under way: thread {@code threadId}'s computer, its owner's, attempt n; {@code
+   * title} the thread's, which names a computer it makes in its owner's Workspaces list.
+   */
+  public record Job(
+      String threadId, String ownerId, String title, ThreadStore.Computer computer, long attempt) {}
+
+  /**
+   * A running or stopped computer as the lifecycle decides it: whether its thread's agent has a
+   * turn open and when its last one ended, its task's stage and since when (both null off the
+   * board), and whether its owner still acts in the thread.
+   */
+  public record Tended(
+      String threadId,
+      String ownerId,
+      ThreadStore.Computer computer,
+      boolean turnOpen,
+      Instant lastTurn,
+      Task.Stage stage,
+      Instant stageAt,
+      boolean ownerActs) {}
+
+  /** Refused: {@code running} of the owner's computers of their own are up, the cap or more. */
+  public static final class OverCap extends MessagingConflictException {
+    /** How many of the owner's running computers' threads the refusal names, the rest counted. */
+    static final int NAMED = 3;
+
+    private final long running;
+
+    /**
+     * The owner's refusal, naming the threads whose computers run ({@code titles}, newest first),
+     * their own, so naming them tells them nothing they may not see.
+     */
+    OverCap(long running, List<String> titles) {
+      super(
+          "You have "
+              + computers(running)
+              + " running: "
+              + named(titles, running)
+              + ". Stop one in Workspaces first.");
+      this.running = running;
+    }
+
+    /** {@code count} computers, in words: "1 computer", "4 computers". */
+    public static String computers(long count) {
+      return count + (count == 1 ? " computer" : " computers");
+    }
+
+    private static String named(List<String> titles, long running) {
+      var names =
+          titles.stream()
+              .limit(NAMED)
+              .map(title -> title.isBlank() ? "an untitled thread" : "\u201c" + title + "\u201d")
+              .toList();
+      var more = running - names.size();
+      return more > 0
+          ? String.join(", ", names) + " and " + more + " more"
+          : names.size() == 1
+              ? names.getFirst()
+              : String.join(", ", names.subList(0, names.size() - 1)) + " and " + names.getLast();
+    }
+
+    public long running() {
+      return running;
+    }
+  }
+
+  /** Refused: another thread's computer of the project is named {@code name}. */
+  public static final class NameTaken extends MessagingConflictException {
+    private final String name;
+
+    NameTaken(String name) {
+      super("Another thread's computer is named " + name + ".");
+      this.name = name;
+    }
+
+    public String name() {
+      return name;
+    }
+  }
+
+  /** The computer went since its caller read it, which decided on no new one: read it again. */
+  public static final class Changed extends MessagingConflictException {
+    Changed() {
+      super("This thread's computer changed meanwhile: ask again.");
+    }
+  }
+
+  private record Found(String channelName, String reason, long attempt) {}
+
+  private static final String FOUND_SQL =
+      """
+      SELECT c.name, h.reason, COALESCE(h.attempt, 0)
+      FROM threads t
+      JOIN channels c ON c.id = t.channel_id
+      LEFT JOIN thread_computers h ON h.thread_id = t.id
+      WHERE t.id = ?1""";
+
+  /** How many of person {@code ?1}'s own computers but thread {@code ?2}'s are up. */
+  private static final String UP_SQL =
+      """
+      SELECT COUNT(*)
+      FROM thread_computers h
+      JOIN threads t ON t.id = h.thread_id
+      WHERE t.owner_id = ?1 AND h.thread_id <> ?2 AND h.shared = 0
+        AND h.state IN ('starting', 'running')""";
+
+  /** The titles of person {@code ?1}'s threads but {@code ?2} whose own computers are up. */
+  private static final String UP_TITLES_SQL =
+      """
+      SELECT t.title
+      FROM thread_computers h
+      JOIN threads t ON t.id = h.thread_id
+      WHERE t.owner_id = ?1 AND h.thread_id <> ?2 AND h.shared = 0
+        AND h.state IN ('starting', 'running')
+      ORDER BY h.since DESC, h.thread_id
+      LIMIT ?3""";
+
+  private static final String NAME_TAKEN_SQL =
+      """
+      SELECT 1 FROM thread_computers
+      WHERE project = ?1 AND workspace = ?2 AND shared = 0 AND state <> 'gone'
+        AND thread_id <> ?3""";
+
+  private static final String WAITING_OF_SQL =
+      """
+      SELECT t.id FROM threads t
+      WHERE t.owner_id = ?1 AND t.agent IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM thread_turns u WHERE u.thread_id = t.id AND u.ended_at IS NULL)
+      ORDER BY t.id""";
+
+  private static final String BEGIN_SQL =
+      """
+      INSERT INTO thread_computers
+          (thread_id, project, workspace, state, template_version, reason, shared, since, attempt)
+      VALUES (?1, ?2, ?3, 'starting', ?4, NULL, ?5, ?6, 1)
+      ON CONFLICT (thread_id) DO UPDATE SET
+          project = excluded.project, workspace = excluded.workspace, state = 'starting',
+          template_version = excluded.template_version, reason = NULL, shared = excluded.shared,
+          since = excluded.since, attempt = thread_computers.attempt + 1, kept_told = NULL
+      RETURNING attempt""";
+
+  private static final String ROW_SQL =
+      """
+      SELECT h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
+             t.owner_id, h.attempt, t.title
+      FROM thread_computers h
+      JOIN threads t ON t.id = h.thread_id
+      WHERE h.thread_id = ?1""";
+
+  private static final String MOVE_SQL =
+      """
+      UPDATE thread_computers
+      SET state = ?3, since = ?4, reason = ?5, template_version = COALESCE(?6, template_version),
+          kept_told = CASE WHEN ?3 IN ('starting', 'running') THEN NULL ELSE kept_told END
+      WHERE thread_id = ?1 AND state = ?2 AND (?7 IS NULL OR attempt = ?7)""";
+
+  private static final String KEPT_TOLD_SQL =
+      """
+      UPDATE thread_computers SET kept_told = ?2
+      WHERE thread_id = ?1 AND (kept_told IS NULL OR kept_told <> ?2)""";
+
+  private static final String STARTING_SQL =
+      "SELECT thread_id FROM thread_computers WHERE state = 'starting' ORDER BY thread_id";
+
+  private static final String TENDED_SQL =
+      """
+      SELECT h.thread_id, t.owner_id,
+             h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
+             EXISTS (SELECT 1 FROM thread_turns u
+                     WHERE u.thread_id = h.thread_id AND u.ended_at IS NULL),
+             (SELECT MAX(u.ended_at) FROM thread_turns u WHERE u.thread_id = h.thread_id),
+             k.stage, k.stage_at,
+             %s
+      FROM thread_computers h
+      JOIN threads t ON t.id = h.thread_id
+      LEFT JOIN thread_tasks k ON k.thread_id = h.thread_id
+      WHERE h.state IN ('running', 'stopped') AND (?1 IS NULL OR h.thread_id = ?1)
+      ORDER BY h.thread_id"""
+          .formatted(MessagingAccess.OWNER_ACTS);
+
+  private final Sqlite db;
+  private final StreamLog streamLog;
+  private final MessagingAccess access;
+  private final ThreadMessages messages;
+  private final InstantSource clock;
+
+  public ComputerStore(Sqlite db, StreamLog streamLog, InstantSource clock) {
+    this.db = Objects.requireNonNull(db, "db");
+    this.clock = Objects.requireNonNull(clock, "clock");
+    this.streamLog = Objects.requireNonNull(streamLog, "streamLog");
+    this.access = new MessagingAccess(db);
+    this.messages = new ThreadMessages(db, streamLog);
+  }
+
+  /**
+   * Thread {@code threadId} as its owner {@code personId} reads it for its computer: a thread they
+   * do not see is not found, and anyone else who sees it is refused in {@code notOwner}.
+   */
+  public Positioned<Owned> owned(String personId, String threadId, String notOwner) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireThreadId(threadId);
+    Strings.requireNonBlank(notOwner, "Refusal");
+    return db.read(() -> new Positioned<>(owned(personId, threadId, notOwner, true), position()));
+  }
+
+  /**
+   * Begins making or starting thread {@code threadId}'s computer for its owner {@code personId}:
+   * once more the computer it has, unless it is gone, else a new one of its own, named the first of
+   * {@code names} no other thread's computer of the project holds, a workspace of the project its
+   * channel is named for. One {@link State#up up} already is left as it is, nothing written.
+   * Refused while {@code cap} of the owner's other computers of their own are up, when every name
+   * is held, and ({@link Changed}) when it would make a new one and the caller did not decide on
+   * one ({@code mayMake} false): the computer went since the caller read it.
+   */
+  public Positioned<Begun> begin(
+      String personId, String threadId, List<String> names, int cap, boolean mayMake) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireThreadId(threadId);
+    if (names.isEmpty()) {
+      throw new IllegalArgumentException("A computer needs a name.");
+    }
+    return db.transaction(
+        () -> {
+          var owned =
+              owned(personId, threadId, "Only this thread's owner starts its computer.", false);
+          var held = owned.computer();
+          if (held != null && held.state().up()) {
+            return new Positioned<>(new Begun(held, false, 0L), position());
+          }
+          var again = held != null && held.present();
+          if (!again && !mayMake) {
+            throw new Changed();
+          }
+          var project = again ? held.project() : owned.channelName();
+          var shared = again && held.shared();
+          if (!shared) {
+            requireUnder(owned.ownerId(), threadId, cap);
+          }
+          var name = again ? held.workspace() : free(threadId, project, names);
+          var now = clock.instant();
+          var version = again ? held.templateVersion() : null;
+          var attempt =
+              db.queryOne(
+                      BEGIN_SQL,
+                      row -> row.integer(0),
+                      threadId,
+                      project,
+                      name,
+                      version,
+                      shared ? 1 : 0,
+                      now)
+                  .orElseThrow();
+          var computer =
+              new ThreadStore.Computer(project, name, State.STARTING, version, now, shared);
+          tell(threadId, computer, now);
+          return new Positioned<>(new Begun(computer, true, attempt), position());
+        });
+  }
+
+  /**
+   * The threads of person {@code ownerId} whose agent may have messages waiting for a computer: an
+   * agent, and no turn open. What to wake when one of their computers stops counting to their cap.
+   */
+  public List<String> waitingOf(String ownerId) {
+    MessagingLimits.requirePersonId(ownerId, "Person id");
+    return db.read(() -> db.query(WAITING_OF_SQL, row -> row.text(0), ownerId));
+  }
+
+  /** Thread {@code threadId}'s make or start under way, while its computer is starting. */
+  public Optional<Job> job(String threadId) {
+    MessagingLimits.requireThreadId(threadId);
+    return db.read(
+        () ->
+            db.queryOne(
+                    ROW_SQL,
+                    row ->
+                        new Job(
+                            threadId,
+                            row.text(6),
+                            row.text(8),
+                            ThreadStore.Computer.map(row, 0),
+                            row.integer(7)),
+                    threadId)
+                .filter(job -> job.computer().state() == State.STARTING));
+  }
+
+  /** The threads whose computer is starting: what a restart finds under way and resumes. */
+  public List<String> starting() {
+    return db.read(() -> db.query(STARTING_SQL, row -> row.text(0)));
+  }
+
+  /** Every running or stopped computer, as the lifecycle decides it ({@link Tended}). */
+  public List<Tended> tended() {
+    return db.read(() -> db.query(TENDED_SQL, ComputerStore::mapTended, (Object) null));
+  }
+
+  /**
+   * Thread {@code threadId}'s computer as {@link #tended()} reads it, while it runs or is stopped.
+   */
+  public Optional<Tended> tended(String threadId) {
+    MessagingLimits.requireThreadId(threadId);
+    return db.read(() -> db.queryOne(TENDED_SQL, ComputerStore::mapTended, threadId));
+  }
+
+  /**
+   * Make or start {@code attempt} of thread {@code threadId}'s computer is done: it runs, a clone
+   * of {@code templateVersion} (null keeps the version it had). False, writing nothing, when it is
+   * no longer that attempt's to end.
+   */
+  public boolean ran(String threadId, long attempt, String templateVersion) {
+    return move(threadId, State.STARTING, State.RUNNING, attempt, null, templateVersion, null);
+  }
+
+  /**
+   * Make or start {@code attempt} of thread {@code threadId}'s computer failed for {@code reason},
+   * which only its owner is told: Sail says {@code note} in the thread (null for nothing, as when
+   * it failed so before), then the computer is told {@code failed}. False, writing nothing, when it
+   * is no longer that attempt's to end.
+   */
+  public boolean failed(String threadId, long attempt, String reason, String note) {
+    Strings.requireNonBlank(reason, "Reason");
+    return move(threadId, State.STARTING, State.FAILED, attempt, reason, null, note);
+  }
+
+  /**
+   * Sail says {@code note} in thread {@code threadId}, whose computer is kept, once for the task
+   * stage it reached at {@code stageAt}: recorded with the note in one transaction, so a look
+   * again, or a restart, never says it twice, while a start of the computer, or the thread done
+   * again after it reopened, lets the next keep be said. False, saying nothing, when it was said.
+   */
+  public boolean keptTold(String threadId, Instant stageAt, String note) {
+    MessagingLimits.requireThreadId(threadId);
+    Objects.requireNonNull(stageAt, "stageAt");
+    Strings.requireNonBlank(note, "Note");
+    return db.transaction(
+        () -> {
+          db.execute(KEPT_TOLD_SQL, threadId, stageAt.toEpochMilli());
+          if (db.changes() == 0) {
+            return false;
+          }
+          messages.note(threadId, MessageStore.SAIL_AUTHOR, note);
+          return true;
+        });
+  }
+
+  /**
+   * Thread {@code threadId}'s computer was seen, or made, {@code to} while it was {@code from}: a
+   * stop, a start outside the server, a delete. False, writing nothing, when it is not {@code from}
+   * now.
+   */
+  public boolean moved(String threadId, State from, State to) {
+    Objects.requireNonNull(from, "from");
+    Objects.requireNonNull(to, "to");
+    return move(threadId, from, to, null, null, null, null);
+  }
+
+  private boolean move(
+      String threadId,
+      State from,
+      State to,
+      Long attempt,
+      String reason,
+      String templateVersion,
+      String note) {
+    MessagingLimits.requireThreadId(threadId);
+    return db.transaction(
+        () -> {
+          var now = clock.instant();
+          db.execute(
+              MOVE_SQL,
+              threadId,
+              from.wire(),
+              to.wire(),
+              now,
+              reason == null
+                  ? null
+                  : MessagingLimits.truncateChars(reason, MessagingLimits.AGENT_TEXT_MAX),
+              templateVersion,
+              attempt);
+          if (db.changes() == 0) {
+            return false;
+          }
+          if (note != null) {
+            messages.note(threadId, MessageStore.SAIL_AUTHOR, note);
+          }
+          var computer =
+              db.queryOne(ROW_SQL, row -> ThreadStore.Computer.map(row, 0), threadId).orElseThrow();
+          tell(threadId, computer, now);
+          return true;
+        });
+  }
+
+  private Owned owned(String personId, String threadId, String notOwner, boolean withReason) {
+    var thread = access.requireThread(personId, threadId);
+    if (!thread.ownerId().equals(personId)) {
+      throw new MessagingRefusedException(notOwner);
+    }
+    var found =
+        db.queryOne(FOUND_SQL, row -> new Found(row.text(0), row.text(1), row.integer(2)), threadId)
+            .orElseThrow(MessagingNotFoundException::thread);
+    var computer = thread.computer();
+    var failed = computer != null && computer.state() == State.FAILED;
+    return new Owned(
+        threadId,
+        found.channelName(),
+        thread.ownerId(),
+        computer,
+        withReason && failed ? found.reason() : null);
+  }
+
+  private void requireUnder(String ownerId, String threadId, int cap) {
+    var up = db.queryOne(UP_SQL, row -> row.integer(0), ownerId, threadId).orElse(0L);
+    if (up >= cap) {
+      throw new OverCap(
+          up, db.query(UP_TITLES_SQL, row -> row.text(0), ownerId, threadId, OverCap.NAMED));
+    }
+  }
+
+  private String free(String threadId, String project, List<String> names) {
+    for (var name : names) {
+      if (db.queryOne(NAME_TAKEN_SQL, row -> row.integer(0), project, name, threadId).isEmpty()) {
+        return name;
+      }
+    }
+    throw new NameTaken(names.getLast());
+  }
+
+  private void tell(String threadId, ThreadStore.Computer computer, Instant at) {
+    var audience =
+        db.queryOne(
+                MessagingAccess.THREAD_AUDIENCE_SQL,
+                row ->
+                    StreamLog.Audience.thread(
+                        row.text(0),
+                        threadId,
+                        ThreadStore.Visibility.RESTRICTED.wire().equals(row.text(1))
+                            ? MessagingAccess.parseParticipants(row.text(2))
+                            : null),
+                threadId)
+            .orElseThrow();
+    streamLog.append(
+        audience,
+        StreamLog.EventType.COMPUTER_CHANGED,
+        MessagingObjects.computerObject(computer),
+        at);
+  }
+
+  private long position() {
+    return streamLog.position();
+  }
+
+  private static Tended mapTended(Sqlite.Row row) {
+    return new Tended(
+        row.text(0),
+        row.text(1),
+        ThreadStore.Computer.map(row, 2),
+        row.integer(8) != 0,
+        row.isNull(9) ? null : row.instant(9),
+        row.isNull(10) ? null : Task.Stage.of(row.text(10)).orElseThrow(),
+        row.isNull(11) ? null : row.instant(11),
+        row.integer(12) != 0);
+  }
+}

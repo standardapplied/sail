@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000036/computer:start"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "You have 4 computers running: “Build check”, “Build check”, “Build check” and 1 more. Stop one in Workspaces first."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

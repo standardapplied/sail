@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.Positioned;
@@ -25,7 +26,7 @@ final class TurnRunner {
   private final MessagingRouter.Stores stores;
   private final TurnStore turnStore;
   private final ChatOfThread seam;
-  private final ThreadTurns.WorkspaceFinder workspaces;
+  private final TurnComputers computers;
   private final ThreadTurnTap tap;
   private final TurnSettling settling;
   private final BooleanSupplier closing;
@@ -35,13 +36,13 @@ final class TurnRunner {
       MessagingRouter.Stores stores,
       TurnStore turnStore,
       ChatOfThread seam,
-      ThreadTurns.WorkspaceFinder workspaces,
+      TurnComputers computers,
       ThreadTurnTap tap,
       BooleanSupplier closing) {
     this.stores = Objects.requireNonNull(stores, "stores");
     this.turnStore = Objects.requireNonNull(turnStore, "turnStore");
     this.seam = Objects.requireNonNull(seam, "seam");
-    this.workspaces = Objects.requireNonNull(workspaces, "workspaces");
+    this.computers = Objects.requireNonNull(computers, "computers");
     this.tap = Objects.requireNonNull(tap, "tap");
     this.closing = Objects.requireNonNull(closing, "closing");
     this.settling = new TurnSettling(stores, turnStore, seam, tap, this::threadLock);
@@ -120,7 +121,16 @@ final class TurnRunner {
     }
   }
 
+  /**
+   * Starts {@code threadId}'s turn, from finding its computer to the claim, under the lock its
+   * computer's make and the lifecycle take, so the lifecycle never stops a computer a turn is being
+   * opened in.
+   */
   private void startLocked(String threadId) {
+    computers.exclusive(threadId, () -> startOwned(threadId));
+  }
+
+  private void startOwned(String threadId) {
     var waitingOpt =
         closing.getAsBoolean() ? Optional.<TurnStore.Waiting>empty() : turnStore.waiting(threadId);
     if (waitingOpt.isEmpty()) {
@@ -150,39 +160,35 @@ final class TurnRunner {
 
   /**
    * The conversation to hand {@code waiting}'s turn to: the thread's open one while it is the
-   * agent's, in the channel's project and in a workspace its owner still has; otherwise it is ended
-   * and one is opened in the workspace the owner has now. Null, the reason noted to the thread,
-   * when the workspace cannot be found, an open conversation then left as it is, or the owner has
-   * none.
+   * agent's and in the thread's computer; otherwise it is ended and one is opened in the computer
+   * the thread has now. Null when the thread has no computer running yet, which is asked for, or
+   * none can be had, the reason noted to the thread. An open conversation in the computer the
+   * thread still has, though not running now (stopped, starting, a shared one Incus does not list
+   * this once), is kept for when it runs, so the agent resumes it with all it was told; one in
+   * another place, or of a computer gone, is ended.
    */
   private String ensureSession(TurnStore.Waiting waiting) {
     var existing = seam.openSession(waiting.threadId()).orElse(null);
-    String workspace;
+    ThreadStore.Computer computer;
     try {
-      workspace =
-          workspaces
-              .find(waiting.ownerId(), waiting.channelName(), waiting.workspace())
-              .orElse(null);
+      computer = computers.of(waiting);
     } catch (ApiException | IllegalArgumentException refused) {
       stores.messages().note(waiting.threadId(), waiting.agent(), refused.getMessage());
       return null;
     }
     if (existing != null) {
-      if (existing.harness().equals(waiting.agent())
-          && existing.project().equals(waiting.channelName())
-          && existing.workspace().equals(workspace)) {
+      if (computer != null
+          && existing.harness().equals(waiting.agent())
+          && existing.project().equals(computer.project())
+          && existing.workspace().equals(computer.workspace())) {
         return existing.id();
+      }
+      if (computer == null && waitsIn(existing, waiting)) {
+        return null;
       }
       seam.end(existing.id());
     }
-    if (workspace == null) {
-      stores
-          .messages()
-          .note(
-              waiting.threadId(),
-              waiting.agent(),
-              ThreadWorkspaces.noWorkspaceSentence(
-                  stores.fdes(), waiting.ownerId(), waiting.channelName(), waiting.agent()));
+    if (computer == null) {
       return null;
     }
     try {
@@ -190,8 +196,8 @@ final class TurnRunner {
           seam.open(
               waiting.threadId(),
               waiting.ownerId(),
-              waiting.channelName(),
-              workspace,
+              computer.project(),
+              computer.workspace(),
               waiting.agent(),
               ThreadWorkspaces.hasStoredLogin(stores.fdes(), waiting.ownerId(), waiting.agent()));
       tap.track(session);
@@ -200,6 +206,18 @@ final class TurnRunner {
       stores.messages().note(waiting.threadId(), waiting.agent(), refused.getMessage());
       return null;
     }
+  }
+
+  /**
+   * Whether {@code existing} is the agent's, in the computer {@code waiting}'s thread still has.
+   */
+  private static boolean waitsIn(ChatStore.Chat existing, TurnStore.Waiting waiting) {
+    var held = waiting.computer();
+    return held != null
+        && held.present()
+        && existing.harness().equals(waiting.agent())
+        && existing.project().equals(held.project())
+        && existing.workspace().equals(held.workspace());
   }
 
   private Object threadLock(String threadId) {

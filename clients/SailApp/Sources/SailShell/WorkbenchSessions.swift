@@ -32,10 +32,11 @@ extension WorkbenchView {
     }
 
     /// The workspaces of a project, of sweep `number` for `person`: noted while that sweep is the
-    /// newest and `person` still signed in.
+    /// newest and `person` still signed in, a tab in a thread's computer of theirs called by its thread's title.
     private func listed(_ list: WorkspaceList, sweep number: Int, for person: String) {
         guard sweep.takes(number), signedIn()?.handle == person else { return }
         sweep.listed(list, for: person)
+        if model.titled(list, for: person) { apply() }
         showBar()
         landWhenAnswered()
     }

@@ -237,6 +237,8 @@ class ThreadTurnsModelTest {
                   List.of())
               .value();
       stores.threads().addParticipant(ownerId, secret.id(), participantId);
+      BenchComputers.share(chat.db, open.id(), "try");
+      BenchComputers.share(chat.db, secret.id(), "try");
 
       this.threadIds = List.of(open.id(), secret.id());
       this.oracle = new TurnModelOracle(ownerId, participantId, everyone, open.id(), secret.id());
@@ -259,7 +261,8 @@ class ThreadTurnsModelTest {
               turnStore,
               targetHost.forThreads(),
               executor,
-              ThreadWorkspaces.finder(new BoxInstances(chat.incus)),
+              ThreadWorkspaces.holder(new BoxInstances(chat.incus)),
+              new FakeComputers().machines(),
               duration -> {
                 throw new InterruptedException("model test flushes words synchronously");
               },

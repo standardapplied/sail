@@ -1,0 +1,14 @@
+{
+  "data": {
+    "channel_id": "00000000-0000-7000-8000-000000000033",
+    "object": {
+      "kind": "none",
+      "state": "none"
+    },
+    "schema_version": 1,
+    "thread_id": "00000000-0000-7000-8000-000000000032",
+    "type": "computer.changed"
+  },
+  "event": "change",
+  "id": 16
+}

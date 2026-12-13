@@ -866,6 +866,38 @@ extension WorkspacesModelTests {
         #expect(Self.row(admin, "quay")?.state == .known(.running) && Self.row(admin, "quay")?.menu == [.copyName, .stop, .delete])
     }
 
+    /// Ruling 15: a thread's computer's row, and its row under its open project in the panel, say
+    /// its thread's title where a person reads its name, its instance under it; what addresses it
+    /// (a start, its choice) keeps its name, and a start's answer keeps its title. Any other row
+    /// says its name.
+    @Test func aThreadsComputerIsNamedByItsThreadsTitle() throws {
+        var model = WorkspacesModel(person: Self.uday, on: .mac, expanded: ["harbor"])
+        model.projectsListed(Self.answer(.projects, "projects"))
+        model.listed(Self.answer(.workspaces(project: "harbor"), "workspaces-thread"), request: model.choose("harbor"), at: Self.at)
+        let computer = try #require(Self.row(model, "t-00000009"))
+        #expect(computer.named == "Build check" && computer.title == "Build check" && computer.instance == "harbor-t-00000009")
+        #expect(Self.row(model, "dock")?.named == "dock" && Self.row(model, "dock")?.title == nil)
+        let holds = try #require(model.panel.projects.first { $0.name == "harbor" }?.holds)
+        #expect(holds.yours.map(\.name) == ["dock", "t-00000009"] && holds.yours.map(\.named) == ["dock", "Build check"])
+        model.chooseRow("t-00000009")
+        #expect(Self.row(model, "t-00000009")?.chosen == true)
+        #expect(model.ask(.start, "t-00000009", terminals: nil) == .send(project: "harbor", name: "t-00000009", action: .start))
+        let started = WorkspaceChanged(project: "harbor", workspace: "t-00000009", instance: "harbor-t-00000009", change: .known(.started), timings: nil)
+        #expect(model.changed(.start, "t-00000009", project: "harbor", .success(started)) != nil)
+        #expect(Self.row(model, "t-00000009")?.state == .known(.running) && Self.row(model, "t-00000009")?.named == "Build check", "the start's answer dropped its title")
+    }
+
+    /// A thread's title is its owner's alone to read: someone else's thread's computer, listed for
+    /// them with no title as the server lists it, or with one a stray answer carries, says its name.
+    @Test(arguments: ["workspaces-thread-other", "workspaces-thread"])
+    func someoneElsesThreadsComputerSaysItsName(listing: String) throws {
+        var model = WorkspacesModel(person: Self.ana, on: .mac, expanded: ["harbor"])
+        model.projectsListed(Self.answer(.projects, "projects"))
+        model.listed(Self.answer(.workspaces(project: "harbor"), listing), request: model.choose("harbor"), at: Self.at)
+        let computer = try #require(Self.row(model, "t-00000009"))
+        #expect(!computer.mine && computer.title == nil && computer.named == "t-00000009")
+    }
+
     /// While what starts in a workspace is asked, its row says so, and no other row does: not
     /// another project's workspace of the same name.
     @Test func aRowSaysWhatStartsInItIsBeingAsked() throws {

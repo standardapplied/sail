@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.store.ChannelCandidates;
 import ai.singlr.sail.store.ChannelStore;
+import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.Created;
 import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.Positioned;
@@ -136,6 +137,21 @@ final class MessagingViews {
 
   static ApiResponse computer(Positioned<Map<String, Object>> positioned) {
     return positioned(new LinkedHashMap<>(positioned.value()), positioned.seq());
+  }
+
+  /**
+   * A thread's computer begun ({@code 202}) or found starting or running ({@code 200}): {@code {
+   * thread_id, computer }}.
+   */
+  static ApiResponse computerStarted(String threadId, Positioned<ComputerStore.Begun> started) {
+    var body = new LinkedHashMap<String, Object>();
+    body.put("thread_id", threadId);
+    body.put("computer", MessagingObjects.computerObject(started.value().computer()));
+    var answer =
+        started.value().begun()
+            ? new ApiResponse(202, ApiJson.withSchema(body))
+            : ApiResponse.ok(body);
+    return at(answer, started.seq());
   }
 
   static ApiResponse terminalTicket(ThreadComputers.Ticket ticket) {

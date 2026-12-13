@@ -28,11 +28,19 @@ public enum ThreadWords {
     public static let unread = "Sail can’t read this thread"
     /// A thread's Terminal and Files before it has a computer.
     public static let noComputer = "No computer yet", noComputerBody = "Terminal and Files come with the thread’s computer."
-    /// Why the header's button for `part` does nothing before the thread has a computer, on hover: "Terminal: no computer yet".
-    public static func noComputer(_ part: ThreadPart) -> String {
-        "\(part.said): no computer yet"
-    }
-
+    /// What its owner's Terminal and Files offer before it has one, and after it failed.
+    public static let startComputer = "Start Computer", tryAgain = "Try Again"
+    /// Its owner's Start Computer while the start is on its way.
+    public static let startingWord = "Starting"
+    /// A thread's Terminal and Files while its computer is being made or started.
+    public static let startingComputer = "Starting this thread’s computer", startingComputerBody = "Terminal and Files open once it runs."
+    /// A thread's Files while its computer is stopped, and its Terminal made before it stopped: a Terminal a person opens starts it.
+    public static let computerStopped = "This thread’s computer is stopped", computerStoppedBody = "Start it to open its Files in Sessions."
+    public static let computerStoppedTerminalBody = "Start it to reconnect its Terminal."
+    /// A thread's Terminal and Files when its computer's last make or start failed, said over why, to its owner.
+    public static let couldNotStart = "Couldn’t start"
+    /// A start of a thread's computer whose answer never came: the server may have begun it.
+    public static let notKnownStartedComputer = "Not known whether it started. Start Computer asks again."
     /// Why the header's button for `part` does nothing while Sail no longer asks the server, on hover: the connection's word where
     /// it has one ("Terminal: signed out", "Terminal: update Sail"), else that Sail is not connected.
     public static func notConnected(_ part: ThreadPart, _ word: String?) -> String {
@@ -100,16 +108,15 @@ public enum ThreadPart: CaseIterable, Equatable, Sendable {
     }
 }
 
-/// Why a thread's Terminal and Files cannot be opened: the thread has no computer yet, or Sail no longer asks the server
-/// (signed out, an update needed, stopped), with the connection's word where it has one.
+/// Why a thread's Terminal and Files cannot be opened: Sail no longer asks the server (signed out, an update needed, stopped),
+/// with the connection's word where it has one. A thread with no computer yet, or one starting, stopped or failed, opens them:
+/// its owner's pane says the computer's state and offers its start.
 public enum ThreadPartsOff: Equatable, Sendable {
-    case noComputer
     case notConnected(String?)
 
     /// Why `part`'s button is off, on hover.
     public func said(_ part: ThreadPart) -> String {
         switch self {
-        case .noComputer: ThreadWords.noComputer(part)
         case let .notConnected(word): ThreadWords.notConnected(part, word)
         }
     }

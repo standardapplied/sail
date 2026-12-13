@@ -376,7 +376,7 @@ public final class WorkspacesView: NSView {
     /// says running, which the row leaves unsaid, so a step can tell a running row from one whose
     /// state is yet to come.
     private func said(_ line: WorkspacesModel.Line) -> String {
-        var parts = [line.name, WorkspaceLine.state(line).label.lowercased()]
+        var parts = [line.named, WorkspaceLine.state(line).label.lowercased()]
         if let owner = line.owner { parts.append(WorkspaceLine.said(owner)) }
         if let sessions = line.sessionsSaid { parts.append(sessions) }
         return parts.joined(separator: " · ")

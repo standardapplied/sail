@@ -1000,14 +1000,15 @@ class SailOperationsTest {
 
     assertEquals(
         List.of(
-            new Workspaces.Row("main", "acme", "not_created", null, null, null, null, null),
-            new Workspaces.Row("w", "acme-w", "stopped", "v1", null, null, null, null),
+            new Workspaces.Row("main", "acme", "not_created", null, null, null, null, null, null),
+            new Workspaces.Row("w", "acme-w", "stopped", "v1", null, null, null, null, null),
             new Workspaces.Row(
-                "x", "acme-x", "stopped", "v1", null, null, null, Workspaces.REMOVED_OWNER)),
+                "x", "acme-x", "stopped", "v1", null, null, null, Workspaces.REMOVED_OWNER, null)),
         listed.workspaces(),
         "a workspace whose stored owner id no active person holds is shown as removed");
     assertEquals(
-        List.of(new Workspaces.Row("main", "acme", "not_created", null, null, null, null, null)),
+        List.of(
+            new Workspaces.Row("main", "acme", "not_created", null, null, null, null, null, null)),
         noZfs.orThrow().workspaces());
     assertError(ErrorCode.CONTAINER_ERROR, unread);
     assertError(

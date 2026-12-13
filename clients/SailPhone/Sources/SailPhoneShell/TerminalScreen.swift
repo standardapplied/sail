@@ -193,7 +193,7 @@ public final class TerminalScreen: UIViewController {
         if case .ended = phase { stays = true }
         terminal.inert = stays
         if phase == .attached { notConnected = false }
-        phaseLine = RunnerLine.of(phase, in: place.label ?? place.names.name).map { ($0, stays) }
+        phaseLine = RunnerLine.of(phase, in: place.label(titled: nil) ?? place.names.name).map { ($0, stays) }
         say()
     }
 

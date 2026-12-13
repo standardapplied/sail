@@ -78,6 +78,15 @@ public final class BoxInstances {
    */
   public static final String KEPT_KEY = "user.sail.kept";
 
+  /**
+   * The title of the thread whose own computer a workspace is, which the Workspaces list shows for
+   * it: set at the copy (V5; a thread's title does not change).
+   */
+  public static final String TITLE_KEY = "user.sail.title";
+
+  /** The thread whose own computer a workspace is: set at the copy (V5). */
+  public static final String THREAD_KEY = "user.sail.thread";
+
   /** Written last when a workspace is made, so one without it is not whole (W12). */
   public static final String READY_KEY = "user.sail.ready";
 

@@ -6,6 +6,7 @@
 package ai.singlr.sail.commands;
 
 import ai.singlr.sail.common.Strings;
+import ai.singlr.sail.config.ComputerConfig;
 import ai.singlr.sail.config.HostYaml;
 import ai.singlr.sail.config.ListenConfig;
 import ai.singlr.sail.config.SyncConfig;
@@ -63,7 +64,8 @@ public final class HostConfigSetCommand implements Runnable {
           "sync-handle",
           "slack-token",
           ListenConfig.API,
-          ListenConfig.TERMINAL);
+          ListenConfig.TERMINAL,
+          ComputerConfig.PER_PERSON_KEY);
   private static final Set<String> WEBAUTHN_KEYS =
       Set.of("webauthn-rp-id", "webauthn-rp-name", "webauthn-origin", "webauthn-session-ttl-hours");
   private static final Pattern RP_ID = Pattern.compile("[a-z0-9]([a-z0-9.-]*[a-z0-9])?");
@@ -172,7 +174,9 @@ public final class HostConfigSetCommand implements Runnable {
                   + stamped.size()
                   + " run(s) main has not taken with this box's handle.|@"));
     }
-    if (WEBAUTHN_KEYS.contains(key) || ListenConfig.API.equals(key)) {
+    if (WEBAUTHN_KEYS.contains(key)
+        || ListenConfig.API.equals(key)
+        || ComputerConfig.PER_PERSON_KEY.equals(key)) {
       System.out.println(
           Ansi.AUTO.string("  @|faint Restart to apply: sudo systemctl restart sail-api|@"));
     }
@@ -465,6 +469,7 @@ public final class HostConfigSetCommand implements Runnable {
       }
       case "webauthn-session-ttl-hours" -> parseSessionTtlHours(value);
       case ListenConfig.API, ListenConfig.TERMINAL -> ListenConfig.none().with(key, value);
+      case ComputerConfig.PER_PERSON_KEY -> ComputerConfig.ofPerPerson(value);
       case "sync-role" -> {
         if (!SyncConfig.ROLE_MAIN.equals(value) && !SyncConfig.ROLE_NODE.equals(value)) {
           throw new IllegalArgumentException(
@@ -516,6 +521,8 @@ public final class HostConfigSetCommand implements Runnable {
           current.withSync(new SyncConfig(sync.role(), sync.main(), value, sync.boxId()));
       case ListenConfig.API, ListenConfig.TERMINAL ->
           current.withListen(current.listen().with(key, value));
+      case ComputerConfig.PER_PERSON_KEY ->
+          current.withComputers(ComputerConfig.ofPerPerson(value));
       default -> throw new IllegalArgumentException("Unhandled key: " + key);
     };
   }

@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
@@ -116,6 +117,7 @@ class SchemaManagerTest {
             "sync_scope",
             "sync_state",
             "task_waits",
+            "thread_computers",
             "thread_participants",
             "thread_reads",
             "thread_tasks",
@@ -212,7 +214,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L),
+        List.of(1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     assertEquals(
@@ -245,7 +247,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L),
+        List.of(1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     assertEquals(
@@ -294,7 +296,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L),
+        List.of(1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     var thread =
@@ -365,7 +367,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L),
+        List.of(1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     var chat = new ChatStore(db).find("chat-1").orElseThrow();
@@ -453,7 +455,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1012L, 1013L, 1014L, 1015L, 1016L, 1017L),
+        List.of(1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     var threadMessages = new ThreadMessages(db, new StreamLog(db, StreamLog.Listener.NONE));
@@ -513,7 +515,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1013L, 1014L, 1015L, 1016L, 1017L),
+        List.of(1013L, 1014L, 1015L, 1016L, 1017L, 1018L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     var thread =
         new ThreadStore(db, new StreamLog(db, StreamLog.Listener.NONE))
@@ -571,7 +573,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1014L, 1015L, 1016L, 1017L),
+        List.of(1014L, 1015L, 1016L, 1017L, 1018L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("Hi|fde_ada|claude-code|owner|1|app|ada", "Quiet|fde_bob|null|owner|0|null|null"),
@@ -648,7 +650,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1015L, 1016L, 1017L),
+        List.of(1015L, 1016L, 1017L, 1018L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     var thread =
@@ -679,7 +681,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1016L, 1017L),
+        List.of(1016L, 1017L, 1018L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of(
@@ -708,6 +710,72 @@ class SchemaManagerTest {
       assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
     }
   }
+
+  /**
+   * The database 1017 made, two threads of Ada bound to her workspace {@code ada} of {@code app}
+   * and one of Bob's bound to nothing: walked to this release, the bound threads keep sharing her
+   * workspace (rule 9), each a shared computer, said running as before and told to no one; nothing
+   * is made or deleted, and the thread with none has none.
+   */
+  @Test
+  void aV1017DatabaseIsWalkedToThisOneItsBoundThreadsSharingTheirOwnersWorkspace() {
+    stageV1016Threads();
+    db.execute("DELETE FROM schema_version");
+    for (var migration : SchemaManager.MIGRATIONS) {
+      if (migration.version() == 1017) {
+        migration.statements().forEach(db::execute);
+      }
+    }
+    db.execute("INSERT INTO schema_version (version, applied_at) VALUES (1017, 1)");
+    db.execute(
+        "UPDATE threads SET computer_project = NULL, computer_workspace = NULL WHERE id = ?1",
+        UNTITLED);
+    db.execute(
+        "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
+            + " last_seq, last_author_id, last_text, last_at, activity, created_at, agent,"
+            + " direct, agent_handed, computer_project, computer_workspace, direct_since)"
+            + " VALUES (?1, ?2, 'Also', 'channel', 'fde_ada', 't3', 1, 'fde_ada', 'hi', 10, 9, 10,"
+            + " 'claude-code', 'owner', 1, 'app', 'ada', 0)",
+        ALSO,
+        CHANNEL);
+    var schema = new SchemaManager(db);
+
+    schema.migrate();
+    schema.migrate();
+
+    assertEquals(
+        List.of(1017L, 1018L),
+        db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
+    assertEquals(
+        List.of(THREAD + "|app|ada|running|1|0|null|null", ALSO + "|app|ada|running|1|0|null|null"),
+        db.query(
+            "SELECT thread_id || '|' || project || '|' || workspace || '|' || state || '|'"
+                + " || shared || '|' || attempt || '|' || COALESCE(template_version, 'null')"
+                + " || '|' || COALESCE(reason, 'null')"
+                + " FROM thread_computers ORDER BY thread_id",
+            row -> row.text(0)),
+        "each bound thread shares Ada's workspace, and the unbound one has no computer");
+    var log = new StreamLog(db, StreamLog.Listener.NONE);
+    var threads = new ThreadStore(db, log);
+    var bound = threads.thread("fde_ada", THREAD).value().computer();
+    assertEquals("ada", bound.workspace());
+    assertTrue(bound.shared());
+    assertEquals(
+        Map.of(
+            "kind", "workspace", "state", "running", "since", DateTimeUtils.format(bound.since())),
+        MessagingObjects.computerObject(bound));
+    assertNull(threads.thread("fde_ada", UNTITLED).value().computer());
+    assertEquals(
+        0L,
+        db.queryOne("SELECT COUNT(*) FROM stream_events", row -> row.integer(0)).orElseThrow(),
+        "the upgrade tells no one");
+    try (var fresh = Sqlite.open(tempDir.resolve("fresh-1017.db"))) {
+      new SchemaManager(fresh).migrate();
+      assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
+    }
+  }
+
+  private static final String ALSO = "00000000-0000-7000-8000-000000000004";
 
   private static final String CHANNEL = "00000000-0000-7000-8000-000000000001";
   private static final String THREAD = "00000000-0000-7000-8000-000000000002";
@@ -894,7 +962,8 @@ class SchemaManagerTest {
             1014, "89ab519060d6ea8bd0934aed8335d6c1639545d8ddb40977b2fe2012bb70543b",
             1015, "913dac6a260c258f0af8f51e44d4394579f809e2992e4544ec83947b109e70bd",
             1016, "a36ddac2886c6dd0a9e2453050b0d6371c0f01c9177152f3db2efc207516863e",
-            1017, "dd724e3fb83814ee5b540c846c660bd012568b99aaf09fdcc37873792b58fe8e"),
+            1017, "dd724e3fb83814ee5b540c846c660bd012568b99aaf09fdcc37873792b58fe8e",
+            1018, "519fe552431ab7c030e1533069544c4a9a3c79ceaf206c489cb4b36cfef37c93"),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(

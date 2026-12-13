@@ -31,15 +31,14 @@ import Testing
     }
 
     /// Only a thread's owner gets its terminal and its files, beside the conversation; everyone else its conversation alone, and
-    /// so nothing to open beside it. Before the thread has a computer, the header says why each does nothing.
+    /// so nothing to open beside it. While Sail no longer asks the server, the header says why each does nothing; a thread with no
+    /// computer yet opens them (its pane offers Start Computer), so that is no reason.
     @Test func onlyTheOwnerGetsTheTerminalAndTheFiles() {
         #expect(ThreadPart.offered(owner: true) == [.conversation, .terminal, .files])
         #expect(ThreadPart.offered(owner: false) == [.conversation])
         #expect(ThreadPart.allCases.map(\.said) == ["Conversation", "Terminal", "Files"])
         #expect(ThreadHeaderFacts(title: "t", parts: ThreadPart.offered(owner: true)).beside == [.terminal, .files])
         #expect(ThreadHeaderFacts(title: "t", parts: ThreadPart.offered(owner: false)).beside.isEmpty)
-        #expect(ThreadWords.noComputer(.terminal) == "Terminal: no computer yet" && ThreadWords.noComputer(.files) == "Files: no computer yet")
-        #expect(ThreadPartsOff.noComputer.said(.files) == "Files: no computer yet")
         #expect(ThreadPartsOff.notConnected(ChannelConnection.signedOut.said).said(.terminal) == "Terminal: signed out")
         #expect(ThreadPartsOff.notConnected(ChannelConnection.needsUpdate.said).said(.files) == "Files: update Sail")
         #expect(ThreadPartsOff.notConnected(nil).said(.terminal) == "Terminal: not connected")

@@ -6337,7 +6337,7 @@ far: the tables, the stores, the access rule, the HTTP calls, the change stream 
 agents in a thread, their turns, asks, tasks and the board for people, and each person's inbox. No
 screen uses it yet.
 
-### Tables (migrations 1010 to 1017)
+### Tables (migrations 1010 to 1018)
 
 | Table | Holds | Key and indexes, and what each is for |
 |---|---|---|
@@ -6351,6 +6351,7 @@ screen uses it yet.
 | `thread_tasks` | one task per thread on a channel's board: `channel_id`, `stage` (`ready`, `in_progress`, `in_review`, `done`, `dropped`), `stage_at` (epoch milliseconds when it entered its stage), `board_order` (generated, virtual: 3 `ready`, 2 `in_progress`, 1 `in_review`, 0 `done`, NULL `dropped`), `accountable`, `needs` (nullable; `"nobody"` on the wire), `limit_cents`/`limit_seconds` (nullable), and the live claim (`claimant`, `claim_token`, `claim_client_id`, `claimed_at`, all non-null iff `stage = 'in_progress'`, and `claim_lapses_at`, set only for an agent's claim) | `thread_id`, no rowid, cascade-deleted with `threads`; partial `idx_thread_tasks_board` on `(channel_id, board_order, stage_at, thread_id) WHERE board_order IS NOT NULL` driving board reads; partial `idx_thread_tasks_lapse` on `(claim_lapses_at) WHERE claim_lapses_at IS NOT NULL AND needs IS NULL` serving `TaskStore.lapse()` |
 | `task_waits` | directed acyclic dependency edges between channel-visible tasks of the same channel | `(thread_id, waits_for)`, no rowid, cascade-deleted with `thread_tasks`; `idx_task_waits_target` on `(waits_for)`, by which a task's waiters are found when it is dropped or taken off the board |
 | `inbox_items` | one thing in a person's inbox: `person_id` (cascade-deleted with `fdes`), `thread_id` (cascade-deleted with `threads`), `channel_id`, `cause` (`ask`, `needs`, `review`, `mention`: what made it, which decides what ends it), `ask_seq` (the ask's message seq for an `ask`, 0 otherwise), `kind` (the wire's `ask`, `approval`, `review`, `waits`, `mention`), `message_seq` (the ask's, or the newest mention's; NULL for a task's), `text`, `options` (comma-joined decisions, an approval's only), `at`, and its snooze: `snoozed_until` (epoch milliseconds) or `snoozed_to_reply` (1), never both; `open` (generated, virtual) is 1 while neither is set | `id`; unique `idx_inbox_items_cause` on `(person_id, thread_id, cause, ask_seq)`: one item a person a thread a cause, and one an ask, by which every write that ends one finds it; `idx_inbox_items_person` on `(person_id, open, at, id)`, driving the page and the open count; partial `idx_inbox_items_wake` on `(snoozed_until, id) WHERE snoozed_until IS NOT NULL`, serving the wake pass; partial `idx_inbox_items_reply` on `(thread_id) WHERE snoozed_to_reply = 1`, by which a message opens what waits for it |
+| `thread_computers` | a thread's own computer (V5): `project`, `workspace` (`t-` and the last 8 hex of the thread id, `ComputerRules.nameOf`), `state` (`starting`, `running`, `stopped`, `failed`, `gone`; `gone` is told as `none`), `template_version` (nullable), `reason` (why the last make or start failed, its owner's alone), `shared` (1 for a thread bound before V5 to its owner's workspace, which it shares until it is gone), `since`, `attempt` (which make or start may end the `starting` it began) | `thread_id`, no rowid, cascade-deleted with `threads`; unique partial `idx_thread_computers_name` on `(project, workspace) WHERE shared = 0 AND state <> 'gone'`: no two threads' own computers share a name |
 | `stream_events` | the log the stream reads: one row for every stored change | `seq`, `AUTOINCREMENT`: one sequence for the whole server. Catch-up pages range-read this key (`STREAM_PAGE` seqs at a time) and check each row against current membership and thread visibility |
 
 Migration 1012 also adds `chat_sessions.thread_id` and its unique partial index
@@ -6361,7 +6362,9 @@ enforcing at most one open conversation per thread and serving `ChatStore.openFo
 message object after `steps`. Migration 1014 adds `threads.computer_project` and `threads.computer_workspace`, which
 `TurnStore.claim` sets from the conversation a turn runs in, in the statement that hands the turn its messages, so the turn's
 own `thread.changed` says the thread's computer; `TurnStore.waiting` reads the workspace back, in the channel's project only, and
-`ThreadWorkspaces.finder` keeps a thread in it while its owner has it, whole or still being made. Migration 1015 sets every
+`ThreadWorkspaces.finder` kept a thread in it while its owner had it. Migration 1018 adds `thread_computers` and fills it
+from those two columns, each bound thread a `shared` computer said `running`, told to no one; nothing reads or writes the two
+columns after it, and a claim no longer sets the computer (`SchemaManagerTest.aV1017DatabaseIsWalkedToThisOneItsBoundThreadsSharingTheirOwnersWorkspace`). Migration 1015 sets every
 thread's `direct` to `owner`: until it a thread was made with `participants`, a default the store could not tell from an owner's
 choice, and an agent works in its owner's workspace on the owner's sign-in, so each owner lets the others in again; it adds
 `threads.direct_since`; a database stamped 1015 while that entry was one statement (a development box of 15 Dec, never a
@@ -6454,6 +6457,8 @@ whose thread carries `activity` (`channel-threads`, `thread-created`, `thread-pa
 | `POST /v1/threads/{t}:read` `{seq}` | the thread, with `channel: {id, unread}`: whether the caller's channel still holds something unread once this read is stored; the mark never moves back |
 | `POST /v1/threads/{t}:interrupt` | the thread; stops the open turn asynchronously when the caller may direct (`403` otherwise while an agent is taking part; no-op with no agent or no open turn); no body or query |
 | `GET /v1/threads/{t}` | one thread as the caller sees it, with their `last_read_seq`, its open `turn` (with `words` and `next_index` while this server holds them) and `Seq` header |
+| `POST /v1/threads/{t}/computer:start` | the owner's: `202 {thread_id, computer}` when the thread's computer is begun (made or started off the request, as the owner), `200` writing nothing when it is starting or running; refusals in `ComputerStarts` and `ComputerRefusal`'s words; no body or query |
+| `GET /v1/threads/{t}/computer` | the owner's: `{kind, state, template_version?, since?, project, workspace, reason?}`, `reason` only while `failed`; `409` while it has none or one running or stopped is no longer theirs |
 | `GET /v1/threads/{t}/messages?before_seq=&limit=` | a page, newest first, and the caller's `last_read_seq` of the thread: the value `GET /v1/threads/{t}` answers, the channel's read counted in, read in the page's snapshot with its `Seq` |
 | `POST /v1/threads/{t}/messages` `{client_id, text, when, mentions?}` | `201` the message, with `channel: {id, unread}`: the caller's channel once the post has read the thread for them; an agent mentioned by someone who may add it joins in the same transaction (anyone else's mention of an agent is stored and joins nothing); a newly created message with `when: "now"` from someone who may direct stops an open turn (from anyone else it stores normally and interrupts nothing); only a message of someone who directs the agent is ever handed to it |
 | `POST /v1/threads/{t}/messages/{m}:answer` `{client_id, decision, message?, answers?}` | `201` the `answer` message, with `channel: {id, unread}` as a post's answer (or `200` for a retried `client_id` with the same body); only the thread's owner may answer (`403`), and the reply goes through the chat engine's own parser and delivery path (`422` for bad shape or unsupported decision, `409` once answered, withdrawn or no longer waited for) |
@@ -6548,22 +6553,77 @@ shared chat engine (`ChatOfThread` and `ThreadTurnTap`). HTTP requests never wai
 posts, interrupts and settlements hand work to `ThreadTurns`'s executor (a virtual thread per task
 in production), serialized per thread by a lock object in `TurnRunner.threadLocks`.
 
-**Owner, workspace and sign-in.** An agent in a thread always acts as the thread's owner, in one of
-the owner's own workspaces of the channel's project, never another person's.
+**Owner, workspace and sign-in.** An agent in a thread always acts as the thread's owner, in the
+thread's computer, a workspace of the owner's, never another person's.
 A thread's terminal ticket (`ThreadComputers.terminal`) attaches only to a live shell its owner
-opened in the computer, chosen or named; an agent's pty session is never handed out. When a thread has no
-open conversation (`ChatOfThread.openSession`), or one that is not the agent's, not in the channel's
-project, or in a workspace the finder no longer returns for its owner (`TurnRunner.ensureSession`,
-which runs the finder on every turn: one that fails leaves an open conversation as it is and notes
-why, and the next message tries again), that conversation is ended and `ThreadWorkspaces.finder` runs
-`BoxInstances.wholeWorkspacesOf(ownerId)` filtered to the channel's name and picks the most
-recently started workspace (ties by name). With none, `ThreadMessages.note` posts Sail's no-workspace
-notice and returns. Otherwise `ChatOfThread.open` runs as the owner (`ChatLaunch.asPerson`),
-admitted through `ChatLaunch.admit` in `ChatLaunch.firstMode(harness)` with model null, using the
-owner's default stored login when present (`ThreadWorkspaces.hasStoredLogin`), else the workspace's
-own sign-in when `ChatLaunch.signsInInside(harness)` is true, else refusing as any chat with no
-stored login. Any admission or start refusal (`ApiException` or `IllegalArgumentException`) becomes
-a `note` message in the refusal's own words.
+opened in the computer, chosen or named; an agent's pty session is never handed out; a stopped
+computer is started first, as the owner's `computer:start` starts it. `TurnRunner.ensureSession`
+asks `TurnRunner.computerOf` for the computer the turn runs in: a thread bound before V5 shares its
+owner's workspace while `ThreadWorkspaces.holder` says it is still theirs (whole or being made, not a
+spec's; one that fails leaves an open conversation as it is and notes why); once it is gone it is
+marked `gone` and the thread asks for its own. A computer of its own is the turn's while it is
+`running`; `starting` and `failed` leave the turn waiting with no note (the owner's Start Computer
+tries a failed one again); otherwise `ComputerStarts.forTurn` asks for one as the owner, and a rule
+that refuses it is one `note` in the agent's words (`ComputerRefusal.inThread`). An open
+conversation in another workspace or project is ended. Then `ChatOfThread.open` runs as the owner
+(`ChatLaunch.asPerson`), admitted through `ChatLaunch.admit` in `ChatLaunch.firstMode(harness)` with
+model null, using the owner's default stored login when present (`ThreadWorkspaces.hasStoredLogin`),
+else the workspace's own sign-in when `ChatLaunch.signsInInside(harness)` is true, else refusing as
+any chat with no stored login. Any admission or start refusal (`ApiException` or
+`IllegalArgumentException`) becomes a `note` message in the refusal's own words.
+
+**A thread's own computer (V5b).** `ComputerStore` (`sail-core`) holds `thread_computers`; every
+change of state is one transaction, a compare-and-set on the state it changes (the end of a make on
+its `attempt` too), appending one shared `computer.changed` to the thread's audience that moves
+neither `last` nor `activity`; a failure first posts Sail's one `note` (`ComputerRules.FAILED_NOTE`)
+and keeps why in `reason` for the owner's `GET …/computer` alone. `POST /v1/threads/{t}/computer:start`
+(`ComputerStarts.start`) refuses in order: not found, not the owner, no project named for the channel
+(`ComputerMaker.hasProject`), `Access.decide(ENTER_WORKSPACE)` as the owner, a name Incus cannot take,
+a box with no Incus or ZFS pool (`500 container_error`), no template version, then, inside
+`ComputerStore.begin`'s transaction, the owner's cap (`ComputerRules.RUNNING_CAP`, their own computers
+`starting` or `running`; `ThreadMachines.runningCap`, host.yaml's `computers.per_person` when set, the refusal naming their threads whose computers run and pointing to Workspaces) and a name another thread's computer holds; it answers `202` and runs the
+make on the executor, or `200` writing nothing when one is up. The make (`ComputerStarts`, one at a
+time a thread under the thread's own lock) runs as the owner (`RoleRule.principal` of their handle)
+through their own workspace doors (`IncusComputers`: `WorkspaceDoors.create` with the label
+`user.sail.thread=<thread id>` and `user.sail.title=<thread title>`, which the workspace listing's row answers as `title` in its owner's list alone (`Workspaces.list` with the reader's person id, `SailOperations.workspaces`; another member or an admin reads the row with no title, for a restricted thread's computer or an open one, and no other route carries a workspace's labels; a box admin with a shell on the box can read the raw Incus labels, which is outside what the API promises), a clone of the template's current version with the owner's
+credentials and labels, or `WorkspaceDoors.start` of one whole already), never the caller's or an
+admin's; whatever it ends in wakes the thread's turn. A restart makes again every computer left
+`starting` (`ThreadTurns.recover`). `ComputerLifecycle`, a pass each `ComputerRules.PASS`, reads every
+workspace once (`ComputerMaker.seen`) and tells a stop, start or delete made outside the server; stops
+an owner's computers once they no longer act in the thread (at once on a removal, through
+`ThreadTurns.settleNow`), one idle `ComputerRules.IDLE` (no open turn, no exec in it), and retires one
+`ComputerRules.DONE_KEPT` after its task was done or dropped: deleted when every repository under
+its dev user's home (the Environment's under `workspace/`, any cloned by hand, one inside another,
+the home itself; `WorkspaceGit.reposIn`, a find run as root within `WorkspaceGit.FIND_SECONDS`,
+`WorkspaceGit.REPO_DEPTH` levels deep, hidden folders and `node_modules` left out, NUL-ended so any
+name reads; each with its worktrees and submodules, `WorkspaceGit.LEFT`) has no uncommitted change,
+untracked file (ignored ones not counted), stash or commit no remote has. Every script runs in the
+workspace under `timeout -k`, ending its whole process group before the exec's own 3 minutes, so
+none outlives a read cut short. Work kept (`ComputerMaker.Why.UNSAVED`), a repository the
+Environment names missing (`MISSING`), or a look that cannot be made (`UNREAD`: the listing, git,
+Incus, or the start for the look failed) keeps it: marked `user.sail.kept` and stopped, and Sail says
+so once in the thread in the words for why (`ComputerRules.keptNote`, never naming a file,
+repository or address), posted in the transaction that records it told
+(`ComputerStore.keptTold`, `thread_computers.kept_told` holding the task's stage time it was told
+for), so neither a look again nor a restart says it twice, and a start (any write into `starting`
+or `running`) or the thread done again lets the next keep be said; its start clears the mark
+(`IncusComputers.bringUp`). A kept computer is still stopped when idle. One something runs in is
+left for the next pass, neither deleted nor kept. A shared computer is only told. The pass lists the
+rows before it reads Incus and decides each under the thread's lock (`ComputerStarts.exclusive`),
+read again there and left to the next pass when it changed meanwhile; a turn finds its computer
+and claims under the same lock (`TurnComputers.exclusive`), so no pass stops a computer a turn is
+opening in, and an open conversation in the computer the thread still has (stopped, starting, or a
+shared workspace not listed once) is kept and resumed, not ended; a workspace Incus does not list, or
+lists for another thread, is `gone` only when two passes running say so, which wakes the thread. A
+shared computer is started only while Incus labels it its owner's, and a turn never says one gone.
+The pass takes each thread's lock only when free (`ComputerStarts.tryExclusive`; 256 locks shared by
+hash, so they never grow), looks at a kept computer again each `ComputerRules.KEPT_RECHECK`, and wakes
+the owner's waiting threads (`ComputerStarts.freed`) when one of their computers stops counting to
+the cap; a refusal is noted once a cause (`TurnComputers`), a failure again for the same reason with
+no second note. A clash of names takes the last 12, then 16, hex of the thread's id
+(`ComputerRules.namesOf`); a computer that went between its read and its begin is read again
+(`ComputerStore.Changed`) before a new one is made. Proved on a real box by
+`ThreadComputerIncusIT`.
 
 **Starting a turn, what is handed, and the atomic claim.** `TurnStore.waiting` reads in one
 snapshot (present only when the thread has an agent and no open turn) the unhanded human text
@@ -7261,7 +7321,8 @@ read from the plans of the very SQL the stores run (`MessagingCeilingsTest`, `St
 | `setDirect` | 7 | the same on 2 and 5,001 messages; no scan |
 | `mayDirect` | 3 | one read snapshot, one query (`MessagingAccess.THREAD_DIRECT_SQL`); the same on 2 and 5,001 messages; no scan |
 | `StreamLog.whoReads` | 3 | one read snapshot, one query (`MessagingAccess.THREAD_AUDIENCE_SQL`); the same for channel-visible and restricted threads on 2 and 5,001 messages; no scan |
-| a page of threads | 5 | the same for 1 row and 100; one query for the page, by `idx_threads_channel_activity` and `idx_thread_turns_open`, with no scan and no sort |
+| a page of threads | 5 | the same for 1 row and 100; one query for the page, by `idx_threads_channel_activity` and `idx_thread_turns_open`, joining each thread's computer by its key (`thread_computers`), with no scan and no sort |
+| begin a thread's computer (`ComputerStore.begin`) | 10, and 5 when it is starting or running already | the thread as its owner reads it (with its computer), its channel's name, the owner's computers up, the name, the row, the audience, the event, the position (`ComputerStoreTest.beginTakesAFixedNumberOfStatements`); the route's Incus reads (one pool list, one template read) come before, never the make |
 | `GET /v1/threads/{t}` | 4 | the same on a thread of 2 and of 5,001 messages; one query (`MessagingAccess.THREAD_DETAIL_SQL`, joining `idx_thread_turns_open`) plus position in one read snapshot; no scan, no sort |
 | a page of messages | 5 | the same for 1 row and 100; one range read of the table's key, and the thread as its reader sees it (`MessagingAccess.THREAD_DETAIL_SQL`, which admits the reader and gives the page its `last_read_seq`) |
 | `GET /v1/me` | 6 | one of them counts the open inbox items (`InboxItems.OPEN_COUNT_SQL`, by `idx_inbox_items_person`); the same for 1 channel and 200; over HTTP, where the credential and the person are read first, the same count for 1 and 200 too (`MessagingRouterTest`) |

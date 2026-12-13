@@ -20,6 +20,7 @@ import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.identity.Acting;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -121,7 +122,7 @@ class TurnStoreTest {
     assertEquals(ada, waiting.ownerId());
     assertEquals("claude-code", waiting.agent());
     assertEquals(0L, waiting.agentHanded());
-    assertNull(waiting.workspace(), "no turn ran yet, so the thread has no computer");
+    assertNull(waiting.computer(), "no computer was made yet, so the thread has none");
     assertEquals(
         List.of(new TurnStore.WaitingMessage(1L, ada, "ada", "Ada", "start")), waiting.messages());
 
@@ -218,33 +219,34 @@ class TurnStoreTest {
             DateTimeUtils.format(AT)),
         payloadObj.get("turn"));
     assertEquals(
-        Map.of("kind", "workspace", "state", "running"),
+        Map.of("kind", "none", "state", "none"),
         payloadObj.get("computer"),
-        "the turn's own thread.changed gives the thread the workspace its conversation is in");
+        "a claim gives the thread no computer: its own is made apart, as its owner");
 
     var read = threads.thread(ada, thread.id()).value();
     assertEquals(activityBefore, read.activity(), "claim does not move activity");
     assertEquals(List.of(1L, "claude-code", AT), openTurnOf(read));
-    assertEquals(new ThreadStore.Computer("app", "main"), read.computer());
+    assertNull(read.computer());
     var paged = threads.threads(ada, channelId, null, null).value().threads().getFirst();
     assertEquals(List.of(1L, "claude-code", AT), openTurnOf(paged));
-    assertEquals(new ThreadStore.Computer("app", "main"), paged.computer());
+    assertNull(paged.computer());
   }
 
-  /**
-   * A thread's computer is the next turn's workspace only in the channel's own project: one bound
-   * in another project (a channel's name is its project's) is none to a turn here.
-   */
+  /** What waits for a thread's agent names the thread's computer as it stands. */
   @Test
-  void waitingNamesTheThreadsComputerInTheChannelsProjectAlone() {
+  void waitingNamesTheThreadsComputer() {
     var thread = createAgentThread("t-bound", "claude-code", ThreadStore.Visibility.CHANNEL);
-    db.execute(
-        "UPDATE threads SET computer_project = 'app', computer_workspace = 'main' WHERE id = ?1",
-        thread.id());
-    assertEquals("main", turns.waiting(thread.id()).orElseThrow().workspace());
+    var computers =
+        new ComputerStore(db, new StreamLog(db, StreamLog.Listener.NONE), InstantSource.system());
+    var attempt = computers.begin(ada, thread.id(), List.of("t-bound"), 4, true).value().attempt();
+    assertTrue(computers.ran(thread.id(), attempt, "v2"));
 
-    db.execute("UPDATE threads SET computer_project = 'web' WHERE id = ?1", thread.id());
-    assertNull(turns.waiting(thread.id()).orElseThrow().workspace());
+    var computer = turns.waiting(thread.id()).orElseThrow().computer();
+    assertEquals("app", computer.project());
+    assertEquals("t-bound", computer.workspace());
+    assertEquals(ComputerStore.State.RUNNING, computer.state());
+    assertEquals("v2", computer.templateVersion());
+    assertFalse(computer.shared());
   }
 
   @Test

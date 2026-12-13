@@ -29,7 +29,7 @@ import ai.singlr.sail.api.SpecStoreAuditPersister;
 import ai.singlr.sail.api.SyncRequest;
 import ai.singlr.sail.api.SyncScheduler;
 import ai.singlr.sail.api.TerminalTickets;
-import ai.singlr.sail.api.ThreadTurns;
+import ai.singlr.sail.api.ThreadTurnsOnTheBox;
 import ai.singlr.sail.api.TokenAuth;
 import ai.singlr.sail.api.WatcherCoverage;
 import ai.singlr.sail.api.WatcherRearmer;
@@ -272,8 +272,12 @@ public final class ServerStartCommand implements Runnable {
 
     var messaging = MessagingRouter.Stores.open(db);
     var threadTurns =
-        ThreadTurns.open(
-            messaging, operations.chats(), db, new BoxInstances(new ShellExecutor(false)));
+        ThreadTurnsOnTheBox.open(
+            messaging,
+            operations.chats(),
+            db,
+            new BoxInstances(new ShellExecutor(false)),
+            operations.threadMachines());
     shutdown.register(threadTurns);
     var server =
         new SailApiServer(

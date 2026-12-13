@@ -69,8 +69,8 @@ import Testing
         shell.shown = { _ in false }
         #expect(!shell.validateMenuItem(files) && files.keyEquivalent.isEmpty)
         shell.shown = { _ in true }
-        pane.header?.off = .noComputer
-        #expect(!shell.validateMenuItem(terminal) && terminal.toolTip == "Terminal: no computer yet" && terminal.keyEquivalent.isEmpty)
+        pane.header?.off = .notConnected(nil)
+        #expect(!shell.validateMenuItem(terminal) && terminal.toolTip == "Terminal: not connected" && terminal.keyEquivalent.isEmpty)
         shell.showThreadPart(terminal)
         #expect(pane.part == .conversation, "the item off opened Terminal")
         pane.header?.off = nil

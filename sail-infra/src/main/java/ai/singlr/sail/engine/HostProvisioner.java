@@ -120,7 +120,8 @@ public final class HostProvisioner {
               kept.sync(),
               kept.limits(),
               kept.retention(),
-              kept.listen());
+              kept.listen(),
+              kept.computers());
       writeHostYaml(hostYaml, hostYamlPath);
       return hostYaml;
     }

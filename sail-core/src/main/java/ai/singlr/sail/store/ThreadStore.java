@@ -74,11 +74,39 @@ public final class ThreadStore {
   public record OpenAsk(MessageId message, String to) {}
 
   /**
-   * The computer behind a thread: workspace {@code workspace} of {@code project}, its owner's,
-   * which the first turn of the thread's agent ran in and every turn after runs in while it is
-   * there.
+   * The computer behind a thread ({@link ComputerStore}): workspace {@code workspace} of {@code
+   * project}, its owner's, in {@code state} since {@code since}, cloned from {@code
+   * templateVersion} of the channel's template (null when not known), and {@code shared} when it is
+   * the owner's workspace that the thread's agent first ran in before threads had computers of
+   * their own (V5, rule 9).
    */
-  public record Computer(String project, String workspace) {}
+  public record Computer(
+      String project,
+      String workspace,
+      ComputerStore.State state,
+      String templateVersion,
+      Instant since,
+      boolean shared) {
+
+    /** Whether the thread has this computer still: one gone is none. */
+    public boolean present() {
+      return state != ComputerStore.State.GONE;
+    }
+
+    /** The computer columns from {@code first} on, null for a thread that never had one. */
+    static Computer map(Sqlite.Row row, int first) {
+      if (row.isNull(first)) {
+        return null;
+      }
+      return new Computer(
+          row.text(first),
+          row.text(first + 1),
+          ComputerStore.State.of(row.text(first + 2)).orElseThrow(),
+          row.text(first + 3),
+          row.instant(first + 4),
+          row.integer(first + 5) != 0);
+    }
+  }
 
   public record Thread(
       String id,
@@ -272,29 +300,6 @@ public final class ThreadStore {
         () -> {
           var found = access.requireThread(personId, threadId);
           return new Positioned<>(found, streamLog.position());
-        });
-  }
-
-  /**
-   * The computer of thread {@code threadId} to its owner {@code personId}, for the thread's
-   * Terminal and Files: the thread as they read it, refused to anyone but its owner, and in
-   * conflict while it has none.
-   */
-  public Positioned<Computer> ownComputer(String personId, String threadId) {
-    MessagingLimits.requirePersonId(personId, "Person id");
-    MessagingLimits.requireThreadId(threadId);
-    return db.read(
-        () -> {
-          var found = access.requireThread(personId, threadId);
-          if (!found.ownerId().equals(personId)) {
-            throw new MessagingRefusedException(
-                "Only the thread's owner opens its Terminal and Files.");
-          }
-          if (found.computer() == null) {
-            throw new MessagingConflictException(
-                "This thread has no computer yet: its agent's first turn gives it one.");
-          }
-          return new Positioned<>(found.computer(), streamLog.position());
         });
   }
 
@@ -626,8 +631,8 @@ public final class ThreadStore {
         row.isNull(19)
             ? null
             : new OpenAsk(new MessageId(row.text(0), row.integer(19)), row.text(20)),
-        row.isNull(22) ? null : new Computer(row.text(21), row.text(22)),
-        Task.map(row, 23),
+        Computer.map(row, 21),
+        Task.map(row, 27),
         new LastMessage(row.integer(6), row.text(7), row.text(8), row.instant(9)),
         row.integer(13),
         row.integer(10),

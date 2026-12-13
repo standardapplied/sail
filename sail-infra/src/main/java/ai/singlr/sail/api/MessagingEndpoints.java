@@ -53,7 +53,7 @@ final class MessagingEndpoints {
     Objects.requireNonNull(stores, "stores");
     this.computers =
         new ThreadComputers(
-            stores.threads(), stores.fdes(), terminal, Objects.requireNonNull(turns, "turns"));
+            stores.computers(), stores.fdes(), terminal, Objects.requireNonNull(turns, "turns"));
     this.fdes = stores.fdes();
     this.channels = stores.channels();
     this.candidates = stores.candidates();
@@ -211,6 +211,19 @@ final class MessagingEndpoints {
   ApiResponse computer(String personId, HttpExchange exchange, Map<String, String> params) {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
     return MessagingViews.computer(computers.computer(personId, params.get("thread")));
+  }
+
+  /**
+   * {@code POST /v1/threads/{t}/computer:start}: the thread's computer begun for its owner, made
+   * off the request; {@code 202} when it begins, {@code 200} when it is starting or running
+   * already.
+   */
+  ApiResponse startComputer(String personId, HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    MessagingRequest.requireEmpty(JsonBody.readMap(exchange));
+    var threadId = params.get("thread");
+    return MessagingViews.computerStarted(threadId, turns.startComputer(personId, threadId));
   }
 
   /**

@@ -110,23 +110,39 @@ public final class MessagingObjects {
   }
 
   /**
-   * A thread's {@code computer}, as everyone who reads the thread is told it: {@code none} until
-   * its agent's first turn runs in its owner's workspace, then a {@code workspace}, {@code running}
-   * as the turn found it (no word of a workspace stopped or started outside a turn reaches the
-   * thread). Which workspace it is, its owner alone is told, by the thread's own routes.
+   * A thread's {@code computer}, the same bytes for everyone who reads the thread: {@code none}
+   * while it has none (never had one, or it is gone), else a {@code workspace} in its state, since
+   * when, and the template version it was cloned from when that is known. Never why it failed, nor
+   * which workspace it is: those its owner alone is told ({@link #ownComputerObject}).
    */
-  private static Map<String, Object> computerObject(ThreadStore.Computer computer) {
+  public static Map<String, Object> computerObject(ThreadStore.Computer computer) {
     var map = new LinkedHashMap<String, Object>();
-    map.put("kind", computer == null ? "none" : "workspace");
-    map.put("state", computer == null ? "none" : "running");
+    if (computer == null || !computer.present()) {
+      map.put("kind", "none");
+      map.put("state", "none");
+      return map;
+    }
+    map.put("kind", "workspace");
+    map.put("state", computer.state().wire());
+    if (computer.templateVersion() != null) {
+      map.put("template_version", computer.templateVersion());
+    }
+    map.put("since", DateTimeUtils.format(computer.since()));
     return map;
   }
 
-  /** A thread's computer as its owner is told it: which workspace of which project it is. */
-  public static Map<String, Object> ownComputerObject(ThreadStore.Computer computer) {
+  /**
+   * A thread's computer as its owner is told it: which workspace of which project it is, and, while
+   * it is failed, why ({@code reason}, null otherwise).
+   */
+  public static Map<String, Object> ownComputerObject(
+      ThreadStore.Computer computer, String reason) {
     var map = computerObject(computer);
     map.put("project", computer.project());
     map.put("workspace", computer.workspace());
+    if (reason != null) {
+      map.put("reason", reason);
+    }
     return map;
   }
 

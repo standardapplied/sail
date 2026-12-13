@@ -98,16 +98,16 @@ import Testing
         #expect(off.words.isHidden)
     }
 
-    /// Before the thread has a computer, or while Sail does not ask the server, Terminal and Files are off, each saying why on hover
-    /// and to VoiceOver; the one open is held, on to VoiceOver, and stays pressable, to close it; the other open part's button lets
-    /// go.
-    @Test func noComputerTurnsTheButtonsOffAndTheOpenOneIsHeld() throws {
+    /// While Sail does not ask the server, Terminal and Files are off, each saying why on hover and to VoiceOver; the one open is
+    /// held, on to VoiceOver, and stays pressable, to close it; the other open part's button lets go. A thread with no computer yet
+    /// is no reason: its buttons stay on.
+    @Test func notConnectedTurnsTheButtonsOffAndTheOpenOneIsHeld() throws {
         let header = try Self.header()
         let terminal = try #require(header.openers.first?.button), files = try #require(header.openers.last?.button)
         #expect(terminal.isEnabled && terminal.why == nil && !terminal.held && terminal.accessibilitySubrole() == .toggle && terminal.accessibilityValue() as? Int == 0)
-        header.off = .noComputer
-        #expect(!terminal.isEnabled && !files.isEnabled && terminal.why == "Terminal: no computer yet" && files.why == "Files: no computer yet")
-        #expect(terminal.tip == "Terminal: no computer yet" && terminal.accessibilityHelp() == "Terminal: no computer yet")
+        header.off = .notConnected(nil)
+        #expect(!terminal.isEnabled && !files.isEnabled && terminal.why == "Terminal: not connected" && files.why == "Files: not connected")
+        #expect(terminal.tip == "Terminal: not connected" && terminal.accessibilityHelp() == "Terminal: not connected")
         header.open = .files
         #expect(files.held && files.isEnabled && files.why == nil && files.accessibilityValue() as? Int == 1 && !terminal.isEnabled && !terminal.held)
         header.off = .notConnected("Signed out")

@@ -12,11 +12,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.pty.PtyMessage;
+import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.MessagingRefusedException;
@@ -37,17 +39,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * A thread's computer (MODEL.md, threads rule 6): the owner's workspace its agent's first turn ran
- * in, given to the thread by that turn's own {@code thread.changed} to everyone who sees the
- * thread, and kept for every turn after while the owner has it.
+ * A thread's computer (MODEL.md, threads rule 6; V5): the thread's own workspace, made as its owner
+ * when its agent's first turn needs it and told by {@code computer.changed} to everyone who sees
+ * the thread; or, for a thread bound before V5, the owner's workspace it shares while it is theirs.
  */
 class ThreadComputerTest {
 
   private static final String INIT = line("04b-set-permission-mode-and-background-task", 148);
   private static final String ENDS = line("02b-relay-stdio", 138);
   private static final Map<String, Object> NONE = Map.of("kind", "none", "state", "none");
-  private static final Map<String, Object> WORKSPACE =
-      Map.of("kind", "workspace", "state", "running");
 
   @TempDir Path dir;
   private ThreadBench bench;
@@ -63,17 +63,18 @@ class ThreadComputerTest {
   }
 
   /**
-   * Before a turn a thread has no computer; its first turn's {@code thread.changed} names the
-   * owner's workspace, the same bytes to the owner and to another member, and every read of the
-   * thread says it from then on.
+   * Before a turn a thread has no computer; its agent's first turn asks for one, made as the owner
+   * off the request, said starting then running by {@code computer.changed}, the same bytes to the
+   * owner and to another member, and the turn runs in it; every read of the thread says it.
    */
   @Test
-  void theFirstTurnGivesTheThreadItsOwnersWorkspaceToldToEveryoneWhoSeesIt() {
+  void theFirstTurnMakesTheThreadsOwnComputerToldToEveryoneWhoSeesIt() {
     var sam = bench.openStream(bench.samId);
     var tom = bench.openStream(bench.tomId);
     var plain =
         bench.createThread(
             bench.samId, bench.acmeChannel.id(), "th-plain", "Plain", "No agent", List.of());
+    bench.executor.quiesce();
     assertEquals(NONE, computerOf(bench.samId, plain.id()));
 
     var thread =
@@ -86,12 +87,24 @@ class ThreadComputerTest {
             List.of("claude-code"));
     bench.executor.quiesce();
 
-    var bound = WORKSPACE;
-    assertEquals(List.of(bound), changedComputers(bench.drain(sam), thread.id()));
-    assertEquals(List.of(bound), changedComputers(bench.drain(tom), thread.id()));
-    assertEquals(bound, computerOf(bench.tomId, thread.id()));
+    var name = ThreadBench.computerOf(thread.id());
+    var since = DateTimeUtils.format(DateTimeUtils.now());
+    var starting = Map.of("kind", "workspace", "state", "starting", "since", since);
+    var running =
+        Map.of("kind", "workspace", "state", "running", "template_version", "v1", "since", since);
+    assertEquals(List.of(starting, running), changedComputers(bench.drain(sam), thread.id()));
+    assertEquals(List.of(starting, running), changedComputers(bench.drain(tom), thread.id()));
+    assertEquals(running, computerOf(bench.tomId, thread.id()));
+    assertEquals("acme-" + name, bench.chat.processes.starts.getLast().container());
     assertEquals(
-        new ThreadStore.Computer("acme", "try"),
+        List.of(
+            new FakeComputers.BroughtUp(
+                new ComputerMaker.Place("acme", name), thread.id(), false, "sam")),
+        bench.computers.broughtUp,
+        "made once, as its owner");
+    assertEquals(
+        new ThreadStore.Computer(
+            "acme", name, ComputerStore.State.RUNNING, "v1", DateTimeUtils.now(), false),
         bench
             .stores
             .threads()
@@ -107,49 +120,31 @@ class ThreadComputerTest {
   }
 
   /**
-   * A new conversation of the thread's agent runs in the thread's computer while its owner has it,
-   * though a newer workspace of theirs is there; once it is gone, in their newest, which the turn
-   * gives the thread in its place.
+   * A thread bound before V5 shares its owner's workspace while it is theirs (rule 9): its turns
+   * run there, nothing is made, and its computer stays the shared one.
    */
   @Test
-  void aThreadKeepsItsComputerWhileItsOwnerHasItAndTakesTheirNewestOnceItIsGone() {
+  void aThreadBoundBeforeKeepsSharingItsOwnersWorkspaceWhileItIsTheirs() {
     var thread =
-        bench.createThread(
-            bench.samId, bench.acmeChannel.id(), "th-c2", "Keep", "First", List.of("claude-code"));
+        bench.createSharedThread(
+            bench.samId,
+            bench.acmeChannel.id(),
+            "th-c2",
+            "Keep",
+            "First",
+            List.of("claude-code"),
+            "try");
     bench.executor.quiesce();
-    assertEquals("acme-try", bench.chat.processes.starts.getLast().container());
-    bench.chat.processes.container().holdsInstance("acme-newer");
-    bench.chat.incus.onOk("incus list ^acme-newer$", "[" + newer() + "]");
-    bench.chat.incus.onOk(
-        "incus list --format json",
-        "["
-            + ChatBench.workspace("try", "sam", bench.samId)
-            + ", "
-            + newer()
-            + ", "
-            + ChatBench.workspace("tom", "tom", bench.tomId)
-            + "]");
 
+    assertEquals("acme-try", bench.chat.processes.starts.getLast().container());
     again(thread.id(), "msg-c2-again", "Again");
 
     assertEquals(2, bench.chat.processes.starts.size());
     assertEquals("acme-try", bench.chat.processes.starts.getLast().container());
-    assertEquals(new ThreadStore.Computer("acme", "try"), threadOf(thread.id()).computer());
-
-    bench.chat.incus.onOk(
-        "incus list --format json",
-        "[" + newer() + ", " + ChatBench.workspace("tom", "tom", bench.tomId) + "]");
-    var sam = bench.openStream(bench.samId);
-    bench.drain(sam);
-
-    again(thread.id(), "msg-c2-gone", "Its workspace is gone");
-
-    assertEquals(3, bench.chat.processes.starts.size());
-    assertEquals("acme-newer", bench.chat.processes.starts.getLast().container());
-    assertEquals(new ThreadStore.Computer("acme", "newer"), threadOf(thread.id()).computer());
-    assertEquals(
-        List.of(WORKSPACE),
-        changedComputers(bench.drain(sam), thread.id()).stream().distinct().toList());
+    assertEquals(List.of(), bench.computers.broughtUp);
+    var computer = threadOf(thread.id()).computer();
+    assertTrue(computer.shared());
+    assertEquals("try", computer.workspace());
   }
 
   /**
@@ -176,7 +171,7 @@ class ThreadComputerTest {
     bench.turns.posted(threadId, bench.samId, false);
     bench.executor.quiesce();
 
-    assertEquals(List.of(WORKSPACE), changedComputers(bench.drain(sam), threadId));
+    assertEquals(2, changedComputers(bench.drain(sam), threadId).size());
     assertEquals(List.of(), changedComputers(bench.drain(tom), threadId));
     assertThrows(
         MessagingNotFoundException.class,
@@ -216,7 +211,10 @@ class ThreadComputerTest {
               http.tokenFor("tom"),
               Map.of());
 
-      assertEquals(WORKSPACE, YamlUtil.parseMap(read.body()).get("computer"));
+      var since = DateTimeUtils.format(DateTimeUtils.now());
+      assertEquals(
+          Map.of("kind", "workspace", "state", "running", "template_version", "v1", "since", since),
+          YamlUtil.parseMap(read.body()).get("computer"));
       assertEquals(403, toms.statusCode());
       assertEquals(
           "Only the thread's owner opens its Terminal and Files.", errorOf(toms).get("message"));
@@ -228,17 +226,21 @@ class ThreadComputerTest {
               "workspace",
               "state",
               "running",
+              "template_version",
+              "v1",
+              "since",
+              since,
               "project",
               "acme",
               "workspace",
-              "try"),
+              ThreadBench.computerOf(thread.id())),
           YamlUtil.parseMap(sams.body()));
       assertEquals(
           Optional.of(Long.toString(bench.stores.streamLog().position())),
           sams.headers().firstValue("Seq"));
       assertEquals(409, none.statusCode());
       assertEquals(
-          "This thread has no computer yet: its agent's first turn gives it one.",
+          "This thread has no computer yet: Start Computer creates one.",
           errorOf(none).get("message"));
       assertEquals(403, ticket.statusCode());
       var path = "/v1/threads/" + thread.id() + "/terminal:ticket";
@@ -265,23 +267,23 @@ class ThreadComputerTest {
           errorOf(unnamed).get("message").toString().startsWith("Invalid session name"),
           unnamed.body());
 
+      var name = ThreadBench.computerOf(thread.id());
       bench.chat.incus.onOk(
           "incus list --format json",
           "["
-              + ChatBench.workspace(
-                  "try", "tom", bench.chat.fdes.byHandle("tom").orElseThrow().id())
+              + ChatBench.workspace(name, "tom", bench.chat.fdes.byHandle("tom").orElseThrow().id())
               + "]");
       var gone = http.send("GET", computer(thread.id()), sam, null);
       var goneTicket = http.send("POST", path, sam, Map.of());
       assertEquals(List.of(409, 409), List.of(gone.statusCode(), goneTicket.statusCode()));
       assertEquals(
           List.of(
-              "This thread's computer is gone: its agent's next turn gives it another.",
-              "This thread's computer is gone: its agent's next turn gives it another."),
+              "This thread's computer is gone: Start Computer creates another.",
+              "This thread's computer is gone: Start Computer creates another."),
           List.of(errorOf(gone).get("message"), errorOf(goneTicket).get("message")));
-      assertFalse(gone.body().contains("try"), "another person's workspace is never named");
+      assertFalse(gone.body().contains(name), "another person's workspace is never named");
       assertFalse(
-          MessagingRouter.Turns.none(bench.stores).holds(bench.samId, "acme", "try"),
+          MessagingRouter.Turns.none(bench.stores).holds(bench.samId, "acme", "try", null),
           "a server with no turns holds no thread's computer");
     }
   }
@@ -321,20 +323,21 @@ class ThreadComputerTest {
             new InetSocketAddress("127.0.0.1", 7900));
     var computers =
         new ThreadComputers(
-            bench.stores.threads(), bench.chat.fdes, Optional.of(door), bench.turns);
+            bench.stores.computers(), bench.chat.fdes, Optional.of(door), bench.turns);
+    var name = ThreadBench.computerOf(thread.id());
     var agent = new PtyMessage.Agent("claude-code", "default", false, false);
     listed.set(
         List.of(
-            session("app-agent", "sam", 0, agent, 5),
-            session("app-held", "sam", 1, null, 4),
-            session("app-toms", "tom", 0, null, 3),
-            session("app-shell", "sam", 0, null, 2),
-            session("app-older", "sam", 0, null, 1)));
+            session("app-agent", "sam", 0, agent, 5, name),
+            session("app-held", "sam", 1, null, 4, name),
+            session("app-toms", "tom", 0, null, 3, name),
+            session("app-shell", "sam", 0, null, 2, name),
+            session("app-older", "sam", 0, null, 1, name)));
 
     var chosen = computers.terminal(bench.samId, "tok", thread.id(), null, false);
     var held = computers.terminal(bench.samId, "tok", thread.id(), "app-held", false);
     var opened = computers.terminal(bench.samId, "tok", thread.id(), null, true);
-    listed.set(List.of(session("app-agent", "sam", 0, agent, 5)));
+    listed.set(List.of(session("app-agent", "sam", 0, agent, 5, name)));
     var fresh = computers.terminal(bench.samId, "tok", thread.id(), null, false);
     var gone =
         assertThrows(
@@ -353,9 +356,10 @@ class ThreadComputerTest {
         List.of("app-shell", "attach"), List.of(chosen.session(), chosen.toMap().get("start")));
     assertEquals("app-held", held.session());
     assertEquals(List.of(true, true), List.of(opened.opens(), fresh.opens()));
-    assertEquals(Map.of("project", "acme", "workspace", "try"), opened.toMap().get("place"));
+    assertEquals(Map.of("project", "acme", "workspace", name), opened.toMap().get("place"));
     assertEquals(
-        List.of("attach app-shell ", "attach app-held ", "open acme try", "open acme try"), asked);
+        List.of("attach app-shell ", "attach app-held ", "open acme " + name, "open acme " + name),
+        asked);
     assertEquals(
         "No live session 'app-gone' of yours in this thread's computer.", gone.getMessage());
     assertEquals(
@@ -366,7 +370,12 @@ class ThreadComputerTest {
   }
 
   private static PtyMessage.SessionInfo session(
-      String name, String opener, int attached, PtyMessage.Agent agent, long created) {
+      String name,
+      String opener,
+      int attached,
+      PtyMessage.Agent agent,
+      long created,
+      String workspace) {
     return new PtyMessage.SessionInfo(
         name,
         "i-" + name,
@@ -376,7 +385,7 @@ class ThreadComputerTest {
         "",
         List.of("bash", "-l"),
         "acme",
-        "try",
+        workspace,
         opener,
         created,
         null,
@@ -392,12 +401,12 @@ class ThreadComputerTest {
   }
 
   /**
-   * A thread's workspace still being made (no ready mark) is kept, never left for a newer whole
-   * one, and none is taken that is not whole; another person's is never found, nor a spec's
-   * workspace of theirs (its runs are operated by whoever operates the spec's runs), even bound.
+   * A shared workspace is held while it is the owner's, whole or still being made (no ready mark);
+   * never another person's, nor a spec's workspace of theirs (its runs are operated by whoever
+   * operates the spec's runs), nor one that is gone.
    */
   @Test
-  void theFinderKeepsABoundWorkspaceBeingMadeAndTakesOnlyAWholeOneOtherwise() throws Exception {
+  void theHolderHoldsTheOwnersWorkspaceWholeOrBeingMadeAndNoOneElses() {
     var incus =
         new ScriptedShellExecutor(new ShellExec.Result(0, "[]", ""))
             .onOk(
@@ -409,18 +418,22 @@ class ThreadComputerTest {
                     + ", "
                     + instance("toms", bench.tomId, true, "2026-11-27T12:00:00Z")
                     + ", "
+                    + TestWorkspaces.currentTemplate(
+                        project -> Optional.of(WorkspaceDoorsTest.ACME), "acme")
+                    + ", "
                     + instance("s-12", bench.samId, true, "2026-11-27T13:00:00Z")
                         .replace(
                             "\"user.sail.owner\":",
                             "\"user.sail.spec\": \"s-12\", \"user.sail.owner\":")
                     + "]");
-    var finder = ThreadWorkspaces.finder(new BoxInstances(incus));
+    var holder = ThreadWorkspaces.holder(new BoxInstances(incus));
 
-    assertEquals(Optional.of("remade"), finder.find(bench.samId, "acme", "remade"));
-    assertEquals(Optional.of("whole"), finder.find(bench.samId, "acme", null));
-    assertEquals(Optional.of("whole"), finder.find(bench.samId, "acme", "gone"));
-    assertEquals(Optional.of("whole"), finder.find(bench.samId, "acme", "toms"));
-    assertEquals(Optional.of("whole"), finder.find(bench.samId, "acme", "s-12"));
+    assertTrue(holder.holds(bench.samId, "acme", "remade", null));
+    assertTrue(holder.holds(bench.samId, "acme", "whole", null));
+    assertFalse(holder.holds(bench.samId, "beta", "whole", null));
+    assertFalse(holder.holds(bench.samId, "acme", "gone", null));
+    assertFalse(holder.holds(bench.samId, "acme", "toms", null));
+    assertFalse(holder.holds(bench.samId, "acme", "s-12", null));
   }
 
   private static String instance(String name, String ownerId, boolean ready, String lastUsed) {
@@ -454,17 +467,6 @@ class ThreadComputerTest {
     bench.executor.quiesce();
   }
 
-  private String newer() {
-    return """
-        {"name": "acme-newer", "status": "Running", "type": "container",
-         "last_used_at": "2026-11-27T10:00:00Z",
-         "config": {"user.sail.project": "acme", "user.sail.workspace": "newer",
-                    "user.sail.ready": "1762941601000",
-                    "user.sail.owner": "sam", "user.sail.owner_id": "%s"},
-         "expanded_devices": {"root": {"path": "/", "pool": "tank", "type": "disk"}}}"""
-        .formatted(bench.samId);
-  }
-
   private ThreadStore.Thread threadOf(String threadId) {
     return bench.stores.threads().thread(bench.samId, threadId).value();
   }
@@ -475,17 +477,14 @@ class ThreadComputerTest {
         .get("computer");
   }
 
-  /**
-   * The {@code computer} of each {@code thread.changed} of {@code threadId} delivered, in order.
-   */
+  /** The {@code computer} of each {@code computer.changed} of {@code threadId}, in order. */
   private static List<Object> changedComputers(
       List<StreamConnection.Delivery> deliveries, String threadId) {
     return deliveries.stream()
         .filter(delivery -> delivery.event() != null)
-        .filter(delivery -> delivery.event().type() == StreamLog.EventType.THREAD_CHANGED)
+        .filter(delivery -> delivery.event().type() == StreamLog.EventType.COMPUTER_CHANGED)
         .filter(delivery -> threadId.equals(delivery.event().threadId()))
         .map(delivery -> YamlUtil.parseMap(delivery.event().payload()).get("object"))
-        .map(object -> ((Map<?, ?>) object).get("computer"))
         .map(Object.class::cast)
         .toList();
   }

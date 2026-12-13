@@ -21,6 +21,7 @@ import ai.singlr.sail.webauthn.RegisteredCredential;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -409,6 +410,8 @@ class StreamLogTest {
     var tasks = new TaskStore(db, log, DateTimeUtils::now);
     tasks.put(ada, open.id(), new TaskStore.Change(null, null, null, null, null, null));
     tasks.remove(ada, open.id());
+    new ComputerStore(db, log, InstantSource.system())
+        .begin(ada, open.id(), List.of("t-1"), 4, true);
     db.transaction(
         () ->
             log.append(

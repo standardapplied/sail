@@ -220,11 +220,12 @@ public final class WorkspaceDoors {
   }
 
   /**
-   * Makes workspace {@code name} of {@code config}'s project, the bound actor's own: a credential
-   * that names no person makes none.
+   * Makes workspace {@code name} of {@code config}'s project, the bound actor's own, labelled with
+   * {@code keys} besides: a credential that names no person makes none.
    */
   public Workspaces.Created create(
-      ProjectDefinition config, String name, Path files, Predicate<String> held) throws Exception {
+      ProjectDefinition config, String name, Path files, Predicate<String> held, List<String> keys)
+      throws Exception {
     var actor = Actor.current();
     if (Strings.isBlank(actor.handle())) {
       throw new ApiException(
@@ -232,7 +233,7 @@ public final class WorkspaceDoors {
           "This credential names no person, and a workspace is created for the person who asks.");
     }
     requireEnter(actor, config.name(), name, actor.handle(), keeper);
-    return workspaces.createFromCurrent(config, name, files, actor.handle(), owners, held);
+    return workspaces.createFromCurrent(config, name, files, actor.handle(), owners, held, keys);
   }
 
   /** Starts workspace {@code name}, given its owner's credentials again. */

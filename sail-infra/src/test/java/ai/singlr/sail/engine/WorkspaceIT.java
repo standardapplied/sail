@@ -756,7 +756,13 @@ class WorkspaceIT extends AbstractIncusIT {
                         Workspaces.memoryOf(new HostDetector()),
                         url -> false)
                     .createFromCurrent(
-                        edited(), FIX, null, "eng", TestOwners::of, name -> name.equals(PROJECT)));
+                        edited(),
+                        FIX,
+                        null,
+                        "eng",
+                        TestOwners::of,
+                        name -> name.equals(PROJECT),
+                        List.of()));
     release.countDown();
     awaitTheBuild();
     var after = builds.status(edited());

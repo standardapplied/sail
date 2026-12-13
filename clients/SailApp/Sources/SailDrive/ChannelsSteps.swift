@@ -586,10 +586,13 @@ final class MenusSeen: NSObject {
 extension Step {
     /// A recorded frame of the channels' stream, `stream-<name>.json`, its `id` and the `event` of
     /// the message it carries given anew, that message's `seq`, and any of its object's fields, where
-    /// these are set; an agent's words frame its `index` and `text`.
+    /// these are set; the thread and channel it names, as a computer's change recorded of another
+    /// thread told of one the drive holds; an agent's words frame its `index` and `text`.
     struct StreamFrame: Decodable {
         var name: String
         var id: Int?
+        var thread: String?
+        var channel: String?
         var seq: Int?
         /// Fields of the object it carries given anew, as another channel's added.
         var object: [String: String]?
@@ -601,6 +604,8 @@ extension Step {
         func bytes() throws -> [UInt8] {
             try Wire.frame(name, id: id) { data in
                 if let index { data["index"] = index }
+                if let thread { data["thread_id"] = thread }
+                if let channel { data["channel_id"] = channel }
                 if let text { data["text"] = text }
                 guard var object = data["object"] as? [String: Any] else { return }
                 if let id, object["event"] != nil { object["event"] = id }
@@ -622,7 +627,7 @@ extension Driver {
     }
 
     /// The open thread's header's buttons as a step says them, in order: each its words, `on` or `off`, `held` while its part is
-    /// open, and why it is off: "Terminal off: Terminal: no computer yet", "More on".
+    /// open, and why it is off: "Terminal off: Terminal: signed out", "More on".
     static func buttons(_ pane: ThreadPane) -> [String] {
         guard let header = pane.header else { return [] }
         return (header.openers.map(\.button) + [header.more]).filter { !$0.isHidden }.map { button in
@@ -631,7 +636,7 @@ extension Driver {
     }
 
     /// View's items for the thread's parts in the live menu bar, as the menu bar would show them now: each its title, `on` with
-    /// its key or `off` with none, and why it is off: "Show Terminal on ⌥⌘T", "Show Files off: Files: no computer yet".
+    /// its key or `off` with none, and why it is off: "Show Terminal on ⌥⌘T", "Show Files off: Files: not connected".
     static func viewItems(_ shell: ShellApp) -> [String] {
         let view = NSApp.mainMenu?.items.first { $0.title == "View" }?.submenu
         return (view?.items ?? []).filter { $0.title.hasSuffix(" Terminal") || $0.title.hasSuffix(" Files") }.map { (item: NSMenuItem) -> String in

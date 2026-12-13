@@ -56,7 +56,7 @@ class WorkspaceDoorsTest {
 
   private final List<String> forgotten = new java.util.concurrent.CopyOnWriteArrayList<>();
 
-  private static final ProjectDefinition ACME =
+  static final ProjectDefinition ACME =
       new ProjectDefinition(
           "acme",
           "",
@@ -93,7 +93,7 @@ class WorkspaceDoorsTest {
       };
 
   /** Workspace {@code try} of acme as Incus lists it: {@code state}, {@code owner}'s by id. */
-  private static String trying(String state, String owner) {
+  static String trying(String state, String owner) {
     return workspace(
         state,
         ", \"user.sail.owner\": \"%s\", \"user.sail.owner_id\": \"fde_%s\""
@@ -103,7 +103,7 @@ class WorkspaceDoorsTest {
   /**
    * Workspace {@code try} of acme as Incus lists it: {@code state}, labelled with {@code label}.
    */
-  private static String workspace(String state, String label) {
+  static String workspace(String state, String label) {
     return """
         {"name": "acme-try", "status": "%s", "type": "container",
          "config": {"user.sail.project": "acme", "user.sail.workspace": "try",
@@ -116,7 +116,7 @@ class WorkspaceDoorsTest {
    * A box holding acme's current template and no workspace {@code try}, failing every command but
    * the ones a create gives it.
    */
-  private static ScriptedShellExecutor templated() {
+  static ScriptedShellExecutor templated() {
     return new ScriptedShellExecutor()
         .onOk("incus list ^acme-try$", "[]")
         .onOk(
@@ -133,7 +133,7 @@ class WorkspaceDoorsTest {
   }
 
   /** A box holding {@code workspace}, failing every command but the ones a door gives it. */
-  private static ScriptedShellExecutor box(String workspace) {
+  static ScriptedShellExecutor box(String workspace) {
     return box(workspace, first -> {});
   }
 
@@ -141,8 +141,7 @@ class WorkspaceDoorsTest {
    * As {@link #box(String)}, with {@code first}'s answers ahead of every other: each by a pattern
    * of its own, since an answer given again for the same pattern replaces the first.
    */
-  private static ScriptedShellExecutor box(
-      String workspace, Consumer<ScriptedShellExecutor> first) {
+  static ScriptedShellExecutor box(String workspace, Consumer<ScriptedShellExecutor> first) {
     var box = new ScriptedShellExecutor();
     first.accept(box);
     return box.onOk("incus list ^acme-try$", "[" + workspace + "]")
@@ -255,7 +254,7 @@ class WorkspaceDoorsTest {
   @Test
   void aDeleteOfAWorkspaceThatHoldsWorkIsRefusedNamingItAndItsOwner() {
     var box =
-        box(trying("Stopped", "bob"), first -> first.onOk("sail-left", "changes app\nstash app\n"));
+        box(trying("Stopped", "bob"), first -> first.onOk("sail-left", "changes app\0stash app\0"));
     var doors = doors(box);
 
     var refused =
@@ -336,7 +335,7 @@ class WorkspaceDoorsTest {
   /** Force deletes what it holds unread; a live run refuses the delete whatever is passed. */
   @Test
   void forceDeletesUnreadAndALiveRunRefusesWhateverIsPassed() throws Exception {
-    var held = box(trying("Running", "ada"), first -> first.onOk("sail-left", "changes app\n"));
+    var held = box(trying("Running", "ada"), first -> first.onOk("sail-left", "changes app\0"));
     var live =
         box(
             trying("Running", "ada")
@@ -445,10 +444,13 @@ class WorkspaceDoorsTest {
     var doors = doors(box);
     var nameless = new Actor(null, Role.ADMIN, Actor.Lane.API);
 
-    var viewer = refused(Actors.VIEWER, () -> doors.create(ACME, "try", tempDir, p -> false));
-    var noOne = refused(nameless, () -> doors.create(ACME, "try", tempDir, p -> false));
+    var viewer =
+        refused(Actors.VIEWER, () -> doors.create(ACME, "try", tempDir, p -> false, List.of()));
+    var noOne = refused(nameless, () -> doors.create(ACME, "try", tempDir, p -> false, List.of()));
     var created =
-        Actor.call(Actors.OWNER_API, () -> doors.create(ACME, "try", tempDir, p -> false));
+        Actor.call(
+            Actors.OWNER_API,
+            () -> doors.create(ACME, "try", tempDir, p -> false, List.of("user.sail.thread=th-1")));
 
     assertEquals(ErrorCode.READ_ONLY_CREDENTIAL, viewer.failure().errorCode());
     assertEquals(ErrorCode.FORBIDDEN, noOne.failure().errorCode());
@@ -457,7 +459,9 @@ class WorkspaceDoorsTest {
         noOne.getMessage());
     assertEquals("acme-try", created.instance());
     assertTrue(
-        box.invocations().stream().anyMatch(c -> c.contains("user.sail.owner=ada")),
+        box.invocations().stream()
+            .anyMatch(
+                c -> c.contains("user.sail.owner=ada") && c.contains("user.sail.thread=th-1")),
         String.join("\n", box.invocations()));
     assertTrue(
         box.invocations().stream().noneMatch(c -> c.contains("template build")),
@@ -520,7 +524,9 @@ class WorkspaceDoorsTest {
       busy =
           refused(
               Actors.OWNER_API,
-              () -> WorkspaceDoors.answered(() -> doors.create(ACME, "try", tempDir, p -> false)));
+              () ->
+                  WorkspaceDoors.answered(
+                      () -> doors.create(ACME, "try", tempDir, p -> false, List.of())));
     } finally {
       release.countDown();
       other.join();
@@ -634,7 +640,8 @@ class WorkspaceDoorsTest {
           refused(
               eng,
               () ->
-                  doors(onNode, TestOwners::of, "client").create(ACME, "new", tempDir, p -> false));
+                  doors(onNode, TestOwners::of, "client")
+                      .create(ACME, "new", tempDir, p -> false, List.of()));
       Actor.call(client, () -> doors(onNode, TestOwners::of, "client").start(ACME, "try"));
       var mainRefuses = refused(client, () -> doors(onMain).start(ACME, "try"));
 

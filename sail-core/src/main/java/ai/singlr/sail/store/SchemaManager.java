@@ -36,12 +36,12 @@ import java.util.stream.Stream;
  * erased with them), {@code commit_emails} (the email a person commits with in one project here,
  * erased with them or the project), {@code channels}, {@code channel_members}, {@code threads},
  * {@code thread_participants}, {@code thread_reads}, {@code thread_tasks}, {@code task_waits},
- * {@code thread_turns}, {@code messages}, {@code inbox_items} and {@code stream_events} (the
- * channels this server keeps, which no box syncs), {@code session_usage} session's highest running
- * total here and what its runs were given of it, which retention never touches) and {@code
- * uncounted_runs} (the runs main erased before this box saw them finish). A spec's kept sums of its
- * runs ({@code runs_total} through {@code run_cost_usd}) are box-local columns: each box folds the
- * run rows it holds, so they never join a snapshot either.
+ * {@code thread_turns}, {@code thread_computers}, {@code messages}, {@code inbox_items} and {@code
+ * stream_events} (the channels this server keeps, which no box syncs), {@code session_usage}
+ * session's highest running total here and what its runs were given of it, which retention never
+ * touches) and {@code uncounted_runs} (the runs main erased before this box saw them finish). A
+ * spec's kept sums of its runs ({@code runs_total} through {@code run_cost_usd}) are box-local
+ * columns: each box folds the run rows it holds, so they never join a snapshot either.
  */
 public final class SchemaManager {
 
@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1017;
+  public static final int CURRENT_VERSION = 1018;
 
   /** The version {@link #BASELINE} is: the oldest database this release walks forward. */
   public static final int BASELINE_VERSION = 1008;
@@ -1002,7 +1002,31 @@ public final class SchemaManager {
                           "CREATE INDEX idx_inbox_items_reply ON inbox_items(thread_id)"
                               + " WHERE snoozed_to_reply = 1"),
                       InboxItems.BACKFILL.stream())
-                  .toList()));
+                  .toList()),
+          new Migration(
+              1018,
+              List.of(
+                  """
+                  CREATE TABLE thread_computers (
+                      thread_id TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
+                      project TEXT NOT NULL,
+                      workspace TEXT NOT NULL,
+                      state TEXT NOT NULL
+                          CHECK (state IN ('starting', 'running', 'stopped', 'failed', 'gone')),
+                      template_version TEXT,
+                      reason TEXT,
+                      shared INTEGER NOT NULL DEFAULT 0 CHECK (shared IN (0, 1)),
+                      since INTEGER NOT NULL,
+                      attempt INTEGER NOT NULL DEFAULT 0,
+                      kept_told INTEGER
+                  ) WITHOUT ROWID""",
+                  "CREATE UNIQUE INDEX idx_thread_computers_name"
+                      + " ON thread_computers(project, workspace) WHERE shared = 0 AND state <> 'gone'",
+                  "INSERT INTO thread_computers (thread_id, project, workspace, state, shared, since)"
+                      + " SELECT id, computer_project, computer_workspace, 'running', 1, "
+                      + NOW
+                      + " FROM threads"
+                      + " WHERE computer_project IS NOT NULL AND computer_workspace IS NOT NULL")));
 
   private final Sqlite db;
 

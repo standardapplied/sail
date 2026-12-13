@@ -40,6 +40,7 @@ public final class StreamLog {
     MESSAGE_CHANGED("message.changed"),
     TASK_CHANGED("task.changed"),
     TASK_REMOVED("task.removed"),
+    COMPUTER_CHANGED("computer.changed"),
     INBOX_ADDED("inbox.added"),
     INBOX_CHANGED("inbox.changed"),
     INBOX_REMOVED("inbox.removed");

@@ -224,6 +224,7 @@ class WireGoldensTest {
       TurnWireGoldens.record(turnDir, recorder, ADA_ID, BOB_ID);
       TaskWireGoldens.record(recorder, ADA_ID, BOB_ID);
       InboxWireGoldens.record(recorder, ADA_ID, BOB_ID);
+      ComputerWireGoldens.record(turnDir.resolve("computers"), recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());
@@ -489,6 +490,7 @@ class WireGoldensTest {
       if (type == StreamLog.EventType.MESSAGE_CHANGED
           || type == StreamLog.EventType.TASK_CHANGED
           || type == StreamLog.EventType.TASK_REMOVED
+          || type == StreamLog.EventType.COMPUTER_CHANGED
           || type.wire().startsWith("inbox.")) {
         continue;
       }
@@ -642,12 +644,19 @@ class WireGoldensTest {
       for (var entry : pinned.entrySet()) {
         scrubbed = scrubbed.replace(entry.getKey(), entry.getValue());
       }
-      return UUID.matcher(scrubbed)
-          .replaceAll(
-              found ->
-                  uuids.computeIfAbsent(
-                      found.group(),
-                      id -> String.format("00000000-0000-7000-8000-%012d", uuids.size() + 1)));
+      var renamed =
+          UUID.matcher(scrubbed)
+              .replaceAll(
+                  found ->
+                      uuids.computeIfAbsent(
+                          found.group(),
+                          id -> String.format("00000000-0000-7000-8000-%012d", uuids.size() + 1)));
+      for (var entry : uuids.entrySet()) {
+        renamed =
+            renamed.replace(
+                ComputerRules.nameOf(entry.getKey()), ComputerRules.nameOf(entry.getValue()));
+      }
+      return renamed;
     }
   }
 }

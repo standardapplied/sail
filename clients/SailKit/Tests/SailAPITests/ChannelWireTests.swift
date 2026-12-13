@@ -30,6 +30,13 @@ private let agents = "00000000-0000-7000-8000-000000000008"
 private let (tasked, waiting, board) = ("00000000-0000-7000-8000-000000000021", "00000000-0000-7000-8000-000000000020", "00000000-0000-7000-8000-000000000022")
 private let (mentioned, waitsOnBob) = ("00000000-0000-7000-8000-000000000028", "00000000-0000-7000-8000-000000000030")
 private let approval = "00000000-0000-7000-8000-000000000017"
+/// The recorded threads of their own computers: started, failed, in a channel with no Environment, and of an owner at the cap; and
+/// their channel.
+private let (computing, failing, bare, capped) = (
+    "00000000-0000-7000-8000-000000000032", "00000000-0000-7000-8000-000000000034", "00000000-0000-7000-8000-000000000035", "00000000-0000-7000-8000-000000000036"
+)
+private let computers = "00000000-0000-7000-8000-000000000033"
+private let recordedSince = (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-27T09:00:00.000Z")) ?? .distantPast
 private let tomorrow = (try? Date.ISO8601FormatStyle().parse("2026-11-12T09:00:00Z")) ?? .distantPast
 
 private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
@@ -61,6 +68,10 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "message-posted": { try wrote(try await $0.send(.postMessage("Tests are green.", thread: thread, clientID: ClientID(rawValue: "msg-2"), when: .now))) },
     "message-posted-again": { try wrote(try await $0.send(.postMessage("Tests are green.", thread: thread, clientID: ClientID(rawValue: "msg-2"), when: .now))) },
     "thread-computer": { try wrote(try await $0.send(.threadComputer(turned))) },
+    "thread-computer-starting": { try wrote(try await $0.send(.threadComputer(computing))) },
+    "thread-computer-failed": { try wrote(try await $0.send(.threadComputer(failing))) },
+    "thread-computer-start": { try wrote(try await $0.send(.startComputer(computing))) },
+    "thread-computer-start-again": { try wrote(try await $0.send(.startComputer(computing))) },
     "thread-terminal-ticket": { try wrote(try await $0.send(try .threadTerminalTicket(turned))) },
     "board": { try wrote(try await $0.send(.board(channel: board, limit: 1))) },
     "board-next-page": {
@@ -92,6 +103,9 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
     "refusal-client-id-reused": (.conflict, { _ = try await $0.send(.postMessage("Different body.", thread: thread, clientID: ClientID(rawValue: "msg-2"), when: .now)) }),
     "refusal-not-found": (.notFound, { _ = try await $0.send(.members(channel: channel)) }),
     "refusal-thread-computer-not-owner": (.forbidden, { _ = try await $0.send(.threadComputer(turned)) }),
+    "refusal-computer-start-not-owner": (.forbidden, { _ = try await $0.send(.startComputer(computing)) }),
+    "refusal-computer-start-no-environment": (.conflict, { _ = try await $0.send(.startComputer(bare)) }),
+    "refusal-computer-start-over-cap": (.conflict, { _ = try await $0.send(.startComputer(capped)) }),
     "refusal-task-claimed": (.conflict, { _ = try await $0.send(try .claimTask(tasked, clientID: ClientID(rawValue: "claim-2"))) }),
     "refusal-task-move": (.conflict, { _ = try await $0.send(try .changeTask(tasked, TaskChange(stage: .inReview))) }),
     "refusal-inbox-not-yours": (.notFound, { _ = try await $0.send(.done(item: mentioned)) }),
@@ -279,7 +293,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         let (_, client) = served(try recorded("thread-turn-open"))
         let (read, cursor) = try await client.read(.thread(turned))
         #expect(read.turn == .init(turnID: "\(turned).1", agent: "claude-code", since: read.turn?.since ?? .distantPast, words: "done", nextIndex: 1))
-        #expect(read.computer == .init(kind: .known(.workspace), state: .known(.running)))
+        #expect(read.computer == .init(kind: .known(.workspace), state: .known(.running), since: recordedSince))
         #expect(cursor == Cursor(9))
     }
 
@@ -297,6 +311,46 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         await #expect(throws: SailError.refused(Refusal(code: .known(.forbidden), message: "Only the thread's owner opens its Terminal and Files."))) {
             try await refusedClient.send(.threadComputer(turned))
         }
+    }
+
+    /// Its owner starts the thread's computer: `202` as it begins, `200` with the same body when it is already starting, each with its
+    /// `Seq`; while it starts, the owner's read of it says no template version yet, and once a start failed, why.
+    @Test func theOwnerStartsTheThreadsComputerAndReadsWhyItFailed() async throws {
+        let starting = ChannelThread.Computer(kind: .known(.workspace), state: .known(.starting), since: recordedSince)
+        for name in ["thread-computer-start", "thread-computer-start-again"] {
+            let (server, client) = served(try recorded(name))
+            let (started, at) = try await client.read(.startComputer(computing))
+            #expect(started == StartedComputer(threadID: computing, computer: starting) && at == Cursor(9), "\(name)")
+            let request = try #require(await server.requests.first)
+            #expect(request.body == nil && request.path == "/v1/threads/\(computing)/computer:start", "\(name)")
+        }
+        let (_, readingClient) = served(try recorded("thread-computer-starting"))
+        let read = try await readingClient.send(.threadComputer(computing))
+        #expect(read.state == .known(.starting) && read.since == recordedSince && read.templateVersion == nil && read.reason == nil)
+        #expect(read.place == ThreadPlace(project: "acme", workspace: "t-00000032"))
+        let (_, failedClient) = served(try recorded("thread-computer-failed"))
+        let failed = try await failedClient.send(.threadComputer(failing))
+        #expect(failed.state == .known(.failed) && failed.reason == "Incus could not clone the channel's template: the storage pool is full.")
+        #expect(failed.place == ThreadPlace(project: "acme", workspace: "t-00000034"))
+        let (_, sharedClient) = served(try recorded("thread-computer"))
+        let shared = try await sharedClient.send(.threadComputer(turned))
+        #expect(shared.since == recordedSince && shared.templateVersion == nil && shared.place == ThreadPlace(project: "acme", workspace: "try"))
+    }
+
+    /// A computer's change carries the computer as everyone who reads the thread is told it, never why it failed: each state, a
+    /// template's version once it is known, and none when it is gone.
+    @Test func aComputersChangeCarriesItsStateAndNeverWhyItFailed() throws {
+        let told = try ["starting", "running", "failed", "none"].map { name in
+            let data = try #require(try Goldens.object("wire/stream-computer-changed-\(name).json")["data"] as? [String: Any])
+            let thread = name == "failed" ? failing : computing
+            #expect(data["type"] as? String == "computer.changed" && data["thread_id"] as? String == thread && data["channel_id"] as? String == computers)
+            let object = try #require(data["object"] as? [String: Any])
+            #expect(object["reason"] == nil)
+            return try SailJSON.decode(ChannelThread.Computer.self, from: JSONSerialization.data(withJSONObject: object), route: name)
+        }
+        #expect(told.map(\.state) == [.known(.starting), .known(.running), .known(.failed), .known(.none)])
+        #expect(told.map(\.templateVersion) == [nil, "v4", nil, nil] && told.last?.kind == .known(.none) && told.last?.since == nil)
+        #expect(told.dropLast().allSatisfy { $0.kind == .known(.workspace) && $0.since != nil })
     }
 
     @Test func aTurnsMessagesAreItsTextItsStepsAndItsNoteEachWithItsTurnAndAServerMadeClientID() async throws {

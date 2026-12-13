@@ -16,6 +16,7 @@ import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.common.Strings;
+import ai.singlr.sail.config.ComputerConfig;
 import ai.singlr.sail.config.FileLimits;
 import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.config.RetentionConfig;
@@ -843,6 +844,32 @@ public final class SailOperations implements HostOperations {
         DateTimeUtils::now);
   }
 
+  /**
+   * The box's side of threads' computers: made and started through each owner's workspace doors on
+   * this box, as the person the role rule says they act as.
+   */
+  public ThreadMachines threadMachines() {
+    requireHost(controlPlane);
+    var roles = roles();
+    return new ThreadMachines(
+        new IncusComputers(
+            this::workspaceDoors,
+            Workspaces.onThisBox(shell),
+            shell,
+            SailPaths.locksDir(),
+            projectCatalog(),
+            ProjectReader.ofCatalog(projectStore),
+            SailPaths::projectFilesDir,
+            chats()::forgetWorkspace),
+        id ->
+            fdeStore
+                .byId(id)
+                .flatMap(
+                    fde ->
+                        roles.principal(RoleRule.Credential.person(fde.handle(), Actor.Lane.API))),
+        ComputerConfig.load().perPerson(ComputerRules.RUNNING_CAP));
+  }
+
   /** The live members of this box's rooms — see {@link DispatchOperations#liveMembers}. */
   public LiveMembers liveMembers() {
     return dispatchOps.liveMembers();
@@ -1452,7 +1479,11 @@ public final class SailOperations implements HostOperations {
     return safe(() -> snapshotOps.list(readable(project)));
   }
 
-  /** Read in scope, as the snapshot list is; a box with no ZFS pool lists its default one. */
+  /**
+   * Read in scope, as the snapshot list is; a box with no ZFS pool lists its default one. A thread
+   * computer's title rides only its owner's list ({@link Workspaces#list(String, Predicate,
+   * String)}).
+   */
   @Override
   public Result<WorkspaceListResponse> workspaces(String project) {
     return safe(
@@ -1466,7 +1497,8 @@ public final class SailOperations implements HostOperations {
                         readable,
                         id ->
                             fdeStore != null
-                                && fdeStore.byId(id).filter(FdeStore.Fde::active).isPresent())
+                                && fdeStore.byId(id).filter(FdeStore.Fde::active).isPresent(),
+                        callerId())
                     .workspaces());
           } catch (Exception unread) {
             if (unread instanceof InterruptedException) {
@@ -1475,6 +1507,17 @@ public final class SailOperations implements HostOperations {
             throw ApiException.of(ErrorCode.CONTAINER_ERROR, unread);
           }
         });
+  }
+
+  /** The active person the caller is, by id; none for a caller who is no person on this box. */
+  private String callerId() {
+    return fdeStore == null
+        ? null
+        : fdeStore
+            .byHandle(Actor.current().handle())
+            .filter(FdeStore.Fde::active)
+            .map(FdeStore.Fde::id)
+            .orElse(null);
   }
 
   @Override
@@ -1660,7 +1703,8 @@ public final class SailOperations implements HostOperations {
                               config,
                               name,
                               SailPaths.projectFilesDir(project),
-                              held -> projectCatalog().findByName(held).isPresent());
+                              held -> projectCatalog().findByName(held).isPresent(),
+                              List.of());
                   return new WorkspaceCreateResponse(
                       created,
                       Actor.current().handle(),

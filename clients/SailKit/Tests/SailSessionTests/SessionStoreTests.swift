@@ -51,6 +51,7 @@ import Testing
             await bench.desk.asked.next()?.answer(try Wire.answer("thread", seq: 0) { held in
                 (held["id"], held["channel_id"]) = (thread, channel)
                 if data["type"] as? String == "task.removed" { held["task"] = object }
+                if data["type"] as? String == "computer.changed" { held["computer"] = ["kind": "workspace", "state": "stopped"] }
             })
             await bench.desk.asked.next()?.answer(try Wire.answer("thread-messages", seq: 0) { page in
                 page["messages"] = data["type"] as? String == "message.changed" ? [asked(object)] : []

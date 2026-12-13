@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import ai.singlr.sail.Sail;
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.config.ComputerConfig;
 import ai.singlr.sail.config.HostYaml;
 import ai.singlr.sail.config.ListenConfig;
 import ai.singlr.sail.config.YamlUtil;
@@ -238,6 +239,26 @@ class HostConfigSetCommandTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> HostConfigSetCommand.validate("terminal-listen", "0.0.0.0:7072"))
+            .getMessage());
+  }
+
+  /**
+   * How many computers a person runs at most is set in the computers block, kept by every other
+   * change, and refused in words outside one to sixty-four.
+   */
+  @Test
+  void computersPerPersonIsSetKeptAndRefusedInWords() {
+    var set = HostConfigSetCommand.applyChange(BASE, "computers-per-person", "6");
+    assertEquals(new ComputerConfig(6), set.computers());
+    assertEquals(
+        new ComputerConfig(6),
+        HostConfigSetCommand.applyChange(set, "server-ip", "10.0.0.9").computers());
+    HostConfigSetCommand.validate("computers-per-person", "6");
+    assertEquals(
+        "computers-per-person must be between 1 and 64, not 0.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> HostConfigSetCommand.validate("computers-per-person", "0"))
             .getMessage());
   }
 

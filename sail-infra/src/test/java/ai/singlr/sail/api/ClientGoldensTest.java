@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -448,6 +449,21 @@ class ClientGoldensTest {
           workspace("dock", "Running", "uday", box.idOf("uday")),
           workspace("new", "Running", "uday", box.idOf("uday")));
       box.record(http, "workspaces-made", "GET", workspaces, dana, null);
+      box.lists(
+          workspace("dock", "Running", "uday", box.idOf("uday")),
+          workspace("t-00000009", "Stopped", "uday", box.idOf("uday"))
+              .replace(
+                  "\"user.sail.ready\"",
+                  "\"user.sail.thread\": \"00000000-0000-7000-8000-000000000009\","
+                      + " \"user.sail.title\": \"Build check\", \"user.sail.ready\""));
+      box.record(http, "workspaces-thread", "GET", workspaces, box.sessionOf("uday"), null);
+      box.record(http, "workspaces-thread-other", "GET", workspaces, dana, null);
+      assertTrue(http.get("workspaces-thread.json").contains("Build check"));
+      assertFalse(http.get("workspaces-thread-other.json").contains("Build check"));
+      var member = new TreeMap<String, String>();
+      box.record(member, "workspaces-thread-member", "GET", workspaces, ana, null);
+      assertTrue(member.get("workspaces-thread-member.json").contains("harbor-t-00000009"));
+      assertFalse(member.get("workspaces-thread-member.json").contains("Build check"));
       box.recordAgents(http, ana, dana);
       box.recordChats(http, ana, dana);
       box.recordChatAnswers(http, ana, dana);
@@ -1160,7 +1176,7 @@ class ClientGoldensTest {
               .onOk("incus storage list", "[{\"name\": \"tank\", \"driver\": \"zfs\"}]")
               .onOk("incus snapshot list harbor--tmpl --format json", TestWorkspaces.V1)
               .onOk("incus list --format json", "[" + TEMPLATE + "]")
-              .onOk("sail-left", "changes app\n")
+              .onOk("sail-left", "changes app\0")
               .onOk("ticks() {", "gone");
       chats.onStart(fake -> fake.onClose(fake::exitsIfRunning));
       this.operations =
@@ -1495,6 +1511,13 @@ class ClientGoldensTest {
     String session(String handle, String displayName, String email, Role role) {
       var fde = new FdeStore(db).add(handle, displayName, email, role.attribute());
       var token = new AuthSessionStore(db).create(fde.id(), Duration.ofMinutes(30)).token();
+      holders.put(token, handle);
+      return token;
+    }
+
+    /** A new session of the person {@code handle} already is, whose first one may have lapsed. */
+    String sessionOf(String handle) {
+      var token = new AuthSessionStore(db).create(idOf(handle), Duration.ofMinutes(30)).token();
       holders.put(token, handle);
       return token;
     }

@@ -1,0 +1,126 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.api;
+
+import ai.singlr.sail.harness.Harnesses;
+import ai.singlr.sail.store.ComputerStore;
+import ai.singlr.sail.store.Positioned;
+import ai.singlr.sail.store.ThreadStore;
+import ai.singlr.sail.store.TurnStore;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+
+/**
+ * Threads' computers as {@link ThreadTurns} holds them: which computer an agent's turn runs in, for
+ * {@link TurnRunner} (the workspace a thread bound before V5 shares with its owner's other threads
+ * while it is theirs, rule 9, else the thread's own, asked for as its owner, {@link
+ * ComputerStarts#forTurn}, when none runs); their starts ({@link ComputerStarts}) and their
+ * lifecycle ({@link ComputerLifecycle}).
+ */
+final class TurnComputers {
+
+  private final MessagingRouter.Stores stores;
+  private final ThreadTurns.WorkspaceHolder holder;
+  private final ComputerStarts computers;
+  private final ComputerLifecycle lifecycle;
+  private final Map<String, String> said = new ConcurrentHashMap<>();
+
+  /**
+   * @param machines the box's side, which makes them as their owners
+   * @param executor where a make runs, off any request
+   * @param wake wakes a thread's waiting turn once its computer's make or start has ended
+   */
+  TurnComputers(
+      MessagingRouter.Stores stores,
+      ThreadTurns.WorkspaceHolder holder,
+      ThreadMachines machines,
+      Executor executor,
+      Consumer<String> wake) {
+    this.stores = Objects.requireNonNull(stores, "stores");
+    this.holder = Objects.requireNonNull(holder, "holder");
+    this.computers =
+        new ComputerStarts(
+            stores.computers(),
+            machines.maker(),
+            machines.people(),
+            machines.runningCap(),
+            executor,
+            wake);
+    this.lifecycle =
+        new ComputerLifecycle(stores.computers(), machines.maker(), computers, stores.clock());
+  }
+
+  /** Whether a thread's computer is still its owner's ({@link ThreadTurns#holds}). */
+  boolean holds(String ownerId, String project, String workspace, String threadId) {
+    return holder.holds(ownerId, project, workspace, threadId);
+  }
+
+  /** {@link ComputerStarts#start}. */
+  Positioned<ComputerStore.Begun> start(String personId, String threadId) {
+    return computers.start(personId, threadId);
+  }
+
+  /** {@link ComputerStarts#recover}. */
+  void recover() {
+    computers.recover();
+  }
+
+  /** One lifecycle pass ({@link ComputerLifecycle#sweep}). */
+  void sweep() {
+    lifecycle.sweep();
+  }
+
+  /** {@link ComputerLifecycle#ownersGone}. */
+  void ownersGone() {
+    lifecycle.ownersGone();
+  }
+
+  /**
+   * The computer {@code waiting}'s turn runs in: the workspace the thread shares with its owner's
+   * other threads while it is still theirs (rule 9), else the thread's own while it runs. Null when
+   * it has none running: a shared one not found now is left for the lifecycle to say gone (Incus
+   * may list it without its keys once); one starting or failed waits, the failed one for its owner;
+   * otherwise one is asked for, with no note, or the thread is told why none can be had, once for
+   * each cause.
+   */
+  ThreadStore.Computer of(TurnStore.Waiting waiting) {
+    var computer = waiting.computer();
+    if (computer != null && computer.present() && computer.shared()) {
+      return holder.holds(waiting.ownerId(), computer.project(), computer.workspace(), null)
+          ? computer
+          : null;
+    }
+    if (computer != null && computer.present() && computer.state() != ComputerStore.State.STOPPED) {
+      return computer.state() == ComputerStore.State.RUNNING ? computer : null;
+    }
+    var refusal = computers.forTurn(waiting.threadId(), waiting.ownerId());
+    if (refusal.isEmpty()) {
+      said.remove(waiting.threadId());
+      return null;
+    }
+    var words =
+        refusal
+            .get()
+            .inThread(
+                Harnesses.displayName(waiting.agent()),
+                ThreadWorkspaces.ownerName(stores.fdes(), waiting.ownerId()));
+    if (!words.equals(said.put(waiting.threadId(), words))) {
+      stores.messages().note(waiting.threadId(), waiting.agent(), words);
+    }
+    return null;
+  }
+
+  /**
+   * Runs {@code work} under thread {@code threadId}'s computer's lock ({@link
+   * ComputerStarts#exclusive}).
+   */
+  void exclusive(String threadId, Runnable work) {
+    computers.exclusive(threadId, work);
+  }
+}

@@ -48,6 +48,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.AfterEach;
@@ -670,7 +671,15 @@ class WorkspacesTest {
     assertEquals(
         List.of(
             new Workspaces.Row(
-                "main", "acme", "stopped", null, "2026-11-12T09:00:00.123Z", null, null, null)),
+                "main",
+                "acme",
+                "stopped",
+                null,
+                "2026-11-12T09:00:00.123Z",
+                null,
+                null,
+                null,
+                null)),
         listing.workspaces());
     assertEquals(List.of("incus list --format json"), shell.invocations());
   }
@@ -706,6 +715,7 @@ class WorkspacesTest {
                     "2026-11-12T09:00:00.123Z",
                     ip("acme"),
                     null,
+                    null,
                     null),
                 new Workspaces.Row(
                     "fix-login",
@@ -715,11 +725,12 @@ class WorkspacesTest {
                     created,
                     ip("acme-fix-login"),
                     null,
+                    null,
                     null),
                 new Workspaces.Row(
-                    "paused", "acme-paused", "frozen", "v1", created, null, null, null),
+                    "paused", "acme-paused", "frozen", "v1", created, null, null, null, null),
                 new Workspaces.Row(
-                    "second", "acme-second", "stopped", "v2", created, null, null, null))),
+                    "second", "acme-second", "stopped", "v2", created, null, null, null, null))),
         listing);
   }
 
@@ -743,7 +754,8 @@ class WorkspacesTest {
     var listing = workspaces(shell, ticks()).list("acme", id -> true);
 
     assertEquals(
-        List.of(new Workspaces.Row("main", "acme", "not_created", null, null, null, null, null)),
+        List.of(
+            new Workspaces.Row("main", "acme", "not_created", null, null, null, null, null, null)),
         listing.workspaces());
   }
 
@@ -1391,8 +1403,8 @@ class WorkspacesTest {
 
     assertEquals(
         List.of(
-            new Workspaces.Row("main", "acme", "not_created", null, null, null, null, null),
-            new Workspaces.Row("odd", "acme-odd", "error", null, null, null, null, null)),
+            new Workspaces.Row("main", "acme", "not_created", null, null, null, null, null, null),
+            new Workspaces.Row("odd", "acme-odd", "error", null, null, null, null, null, null)),
         workspaces.list("acme", id -> true).workspaces());
   }
 
@@ -3345,6 +3357,47 @@ class WorkspacesTest {
     assertEquals(
         List.of("main:null", "a:" + Workspaces.REMOVED_OWNER, "b:tmp", "c:uday", "d:null"),
         rows.stream().map(row -> row.name() + ":" + row.owner()).toList());
+  }
+
+  /**
+   * A thread computer's title rides its owner's list alone: a listing read by another person, by
+   * nobody, or by an owner whose id is no active person's carries no title for any row.
+   */
+  @Test
+  void aThreadComputersTitleIsInItsOwnersListAlone() throws Exception {
+    var titled = ", \"user.sail.title\": \"Secret plan\"";
+    var shell =
+        incus(
+            DIR_AND_ZFS,
+            list(
+                owned("acme-t-1", "Running", "uday")
+                    .replace("\"fde_uday\"", "\"fde_uday\"" + titled),
+                owned("acme-t-2", "Running", "ana").replace("\"fde_ana\"", "\"fde_ana\"" + titled)),
+            "[]");
+    var workspaces = workspaces(shell, ticks());
+    Function<String, List<String>> titles =
+        viewer -> {
+          try {
+            return workspaces
+                .list("acme", id -> !id.equals("fde_ana"), viewer)
+                .workspaces()
+                .stream()
+                .map(row -> row.name() + ":" + row.title())
+                .toList();
+          } catch (Exception e) {
+            throw new AssertionError(e);
+          }
+        };
+
+    assertEquals(List.of("main:null", "t-1:Secret plan", "t-2:null"), titles.apply("fde_uday"));
+    assertEquals(List.of("main:null", "t-1:null", "t-2:null"), titles.apply("fde_dana"));
+    assertEquals(List.of("main:null", "t-1:null", "t-2:null"), titles.apply("fde_ana"));
+    assertEquals(List.of("main:null", "t-1:null", "t-2:null"), titles.apply(null));
+    assertEquals(
+        List.of("main:null", "t-1:null", "t-2:null"),
+        workspaces.list("acme", id -> true).workspaces().stream()
+            .map(row -> row.name() + ":" + row.title())
+            .toList());
   }
 
   private static final WorkspaceOwner UDAY =
