@@ -64,13 +64,14 @@ import Testing
             return RGB(red: pixels[index], green: pixels[index + 1], blue: pixels[index + 2])
         }
 
-        /// The brightest pixel within half a point of `x`, `y`.
-        func brightest(near x: Double, _ y: Double) -> Int {
+        /// How far toward `to` from `from` the pixel within half a point of `x`, `y` that goes
+        /// furthest lies (``JoinedTabTests/share(_:from:to:)``).
+        func furthest(near x: Double, _ y: Double, from: RGB, to: RGB) -> Double {
             let offsets: [Double] = Array(stride(from: -0.5, through: 0.5, by: 1 / scale))
-            var most = 0
+            var most = -Double.infinity
             for dx in offsets {
                 for dy in offsets {
-                    most = max(most, Self.light(at(x + dx, y + dy)))
+                    most = max(most, JoinedTabTests.share(at(x + dx, y + dy), from: from, to: to))
                 }
             }
             return most
@@ -103,9 +104,11 @@ import Testing
         abs(Int(found.red) - Int(wanted.red)) <= within && abs(Int(found.green) - Int(wanted.green)) <= within && abs(Int(found.blue) - Int(wanted.blue)) <= within
     }
 
-    /// Whether a channel of `found` is more than `by` above `than`'s.
-    static func brighter(_ found: RGB, than: RGB, by: Int) -> Bool {
-        Int(found.red) > Int(than.red) + by || Int(found.green) > Int(than.green) + by || Int(found.blue) > Int(than.blue) + by
+    /// Whether `found` lies past `line` on the way from `ground` to it, by more than `by` a channel:
+    /// brighter than a light hairline on a dark ground, darker than a dark one on a light ground,
+    /// as the hairline would draw over a ground further from it than the card.
+    static func past(_ found: RGB, _ line: RGB, from ground: RGB, by: Int) -> Bool {
+        share(found, from: ground, to: line) > 1 + Double(3 * by) / Double(abs(Drawn.light(line) - Drawn.light(ground)))
     }
 
     /// The strip over a stand-in for the card, as the window lays them: the band's chrome, the card
@@ -113,14 +116,14 @@ import Testing
     /// the strip across the title row, its first tab `tabsIn` past the card's leading edge; a click
     /// on a tab chooses it, as the workbench answers one.
     static func scene(_ look: Look, tabs: Int, direction: NSUserInterfaceLayoutDirection) throws -> (host: NSView, strip: TabStrip, card: NSView) {
-        let width = 1000.0, height = 120.0, side = Rail.width + Look.cardMargin
+        let width = 1000.0, height = 120.0, side = Rail.width
         let host = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor(look.chrome).cgColor
-        let card = NSView(frame: NSRect(x: direction == .rightToLeft ? Look.cardMargin : side, y: Look.cardMargin, width: width - side - Look.cardMargin, height: height - ShellApp.bandHeight - Look.cardMargin))
-        card.wantsLayer = true
+        host.userInterfaceLayoutDirection = direction
+        let card = SectionSheet()
+        card.frame = NSRect(x: direction == .rightToLeft ? 0 : side, y: 0, width: width - side, height: height - ShellApp.bandHeight)
         card.layer?.backgroundColor = NSColor(look.canvas).cgColor
-        card.layer?.cornerRadius = Look.Corner.control
         host.addSubview(card)
         CardEdge(look: look).place(around: card, in: host)
         let strip = TabStrip(look: look)
@@ -159,11 +162,12 @@ import Testing
 
     /// The selected tab, chosen by a click on it: the card's colour all along its foot, feet and all,
     /// so nothing lies between it and the card; its 6 pt top corners and the room above its feet left
-    /// to the chrome. Light: each foot curves 6 pt out to the card's top and ends there tangent, as
-    /// the page draws it. Dark: the card's hairline traced up its sides, round its top and down its
-    /// feet into the card's own hairline, which alone draws the card's top row, one colour through
-    /// the feet, never along its opening; nothing in a foot brighter than that hairline, as it would
-    /// be where the outline lay over the chrome. It stands 2 pt under the row's top on the band's foot, the first tab 16 pt
+    /// to the chrome. Where the card has no edge, each foot curves 6 pt out to the card's top and ends
+    /// there tangent, as the page draws it. Where it has one (both looks now): the card's hairline
+    /// traced up its sides, round its top and down its feet into the card's own hairline, which alone
+    /// draws the card's top row, one colour through the feet, never along its opening; nothing in a
+    /// foot past that hairline from the card's colour, as it would be where the outline lay over the
+    /// chrome. It stands 2 pt under the row's top on the band's foot, the first tab 16 pt
     /// past the card's leading edge. Both looks, both directions, 1x and 2x.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0])
     func theSelectedTabIsJoinedToTheCard(_ named: (String, Look), _ scale: Double) throws {
@@ -198,7 +202,7 @@ import Testing
                 #expect(Self.near(drawn.at(x, y), chrome), "\(label): at \(x), \(y), a top corner or above a foot, the pixel is \(drawn.at(x, y)), not the chrome")
             }
             if let edge = look.cardEdge {
-                let line = canvas.blended(toward: edge.rgb, by: edge.alpha), lit = Drawn.light(chrome) + (Drawn.light(line) - Drawn.light(chrome)) / 2
+                let line = canvas.blended(toward: edge.rgb, by: edge.alpha)
                 for (side, out) in [(foot, -1.0), (foot + width, 1.0)] {
                     let inner = side - out * 0.5
                     for y in stride(from: 7.0, to: height - 7, by: 1) {
@@ -207,11 +211,11 @@ import Testing
                     let centre = (x: side + out * foot, y: height - foot), traced = foot + 0.5
                     for angle in [0.15, 0.3, 0.45].map({ $0 * Double.pi / 2 }) {
                         let x = centre.x - out * traced * cos(angle), y = centre.y + traced * sin(angle)
-                        #expect(drawn.brightest(near: x, y) >= lit, "\(label): the hairline breaks round the foot near \(x), \(y)")
+                        #expect(drawn.furthest(near: x, y, from: chrome, to: line) >= 0.5, "\(label): the hairline breaks round the foot near \(x), \(y)")
                     }
                     for dx in stride(from: 0.5 / scale, to: foot, by: 1 / scale) {
-                        for dy in stride(from: 0.5 / scale, to: foot, by: 1 / scale) where Self.brighter(drawn.at(side + out * dx, height - dy), than: line, by: 2) {
-                            Issue.record("\(label): in the foot at \(side + out * dx), \(height - dy) the pixel is \(drawn.at(side + out * dx, height - dy)), brighter than the card's hairline \(line): the outline lies over the chrome")
+                        for dy in stride(from: 0.5 / scale, to: foot, by: 1 / scale) where Self.past(drawn.at(side + out * dx, height - dy), line, from: canvas, by: 2) {
+                            Issue.record("\(label): in the foot at \(side + out * dx), \(height - dy) the pixel is \(drawn.at(side + out * dx, height - dy)), past the card's hairline \(line) from its \(canvas): the outline lies over the chrome")
                         }
                     }
                     let end = out < 0 ? 0.25 : width + 2 * foot - 0.25
@@ -229,46 +233,47 @@ import Testing
         }
     }
 
-    /// The first tab's foot on the window buttons' side stands whole in the title bar, which cuts
-    /// the strip at the frame `stripFit` gives it: right to left with the buttons on the right (CI's
-    /// window), and left to right where AppKit starts the accessory 9 pt after the buttons (the
-    /// owner's Pro). The tab is drawn as the window draws it, cut to the strip and its lane, on the
-    /// chrome over the card's top row; on the row just above the card, half a point past the tab's
-    /// side, its foot, not the chrome, and in light 3.5 pt past it too; in dark, whose foot above the
-    /// card is a pixel or two wide, the card's top row 2.5 pt past the side the tab's colour ramping
-    /// over it, not the plain hairline; 6.5 pt out, the chrome. So a strip ending a point or five
-    /// past the tab cannot pass. Both looks, 1x and 2x.
+    /// The selected tab's feet at the points the drive reads in the window (``Driver/joinSeen``),
+    /// both looks, 1x and 2x, the tab between neighbours as in Sessions' row. In both looks the
+    /// chrome lies between the sheet's colour and its hairline, so half a point past each side, on
+    /// the row just above the sheet, the foot's fill under its hairline is a blend the chrome can
+    /// pass for: the drive cannot tell a foot from no foot there, and reads the foot on the sheet's
+    /// top row 2.5 pt past each side instead, where the foot is never the plain hairline.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0])
-    func theFirstTabsFootBesideTheButtonsIsWhole(_ named: (String, Look), _ scale: Double) throws {
-        let (name, look) = named, width = 1024.0, foot = TabButton.foot
-        let windows = [
-            (NSUserInterfaceLayoutDirection.rightToLeft, NSRect(x: 2, y: 2, width: 960, height: 600), NSRect(x: 958, y: 12, width: 54, height: 14), 0.0),
-            (.leftToRight, NSRect(x: 62, y: 2, width: 960, height: 600), NSRect(x: 12, y: 12, width: 54, height: 14), 81.0),
-        ]
-        for (direction, card, buttons, start) in windows {
-            let rightToLeft = direction == .rightToLeft, label = "\(name) \(scale)x \(rightToLeft ? "rtl" : "ltr, the accessory at \(start)")"
-            let fit = ShellApp.stripFit(card: card, buttons: buttons, start: start, width: width, rightToLeft: rightToLeft)
-            let strip = TabStrip(look: look)
-            strip.userInterfaceLayoutDirection = direction
-            strip.frame = NSRect(x: start, y: 0, width: fit.end - start, height: ShellApp.titleRow)
-            strip.leading = fit.leading
-            strip.show(TitleBarAndMarkTests.items(4), selected: TabID(1))
-            strip.layoutSubtreeIfNeeded()
-            let tab = try #require(strip.tabs.first), placed = start + Double(strip.lane.frame.minX) + Double(tab.frame.minX)
-            let cut = max(start, start + Double(strip.lane.frame.minX)) ... min(fit.end, start + Double(strip.lane.frame.maxX))
-            let drawn = try Drawn(try #require(tab.layer), size: NSSize(width: width, height: tab.bounds.height), shift: placed, scale: scale, ground: look.chrome, row: Self.cardsTopRow(look), within: cut)
-            let side = rightToLeft ? placed + Double(tab.bounds.width) : placed, out = rightToLeft ? 1.0 : -1.0, above = Double(tab.bounds.height) - Look.hairline - 0.5 / scale
-            let reached = drawn.at(side + out * 0.5, above), past = drawn.at(side + out * (foot + 0.5), above)
-            #expect(!Self.near(reached, look.chrome, within: 4), "\(label): half a point past the first tab's side at \(side) the title bar draws the chrome \(reached), not its foot: the strip, \(start)–\(fit.end), cuts it")
-            #expect(Self.near(past, look.chrome, within: 4), "\(label): 6.5 pt past the first tab's side the pixel is \(past), not the chrome")
-            if look.cardEdge == nil {
-                let inFoot = drawn.at(side + out * 3.5, above)
-                #expect(!Self.near(inFoot, look.chrome, within: 4), "\(label): 3.5 pt past the first tab's side the title bar draws the chrome \(inFoot), not its foot: the strip, \(start)–\(fit.end), cuts it")
-            } else {
-                let onTheRow = drawn.at(side + out * 2.5, Double(tab.bounds.height) - 0.5 / scale)
-                #expect(!Self.near(onTheRow, Self.cardsTopRow(look), within: 4), "\(label): 2.5 pt past the first tab's side the card's top row is its plain hairline \(onTheRow), not the foot over it: the strip, \(start)–\(fit.end), cuts it")
-            }
+    func theFeetReadAsTheDriveReadsThem(_ named: (String, Look), _ scale: Double) throws {
+        let (name, look) = named
+        let (root, strip, _) = try Self.scene(look, tabs: 3, direction: .leftToRight)
+        try Self.click(strip.tabs[1])
+        root.layoutSubtreeIfNeeded()
+        let tab = strip.tabs[1], drawn = try Self.drawn(tab, scale: scale), width = Double(tab.bounds.width), height = Double(tab.bounds.height), foot = TabButton.foot
+        let edge = try #require(look.cardEdge), canvas = look.canvas, line = canvas.blended(toward: edge.rgb, by: edge.alpha)
+        let above = height - Look.hairline - 0.5 / scale, onTheRow = height - 0.5 / scale
+        #expect(Self.between(look.chrome, canvas, line), "\(name): the chrome \(look.chrome) lies outside the sheet's \(canvas) and its hairline \(line): the drive could read the foot half a point out")
+        for side in [foot, foot + width] {
+            let out = side == foot ? -1.0 : 1.0, half = drawn.at(side + out * 0.5, above)
+            #expect(Self.between(half, canvas, line), "\(name) \(scale)x: half a point past the side at \(side) the foot is \(half), not its fill under its hairline")
+            #expect(!Self.near(drawn.at(side + out * 2.5, onTheRow), line, within: 4), "\(name) \(scale)x: 2.5 pt past the side the sheet's top row is its plain hairline: no foot")
         }
+    }
+
+    /// The first tab's foot stands whole on the sheet's straight top edge, past its rounded top
+    /// leading corner, either way: the strip spans the sheet, its first tab `tabsIn` in, so its
+    /// foot starts where the sheet's corner ends.
+    @Test func theFirstTabsFootClearsTheSheetsCorner() throws {
+        #expect(ShellApp.tabsIn - TabButton.foot >= ShellApp.sheetCorner, "the first tab's foot reaches the sheet's \(ShellApp.sheetCorner) pt corner")
+        var starts: [Double] = []
+        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+            let (root, strip, cardView) = try Self.scene(.light, tabs: 3, direction: direction)
+            root.layoutSubtreeIfNeeded()
+            let first = Self.fromTop(strip.tabs[0], in: root), card = Self.fromTop(cardView, in: root), rightToLeft = direction == .rightToLeft
+            let footStart = rightToLeft ? Double(card.maxX - first.maxX) - TabButton.foot : Double(first.minX - card.minX) - TabButton.foot
+            starts.append(footStart)
+            #expect(footStart >= ShellApp.sheetCorner - 0.5, "\(rightToLeft ? "rtl" : "ltr"): the first tab's foot starts \(footStart) pt in, on the sheet's corner")
+            let straight = ShellApp.straightTop(of: card, rightToLeft: rightToLeft), outer = rightToLeft ? Double(first.maxX) + TabButton.foot : Double(first.minX) - TabButton.foot
+            #expect(straight.contains(outer + (rightToLeft ? -Look.hairline : Look.hairline)) && !straight.contains(rightToLeft ? Double(card.maxX) - ShellApp.sheetCorner / 2 : Double(card.minX) + ShellApp.sheetCorner / 2),
+                    "\(rightToLeft ? "rtl" : "ltr"): the straight top \(straight) the drive reads takes in the corner, or leaves out the first foot's end at \(outer)")
+        }
+        #expect(starts.count == 2 && abs(starts[0] - starts[1]) < 0.5, "the first tab's foot stands \(starts) from the corner, not alike both ways")
     }
 
     /// Unselected tabs are flat with a hairline in the middle of the gap between neighbours, on whole
@@ -337,10 +342,10 @@ import Testing
     @Test func oneTabIsShownJoinedAndALookChangeRepaintsIt() throws {
         let (_, strip, _) = try Self.scene(.light, tabs: 1, direction: .leftToRight)
         let tab = try #require(strip.tabs.first)
-        #expect(!tab.isHidden && tab.isSelected && !tab.shape.isHidden && tab.outline.isHidden, "one tab is not shown joined")
+        #expect(!tab.isHidden && tab.isSelected && !tab.shape.isHidden && !tab.outline.isHidden, "one tab is not shown joined")
         #expect(tab.layer?.zPosition == 1, "the selected tab does not lie over its neighbours' feet")
         #expect(tab.label.font == NSFont.interface(.labelStrong), "the selected title is not semibold")
-        #expect(tab.shape.fillColor == NSColor(Look.light.canvas).cgColor && tab.shapeInk.edge == nil)
+        #expect(tab.shape.fillColor == NSColor(Look.light.canvas).cgColor && tab.shapeInk.edge == Look.light.cardEdge)
         #expect(abs(Double(tab.pill.frame.minX) - 4) < 0.01 && abs(Double(tab.pill.frame.maxX) - (Double(tab.bounds.width) - 4)) < 0.01, "the rename's pill \(tab.pill.frame) is not 4 pt in from the tab's sides")
         let title = strip.convert(tab.label.frame, from: tab)
         #expect(abs(Double(title.midY) - (ShellApp.titleRow / 2 + 1)) < 1, "the title's middle is \(title.midY) pt down, not 1 pt under the row's middle")
@@ -415,28 +420,28 @@ import Testing
     }
 
     /// A hidden tab starting or ceasing to need you never slides the selected tab out of view. In
-    /// CI's 1024 pt window (the strip from x 72, its first tab 78 pt in) an edge holds six tabs
-    /// beside the plain count and five beside the dot's, so the wider count, from where the strip
-    /// stood, would put the sixth under the fade: the strip brings the selected tab back as for a
-    /// width change. Eight tabs: the sixth selected at the start and the seventh or eighth needing
+    /// CI's 1024 pt window (the strip as wide as the sheet, from x 72, its first tab 16 pt in) the
+    /// strip shows five tabs beside the plain count, the selected sixth the last of them, so the
+    /// count widened by the dot, from where the strip stood, would put it under the fade: the strip
+    /// brings the selected tab back as for a width change. Eight tabs: the sixth selected at the start and the seventh or eighth needing
     /// you, the third selected at the end and the first needing you, then the dot going away; both
     /// directions.
     @Test func aTabStartingToNeedYouKeepsTheSelectedTabInView() throws {
-        let start = 72.0
+        let start = Rail.width
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
             for (selected, from, needing) in [(5, 0, 6), (5, 0, 7), (2, 7, 0)] {
                 let strip = TabStrip(look: .light)
                 let label = "\(direction == .rightToLeft ? "right to left" : "left to right"), tab \(selected) selected from \(from), tab \(needing) needing you"
                 strip.userInterfaceLayoutDirection = direction
                 strip.frame = NSRect(x: 0, y: 0, width: 1024 - start, height: ShellApp.titleRow)
-                strip.leading = Rail.width + Look.cardMargin + ShellApp.tabsIn - start
+                strip.leading = ShellApp.tabsIn
                 var items = TitleBarAndMarkTests.items(8)
                 for chosen in [from, selected] {
                     strip.show(items, selected: items[chosen].id)
                     strip.layoutSubtreeIfNeeded()
                 }
                 let before = TitleBarAndMarkTests.visible(strip)
-                #expect(before.count == 6 && before.contains(selected), "\(label): before the mark \(before) show")
+                #expect(before.count == 5 && before.contains(selected), "\(label): before the mark \(before) show")
                 items[needing].mark = .needsYou
                 strip.show(items, selected: items[selected].id)
                 strip.layoutSubtreeIfNeeded()

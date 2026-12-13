@@ -125,9 +125,9 @@ final class AskedSource: FilesSource {
     /// The panel stands 236 pt at the tab's trailing edge under the bar, which heads it, and the
     /// terminals take the rest from the leading edge; under the terminals' least room beside it,
     /// at the least window, it floats over them with its shadow.
-    @Test(arguments: [480.0, 560, 720, 1180, 1600])
+    @Test(arguments: [488.0, 560, 720, 1180, 1600])
     func thePanelStandsAtTheTrailingEdgeUnderTheBarAtEveryWidth(_ width: Double) throws {
-        #expect(Double(ShellApp.leastFrame.width) == 480, "the least window moved: the widths here start at it")
+        #expect(Double(ShellApp.leastFrame.width) == 488, "the least window moved: the widths here start at it")
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
             let door = try FakeRunnerDoor(person: "uday")
             let (shell, bench) = try Self.shell(door, width: width)
@@ -277,7 +277,7 @@ final class AskedSource: FilesSource {
         agrees("this Mac's tab")
         #expect(files.isEnabled && bar.place.stringValue == "Home · \(bench.locals.home)", "this Mac's tab says \(bar.place.stringValue)")
         let mac = try #require(bench.focused).frame
-        #expect(near(Double(mac.height), Double(workspace.height)) && near(Double(mac.height), 600 - WorkbenchBar.height), "the terminal is \(mac.height) pt here and \(workspace.height) pt in the workspace's tab")
+        #expect(near(Double(mac.height), Double(workspace.height)) && near(Double(mac.height), Double(bench.bounds.height) - WorkbenchBar.height), "the terminal is \(mac.height) pt here and \(workspace.height) pt in the workspace's tab")
         let first = try #require(bench.model.selectedTab?.focused)
         let split = bench.model.split(.sideBySide, session: "mac-2", place: .thisMac(folder: "/tmp"), in: bench.room, minimum: CGSize(width: 100, height: 100), scale: 2)
         let second = try #require(split)

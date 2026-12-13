@@ -1,0 +1,161 @@
+import SailControls
+@testable import SailShell
+import SailWorkbench
+import Testing
+
+/// The places the window showed, Back and Forward among them, and what the jump field lists: pure
+/// logic, no window.
+@Suite struct PlacesTests {
+    static let app = WindowPlace.channel("app", part: .threads, thread: nil)
+    static let flaky = WindowPlace.channel("app", part: .threads, thread: "flaky")
+    static let board = WindowPlace.channel("app", part: .board, thread: nil)
+    static let tide = WindowPlace.workspaces("tide")
+    static let tab = WindowPlace.sessions(TabID(3))
+
+    static func walked(_ places: [WindowPlace]) -> History {
+        var history = History()
+        places.forEach { history.visit($0) }
+        return history
+    }
+
+    static func all(_ place: WindowPlace) -> WindowPlace? {
+        place
+    }
+
+    /// Goes `step` and requires a place that way.
+    static func went(_ history: inout History, _ step: Int, _ restorable: (WindowPlace) -> WindowPlace?) throws -> WindowPlace {
+        let going = history.go(step, restorable)
+        return try #require(going)
+    }
+
+    @Test func aPlaceInForceVisitedAgainIsNoVisit() {
+        let history = Self.walked([Self.app, Self.app, Self.flaky, Self.flaky])
+        #expect(history.entries == [Self.app, Self.flaky])
+        #expect(history.current == Self.flaky)
+    }
+
+    @Test func theBoardKeepsNoThread() {
+        #expect(WindowPlace.channel("app", part: .board, open: "flaky") == Self.board)
+        #expect(WindowPlace.channel("app", part: .environment, open: "flaky") == .channel("app", part: .environment, thread: nil))
+        #expect(WindowPlace.channel("app", part: .threads, open: "flaky") == Self.flaky)
+    }
+
+    @Test func backAndForthWalksTheWayAndSettlingThereMovesThePlaceInForce() throws {
+        var history = Self.walked([Self.app, Self.flaky, Self.board, .inbox, Self.tide, Self.tab])
+        #expect(!history.can(1, Self.all))
+        for wanted in [Self.tide, .inbox, Self.board, Self.flaky, Self.app] {
+            let going = try Self.went(&history, -1, Self.all)
+            #expect(going == wanted)
+            history.visit(going)
+            #expect(history.current == wanted)
+        }
+        #expect(!history.can(-1, Self.all), "back past the first place")
+        let none = history.go(-1, Self.all)
+        #expect(none == nil)
+        for wanted in [Self.flaky, Self.board, .inbox, Self.tide, Self.tab] {
+            let going = try Self.went(&history, 1, Self.all)
+            #expect(going == wanted)
+            history.visit(going)
+        }
+        #expect(history.entries.count == 6, "walking pushed: \(history.entries)")
+    }
+
+    @Test func aNewPlaceAfterGoingBackDropsTheWayForward() throws {
+        var history = Self.walked([Self.app, Self.flaky, Self.board])
+        let back = try Self.went(&history, -1, Self.all)
+        history.visit(back)
+        history.visit(.inbox)
+        #expect(history.entries == [Self.app, Self.flaky, .inbox])
+        #expect(!history.can(1, Self.all))
+    }
+
+    @Test func settlingElsewhereThanTheWayIsAVisitAndSettlingNowhereChangesNothing() throws {
+        var history = Self.walked([Self.app, Self.flaky, Self.board])
+        _ = try Self.went(&history, -1, Self.all)
+        history.visit(Self.board)
+        #expect(history.current == Self.board && history.entries.count == 3 && history.pending == 1, "a refused restore moved something, or forgot where it was going")
+        history.visit(Self.flaky)
+        #expect(history.current == Self.flaky && history.entries.count == 3 && history.pending == nil, "the question answered later did not land where Back went")
+        _ = try Self.went(&history, -1, Self.all)
+        history.visit(.inbox)
+        #expect(history.entries == [Self.app, Self.flaky, .inbox], "a guard's own place is a visit")
+    }
+
+    @Test func goneOnTheWayAreDroppedAndAThreadGoneIsItsChannel() throws {
+        var history = Self.walked([Self.tab, Self.app, Self.tide, Self.flaky, .inbox])
+        let restorable: (WindowPlace) -> WindowPlace? = { place in
+            switch place {
+            case Self.tide: nil
+            case Self.flaky: Self.app
+            default: place
+            }
+        }
+        let first = try Self.went(&history, -1, restorable)
+        #expect(first == Self.app, "the thread gone is shown as its channel")
+        history.visit(first)
+        #expect(history.entries == [Self.tab, Self.app, Self.tide, Self.app, .inbox])
+        let second = try Self.went(&history, -1, restorable)
+        #expect(second == Self.tab, "the project gone, then the channel shown now, were not passed")
+        #expect(history.entries == [Self.tab, Self.app, .inbox])
+        history.visit(second)
+        #expect(history.current == Self.tab && history.cursor == 0)
+        #expect(history.can(1, restorable))
+    }
+
+    @Test func nothingShowableThatWayLeavesTheHistoryAsItWas() {
+        var history = Self.walked([Self.tide, Self.app])
+        let before = history
+        let none = history.go(-1) { $0 == Self.tide ? nil : $0 }
+        #expect(none == nil)
+        #expect(history == before)
+    }
+
+    @Test func theOldestGoesPastTheCap() {
+        let history = Self.walked((0 ..< History.cap + 5).map { WindowPlace.sessions(TabID($0)) })
+        #expect(history.entries.count == History.cap)
+        #expect(history.entries.first == .sessions(TabID(5)))
+        #expect(history.cursor == History.cap - 1)
+    }
+
+    @Test func recentIsNewestFirstEachOnceWithoutThePlaceInForce() {
+        let history = Self.walked([Self.app, Self.tide, Self.app, .inbox, Self.tab])
+        #expect(history.recent(8) == [.inbox, Self.app, Self.tide])
+        #expect(history.recent(2) == [.inbox, Self.app])
+        #expect(history.age(of: Self.app) == 2 && history.age(of: .account) == nil)
+    }
+
+    @Test func clearingForgetsEverything() {
+        var history = Self.walked([Self.app, Self.tide])
+        history.clear()
+        #expect(history == History())
+        #expect(!history.can(-1, Self.all))
+    }
+
+    @Test(arguments: [
+        ("Fix the flaky upload test", "fix", 0), ("Fix the flaky upload test", "FLAKY", 1), ("Fix the flaky upload test", "lak", 2),
+        ("Café menu", "cafe", 0), ("tide-main", "main", 1), ("app", "", nil), ("app", "web", nil), ("app", "  ap ", 0), ("web", "#web", 0), ("web", " # web", 0), ("web", "#", nil),
+    ] as [(String, String, Int?)])
+    func aTitleMatchesByStartThenWordThenAnywhere(title: String, query: String, wanted: Int?) {
+        #expect(Jump.match(title, query) == wanted)
+    }
+
+    @Test func rankingGroupsByKindThenMatchThenRecencyThenTitle() {
+        let targets = [
+            JumpTarget(.tab, "app server", place: Self.tab), JumpTarget(.thread, "Ship the app", context: "# web", place: .channel("web", part: .threads, thread: "ship")),
+            JumpTarget(.channel, "web-app", place: .channel("web-app", part: .threads, thread: nil)), JumpTarget(.channel, "app", place: Self.app),
+            JumpTarget(.channel, "apple", place: .channel("apple", part: .threads, thread: nil)), JumpTarget(.workspace, "tide", place: Self.tide),
+            JumpTarget(.thread, "Apply the fix", context: "# app", place: Self.flaky),
+        ]
+        let ages: [WindowPlace: Int] = [.channel("apple", part: .threads, thread: nil): 0, Self.app: 4]
+        let ranked = Jump.rank(targets, "app") { ages[$0] }
+        #expect(ranked.map(\.title) == ["apple", "app", "web-app", "Apply the fix", "Ship the app", "app server"])
+    }
+
+    @Test func rankingListsEachPlaceOnceAndAtMostSixAKind() {
+        let many = (0 ..< 9).map { JumpTarget(.channel, "app-\($0)", place: .channel("app-\($0)", part: .threads, thread: nil)) }
+        let twice = [JumpTarget(.thread, "app", place: Self.flaky), JumpTarget(.thread, "app again", place: Self.flaky)]
+        let ranked = Jump.rank(many + twice, "app") { _ in nil }
+        #expect(ranked.filter { $0.kind == .channel }.count == Jump.perKind)
+        #expect(ranked.filter { $0.place == Self.flaky }.map(\.title) == ["app"])
+    }
+}

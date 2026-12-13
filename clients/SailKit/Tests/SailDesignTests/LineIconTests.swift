@@ -61,13 +61,15 @@ import Testing
         #expect(LineIcon.up.strokes == [Self.line((5, 12), (12, 5), (19, 12)), Self.line((12, 5), (12, 19))] && !LineIcon.up.mirrors)
     }
 
-    /// Files' `i-side`: the window, its panel's edge and three ticks; drawn mirrored right to left,
-    /// as the shut disclosure and Back are, and no other icon.
+    /// Files' `i-side`: the window, its panel's edge and three ticks; the band's sidebar toggle, the
+    /// same window with its panel's edge at the leading side; both drawn mirrored right to left, as
+    /// the shut disclosure and Back are, and no other icon.
     @Test func filesIsTheDesignsSideAndMirrors() {
         #expect(LineIcon.panel.strokes.suffix(4) == [
             Self.line((14.5, 4.5), (14.5, 19.5)), Self.line((16.6, 8), (18.2, 8)), Self.line((16.6, 10.6), (18.2, 10.6)), Self.line((16.6, 13.2), (18.2, 13.2)),
         ])
-        #expect(LineIcon.allCases.filter(\.mirrors) == [.right, .back, .panel])
+        #expect(LineIcon.sidebar.strokes.prefix(8) == LineIcon.panel.strokes.prefix(8) && LineIcon.sidebar.strokes.last == Self.line((9.5, 4.5), (9.5, 19.5)))
+        #expect(LineIcon.allCases.filter(\.mirrors) == [.right, .back, .panel, .sidebar])
     }
 
     /// Back is the shut disclosure turned to point against the line: the same chevron, its point at the other side of the box's

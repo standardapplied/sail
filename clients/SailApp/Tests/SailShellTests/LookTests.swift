@@ -324,8 +324,9 @@ import Testing
         return Double(last - first + 1) / scale
     }
 
-    /// The rail's chosen item, each in turn, both looks, both directions, at 1x and 2x: one item,
-    /// on the chosen tile `air` in from both sides, its icon in full ink and the others' quiet; one
+    /// The rail's chosen item, each in turn, with Channels and the Inbox and without, both looks,
+    /// both directions, at 1x and 2x: one item, on the chosen tile `air` in from both sides, its icon
+    /// in full ink and the others' quiet; one
     /// under the pointer on the lighter hover fill, the third bare; the rail holds its tiles and
     /// buttons and nothing else, and no tile has an accent pixel. Each tile's own layer is drawn on
     /// the chrome, as a rail outside a shown window composites no subview's layer.
@@ -339,8 +340,8 @@ import Testing
         }
         let (tile, hover) = (over(look.fillChosen), over(look.fillHover))
         #expect(apart(hover, look.chrome) >= 6 && apart(tile, hover) >= 6 && apart(tile, look.chrome) > apart(hover, look.chrome), "\(name): the tile \(tile), hover \(hover) and the chrome \(look.chrome) are not a step apart each")
-        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
-            let rail = Rail(look: look)
+        for (direction, channels) in [(NSUserInterfaceLayoutDirection.leftToRight, false), (.rightToLeft, false), (.leftToRight, true)] {
+            let rail = Rail(look: look, items: Rail.Item.shown(channels: channels))
             rail.userInterfaceLayoutDirection = direction
             rail.frame = NSRect(x: 0, y: 0, width: Rail.width, height: 400)
             let washes = try rail.items.map { try #require(rail.wash($0)) }
@@ -357,7 +358,8 @@ import Testing
                     let ink = each == item || each == other ? look.text : look.textSecondary
                     let image = rail.button(each)?.image
                     let inked = each.symbol.map { image === SymbolInk.image($0, points: Rail.points, weight: .regular, colour: ink, accessibility: each.title) }
-                    #expect(inked ?? (image?.tiffRepresentation == Self.chatOverTerminal(ink)), "\(name) \(item): \(each)'s icon is not in its ink")
+                    let drawn = each.drawn.map { image?.tiffRepresentation == MarkImage.image($0, side: Rail.drawn, ink: ink, scale: 2).tiffRepresentation }
+                    #expect(inked ?? drawn ?? false, "\(name) \(item): \(each)'s icon is not in its ink")
                 }
                 let chosen = try #require(rail.wash(item)).frame
                 #expect(near(chosen.minX, Rail.air) && near(Rail.width - Double(chosen.maxX), Rail.air), "\(name) \(item) \(direction): the tile \(chosen) keeps no \(Rail.air) pt of chrome from the rail's sides")
@@ -409,16 +411,16 @@ import Testing
         let wash = try #require(shell.rail.chosenWash)
         #expect(near(wash.size.width, Rail.wash) && near(wash.size.height, Rail.wash) && wash.colour == NSColor(look.fillChosen).cgColor, "\(name): the rail's chosen tile is \(wash)")
         let washed = try #require(shell.rail.wash(.sessions)).frame
-        #expect(near(washed.minX, 12) && near(Rail.width - washed.maxX, 12), "\(name): the chosen tile \(washed) keeps no 12 pt of chrome from the rail's sides")
+        #expect(near(washed.minX, Rail.air) && near(Rail.width - washed.maxX, Rail.air), "\(name): the chosen tile \(washed) keeps no \(Rail.air) pt of chrome from the rail's sides")
         for item in shell.rail.items {
             let button = try #require(shell.rail.button(item)), wash = try #require(shell.rail.wash(item))
             #expect(near(button.frame.midX, Rail.width / 2) && near(wash.frame.midX, Rail.width / 2), "\(name): \(item) is not centred in the rail: \(button.frame), its wash \(wash.frame)")
         }
         let row = Double(content.bounds.height - window.contentLayoutRect.maxY)
         for full in [true, false] {
-            shell.placeTheStrip(fullScreen: full)
+            shell.placeTheBand(fullScreen: full)
             content.layoutSubtreeIfNeeded()
-            #expect(near(shell.rail.frame.width, Rail.width), "\(name) full \(full): the rail is \(shell.rail.frame.width) pt wide, not 60, under a \(row) pt title row")
+            #expect(near(shell.rail.frame.width, Rail.width), "\(name) full \(full): the rail is \(shell.rail.frame.width) pt wide, not \(Rail.width), under a \(row) pt title row")
         }
         let sessions = try #require(shell.rail.button(.sessions))
         #expect(sessions.tip == "Sessions", "\(name): the rail's second item is \(sessions.tip ?? "")")
@@ -426,7 +428,8 @@ import Testing
         let widths = shell.rail.items.compactMap { shell.rail.button($0)?.image.map(Self.inkWidth) }
         let neighbours = [widths.first, widths.last].compactMap(\.self), drawn = widths.count == 3 ? widths[1] : 0
         #expect(drawn <= (neighbours.max() ?? 0) + 0.5 && drawn >= (neighbours.min() ?? 0) - 0.5, "\(name): the rail's icons draw \(widths) pt wide")
-        #expect(near(wash.button.height - (wash.insets.top + wash.insets.bottom), Rail.item), "\(name): the button's frame \(wash.button) is not its 42 pt alignment rect and insets \(wash.insets)")
+        #expect(near(wash.button.width, Rail.width) && near(wash.button.height, Rail.item) && near(wash.button.maxY, washed.maxY),
+                "\(name): the button's frame \(wash.button) is not the rail's width, its tile over its word")
         for item in [Rail.Item.account, .sessions] {
             shell.select(item)
             #expect(content.layer?.backgroundColor == NSColor(look.chrome).cgColor, "\(name) \(item): the band under the title bar is not the chrome")

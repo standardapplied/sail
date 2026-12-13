@@ -108,7 +108,7 @@ package final class LeftPanel: SidePanel {
         case local(LocalWorkspace, removing: Bool, choosing: Bool)
     }
 
-    init(look: Look, mono: LabelFont) {
+    package init(look: Look, mono: LabelFont) {
         self.mono = mono
         list = SailList(rowStyle: .sidebar, look: look, mono: mono)
         scroll = QuietScrollView(look: look)
@@ -186,7 +186,7 @@ package final class LeftPanel: SidePanel {
     /// plane's head changed, and in a new look they are recoloured where they stand. Its scroll view, as tall as the rows up to the room it has,
     /// is sized to new rows at once, not at the window's next layout pass, so a scroll before that
     /// pass reaches their end.
-    func render(_ panel: WorkspacesModel.Panel) {
+    package func render(_ panel: WorkspacesModel.Panel) {
         shown = panel
         let failed = !panel.listed && panel.emptyLine != nil
         loading(!panel.listed && !failed)

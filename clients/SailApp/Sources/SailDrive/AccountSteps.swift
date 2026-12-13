@@ -155,14 +155,17 @@ extension Driver {
         return nil
     }
 
-    /// The rail's items top to bottom, Workspaces, Terminals and Account, each shown, with
-    /// `selected` the one chosen.
+    /// The rail's items top to bottom, Channels and the Inbox where the app shows them, Workspaces,
+    /// Sessions and Account, each shown, each place's word under its icon, with `selected` the one
+    /// chosen.
     private func railReads(_ selected: String) -> (Bool, String) {
         let buttons = Rail.Item.allCases.compactMap { shell.rail.button($0) }.filter { !$0.isHiddenOrHasHiddenAncestor }
-        let order = buttons.sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }.map { $0.tip ?? "" }
+        let order = buttons.sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }
+        let tips = order.map { $0.tip ?? "" }, words = order.map { button in Rail.Item(rawValue: button.identifier?.rawValue ?? "").flatMap { shell.rail.word($0) } ?? "" }
         let chosen = shell.rail.selected?.rawValue ?? "nothing"
-        let wanted = (shell.rail.items.contains(.channels) ? ["Channels"] : []) + ["Workspaces", "Sessions", "Account"]
-        return (order == wanted && chosen == selected, "the rail reads \(order.joined(separator: ", ")), \(chosen) chosen")
+        let wanted = (shell.rail.items.contains(.channels) ? ["Channels", "Inbox"] : []) + ["Workspaces", "Sessions", "Account"]
+        let worded = zip(tips, words).allSatisfy { tip, word in tip == "Account" ? word.isEmpty : word == tip }
+        return (tips == wanted && worded && chosen == selected, "the rail reads \(tips.joined(separator: ", ")) over the words \(words.joined(separator: ", ")), \(chosen) chosen")
     }
 
     /// A signed build's session token, kept for the sweep.
@@ -570,7 +573,7 @@ extension Driver {
             held = held && chrome && geometry
             said.append("\(self.shell.look == .dark ? "dark" : "light"): \(chromeSaid); \(geometrySaid)")
             await self.capture(.window(window.windowNumber), to: file)
-            Self.keepTheTop(of: file, points: ShellApp.bandHeight + 48, window: window)
+            Self.keepTheTop(of: file, points: ShellApp.bandHeight + ShellApp.tabsRow + 48, window: window)
             let (joined, joinSaid) = self.joinSeen(in: file)
             held = held && joined
             said.append(joinSaid)
@@ -599,18 +602,20 @@ extension Driver {
         )
     }
 
-    /// The selected tab's join to the card as the window server drew it, read in the shot `file`.
-    /// Along the card's top row, each pixel row of it, the row the tab stands on, from 6 pt past one
-    /// foot to 6 pt past the other (no nearer the card's corners than its straight edge). Light,
-    /// where the card has no hairline: the card's colour all along, no line between tab and card.
-    /// Dark: the card's colour under the tab's opening, the card's hairline past the feet, and
-    /// between them nothing brighter than that hairline, so the hairline runs on round the tab, one
-    /// line, never two over each other. And on the pixel row just above the card: the tab's own
-    /// colour, the card's, across its opening, so in light too a tab missing or flat shows; half a
-    /// point past each side its foot, not the chrome, and in light 3.5 pt past it too, so a foot the
-    /// strip's frame cuts shows; and 6.5 pt out the chrome. In dark, where the foot above the card
-    /// is only a pixel or two wide, the card's top row 2.5 pt past each side is the tab's colour
-    /// ramping over the hairline, not the plain hairline a cut foot leaves. The shot's stored bytes are compared with the tokens, its embedded
+    /// The selected tab's join to the sheet as the window server drew it, read in the shot `file`.
+    /// Along the sheet's top row, each pixel row of it, the row the tab stands on, from 6 pt past one
+    /// foot to 6 pt past the other (no nearer the sheet's rounded corner than its straight edge).
+    /// Where the sheet has no hairline: its colour all along, no line between tab and sheet. Where it
+    /// has one (both looks now): the sheet's colour under the tab's opening, its hairline past the
+    /// feet, and between them nothing past that hairline from the sheet's colour, so the hairline
+    /// runs on round the tab, one line, never two over each other. And on the pixel row just above
+    /// the sheet: the tab's own colour, the sheet's, across its opening, so a tab missing or flat
+    /// shows; with no hairline, half a point and 3.5 pt past each side its foot, not the chrome, so a
+    /// cut foot shows; and 6.5 pt out the chrome. With a hairline, where the foot above the sheet is
+    /// only a pixel or two wide and a blend the chrome can pass for, the sheet's top row 2.5 pt past
+    /// each side is the tab's colour ramping over the hairline, not the plain hairline a cut foot
+    /// leaves. The shot's stored
+    /// bytes are compared with the tokens, its embedded
     /// profile never applied: they are in the display's colour space (sRGB on CI's Mac, Display P3
     /// on the Air), and every colour compared here, the canvas, the chrome and the hairline, is a
     /// grey, the same in sRGB and P3 within a level, so a coloured sample would first need
@@ -623,7 +628,7 @@ extension Driver {
         let scale = Double(image.pixelsWide) / Double(window.frame.width), height = Double(window.frame.height)
         let frame = tab.convert(tab.bounds, to: nil), edge = card.convert(card.bounds, to: nil), foot = TabButton.foot, past = 6.0
         let top = Int(((height - Double(frame.minY) - Look.hairline) * scale).rounded()), rows = top ..< max(top + 1, Int(((height - Double(frame.minY)) * scale).rounded()))
-        let straight = (Double(edge.minX) + Look.Corner.control + 1) ... (Double(edge.maxX) - Look.Corner.control - 1)
+        let straight = ShellApp.straightTop(of: edge, rightToLeft: strip.userInterfaceLayoutDirection == .rightToLeft)
         let canvas = Self.channels(Self.hex(look.canvas)), chrome = Self.channels(Self.hex(look.chrome)), line = look.cardEdge.map { Self.channels(Self.hex(look.canvas.blended(toward: $0.rgb, by: $0.alpha))) }
         let skip = image.bitmapFormat.contains(.alphaFirst) ? 1 : 0, most = (1 << image.bitsPerSample) - 1
         func pixel(_ column: Int, _ row: Int) -> [Int]? {
@@ -647,8 +652,8 @@ extension Driver {
                     if off(found, line) { faults.append("x \(String(format: "%.1f", x)) is \(found), not the card's hairline \(line)") }
                 } else if line == nil || opening {
                     if off(found, canvas) { faults.append("x \(String(format: "%.1f", x)) is \(found), not the card's colour \(canvas)") }
-                } else if let line, zip(found, line).contains(where: { $0 > $1 + 4 }) {
-                    faults.append("x \(String(format: "%.1f", x)) is \(found), brighter than the card's hairline \(line): two lines over each other")
+                } else if let line, zip(zip(found, line), canvas).contains(where: { pair, ground in pair.1 > ground ? pair.0 > pair.1 + 4 : pair.0 < pair.1 - 4 }) {
+                    faults.append("x \(String(format: "%.1f", x)) is \(found), past the card's hairline \(line) from its colour: two lines over each other")
                 }
             }
         }
@@ -658,8 +663,12 @@ extension Driver {
             read += 1
             if off(found, canvas) { faults.append(String(format: "above the card x %.1f is ", (Double(column) + 0.5) / scale) + "\(found), not the tab's colour \(canvas)") }
         }
-        let inFoot = line == nil ? [Double(frame.minX) - 3.5, Double(frame.maxX) + 3.5].map { ($0, false) } : []
-        for (x, wanted) in [(Double(frame.minX) - 0.5, false), (Double(frame.maxX) + 0.5, false), (Double(frame.minX) - foot - 0.5, true), (Double(frame.maxX) + foot + 0.5, true)] + inFoot {
+        // Half a point past each side, on the row above the sheet, a foot under the hairline is a blend
+        // of the sheet's colour and the hairline, which the chrome lies between in both looks
+        // (`JoinedTabTests.theFeetReadAsTheDriveReadsThem`): it is read there only with no hairline;
+        // with one, on the sheet's top row 2.5 pt out, below.
+        let inFoot = line == nil ? [Double(frame.minX) - 0.5, Double(frame.maxX) + 0.5, Double(frame.minX) - 3.5, Double(frame.maxX) + 3.5].map { ($0, false) } : []
+        for (x, wanted) in [(Double(frame.minX) - foot - 0.5, true), (Double(frame.maxX) + foot + 0.5, true)] + inFoot {
             guard let found = pixel(Int((x * scale).rounded(.down)), above) else { return (false, String(format: "above the card x %.1f is not in the shot", x)) }
             read += 1
             if off(found, chrome) == wanted { faults.append(String(format: "above the card x %.1f is ", x) + "\(found), " + (wanted ? "not the chrome \(chrome)" : "the chrome, not the tab's foot")) }
@@ -678,70 +687,103 @@ extension Driver {
 
     /// The band as AppKit and the shell laid it out, said in window points: its title row (AppKit's,
     /// or in full screen the one the window draws) against `titleRow`; each window button's frame
-    /// and its centre against the band's, within 1 pt; the shown tabs 2 pt under the row's top, standing on the
-    /// row's foot, within half a point; the first tab `tabsIn` past the card's leading edge, or its
-    /// foot just clear of the buttons, or a foot past where AppKit starts the accessory, whichever is further,
-    /// and no tab's foot over a button; every tab and + where the row for the strip's present width puts them
-    /// (``offTheRow(_:in:)``); beside the buttons the strip fitted, to the window's far edge
-    /// (right to left a foot past the first tab), and a tab shown while it shows tabs; the
-    /// card's top `bandHeight` down, its edge the row's last line; and no view of the shell over a button.
+    /// and its centre against the band's, within 1 pt; the band beside the buttons fitted
+    /// (``ShellApp/bandFit(buttons:start:width:rightToLeft:)``: to the window's far edge, right to
+    /// left to the buttons) and its controls centred in it where ``WindowBand/laid`` puts them for
+    /// its width and the section's content, the place line over that content; the rail's top
+    /// `bandHeight` down and the sheet's there too, or in Sessions a tabs' row lower; in Sessions
+    /// the tabs' row as wide as the sheet, its foot the sheet's top edge, its tabs 2 pt under its top
+    /// standing on that edge, the first `tabsIn` past the sheet's leading edge, every tab and +
+    /// where the row for the strip's width puts them (``offTheRow(_:in:)``), a tab shown while it
+    /// shows tabs; and no view of the shell, nor a control of the band, over a window button.
     func bandGeometry() -> (Bool, String) {
         let window = shell.window
         guard let root = window.contentView, let card = shell.thisMac.superview else { return (false, "the window has no content") }
         root.layoutSubtreeIfNeeded()
-        let full = window.styleMask.contains(.fullScreen), height = Double(root.bounds.height)
-        let band = full ? Double(shell.thisMac.strip.frame.height) : height - Double(window.contentLayoutRect.maxY)
-        let middle = height - band / 2, cardTop = height - Double(card.convert(card.bounds, to: nil).maxY)
-        let strip = shell.thisMac.strip
-        let controls = ((strip.tabs as [NSView]) + [strip.add]).filter { !$0.isHiddenOrHasHiddenAncestor }.map { $0.convert($0.bounds, to: nil) }
+        let full = window.styleMask.contains(.fullScreen), height = Double(root.bounds.height), band = shell.band
+        let row = full ? Double(band.frame.height) : height - Double(window.contentLayoutRect.maxY)
+        let middle = height - row / 2, edge = card.convert(card.bounds, to: nil), cardTop = height - Double(edge.maxY)
+        let railTop = height - Double(shell.rail.convert(shell.rail.bounds, to: nil).maxY), sessions = shell.section == .sessions
         var misses: [String] = []
-        var said = [String(format: "the band %.1f pt", band), String(format: "the card's top at %.1f", cardTop)]
-        if abs(band - ShellApp.titleRow) >= 0.5 { misses.append(String(format: "the title row is %.1f pt, not %.0f", band, ShellApp.titleRow)) }
-        if abs(cardTop - ShellApp.bandHeight) >= 0.5 { misses.append(String(format: "the card is not %.0f pt down, under the band", ShellApp.bandHeight)) }
-        let foot = height - ShellApp.titleRow, edge = card.convert(card.bounds, to: nil), rightToLeft = strip.userInterfaceLayoutDirection == .rightToLeft
-        for tab in strip.tabs where !tab.isHiddenOrHasHiddenAncestor {
-            let frame = tab.convert(tab.bounds, to: nil)
-            if abs(Double(frame.minY) - foot) >= 0.5 || abs(Double(frame.height) - TabStrip.tall(in: band)) >= 0.5 {
-                misses.append(String(format: "a tab is %.1f pt high, %.1f pt off the row's foot", frame.height, Double(frame.minY) - foot))
+        var said = [String(format: "the band %.1f pt", row), String(format: "the rail's top at %.1f, the sheet's at %.1f", railTop, cardTop)]
+        if abs(row - ShellApp.titleRow) >= 0.5 { misses.append(String(format: "the title row is %.1f pt, not %.0f", row, ShellApp.titleRow)) }
+        if abs(railTop - ShellApp.bandHeight) >= 0.5 { misses.append(String(format: "the rail is not %.0f pt down, under the band", ShellApp.bandHeight)) }
+        let sheetDown = ShellApp.bandHeight + (sessions ? ShellApp.tabsRow : 0)
+        if abs(cardTop - sheetDown) >= 0.5 { misses.append(String(format: "the sheet is not %.0f pt down", sheetDown)) }
+        misses += bandControls(band, middle: middle, full: full, said: &said)
+        let strip = shell.thisMac.strip
+        if sessions {
+            let placed = strip.convert(strip.bounds, to: nil), foot = Double(edge.maxY) - Look.hairline
+            said.append(String(format: "the tabs' row x %.1f–%.1f", placed.minX, placed.maxX))
+            if abs(Double(placed.minX) - Double(edge.minX)) >= 0.5 || abs(Double(placed.maxX) - Double(edge.maxX)) >= 0.5 || abs(Double(placed.minY) - foot) >= 0.5 {
+                misses.append(String(format: "the tabs' row %@ is not as wide as the sheet %@ on its top edge", NSStringFromRect(placed), NSStringFromRect(edge)))
             }
-        }
-        if !strip.add.isHidden { misses += Self.offTheRow(strip, in: Double(root.bounds.width)) }
-        if let tab = strip.tabs.first(where: { !$0.isHiddenOrHasHiddenAncestor }) {
-            let frame = tab.convert(tab.bounds, to: nil), buttons = full ? nil : ShellApp.buttons(of: window)
-            let found = rightToLeft ? Double(frame.maxX) : Double(frame.minX)
-            var wanted = rightToLeft ? Double(edge.maxX) - ShellApp.tabsIn : Double(edge.minX) + ShellApp.tabsIn
-            if let buttons {
-                let stripStart = Double(strip.convert(NSPoint.zero, to: nil).x)
-                wanted = rightToLeft ? min(wanted, Double(buttons.minX) - TabButton.foot) : max(wanted, Double(buttons.maxX) + TabButton.foot, stripStart + TabButton.foot)
+            for tab in strip.tabs where !tab.isHiddenOrHasHiddenAncestor {
+                let frame = tab.convert(tab.bounds, to: nil)
+                if abs(Double(frame.minY) - foot) >= 0.5 || abs(Double(frame.height) - TabStrip.tall(in: ShellApp.titleRow)) >= 0.5 {
+                    misses.append(String(format: "a tab is %.1f pt high, %.1f pt off the sheet's top edge", frame.height, Double(frame.minY) - foot))
+                }
             }
-            said.append(String(format: "the first tab x %.1f–%.1f, %.1f pt high, %.1f pt past the card's edge", frame.minX, frame.maxX, frame.height, rightToLeft ? Double(edge.maxX - frame.maxX) : Double(frame.minX - edge.minX)))
-            if abs(found - wanted) >= 0.5 { misses.append(String(format: "the first tab starts at %.1f, not %.1f", found, wanted)) }
+            if !strip.add.isHidden { misses += Self.offTheRow(strip, in: Double(root.bounds.width)) }
+            let rightToLeft = strip.userInterfaceLayoutDirection == .rightToLeft
+            if let tab = strip.tabs.first(where: { !$0.isHiddenOrHasHiddenAncestor }) {
+                let frame = tab.convert(tab.bounds, to: nil)
+                let found = rightToLeft ? Double(edge.maxX - frame.maxX) : Double(frame.minX - edge.minX)
+                said.append(String(format: "the first tab x %.1f–%.1f, %.1f pt past the sheet's edge", frame.minX, frame.maxX, found))
+                if abs(found - ShellApp.tabsIn) >= 0.5 { misses.append(String(format: "the first tab starts %.1f pt past the sheet's edge, not %.0f", found, ShellApp.tabsIn)) }
+            } else if !strip.tabs.isEmpty {
+                misses.append("none of the \(strip.tabs.count) tabs shows")
+            }
+        } else if !strip.isHidden {
+            misses.append("the tabs' row shows outside Sessions")
         }
-        if !full, let buttons = ShellApp.buttons(of: window) {
+        if !full, ShellApp.buttons(of: window) != nil {
             for (kind, named) in [(NSWindow.ButtonType.closeButton, "close"), (.miniaturizeButton, "minimise"), (.zoomButton, "zoom")] {
                 guard let button = window.standardWindowButton(kind) else { continue }
                 let frame = button.convert(button.bounds, to: nil)
                 said.append(named + String(format: " x %.1f–%.1f y %.1f from the top, centred %+.1f", frame.minX, frame.maxX, height - frame.maxY, Double(frame.midY) - middle))
                 if abs(Double(frame.midY) - middle) >= 1 { misses.append("\(named) is not centred in the band") }
-                for view in [shell.rail, card, strip] as [NSView] where view.convert(view.bounds, to: nil).intersects(frame) {
+                for view in [shell.rail, card, strip, band.sidebar, band.back, band.forward, band.line] as [NSView] where !view.isHiddenOrHasHiddenAncestor && view.convert(view.bounds, to: nil).intersects(frame) {
                     misses.append("\(type(of: view)) lies over \(named)")
                 }
             }
-            let placed = strip.convert(strip.bounds, to: nil)
-            let end = rightToLeft ? min(Double(edge.maxX) - ShellApp.tabsIn, Double(buttons.minX) - TabButton.foot) + TabButton.foot : Double(root.bounds.width)
-            said.append(String(format: "the strip x %.1f–%.1f", placed.minX, placed.maxX))
-            if abs(Double(placed.maxX) - end) >= 0.5 { misses.append(String(format: "the strip ends at %.1f, not %.1f", placed.maxX, end)) }
-            if !strip.add.isHidden, !strip.tabs.isEmpty, !strip.tabs.contains(where: { !$0.isHiddenOrHasHiddenAncestor }) {
-                misses.append("none of the \(strip.tabs.count) tabs shows")
-            }
-            let onTheRight = buttons.midX > root.bounds.midX
-            let gaps = controls.map { onTheRight ? Double(buttons.minX - $0.maxX) : Double($0.minX - buttons.maxX) }
-            if let gap = gaps.min() {
-                said.append(String(format: "%.1f pt from the buttons to the nearest tab", gap) + (onTheRight ? ", the buttons on the right" : ""))
-                if gap < TabButton.foot - 0.5 { misses.append(String(format: "the nearest tab's foot lies over the buttons: %.1f pt from them", gap)) }
-            }
         }
         return (misses.isEmpty, (misses.isEmpty ? "" : "MISSED " + misses.joined(separator: ", ") + "; ") + said.joined(separator: ", "))
+    }
+
+    /// The band fitted beside the window buttons (in full screen across the window), and its
+    /// controls centred on the row's `middle` where ``WindowBand/laid`` puts them, the place line
+    /// over the section's content; what missed, `said` told where each stands.
+    private func bandControls(_ band: WindowBand, middle: Double, full: Bool, said: inout [String]) -> [String] {
+        band.layoutSubtreeIfNeeded()
+        let window = shell.window, placed = band.convert(band.bounds, to: nil), width = Double(window.frame.width)
+        let rightToLeft = band.userInterfaceLayoutDirection == .rightToLeft
+        var misses: [String] = []
+        said.append(String(format: "the band x %.1f–%.1f, its first control %.1f pt in", placed.minX, placed.maxX, band.leading))
+        if full {
+            if abs(Double(placed.minX)) >= 0.5 || abs(Double(placed.maxX) - width) >= 0.5 { misses.append("the band does not span the window in full screen") }
+        } else if let buttons = ShellApp.buttons(of: window) {
+            let fit = ShellApp.bandFit(buttons: buttons, start: Double(placed.minX), width: width, rightToLeft: rightToLeft)
+            if abs(Double(placed.maxX) - fit.end) >= 0.5 || abs(band.leading - fit.leading) >= 0.5 {
+                misses.append(String(format: "the band ends at %.1f with %.1f pt before its first control, not %.1f and %.1f", placed.maxX, band.leading, fit.end, fit.leading))
+            }
+        }
+        let start = Double(placed.minX), span = shell.contentSpan()
+        let over = rightToLeft ? (start + Double(placed.width) - span.upperBound) ... (start + Double(placed.width) - span.lowerBound) : (span.lowerBound - start) ... (span.upperBound - start)
+        let laid = WindowBand.laid(width: Double(placed.width), leading: band.leading, over: over, button: Look.Size.controlSmall)
+        func leadingX(_ view: NSView) -> NSRect {
+            let box = (view as? SailButton).map { $0.alignmentRect(forFrame: $0.frame) } ?? view.frame
+            return band.convert(box, to: nil)
+        }
+        for (view, wanted, named) in [(band.sidebar, laid.sidebar, "the sidebar toggle"), (band.back, laid.back, "Back"), (band.forward, laid.forward, "Forward"), (band.line, laid.line.lowerBound, "the place line")] as [(NSView, Double, String)] {
+            let frame = leadingX(view), found = rightToLeft ? Double(placed.maxX - frame.maxX) : Double(frame.minX - placed.minX)
+            if abs(found - wanted) >= 0.5 || abs(Double(frame.midY) - middle) >= 1 {
+                misses.append(String(format: "%@ stands %.1f pt in, centred %+.1f, not %.1f", named, found, Double(frame.midY) - middle, wanted))
+            }
+        }
+        let line = leadingX(band.line)
+        said.append(String(format: "the place line x %.1f–%.1f over the content %.1f–%.1f", line.minX, line.maxX, span.lowerBound, span.upperBound))
+        return misses
     }
 
     /// Each tab and + not where the strip's row for its present width puts them, measured from the

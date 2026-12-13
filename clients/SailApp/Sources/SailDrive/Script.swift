@@ -63,6 +63,26 @@ struct Step: Decodable {
     /// or "enter", "escape", "tab", "backspace", "arrowUp", "arrowDown", "arrowLeft", "arrowRight".
     var press: String?
     var modifiers: [String]?
+    /// The window band's place line says these parts, outermost first ("# app", "Launch checklist"), within `seconds` (5 by
+    /// default).
+    var place: [String]?
+    /// The band's control of this name (`sidebar`, `back`, `forward`, `place`) clicked with real mouse events.
+    var bandClick: String?
+    /// Whether the band's Back and Forward are on, `[back, forward]`, within `seconds` (5 by default).
+    var canGo: [Bool]?
+    /// Whether the band's place line is the jump field, within `seconds` (5 by default).
+    var jumpOpen: Bool?
+    /// The jump field's rows start with these titles, in order, within `seconds` (5 by default).
+    var jumpLists: [String]?
+    /// The jump field's rows include these titles, in any order, within `seconds` (5 by default).
+    var jumpHas: [String]?
+    /// The jump field's row of this title clicked with real mouse events.
+    var jumpChoose: String?
+    /// Whether the section shown shows its left panel beside its content, within `seconds` (5 by default).
+    var sidebarShown: Bool?
+    /// What holds the window's keys, within `seconds` (5 by default): `terminal` (a terminal), `jump` (the jump field), `threads`
+    /// (the Channels section's threads list) or `window` (no view).
+    var keysWith: String?
     /// The text holding the keys (a field's editor, a message, the file viewer) has exactly this selected.
     var selected: String?
     /// Marked texts set in order through the input client, then `commit` inserted.

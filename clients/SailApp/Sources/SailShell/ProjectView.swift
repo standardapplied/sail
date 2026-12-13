@@ -97,7 +97,7 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
     /// The empty state drawn alone, centred, when no project is open.
     private var centred: NSView?
 
-    init(look: Look, mono: LabelFont, titleFont: TitleFont) {
+    package init(look: Look, mono: LabelFont, titleFont: TitleFont) {
         self.look = look
         self.mono = mono
         self.titleFont = titleFont
@@ -151,7 +151,7 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
     /// to the room it has, is their height, and a scroll before that pass reaches their end. Not after
     /// a fill afresh: a change of width fills inside `setFrameSize`, where a layout pass of its own
     /// would lay the page out at the width before.
-    func render(_ page: WorkspacesModel.Page) {
+    package func render(_ page: WorkspacesModel.Page) {
         self.page = page
         drawn = .page(page)
         ages = nil

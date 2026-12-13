@@ -8,7 +8,7 @@ import SailLook
 /// this Mac under its own key. Right to left its trailing edge is its left.
 @MainActor
 package class SidePanel: NSView {
-    static let width = (standard: 236.0, least: 200.0, most: 360.0), header = Look.Size.bar
+    package static let width = (standard: 236.0, least: 200.0, most: 360.0), header = Look.Size.bar
     /// The strip at its trailing edge that drags it, and the scroller's room there: its rows' margin.
     static let edge = RowStyle.sidebar.margin
 

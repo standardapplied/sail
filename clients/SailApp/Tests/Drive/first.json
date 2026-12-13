@@ -116,7 +116,7 @@
   {"name": "s34-it-asks-and-closes", "sheet": "Close", "asking": "Close this terminal?"},
   {"name": "s34-one-tab-of-one-again", "arrangement": {"tabs": [1], "selected": 0}, "seconds": 10},
   {"name": "s34-nothing-left-at-the-host", "heldAtHost": true},
-  {"name": "s30-a-tab-takes-its-press-the-strip-end-and-beside-the-buttons-are-the-title-bars-own-view", "stripHits": true},
+  {"name": "s30-a-tab-and-the-bands-controls-take-their-press-the-bands-empty-parts-are-the-title-bars-own-view", "stripHits": true},
   {"name": "s13-workspaces-shown", "select": "workspaces"},
   {"name": "s13-new-tab-from-workspaces", "press": "t", "modifiers": ["command"]},
   {"name": "s13-this-mac-selected-two-tabs", "arrangement": {"tabs": [1, 1], "selected": 1}, "seconds": 10},

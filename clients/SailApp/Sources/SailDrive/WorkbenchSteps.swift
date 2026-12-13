@@ -430,36 +430,66 @@ extension Driver {
         return ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(texts)
     }
 
+    /// Whether `pane`'s terminal reaches the sheet's leading edge, where the sheet's hairline runs
+    /// over it, in a look that draws one.
+    private func reachesTheSheetsEdge(_ pane: TerminalPane) -> Bool {
+        guard shell.look.cardEdge != nil, let card = workbench.superview else { return false }
+        let sheet = card.convert(card.bounds, to: nil), terminal = pane.terminal.convert(pane.terminal.bounds, to: nil)
+        let rightToLeft = card.superview?.userInterfaceLayoutDirection == .rightToLeft
+        return rightToLeft ? abs(Double(terminal.maxX - sheet.maxX)) <= 1 : abs(Double(terminal.minX - sheet.minX)) <= 1
+    }
+
     /// The window's own hit testing: a tab's middle reaches the tab, which never moves the window;
-    /// the strip's empty end and the row just after the window's buttons reach no tab, and a view
-    /// inside the title bar's own view (`NSTitlebarView`) that moves the window, which takes the drag
-    /// and performs the double-click System Settings names. On macOS 27, whose title bar view no
-    /// longer spans the gap beside the buttons, the full-size content view itself, under the title
-    /// bar, is taken too, and no other view. The double-click itself cannot be made in process (a
-    /// made event handed to the title bar's view crashes the app; see the spec's report).
+    /// the tabs' row's empty end reaches the row, which moves it (by `performDrag`, as it stands
+    /// under the title bar); the band's controls (the sidebar toggle, Back, the place
+    /// line, its keycap too) reach themselves and never move it; the band's empty parts (just after the window's
+    /// buttons, between the toggle and Back, at its far end) reach no control, and a view inside the
+    /// title bar's own view (`NSTitlebarView`) that moves the window, which takes the drag and
+    /// performs the double-click System Settings names. On macOS 27, whose title bar view no longer
+    /// spans the gap beside the buttons, the full-size content view itself, under the title bar, is
+    /// taken too, and no other view. The double-click itself cannot be made in process (a made event
+    /// handed to the title bar's view crashes the app; see the spec's report).
     private func stripHits() -> (Bool, String) {
-        let window = shell.window
+        let window = shell.window, band = shell.band
         guard let frame = window.contentView?.superview, let tab = workbench.strip.tabs.first, let middle = tabMiddle(0),
               let zoom = window.standardWindowButton(.zoomButton)
         else { return (false, "no tab to hit") }
         let strip = workbench.strip
         let hit = frame.hitTest(middle)
         let buttons = zoom.convert(zoom.bounds, to: nil)
+        func box(_ view: NSView) -> NSRect {
+            band.convert((view as? SailButton).map { $0.alignmentRect(forFrame: $0.frame) } ?? view.frame, to: nil)
+        }
+        let toggle = box(band.sidebar), back = box(band.back), placed = band.convert(band.bounds, to: nil)
+        let rightToLeft = band.userInterfaceLayoutDirection == .rightToLeft
+        let between = NSPoint(x: rightToLeft ? (toggle.minX + back.maxX) / 2 : (toggle.maxX + back.minX) / 2, y: toggle.midY)
+        let farEnd = NSPoint(x: rightToLeft ? placed.minX + 4 : placed.maxX - 4, y: placed.midY)
         let places = [
-            ("the strip's empty end", clickPoint(NSPoint(x: strip.bounds.maxX - 4, y: strip.bounds.midY), in: strip)),
-            ("just after the window's buttons", NSPoint(x: buttons.maxX + 2, y: buttons.midY)),
+            ("just after the window's buttons", NSPoint(x: rightToLeft ? buttons.minX - 2 : buttons.maxX + 2, y: buttons.midY)),
+            ("between the toggle and Back", between), ("the band's far end", farEnd),
         ]
+        let controls = [band.sidebar, band.back, band.line] as [NSView]
         let said = places.map { name, point -> (Bool, String) in
             let empty = frame.hitTest(point)
             let chain = empty.map { sequence(first: $0, next: \.superview).map { "\(type(of: $0))" } } ?? []
-            let onTab = empty.map { view in strip.tabs.contains { view === $0 || view.isDescendant(of: $0) } } ?? false
+            let onControl = empty.map { view in controls.contains { view === $0 || view.isDescendant(of: $0) } } ?? false
             var titleBar = chain.contains("NSTitlebarView")
             if #available(macOS 27, *) { titleBar = titleBar || empty != nil && empty === window.contentView }
-            let titleBars = !onTab && titleBar && empty?.mouseDownCanMoveWindow == true
+            let titleBars = !onControl && titleBar && empty?.mouseDownCanMoveWindow == true
             return (titleBars, "\(name) hits \(chain.joined(separator: " < "))")
         }
+        let reached = controls.map { control -> (Bool, String) in
+            let point = NSPoint(x: box(control).midX, y: box(control).midY), found = frame.hitTest(point)
+            let own = (found === control || found?.isDescendant(of: control) == true) && found?.mouseDownCanMoveWindow == false
+            return (own, "\(type(of: control)) at its middle hits \(found.map { "\(type(of: $0))" } ?? "nothing")")
+        }
+        let key = band.line.key.convert(band.line.key.bounds, to: nil), onKey = frame.hitTest(NSPoint(x: key.midX, y: key.midY))
+        let keyed = (onKey === band.line && !band.line.mouseDownCanMoveWindow, "the place line's ⌘K at its middle hits \(onKey.map { "\(type(of: $0))" } ?? "nothing")")
+        let rowEnd = clickPoint(NSPoint(x: strip.bounds.maxX - 4, y: strip.bounds.midY), in: strip), row = frame.hitTest(rowEnd)
+        let rowMoves = (row === strip || row?.superview === strip && !(row is NSControl)) && strip.mouseDownCanMoveWindow
         let onTab = (hit === tab || hit?.isDescendant(of: tab) == true) && !tab.mouseDownCanMoveWindow
-        return (onTab && said.allSatisfy(\.0), "a tab's middle hits \(hit.map { "\(type(of: $0))" } ?? "nothing"); " + said.map(\.1).joined(separator: "; "))
+        let whole = said + reached + [keyed, (rowMoves, "the tabs' row's empty end, which moves the window as the strip asks it, hits \(row.map { "\(type(of: $0))" } ?? "nothing")")]
+        return (onTab && whole.allSatisfy(\.0), "a tab's middle hits \(hit.map { "\(type(of: $0))" } ?? "nothing"); " + whole.map(\.1).joined(separator: "; "))
     }
 
     /// The bar's Files says `words` (the View item's title, or its reason while off), enabled or not
@@ -753,13 +783,16 @@ extension Driver {
             painting.paints
         }
 
-        func check(_ grid: [TerminalPane], in root: NSView?, edged: Bool, _ when: String) {
+        /// The sheet's edge is looked for over a pane whose terminal reaches the sheet's leading
+        /// edge, the one side of the sheet beside the terminals that has a hairline (its top is the
+        /// bar's), where the look has one.
+        func check(_ grid: [TerminalPane], in root: NSView?, edged: (TerminalPane) -> Bool, _ when: String) {
             guard let root else { return broken.append("\(when): the window has no frame view to look in") }
             guard grid.count == 4 else { return broken.append("\(when): the grid has \(grid.count) panes, not 4") }
             checks += 1
             for (index, pane) in grid.enumerated() {
                 broken += OverTerminals.misses(over: pane.terminal, of: pane, in: root).map { "pane \(index + 1), \(when): \($0)" }
-                broken += OverTerminals.unfound(over: pane.terminal, of: pane, in: root, dimmed: pane.isDimmed, edged: edged).map { "pane \(index + 1), \(when): \($0) not found over it" }
+                broken += OverTerminals.unfound(over: pane.terminal, of: pane, in: root, dimmed: pane.isDimmed, edged: edged(pane)).map { "pane \(index + 1), \(when): \($0) not found over it" }
                 painting.watch(OverTerminals.largeLayers(over: pane.terminal, of: pane, in: root))
             }
         }
@@ -1028,7 +1061,7 @@ extension Driver {
         var passesBeforeLater = LayoutPasses.ran, recolours: RecolourWatch?
         var figures: [[LatencyFigures]] = []
         let overWatch = OverWatch(), root = shell.window.contentView?.superview
-        overWatch.check(grid, in: root, edged: shell.look.cardEdge != nil, "before the switches, in \(shell.look == .dark ? "dark" : "light")")
+        overWatch.check(grid, in: root, edged: reachesTheSheetsEdge, "before the switches, in \(shell.look == .dark ? "dark" : "light")")
         for index in 0 ..< times {
             grid.forEach { $0.terminal.resetLatency() }
             let other: NSAppearance.Name = shell.look == .dark ? .aqua : .darkAqua
@@ -1057,7 +1090,7 @@ extension Driver {
                 }
             }
             figures.append(grid.map { $0.terminal.latency })
-            overWatch.check(grid, in: root, edged: shell.look.cardEdge != nil, "after switch \(index + 1), in \(shell.look == .dark ? "dark" : "light")")
+            overWatch.check(grid, in: root, edged: reachesTheSheetsEdge, "after switch \(index + 1), in \(shell.look == .dark ? "dark" : "light")")
         }
         recolours?.stop()
         let laidOutLater = LayoutPasses.said(since: passesBeforeLater) ?? "none", laidOutTwice = recolours?.laidOut(over: times - 1) ?? []
@@ -1157,7 +1190,7 @@ extension Driver {
              (holds.first?.ours ?? 0) <= Self.firstSwitchHold && resolvedFirst <= keptBefore && !unmeasured.contains(1)),
             ("6: switches 2 to \(times) held the main thread at most \(Self.ms(Self.lookSwitchHold)) ms at their median (\(laterSaid))", laterMedian <= Self.lookSwitchHold && unmeasured.isEmpty),
             ("7: the median switch's worst pane waited at most \(Self.ms(Self.lookShownMedian)) ms to show the change (\(waitSaid))", medianWait <= Self.lookShownMedian && unmeasuredPanes.isEmpty),
-            ("8: over every pane, nothing but its own scrim and the dividers covers more than 1 pt or 8 × 8 pt, each of those found, nothing covering more paints, and nothing covering more was painted during the switches "
+            ("8: over every pane, nothing but its own scrim and the dividers covers more than 1 pt or 10 × 10 pt, each of those found, nothing covering more paints, and nothing covering more was painted during the switches "
                 + "(checked \(overWatch.checks) times, before the switches and after each, in both looks; \(overWatch.paints) bitmaps painted; "
                 + "\(overWatch.broken.isEmpty ? "nothing broke the rule" : overWatch.broken.joined(separator: "; ")))",
              overWatch.broken.isEmpty && overWatch.paints == 0 && overWatch.checks == times + 1),

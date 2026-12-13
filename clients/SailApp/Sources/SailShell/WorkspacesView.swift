@@ -913,6 +913,7 @@ public final class WorkspacesView: NSView {
     /// its selection. A `claim` is honoured then or never, and only while the project's page is shown
     /// in the key window.
     private func render(claim: Keys? = nil, typing: Bool? = nil) {
+        defer { onPlace() }
         if let chosen = model.chosenLocal, locals.workspace(chosen) == nil {
             choose(locals.home)
             guard claim != nil || typing != nil else { return }
@@ -1290,6 +1291,39 @@ public final class WorkspacesView: NSView {
     private func setPanel(shown: Bool) {
         panelShown = shown
         arrange()
+    }
+
+    /// What its panel has chosen may have changed: told after every drawing of what the model says.
+    var onPlace: @MainActor () -> Void = {}
+
+    /// The project, or This Mac's workspace by its folder, chosen in the panel; nil while none is.
+    package var chosenPlace: String? {
+        model.chosenLocal ?? model.chosen
+    }
+
+    /// The places its panel lists, each by what choosing it takes and what it is called: This Mac's
+    /// workspaces, then the control plane's projects.
+    package var places: [(name: String, title: String)] {
+        locals.all.map { ($0.path, $0.name) } + model.panel.projects.map { ($0.name, $0.name) }
+    }
+
+    /// Whether its panel stands beside the content, not hidden nor floating over it.
+    package var panelBeside: Bool {
+        !panel.isHidden && contentLeading?.isActive == true
+    }
+
+    /// Whether `name` is a place its panel lists now.
+    package func lists(_ name: String) -> Bool {
+        WorkspacesModel.isLocal(name) ? locals.workspace(name) != nil : model.panel.projects.contains { $0.name == name }
+    }
+
+    /// Chooses `name` as a click on its row in the panel does, where the panel lists it: whether it
+    /// did.
+    @discardableResult
+    package func go(to name: String) -> Bool {
+        guard lists(name) else { return false }
+        choose(name)
+        return true
     }
 
     /// ⌃⌘S: on a narrow card the panel shown over the content or put away; on a wider one, hidden

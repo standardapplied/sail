@@ -43,6 +43,9 @@ public final class WorkbenchView: NSView {
     /// The tabs' list changed (one opened, closed, moved, renamed, retitled or selected): the Window
     /// menu lists them again.
     var onTabsListed: @MainActor () -> Void = {}
+    /// Whether something outside the workbench holds the keys and keeps them while it redraws (the
+    /// window band's jump field): no redraw gives them to a terminal or a chat then.
+    var keysElsewhere: @MainActor () -> Bool = { false }
     private var listed = TabMenu(Workbench())
     /// How each of this Mac's panes whose session ended, the pane kept, ended ("Ended 11:02 · exit 3").
     private(set) var endings: [PaneID: String] = [:]
@@ -310,8 +313,8 @@ public final class WorkbenchView: NSView {
     /// leaves no ask to show waiting (``showForATab()``).
     func shown() {
         showWhenSelected = false
-        if let focused { window?.makeFirstResponder(focused.terminal) }
-        model.focusedPane.flatMap { chats[$0.id] }?.focusField()
+        if let focused, !keysElsewhere() { window?.makeFirstResponder(focused.terminal) }
+        if !keysElsewhere() { model.focusedPane.flatMap { chats[$0.id] }?.focusField() }
         sweepWhenStale()
         if !shownOnce, arranged, model.tabs.isEmpty, held.isEmpty, !awaitingThisMac { land(asked: false) }
         shownOnce = true
@@ -649,15 +652,15 @@ public final class WorkbenchView: NSView {
         emptyLabel.stringValue = emptySaid.words
         if let title = emptySaid.button, emptyButton.title != title { emptyButton.title = title }
         showTitles()
-        if let focused, !isHidden, !strip.isRenaming, !filesHoldTheKeys, window?.firstResponder !== focused.terminal { window?.makeFirstResponder(focused.terminal) }
+        if let focused, !isHidden, !strip.isRenaming, !filesHoldTheKeys, !keysElsewhere(), window?.firstResponder !== focused.terminal { window?.makeFirstResponder(focused.terminal) }
         focusChat()
         keepSoon()
     }
 
-    /// The keys to the focused chat's field, unless it has them, the tree holds them or a tab is
-    /// being renamed.
+    /// The keys to the focused chat's field, unless it has them, the tree holds them, a tab is being
+    /// renamed or the jump field holds them.
     func focusChat() {
-        if let chat = model.focusedPane.flatMap({ chats[$0.id] }), !isHidden, !strip.isRenaming, !filesHoldTheKeys, !Self.holds(window, in: chat) { chat.focusField() }
+        if let chat = model.focusedPane.flatMap({ chats[$0.id] }), !isHidden, !strip.isRenaming, !filesHoldTheKeys, !keysElsewhere(), !Self.holds(window, in: chat) { chat.focusField() }
     }
 
     /// A redraw ends a rename only when another tab was chosen, the tab selected before still
@@ -1295,12 +1298,20 @@ public final class WorkbenchView: NSView {
         if filePaneHoldingKeys != nil || model.selectedTab?.zoomed != nil, let terminal = focused { window?.makeFirstResponder(terminal.terminal) }
     }
 
+    /// While the workbench is hidden ⌘[ and ⌘] are the window's Back and Forward (``ShellApp``'s
+    /// Go menu): whichever of the two items AppKit matches the chord to, it reaches what shows. Told
+    /// the step (−1, +1), these go, and say whether they can.
+    var stepWhileHidden: @MainActor (Int) -> Void = { _ in }
+    var canStepWhileHidden: @MainActor (Int) -> Bool = { _ in false }
+
     @objc public func selectPreviousSplit(_: Any?) {
+        guard !isHidden else { return stepWhileHidden(-1) }
         guard !moveKeysAmongSides(next: false) else { return }
         change { $0.focusNeighbour(next: false) }
     }
 
     @objc public func selectNextSplit(_: Any?) {
+        guard !isHidden else { return stepWhileHidden(1) }
         guard !moveKeysAmongSides(next: true) else { return }
         change { $0.focusNeighbour(next: true) }
     }
@@ -1488,7 +1499,10 @@ extension WorkbenchView: NSMenuItemValidation {
         switch item.action {
         case #selector(newTab(_:)), #selector(selectTab(_:)): return true
         case #selector(closeOtherTabs(_:)): return !isHidden && model.tabs.count > 1
-        case #selector(zoomSplit(_:)), #selector(equalizeSplits(_:)), #selector(selectNextSplit(_:)), #selector(selectPreviousSplit(_:)):
+        case #selector(selectNextSplit(_:)), #selector(selectPreviousSplit(_:)):
+            guard !isHidden else { return canStepWhileHidden(item.action == #selector(selectNextSplit(_:)) ? 1 : -1) }
+            return panes > 1
+        case #selector(zoomSplit(_:)), #selector(equalizeSplits(_:)):
             return !isHidden && panes > 1
         default: return !isHidden && panes > 0
         }

@@ -244,7 +244,7 @@ import Testing
     /// eyebrow style at its own tracking, says who asks and what for at every one of them: on one
     /// line at 520 pt, on two where one does not hold it, and short only where two do not (4o).
     @Test(arguments: [520.0, 416, 380]) func theLongestAlwaysSentenceWrapsWhole(width: Double) async throws {
-        #expect(width == 380 || width == 520 || width == Double(ShellApp.leastFrame.width) - Rail.width - 4, "416 pt is no longer the least window's chat")
+        #expect(width == 380 || width == 520 || width == Double(ShellApp.leastFrame.width) - Rail.width, "416 pt is no longer the least window's chat")
         let view = try await Self.pane(try ChatDesk("chat-items-answered", through: 6), to: 6, width: width)
         let card = try #require(Self.cards(view).first)
         let always = try Self.opened(card)

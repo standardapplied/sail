@@ -14,7 +14,7 @@ import Testing
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct ChannelsViewTests {
     /// A card as wide as the drive's 1024 pt window leaves, and the least window's while the rail offers Channels.
-    static let card = 1024.0 - Rail.width - 4, leastCard = Double(ShellApp.channelsLeastFrame.width) - Rail.width - 4
+    static let card = 1024.0 - Rail.width, leastCard = Double(ShellApp.channelsLeastFrame.width) - Rail.width
     /// Five minutes and a second after the recorded threads' newest line.
     static let now = Date(timeIntervalSince1970: Double(Goldens.pinnedMilliseconds) / 1000 + 301)
     static let threads = "GET /v1/channels/\(Wire.channel)/threads?limit=50", members = "GET /v1/channels/\(Wire.channel)/members"
@@ -98,12 +98,36 @@ import Testing
         return thread
     }
 
-    @Test func theRailOffersChannelsOnlyWithTheSwitch() throws {
+    @Test func theRailOffersChannelsAndTheInboxOnlyWithTheSwitch() throws {
         for on in [false, true] {
             let (shell, _, _) = try Self.shell(channels: on)
-            #expect(shell.rail.items == (on ? [.channels, .workspaces, .sessions, .account] : [.workspaces, .sessions, .account]))
-            #expect((shell.rail.button(.channels) != nil) == on)
+            #expect(shell.rail.items == (on ? [.channels, .inbox, .workspaces, .sessions, .account] : [.workspaces, .sessions, .account]))
+            #expect((shell.rail.button(.channels) != nil) == on && (shell.rail.button(.inbox) != nil) == on)
+            #expect(shell.rail.items.filter { $0 != .account }.allSatisfy { (shell.rail.button($0) as? RailButton)?.word == $0.title }, "a place has no word under it")
+            #expect((shell.rail.button(.account) as? RailButton)?.word == nil, "the account has a word")
         }
+    }
+
+    /// The rail's Inbox shows Channels with the inbox in a channel's place, and stands chosen; its Channels shows the channel in
+    /// the inbox's place; the sidebar's Inbox row moves the rail too; signed out, both are the welcome on Workspaces. The Inbox
+    /// says the open count on its tile while there is one.
+    @Test func theRailsInboxIsChannelsInboxWithItsCount() throws {
+        let (shell, _, _) = try Self.shell(channels: true)
+        shell.select(.inbox)
+        #expect(shell.rail.selected == .workspaces && !shell.welcome.isHidden, "signed out, the Inbox is not the welcome")
+        shell.flow.show(AccountPaneTests.someone)
+        shell.select(.inbox)
+        #expect(shell.rail.selected == .inbox && shell.section == .channels && shell.channels.inboxChosen && !shell.channels.isHidden)
+        shell.select(.channels)
+        #expect(shell.rail.selected == .channels && !shell.channels.inboxChosen)
+        shell.channels.sidebar.onInbox()
+        #expect(shell.rail.selected == .inbox && shell.channels.inboxChosen, "the sidebar's Inbox left the rail on \(shell.rail.selected?.rawValue ?? "nothing")")
+        shell.select(.sessions)
+        #expect(shell.rail.selected == .sessions && shell.channels.isHidden)
+        shell.rail.inboxOpen = 3
+        #expect(shell.rail.inboxBadge == "3")
+        shell.rail.inboxOpen = 0
+        #expect(shell.rail.inboxBadge == nil)
     }
 
     /// Signed in, the store starts and reads the person; signed out while it waits to connect

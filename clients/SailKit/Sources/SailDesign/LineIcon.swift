@@ -54,12 +54,19 @@ public enum LineIcon: String, CaseIterable, Sendable {
     /// sidebar's 15 pt mark draws each crisp, on a pixel's middle at one pixel a point and on whole
     /// pixels at two.
     case inbox
+    /// The window band's sidebar toggle: a window with its panel at the leading side (SF's
+    /// `sidebar.left`), mirrored right to left.
+    case sidebar
+    /// The band's place line, which ⌘K turns into the jump field: a lens and its handle.
+    case search
+    /// A channel, where the jump field lists one: the hash its name follows.
+    case channel
 
     public static let side = 24.0, width = 1.75
 
     /// It points along the line or shows a side, so right to left it is drawn mirrored.
     public var mirrors: Bool {
-        self == .right || self == .back || self == .panel
+        self == .right || self == .back || self == .panel || self == .sidebar
     }
 
     public struct Point: Equatable, Sendable {
@@ -178,6 +185,9 @@ public enum LineIcon: String, CaseIterable, Sendable {
                 line((4, 18), (4, 12), (7.2, 4), (16.8, 4), (20, 12), (20, 18)), .arc(Point(18, 18), radius: 2, from: 0, to: 90), line((18, 20), (6, 20)),
                 .arc(Point(6, 18), radius: 2, from: 90, to: 180), line((4, 12), (8, 12), (9.6, 15.2), (14.4, 15.2), (16, 12), (20, 12)),
             ]
+        case .sidebar: return Self.box(3.5, 4.5, 17, 15, corner: 2.5) + [line((9.5, 4.5), (9.5, 19.5))]
+        case .search: return [.circle(Point(10.5, 10.5), radius: 6.5), line((15.25, 15.25), (20, 20))]
+        case .channel: return [line((10, 4), (8, 20)), line((16, 4), (14, 20)), line((4.5, 9), (20, 9)), line((4, 15), (19.5, 15))]
         case .people:
             return [
                 .circle(Point(7.75, 10), radius: 3), .circle(Point(17.25, 8), radius: 3),

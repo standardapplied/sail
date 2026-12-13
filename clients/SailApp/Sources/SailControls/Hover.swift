@@ -83,7 +83,7 @@ package final class Hover: NSView {
     }
 
     /// The view a click at `point` in `window` reaches, hit-tested from the window's frame view: the
-    /// title bar's accessories (the tab strip) stand beside the content view, not in it.
+    /// title bar's accessories (the window's band) stand beside the content view, not in it.
     package static func hit(in window: NSWindow, at point: NSPoint) -> NSView? {
         guard let top = window.contentView?.superview ?? window.contentView else { return nil }
         return top.hitTest(top.superview?.convert(point, from: nil) ?? point)

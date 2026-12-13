@@ -515,8 +515,12 @@ extension Driver {
     private func channelsFault(_ view: ChannelsView) -> String? {
         let sidebar = view.sidebar.frame, threads = view.threads.frame, bounds = view.bounds
         guard Double(threads.width) >= ChannelsView.threadsWidth.least - 0.5 else { return "the threads are \(threads.width) pt wide, under their least" }
+        if view.tucked {
+            let edge = view.userInterfaceLayoutDirection == .rightToLeft ? Double(bounds.maxX - threads.maxX) : Double(threads.minX)
+            guard view.sidebar.isHidden, abs(edge) < 0.5 else { return "the sidebar put away left the threads \(threads) \(edge) pt from the sheet's leading edge" }
+        }
         guard Double(view.pane.frame.width) >= ThreadPane.least - 0.5, bounds.contains(view.pane.frame) else { return "the thread \(view.pane.frame) is under its least or past \(bounds)" }
-        guard bounds.contains(sidebar), bounds.contains(threads), sidebar.intersection(threads).width < 0.5 else {
+        guard view.tucked || bounds.contains(sidebar), bounds.contains(threads), sidebar.intersection(threads).width < 0.5 else {
             return "the sidebar \(sidebar) and the threads \(threads) do not stand side by side in \(bounds)"
         }
         guard let header = view.header else { return nil }

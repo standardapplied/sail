@@ -10,21 +10,22 @@ import SailTerminal
 import SailTerminalView
 import SailWorkbench
 
-/// "Sail": one window, 1180 by 800 and no smaller than `leastFrame`, laid out as Mast's shell: one
-/// band across the window's top in the chrome, the window buttons' home and its drag surface; under
-/// it the icon rail on the chrome at the left, and beside the rail the selected pane (Workspaces,
-/// or the welcome while no one is signed in; Sessions, the tabs and splits; or the account) as a
-/// card with 6 pt corners and a 2 pt margin of chrome. The band's title row is the title bar–toolbar
-/// area of a full-size-content window with an empty toolbar in the compact unified style, so AppKit
-/// gives it its height and centres the window buttons in it; the card's top edge is the row's last
-/// line, so the selected tab, standing on it, opens into the card. Its row after the buttons is a
-/// title bar accessory (`.left`) holding the tab strip, whose empty part is inside the title bar's
-/// own view: a drag there moves the window and a double-click does what System Settings says, as
-/// AppKit does it. The first tab starts `tabsIn` past the card's leading edge. In full screen, where
-/// macOS hides the title bar and the buttons, the toolbar is hidden and the band is drawn in the
-/// window's top row. The look follows the appearance while the app runs. It opens on
-/// Workspaces at every launch and after every sign-in, and asks the control plane who it is signed
-/// in as at launch and each time the app is activated.
+/// "Sail": one window, 1180 by 800 and no smaller than `leastFrame`: one band across the window's
+/// top on the chrome (``WindowBand``), the window buttons' home and its drag surface; under it the
+/// rail on the chrome at the leading side, and beside the rail one sheet (``SectionSheet``) holding
+/// the selected section (Workspaces, or the welcome while no one is signed in; Channels; Sessions,
+/// the tabs and splits; or the account), its top leading corner rounded where it meets the band and
+/// the rail, its other edges the window's, a hairline along its top and leading edges
+/// (``CardEdge``). The band's row is the title bar–toolbar area of a full-size-content window with
+/// an empty toolbar in the compact unified style, so AppKit gives it its height and centres the
+/// window buttons in it; the band itself is a title bar accessory (`.left`) after the buttons, whose
+/// empty part is inside the title bar's own view: a drag there moves the window and a double-click
+/// does what System Settings says, as AppKit does it. In full screen, where macOS hides the title
+/// bar and the buttons, the toolbar is hidden and the band is laid in the window's top row. In
+/// Sessions its tabs stand in a row of their own on the chrome between the band and the sheet, the
+/// sheet a row lower, the selected tab opening into it. The look follows the appearance while the
+/// app runs. It opens on Workspaces at every launch and after every sign-in, and asks the control
+/// plane who it is signed in as at launch and each time the app is activated.
 @MainActor
 public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     public static let title = "Sail"
@@ -67,18 +68,47 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     public private(set) var look: Look
 
     private let root = NSView()
-    private let content = NSView()
+    private let content = SectionSheet()
     private var appearanceWatch: NSKeyValueObservation?
     private lazy var editorWatch = HolderWatch { [weak self] in self?.paintFieldEditor() }
     private var contrastWatch: (any NSObjectProtocol)?
     private var reach: Reach?
     private let titleBarRow = NSTitlebarAccessoryViewController()
-    private let band = NSToolbar(identifier: "sh.standardapplied.sail.band")
-    private var stripInTheWindow: [NSLayoutConstraint] = []
-    private var stripWatch: (any NSObjectProtocol)?
+    /// The empty toolbar whose compact unified style makes the title row AppKit's and centres the
+    /// window buttons in it.
+    private let toolbar = NSToolbar(identifier: "sh.standardapplied.sail.band")
+    /// The band across the window's top: the title bar accessory's view, or the top row in full
+    /// screen.
+    package let band: WindowBand
+    /// The places the window showed, for Back, Forward and the jump field.
+    package private(set) var history = History()
+    /// Whose places the history holds, by their control plane and handle: another person signing
+    /// in, or signing out, starts it afresh; a check that finds them again keeps it.
+    private var historyOf: String?
+    /// What each place was called when last shown, for the jump field to say places it no longer
+    /// holds the names of (a thread of a channel not open).
+    private var called: [WindowPlace: Called] = [:]
+
+    /// A place's words as last shown, and whether it was a thread only some of its channel see:
+    /// such a thread's title is said only while the store holds the thread.
+    private struct Called {
+        let words: [String]
+        let restricted: Bool
+    }
+    /// A settle asked for the next turn, once.
+    private var settling = false
+    private let labels: LabelFont
+    /// The place line as the jump field, ⌘K's.
+    package let jumpField: JumpField
+    private var bandInTheWindow: [NSLayoutConstraint] = []
+    private var bandWatch: (any NSObjectProtocol)?
+    /// The left panels' frames watched: the place line stands over what they leave.
+    private var panelWatches: [any NSObjectProtocol] = []
+    /// The sheet's top under the rail's: lower by ``tabsRow`` in Sessions, under its tabs.
+    private var sheetUnderTheRail: NSLayoutConstraint?
     /// The window buttons watched while hidden after full screen; empty otherwise.
     private var buttonsWatch: [NSKeyValueObservation] = []
-    /// Whether the strip waits for the window buttons to come back after full screen.
+    /// Whether the band waits for the window buttons to come back after full screen.
     package var waitsForTheButtons: Bool {
         !buttonsWatch.isEmpty
     }
@@ -102,8 +132,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     package private(set) var restarting = false
     /// Opens the app again once it has quit: what a test watches.
     package var relaunch: @MainActor (URL) -> Void = { AppUpdate.relaunch($0) }
-    /// The strip's width when last fitted beside the window buttons: back in the title bar it keeps
-    /// it until they show again, never 0 pt, at which its row is laid out with no tab shown.
+    /// The band's width when last fitted beside the window buttons: back in the title bar it keeps
+    /// it until they show again, never 0 pt, at which it would be laid out with no control shown.
     private var fittedWidth = 0.0
 
     /// The app from its bundle: the fonts in `Contents/Resources/Fonts`, the host in
@@ -161,6 +191,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         channels = ChannelsView(look: look, mono: labels, titleFont: title)
         cardEdge = CardEdge(look: look)
         userMenu = UserMenu(look: look, mono: labels)
+        band = WindowBand(look: look, mono: labels)
+        jumpField = JumpField(line: band.line, look: look, mono: labels)
+        self.labels = labels
         news = ToastStack(look: look)
         self.defaults = defaults
         super.init()
@@ -188,7 +221,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let visible = (window.screen ?? NSScreen.main)?.visibleFrame { window.setFrame(Self.fitted(window.frame, in: visible), display: false) }
         window.center()
         window.makeKeyAndOrderFront(nil)
-        placeTheStrip()
+        placeTheBand()
         land()
         if Bundle.main.bundlePath.contains("/AppTranslocation/") { thisMac.tell(Self.translocated) }
         NSApp.activate(ignoringOtherApps: true)
@@ -381,7 +414,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The release staged, said over Workspaces and Account; in Sessions the tabs' stack says it,
     /// over the selected tab with its drops.
     private func sayNews(atOnce: Bool) {
-        let ready = rail.selected == .sessions ? nil : thisMac.updateReady
+        let ready = section == .sessions ? nil : thisMac.updateReady
         news.userInterfaceLayoutDirection = content.userInterfaceLayoutDirection
         news.show(ready.map { [ToastStack.Item(id: WorkbenchView.updateToast, says: WorkbenchView.ready($0))] } ?? [], atOnce: atOnce)
     }
@@ -485,21 +518,31 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         flow.standing == nil && !workspaces.asking
     }
 
-    /// Shows `item`'s pane; the account and the channels, with no one signed in, are the welcome on
-    /// Workspaces.
+    /// The section shown: the rail's item, the Inbox being Channels'.
+    package var section: Rail.Item? {
+        rail.selected?.section
+    }
+
+    /// Shows `item`'s pane; the account, the channels and the inbox, with no one signed in, are the
+    /// welcome on Workspaces. The Inbox shows Channels with the person's inbox in place of a channel,
+    /// as View ▸ Show Inbox does; Channels, while the inbox shows there, the channel chosen in its
+    /// place.
     public func select(_ item: Rail.Item) {
-        let item = [.account, .channels].contains(item) && flow.standing == nil ? .workspaces : item
-        thisMac.isHidden = item != .sessions
-        channels.isHidden = item != .channels
+        let item = [.account, .channels, .inbox].contains(item) && flow.standing == nil ? .workspaces : item
+        let section = item.section
+        thisMac.isHidden = section != .sessions
+        channels.isHidden = section != .channels
         thisMac.strip.showsTabs = !thisMac.isHidden
-        workspaces.isHidden = item != .workspaces || welcoming
-        welcome.isHidden = item != .workspaces || !welcoming
-        account.isHidden = item != .account
+        thisMac.strip.isHidden = thisMac.isHidden
+        sheetUnderTheRail?.constant = thisMac.isHidden ? 0 : Self.tabsRow
+        workspaces.isHidden = section != .workspaces || welcoming
+        welcome.isHidden = section != .workspaces || !welcoming
+        account.isHidden = section != .account
         rail.show(item)
         sayNews(atOnce: true)
         paintChrome()
         thisMac.connectFiles()
-        switch item {
+        switch section {
         case .sessions:
             thisMac.shown()
             thisMac.apply()
@@ -509,10 +552,294 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .account:
             window.title = Self.title
             account.shown()
-        case .channels:
+        case .channels, .inbox:
             window.title = Self.title
             channels.shown()
+            if item == .inbox { channels.showInbox() } else { channels.showChannel() }
         }
+        placeChanged()
+    }
+
+    /// What a section shows changed, or the inbox's count: the rail says at once which of Channels
+    /// and the Inbox shows, and the Inbox's count; the history and the band, once settled.
+    private func placeChanged() {
+        rail.inboxOpen = channels.sidebar.inboxOpen
+        if section == .channels { rail.show(channels.inboxChosen ? .inbox : .channels) }
+        settleSoon()
+    }
+
+    /// Where the window is now: the section shown and what is chosen in it.
+    package var currentPlace: WindowPlace? {
+        switch section {
+        case .channels?: channels.place
+        case .workspaces?: .workspaces(welcoming ? nil : workspaces.chosenPlace)
+        case .sessions?: .sessions(thisMac.model.selected)
+        case .account?: .account
+        case .inbox?, nil: nil
+        }
+    }
+
+    /// The place shown read on the next turn, once the action that moved it is done: so a choice
+    /// made in steps (the inbox left, then a thread opened) is visited once, where it ends.
+    private func settleSoon() {
+        guard !settling else { return }
+        settling = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.settle() }
+        }
+    }
+
+    /// The place shown visited (``History/visit(_:)``), its words kept, and the band told where the
+    /// window is and where it can go.
+    package func settle() {
+        settling = false
+        if let place = currentPlace {
+            history.visit(place)
+            called[place] = Called(words: words(of: place), restricted: restricted(place))
+        }
+        called = called.filter { place, _ in history.entries.contains(place) && !gone(place) }
+        showTheBand()
+    }
+
+    /// What the store says of a thread: gone (a read of it refused as not found or forbidden, or
+    /// its channel's list read without it), held (a row of its channel's list, or the thread open),
+    /// or not known (its channel not read this launch).
+    package enum ThreadKnown: Equatable {
+        case held(ChannelThread), gone, unknown
+    }
+
+    /// What the store says of thread `thread` of channel `id`.
+    package func known(_ thread: String, in id: String) -> ThreadKnown {
+        guard let store = channels.store else { return .unknown }
+        if case let .refused(refusal)? = store.failed[.thread(thread)], [.known(.notFound), .known(.forbidden)].contains(refusal.code) { return .gone }
+        if let row = store.threads[id]?.first(where: { $0.id == thread }) ?? store.thread.flatMap({ $0.id == thread ? $0 : nil }) { return .held(row) }
+        return store.threads[id] == nil ? .unknown : .gone
+    }
+
+    /// The places whose words are remembered: what a test reads.
+    package var remembered: Set<WindowPlace> {
+        Set(called.keys)
+    }
+
+    /// Whether `place` is a thread the store knows gone.
+    private func gone(_ place: WindowPlace) -> Bool {
+        guard case let .channel(id, _, thread?) = place else { return false }
+        return known(thread, in: id) == .gone
+    }
+
+    /// Whether `place` is a thread only some of its channel see, as the store holds it now.
+    private func restricted(_ place: WindowPlace) -> Bool {
+        guard case let .channel(id, _, thread?) = place, case let .held(row) = known(thread, in: id) else { return false }
+        return row.visibility != .known(.channel)
+    }
+
+    /// The remembered title of thread place `place`, where it may still be said: not gone, and
+    /// held by the store or, of a channel not read this launch, one every member of the channel sees,
+    /// the person still among them.
+    private func title(of place: WindowPlace) -> String? {
+        guard case let .channel(id, _, thread?) = place else { return nil }
+        switch known(thread, in: id) {
+        case let .held(row): return row.title
+        case .gone: return nil
+        case .unknown:
+            guard let remembered = called[place], !remembered.restricted, remembered.words.count == 2,
+                  channels.store?.me?.channels.contains(where: { $0.id == id }) == true
+            else { return nil }
+            return remembered.words.last
+        }
+    }
+
+    /// What of `place` the window can show now (``History/go(_:_:)``): a channel still the
+    /// person's (a thread of it the store knows gone, the channel alone), their inbox, a project or folder still listed, a tab still open, the account while
+    /// someone is signed in, and a section with nothing chosen only while nothing is (showing it
+    /// would show what is chosen there); nil, nothing.
+    package func restorable(_ place: WindowPlace) -> WindowPlace? {
+        let signedIn = flow.standing != nil
+        switch place {
+        case let .channel(id, part, _):
+            guard signedIn, rail.items.contains(.channels), channels.store?.me?.channels.contains(where: { $0.id == id }) == true else { return nil }
+            return gone(place) ? .channel(id, part: part, thread: nil) : place
+        case .inbox:
+            return signedIn && rail.items.contains(.inbox) && channels.store?.me != nil ? place : nil
+        case let .workspaces(name):
+            guard let name else { return welcoming || workspaces.chosenPlace == nil ? place : nil }
+            return workspaces.lists(name) ? place : nil
+        case let .sessions(tab):
+            guard let tab else { return thisMac.model.tabs.isEmpty ? place : nil }
+            return thisMac.model.tabs.contains { $0.id == tab } ? place : nil
+        case .account:
+            return signedIn ? place : nil
+        }
+    }
+
+    /// Shows `place` by the paths a click takes: the rail's, then the section's own (a channel's
+    /// row, its switch and its thread's row; a project's or folder's row; a tab), with their guards.
+    package func show(_ place: WindowPlace) {
+        switch place {
+        case let .channel(id, part, thread):
+            if section != .channels { select(channels.inboxChosen ? .inbox : .channels) }
+            channels.go(to: id, part: part, thread: thread)
+        case .inbox:
+            select(.inbox)
+        case let .workspaces(name):
+            select(.workspaces)
+            if let name { workspaces.go(to: name) }
+        case let .sessions(tab):
+            select(.sessions)
+            if let tab, thisMac.model.selected != tab { thisMac.strip.onSelect(tab) }
+        case .account:
+            select(.account)
+        }
+    }
+
+    /// Go ▸ Back (⌘[ but in Sessions, whose splits keep it) and the band's Back.
+    @objc func goBack(_ sender: Any?) {
+        step(-1, sender)
+    }
+
+    /// Go ▸ Forward (⌘] but in Sessions) and the band's Forward.
+    @objc func goForward(_ sender: Any?) {
+        step(1, sender)
+    }
+
+    /// Whether the event being handled is a key chord: a menu item it reaches stands for its key.
+    package var byAKey: @MainActor () -> Bool = { NSApp.currentEvent?.type == .keyDown }
+
+    /// Back or Forward, `step` away; but a chord of the Go menu's in Sessions, where ⌘[ and ⌘] are
+    /// the splits', selects the split as Window's item would (on, as it is, only with two panes or
+    /// more and no sheet), whichever of the two items AppKit matched the chord to.
+    private func step(_ step: Int, _ sender: Any?) {
+        guard section == .sessions, sender is NSMenuItem, byAKey() else { return go(step) }
+        guard window.attachedSheet == nil, (thisMac.model.selectedTab?.layout.leaves.count ?? 0) > 1 else { return }
+        if step < 0 { thisMac.selectPreviousSplit(sender) } else { thisMac.selectNextSplit(sender) }
+    }
+
+    /// The nearest place `step` away the window can show, shown, once what was shown last has
+    /// settled; nothing while a sheet asks.
+    private func go(_ step: Int) {
+        if settling { settle() }
+        guard window.attachedSheet == nil, let place = history.go(step, restorable) else { return }
+        show(place)
+        settleSoon()
+    }
+
+    /// What `place` is called, outermost first, as the place line says it: "# app", "Fix the flaky
+    /// upload test"; the names as they are now, else as last shown.
+    package func words(of place: WindowPlace) -> [String] {
+        let store = channels.store
+        switch place {
+        case let .channel(id, part, thread):
+            guard let name = store?.me?.channels.first(where: { $0.id == id })?.name else { return Array(called[place]?.words.prefix(1) ?? []) }
+            let channel = "# \(name)"
+            if part != .threads { return [channel, part.said] }
+            guard thread != nil else { return [channel] }
+            return [channel] + (title(of: place).map { [$0] } ?? [])
+        case .inbox:
+            return [InboxWords.inbox]
+        case let .workspaces(name):
+            let title = name.flatMap { name in workspaces.places.first { $0.name == name }?.title } ?? (name == nil ? nil : called[place]?.words.last)
+            return [Rail.Item.workspaces.title] + (title.map { [$0] } ?? [])
+        case let .sessions(tab):
+            return [Rail.Item.sessions.title] + (tab.flatMap { id in thisMac.model.tabs.contains { $0.id == id } ? thisMac.model.title(of: id) : nil }.map { [$0] } ?? [])
+        case .account:
+            return [Rail.Item.account.title]
+        }
+    }
+
+    /// The band says where the window is, offers Back and Forward where they lead somewhere, and the
+    /// sidebar toggle as ⌃⌘S would act; ⌘[ and ⌘] are named only where they go back and forward.
+    private func showTheBand() {
+        band.line.parts = currentPlace.map(words(of:)) ?? []
+        band.back.isEnabled = history.can(-1, restorable)
+        band.forward.isEnabled = history.can(1, restorable)
+        let keys = section != .sessions
+        band.back.says(menuKey: keys ? Self.backKey : nil, mono: labels)
+        band.forward.says(menuKey: keys ? Self.forwardKey : nil, mono: labels)
+        let sidebar = sidebarCommand
+        band.sidebar.isEnabled = sidebar.enabled
+        band.sidebar.title = sidebar.title
+        band.sidebar.why = sidebar.reason
+        band.sidebar.tip = sidebar.reason ?? sidebar.title
+        band.needsLayout = true
+    }
+
+    /// Go ▸ Jump to Place (⌘K) and a click on the place line: the line turned into the jump field,
+    /// or, open already, its words chosen to be typed over.
+    @objc func jump(_: Any?) {
+        guard window.attachedSheet == nil else { return }
+        if settling { settle() }
+        jumpField.open()
+    }
+
+    /// Every place the jump field can list, as the app holds them now: the person's channels and
+    /// their inbox, the threads held of the open channel, then the threads visited, their
+    /// workspaces and projects, and the open tabs. No search of the server: none exists yet.
+    package func jumpTargets() -> [JumpTarget] {
+        var targets: [JumpTarget] = []
+        if rail.items.contains(.channels), flow.standing != nil, let store = channels.store, let me = store.me {
+            targets += me.channels.map { JumpTarget(.channel, $0.name, place: .channel($0.id, part: channels.parts[$0.id] ?? .threads, thread: nil)) }
+            targets.append(JumpTarget(.channel, InboxWords.inbox, place: .inbox))
+            if let open = store.openChannel, let name = me.channels.first(where: { $0.id == open })?.name {
+                targets += (store.threads[open] ?? []).filter { known($0.id, in: open) != .gone }.map { JumpTarget(.thread, $0.title, context: "# \(name)", place: .channel(open, part: .threads, thread: $0.id)) }
+            }
+        }
+        for place in history.entries.reversed() {
+            guard case .channel(_, _, _?) = place, restorable(place) == place, let title = title(of: place), let channel = words(of: place).first else { continue }
+            targets.append(JumpTarget(.thread, title, context: channel, place: place))
+        }
+        if !welcoming {
+            targets += workspaces.places.map { JumpTarget(.workspace, $0.title, place: .workspaces($0.name)) }
+        }
+        targets += thisMac.model.tabs.map { JumpTarget(.tab, thisMac.model.title(of: $0.id), place: .sessions($0.id)) }
+        return targets
+    }
+
+    /// The places visited, newest first, that the window can still show, the one shown left out:
+    /// what the jump field lists before anything is typed.
+    package func recentTargets() -> [JumpTarget] {
+        var seen: Set<WindowPlace> = currentPlace.map { [$0] } ?? []
+        return history.recent(History.cap).compactMap { visited -> JumpTarget? in
+            guard let place = restorable(visited), seen.insert(place).inserted else { return nil }
+            let said = words(of: place)
+            guard let title = said.last else { return nil }
+            let context = said.count > 1 ? said.dropLast().joined(separator: " \(ShellWords.between) ") : nil
+            return switch place {
+            case let .channel(_, _, thread): JumpTarget(thread == nil ? .channel : .thread, title, context: context, place: place)
+            case .inbox: JumpTarget(.channel, title, place: place)
+            case .workspaces: JumpTarget(.workspace, title, context: context, place: place)
+            case .sessions: JumpTarget(.tab, title, context: context, place: place)
+            case .account: nil
+            }
+        }
+    }
+
+    /// A place the jump field listed, gone to: exactly that place, by the paths Back takes.
+    package func jump(to target: JumpTarget) {
+        show(target.place)
+        settleSoon()
+    }
+
+    /// Whether the window can still show exactly `target`'s place: not a channel left, a thread
+    /// gone or a tab closed since it was listed.
+    package func shows(_ target: JumpTarget) -> Bool {
+        restorable(target.place) == target.place
+    }
+
+    /// Back's and Forward's keys as their tooltips say them.
+    static let backKey = "⌘[", forwardKey = "⌘]"
+
+    /// Where the section's content stands across the window, in window x, past its left panel where
+    /// one stands beside it: what the place line is centred over.
+    package func contentSpan() -> ClosedRange<Double> {
+        let card = content.convert(content.bounds, to: nil)
+        let panel: NSView? = switch section {
+        case .channels?: channels.tucked ? nil : channels.sidebar
+        case .workspaces?: workspaces.panelBeside ? workspaces.panel : nil
+        default: nil
+        }
+        guard let panel, !panel.isHiddenOrHasHiddenAncestor, panel.frame.width > 0 else { return Double(card.minX) ... Double(card.maxX) }
+        let side = panel.convert(panel.bounds, to: nil)
+        return side.minX <= card.minX + 1 ? Double(side.maxX) ... Double(card.maxX) : Double(card.minX) ... Double(side.minX)
     }
 
     /// Opens the user menu over the rail's user button, or closes it when it is open. Opened by
@@ -530,7 +857,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Where the keys rest in the pane shown: the focused terminal, the welcome's field.
     private var restingResponder: NSResponder? {
-        switch rail.selected {
+        switch section {
         case .sessions?: thisMac.focused?.terminal
         case .workspaces? where welcoming: welcome.field?.field
         default: nil
@@ -628,6 +955,12 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Workspaces, and has every terminal whose session ended for want of it attach again.
     private func standing(_ signedIn: SignedIn?, byAPerson: Bool) {
         let person = WorkspacesModel.Person(signedIn), whoami = signedIn.flatMap { try? $0.whoami.get() }
+        let whose = "\(person.controlPlane) \(person.handle)"
+        if whose != historyOf {
+            historyOf = whose
+            history.clear()
+            called = [:]
+        }
         if let whoami { updates?.check(server: whoami.version) }
         channels.environment.capabilities = whoami?.capabilities ?? []
         workspaces.client = flow.client()
@@ -647,7 +980,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         if byAPerson {
             select(.workspaces)
-        } else if let shown = rail.selected, shown != .sessions {
+        } else if let shown = rail.selected, shown.section != .sessions {
             select(shown)
         }
     }
@@ -708,7 +1041,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         welcome.checked(answer, endedOn: endedOn)
         let waited = flow.standing == nil && workspaces.asking
         if waited { workspaces.signedOut() }
-        if endedOn != nil || (waited && rail.selected == .workspaces) { select(.workspaces) }
+        if endedOn != nil || (waited && section == .workspaces) { select(.workspaces) }
         if signInOnceChecked {
             signInOnceChecked = false
             if welcoming { welcome.signInWithPasskey(nil) }
@@ -797,6 +1130,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         thisMac.look = look
         channels.look = look
         news.look = look
+        band.look = look
+        jumpField.look = look
         paintChrome()
     }
 
@@ -806,28 +1141,28 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     public func windowDidEnterFullScreen(_: Notification) {
-        placeTheStrip()
+        placeTheBand()
     }
 
     /// AppKit may give the window its buttons back only after this, the window's frame already
-    /// back, so no resize follows: the strip is fitted once more on the next turn. Still hidden
+    /// back, so no resize follows: the band is fitted once more on the next turn. Still hidden
     /// then, they are waited for (``waitForTheButtons()``).
     public func windowDidExitFullScreen(_: Notification) {
-        placeTheStrip()
+        placeTheBand()
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if Self.buttons(of: self.window) == nil, !self.window.styleMask.contains(.fullScreen) { self.waitForTheButtons() }
-                self.fitTheStrip(fullScreen: self.window.styleMask.contains(.fullScreen))
+                self.fitTheBand(fullScreen: self.window.styleMask.contains(.fullScreen))
             }
         }
     }
 
     /// The window buttons still hidden a turn after full screen: showing them later moves nothing
-    /// the strip watches, so no frame change fits it again. Until they are shown the card alone
-    /// places the strip's first tab; once all are, AppKit places the title bar's
-    /// accessory beside them as it lays the title bar out after that change, so the strip is fitted
-    /// on the next turn, as on leaving full screen.
+    /// the band watches, so no frame change fits it again. Until they are shown its first control
+    /// keeps its gap from the window's edge; once all are, AppKit places the title bar's accessory
+    /// beside them as it lays the title bar out after that change, so the band is fitted on the next
+    /// turn, as on leaving full screen.
     private func waitForTheButtons() {
         let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
         buttonsWatch = buttons.map { button in
@@ -838,7 +1173,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     DispatchQueue.main.async { [weak self] in
                         MainActor.assumeIsolated {
                             guard let self else { return }
-                            self.fitTheStrip(fullScreen: self.window.styleMask.contains(.fullScreen))
+                            self.fitTheBand(fullScreen: self.window.styleMask.contains(.fullScreen))
                         }
                     }
                 }
@@ -857,23 +1192,35 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     public func windowDidResize(_: Notification) {
-        fitTheStrip(fullScreen: window.styleMask.contains(.fullScreen))
+        fitTheBand(fullScreen: window.styleMask.contains(.fullScreen))
     }
 
-    /// The row the window buttons and the tabs are centred in: the compact unified title bar–toolbar
-    /// area's height in a window (AppKit sets that one), and the strip's in full screen.
+    /// The row the window buttons and the band's controls are centred in: the compact unified title
+    /// bar–toolbar area's height in a window (AppKit sets that one, and centres the buttons in it),
+    /// and the band's in full screen; Sessions' tabs stand in a row as tall under it.
     package static let titleRow = NSWindow.titleRow
-    /// The chrome over the card: the title row less its last line, which is the card's top edge, so
-    /// the tabs stand on the card and the selected one, drawn over that line, opens into it.
+    /// The chrome over the sheet: the title row less its last line, which is the sheet's top edge.
     package static let bandHeight = titleRow - Look.hairline
+    /// How much lower the sheet stands in Sessions, under its tabs' row: a title row less its last
+    /// line, so the tabs stand on the sheet's top edge and the selected one, drawn over that line,
+    /// opens into it.
+    package static let tabsRow = titleRow - Look.hairline
     /// The least frame the window takes. AppKit keeps the compact toolbar's row out of `minSize` and
     /// adds it above: with `minSize` 600 a frame asked for at 100 pt is held at 610, the 38 pt band
     /// less a 28 pt title bar. So `minSize` is this less that row, and the drive and the tests read
-    /// this alone.
-    public static let leastFrame = NSSize(width: 480, height: 610)
-    /// The least frame while the rail offers Channels: wide enough for the rail, the card's edges and
-    /// the section's least (``ChannelsView/least``), the threads and the thread side by side.
-    package static let channelsLeastFrame = NSSize(width: max(Double(leastFrame.width), Rail.width + 2 * Look.cardMargin + ChannelsView.least), height: Double(leastFrame.height))
+    /// this alone. Its width leaves the sheet 416 pt beside the labelled rail.
+    public static let leastFrame = NSSize(width: 488, height: 610)
+    /// The least frame while the rail offers Channels: wide enough for the rail and the section's least
+    /// (``ChannelsView/least``), the threads and the thread side by side.
+    package static let channelsLeastFrame = NSSize(width: max(Double(leastFrame.width), Rail.width + ChannelsView.least), height: Double(leastFrame.height))
+    /// The sheet's top leading corner, where it meets the band and the rail: a box's.
+    package static let sheetCorner = Look.Corner.panel
+
+    /// Where the top edge of a sheet at `sheet` (window x) is straight: past its rounded leading
+    /// corner (on the right right to left), short of its other side by a point.
+    package static func straightTop(of sheet: NSRect, rightToLeft: Bool) -> ClosedRange<Double> {
+        rightToLeft ? (Double(sheet.minX) + Look.hairline) ... (Double(sheet.maxX) - sheetCorner - Look.hairline) : (Double(sheet.minX) + sheetCorner + Look.hairline) ... (Double(sheet.maxX) - Look.hairline)
+    }
     /// The least frame this window takes.
     package var least: NSSize {
         rail.items.contains(.channels) ? Self.channelsLeastFrame : Self.leastFrame
@@ -882,8 +1229,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     static var toolbarRow: Double {
         titleRow - Double(NSWindow.frameRect(forContentRect: .zero, styleMask: [.titled]).height)
     }
-    /// The first tab's leading edge past the card's: the card's 6 pt corner, a 4 pt straight, then
-    /// the tab's 6 pt foot.
+    /// The first tab's leading edge past the sheet's: the sheet's 10 pt corner, then the tab's 6 pt
+    /// foot.
     package static let tabsIn = Look.Space.l
 
     /// Where AppKit put the window's buttons in the band, in window coordinates: the union of their
@@ -902,87 +1249,87 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSRect(origin: frame.origin, size: NSSize(width: min(frame.width, visible.width), height: min(frame.height, visible.height)))
     }
 
-    /// The strip in the title bar's accessory after the window's buttons; in full screen, where the
-    /// title bar and its toolbar hide, across the band the window draws at its top. Its
-    /// direction is AppKit's for the title bar (`windowTitlebarLayoutDirection`), the one answer
-    /// both where the strip is fitted and which way its tabs run read.
-    func placeTheStrip(fullScreen: Bool? = nil) {
-        let strip = thisMac.strip
+    /// The band in the title bar's accessory after the window's buttons; in full screen, where the
+    /// title bar and its toolbar hide, across the window's top row. The jump field, open as the band
+    /// moves, is left first, the keys given back. Its direction is AppKit's for
+    /// the title bar (`windowTitlebarLayoutDirection`), the one answer both where the band is fitted
+    /// and which way its controls run read.
+    func placeTheBand(fullScreen: Bool? = nil) {
         let full = fullScreen ?? window.styleMask.contains(.fullScreen)
+        if jumpField.isOpen { jumpField.leave() }
         if let index = window.titlebarAccessoryViewControllers.firstIndex(of: titleBarRow) { window.removeTitlebarAccessoryViewController(at: index) }
-        strip.removeFromSuperview()
-        NSLayoutConstraint.deactivate(stripInTheWindow)
-        strip.userInterfaceLayoutDirection = window.windowTitlebarLayoutDirection
-        band.isVisible = !full
+        band.removeFromSuperview()
+        NSLayoutConstraint.deactivate(bandInTheWindow)
+        band.userInterfaceLayoutDirection = window.windowTitlebarLayoutDirection
+        toolbar.isVisible = !full
         if full {
-            strip.translatesAutoresizingMaskIntoConstraints = false
-            root.addSubview(strip)
-            stripInTheWindow = [
-                strip.leadingAnchor.constraint(equalTo: root.leadingAnchor), strip.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-                strip.topAnchor.constraint(equalTo: root.topAnchor), strip.heightAnchor.constraint(equalToConstant: Self.titleRow),
+            band.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(band)
+            bandInTheWindow = [
+                band.leadingAnchor.constraint(equalTo: root.leadingAnchor), band.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+                band.topAnchor.constraint(equalTo: root.topAnchor), band.heightAnchor.constraint(equalToConstant: Self.titleRow),
             ]
-            NSLayoutConstraint.activate(stripInTheWindow)
+            NSLayoutConstraint.activate(bandInTheWindow)
         } else {
-            strip.translatesAutoresizingMaskIntoConstraints = true
-            strip.setFrameSize(NSSize(width: fittedWidth, height: strip.frame.height))
-            titleBarRow.view = strip
+            band.translatesAutoresizingMaskIntoConstraints = true
+            band.setFrameSize(NSSize(width: fittedWidth, height: band.frame.height))
+            titleBarRow.view = band
             window.addTitlebarAccessoryViewController(titleBarRow)
         }
-        fitTheStrip(fullScreen: full)
+        fitTheBand(fullScreen: full)
     }
 
-    /// The first tab starts `tabsIn` past the card's leading edge, so the selected tab stands on the
-    /// card, never over the rail, and its foot never reaches a window button; where AppKit starts
-    /// the accessory further on (9 pt after the buttons on one Mac), the first tab starts a foot
-    /// past it (``stripFit(card:buttons:start:width:rightToLeft:)``). The accessory reaches the
-    /// window's far edge, so all the row beside the buttons is the title bar's (AppKit sets a
-    /// `.left` accessory's height, its view's frame its width). Right to left (the strip's
-    /// direction, the title bar's) AppKit puts the buttons at the window's right and the accessory
-    /// at its left: the strip, whose tabs then run from its right edge, ends a foot past the first
-    /// tab. In full screen the strip spans the window. A window showing no buttons leaves the strip
-    /// as it is, but while they are waited for after full screen: then the card alone fits it.
-    func fitTheStrip(fullScreen: Bool) {
-        guard thisMac.strip.window != nil, !fitting else { return }
+    /// The band's first control stands ``WindowBand/gap`` after the window buttons
+    /// (``bandFit(buttons:start:width:rightToLeft:)``), and the band reaches the window's far edge,
+    /// so all the row beside the buttons is the title bar's (AppKit sets a `.left` accessory's
+    /// height, its view's frame its width). Right to left (the band's direction, the title bar's)
+    /// AppKit puts the buttons at the window's right and the accessory at its left: the band ends
+    /// where the buttons start. In full screen the band spans the window. A window showing no
+    /// buttons leaves the band as it is, but while they are waited for after full screen.
+    func fitTheBand(fullScreen: Bool) {
+        guard band.window != nil, !fitting else { return }
         window.contentView?.superview?.layoutSubtreeIfNeeded()
         fit(fullScreen: fullScreen)
     }
 
-    /// The strip moved: AppKit places the title bar's accessory as it lays the title bar out, which
-    /// can come after the strip was placed (on the way out of full screen), so it is fitted where
-    /// it now stands. Inside that layout, so it lays nothing out again.
-    private func stripMoved() {
-        guard thisMac.strip.window != nil, !fitting else { return }
+    /// The band moved: AppKit places the title bar's accessory as it lays the title bar out, which
+    /// can come after the band was placed (on the way out of full screen), so it is fitted where it
+    /// now stands. Inside that layout, so it lays nothing out again; its controls, laid from where it
+    /// stands in the window, are laid again at the next pass whatever the fit changed.
+    private func bandMoved() {
+        guard band.window != nil, !fitting else { return }
         fit(fullScreen: window.styleMask.contains(.fullScreen))
     }
 
     private func fit(fullScreen: Bool) {
         fitting = true
-        defer { fitting = false }
-        let strip = thisMac.strip
-        let card = content.convert(content.bounds, to: nil), rightToLeft = strip.userInterfaceLayoutDirection == .rightToLeft
+        defer {
+            fitting = false
+            band.needsLayout = true
+        }
         guard !fullScreen else {
-            strip.leading = (rightToLeft ? Double(root.bounds.width - card.maxX) : Double(card.minX)) + Self.tabsIn
+            band.leading = WindowBand.gap
             return
         }
         let buttons = Self.buttons(of: window)
         guard buttons != nil || !buttonsWatch.isEmpty else { return }
-        let start = Double(strip.convert(NSPoint.zero, to: nil).x)
-        let wanted = Self.stripFit(card: card, buttons: buttons, start: start, width: Double(window.frame.width), rightToLeft: rightToLeft)
-        strip.leading = wanted.leading
+        let start = Double(band.convert(NSPoint.zero, to: nil).x)
+        let wanted = Self.bandFit(buttons: buttons, start: start, width: Double(window.frame.width), rightToLeft: band.userInterfaceLayoutDirection == .rightToLeft)
+        band.leading = wanted.leading
         fittedWidth = max(0, wanted.end - start)
-        strip.setFrameSize(NSSize(width: fittedWidth, height: strip.frame.height))
+        band.setFrameSize(NSSize(width: fittedWidth, height: band.frame.height))
     }
 
-    /// The strip's frame beside the window buttons, in window x, AppKit having started it at
-    /// `start`: the room it leaves before its first tab and where it ends. The title bar cuts what
-    /// lies past the strip's frame, so that room is never less than the tab's foot, either way:
-    /// left to right, where AppKit starts the strip later than the tab would stand, the tab moves
-    /// on; right to left, the strip ends a foot past the tab. With no `buttons` shown the card's
-    /// edge alone places the tab.
-    package static func stripFit(card: NSRect, buttons: NSRect?, start: Double, width: Double, rightToLeft: Bool) -> (leading: Double, end: Double) {
-        let foot = TabButton.foot
-        guard rightToLeft else { return (max(foot, max(Double(card.minX) + tabsIn, buttons.map { Double($0.maxX) + foot } ?? 0) - start), width) }
-        return (foot, min(Double(card.maxX) - tabsIn, buttons.map { Double($0.minX) - foot } ?? .infinity) + foot)
+    /// The band's frame beside the window buttons, in window x, AppKit having started it at
+    /// `start`: the room it leaves before its first control and where it ends. Left to right the
+    /// first control stands ``WindowBand/gap`` after the buttons (or right at the band's start where
+    /// AppKit starts it further on), and the band reaches the window's far edge; right to left the
+    /// band ends where the buttons start, its first control the gap before them. With no `buttons`
+    /// shown the gap is from the window's edge.
+    package static func bandFit(buttons: NSRect?, start: Double, width: Double, rightToLeft: Bool) -> (leading: Double, end: Double) {
+        let gap = WindowBand.gap
+        guard rightToLeft else { return (max(0, (buttons.map { Double($0.maxX) } ?? 0) + gap - start), width) }
+        return (gap, buttons.map { Double($0.minX) } ?? width)
     }
 
     /// The window's field editor, under every field and selectable label: AppKit sets it up in the
@@ -1033,14 +1380,11 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         apply(look)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        band.allowsUserCustomization = false
-        band.allowsDisplayModeCustomization = false
-        window.toolbar = band
+        toolbar.allowsUserCustomization = false
+        toolbar.allowsDisplayModeCustomization = false
+        window.toolbar = toolbar
         window.toolbarStyle = .unifiedCompact
         window.titlebarSeparatorStyle = .none
-        content.wantsLayer = true
-        content.layer?.cornerRadius = Look.Corner.control
-        content.layer?.masksToBounds = true
         root.wantsLayer = true
         paintChrome()
         titleBarRow.layoutAttribute = .left
@@ -1062,25 +1406,33 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.thisMac.updateReady = nil
             self?.sayNews(atOnce: false)
         }
-        thisMac.strip.showsTabs = false
+        let strip = thisMac.strip
+        strip.showsTabs = false
+        strip.isHidden = true
+        strip.leading = Self.tabsIn
+        strip.userInterfaceLayoutDirection = root.userInterfaceLayoutDirection
+        strip.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(strip)
         window.contentView = root
         let belowTheTitleBar = (window.contentLayoutGuide as? NSLayoutGuide)?.topAnchor ?? root.topAnchor
-        let underTheRow = content.topAnchor.constraint(equalTo: belowTheTitleBar, constant: Self.bandHeight - Self.titleRow)
+        let underTheRow = rail.topAnchor.constraint(equalTo: belowTheTitleBar, constant: Self.bandHeight - Self.titleRow)
         underTheRow.priority = .defaultHigh
+        let sheetUnderTheRail = content.topAnchor.constraint(equalTo: rail.topAnchor)
+        self.sheetUnderTheRail = sheetUnderTheRail
         NSLayoutConstraint.activate([
-            rail.leadingAnchor.constraint(equalTo: root.leadingAnchor), rail.topAnchor.constraint(equalTo: content.topAnchor),
+            rail.leadingAnchor.constraint(equalTo: root.leadingAnchor), underTheRow, rail.topAnchor.constraint(greaterThanOrEqualTo: root.topAnchor, constant: Self.bandHeight),
             rail.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            content.leadingAnchor.constraint(equalTo: rail.trailingAnchor, constant: Look.cardMargin),
-            content.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Look.cardMargin), underTheRow,
-            content.topAnchor.constraint(greaterThanOrEqualTo: root.topAnchor, constant: Self.bandHeight),
-            content.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Look.cardMargin),
+            content.leadingAnchor.constraint(equalTo: rail.trailingAnchor), content.trailingAnchor.constraint(equalTo: root.trailingAnchor), sheetUnderTheRail,
+            content.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            strip.leadingAnchor.constraint(equalTo: content.leadingAnchor), strip.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            strip.bottomAnchor.constraint(equalTo: content.topAnchor, constant: Look.hairline), strip.heightAnchor.constraint(equalToConstant: Self.titleRow),
         ])
         cardEdge.place(around: content, in: root)
-        thisMac.strip.postsFrameChangedNotifications = true
-        stripWatch = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: thisMac.strip, queue: nil) { [weak self] _ in
-            MainActor.assumeIsolated { self?.stripMoved() }
+        band.postsFrameChangedNotifications = true
+        bandWatch = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: band, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.bandMoved() }
         }
-        placeTheStrip()
+        placeTheBand()
         rail.onSelect = { [weak self] item in
             guard let self else { return }
             if item == .account { toggleUserMenu(nil) } else { select(item) }
@@ -1098,6 +1450,38 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         welcome.onTerminals = { [weak self] in self?.select(.sessions) }
         channels.onThisMac = { [weak self] in self?.select(.sessions) }
         channels.onSignInAgain = { [weak self] in self?.signInAgain() }
+        channels.onPlace = { [weak self] in self?.placeChanged() }
+        workspaces.onPlace = { [weak self] in
+            guard self?.section == .workspaces else { return }
+            self?.settleSoon()
+        }
+        band.sidebar.target = self
+        band.sidebar.action = #selector(toggleSidebar(_:))
+        band.back.target = self
+        band.back.action = #selector(goBack(_:))
+        band.forward.target = self
+        band.forward.action = #selector(goForward(_:))
+        band.over = { [weak self] in self?.contentSpan() }
+        band.sidebar.says(menuKey: WorkbenchBar.filesKey, mono: labels)
+        band.line.onPress = { [weak self] in self?.jump(nil) }
+        jumpField.targets = { [weak self] in self?.jumpTargets() ?? [] }
+        jumpField.recent = { [weak self] in self?.recentTargets() ?? [] }
+        jumpField.age = { [weak self] place in self?.history.age(of: place) }
+        jumpField.resting = { [weak self] in self?.restingResponder }
+        jumpField.onGo = { [weak self] target in self?.jump(to: target) }
+        jumpField.shows = { [weak self] target in self?.shows(target) == true }
+        thisMac.keysElsewhere = { [weak self] in self?.jumpField.isOpen == true }
+        thisMac.stepWhileHidden = { [weak self] step in self?.go(step) }
+        thisMac.canStepWhileHidden = { [weak self] step in
+            guard let self else { return false }
+            return window.attachedSheet == nil && history.can(step, restorable)
+        }
+        for panel in [channels.sidebar, workspaces.panel] as [NSView] {
+            panel.postsFrameChangedNotifications = true
+            panelWatches.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: panel, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated { self?.band.needsLayout = true }
+            })
+        }
         userMenu.popover.fallback = { [weak self] in self?.restingResponder }
         thisMac.signedIn = { [weak self] in self?.signedIn() }
         thisMac.chatClient = { [weak self] in self?.client() }
@@ -1158,13 +1542,14 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.thisMac.startSession(start, project: project, name: name)
         }
         thisMac.onShow = { [weak self] in
-            guard let self, rail.selected != .sessions else { return }
+            guard let self, section != .sessions else { return }
             select(.sessions)
         }
         thisMac.onTabsListed = { [weak self] in self?.listTabs() }
         thisMac.onTitle = { [weak self] title in
-            guard let self, rail.selected == .sessions else { return }
+            guard let self, section == .sessions else { return }
             window.title = title
+            settleSoon()
         }
     }
 
@@ -1240,6 +1625,10 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             directed("Move Divider Up", move, .up, [.command, .control]), directed("Move Divider Down", move, .down, [.command, .control]),
             directed("Move Divider Left", move, .left, [.command, .control]), directed("Move Divider Right", move, .right, [.command, .control]),
         ]
+        let go: [NSMenuItem] = [
+            item(ShellWords.back, #selector(ShellApp.goBack(_:)), "[", target: self), item(ShellWords.forward, #selector(ShellApp.goForward(_:)), "]", target: self), .separator(),
+            item(ShellWords.jump, #selector(ShellApp.jump(_:)), "k", target: self),
+        ]
         var windows: [NSMenuItem] = [
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), .separator(),
             Command.zoomSplit.item(target: terminals),
@@ -1253,7 +1642,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         windows += listed()
         let windowItem = submenu("Window", windows)
         windowMenu = windowItem.submenu
-        return SystemMenu.menu("", [submenu(Self.title, app), submenu("File", file), submenu("Edit", edit), submenu("View", view), windowItem])
+        return SystemMenu.menu("", [submenu(Self.title, app), submenu("File", file), submenu("Edit", edit), submenu("View", view), submenu(ShellWords.go, go), windowItem])
     }
 
     /// The Window menu of the menu bar made last, and how many of its items come before the tabs.
@@ -1312,23 +1701,25 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         item.flatMap { ChannelPart.allCases.indices.contains($0.tag) ? ChannelPart.allCases[$0.tag] : nil }
     }
 
-    /// ⌃⌘S, one View item for what is in front: a workspace's tab shows or hides its files; the
-    /// Workspaces section, its projects sidebar.
+    /// ⌃⌘S, one View item for what is in front, and the band's sidebar toggle: a workspace's tab
+    /// shows or hides its files; the Workspaces section, its projects sidebar; Channels, its sidebar.
     @objc func toggleSidebar(_ sender: Any?) {
-        switch rail.selected {
+        switch section {
         case .sessions: thisMac.toggleFiles(sender)
         case .workspaces: workspaces.toggleSidebar(sender)
+        case .channels: channels.toggleSidebar()
         default: break
         }
+        showTheBand()
     }
 
     /// What ⌃⌘S says and does in front now: its title, and the true reason when it does nothing.
     var sidebarCommand: (title: String, enabled: Bool, reason: String?) {
         guard window.attachedSheet == nil else { return ("Show Sidebar", false, "A sheet is open.") }
-        switch rail.selected {
+        switch section {
         case .sessions: return thisMac.filesCommand
         case .workspaces: return welcoming ? ("Show Sidebar", false, "The sidebar lists projects once you sign in.") : workspaces.sidebarCommand
-        case .channels: return ("Hide Sidebar", false, "Channels keep their sidebar.")
+        case .channels: return (channels.tucked ? ShellWords.showSidebar : ShellWords.hideSidebar, true, nil)
         default: return ("Show Sidebar", false, "The account has no sidebar.")
         }
     }
@@ -1362,7 +1753,7 @@ extension ShellApp: NSMenuItemValidation {
         if item.action == #selector(showChannelPart(_:)) {
             let part = Self.channelPart(of: item)
             item.state = !channels.inboxChosen && channels.part == part ? .on : .off
-            return rail.selected == .channels && window.isVisible && !channels.inboxChosen && channels.header?.parts != nil && window.attachedSheet == nil
+            return section == .channels && window.isVisible && !channels.inboxChosen && channels.header?.parts != nil && window.attachedSheet == nil
         }
         if item.action == #selector(showThreadPart(_:)) {
             guard let part = Self.threadPart(of: item), let keys = part.keys else { return false }
@@ -1373,9 +1764,17 @@ extension ShellApp: NSMenuItemValidation {
             item.keyEquivalent = on ? keys.key : ""
             return on
         }
+        if item.action == #selector(goBack(_:)) || item.action == #selector(goForward(_:)) {
+            let back = item.action == #selector(goBack(_:))
+            item.keyEquivalent = section == .sessions ? "" : back ? "[" : "]"
+            return window.attachedSheet == nil && history.can(back ? -1 : 1, restorable)
+        }
+        if item.action == #selector(jump(_:)) {
+            return shown(window) && window.attachedSheet == nil
+        }
         if item.action == #selector(showInbox(_:)) {
             item.state = channels.inboxChosen ? .on : .off
-            return rail.selected == .channels && window.isVisible && channels.sidebar.inboxOpen != nil && window.attachedSheet == nil
+            return section == .channels && window.isVisible && channels.sidebar.inboxOpen != nil && window.attachedSheet == nil
         }
         guard item.action == #selector(toggleSidebar(_:)) else { return true }
         let command = sidebarCommand

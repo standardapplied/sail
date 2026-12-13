@@ -114,11 +114,12 @@ public final class SailButton: NSButton {
     }
 
     /// The key of the menu item it does the work of (Files' ⌃⌘S), named in its tooltip while that
-    /// key works: the menu takes the key, not the button.
-    public func says(menuKey words: String, mono: LabelFont) {
+    /// key works: the menu takes the key, not the button. Nil names none, where the key does other
+    /// work for now.
+    public func says(menuKey words: String?, mono: LabelFont) {
         menuKey = words
         self.mono = mono
-        tooltip?.hint(words, mono: mono)
+        if let words { tooltip?.hint(words, mono: mono) }
         invalidateIntrinsicContentSize()
         retell()
     }

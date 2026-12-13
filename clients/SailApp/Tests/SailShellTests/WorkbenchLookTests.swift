@@ -107,12 +107,13 @@ import Testing
         }
     }
 
-    /// Mast's shell: one band across the window's top in the chrome (sampled under the buttons'
-    /// inset, in the middle and at the end), AppKit's compact band as high as the one full screen
-    /// draws, the rail's top edge at the band's bottom, the pane's card beside it, its top edge the
-    /// title row's last line, and no view over a window button; the window buttons centred in the
-    /// row, the tabs 2 pt under its top standing on the card, the first one 16 pt past the card's leading edge
-    /// and its foot clear of the buttons, in a window and in full screen. Both panes, both looks.
+    /// One band across the window's top in the chrome (sampled under the buttons' inset, in the
+    /// middle and at the end), AppKit's compact band as high as the one full screen draws, the
+    /// rail's top edge at the band's bottom, the sheet beside it, its top edge the title row's last
+    /// line, or in Sessions a tabs' row lower, and no view over a window button; the window buttons
+    /// centred in the row; in Sessions the tabs in their row over the sheet, 2 pt under its top
+    /// standing on the sheet, the first one 16 pt past the sheet's leading edge, in a window and in
+    /// full screen. Both panes, both looks.
     @Test(arguments: [("dark", Look.dark), ("light", Look.light)])
     func theBandRunsAcrossTheTopAndTheRailStartsUnderIt(_ name: String, _ look: Look) throws {
         let shell = try Self.shell(look)
@@ -122,7 +123,7 @@ import Testing
         for pane in [Rail.Item.sessions, .account] {
             shell.select(pane)
             for full in [false, true] {
-                shell.placeTheStrip(fullScreen: full)
+                shell.placeTheBand(fullScreen: full)
                 window.layoutIfNeeded()
                 let root = try #require(window.contentView)
                 let band = full ? ShellApp.titleRow : Double(root.bounds.height - window.contentLayoutRect.maxY)
@@ -144,18 +145,23 @@ import Testing
                 #expect(window.toolbarStyle == .unifiedCompact && abs(band - ShellApp.titleRow) < 0.5,
                         "\(name) full \(full): the title row is \(band) pt, the one full screen draws \(ShellApp.titleRow)")
                 let cardTop = Double(root.bounds.height) - Double(try #require(shell.thisMac.superview).frame.maxY)
-                #expect(abs(cardTop - ShellApp.bandHeight) < 0.5, "\(name) \(pane) full \(full): the card starts \(cardTop) pt down, not under the \(ShellApp.bandHeight) pt band")
+                let sheetDown = ShellApp.bandHeight + (pane == .sessions ? ShellApp.tabsRow : 0)
+                #expect(abs(cardTop - sheetDown) < 0.5, "\(name) \(pane) full \(full): the sheet starts \(cardTop) pt down, not \(sheetDown)")
                 let card = try #require(shell.thisMac.superview)
-                let cardStart = Double(card.convert(card.bounds, to: nil).minX)
-                guard !full else {
-                    let strip = shell.thisMac.strip
+                let cardFrame = card.convert(card.bounds, to: nil), cardStart = Double(cardFrame.minX)
+                let strip = shell.thisMac.strip
+                #expect(strip.superview === root && strip.isHidden == (pane != .sessions), "\(name) \(pane) full \(full): the tabs' row is not the sheet's, shown only in Sessions")
+                if pane == .sessions {
                     strip.show(Self.items(), selected: TabID(1))
                     strip.layoutSubtreeIfNeeded()
-                    let first = try #require(strip.tabs.first)
-                    let tab = first.convert(first.bounds, to: nil)
-                    #expect(pane != .sessions || abs(Double(tab.minX) - cardStart - ShellApp.tabsIn) < 0.5, "\(name) full: the first tab starts at \(tab.minX), the card at \(cardStart)")
-                    continue
+                    let firstTab = try #require(strip.tabs.first)
+                    let tab = firstTab.convert(firstTab.bounds, to: nil), row = strip.convert(strip.bounds, to: nil)
+                    #expect(abs(Double(tab.minX) - cardStart - ShellApp.tabsIn) < 0.5, "\(name) full \(full): the first tab starts at \(tab.minX), the sheet at \(cardStart)")
+                    #expect(abs(Double(tab.minY) - (Double(cardFrame.maxY) - Look.hairline)) < 0.5 && abs(Double(tab.height) - TabStrip.tall(in: ShellApp.titleRow)) < 0.5,
+                            "\(name) full \(full): the first tab \(tab) does not stand on the sheet's top edge at \(cardFrame.maxY)")
+                    #expect(abs(Double(row.minX) - cardStart) < 0.5 && abs(Double(row.maxX) - Double(cardFrame.maxX)) < 0.5, "\(name) full \(full): the tabs' row \(row) is not as wide as the sheet \(cardFrame)")
                 }
+                guard !full else { continue }
                 let views: [NSView] = [shell.rail, shell.thisMac, shell.welcome, shell.account, shell.thisMac.strip]
                 var buttonsEnd = 0.0
                 for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
@@ -167,23 +173,13 @@ import Testing
                         #expect(!view.convert(view.bounds, to: nil).intersects(frame), "\(name) \(pane): \(type(of: view)) lies over \(kind)")
                     }
                 }
-                let strip = shell.thisMac.strip
-                strip.show(Self.items(), selected: TabID(1))
-                strip.layoutSubtreeIfNeeded()
-                if pane == .sessions {
-                    let firstTab = try #require(strip.tabs.first)
-                    let tab = firstTab.convert(firstTab.bounds, to: nil), past = Double(tab.minX) - cardStart
-                    let wanted = max(cardStart + ShellApp.tabsIn, buttonsEnd + TabButton.foot, Double(strip.convert(NSPoint.zero, to: nil).x) + TabButton.foot)
-                    #expect(abs(Double(tab.minX) - wanted) < 0.5, "\(name): the first tab starts \(past) pt past the card's edge, its foot \(Double(tab.minX) - TabButton.foot - buttonsEnd) pt after the buttons")
-                    #expect(abs(Double(tab.minY) - (Double(root.bounds.height) - band)) < 0.5 && abs(Double(tab.height) - TabStrip.tall(in: band)) < 0.5,
-                            "\(name): the first tab \(tab) is not 2 pt under the top, standing on the \(band) pt row's foot")
-                }
-                #expect(card.layer.map { Double($0.cornerRadius) } == Look.Corner.control && card.layer?.masksToBounds == true, "\(name): the pane is not a card with 6 pt corners")
-                #expect(abs(Double(card.frame.minX - shell.rail.frame.maxX) - Look.cardMargin) < 0.5 && abs(Double(root.bounds.maxX - card.frame.maxX) - Look.cardMargin) < 0.5
-                    && abs(Double(card.frame.minY) - Look.cardMargin) < 0.5, "\(name): the card's chrome margin is not 2 pt: \(card.frame)")
-                let row = strip.convert(strip.bounds, to: nil)
-                #expect(abs(Double(row.height) - band) < 1 && abs(Double(row.maxX) - Double(root.bounds.width)) < 1,
-                        "\(name): the strip \(row) does not fill the band after the buttons (\(band) pt)")
+                #expect(card.layer.map { Double($0.cornerRadius) } == ShellApp.sheetCorner && card.layer?.maskedCorners == .layerMinXMaxYCorner && card.layer?.masksToBounds == true,
+                        "\(name): the pane is not a sheet with its top leading corner at 10 pt")
+                #expect(abs(Double(card.frame.minX - shell.rail.frame.maxX)) < 0.5 && abs(Double(root.bounds.maxX - card.frame.maxX)) < 0.5 && abs(Double(card.frame.minY)) < 0.5,
+                        "\(name): the sheet does not reach the rail and the window's edges: \(card.frame)")
+                let row = shell.band.convert(shell.band.bounds, to: nil)
+                #expect(abs(Double(row.height) - band) < 1 && abs(Double(row.maxX) - Double(root.bounds.width)) < 1 && Double(row.minX) >= buttonsEnd - 0.5,
+                        "\(name): the band \(row) does not fill the row after the buttons (\(band) pt)")
             }
         }
     }
@@ -534,7 +530,7 @@ import Testing
             ("Move Divider Right", arrow(NSRightArrowFunctionKey), [.command, .control]), ("Show Previous Tab", "{", [.command, .shift]),
             ("Show Next Tab", "}", [.command, .shift]), ("Account", ",", command), ("Show Inbox", "I", [.command, .shift]),
             ("Show Threads", "1", [.command, .option]), ("Show Board", "2", [.command, .option]), ("Show Terminal", "t", [.command, .option]),
-            ("Show Files", "f", [.command, .option]),
+            ("Show Files", "f", [.command, .option]), ("Back", "[", command), ("Forward", "]", command), ("Jump to Place", "k", command),
             ("New File", "n", [.option, .command]), ("New Folder", "N", [.command, .shift]), ("Rename", FilesPanel.renameKey, []), ("Delete", "\u{8}", command),
         ]
         for (title, key, modifiers) in table {
@@ -601,8 +597,8 @@ import Testing
     }
 
     /// A shortcut the workbench takes is validated as the menu would: with no tab, ⌘D does nothing
-    /// and is taken (no program gets it); a key no workbench item owns is left to the view and the
-    /// menu (⌘K to the program, ⌘C to Edit).
+    /// and is taken (no program gets it); a key no workbench item owns is left to the menu and the
+    /// view (⌘K to Go ▸ Jump to Place, ⌘C to Edit).
     @Test func aDisabledShortcutDoesNothingAndAnUnownedKeyPassesOn() throws {
         let shell = try Self.shell(.dark)
         NSApp.mainMenu = shell.menu()

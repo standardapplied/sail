@@ -3,6 +3,7 @@ import Foundation
 import SailAPI
 import SailControls
 import SailKitTestSupport
+import SailLook
 
 /// The drive's chat server: a ``ChatDesk`` holding every chat the run opens, answering the chat
 /// routes of the goldens' control plane and its reads; a chat step logs items into it.
@@ -248,7 +249,18 @@ extension Driver {
                 strip.layoutSubtreeIfNeeded()
             }
             let shown = await waitUntil(step.seconds ?? 5) { strip.needsYouHidden && strip.count.attributedTitle.containsAttachments }
-            return (shown, shown ? "a dot on the count" : "no dot on the count after \(most) new tabs")
+            // Each new chat reads its workspace's sign-in as it opens (`signInFirst`): the step ends
+            // once those reads are answered and no more are asked, so no read of theirs is answered by
+            // what a later step makes the control plane say.
+            var last = await GoldenDesk.shared.traffic, still = 0
+            let settled = await waitUntilAsync(10) {
+                try? await Task.sleep(for: .milliseconds(100))
+                let now = await GoldenDesk.shared.traffic
+                still = now == last && now.asked == now.answered ? still + 1 : 0
+                last = now
+                return still >= 3
+            }
+            return (shown && settled, (shown ? "a dot on the count" : "no dot on the count after \(most) new tabs") + (settled ? "" : "; their reads never settled"))
         }
         if let signIn = await performSignIn(step) {
             return signIn
@@ -313,9 +325,13 @@ extension Driver {
         if let title = step.chatPress {
             let found = { bench.cardControl(title) }
             guard await waitUntil(step.seconds ?? 10, { found() != nil }), let button = found() else { return (false, "no card offers \(title): \(shell.thisMac.chatWords)") }
-            let before = whereKeysGo
-            let clicked = await click(button, at: bench.cardPoint(button))
-            return (clicked, "\(clicked ? "clicked" : "could not click") \(title); before, \(before); after, \(whereKeysGo)")
+            let before = whereKeysGo, point = bench.cardPoint(button)
+            // As a person scrolls to what they press: the conversation may hold it out of its view
+            // (a row opened above pushes it up), where a click would reach whatever is over it.
+            button.scrollToVisible(NSRect(x: point.x, y: point.y, width: 1, height: 1).insetBy(dx: -Look.Space.s, dy: -Look.Space.s))
+            let clicked = await clickWhenReached { (button, point) }
+            let under = button.window?.contentView?.superview?.hitTest(clickPoint(point, in: button)).map { "\(type(of: $0))" } ?? "nothing"
+            return (clicked, "\(clicked ? "clicked" : "could not reach, \(under) over it, nor click") \(title); before, \(before); after, \(whereKeysGo)")
         }
         if let body = step.chatPosted {
             func object(_ data: Data?) -> NSDictionary? {

@@ -53,9 +53,9 @@ import Synchronization
     /// What breaks the rule over `pane`'s `terminal`, in words, each cover named with what it covers.
     package static func misses(over terminal: NSView, of pane: NSView, in root: NSView) -> [String] {
         covers(of: terminal, in: root).filter { !small($0.covers) }.compactMap { cover in
-            guard let view = cover.view else { return "\(cover.said) covers more than 1 pt or 8 × 8 pt of it" }
+            guard let view = cover.view else { return "\(cover.said) \(coversMore)" }
             if excepted(view, over: pane) { return nil }
-            if !known(view, over: pane) { return "\(cover.said) covers more than 1 pt or 8 × 8 pt of it" }
+            if !known(view, over: pane) { return "\(cover.said) \(coversMore)" }
             return paints(view) ? "\(cover.said) paints a bitmap or a shape" : nil
         }
     }
@@ -79,12 +79,18 @@ import Synchronization
         covers(of: terminal, in: root).filter { !small($0.covers) }.compactMap { $0.layer ?? $0.view?.layer }.flatMap(tree)
     }
 
-    /// Whether `rect` is no more than a sliver (1 pt in one dimension) or a corner (8 × 8 pt). What a
-    /// layer over a terminal costs each frame is the pixels it covers: a 1 pt line the card's length
-    /// covers about a thousand points, the card's own edge; at 2 pt it would cover twice that.
+    /// The most a corner over a terminal may cover each way: the sheet's rounded corner's.
+    package static let corner = ShellApp.sheetCorner
+
+    /// Whether `rect` is no more than a sliver (1 pt in one dimension) or a corner (``corner`` square).
+    /// What a layer over a terminal costs each frame is the pixels it covers: a 1 pt line the sheet's
+    /// length covers about a thousand points, the sheet's own edge; at 2 pt it would cover twice that.
     package static func small(_ rect: NSRect) -> Bool {
-        min(rect.width, rect.height) <= 1 || (rect.width <= 8 && rect.height <= 8)
+        min(rect.width, rect.height) <= 1 || (rect.width <= corner && rect.height <= corner)
     }
+
+    /// What a cover larger than a sliver or a corner is said to do.
+    static let coversMore = "covers more than 1 pt or \(Int(corner)) × \(Int(corner)) pt of it"
 
     /// Whether `view` is known over `pane`: the pane's own dimming scrim, or a divider no thicker
     /// than the pointer's hit area across it.

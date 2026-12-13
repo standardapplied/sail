@@ -156,19 +156,19 @@ import Testing
         #expect(ended == Count([.accentFill]), "an ended terminal and its card draw \(ended)")
     }
 
-    /// M2: the card's outline per look: none in light, so nothing lies over the panes; in dark,
-    /// eight small views round the card, four 1 pt lines and four corners of the card's radius, none
-    /// of them the card's size, none drawing a bitmap, none taking a click.
+    /// M2: the sheet's edge in both looks: three small views along its leading and top edges, two
+    /// 1 pt lines and its top leading corner at the sheet's radius, none of them the sheet's size,
+    /// none drawing a bitmap, none taking a click.
     @Test(arguments: [Look.light, .dark])
-    func theCardEdgeIsNoneInLightAndSmallViewsInDark(_ look: Look) throws {
+    func theSheetsEdgeIsSmallViewsInBothLooks(_ look: Look) throws {
         let shell = try WorkbenchLookTests.shell(look)
         shell.window.contentView?.layoutSubtreeIfNeeded()
         let edge = shell.cardEdge
-        #expect(edge.isHidden == (look.cardEdge == nil) && edge.isHidden == !look.palette.isDark, "the card's outline shows \(!edge.isHidden) in \(look.palette.isDark ? "dark" : "light")")
-        #expect(edge.parts.count == 8 && edge.parts.allSatisfy { $0.isHidden == edge.isHidden }, "the outline's parts disagree on being shown")
+        #expect(!edge.isHidden && look.cardEdge != nil, "the sheet's edge is hidden in \(look.palette.isDark ? "dark" : "light")")
+        #expect(edge.parts.count == 3 && edge.parts.allSatisfy { !$0.isHidden }, "the edge's parts disagree on being shown")
         for part in edge.parts {
             let side = (Double(part.frame.width), Double(part.frame.height))
-            #expect(min(side.0, side.1) <= 1 || max(side.0, side.1) <= Look.Corner.control, "a part of the outline is \(part.frame), a large view over the card")
+            #expect(min(side.0, side.1) <= 1 || max(side.0, side.1) <= ShellApp.sheetCorner, "a part of the edge is \(part.frame), a large view over the sheet")
             #expect(part.hitTest(NSPoint(x: part.frame.midX, y: part.frame.midY)) == nil && part.layer?.contents == nil, "a part of the outline takes a click or draws a bitmap")
         }
     }

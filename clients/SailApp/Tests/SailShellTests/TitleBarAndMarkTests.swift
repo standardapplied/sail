@@ -59,54 +59,43 @@ import Testing
         #expect(mark.look == .dark && mark.sigma.animation(forKey: BrandMark.drawKey) === cycle, "redrawn, the mark is not in the dark look or began its cycle again")
     }
 
-    /// Right to left is AppKit's one answer, the window's title bar's direction: whatever the
-    /// strip's own direction was, the strip is placed and runs its tabs that way, its first tab
-    /// `tabsIn` past the card's leading edge, its foot clear of the window buttons, and never nearer
-    /// than a foot to where the strip begins, so the title bar's accessory does not cut that foot.
-    @Test func theStripRunsTheWayTheTitleBarIsLaidOut() throws {
+    /// Right to left is AppKit's one answer, the window's title bar's direction: whatever the band's
+    /// own direction was, the band is placed and runs that way, its first control's room
+    /// `WindowBand.gap` past the window buttons (right to left, the band ending where they start);
+    /// Sessions' tabs are no part of the title bar.
+    @Test func theBandRunsTheWayTheTitleBarIsLaidOut() throws {
         let shell = try WorkbenchLookTests.shell(.light)
         let window = shell.window
         window.orderFront(nil)
         defer { window.orderOut(nil) }
         shell.select(.sessions)
-        let strip = shell.thisMac.strip, titleBar = window.windowTitlebarLayoutDirection
-        strip.userInterfaceLayoutDirection = titleBar == .rightToLeft ? .leftToRight : .rightToLeft
-        shell.placeTheStrip()
-        strip.show(WorkbenchLookTests.items(), selected: TabID(1))
-        strip.layoutSubtreeIfNeeded()
-        let buttons = try #require(ShellApp.buttons(of: window)), first = try #require(strip.tabs.first), card = try #require(shell.thisMac.superview)
-        let tab = first.convert(first.bounds, to: nil), edge = card.convert(card.bounds, to: nil)
-        let stripStart = Double(strip.convert(NSPoint.zero, to: nil).x)
-        let wanted = titleBar == .rightToLeft ? min(Double(edge.maxX) - ShellApp.tabsIn, Double(buttons.minX) - TabButton.foot) : max(Double(edge.minX) + ShellApp.tabsIn, Double(buttons.maxX) + TabButton.foot, stripStart + TabButton.foot)
-        let found = titleBar == .rightToLeft ? Double(tab.maxX) : Double(tab.minX), frame = strip.convert(strip.bounds, to: nil)
-        let room = titleBar == .rightToLeft ? Double(frame.maxX - tab.maxX) : Double(tab.minX - frame.minX)
-        #expect(strip.userInterfaceLayoutDirection == titleBar, "the strip runs \(strip.userInterfaceLayoutDirection.rawValue), the title bar \(titleBar.rawValue)")
-        #expect(abs(found - wanted) < 0.5, "the first tab \(tab) starts at \(found), not \(wanted): the card \(edge), the window buttons \(buttons)")
-        #expect(room >= TabButton.foot - 0.5, "the strip \(frame) holds \(room) pt before the first tab \(tab), not its foot")
+        let band = shell.band, titleBar = window.windowTitlebarLayoutDirection
+        band.userInterfaceLayoutDirection = titleBar == .rightToLeft ? .leftToRight : .rightToLeft
+        shell.placeTheBand()
+        #expect(band.userInterfaceLayoutDirection == titleBar, "the band runs \(band.userInterfaceLayoutDirection.rawValue), the title bar \(titleBar.rawValue)")
+        #expect(shell.thisMac.strip.superview === window.contentView, "the tabs are not in their own row under the band")
+        try Self.expectFitted(shell, "placed")
     }
 
     /// Out of full screen with the window's frame as it was, so no resize follows, and the window
-    /// buttons shown again only after `windowDidExitFullScreen`, as AppKit may: until then the strip
+    /// buttons shown again only after `windowDidExitFullScreen`, as AppKit may: until then the band
     /// is at least as wide as it was last fitted (AppKit may stretch it over the hidden buttons' room),
-    /// its tabs shown, never 0 pt with none shown; on the next turn it is fitted beside them, its
-    /// first tab at its place and + after it.
-    @Test func leavingFullScreenFitsTheStripOnceTheButtonsAreBack() async throws {
+    /// never 0 pt; on the next turn it is fitted beside them.
+    @Test func leavingFullScreenFitsTheBandOnceTheButtonsAreBack() async throws {
         let shell = try WorkbenchLookTests.shell(.light)
         let window = shell.window
         window.orderFront(nil)
         defer { window.orderOut(nil) }
         shell.select(.sessions)
-        let strip = shell.thisMac.strip
-        try await Self.twoTabs(shell)
-        shell.placeTheStrip()
-        let fitted = strip.frame.width
-        shell.placeTheStrip(fullScreen: true)
+        let band = shell.band
+        shell.placeTheBand()
+        let fitted = band.frame.width
+        shell.placeTheBand(fullScreen: true)
         let frame = window.frame
         let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
         buttons.forEach { $0.isHidden = true }
         shell.windowDidExitFullScreen(Notification(name: NSWindow.didExitFullScreenNotification, object: window))
-        #expect(strip.frame.width >= fitted && strip.tabs.allSatisfy { !$0.isHidden } && strip.add.frame.minX > 0,
-                "with the buttons hidden the strip is \(strip.frame), less than its \(fitted), its tabs hidden \(strip.tabs.map(\.isHidden)), + at \(strip.add.frame)")
+        #expect(band.frame.width >= fitted, "with the buttons hidden the band is \(band.frame), less than its \(fitted)")
         buttons.forEach { $0.isHidden = false }
         await WorkbenchLookTests.mainQueueTurns()
         #expect(window.frame == frame, "the window's frame changed: \(window.frame), was \(frame)")
@@ -114,36 +103,31 @@ import Testing
     }
 
     /// Out of full screen with the window buttons still hidden a turn later, and more: meanwhile the
-    /// card alone places the strip's first tab, `tabsIn` past the card's leading edge, every tab
-    /// shown; on the turn after the buttons are shown the strip is fitted beside them, with no resize.
-    @Test func leavingFullScreenWithTheButtonsBackLateFitsTheStripOnceTheyAre() async throws {
+    /// band keeps a width and its first control's room is at least its gap from the window's edge;
+    /// on the turn after the buttons are shown the band is fitted beside them, with no resize.
+    @Test func leavingFullScreenWithTheButtonsBackLateFitsTheBandOnceTheyAre() async throws {
         let shell = try WorkbenchLookTests.shell(.light)
         let window = shell.window
         window.orderFront(nil)
         defer { window.orderOut(nil) }
         shell.select(.sessions)
-        try await Self.twoTabs(shell)
-        shell.placeTheStrip(fullScreen: true)
+        shell.placeTheBand(fullScreen: true)
         let frame = window.frame
         let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
         buttons.forEach { $0.isHidden = true }
         shell.windowDidExitFullScreen(Notification(name: NSWindow.didExitFullScreenNotification, object: window))
         await WorkbenchLookTests.mainQueueTurns()
-        let strip = shell.thisMac.strip
-        strip.layoutSubtreeIfNeeded()
-        let card = try #require(shell.thisMac.superview), first = try #require(strip.tabs.first)
-        let edge = card.convert(card.bounds, to: nil), tab = first.convert(first.bounds, to: nil), placed = strip.convert(strip.bounds, to: nil)
+        let band = shell.band, placed = band.convert(band.bounds, to: nil)
         let rightToLeft = window.windowTitlebarLayoutDirection == .rightToLeft
-        let wanted = rightToLeft ? Double(edge.maxX) - ShellApp.tabsIn : max(Double(edge.minX) + ShellApp.tabsIn, Double(placed.minX) + TabButton.foot)
-        #expect(strip.tabs.allSatisfy { !$0.isHidden } && abs((rightToLeft ? Double(tab.maxX) : Double(tab.minX)) - wanted) < 0.5,
-                "with the buttons still hidden the first tab \(tab) is not at \(wanted) by the card \(edge): the strip \(placed), its tabs hidden \(strip.tabs.map(\.isHidden))")
+        let room = rightToLeft ? Double(window.frame.width - placed.maxX) + band.leading : Double(placed.minX) + band.leading
+        #expect(placed.width > 0 && room >= WindowBand.gap - 0.5, "with the buttons still hidden the band \(placed) leaves \(room) pt before its first control")
         buttons.forEach { $0.isHidden = false }
         await WorkbenchLookTests.mainQueueTurns()
         #expect(window.frame == frame, "the window's frame changed: \(window.frame), was \(frame)")
         try Self.expectFitted(shell, "the buttons back late")
     }
 
-    /// The strip waits for the window buttons after full screen only until the window enters full
+    /// The band waits for the window buttons after full screen only until the window enters full
     /// screen again or closes.
     @Test func theWaitForTheButtonsEndsOnFullScreenAndOnClose() async throws {
         let shell = try WorkbenchLookTests.shell(.light)
@@ -157,7 +141,7 @@ import Testing
             buttons.forEach { $0.isHidden = true }
             shell.windowDidExitFullScreen(Notification(name: NSWindow.didExitFullScreenNotification, object: window))
             await WorkbenchLookTests.mainQueueTurns()
-            try #require(shell.waitsForTheButtons, "the strip never waited for the buttons")
+            try #require(shell.waitsForTheButtons, "the band never waited for the buttons")
         }
         try await leave()
         shell.windowWillEnterFullScreen(Notification(name: NSWindow.willEnterFullScreenNotification, object: window))
@@ -167,19 +151,18 @@ import Testing
         #expect(!shell.waitsForTheButtons, "closing the window kept the wait")
     }
 
-    /// The strip's frame changed by another hand than the fit's, as AppKit's placing the title
-    /// bar's accessory late on the way out of full screen changes it (AppKit allows no one else to
-    /// move it): the strip is fitted again where it stands at once, no resize of the window asked.
-    @Test func theStripIsFittedAgainWheneverItsFrameChanges() throws {
+    /// The band's frame changed by another hand than the fit's, as AppKit's placing the title bar's
+    /// accessory late on the way out of full screen changes it (AppKit allows no one else to move
+    /// it): the band is fitted again where it stands at once, no resize of the window asked.
+    @Test func theBandIsFittedAgainWheneverItsFrameChanges() throws {
         let shell = try WorkbenchLookTests.shell(.light)
         let window = shell.window
         window.orderFront(nil)
         defer { window.orderOut(nil) }
         shell.select(.sessions)
-        let strip = shell.thisMac.strip
-        strip.show(WorkbenchLookTests.items(), selected: TabID(1))
-        shell.placeTheStrip()
-        strip.setFrameSize(NSSize(width: 0, height: strip.frame.height))
+        let band = shell.band
+        shell.placeTheBand()
+        band.setFrameSize(NSSize(width: 0, height: band.frame.height))
         try Self.expectFitted(shell, "its frame changed")
     }
 
@@ -192,23 +175,22 @@ import Testing
         bench.apply()
     }
 
-    /// The strip beside the window buttons fitted: to the window's far edge (right to left, a foot
-    /// past its first tab), the first tab shown at its place, every tab shown and + after the last,
-    /// as the next layout draws them.
+    /// The band beside the window buttons fitted (``ShellApp/bandFit(buttons:start:width:rightToLeft:)``):
+    /// left to right to the window's far edge, its first control's room ending `gap` after the
+    /// buttons, or at the band's start where AppKit starts it further on; right to left ending where
+    /// the buttons start, its first control `gap` before them.
     static func expectFitted(_ shell: ShellApp, _ label: String) throws {
-        let window = shell.window, strip = shell.thisMac.strip
-        strip.layoutSubtreeIfNeeded()
-        let buttons = try #require(ShellApp.buttons(of: window), "\(label): no window buttons"), card = try #require(shell.thisMac.superview)
-        let placed = strip.convert(strip.bounds, to: nil), edge = card.convert(card.bounds, to: nil), foot = TabButton.foot
-        let rightToLeft = window.windowTitlebarLayoutDirection == .rightToLeft
-        let wanted = rightToLeft ? min(Double(edge.maxX) - ShellApp.tabsIn, Double(buttons.minX) - foot) : max(Double(edge.minX) + ShellApp.tabsIn, Double(buttons.maxX) + foot, Double(placed.minX) + foot)
-        let end = rightToLeft ? wanted + foot : Double(window.frame.width)
-        #expect(abs(Double(placed.maxX) - end) < 0.5, "\(label): the strip \(placed) ends at \(placed.maxX), not \(end)")
-        let first = try #require(strip.tabs.first), tab = first.convert(first.bounds, to: nil), add = strip.add.convert(strip.add.bounds, to: nil)
-        #expect(!first.isHidden && abs((rightToLeft ? Double(tab.maxX) : Double(tab.minX)) - wanted) < 0.5, "\(label): the first tab \(tab), hidden \(first.isHidden), not at \(wanted)")
-        #expect(!strip.add.isHidden && add.minX >= 0 && add.maxX <= window.frame.width, "\(label): + stands at \(add)")
-        let tabs = strip.tabs.map { $0.convert($0.bounds, to: nil) }, last = try #require(tabs.last)
-        #expect(strip.tabs.allSatisfy { !$0.isHidden } && (rightToLeft ? add.maxX <= last.minX : add.minX >= last.maxX), "\(label): the tabs \(tabs), hidden \(strip.tabs.map(\.isHidden)), + at \(add)")
+        let window = shell.window, band = shell.band
+        band.layoutSubtreeIfNeeded()
+        let buttons = try #require(ShellApp.buttons(of: window), "\(label): no window buttons")
+        let placed = band.convert(band.bounds, to: nil)
+        if window.windowTitlebarLayoutDirection == .rightToLeft {
+            #expect(abs(Double(placed.maxX) - Double(buttons.minX)) < 0.5 && band.leading == WindowBand.gap, "\(label): the band \(placed) does not end at the buttons \(buttons), its room \(band.leading)")
+        } else {
+            let wanted = max(Double(placed.minX), Double(buttons.maxX) + WindowBand.gap)
+            #expect(abs(Double(placed.maxX) - Double(window.frame.width)) < 0.5, "\(label): the band \(placed) does not reach the window's far edge")
+            #expect(abs(Double(placed.minX) + band.leading - wanted) < 0.5, "\(label): the band's first control's room ends at \(Double(placed.minX) + band.leading), not \(wanted): the buttons \(buttons)")
+        }
     }
 
     /// Right to left the strip runs from its right edge, beside the window buttons AppKit puts
@@ -453,7 +435,7 @@ import Testing
         let last = try #require(bench.model.tabs.last?.id)
         bench.change { $0.select(last) }
         let strip = bench.strip
-        shell.placeTheStrip()
+        shell.placeTheBand()
         shell.window.contentView?.superview?.layoutSubtreeIfNeeded()
         strip.layoutSubtreeIfNeeded()
         try #require(Self.visible(strip).contains(11), "the last tab selected is not shown: \(Self.visible(strip))")

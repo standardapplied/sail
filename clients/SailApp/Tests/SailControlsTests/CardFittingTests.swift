@@ -8,7 +8,7 @@ import Testing
 
 /// `Card.fitting` keeps a card's words to two lines by cutting a name in its middle, measured as the
 /// card draws them, at the width the card takes: the widest card, and the card at the least window
-/// (480 pt, less the rail and the card's margins). And the card as a terminal pane stands it, in
+/// (488 pt, less the rail). And the card as a terminal pane stands it, in
 /// each state the pane shows: balanced, and turning the spinner only while it waits. No window is
 /// shown.
 @MainActor @Suite struct CardFittingTests {

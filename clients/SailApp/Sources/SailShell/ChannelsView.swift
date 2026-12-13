@@ -92,6 +92,9 @@ public final class ChannelsView: NSView {
 
     /// This Mac chosen in the sidebar.
     var onThisMac: @MainActor () -> Void = {}
+    /// What it shows may have changed (``place``), or the count its Inbox says: told after every change of the store and every
+    /// choice, once it has settled.
+    var onPlace: @MainActor () -> Void = {}
     /// Sign In Again pressed where the server ended the store's sign-in.
     var onSignInAgain: @MainActor () -> Void = {}
     /// The time the rows' times are said as of.
@@ -329,6 +332,7 @@ public final class ChannelsView: NSView {
         if let addPeople, !changed.isDisjoint(with: [.me, .threads, .connection]) {
             if addPeople.channel == chosen { addPeople.show() } else { addPeople.withdraw() }
         }
+        onPlace()
     }
 
     /// A row of the threads chosen: its thread opened in place of the one shown, or the new thread it holds written again.
@@ -381,6 +385,13 @@ public final class ChannelsView: NSView {
         chosen.flatMap { parts[$0] } ?? .threads
     }
 
+    /// Where the section is: the inbox, or the chosen channel, its view and, in its threads, the thread open; nil while no channel
+    /// is chosen.
+    package var place: WindowPlace? {
+        if inboxChosen { return .inbox }
+        return chosen.map { WindowPlace.channel($0, part: part, open: store?.openThread) }
+    }
+
     /// The inbox while it is chosen, else the chosen channel's header and view shown: the board, the Environment and the inbox each
     /// held open in the store while it shows (chosen, in a section shown, in a window not closed), and let go otherwise.
     private func showThePart() {
@@ -427,6 +438,26 @@ public final class ChannelsView: NSView {
         showThePart()
         drawSidebar()
         if moves { giveKeys() }
+        onPlace()
+    }
+
+    /// The chosen channel shown in place of the inbox, as its row in the sidebar shows it, the keys going to it where they were
+    /// held in the inbox: what the rail's Channels does while the inbox shows; with no channel chosen, what shows in a channel's
+    /// place then.
+    package func showChannel() {
+        guard inboxChosen else { return }
+        let moves = keysInThePlace
+        made = nil
+        if let chosen {
+            choose(chosen)
+        } else {
+            inboxChosen = false
+            showThePart()
+            drawSidebar()
+            drawThreads()
+            onPlace()
+        }
+        if moves { giveKeys() }
     }
 
     /// The view `part` chosen on the header's switch for the channel shown.
@@ -442,6 +473,7 @@ public final class ChannelsView: NSView {
             pane.cameIntoSight()
         }
         if moves { giveKeys() }
+        onPlace()
     }
 
     /// Whether the keys are held in what shows in the channel's place (its threads and thread, its board, its Environment, the inbox),
@@ -495,6 +527,7 @@ public final class ChannelsView: NSView {
         threads.choose(chosenRow)
         pane.cameIntoSight()
         giveKeys()
+        onPlace()
     }
 
     /// Channel `id` chosen in the sidebar: opened, unless it is open, in place of the inbox, the keys left with the sidebar its click
@@ -515,6 +548,7 @@ public final class ChannelsView: NSView {
             drawThreads()
             pane.cameIntoSight()
         }
+        onPlace()
     }
 
     /// New Channel asked over the section's window, once at a time, while the store asks the server.
@@ -622,6 +656,7 @@ public final class ChannelsView: NSView {
         pane.compose(in: chosen)
         store?.closeThread()
         threads.choose(chosenRow)
+        onPlace()
     }
 
     /// What the threads' place shows: the sign-in the server ended, the person's read failed or
@@ -670,10 +705,49 @@ public final class ChannelsView: NSView {
         state.centre(in: place, widest: WorkspacesView.cardWidth)
     }
 
+    /// The sidebar put away by ⌃⌘S or the band's toggle, kept while the app runs; the threads and
+    /// the thread then take its room.
+    package private(set) var tucked = false
+
+    /// ⌃⌘S: the sidebar hidden, or shown again, the keys it held given to the threads.
+    func toggleSidebar() {
+        tucked.toggle()
+        sidebar.isHidden = tucked
+        if tucked, let window, let holder = KeyHolder.of(window.firstResponder) as? NSView, holder.isDescendant(of: sidebar) { window.makeFirstResponder(inboxChosen ? inbox.inbox.list : threads.list) }
+        needsLayout = true
+        onPlace()
+    }
+
+    /// Goes to channel `id`, its view `part` and, in its threads, `thread`, by the paths a click
+    /// takes, once the thread shown lets go (its Files' unsaved file saved or discarded, as any click
+    /// that leaves it asks; kept, nothing moves): the sidebar's row (the inbox left, the thread of
+    /// another channel let go), the header's switch, then the threads' row (the thread shown before let
+    /// go first); no thread, the one open let go as another channel's choice lets it go.
+    package func go(to id: String, part: ChannelPart, thread: String?) {
+        let keeps = store?.openThread == nil && pane.starting == nil || !inboxChosen && id == chosen && (part != .threads || thread == store?.openThread)
+        leaving(unless: keeps, { [weak self] in self?.goNow(to: id, part: part, thread: thread) }, otherwise: { [weak self] in self?.drawSidebar() })
+    }
+
+    private func goNow(to id: String, part: ChannelPart, thread: String?) {
+        if inboxChosen || chosen != id {
+            made = nil
+            choose(id)
+        }
+        if part != self.part { choose(part: part) }
+        if part == .threads, let thread {
+            if store?.openThread != thread { open(.thread(thread)) }
+        } else if part == .threads, store?.openThread != nil {
+            pane.clear()
+            store?.closeThread()
+            threads.choose(chosenRow)
+        }
+        onPlace()
+    }
+
     override public func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let height = Double(bounds.height), widths = Self.columns(Double(bounds.width), sidebar: sidebar.chosenWidth, beside: pane.part != .conversation)
+        let height = Double(bounds.height), widths = Self.columns(Double(bounds.width), sidebar: tucked ? 0 : sidebar.chosenWidth, beside: pane.part != .conversation)
         let top = ChannelHeaderMeasure.height, under = max(height - top, 0)
         sidebar.frame = reading(NSRect(x: 0, y: 0, width: widths.sidebar, height: height))
         header?.frame = reading(NSRect(x: widths.sidebar, y: 0, width: widths.threads + widths.rest, height: top))
@@ -727,7 +801,7 @@ package final class ChannelsSidebar: SidePanel {
     private var drawing = false
     private let mono: LabelFont
 
-    init(look: Look, mono: LabelFont) {
+    package init(look: Look, mono: LabelFont) {
         self.mono = mono
         list = SailList(rowStyle: .sidebar, look: look, mono: mono)
         scroll = QuietScrollView(look: look)

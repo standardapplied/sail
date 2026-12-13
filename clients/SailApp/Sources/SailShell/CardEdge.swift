@@ -2,68 +2,54 @@ import AppKit
 import SailControls
 import SailLook
 
-/// The content card's outline on the chrome: a 1 pt hairline round the card, its corners round,
-/// in the look's `cardEdge`; with none (light), hidden. It is eight small views laid around the
-/// card, four 1 pt lines and four corners of the card's radius, each with its own small layer and
-/// taking no clicks, so nothing the card's size lies over the terminals: a full-card bitmap was
-/// painted again at every change of look, and a full-card shape layer over them was drawn again
-/// with every frame they committed (their drawables held back 80 to 100 ms in the floods).
+/// The sheet's edge on the window's ground: a 1 pt hairline down its leading edge (the rail's
+/// border), round its top leading corner at the sheet's radius and along its top, in the look's
+/// `cardEdge`; with none, hidden. Its trailing and bottom edges are the window's own. It is three
+/// small views laid along the sheet, two 1 pt lines and a corner, each with its own small layer and
+/// taking no clicks, so nothing the sheet's size lies over the terminals: a full-card bitmap was
+/// painted again at every change of look, and a full-card shape layer over them was drawn again with
+/// every frame they committed (their drawables held back 80 to 100 ms in the floods).
 @MainActor
-final class CardEdge {
-    enum Corner: CaseIterable {
-        case bottomLeading, bottomTrailing, topTrailing, topLeading
-    }
-
-    var look: Look {
+package final class CardEdge {
+    package var look: Look {
         didSet { if look != oldValue { paint() } }
     }
 
-    /// The lines (leading, trailing, top, bottom), then the corners in ``Corner``'s order.
-    let parts: [NSView]
+    /// The lines (leading, top), then the corner.
+    package let parts: [NSView]
     private let lines: [Line]
-    private let corners: [Arc]
+    private let corner: Arc
 
-    init(look: Look) {
+    package init(look: Look) {
         self.look = look
-        lines = (0 ..< 4).map { _ in Line() }
-        corners = Corner.allCases.map(Arc.init)
-        parts = lines + corners
+        lines = (0 ..< 2).map { _ in Line() }
+        corner = Arc()
+        parts = lines + [corner]
         paint()
     }
 
     /// Whether the outline is drawn: not when the look has no edge.
-    var isHidden: Bool {
+    package var isHidden: Bool {
         parts.allSatisfy(\.isHidden)
     }
 
-    /// Lays the parts over `card`'s edge in `root`, above the card.
-    func place(around card: NSView, in root: NSView) {
-        let reach = Look.Corner.control
+    /// Lays the parts over `card`'s leading and top edges in `root`, above the card: the corner is
+    /// the card's top leading one, its top right right to left.
+    package func place(around card: NSView, in root: NSView) {
+        let reach = ShellApp.sheetCorner
         for part in parts {
             part.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(part, positioned: .above, relativeTo: card)
         }
-        let (leading, trailing, top, bottom) = (lines[0], lines[1], lines[2], lines[3])
-        var constraints = [
-            leading.leadingAnchor.constraint(equalTo: card.leadingAnchor), leading.widthAnchor.constraint(equalToConstant: 1),
-            leading.topAnchor.constraint(equalTo: card.topAnchor, constant: reach), leading.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -reach),
-            trailing.trailingAnchor.constraint(equalTo: card.trailingAnchor), trailing.widthAnchor.constraint(equalToConstant: 1),
-            trailing.topAnchor.constraint(equalTo: card.topAnchor, constant: reach), trailing.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -reach),
-            top.topAnchor.constraint(equalTo: card.topAnchor), top.heightAnchor.constraint(equalToConstant: 1),
-            top.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: reach), top.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -reach),
-            bottom.bottomAnchor.constraint(equalTo: card.bottomAnchor), bottom.heightAnchor.constraint(equalToConstant: 1),
-            bottom.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: reach), bottom.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -reach),
-        ]
-        for corner in corners {
-            constraints += [corner.widthAnchor.constraint(equalToConstant: reach), corner.heightAnchor.constraint(equalToConstant: reach)]
-            switch corner.corner {
-            case .bottomLeading: constraints += [corner.leftAnchor.constraint(equalTo: card.leftAnchor), corner.bottomAnchor.constraint(equalTo: card.bottomAnchor)]
-            case .bottomTrailing: constraints += [corner.rightAnchor.constraint(equalTo: card.rightAnchor), corner.bottomAnchor.constraint(equalTo: card.bottomAnchor)]
-            case .topTrailing: constraints += [corner.rightAnchor.constraint(equalTo: card.rightAnchor), corner.topAnchor.constraint(equalTo: card.topAnchor)]
-            case .topLeading: constraints += [corner.leftAnchor.constraint(equalTo: card.leftAnchor), corner.topAnchor.constraint(equalTo: card.topAnchor)]
-            }
-        }
-        NSLayoutConstraint.activate(constraints)
+        let (leading, top) = (lines[0], lines[1])
+        NSLayoutConstraint.activate([
+            leading.leadingAnchor.constraint(equalTo: card.leadingAnchor), leading.widthAnchor.constraint(equalToConstant: Look.hairline),
+            leading.topAnchor.constraint(equalTo: card.topAnchor, constant: reach), leading.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+            top.topAnchor.constraint(equalTo: card.topAnchor), top.heightAnchor.constraint(equalToConstant: Look.hairline),
+            top.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: reach), top.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+            corner.widthAnchor.constraint(equalToConstant: reach), corner.heightAnchor.constraint(equalToConstant: reach),
+            corner.leadingAnchor.constraint(equalTo: card.leadingAnchor), corner.topAnchor.constraint(equalTo: card.topAnchor),
+        ])
     }
 
     /// The parts in the look's edge; with none, hidden.
@@ -74,7 +60,7 @@ final class CardEdge {
         }
         guard let edge else { return }
         lines.forEach { $0.layer?.backgroundColor = edge }
-        corners.forEach { $0.shape.strokeColor = edge }
+        corner.shape.strokeColor = edge
     }
 
     /// A 1 pt line of the outline: its layer's colour, and no bitmap.
@@ -102,16 +88,15 @@ final class CardEdge {
         }
     }
 
-    /// One corner of the outline: a quarter circle of the card's radius, in its own shape layer.
+    /// The outline's top leading corner: a quarter circle of the sheet's radius in its own shape
+    /// layer, from the leading line to the top one.
     final class Arc: NSView {
-        let corner: Corner
         let shape = CAShapeLayer()
 
-        init(_ corner: Corner) {
-            self.corner = corner
+        init() {
             super.init(frame: .zero)
             shape.fillColor = nil
-            shape.lineWidth = 1
+            shape.lineWidth = Look.hairline
             shape.actions = ["path": NSNull(), "strokeColor": NSNull(), "bounds": NSNull(), "position": NSNull()]
             layer = shape
             wantsLayer = true
@@ -127,21 +112,55 @@ final class CardEdge {
             nil
         }
 
-        /// The quarter circle in the layer's own space (y up), from one edge's line to the other's.
+        /// Whether it is the sheet's top right corner: the view it stands in lays it out right to
+        /// left.
+        var onTheRight: Bool {
+            superview?.userInterfaceLayoutDirection == .rightToLeft
+        }
+
+        /// The quarter circle in the layer's own space (y up), from the leading line's top to the
+        /// top line's start, its stroke inside the corner's square.
         override func layout() {
             super.layout()
             LayoutPasses.ran(in: self)
-            let reach = Double(bounds.width), radius = reach - 0.5
-            let (start, bend, end): (CGPoint, CGPoint, CGPoint) = switch corner {
-            case .bottomLeading: (CGPoint(x: 0.5, y: reach), CGPoint(x: 0.5, y: 0.5), CGPoint(x: reach, y: 0.5))
-            case .bottomTrailing: (CGPoint(x: 0, y: 0.5), CGPoint(x: radius, y: 0.5), CGPoint(x: radius, y: reach))
-            case .topTrailing: (CGPoint(x: radius, y: 0), CGPoint(x: radius, y: radius), CGPoint(x: 0, y: radius))
-            case .topLeading: (CGPoint(x: reach, y: radius), CGPoint(x: 0.5, y: radius), CGPoint(x: 0.5, y: 0))
-            }
+            let reach = Double(bounds.width), inner = Look.hairline / 2, radius = reach - inner
+            let (start, bend, end): (CGPoint, CGPoint, CGPoint) = onTheRight
+                ? (CGPoint(x: 0, y: radius), CGPoint(x: radius, y: radius), CGPoint(x: radius, y: 0))
+                : (CGPoint(x: reach, y: radius), CGPoint(x: inner, y: radius), CGPoint(x: inner, y: 0))
             let path = CGMutablePath()
             path.move(to: start)
             path.addArc(tangent1End: bend, tangent2End: end, radius: radius)
             shape.path = path
         }
+    }
+}
+
+/// The one sheet the sections stand in, under the band beside the rail: its top leading corner
+/// rounded at ``ShellApp/sheetCorner`` where it meets them (its top right right to left), its
+/// other corners the window's.
+@MainActor
+package final class SectionSheet: NSView {
+    package init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = ShellApp.sheetCorner
+        layer?.masksToBounds = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    /// The corner rounded, in the layer's own space (y up): its top left, or its top right where the
+    /// view it stands in lays it out right to left.
+    var rounded: CACornerMask {
+        superview?.userInterfaceLayoutDirection == .rightToLeft ? .layerMaxXMaxYCorner : .layerMinXMaxYCorner
+    }
+
+    override package func layout() {
+        super.layout()
+        LayoutPasses.ran(in: self)
+        if layer?.maskedCorners != rounded { layer?.maskedCorners = rounded }
     }
 }

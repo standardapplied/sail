@@ -163,11 +163,11 @@ public struct Look: Equatable, Sendable {
         InkMark(fill: nil, ink: textSecondary, edge: separatorStrong)
     }
 
-    /// The content card's outline on the chrome: none in light, where the ground sets the card off;
-    /// a hairline in dark, where the card's panel and the chrome are 1.04:1. Nil draws none, and
-    /// nothing lies over the card.
+    /// The sheet's edge on the chrome, down the rail's side and along the band's foot: the hairline
+    /// in both looks (the owner's rail has a border; in dark the sheet and the chrome are 1.04:1).
+    /// Nil would draw none, and lay nothing over the sheet.
     public var cardEdge: Tint? {
-        palette.isDark ? separator : nil
+        separator
     }
 
     /// The chosen project's letter well: outlined, and lettered, in full ink.
@@ -278,8 +278,6 @@ public struct Look: Equatable, Sendable {
     /// The edge every bordered control has, transparent or not: its padding is measured inside it,
     /// as the design's `border-box` measures it.
     public static let hairline = 1.0
-    /// How far inside the window's edge the content card stands, the chrome showing round it.
-    public static let cardMargin = 2.0
 
     /// Layout spacing, the 4-point scale and nothing else (clients/DESIGN.md), each step by what it
     /// is for.

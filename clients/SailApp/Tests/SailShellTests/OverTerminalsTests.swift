@@ -88,9 +88,9 @@ import Testing
         let bench = Bench(look)
         let named = bench.terminals.flatMap { OverTerminals.covers(of: $0, in: bench.root) }.compactMap(\.view).map { String(describing: type(of: $0)) }
         #expect(named.contains("Scrim") && named.contains("DividerView"))
-        #expect(look == .light || named.contains("Line") && named.contains("Arc"))
+        #expect(named.contains("Line") && named.contains("Arc"))
         #expect(bench.misses() == [], "\(bench.misses())")
-        #expect(bench.unfound(edged: look == .dark) == [])
+        #expect(bench.unfound(edged: true) == [])
     }
 
     @Test func aWalkThatFindsNothingCannotPass() {
@@ -107,13 +107,13 @@ import Testing
         stray.wantsLayer = true
         bench.panes[1].addSubview(stray)
         stray.frame = NSRect(x: -428, y: 0, width: 427, height: 660)
-        #expect(bench.misses() == ["Scrim 427x660, a layer covers more than 1 pt or 8 × 8 pt of it"])
+        #expect(bench.misses() == ["Scrim 427x660, a layer covers more than 1 pt or 10 × 10 pt of it"])
     }
 
     @Test func aDividerThickerThanItsHitAreaBreaksIt() {
         let bench = Bench(.light)
         bench.divider.frame = NSRect(x: 0, y: 0, width: 855, height: 660)
-        #expect(bench.missedOnce(by: "DividerView", saying: "covers more than 1 pt or 8 × 8 pt of it"), "\(bench.misses())")
+        #expect(bench.missedOnce(by: "DividerView", saying: "covers more than 1 pt or 10 × 10 pt of it"), "\(bench.misses())")
     }
 
     @Test func aBareLayerOnTheCardAboveThePanesBreaksIt() {
@@ -122,21 +122,21 @@ import Testing
         let shape = CAShapeLayer()
         shape.frame = bench.card.bounds
         bench.card.layer?.addSublayer(shape)
-        #expect(bench.missedOnce(by: "a bare CAShapeLayer", saying: "covers more than 1 pt or 8 × 8 pt of it"), "\(bench.misses())")
+        #expect(bench.missedOnce(by: "a bare CAShapeLayer", saying: "covers more than 1 pt or 10 × 10 pt of it"), "\(bench.misses())")
     }
 
     @Test(arguments: [Look.light, .dark])
     func aCardSizedBitmapOverThePanesBreaksIt(look: Look) {
         let bench = Bench(look)
         bench.root.addSubview(BitmapEdge(frame: bench.card.frame), positioned: .above, relativeTo: bench.card)
-        #expect(bench.missedOnce(by: "BitmapEdge", saying: "covers more than 1 pt or 8 × 8 pt of it"), "\(bench.misses())")
+        #expect(bench.missedOnce(by: "BitmapEdge", saying: "covers more than 1 pt or 10 × 10 pt of it"), "\(bench.misses())")
     }
 
     @Test(arguments: [Look.light, .dark])
     func aCardSizedShapeLayerOverThePanesBreaksIt(look: Look) {
         let bench = Bench(look)
         bench.root.addSubview(ShapeEdge(frame: bench.card.frame), positioned: .above, relativeTo: bench.card)
-        #expect(bench.missedOnce(by: "ShapeEdge", saying: "covers more than 1 pt or 8 × 8 pt of it"), "\(bench.misses())")
+        #expect(bench.missedOnce(by: "ShapeEdge", saying: "covers more than 1 pt or 10 × 10 pt of it"), "\(bench.misses())")
     }
 
     @Test func aKnownViewHoldingABitmapBreaksIt() {
@@ -151,7 +151,7 @@ import Testing
         let shape = CAShapeLayer()
         shape.frame = bench.scrim.bounds
         bench.scrim.layer?.addSublayer(shape)
-        #expect(bench.misses() == ["Scrim 427x660, a layer paints a bitmap or a shape", "a bare CAShapeLayer 427x660 covers more than 1 pt or 8 × 8 pt of it"])
+        #expect(bench.misses() == ["Scrim 427x660, a layer paints a bitmap or a shape", "a bare CAShapeLayer 427x660 covers more than 1 pt or 10 × 10 pt of it"])
     }
 
     @Test func eachWayAViewPaintsCounts() {
@@ -234,7 +234,7 @@ import Testing
         #expect(OverTerminals.small(NSRect(x: 0, y: 0, width: 1, height: 844)))
         #expect(!OverTerminals.small(NSRect(x: 0, y: 0, width: 844, height: 2)))
         #expect(!OverTerminals.small(NSRect(x: 0, y: 0, width: 2, height: 844)))
-        #expect(OverTerminals.small(NSRect(x: 0, y: 0, width: 8, height: 8)))
-        #expect(!OverTerminals.small(NSRect(x: 0, y: 0, width: 9, height: 8)))
+        #expect(OverTerminals.small(NSRect(x: 0, y: 0, width: 10, height: 10)))
+        #expect(!OverTerminals.small(NSRect(x: 0, y: 0, width: 11, height: 10)))
     }
 }

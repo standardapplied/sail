@@ -15,7 +15,7 @@ The rules every screen of the Sail Mac app is built from. A screen is assembled 
 
 ## Colour
 
-**Grounds.** `chrome` is the window around the content card (title band, tabs, rail). `surface` is the card and everything in it. `surface-pop` is anything that floats. `canvas` is a well set into a surface (code, the terminal's backdrop). Chrome and card are never the same colour.
+**Grounds.** `chrome` is the window around the sheet (the band, Sessions' tabs' row, the rail). `surface` is the sheet and everything in it. `surface-pop` is anything that floats. `canvas` is a well set into a surface (code, the terminal's backdrop). Chrome and card are never the same colour.
 
 **Ink.** `text` for what you read and what is chosen. `text-secondary` for detail and unchosen icons. `text-tertiary` for eyebrows, placeholders, counts. Three strengths, no others.
 
@@ -55,7 +55,7 @@ One squarish family: 6 for everything pressed or chosen, 10 for every box, 4 onl
 | Step | Value | Takes it |
 |---|---|---|
 | `corner-control` | 6 | what you press, type in or choose, and its tile: button (a row's ⋯, a tab's close, Send in the chat box), field, segments and their thumb, row tile, chip, letter tile, tooltip, tab |
-| `corner-panel` | 10 | every box in or over a page: banner, card, board card, code block, detail box, list frame, popover, picker, sheet, empty-state tile, toast, the chat box, a person's message, a chat card, an ask's card |
+| `corner-panel` | 10 | every box in or over a page: the sheet's top leading corner, banner, card, board card, code block, detail box, list frame, popover, picker, sheet, empty-state tile, toast, the chat box, a person's message, a chat card, an ask's card |
 | `corner-mark` | 4 | only a mark inside a line of text: keycap, check box, inline code, skeleton bar |
 | `corner-state-mark` | 2 | the state mark alone, half of `corner-mark`, where a mark's corner would make a disc of an 8 pt square; it goes with the state mark, which the state glyphs replace |
 | `corner-full` | half the height | discs and capsules: a radio's dot, a meter, the scroller's thumb (3, half its 6 pt width) |
@@ -129,6 +129,16 @@ The app's own line icons: 24 grid, 1.75 stroke, round caps, in the ink of the te
 | Label a section or a field | the `eyebrow` style | uppercasing and tracking by hand |
 | Head a panel or pane | Header bar, 44 | a bar height of your own |
 | Head a page | Page head | a head of your own (Account does today) |
+| Say where the window is, go back, jump to a place | the window's band: its place line, Back and Forward, ⌘K | a breadcrumb or a search field of a screen's own |
+
+### The window
+
+The window is one band across its top, the rail under it at the leading side, and one sheet beside the rail holding the section.
+
+- **The band** is the title row AppKit makes for an empty compact unified toolbar (38 pt), on the chrome; the real window buttons stand at its leading end where AppKit puts them, never drawn by the app. It is a title bar accessory, so its empty part is the title bar's: a drag moves the window and a double-click does what System Settings says; its controls never move the window. In order: the sidebar toggle `gap` (12) after the buttons; over the section's content, past its left panel, Back and Forward, then the place line, centred over that content, as wide as `readableWidth` reads but a page's margins inside it, giving way first, down to 160 pt, as the window narrows. There is no Help: the app has no help to open. In full screen the band is laid in the window's top row. Right to left all of it mirrors.
+- **The place line** says where the window is, its parts in `label` `text-tertiary` with a chevron between, the last, what is shown, in medium weight and `text`, on `fill-hover` at `corner-control`, a lens before it and the ⌘K keycap after it. A click or ⌘K makes it the jump field: the places the app holds (the person's channels and inbox, the threads it holds, the workspaces and projects, the open tabs), grouped by kind under eyebrows in a Picker hung under it, the most recently visited first before anything is typed; it never searches the server, and says so where nothing matches.
+- **The rail** is 72 pt: each place's icon (20 pt) on a 36 pt tile with its word under it in `micro`, medium, semibold while chosen; the chosen tile `fill-chosen`, the one under the pointer `fill-hover`, both at `corner-control`. Channels and the Inbox, Workspaces, Sessions, the account at the foot without a word. The Inbox's open count is a `micro` semibold number on a 16 pt tile turned over to ink at its tile's top trailing corner.
+- **The sheet** reaches the window's trailing and bottom edges; its top leading corner, where it meets the band and the rail, is `corner-panel`, its others the window's; a hairline in `separator` runs down its leading edge (the rail's border), round that corner and along its top, in both looks, drawn by three small views so nothing the sheet's size lies over a terminal. In Sessions the tabs stand in a row of their own on the chrome between the band and the sheet, which stands a row lower, the selected tab opening into it.
 
 ### The toast
 

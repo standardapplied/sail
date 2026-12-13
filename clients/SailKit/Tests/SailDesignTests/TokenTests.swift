@@ -136,13 +136,13 @@ import Testing
     /// Paper and ink in the tokens, on the ink's grey chrome: the chrome's text reads at 14:1 and more; the
     /// only neutral fills are the pressed one, the loading placeholders and the Account view's header
     /// disc; the wells and a person's initial beside a handle are outlines and ink, never filled;
-    /// the card has an outline only in dark; the accent's only tints are the focus halo and selected text; errors are crimson, at
+    /// the sheet has its hairline edge in both looks; the accent's only tints are the focus halo and selected text; errors are crimson, at
     /// least 20 degrees of hue from the accent.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark), ("light contrasted", Look.light.contrasted()), ("dark contrasted", Look.dark.contrasted())])
     func paperAndInkFillNothingAtRest(_ name: String, _ look: Look) {
         #expect(Self.contrast(look.text.rgb, look.chrome) >= 14, "\(name): text on the chrome is \(Self.contrast(look.text.rgb, look.chrome)):1")
         #expect(look.chrome != look.canvas, "\(name): the chrome is the canvas")
-        #expect(look.cardEdge == (look.palette.isDark ? look.separator : nil), "\(name): the card's outline is \(String(describing: look.cardEdge))")
+        #expect(look.cardEdge == look.separator, "\(name): the sheet's edge is \(String(describing: look.cardEdge))")
         for (token, tint) in [("fillPressed", look.fillPressed), ("fillChosen", look.fillChosen), ("fillHover", look.fillHover)] {
             #expect(tint.rgb == look.ink && tint.alpha <= 0.12, "\(name) \(token) is \(Self.said(tint))")
         }

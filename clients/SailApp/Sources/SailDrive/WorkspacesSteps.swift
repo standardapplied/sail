@@ -55,6 +55,11 @@ actor GoldenDesk: Transport {
     }()
 
     /// From now on `route` is answered only once ``release(_:)`` names it.
+    /// How many requests were asked and how many answered: equal and still, nothing is in flight.
+    var traffic: (asked: Int, answered: Int) {
+        (asked.count, answered.count)
+    }
+
     func hold(_ route: String) {
         holding.insert(route)
     }

@@ -20,7 +20,7 @@ import SailLook
 /// over the chat it wears the accent's 1 pt edge, where input would go. Above it the queued
 /// messages, and one quiet line for what went wrong. Gone once the chat ended, a line in its place.
 @MainActor
-final class ComposerView: NSView {
+package final class ComposerView: NSView {
     static let foot = ConversationMeasure.composer.foot, lineHeight = TextStyle.body.lineHeight, most = 8, inset = (x: Look.Space.l, top: Look.Space.m, bottom: Look.Space.xs), least = 40.0
     /// The room its foot's controls keep from its sides and its bottom.
     static let edge = Look.Space.s
@@ -31,7 +31,7 @@ final class ComposerView: NSView {
     /// The least room the model control's name is read in, cut: a few letters and the mark of the cut.
     static let leastName = 40.0
     /// The margin the composer keeps around its box.
-    static let room = ConversationMeasure.composer.room
+    package static let room = ConversationMeasure.composer.room
     /// Under the line above the box, as far as the working line's words end above it.
     static let lineFoot = Look.Space.l
 
@@ -80,7 +80,7 @@ final class ComposerView: NSView {
     /// ⌘V asks this first: true once the chat attached what the pasteboard holds.
     var onPaste: @MainActor (NSPasteboard) -> Bool = { _ in false }
 
-    init(ink: ChatInk) {
+    package init(ink: ChatInk) {
         self.ink = ink
         field = ComposerField()
         raised = ShadowView(.raised, look: ink.look)
@@ -136,7 +136,7 @@ final class ComposerView: NSView {
         TextSetting.interface(.body).lines()
     }
 
-    override var isFlipped: Bool {
+    override package var isFlipped: Bool {
         true
     }
 
@@ -153,7 +153,7 @@ final class ComposerView: NSView {
     /// above it; `ended` the words in its place once the chat ended or is gone. The mode control is
     /// shown on its own (``mode``), the files it holds on their own (``attached``): `holds` whether
     /// it holds any, which Send sends with no words too; `waits` why Send waits.
-    func show(_ composer: Composer, placeholder words: String, answering: Bool, queued: [String], line: (words: String, tone: Tint, tip: String?)?, ended: String?, holds: Bool = false, waits: String? = nil) {
+    package func show(_ composer: Composer, placeholder words: String, answering: Bool, queued: [String], line: (words: String, tone: Tint, tip: String?)?, ended: String?, holds: Bool = false, waits: String? = nil) {
         closed = ended != nil
         self.holds = holds
         waiting.stringValue = waits ?? ""
@@ -199,7 +199,7 @@ final class ComposerView: NSView {
     /// Its height `width` wide: the line above, its words at the box's edge, the chips, the field
     /// at its lines (at least 40 pt), the bar; its margin around the box. Once the chat
     /// ended, its line alone in the eyebrow's capitals, set apart as a divider across the column.
-    func fit(_ width: Double) -> Double {
+    package func fit(_ width: Double) -> Double {
         let boxWidth = max(0, width - 2 * Self.room), start = Self.room
         var y = Self.room
         divider = nil
@@ -278,7 +278,7 @@ final class ComposerView: NSView {
     }
 
     /// Hidden, it gives up the keys: no one sees what is typed in it, or sent from it.
-    override func viewDidHide() {
+    override package func viewDidHide() {
         super.viewDidHide()
         if KeyHolder.isFirst(field) { window?.makeFirstResponder(nil) }
     }
@@ -316,7 +316,7 @@ final class ComposerView: NSView {
         send.kind = ComposerBox.primary(sends: send.isEnabled, answering: answering) ? .primary : .secondary
     }
 
-    override func layout() {
+    override package func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
         _ = fit(Double(bounds.width))
@@ -324,7 +324,7 @@ final class ComposerView: NSView {
 
     /// The ended line's rules either side of its words (A7's `.endl`), each a hairline on whole
     /// pixels, the gap counted from the words, not the label's padding around them.
-    override func draw(_: NSRect) {
+    override package func draw(_: NSRect) {
         if let divider {
             NSColor(ink.look.separator).setFill()
             let gap = Look.Space.m, y = divider.y - Look.hairline / 2, words = notice.frame.insetBy(dx: NSTextField.labelPadding, dy: 0)
@@ -336,13 +336,13 @@ final class ComposerView: NSView {
 }
 
 extension ComposerView: NSTextViewDelegate {
-    func textDidChange(_: Notification) {
+    package func textDidChange(_: Notification) {
         textChanged()
     }
 
     /// ⏎ sends; ⌥⏎, and ⇧⏎ through ``ComposerField``, make a new line; nothing sends while an input
     /// method composes, which takes ⏎ itself.
-    func textView(_ view: NSTextView, doCommandBy command: Selector) -> Bool {
+    package func textView(_ view: NSTextView, doCommandBy command: Selector) -> Bool {
         guard !view.hasMarkedText() else { return false }
         if onKey(command) { return true }
         guard command == #selector(NSResponder.insertNewline(_:)) else { return false }

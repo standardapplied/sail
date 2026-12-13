@@ -4,13 +4,13 @@ import SailLook
 import SailTerminalView
 import SailWorkbench
 
-/// The tabs in the title bar's row, laid out by ``TabRow``. A tab never moves the window; the
-/// strip's empty part takes no mouse event of its own, so in the title bar's accessory the title
-/// bar's own view gets it: dragging, and the double-click System Settings names. With the tabs not
-/// shown (another pane selected) the strip stays, empty and clear, so the row stays the title bar's.
+/// Sessions' tabs, in their own row under the window's band and over the sheet, as wide as the
+/// sheet, laid out by ``TabRow``; shown only while Sessions is. A tab never moves the window; the
+/// strip's empty part does, as a tab bar's does: a drag there moves the window and a double-click
+/// does what System Settings says (``TitleBarClick``), as on the band beside the window buttons.
 /// Past what fits, a sideways scroll moves the tabs a tab a step, an edge with tabs past it fades
 /// over the next tab, and the count at the strip's end lists every tab. The strip draws no ground of
-/// its own: the window's chrome shows through it, and along its foot the card's top edge, which the
+/// its own: the window's chrome shows through it, and along its foot the sheet's top edge, which the
 /// selected tab stands on and opens into.
 @MainActor
 public final class TabStrip: NSView {
@@ -24,6 +24,15 @@ public final class TabStrip: NSView {
         public var chat = false
         /// Its chats' most urgent mark.
         public var mark = TabMark.none
+
+        package init(id: TabID, title: String, zoomed: Bool, unended: Bool = false, chat: Bool = false, mark: TabMark = .none) {
+            self.id = id
+            self.title = title
+            self.zoomed = zoomed
+            self.unended = unended
+            self.chat = chat
+            self.mark = mark
+        }
     }
 
     var onSelect: @MainActor (TabID) -> Void = { _ in }
@@ -62,7 +71,7 @@ public final class TabStrip: NSView {
     package private(set) var needsYouHidden = false {
         didSet { if needsYouHidden != oldValue { count.attributedTitle = countTitle } }
     }
-    var showsTabs = true {
+    package var showsTabs = true {
         didSet {
             needsLayout = true
             paint()
@@ -73,7 +82,7 @@ public final class TabStrip: NSView {
         tabs.contains { $0.field != nil }
     }
 
-    init(look: Look) {
+    package init(look: Look) {
         self.look = look
         add = RingedButton(symbol: "plus", tip: "New Session", look: look)
         count = RingedButton(symbol: "chevron.down", tip: "All Tabs", look: look)
@@ -106,6 +115,19 @@ public final class TabStrip: NSView {
         true
     }
 
+    /// Its empty part moves the window, as the band's does; a tab and its buttons never do.
+    override public var mouseDownCanMoveWindow: Bool {
+        true
+    }
+
+    /// A press on its empty part (or the lane's, which passes it on): a drag moves the window, a
+    /// double-click does what System Settings says. It stands under the title bar, where AppKit
+    /// moves no window by a view, so the strip asks the window itself.
+    override public func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        if event.clickCount == 2 { TitleBarClick.act(on: window) } else { window.performDrag(with: event) }
+    }
+
     /// The strip's buttons take its direction, so the count's menu is laid out and hung as it is.
     override public var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
         didSet {
@@ -128,7 +150,7 @@ public final class TabStrip: NSView {
         rightToLeft ? (room ?? Double(bounds.width)) - x - width : x
     }
 
-    func show(_ items: [Item], selected: TabID?) {
+    package func show(_ items: [Item], selected: TabID?) {
         let held = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, $0) })
         let index = items.firstIndex { $0.id == selected }, countRoom = row.countRoom
         if selected != selectedID || index != selectedIndex || items.count != tabs.count { revealing = true }
@@ -159,18 +181,17 @@ public final class TabStrip: NSView {
     /// A trackpad's travel since its last step.
     private var travelled = 0.0
 
-    /// The strip's own empty space before the first tab, the title bar's to drag and double-click:
-    /// what the room after the window buttons leaves of it, in a title bar never less than the
-    /// first tab's foot, which the strip's frame would cut.
+    /// The strip's own empty space before the first tab: ``ShellApp/tabsIn`` past the sheet's
+    /// leading edge, so the first tab's foot clears the sheet's rounded corner.
     package var leading = Look.Space.s {
         didSet { needsLayout = true }
     }
 
-    /// The room the tabs leave over them under the title row's top: they stand from there down to
-    /// its foot, the card's top edge, where the selected tab joins the card.
+    /// The room the tabs leave over them under their row's top: they stand from there down to its
+    /// foot, the sheet's top edge, where the selected tab joins the sheet.
     package static let headroom = 2.0
 
-    /// How tall the tabs stand in a title row `height` tall, which AppKit sets in a window.
+    /// How tall the tabs stand in a row `height` tall (a title row's, ``ShellApp/titleRow``).
     package static func tall(in height: Double) -> Double {
         max(0, height - headroom)
     }
@@ -179,9 +200,9 @@ public final class TabStrip: NSView {
         TabRow(tabs: tabs.count, width: Double(bounds.width) - leading, first: scrolled, needing: tabs.indices.filter { tabs[$0].mark == .needsYou })
     }
 
-    /// A new width lays the row out at once, not at AppKit's next pass: the title bar's frame is
-    /// fitted between passes, and the drive read a strip widened from 0 pt still showing no tab,
-    /// + before its edge, 12 ms before the pass that laid it out.
+    /// A new width lays the row out at once, not at AppKit's next pass: the drive read a strip
+    /// widened from 0 pt still showing no tab, + before its edge, 12 ms before the pass that laid
+    /// it out (when it stood in the title bar, fitted between passes).
     override public func setFrameSize(_ size: NSSize) {
         let widened = size.width != frame.width
         if widened { revealing = true }
@@ -738,7 +759,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     }
 
     /// The field lost the keys. Taken by something (a click on a terminal, another tab selected),
-    /// the name typed is kept; taken by nothing (the title bar laid out again, as on a change of
+    /// the name typed is kept; taken by nothing (the window laid out again, as on a change of
     /// appearance, leaves the window itself first responder), the field takes them back and the
     /// rename goes on, so Escape still restores the name.
     private func keepOrEnd() {
@@ -788,11 +809,12 @@ public final class TabButton: NSView, NSTextFieldDelegate {
 
     /// The shape for what the tab is now: selected, the card's colour down to its foot and the
     /// card's hairline round it where the card has one; under the pointer (not renamed), the same
-    /// shape at half strength over the chrome, never over the card: on its hairline in dark, a point
-    /// of chrome above it in light, as the page draws them; else none. The tab's bottom row is the
-    /// card's top row. In light that row is the card's canvas, so the feet end tangent on its top
-    /// edge: the page's 6 pt feet, on a card a point higher. In dark it is the card's own hairline,
-    /// the feet's last stretch: the outline stops above it, so the two never lie over each other.
+    /// shape at half strength over the chrome, never over the card: on its hairline where the card
+    /// has one, else a point of chrome above it, as the page draws them; else none. The tab's bottom
+    /// row is the card's top row. With no edge that row is the card's canvas, so the feet end
+    /// tangent on its top edge: the page's 6 pt feet, on a card a point higher. With one (both looks
+    /// now) it is the card's own hairline, the feet's last stretch: the outline stops above it, so
+    /// the two never lie over each other.
     private func drawShape() {
         let width = Double(bounds.width), height = Double(bounds.height), ink = shapeInk, hairline = Look.hairline
         let base = look.cardEdge == nil ? hairline : 0

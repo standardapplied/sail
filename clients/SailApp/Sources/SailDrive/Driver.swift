@@ -407,6 +407,9 @@ final class Driver {
         if let channels = await performChannels(step) {
             return channels
         }
+        if let band = await performBand(step) {
+            return band
+        }
         if let target = step.pointerOver {
             return await pointer(over: target, within: step.seconds ?? 5)
         }
