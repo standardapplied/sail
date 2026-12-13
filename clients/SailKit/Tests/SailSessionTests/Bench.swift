@@ -52,6 +52,18 @@ final class Bench {
         return asked
     }
 
+    /// The next requests, which must be `lines`, each asked once by a task of its own: nothing orders them on their way to the
+    /// server, so they reach the desk in whatever order and each is told by its line.
+    func asked(together lines: Set<String>, sourceLocation: SourceLocation = #_sourceLocation) async throws -> [String: StreamDesk.Asked] {
+        var asked: [String: StreamDesk.Asked] = [:]
+        while asked.count < lines.count {
+            let next = try #require(await desk.asked.next(), "never asked: \(lines.subtracting(asked.keys).sorted())", sourceLocation: sourceLocation)
+            try #require(lines.contains(next.line) && asked[next.line] == nil, "\(next.line) was asked", sourceLocation: sourceLocation)
+            asked[next.line] = next
+        }
+        return asked
+    }
+
     /// Starts the store and answers its launch: the person, at `cursor`, then the stream opened after it.
     func launch(at cursor: Int = 0, unread: Bool = true) async throws -> StreamDesk.Opened {
         store.start()

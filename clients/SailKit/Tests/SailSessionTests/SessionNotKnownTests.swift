@@ -128,6 +128,39 @@ private let threads = "POST /v1/channels/\(channelID)/threads"
         #expect(bench.desk.asked.count == 0)
     }
 
+    /// A new thread not known that is let go as another thread is opened: its asking again and the thread's read are two requests
+    /// of their own, which nothing orders on their way to the server or back. Whichever is answered first, the new thread is
+    /// started once, under its client id, and the thread opened is read.
+    @Test(arguments: [true, false])
+    func aNewThreadNotKnownLetGoAsAThreadIsOpenedIsStartedOnceWhicheverIsAnsweredFirst(_ readFirst: Bool) async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        try await bench.open(channel: channelID)
+        let id = try #require(bench.store.startThread(in: channelID, text: "Ready to ship.", title: "Launch"))
+        let first = try await bench.asked(threads)
+        first.reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.starting(in: channelID).first?.failed != nil }
+        bench.store.discard(id)
+        bench.store.open(thread: threadID)
+        let read = "GET /v1/threads/\(threadID)"
+        let asked = try await bench.asked(together: [threads, read])
+        let again = try #require(asked[threads])
+        #expect(again.request.body == first.request.body)
+        for readNow in [readFirst, !readFirst] {
+            if readNow {
+                try #require(asked[read]).answer(try Wire.answer("thread", seq: 0))
+                try await bench.asked("\(read)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 0))
+                await bench.until { bench.store.thread != nil }
+            } else {
+                again.answer(try Wire.answer("thread-created", seq: 5) { $0 = SailSessionTests.started(id, $0) })
+                await bench.until { bench.store.pending.isEmpty }
+            }
+        }
+        #expect(bench.store.channelScreen(channelID, now: .now)?.rows?.map(\.key) == [.thread(nextThread), .thread(threadID)])
+        #expect(bench.store.openThread == threadID && bench.store.thread?.id == threadID && bench.store.messages.count == 2 && bench.store.writable)
+        #expect(bench.desk.requests.withLock { $0 }.filter { $0 == threads }.count == 2 && bench.desk.asked.count == 0)
+    }
+
     /// The asking again by itself while the stream stays up: one request after each wait, the reconnect's and then twice the last
     /// each time, or the wait a rate refusal asks when that is longer; none while one is on its way; none once the server answered.
     /// The waits here add up to under the 45 s of silence that would end the stream.

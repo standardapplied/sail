@@ -632,8 +632,9 @@ import Testing
         first.reply(.failure(.unreachable("gone")))
         await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
         bench.view.threads.list.choose(Wire.thread)
-        let resent = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
-        _ = try await bench.asked("GET /v1/threads/\(Wire.thread)")
+        let start = "POST /v1/channels/\(Wire.channel)/threads"
+        let resent = try #require(try await bench.asked(together: [start, "GET /v1/threads/\(Wire.thread)"])[start])
+        #expect(resent.request.body == first.request.body)
         resent.answer(try Wire.answer("refusal-not-found", seq: 9))
         await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
         let askAgain = try Self.offer(bench, sent)
@@ -697,7 +698,7 @@ import Testing
 
     /// A new thread not known that the person leaves (New Thread again, or another thread chosen) is the store's to ask again under
     /// its client id: its words are no draft, so nothing writes it a second time, and the list holds it once when the server
-    /// started it.
+    /// started it. Another thread chosen is read by a request of its own, which reaches the server before the asking again or after.
     @Test(arguments: [true, false])
     func aNewThreadNotKnownThatIsLeftIsAskedAgainAndStartedOnce(_ newThreadAgain: Bool) async throws {
         let bench = try Bench()
@@ -719,9 +720,9 @@ import Testing
             bench.view.threads.list.choose(Wire.thread)
         }
         #expect((pane.drafts["\u{0}" + Wire.channel] ?? "").isEmpty)
-        let again = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
+        let start = "POST /v1/channels/\(Wire.channel)/threads"
+        let again = try #require(try await bench.asked(together: newThreadAgain ? [start] : [start, "GET /v1/threads/\(Wire.thread)"])[start])
         #expect(again.request.body == first.request.body)
-        if !newThreadAgain { _ = try await bench.asked("GET /v1/threads/\(Wire.thread)") }
         again.answer(try Wire.answer("thread-created", seq: 9) { thread in
             thread["id"] = "t-new"
             thread["client_id"] = sent.rawValue
