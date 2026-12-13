@@ -16,7 +16,8 @@ extension Driver {
         let view = shell.channels
         if let frames = step.streamFrames {
             guard let bytes = try? frames.map({ try $0.bytes() }) else { return (false, "a frame of \(frames.map(\.name)) is not recorded") }
-            let written = await waitUntilAsync(step.seconds ?? 10) { await GoldenDesk.shared.write(bytes) }
+            let reset = frames.contains { $0.name == "reset" }
+            let written = await waitUntilAsync(step.seconds ?? 10) { await GoldenDesk.shared.write(bytes, reset: reset) }
             return (written, written ? "wrote \(frames.map(\.name).joined(separator: ", "))" : "no channels' stream was open to write \(frames.map(\.name))")
         }
         if step.streamEnds == true {

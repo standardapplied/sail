@@ -361,10 +361,14 @@ actor GoldenDesk: Transport {
         return HTTPStream(status: 200, headers: ["content-type": "text/event-stream"], body: body)
     }
 
-    /// `frames` written to the channels' stream open now; false when none is.
-    func write(_ frames: [[UInt8]]) -> Bool {
+    /// `frames` written to the channels' stream open now; false when none is. Frames that hold a `reset` (`reset`) are the last
+    /// of their stream: the app stops reading at one and opens another once it has read everything again, so a later frame
+    /// written to this one would be heard by nobody. None is open from then until the app opens its next, which the next
+    /// frames wait for, as they do after the stream ends.
+    func write(_ frames: [[UInt8]], reset: Bool = false) -> Bool {
         guard let stream else { return false }
         for frame in frames { stream.yield(frame) }
+        if reset { endStream() }
         return true
     }
 
