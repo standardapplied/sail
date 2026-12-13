@@ -255,7 +255,7 @@ import Testing
     @Test func aLandedDropIsTypedOnlyInTheTerminalOfItsSession() async throws {
         let door = try FakeRunnerDoor(person: "uday")
         let (shell, bench, pane) = try await Self.bench(door, HeldWaits())
-        let drops = bench.drops(of: try #require(bench.model.selectedTab).id)
+        let tab = try #require(bench.model.selectedTab), drops = try #require(bench.drops(of: tab.id))
         func terminal(_ workspace: String, _ session: String) -> DropRequest {
             .session(project: "harbor", workspace: workspace, session: session, sources: ["/tmp/a.png"], taken: 0)
         }

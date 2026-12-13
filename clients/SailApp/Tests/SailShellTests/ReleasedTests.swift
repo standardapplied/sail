@@ -90,7 +90,7 @@ import Testing
             pane = file
         }
         try #require(bench.closeFile())
-        try #require(await RunnerTabTests.until(10) { bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane } == nil })
+        try #require(await RunnerTabTests.until(10) { bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane } == nil })
         #expect(await RunnerTabTests.until(10) { pane == nil }, "a closed file's pane outlived it")
     }
 

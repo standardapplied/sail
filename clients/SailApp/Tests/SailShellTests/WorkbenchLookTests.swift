@@ -468,7 +468,7 @@ import Testing
         try #require(right != nil, "the tab did not split")
         let dividers = bench.frames(in: size, scale: 2).dividers
         try #require(dividers.count == 1)
-        let room = TabView(frame: NSRect(origin: .zero, size: size))
+        let host = StageHost(), room = TabView(frame: NSRect(origin: .zero, size: size), stage: try FilesStageTests.stage(host))
         room.show(dividers, look: .dark)
         let divider = try #require(room.subviews.compactMap { $0 as? DividerView }.first)
         let frame = divider.frame, line = divider.line.frame
@@ -621,8 +621,9 @@ import Testing
 
     /// W2 and scenario 33: the workbench adds a pane's view in one place, `TabView.addPane`,
     /// called once when a terminal pane is made and once when a chat pane is; nothing else it adds
-    /// is a pane (the tab view's divider before its file pane is a divider; the toasts
-    /// float over the tab views; a card adds itself while it shows, ``Card/stand(in:_:_:held:)``).
+    /// is a pane (the tab view's stage adds its files and the divider before its file pane itself,
+    /// ``FilesStage/stand(in:)``; the toasts float over the tab views; a card adds itself while it
+    /// shows, ``Card/stand(in:_:_:held:)``).
     @Test func aPanesViewIsAddedOnlyToItsTabsView() throws {
         let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "Sources/SailShell")
@@ -630,7 +631,7 @@ import Testing
         let chats = try String(contentsOf: sources.appending(path: "WorkbenchChats.swift"), encoding: .utf8)
         #expect(chats.matches(of: /addSubview\(/).isEmpty && chats.matches(of: /\.addPane\(/).count == 1, "a chat pane is added other than when it is made")
         let added = source.matches(of: /addSubview\((\w+)/).map { String($0.output.1) }
-        #expect(Set(added) == ["room", "empty", "bar", "toasts", "pane", "divider", "fileDivider"], "\(added)")
+        #expect(Set(added) == ["room", "empty", "bar", "toasts", "pane", "divider"], "\(added)")
         #expect(added.filter { $0 == "pane" }.count == 1)
         #expect(source.matches(of: /\.addPane\(/).count == 1, "a pane's view is added again somewhere")
         #expect(source.contains("func addPane(_ pane: NSView) {\n        addSubview(pane, positioned: .below, relativeTo: dividers.first)"))

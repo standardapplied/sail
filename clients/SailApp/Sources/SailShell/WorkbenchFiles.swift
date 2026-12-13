@@ -7,10 +7,10 @@ import SailTerminal
 import SailTerminalWire
 import SailWorkbench
 
-/// A workspace tab's files panel (``FilesPanel``): at the tab's trailing edge under the bar, which
-/// heads it, beside its terminals and an open file, or over them in a tab too narrow to give the
-/// terminals their least room beside its least. Its inner edge drags its width, kept on this Mac,
-/// and a double-click there gives it back its own.
+/// A workspace tab's files panel (``FilesPanel``, its ``FilesStage``'s): at the tab's trailing edge
+/// under the bar, which heads it, beside its terminals and an open file, or over them in a tab too
+/// narrow to give the terminals their least room beside its least. Its inner edge drags its width,
+/// kept on this Mac, and a double-click there gives it back its own.
 /// ⌃⌘S shows and hides it, remembered per workspace on this Mac. A tab of this Mac's shows its
 /// workspace's folder, read from this Mac's disk. A folder opened as the root, or walked up to,
 /// stays the root of that workspace's panel while the app runs.
@@ -84,20 +84,18 @@ extension WorkbenchView {
         guard let tab = model.selectedTab, let key = workspace(of: tab)?.key, let view = tabViews[tab.id] else { return nil }
         if filesShown.contains(key) { filesShown.remove(key) } else { filesShown.insert(key) }
         apply()
-        return filesPanelShown ? view.files : nil
+        return filesPanelShown ? view.stage.panel : nil
     }
 
     /// Whether the selected tab's files panel holds the keys: drawing the workbench again leaves them
     /// there, so a change in the terminals never takes them from the tree.
     var filesHoldTheKeys: Bool {
-        guard let tab = model.selectedTab, let panel = tabViews[tab.id]?.files, !panel.isHidden,
-              let responder = window?.firstResponder as? NSView else { return false }
-        return responder.isDescendant(of: panel)
+        model.selectedTab.flatMap { tabViews[$0.id]?.stage.treeHoldsKeys } ?? false
     }
 
     /// Escape puts away a panel floating over the terminals.
     func dismissFloatingFiles() {
-        guard let tab = model.selectedTab, let view = tabViews[tab.id], view.files?.floating == true else { return }
+        guard let tab = model.selectedTab, let view = tabViews[tab.id], view.stage.panel?.floating == true else { return }
         toggleFiles(nil)
         if let focused { window?.makeFirstResponder(focused.terminal) }
     }
@@ -114,7 +112,7 @@ extension WorkbenchView {
     func prepareFiles() {
         for tab in model.tabs {
             guard let view = tabViews[tab.id], files(of: tab, in: view) == nil, let place = workspace(of: tab), filesShown.contains(place.key) else { continue }
-            makeFiles(place, in: view)
+            view.stage.makePanel(place)
         }
     }
 
@@ -123,20 +121,11 @@ extension WorkbenchView {
     /// of one name told apart, a folder chosen in a gone one's place) is put away with its open
     /// file, which only reads, and the new workspace's panel is shown where that one was.
     func files(of tab: Tab, in view: TabView) -> FilesPanel? {
-        guard let panel = view.files else { return nil }
+        guard let panel = view.stage.panel else { return nil }
         let place = workspace(of: tab)
         if let place, panel.place.shows(place) { return panel }
         if let place, filesShown.contains(panel.place.key) { filesShown.insert(place.key) }
-        if let pane = view.filePane {
-            pane.removeFromSuperview()
-            view.filePane = nil
-            view.fileDivider.isHidden = true
-        }
-        panel.close()
-        panel.shadowView.removeFromSuperview()
-        panel.edge.removeFromSuperview()
-        panel.removeFromSuperview()
-        view.files = nil
+        view.stage.putAway()
         return nil
     }
 
@@ -149,8 +138,8 @@ extension WorkbenchView {
         if let away { filesAway = away }
         let onScreen = !filesAway && !isHidden && window?.isMiniaturized != true
         for tab in model.tabs {
-            guard let panel = tabViews[tab.id]?.files else { continue }
-            let wanted = tabViews[tab.id]?.filePane != nil || panel.lookingUp || workspace(of: tab).map { filesShown.contains($0.key) } == true
+            guard let stage = tabViews[tab.id]?.stage, let panel = stage.panel else { continue }
+            let wanted = stage.wantsConnection || workspace(of: tab).map { filesShown.contains($0.key) } == true
             let shown = onScreen && tab.id == model.selected && wanted
             if shown { panel.open() } else { panel.close() }
         }
@@ -164,8 +153,8 @@ extension WorkbenchView {
     func placeFiles(of tab: Tab, in view: TabView, trailing: Double = 0) -> CGSize {
         let size = view.bounds.size, rightToLeft = userInterfaceLayoutDirection == .rightToLeft, (width, floating) = filesSpan(in: view)
         let shown = workspace(of: tab).map { filesShown.contains($0.key) } ?? false
-        guard shown, let panel = view.files else {
-            if let panel = view.files, !panel.isHidden {
+        guard shown, let panel = view.stage.panel else {
+            if let panel = view.stage.panel, !panel.isHidden {
                 panel.isHidden = true
                 panel.shadowView.isHidden = true
                 panel.edge.isHidden = true
@@ -208,91 +197,64 @@ extension WorkbenchView {
 
     /// How wide the files panel stands beside the terminals in `tab`: none when hidden or floating.
     func filesBesideWidth(of tab: Tab, in view: TabView) -> Double {
-        guard let place = workspace(of: tab), filesShown.contains(place.key), view.files != nil else { return 0 }
+        guard let place = workspace(of: tab), filesShown.contains(place.key), view.stage.panel != nil else { return 0 }
         let (width, floating) = filesSpan(in: view)
         return floating ? 0 : width
     }
 
     /// Up One Level in the panel's head: the selected tab's tree rooted at its root's folder.
     @objc func filesUp() {
-        guard let tab = model.selectedTab, let panel = tabViews[tab.id]?.files, let up = panel.tree.up else { return }
+        guard let panel = model.selectedTab.flatMap({ tabViews[$0.id]?.stage.panel }), let up = panel.tree.up else { return }
         panel.reroot(up)
     }
 
-    @discardableResult
-    func makeFiles(_ place: FilesPlace, in view: TabView) -> FilesPanel {
-        let panel: FilesPanel
-        switch place {
-        case let .runner(project, name):
-            let tickets = signedIn().map { SignedInTickets(for: $0.handle, current: signedIn) }
-            panel = FilesPanel(project: project, workspace: name, root: filesRoots[place.key], tickets: tickets, look: look, mono: labels, titleFont: titles, reconnectWait: reconnectWait)
-        case let .local(workspace):
-            panel = FilesPanel(local: workspace, root: filesRoots[place.key], home: locals.home, look: look, mono: labels, titleFont: titles)
-        }
-        panel.onRoot = { [weak self] root in
-            self?.filesRoots[place.key] = root
-            self?.showBar()
-        }
-        panel.onUpOff = { [weak self] in self?.showBar() }
-        panel.onStart = { [weak self] project, name in await self?.startWorkspace(project, name) }
-        panel.pasteInTerminal = { [weak self, weak view] in
-            guard let self, let view, let tab = model.tabs.first(where: { self.tabViews[$0.id] === view }), let terminal = panes[tab.focused]?.terminal,
-                  terminal.link != nil else { return nil }
-            return { [weak self, weak terminal] text in
-                guard let terminal else { return }
-                terminal.paste(text: text)
-                self?.window?.makeFirstResponder(terminal)
-            }
-        }
-        panel.onDismiss = { [weak self] in self?.dismissFloatingFiles() }
-        panel.onDrop = { [weak self, weak view] request in
-            guard let self, let view, let tab = model.tabs.first(where: { self.tabViews[$0.id] === view }) else { return }
-            drops(of: tab.id).add(request)
-        }
-        panel.onDownload = { [weak self, weak view] paths in
-            guard let self, let view, let tab = model.tabs.first(where: { self.tabViews[$0.id] === view }), case let .runner(project, name) = place else { return }
-            drops(of: tab.id).download(DownloadRequest(project: project, workspace: name, paths: paths, folder: downloadsFolder))
-        }
-        panel.onShowInFinder = { [weak self] in self?.showInFinder($0) }
-        panel.onOpenFile = { [weak self, weak view] path, entry in
-            if let view { self?.openFile(path, entry, in: view) }
-        }
-        panel.isHidden = true
-        panel.edge.isHidden = true
-        panel.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-        view.addSubview(panel.shadowView)
-        view.addSubview(panel)
-        view.addSubview(panel.edge)
-        view.files = panel
-        return panel
+    /// The tab whose view holds `stage`.
+    func tab(of stage: FilesStage) -> Tab? {
+        model.tabs.first { tabViews[$0.id]?.stage === stage }
     }
 }
 
-/// Where a tab's files are: a workspace's on the runner, or a workspace of this Mac's folder.
-enum FilesPlace: Equatable {
-    case runner(project: String, name: String)
-    case local(LocalWorkspace)
-
-    var isLocal: Bool {
-        if case .local = self { true } else { false }
+/// Each tab's stage stands in its tab's view, placed by the workbench beside the tab's terminals or
+/// over them; its drops are said by the workbench's toasts (``showDrops()``).
+extension WorkbenchView: FilesStageHost {
+    var filesTickets: (any TicketSource)? {
+        signedIn().map { SignedInTickets(for: $0.handle, current: signedIn) }
     }
 
-    /// What it is remembered by on this Mac: the project and the workspace's name, or the folder,
-    /// which starts with "/" as no project's name does.
-    var key: String {
-        switch self {
-        case let .runner(project, name): "\(project)/\(name)"
-        case let .local(workspace): workspace.path
+    /// The focused terminal of the stage's tab, while it has a connection to paste over.
+    func pasteTarget(beside stage: FilesStage) -> (@MainActor (String) -> Void)? {
+        guard let tab = tab(of: stage), let terminal = panes[tab.focused]?.terminal, terminal.link != nil else { return nil }
+        return { [weak self, weak terminal] text in
+            guard let terminal else { return }
+            terminal.paste(text: text)
+            self?.window?.makeFirstResponder(terminal)
         }
     }
 
-    /// Whether a panel made for this place shows `other` as it is: the same workspace by the same
-    /// name, whether or not its folder is there now.
-    func shows(_ other: FilesPlace) -> Bool {
-        switch (self, other) {
-        case let (.local(made), .local(now)): made.path == now.path && made.name == now.name
-        default: self == other
-        }
+    func filesHeadChanged(in _: FilesStage) {
+        showBar()
+    }
+
+    func filesFollowingChanged(in _: FilesStage) {
+        connectFiles()
+    }
+
+    func filesRedraw(_: FilesStage) {
+        apply()
+    }
+
+    func filesSlid(in stage: FilesStage) {
+        if let tab = tab(of: stage) { layoutAgain(tab) }
+    }
+
+    /// The keys to the focused terminal, or the focused chat's field.
+    func filesGaveUpKeys(in _: FilesStage) {
+        if let terminal = focused { window?.makeFirstResponder(terminal.terminal) }
+        focusChat()
+    }
+
+    func filesDismissed(in _: FilesStage) {
+        dismissFloatingFiles()
     }
 }
 
@@ -334,7 +296,7 @@ extension WorkbenchView {
     }
 
     package var filesOnScreen: FilesShown? {
-        guard let tab = model.selectedTab, let panel = tabViews[tab.id]?.files, !panel.isHidden else { return nil }
+        guard let panel = model.selectedTab.flatMap({ tabViews[$0.id]?.stage.panel }), !panel.isHidden else { return nil }
         return FilesShown(
             edge: panel.edge, list: panel.list, scroll: panel.scroll, button: panel.line.button, words: panel.shownLine?.words, rows: panel.tree.rows, new: Set(panel.shownNew.map(\.key)),
             listingHeard: panel.listingHeard, changeHeard: panel.changeHeard, openedAt: panel.openedAt, admittedAt: panel.admittedAt, lastDrawn: TreeRowCell.lastDrawn, newDrawn: TreeRowCell.newDrawn,
@@ -348,7 +310,7 @@ extension WorkbenchView {
 /// answered; and what it reads back.
 extension WorkbenchView {
     private var shownFiles: FilesPanel? {
-        model.selectedTab.flatMap { tabViews[$0.id]?.files }.flatMap { $0.isHidden ? nil : $0 }
+        model.selectedTab.flatMap { tabViews[$0.id]?.stage.panel }.flatMap { $0.isHidden ? nil : $0 }
     }
 
     /// The row whose path under the root is `name`, else the first row named so: a name moved out

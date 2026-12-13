@@ -78,9 +78,8 @@ public final class WorkbenchView: NSView {
     /// The files panels' questions' titles, as every sheet's.
     let titles: TitleFont
     private(set) var tabViews: [TabID: TabView] = [:]
-    /// Each tab's drops and downloads, once it took one, and the toasts that say the selected
-    /// tab's (`toastsOf`), over the tab views and under the banner.
-    var tabDrops: [TabID: Drops] = [:]
+    /// The toasts that say the selected tab's drops and downloads (`toastsOf`), over the tab views
+    /// and under the banner.
     let toasts: ToastStack
     var toastsOf: TabID?
     /// The release of Sail staged to open next, said over every tab until the person closes it.
@@ -110,10 +109,7 @@ public final class WorkbenchView: NSView {
     override public var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
         didSet {
             bar.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-            for view in tabViews.values {
-                view.files?.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-                view.filePane?.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-            }
+            tabViews.values.forEach { $0.stage.userInterfaceLayoutDirection = userInterfaceLayoutDirection }
         }
     }
     private var shownSelected: TabID?
@@ -579,7 +575,7 @@ public final class WorkbenchView: NSView {
     /// stopped until asked; a terminal that is attached proves its connection (``TerminalPane/reconnect()``).
     func reached() {
         panes.values.forEach { $0.reconnect() }
-        tabViews.values.forEach { $0.files?.reconnect() }
+        tabViews.values.forEach { $0.stage.panel?.reconnect() }
     }
 
     func detachAll() {
@@ -628,11 +624,10 @@ public final class WorkbenchView: NSView {
         }
         endRenamesLeftBehind()
         for (id, view) in tabViews where !model.tabs.contains(where: { $0.id == id }) {
-            view.files?.close()
+            view.stage.end()
             view.removeFromSuperview()
             tabViews[id] = nil
         }
-        endDropsOfClosedTabs()
         model.tabs.forEach { _ = tabView($0.id) }
         prepareFiles()
         connectFiles()
@@ -704,10 +699,10 @@ public final class WorkbenchView: NSView {
         keepSoon()
     }
 
-    /// `view`'s tab laid out again and the bar said again, the keys left where they are: a file
-    /// pane's slide in ended.
-    func layoutAgain(_ view: TabView) {
-        guard let tab = model.tabs.first(where: { tabViews[$0.id] === view }) else { return }
+    /// `tab` laid out again and the bar said again, the keys left where they are: a file pane's
+    /// slide in ended.
+    func layoutAgain(_ tab: Tab) {
+        guard let view = tabViews[tab.id] else { return }
         layout(tab, in: view)
         showBar()
     }
@@ -731,7 +726,7 @@ public final class WorkbenchView: NSView {
     private func layout(_ tab: Tab, in view: TabView) {
         tabLayouts += 1
         if view.frame != roomFrame { view.frame = roomFrame }
-        let give = filePaneGive(of: tab, in: view, panelWidth: filesBesideWidth(of: tab, in: view)), held = view.fileSlide?.opening == true ? 0 : give
+        let give = filePaneGive(of: tab, in: view, panelWidth: filesBesideWidth(of: tab, in: view)), held = view.stage.slide?.opening == true ? 0 : give
         let room = placeFiles(of: tab, in: view, trailing: held)
         placeFilePane(of: tab, in: view, room: room, give: give, held: held)
         let frames = model.frames(of: tab.id, in: room, scale: scale)
@@ -753,7 +748,8 @@ public final class WorkbenchView: NSView {
 
     func tabView(_ id: TabID) -> TabView {
         if let view = tabViews[id] { return view }
-        let room = TabView(frame: roomFrame)
+        let room = TabView(frame: roomFrame, stage: FilesStage(host: self, look: look, mono: labels, titles: titles, defaults: defaults, home: locals.home, dividing: "the terminals and the file"))
+        room.stage.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         room.onDrag = { [weak self] path, position in self?.drag(path, to: position) }
         room.onDragEnded = { [weak self] in self?.keepSoon() }
         addSubview(room, positioned: .below, relativeTo: toasts)
@@ -885,7 +881,7 @@ public final class WorkbenchView: NSView {
 
     /// A click made a pane the first responder: the model follows at once, the drawing next turn.
     func focusClicked(_ id: PaneID) {
-        model.tab(holding: id).flatMap { tabViews[$0.id]?.filePane }?.keysTakenElsewhere()
+        model.tab(holding: id).flatMap { tabViews[$0.id]?.stage.pane }?.keysTakenElsewhere()
         guard model.focusedPane?.id != id else { return }
         model.focus(id)
         applySoon()
@@ -1157,9 +1153,9 @@ public final class WorkbenchView: NSView {
     /// Ends `tab`'s terminals, asking first when one may end a running program. Closing a tab
     /// chooses no tab: it is not selected first, so a rename open in another tab goes on.
     private func close(_ tab: Tab) {
-        guard tabViews[tab.id]?.filePane?.unsaved == true else { return closeTerminals(of: tab) }
-        askAboutFile(in: tab) { [weak self] in
-            self?.tabViews[tab.id]?.filePane?.finishClosing()
+        guard let stage = tabViews[tab.id]?.stage, stage.pane?.unsaved == true else { return closeTerminals(of: tab) }
+        stage.askToLeave { [weak self] in
+            self?.tabViews[tab.id]?.stage.pane?.finishClosing()
             self?.closeTerminals(of: tab)
         }
     }
@@ -1478,11 +1474,7 @@ public final class WorkbenchView: NSView {
         panes.values.forEach { $0.look = look }
         repaintChats()
         tabViews.values.forEach { $0.paint(look) }
-        tabViews.values.forEach { view in
-            view.files?.look = look
-            view.filePane?.look = look
-            view.fileDivider.look = look
-        }
+        tabViews.values.forEach { $0.stage.look = look }
         (window?.attachedSheet as? ConflictSheet)?.look = look
         signInSheet?.look = look
     }
@@ -1504,20 +1496,14 @@ extension WorkbenchView: NSMenuItemValidation {
 }
 
 final class TabView: NSView {
-    /// Its workspace's files panel, once shown.
-    var files: FilesPanel?
-    /// Its workspace's file pane, while a file is open, and the divider before it.
-    var filePane: FilePane?
-    let fileDivider = DividerLine()
-    /// Whether the file pane is in front where it takes the terminals' place (a narrow tab).
-    var filePaneInFront = true
-    /// The file pane's slide in or out, while it moves.
-    var fileSlide: FileSlide?
+    /// Its workspace's files: the panel once shown, the file pane while a file is open, and the
+    /// tab's drops and downloads, its views standing in this one.
+    let stage: FilesStage
 
-    override init(frame: NSRect) {
+    init(frame: NSRect, stage: FilesStage) {
+        self.stage = stage
         super.init(frame: frame)
-        fileDivider.isHidden = true
-        addSubview(fileDivider)
+        stage.stand(in: self)
     }
 
     @available(*, unavailable)

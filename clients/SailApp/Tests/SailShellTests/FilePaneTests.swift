@@ -48,7 +48,7 @@ import Testing
             #expect(await RunnerTabTests.until(10) { panel.list.numberOfRows == 2 }, "the tree never listed \(holder)")
         }
         #expect(panel.openFile(FileName(file)))
-        let pane = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane })
+        let pane = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane })
         return (door, shell, bench, panel, pane)
     }
 
@@ -71,7 +71,7 @@ import Testing
         #expect(pane.userInterfaceLayoutDirection == .rightToLeft, "the open file did not turn with the workbench")
         pane.onClose(false)
         #expect(panel.openFile(FileName(Self.path)))
-        let again = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane })
+        let again = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane })
         #expect(again !== pane && again.userInterfaceLayoutDirection == .rightToLeft, "a file opened right to left was made left to right")
         #expect(again.editor.userInterfaceLayoutDirection == .leftToRight, "the code turned right to left with the pane")
     }
@@ -308,13 +308,13 @@ import Testing
         #expect(abs(Double(inWindow(header.name).midY - root.midY)) < 1, "the file's name at \(inWindow(header.name)) is not level with the files head's \(root)")
         #expect(abs(Double(column.maxY - row.minY)) < 0.5, "the pane starts at \(column.maxY), not under the bar at \(row.minY)")
         let view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] }), line = try #require(bar.fileColumn?.line, "no divider line in the bar")
-        let divider = inWindow(view.fileDivider), drawn = Double(bar.convert(NSPoint(x: line, y: 0), to: nil).x)
+        let divider = inWindow(view.stage.divider), drawn = Double(bar.convert(NSPoint(x: line, y: 0), to: nil).x)
         #expect(drawn > Double(divider.minX) && drawn + 1 < Double(divider.maxX), "the bar's line at \(drawn) is not the divider's \(divider)")
         let inPane = Self.descendants(of: pane)
         #expect(!inPane.contains { ($0 as? NSTextField)?.stringValue == "tide.ts" } && !inPane.contains { ($0 as? SailButton)?.title == "Close" || $0 === header.close }, "a second header stands in the pane")
         #expect(Double(pane.scroll.frame.minY) == 0, "the text starts \(pane.scroll.frame.minY) pt into the pane")
         #expect(NSApp.sendAction(try #require(header.close.action), to: header.close.target, from: header.close), "Close reached nothing")
-        #expect(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane } == nil && header.superview == nil && bar.fileHeader == nil, "Close left the file or its header")
+        #expect(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane } == nil && header.superview == nil && bar.fileHeader == nil, "Close left the file or its header")
     }
 
     /// The bar's row narrowed: the session's line is cut first, at its end, whole on hover; then
@@ -364,22 +364,22 @@ import Testing
         defer { NotificationCenter.default.removeObserver(resized.observer) }
         let before = terminal.frame
         #expect(panel.openFile(FileName(file)))
-        let pane = try #require(view.filePane), slide = try #require(view.fileSlide, "no slide as the file opened")
+        let pane = try #require(view.stage.pane), slide = try #require(view.stage.slide, "no slide as the file opened")
         bench.layoutSubtreeIfNeeded()
         #expect(slide.opening && slide.moving && pane.header.layer?.animation(forKey: "slide") != nil && pane.layer?.mask != nil, "the pane does not slide in")
-        #expect(terminal.frame == before && resized.count() == 0 && view.fileDivider.isHidden, "the terminal moved during the slide: \(terminal.frame), \(resized.count()) changes")
-        #expect(Double(pane.frame.maxX) <= view.files.map { Double($0.frame.minX) } ?? .infinity && pane.frame.minX > before.minX && bench.window?.firstResponder === pane.editor, "the pane at \(pane.frame) is not at its place with the keys")
+        #expect(terminal.frame == before && resized.count() == 0 && view.stage.divider.isHidden, "the terminal moved during the slide: \(terminal.frame), \(resized.count()) changes")
+        #expect(Double(pane.frame.maxX) <= view.stage.panel.map { Double($0.frame.minX) } ?? .infinity && pane.frame.minX > before.minX && bench.window?.firstResponder === pane.editor, "the pane at \(pane.frame) is not at its place with the keys")
         slide.finish()
         bench.layoutSubtreeIfNeeded()
-        #expect(view.fileSlide == nil && pane.layer?.animation(forKey: "slide") == nil && pane.layer?.mask == nil && !view.fileDivider.isHidden, "the slide did not end")
+        #expect(view.stage.slide == nil && pane.layer?.animation(forKey: "slide") == nil && pane.layer?.mask == nil && !view.stage.divider.isHidden, "the slide did not end")
         #expect(resized.count() == 1 && terminal.frame.maxX <= pane.frame.minX, "the terminal was laid out \(resized.count()) times, at \(terminal.frame)")
         #expect(bench.filePaneShown?.sliding == false && bench.bar.fileHeader === pane.header && bench.window?.firstResponder === pane.editor, "the slide's end moved the keys")
         pane.closePressed()
-        let out = try #require(view.fileSlide, "no slide as the file closed")
-        #expect(!out.opening && out.moving && view.filePane === pane && bench.window?.firstResponder === terminal.terminal && resized.count() == 1 && view.fileDivider.isHidden, "the close did not slide with the keys in the terminal and its divider gone")
+        let out = try #require(view.stage.slide, "no slide as the file closed")
+        #expect(!out.opening && out.moving && view.stage.pane === pane && bench.window?.firstResponder === terminal.terminal && resized.count() == 1 && view.stage.divider.isHidden, "the close did not slide with the keys in the terminal and its divider gone")
         out.finish()
         bench.layoutSubtreeIfNeeded()
-        #expect(view.filePane == nil && pane.superview == nil && bench.bar.fileHeader == nil && resized.count() == 2 && terminal.frame.width == before.width, "the close ended at \(terminal.frame) after \(resized.count()) layouts")
+        #expect(view.stage.pane == nil && pane.superview == nil && bench.bar.fileHeader == nil && resized.count() == 2 && terminal.frame.width == before.width, "the close ended at \(terminal.frame) after \(resized.count()) layouts")
     }
 
     /// A second open, or a close, during a slide puts it at its end at once and lands cleanly: one
@@ -391,18 +391,18 @@ import Testing
         let (bench, panel, view, file) = try await Self.slideReady(motion: true)
         let other = FilesPanelTests.root + "/b.ts"
         #expect(panel.openFile(FileName(file)))
-        let first = try #require(view.filePane), opening = try #require(view.fileSlide)
+        let first = try #require(view.stage.pane), opening = try #require(view.stage.slide)
         #expect(panel.openFile(FileName(other)))
-        let second = try #require(view.filePane)
-        #expect(second !== first && first.superview == nil && !opening.moving && view.fileSlide == nil, "the second open did not land")
+        let second = try #require(view.stage.pane)
+        #expect(second !== first && first.superview == nil && !opening.moving && view.stage.slide == nil, "the second open did not land")
         #expect(view.subviews.filter { $0 is FilePane } == [second] && bench.bar.fileHeader === second.header && first.layer?.animation(forKey: "slide") == nil, "a half-open pane stayed")
         second.closePressed()
-        #expect(view.fileSlide?.opening == false && view.filePane === second, "the close during the slide did not slide out")
+        #expect(view.stage.slide?.opening == false && view.stage.pane === second, "the close during the slide did not slide out")
         #expect(panel.openFile(FileName(other)))
-        let third = try #require(view.filePane)
-        view.fileSlide?.finish()
+        let third = try #require(view.stage.pane)
+        view.stage.slide?.finish()
         bench.layoutSubtreeIfNeeded()
-        #expect(third !== second && second.superview == nil && view.subviews.filter { $0 is FilePane } == [third] && !third.isHidden && view.fileSlide == nil, "opening during the close left \(view.subviews.filter { $0 is FilePane })")
+        #expect(third !== second && second.superview == nil && view.subviews.filter { $0 is FilePane } == [third] && !third.isHidden && view.stage.slide == nil, "opening during the close left \(view.subviews.filter { $0 is FilePane })")
         #expect(third.layer?.animation(forKey: "slide") == nil && third.layer?.mask == nil && bench.bar.fileHeader === third.header && bench.window?.firstResponder === third.editor)
     }
 
@@ -415,20 +415,20 @@ import Testing
         let (bench, panel, view, file) = try await Self.slideReady(motion: true)
         let terminal = try #require(bench.focused)
         #expect(panel.openFile(FileName(file)))
-        view.fileSlide?.finish()
+        view.stage.slide?.finish()
         bench.layoutSubtreeIfNeeded()
-        let first = try #require(view.filePane), before = terminal.frame, place = first.frame
+        let first = try #require(view.stage.pane), before = terminal.frame, place = first.frame
         let resized = Self.frameChanges(of: terminal.terminal), paneResized = Self.frameChanges(of: terminal)
         defer {
             NotificationCenter.default.removeObserver(resized.observer)
             NotificationCenter.default.removeObserver(paneResized.observer)
         }
         #expect(panel.openFile(FileName(FilesPanelTests.root + "/b.ts")))
-        let second = try #require(view.filePane)
-        #expect(second !== first && first.superview == nil && view.fileSlide == nil && second.layer?.animation(forKey: "slide") == nil && second.layer?.mask == nil, "the file that took the place slid")
+        let second = try #require(view.stage.pane)
+        #expect(second !== first && first.superview == nil && view.stage.slide == nil && second.layer?.animation(forKey: "slide") == nil && second.layer?.mask == nil, "the file that took the place slid")
         bench.layoutSubtreeIfNeeded()
         #expect(resized.count() == 0 && paneResized.count() == 0 && terminal.frame == before, "the terminal was laid out \(resized.count()) and \(paneResized.count()) times, from \(before) to \(terminal.frame)")
-        #expect(second.frame == place && !view.fileDivider.isHidden && bench.bar.fileHeader === second.header && bench.window?.firstResponder === second.editor, "the new file at \(second.frame) is not where the old stood at \(place), with the keys")
+        #expect(second.frame == place && !view.stage.divider.isHidden && bench.bar.fileHeader === second.header && bench.window?.firstResponder === second.editor, "the new file at \(second.frame) is not where the old stood at \(place), with the keys")
     }
 
     /// The window resized while a file slides in: the terminal keeps the whole room, at its new
@@ -439,14 +439,14 @@ import Testing
         let (bench, panel, view, file) = try await Self.slideReady(motion: true)
         let terminal = try #require(bench.focused), before = terminal.frame
         #expect(panel.openFile(FileName(file)))
-        let pane = try #require(view.filePane), slide = try #require(view.fileSlide)
+        let pane = try #require(view.stage.pane), slide = try #require(view.stage.slide)
         bench.setFrameSize(NSSize(width: 1300, height: 600))
         bench.layoutSubtreeIfNeeded()
-        let tree = try #require(view.files).frame
-        #expect(view.fileSlide === slide && slide.moving && terminal.frame.width > before.width && pane.frame.minX < terminal.frame.maxX && pane.frame.maxX <= tree.minX && view.fileDivider.isHidden, "resized mid-slide the terminal is at \(terminal.frame), the pane at \(pane.frame), the tree at \(tree)")
+        let tree = try #require(view.stage.panel).frame
+        #expect(view.stage.slide === slide && slide.moving && terminal.frame.width > before.width && pane.frame.minX < terminal.frame.maxX && pane.frame.maxX <= tree.minX && view.stage.divider.isHidden, "resized mid-slide the terminal is at \(terminal.frame), the pane at \(pane.frame), the tree at \(tree)")
         slide.finish()
         bench.layoutSubtreeIfNeeded()
-        #expect(view.fileSlide == nil && terminal.frame.maxX <= pane.frame.minX && pane.frame.maxX <= tree.minX && !view.fileDivider.isHidden, "the slide ended with the terminal at \(terminal.frame), the pane at \(pane.frame)")
+        #expect(view.stage.slide == nil && terminal.frame.maxX <= pane.frame.minX && pane.frame.maxX <= tree.minX && !view.stage.divider.isHidden, "the slide ended with the terminal at \(terminal.frame), the pane at \(pane.frame)")
     }
 
     /// A tab that goes while its file slides in takes the slide with it: its end finds no tab and
@@ -457,12 +457,12 @@ import Testing
         let (bench, panel, view, file) = try await Self.slideReady(motion: true)
         let terminal = try #require(bench.focused)
         #expect(panel.openFile(FileName(file)))
-        let pane = try #require(view.filePane), slide = try #require(view.fileSlide)
+        let pane = try #require(view.stage.pane), slide = try #require(view.stage.slide)
         bench.change { _ = $0.close(terminal.id) }
         #expect(view.superview == nil && bench.model.tabs.isEmpty, "the tab stayed")
         let layouts = bench.tabLayouts
         slide.finish()
-        #expect(view.fileSlide == nil && !slide.moving && pane.layer?.animation(forKey: "slide") == nil && pane.layer?.mask == nil && bench.tabLayouts == layouts, "the slide outlived its tab")
+        #expect(view.stage.slide == nil && !slide.moving && pane.layer?.animation(forKey: "slide") == nil && pane.layer?.mask == nil && bench.tabLayouts == layouts, "the slide outlived its tab")
     }
 
     /// Beside a chat, a file closed gives the chat's field the keys at once, as a terminal has
@@ -484,11 +484,11 @@ import Testing
         try #require(await RunnerTabTests.until(10) { panel.list.numberOfRows == 2 }, "the tree never listed its root")
         let view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] })
         #expect(panel.openFile(FileName(FilesPanelTests.root + "/a.ts")))
-        let pane = try #require(view.filePane)
-        view.fileSlide?.finish()
+        let pane = try #require(view.stage.pane)
+        view.stage.slide?.finish()
         #expect(window.firstResponder === pane.editor && !chat.holdsKeys, "the open file does not hold the keys")
         pane.closePressed()
-        #expect(view.fileSlide?.opening == false && view.filePane === pane, "the close did not slide")
+        #expect(view.stage.slide?.opening == false && view.stage.pane === pane, "the close did not slide")
         #expect(chat.holdsKeys && bench.filePaneHoldingKeys == nil, "the keys stayed in the closing file: \(String(describing: window.firstResponder))")
     }
 
@@ -502,16 +502,16 @@ import Testing
         let resized = Self.frameChanges(of: terminal.terminal)
         defer { NotificationCenter.default.removeObserver(resized.observer) }
         #expect(panel.openFile(FileName(file)))
-        let pane = try #require(view.filePane)
+        let pane = try #require(view.stage.pane)
         bench.layoutSubtreeIfNeeded()
-        #expect(view.fileSlide == nil && pane.layer?.animation(forKey: "slide") == nil && !view.fileDivider.isHidden && resized.count() == 1, "the file slid in under Reduce Motion")
+        #expect(view.stage.slide == nil && pane.layer?.animation(forKey: "slide") == nil && !view.stage.divider.isHidden && resized.count() == 1, "the file slid in under Reduce Motion")
         pane.closePressed()
         bench.layoutSubtreeIfNeeded()
-        #expect(view.fileSlide == nil && view.filePane == nil && resized.count() == 2, "the file slid out under Reduce Motion")
+        #expect(view.stage.slide == nil && view.stage.pane == nil && resized.count() == 2, "the file slid out under Reduce Motion")
         Motion.shared.reduced = false
         bench.windowSeen = { _ in false }
         #expect(panel.openFile(FileName(file)))
-        #expect(view.fileSlide == nil && view.filePane != nil, "the file slid in a window no one sees")
+        #expect(view.stage.slide == nil && view.stage.pane != nil, "the file slid in a window no one sees")
     }
 
     /// A workbench with two files to open, its window taken as seen and motion as `motion` says:
@@ -920,7 +920,7 @@ import Testing
         pane.editor.undoManager?.redo()
         bench.closeTab(nil)
         #expect(window.attachedSheet != nil, "the tab closed over redone, unsaved text without asking")
-        #expect(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane } === pane)
+        #expect(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane } === pane)
         window.attachedSheet.map { window.endSheet($0, returnCode: .alertThirdButtonReturn) }
     }
 
@@ -978,7 +978,7 @@ import Testing
         let terminal = try #require(bench.focused)
         #expect(await RunnerTabTests.until(10) { terminal.status.says == nil }, "the terminal never attached: \(terminal.status.says ?? "")")
         bench.openTerminalPath(in: "src/App.java:42: error: ';' expected", at: 3, from: terminal)
-        let pane = { bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane } }
+        let pane = { bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane } }
         #expect(await RunnerTabTests.until(10) { pane()?.editor.isEditable == true }, "the file never opened")
         var opened = try #require(pane())
         bench.layoutSubtreeIfNeeded()
@@ -992,7 +992,7 @@ import Testing
         opened.editor.setSelectedRange(NSRange(location: 0, length: 0))
         #expect(opened.caretLine == 1)
         #expect(!bench.filesPanelShown, "the files panel was shown")
-        let panel = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.files })
+        let panel = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.panel })
         func entry(_ name: String) -> FileEntry {
             FileEntry(name: FileName(Array(name.utf8)), kind: .known(.file), target: .known(.none), size: 0, mtimeNanos: 0, mode: 0o100644)
         }
@@ -1329,7 +1329,7 @@ import Testing
         pane.header.mode.step(1)
         pane.onClose(false)
         #expect(panel.openFile(FileName(FilesPanelTests.root + "/README.md")))
-        let again = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane })
+        let again = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane })
         #expect(again !== pane && again.mode == .raw && again.header.mode.chosen == .raw, "the next Markdown file did not open in Raw")
     }
 
@@ -1378,7 +1378,7 @@ import Testing
         }
         try #require(bitmap != nil)
         #expect(bench.closeFile())
-        #expect(await RunnerTabTests.until(10) { bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane } == nil && bitmap == nil }, "the decoded image outlived its closed tab")
+        #expect(await RunnerTabTests.until(10) { bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane } == nil && bitmap == nil }, "the decoded image outlived its closed tab")
     }
 
     /// A workspace on this Mac opens an image as a runner's does.
@@ -1395,7 +1395,7 @@ import Testing
         let panel = try #require(FilesPanelTests.panel(bench))
         try #require(await RunnerTabTests.until(10) { panel.tree.folders[panel.tree.root]?.entries.contains { $0.name == "chart.png" } == true }, "the folder was not listed")
         #expect(panel.openFile(FileName(file)))
-        let pane = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane })
+        let pane = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane })
         #expect(await RunnerTabTests.until(10) { pane.factsWords == "PNG · 300 × 100 · \(OpenFile.amount(Int64(bytes.count)))" && pane.image.isDrawn }, "the pane says \(pane.factsWords ?? pane.sentenceWords ?? "nothing")")
         let wide = try Self.image(64, 48, as: .jpeg)
         try Data(wide).write(to: URL(filePath: file), options: .atomic)
@@ -1439,7 +1439,7 @@ import Testing
         let terminals = bench.model.panes.count
         bench.window?.makeFirstResponder(pane.editor)
         bench.closePane(nil)
-        #expect(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane } == nil && panel.filePane == nil, "the file did not close")
+        #expect(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane } == nil && panel.filePane == nil, "the file did not close")
         #expect(bench.model.panes.count == terminals, "a terminal closed")
     }
 
@@ -1461,7 +1461,7 @@ import Testing
         let terminals = bench.model.panes.count
         #expect(await RunnerTabTests.until(2) { bench.filePaneHoldingKeys === pane })
         bench.closePane(nil)
-        #expect(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane } == nil && bench.model.panes.count == terminals, "⌘W with the keys last in the file closed a terminal or left the file")
+        #expect(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane } == nil && bench.model.panes.count == terminals, "⌘W with the keys last in the file closed a terminal or left the file")
     }
 
     /// Hiding the files panel leaves the file open, connected; a zoomed terminal hides the pane
@@ -1513,7 +1513,7 @@ import Testing
         bench.layoutSubtreeIfNeeded()
         #expect(pane.isHidden && bench.window?.firstResponder === terminal.terminal && pane.editor.string == "one\n", "the terminal was not given back its place")
         let view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] })
-        bench.focusFilePane(in: view)
+        view.stage.focusPane()
         bench.layoutSubtreeIfNeeded()
         #expect(!pane.isHidden && pane.covering, "Show Terminal is not offered where the pane covers the terminals")
         pane.onShowTerminal()

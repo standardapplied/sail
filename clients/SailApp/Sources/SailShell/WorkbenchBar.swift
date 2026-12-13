@@ -366,25 +366,25 @@ extension WorkbenchView {
         if bar.workspace.isHidden || model.focusedPane?.id != workspacesPane { barPicker.close() }
         bar.showFiles(filesCommand, shown: filesPanelShown)
         let view = filesPanelShown ? tabViews[tab.id] : nil
-        if let files = view?.files {
+        if let files = view?.stage.panel {
             bar.folder = files.tree.rootName
             bar.up.isEnabled = files.upOff == nil
             bar.up.why = files.upOff
         }
-        bar.panel = view.flatMap { $0.files == nil ? nil : filesSpan(in: $0).width }
+        bar.panel = view.flatMap { $0.stage.panel == nil ? nil : filesSpan(in: $0).width }
         showFileHeader(of: tabViews[tab.id])
     }
 
     /// The selected tab's open file's header in the bar over its pane's column, while the pane
     /// shows; its divider's line drawn up through the bar while it stands beside the terminals.
     private func showFileHeader(of view: TabView?) {
-        guard let view, let pane = view.filePane, !pane.isHidden else {
+        guard let view, let pane = view.stage.pane, !pane.isHidden else {
             bar.fileHeader = nil
             bar.fileColumn = nil
             return
         }
         let column = bar.convert(pane.frame, from: view)
-        let line = view.fileDivider.isHidden ? nil : Double(bar.convert(view.fileDivider.frame, from: view).midX) - 0.5
+        let divider = view.stage.divider, line = divider.isHidden ? nil : Double(bar.convert(divider.frame, from: view).midX) - 0.5
         bar.fileHeader = pane.header
         bar.fileColumn = WorkbenchBar.FileColumn(minX: Double(column.minX), maxX: Double(column.maxX), line: line)
     }
@@ -411,7 +411,7 @@ extension WorkbenchView {
     package var barShown: BarShown {
         layoutSubtreeIfNeeded()
         let files = bar.files, view = model.selectedTab.flatMap { tabViews[$0.id] }
-        let panel = view?.files.flatMap { $0.isHidden ? nil : Double($0.frame.width) }
+        let panel = view?.stage.panel.flatMap { $0.isHidden ? nil : Double($0.frame.width) }
         return BarShown(
             up: bar.up, folder: bar.folder, files: files, more: bar.more, words: files.why ?? files.title, held: files.held, hidden: bar.isHidden, bounds: bar.bounds,
             parts: [bar.place, bar.up, files, bar.more].filter { !$0.isHidden }.map { $0.alignmentRect(forFrame: $0.frame) }, panel: bar.panel, panelBelow: panel,

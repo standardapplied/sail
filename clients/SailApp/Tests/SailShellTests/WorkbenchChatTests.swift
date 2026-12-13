@@ -174,7 +174,7 @@ import Testing
         bench.toasts.settle()
         #expect(bench.toasts.subviews.isEmpty && chat.draws == draws, "the toast closed, the chat drew \(chat.draws - draws) times")
         still("a failed drop's toast gone")
-        bench.drops(of: tab.id).download(DownloadRequest(project: "harbor", workspace: "dock", paths: [FileName(notes)], folder: folder.path))
+        try #require(bench.drops(of: tab.id)).download(DownloadRequest(project: "harbor", workspace: "dock", paths: [FileName(notes)], folder: folder.path))
         try #require(await RunnerTabTests.until(10) { bench.said?.action == FilesPanel.showInFinder }, "said: \(bench.said?.words ?? "nothing")")
         still("a download's toast come")
         await waits.end(said)

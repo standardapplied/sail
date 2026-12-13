@@ -401,7 +401,7 @@ import Testing
     /// toast that stays longest.
     static func failedDrop(in bench: WorkbenchView) async throws {
         let tab = try #require(bench.model.selectedTab)
-        bench.drops(of: tab.id).add(DropRequest(project: "harbor", workspace: "dock", folder: FileName(Self.root), place: "dock", sources: ["/nowhere/gone-\(UUID()).txt"]))
+        try #require(bench.drops(of: tab.id)).add(DropRequest(project: "harbor", workspace: "dock", folder: FileName(Self.root), place: "dock", sources: ["/nowhere/gone-\(UUID()).txt"]))
         try #require(await RunnerTabTests.until(10) { bench.said?.state == .failed }, "said: \(bench.said?.words ?? "nothing")")
     }
 
@@ -411,7 +411,7 @@ import Testing
     @Test func anOpenFileAndTheTreeStandWholeUnderAToast() async throws {
         let (door, shell, bench, panel, pane) = try await FilePaneTests.opened(Array("let tide = 1\n".utf8))
         let view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] })
-        view.fileSlide?.finish()
+        view.stage.slide?.finish()
         try #require(await RunnerTabTests.until(10) { pane.editor.isEditable }, "the file never came whole")
         bench.layoutSubtreeIfNeeded()
         let whole = pane.frame, beside = panel.frame
@@ -446,8 +446,8 @@ import Testing
         let id = bench.model.newTab(session: "uday-dock-2", place: .workspace(project: "harbor", name: "dock"))
         bench.makeView(try #require(bench.model.panes[id]), start: .attach, points: 15)
         bench.apply()
-        #expect(bench.model.selectedTab?.id != first.id && bench.tabDrops[first.id]?.jobs.isEmpty == true)
-        try #require(await RunnerTabTests.until(10) { bench.tabDrops[first.id]?.jobs.last?.said.kind == .failed(again: true) }, "the drop never failed: \(door.dropped)")
+        #expect(bench.model.selectedTab?.id != first.id && bench.tabViews[first.id]?.stage.drops?.jobs.isEmpty == true)
+        try #require(await RunnerTabTests.until(10) { bench.tabViews[first.id]?.stage.drops?.jobs.last?.said.kind == .failed(again: true) }, "the drop never failed: \(door.dropped)")
         #expect(bench.toasts.items.isEmpty, "another tab says this tab's failure: \(bench.said?.words ?? "")")
         bench.model.select(first.id)
         bench.apply()
@@ -459,7 +459,7 @@ import Testing
     /// something changed, so it ends with the change and no time is counted. A test cancelled
     /// meanwhile, by its limit, stops waiting and fails naming the `change` that never came.
     static func jobs(of bench: WorkbenchView, until change: String, _ holds: @escaping @MainActor () -> Bool) async throws {
-        let drops = bench.drops(of: try #require(bench.model.selected)), shown = drops.onChange, came = Gate()
+        let tab = try #require(bench.model.selected), drops = try #require(bench.drops(of: tab)), shown = drops.onChange, came = Gate()
         defer { drops.onChange = shown }
         drops.onChange = {
             shown()
@@ -582,7 +582,7 @@ import Testing
         panel.rowActions(notes).first { $0.title == "Download" }?.run()
         try #require(await RunnerTabTests.until(10) { asked.withLock { $0 } }, "the download never asked for its bytes")
         shell.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
-        #expect(bench.tabDrops.isEmpty)
+        #expect(bench.tabViews.values.allSatisfy { $0.stage.drops == nil })
         goOn.signal()
         try #require(await RunnerTabTests.until(10) { door.filesConnections <= 1 }, "the download's connection stayed open")
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
@@ -614,7 +614,7 @@ import Testing
         #expect(bench.said?.action == "Stop" && bench.toasts.toasts.first?.layer?.animationKeys() == nil, "a tab's toast came back with motion, or not at all")
         bench.model.close(pane)
         bench.apply()
-        #expect(bench.tabDrops[first.id] == nil && bench.toasts.items.isEmpty)
+        #expect(bench.tabViews[first.id] == nil && bench.toasts.items.isEmpty)
         paused.go()
         #expect(await RunnerTabTests.until(10) { door.dropped.last == "cancel" }, "the closed tab's drop ran on: \(door.dropped.suffix(3))")
         _ = shell

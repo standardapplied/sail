@@ -8,30 +8,31 @@ import SailTerminal
 import SailTerminalWire
 import SailWorkbench
 
-/// A tab's drops and downloads (``Drops``, one per tab), each a job said by one toast, and the one
-/// stack of toasts (``ToastStack``) that says the selected tab's, laid over the tab's room and
-/// standing its toasts in the room's bottom trailing corner: over the files panel's foot while it
-/// is open, over the pane's corner while it is closed. It floats: nothing under it is framed,
-/// laid out or drawn again as a toast comes, changes or goes. A tab's jobs run on whichever tab is
-/// selected and are shown when theirs is, and end with the tab. A drop into a terminal's session
-/// is typed at that terminal's prompt once it landed.
+/// A tab's drops and downloads (``Drops``, its stage's: ``FilesStage/drops``), each a job said by
+/// one toast, and the one stack of toasts (``ToastStack``) that says the selected tab's, laid over
+/// the tab's room and standing its toasts in the room's bottom trailing corner: over the files
+/// panel's foot while it is open, over the pane's corner while it is closed. It floats: nothing
+/// under it is framed, laid out or drawn again as a toast comes, changes or goes. A tab's jobs run
+/// on whichever tab is selected and are shown when theirs is, and end with the tab. A drop into a
+/// terminal's session is typed at that terminal's prompt once it landed.
 extension WorkbenchView {
-    func drops(of tab: TabID) -> Drops {
-        if let made = tabDrops[tab] { return made }
-        let made = Drops(quiet: .seconds(Look.Timing.dropQuiet), start: { [weak self] in FileDrop($0, door: Self.filesDoor(self), on: .mac) }, fetch: { [weak self] in FileDownload($0, door: Self.filesDoor(self), on: .mac) }, sleep: dropWait)
-        made.onChange = { [weak self] in self?.showDrops() }
-        made.onLanded = { [weak self] request, names in
-            guard let paths = request.typed(names) else { return }
-            self?.panes.values.first { $0.holds(request) }?.type(paths)
-        }
-        tabDrops[tab] = made
-        return made
+    /// The drops of tab `tab`, made at the first ask; none while it has no view.
+    func drops(of tab: TabID) -> Drops? {
+        tabViews[tab]?.stage.dropsMade()
+    }
+
+    func dropsChanged(in _: FilesStage) {
+        showDrops()
+    }
+
+    func drop(_ request: DropRequest, landedAs names: [FileName], in _: FilesStage) {
+        guard let paths = request.typed(names) else { return }
+        panes.values.first { $0.holds(request) }?.type(paths)
     }
 
     /// The runner's door as whoever is signed in to `bench` at each ticket; no one, it admits none.
     static func filesDoor(_ bench: WorkbenchView?) -> Door {
-        let tickets: (any TicketSource)? = bench.flatMap { bench in bench.signedIn().map { SignedInTickets(for: $0.handle, current: bench.signedIn) } }
-        return .runner(tickets ?? FilesPanel.Unsigned())
+        FilesStage.door(bench?.filesTickets)
     }
 
     /// What a chat's box holds to send (``ChatAttachments``): each chip its own drop into the chat's
@@ -57,21 +58,12 @@ extension WorkbenchView {
 
     /// The drops of the tab that holds pane `id` now, where its uploads run and are said.
     func drops(holding id: PaneID) -> Drops? {
-        model.tab(holding: id).map { drops(of: $0.id) }
-    }
-
-    /// The drops of every tab that is gone are ended.
-    func endDropsOfClosedTabs() {
-        for (id, drops) in tabDrops where !model.tabs.contains(where: { $0.id == id }) {
-            drops.end()
-            tabDrops[id] = nil
-        }
+        model.tab(holding: id).flatMap { drops(of: $0.id) }
     }
 
     /// The app quits: the drops of every tab are ended.
     func endDrops() {
-        tabDrops.values.forEach { $0.end() }
-        tabDrops = [:]
+        tabViews.values.forEach { $0.stage.endDrops() }
     }
 
     /// The stack over the selected tab's room shows that tab's jobs now; another tab's come with
@@ -82,7 +74,7 @@ extension WorkbenchView {
         let tab = model.selected, other = tab != toastsOf
         toastsOf = tab
         if other { toasts.show([], atOnce: true) }
-        let jobs = (tab.flatMap { tabDrops[$0]?.jobs } ?? []).map { ToastStack.Item(id: $0.id, says: Self.says($0.said)) }
+        let jobs = (tab.flatMap { tabViews[$0]?.stage.drops?.jobs } ?? []).map { ToastStack.Item(id: $0.id, says: Self.says($0.said)) }
         toasts.show(updateReady.map { [ToastStack.Item(id: Self.updateToast, says: Self.ready($0))] + jobs } ?? jobs, atOnce: other)
     }
 
@@ -106,7 +98,7 @@ extension WorkbenchView {
     /// The action of the toast of the selected tab's job `id`: Stop while it runs, Show in Finder
     /// once a download is here, Try Again once it failed.
     func dropActed(_ id: Int) {
-        guard let drops = model.selected.flatMap({ tabDrops[$0] }), let job = drops.jobs.first(where: { $0.id == id }) else { return }
+        guard let drops = model.selected.flatMap({ tabViews[$0]?.stage.drops }), let job = drops.jobs.first(where: { $0.id == id }) else { return }
         switch job.said.kind {
         case .copying: drops.stop(id)
         case let .downloaded(paths): showInFinder(paths)
@@ -117,7 +109,7 @@ extension WorkbenchView {
 
     /// The toast of the selected tab's job `id` was closed, or its result's time is up.
     func dropClosed(_ id: Int) {
-        model.selected.flatMap { tabDrops[$0] }?.close(id)
+        model.selected.flatMap { tabViews[$0]?.stage.drops }?.close(id)
     }
 
     // MARK: What the drive reads
@@ -169,7 +161,7 @@ extension WorkbenchView {
         guard let tab = model.selectedTab, let view = tabViews[tab.id] else { return [] }
         layoutSubtreeIfNeeded()
         let leaves = tab.layout.leaves.flatMap { id in [panes[id]?.frame, chats[id]?.frame, chats[id]?.rows.frame, chats[id]?.composer.frame] }
-        return ([view.frame] + leaves + [view.filePane?.frame, view.files?.frame]).compactMap(\.self)
+        return ([view.frame] + leaves + [view.stage.pane?.frame, view.stage.panel?.frame]).compactMap(\.self)
     }
 
     /// The button titled `title` of the newest toast that shows one: its action, or Close.

@@ -1036,7 +1036,7 @@ import Testing
         var sent: [Frame] = []
         panel.onSent = { sent += $0 }
         #expect(panel.openFile(FileName(file)))
-        let pane = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane })
+        let pane = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane })
         pane.go(toLine: 1)
         try #require(await RunnerTabTests.until(10) { pane.editor.string == "# notes\n" && pane.lineNumbers.at == 1 }, "the file was not read whole: \(pane.editor.string)")
         shell.window.makeFirstResponder(pane.editor)
@@ -1068,7 +1068,7 @@ import Testing
         let panel = try #require(FilesPanelTests.panel(bench))
         try #require(await RunnerTabTests.until(10) { panel.tree.folders[panel.tree.root]?.entries.contains { $0.name == "big.log" } == true }, "the folder was not listed")
         #expect(panel.openFile(FileName(file)))
-        let pane = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane })
+        let pane = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane })
         try #require(pane.editor.string.utf8.count < 3_600_000, "read whole at once")
         #expect(pane.editor.tryToPerform(#selector(FilePane.saveDocument(_:)), with: nil))
         #expect(pane.noteWords == "big.log is still loading. Nothing was saved.", "⌘S said \(pane.statusWords) \(pane.noteWords ?? "")")

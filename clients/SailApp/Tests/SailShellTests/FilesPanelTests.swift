@@ -85,7 +85,7 @@ final class AskedSource: FilesSource {
     }
 
     static func panel(_ bench: WorkbenchView) -> FilesPanel? {
-        bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.files }
+        bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.panel }
     }
 
     static func command(_ shell: ShellApp) -> (title: String, enabled: Bool, reason: String?) {
@@ -880,9 +880,9 @@ final class AskedSource: FilesSource {
             let start = Double(rtl ? panel.frame.maxX : panel.frame.minX)
             #expect(near(Double(edge.frame.midX), start) && !edge.isHidden, "\(direction): the strip \(edge.frame) is not over the panel's inner edge at \(start)")
             let view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] })
-            bench.showFile(FileName(Self.root + "/README.md"), Self.file("README.md"), in: view)
+            view.stage.showFile(FileName(Self.root + "/README.md"), Self.file("README.md"))
             bench.layoutSubtreeIfNeeded()
-            let file = try #require(view.filePane)
+            let file = try #require(view.stage.pane)
             #expect(!file.isHidden && near(Double(rtl ? file.frame.minX : file.frame.maxX), Double(edge.frame.midX)), "\(direction): the open file \(file.frame) does not end at the panel's edge \(edge.frame)")
             let over = try pointed()
             #expect(over === edge, "\(direction): with a file open the pointer on the panel's edge is over \(over.map { String(describing: type(of: $0)) } ?? "nothing")")
