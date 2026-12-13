@@ -556,16 +556,41 @@ class MessagingLimitsTest {
         taskThreadMap.get("task"));
     assertEquals(false, encodedThread.containsKey("task"));
 
-    var position = new PageToken.BoardPosition(2L, 1_765_000_000_123L, codexThreadId);
-    var encodedPosition = PageToken.encodeBoard(position);
+    var position = new PageToken.Position(2L, 1_765_000_000_123L, codexThreadId);
+    var encodedPosition = PageToken.encodePosition(PageToken.Scope.BOARD, position);
     assertEquals(
         "2.1765000000123." + codexThreadId,
         new String(Base64.getUrlDecoder().decode(encodedPosition), StandardCharsets.US_ASCII));
-    assertEquals(position, PageToken.decodeBoard(encodedPosition));
+    assertEquals(position, PageToken.decodePosition(PageToken.Scope.BOARD, encodedPosition));
     assertEquals(
-        new PageToken.BoardPosition(0L, 0L, codexThreadId),
-        PageToken.decodeBoard(
-            PageToken.encodeBoard(new PageToken.BoardPosition(0L, 0L, codexThreadId))));
+        new PageToken.Position(0L, 0L, codexThreadId),
+        PageToken.decodePosition(
+            PageToken.Scope.BOARD,
+            PageToken.encodePosition(
+                PageToken.Scope.BOARD, new PageToken.Position(0L, 0L, codexThreadId))));
+    var inboxPosition = new PageToken.Position(1L, 1_765_000_000_123L, codexThreadId);
+    var inboxToken = PageToken.encodePosition(PageToken.Scope.INBOX, inboxPosition);
+    assertEquals(
+        "inbox.1.1765000000123." + codexThreadId,
+        new String(Base64.getUrlDecoder().decode(inboxToken), StandardCharsets.US_ASCII));
+    assertEquals(inboxPosition, PageToken.decodePosition(PageToken.Scope.INBOX, inboxToken));
+    assertEquals(
+        "Page token must be a valid opaque cursor.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> PageToken.decodePosition(PageToken.Scope.BOARD, inboxToken))
+            .getMessage(),
+        "a board refuses an inbox's cursor");
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> PageToken.decodePosition(PageToken.Scope.INBOX, encodedPosition),
+        "an inbox refuses a board's cursor");
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            PageToken.encodePosition(
+                PageToken.Scope.INBOX, new PageToken.Position(2L, 1L, codexThreadId)),
+        "an inbox has no third order");
     for (var bad :
         List.of(
             "",
@@ -579,15 +604,24 @@ class MessagingLimitsTest {
             board("2.99999999999999999999." + codexThreadId),
             board("2.1.not-an-id"),
             board("2.1"))) {
-      assertThrows(IllegalArgumentException.class, () -> PageToken.decodeBoard(bad), bad);
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> PageToken.decodePosition(PageToken.Scope.BOARD, bad),
+          bad);
     }
-    assertThrows(IllegalArgumentException.class, () -> PageToken.decodeBoard(null));
     assertThrows(
         IllegalArgumentException.class,
-        () -> PageToken.encodeBoard(new PageToken.BoardPosition(-1L, 1L, codexThreadId)));
+        () -> PageToken.decodePosition(PageToken.Scope.BOARD, null));
     assertThrows(
         IllegalArgumentException.class,
-        () -> PageToken.encodeBoard(new PageToken.BoardPosition(1L, -1L, codexThreadId)));
+        () ->
+            PageToken.encodePosition(
+                PageToken.Scope.BOARD, new PageToken.Position(-1L, 1L, codexThreadId)));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            PageToken.encodePosition(
+                PageToken.Scope.BOARD, new PageToken.Position(1L, -1L, codexThreadId)));
     assertThrows(IllegalArgumentException.class, () -> MessagingLimits.requireClaimToken("bad"));
     assertThrows(IllegalArgumentException.class, () -> MessagingLimits.requireLimitCents(0L));
     assertThrows(

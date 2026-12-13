@@ -4,11 +4,11 @@ import SailKitTestSupport
 @testable import SailSession
 import Testing
 
-let boardChannel = "00000000-0000-7000-8000-000000000021"
+let boardChannel = "00000000-0000-7000-8000-000000000022"
 /// The recorded board's two tasks: "Ship board", and "Wire tests", which waits for it.
-let shipping = "00000000-0000-7000-8000-000000000020", testing = "00000000-0000-7000-8000-000000000019"
+let shipping = "00000000-0000-7000-8000-000000000021", testing = "00000000-0000-7000-8000-000000000020"
 let lower = "00000000-0000-7000-8000-000000000010", higher = "00000000-0000-7000-8000-000000000030"
-let sideTask = "00000000-0000-7000-8000-000000000031", otherBoard = "00000000-0000-7000-8000-000000000022"
+let sideTask = "00000000-0000-7000-8000-000000000031", otherBoard = "00000000-0000-7000-8000-000000000032"
 
 /// The instant `minutes` after the recorded one, as the server writes it.
 func minute(_ minutes: Int) -> String {

@@ -46,7 +46,7 @@ import org.junit.jupiter.api.Timeout;
 class StreamHubTest {
 
   private static final long OPEN_STATEMENTS = 5L;
-  private static final long POST_MESSAGE_STATEMENTS = 11L;
+  private static final long POST_MESSAGE_STATEMENTS = 13L;
 
   private static final String CREDENTIAL = "credential";
   private static final Duration WAIT = Duration.ofSeconds(10);
@@ -334,6 +334,50 @@ class StreamHubTest {
     hub.unregister(carolDev);
     assertEquals(0, hub.channelIndexSize());
     assertEquals(0, hub.personIndexSize());
+  }
+
+  @Test
+  void anInboxItemGoneBeforeItsPersonLosesTheScopeIsStillToldWhenTheRestIsPurged() {
+    var ch = channels.createChannel(ada, "c1", "app").value();
+    channels.addMember(ada, ch.id(), bob);
+    var secret =
+        threads
+            .createThread(
+                ada,
+                ch.id(),
+                "t-sec",
+                "Secret",
+                "hush",
+                ThreadStore.Visibility.RESTRICTED,
+                List.of())
+            .value();
+    threads.addParticipant(ada, secret.id(), bob);
+    var open =
+        threads
+            .createThread(
+                ada, ch.id(), "t-open", "Open", "hello", ThreadStore.Visibility.CHANNEL, List.of())
+            .value();
+    var bobDev = live(hub.open(log, bob, CREDENTIAL, Optional.empty()));
+    for (var thread : List.of(secret, open)) {
+      threadMessages.postMessage(
+          ada, thread.id(), "m-" + thread.id(), "Bob?", ThreadMessages.ReplyWhen.NOW, List.of(bob));
+    }
+    drainTypes(bobDev);
+
+    channels.readThread(bob, secret.id(), 2L);
+    threads.removeParticipant(ada, secret.id(), bob);
+    assertEquals(
+        List.of(StreamLog.EventType.INBOX_REMOVED, StreamLog.EventType.THREAD_REMOVED),
+        drainTypes(bobDev),
+        "the thread's own read is purged with it, the item gone before it is not");
+
+    channels.readThread(bob, open.id(), 2L);
+    channels.removeMember(ada, ch.id(), bob);
+    assertEquals(
+        List.of(StreamLog.EventType.INBOX_REMOVED, StreamLog.EventType.CHANNEL_REMOVED),
+        drainTypes(bobDev),
+        "so is the channel's");
+    hub.unregister(bobDev);
   }
 
   @Test

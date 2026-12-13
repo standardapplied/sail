@@ -20,8 +20,10 @@ final class MessageWrite {
    * Appends {@code message}'s {@code message.added} for {@code audience}, moves its thread's {@code
    * last} and {@code activity} to it (a message with no text keeps the preview the thread had) and
    * inserts its row; returns the message as it was told, at the event's position, which is its
-   * {@code event} and the thread's new {@code activity}. Whoever acts for a person writes that
-   * person's read state beside it; an agent has none.
+   * {@code event} and the thread's new {@code activity}. A person's or an agent's message opens
+   * every inbox item of the thread snoozed to the next reply of someone but its person; a {@code
+   * note}, Sail's or the harness's words about the thread, is no reply and opens none. Whoever acts
+   * for a person writes that person's read state beside it; an agent has none.
    */
   static ThreadMessages.Message into(
       Sqlite db, StreamLog streamLog, StreamLog.Audience audience, ThreadMessages.Message message) {
@@ -56,18 +58,23 @@ final class MessageWrite {
         message.steps(),
         message.seconds(),
         message.detail());
+    if (message.kind() != ThreadMessages.MessageKind.NOTE) {
+      InboxItems.replied(db, streamLog, message.threadId(), message.authorId(), message.at());
+    }
     return message.at(activity);
   }
 
   /**
-   * Advances {@code personId}'s thread read row and channel {@code unread_above} bound for a
-   * message they just wrote at {@code seq} / {@code activity}. Shared by {@link
-   * ThreadMessages#postMessage} and {@link AskStore#answered}.
+   * Advances {@code personId}'s thread read row and channel {@code unread_above} bound for {@code
+   * message}, which they just wrote, and takes from their inbox the mention there it reads. Shared
+   * by {@link ThreadMessages#postMessage} and {@link AskStore#answered}.
    */
   static void markReadByAuthor(
-      Sqlite db, String channelId, String threadId, String personId, long seq, long activity) {
-    db.execute(ThreadStore.UPSERT_THREAD_READ_SQL, threadId, personId, seq);
-    db.execute(ThreadStore.ADVANCE_UNREAD_ABOVE_SQL, channelId, personId, activity);
+      Sqlite db, StreamLog streamLog, String channelId, ThreadMessages.Message message) {
+    var personId = message.authorId();
+    db.execute(ThreadStore.UPSERT_THREAD_READ_SQL, message.threadId(), personId, message.seq());
+    db.execute(ThreadStore.ADVANCE_UNREAD_ABOVE_SQL, channelId, personId, message.event());
+    InboxItems.read(db, streamLog, personId, message.threadId(), message.seq(), message.at());
   }
 
   /**

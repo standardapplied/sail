@@ -150,7 +150,8 @@ final class TaskBoardDevice {
 
   private void checkVisibility(String when, StreamLog.Event event, TaskBoardOracle oracle) {
     if (event.type() == StreamLog.EventType.CHANNEL_REMOVED
-        || event.type() == StreamLog.EventType.THREAD_REMOVED) {
+        || event.type() == StreamLog.EventType.THREAD_REMOVED
+        || event.type() == StreamLog.EventType.INBOX_REMOVED) {
       assertEquals(personId, event.personId(), when + " " + label + ": removal must be targeted");
       return;
     }
@@ -194,7 +195,12 @@ final class TaskBoardDevice {
       case TASK_REMOVED -> removeTask(event.threadId());
       case MESSAGE_ADDED -> applyMessage(event, obj);
       case MEMBER_CHANGED -> applyMemberLeft(chId, obj);
-      case MEMBER_ADDED, CHANNEL_CHANGED, MESSAGE_CHANGED -> {}
+      case MEMBER_ADDED,
+          CHANNEL_CHANGED,
+          MESSAGE_CHANGED,
+          INBOX_ADDED,
+          INBOX_CHANGED,
+          INBOX_REMOVED -> {}
       case CHANNEL_ADDED, CHANNEL_REMOVED -> throw new AssertionError("unreachable");
     }
   }

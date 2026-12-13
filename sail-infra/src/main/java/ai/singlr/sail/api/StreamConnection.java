@@ -228,24 +228,36 @@ public final class StreamConnection {
     }
   }
 
+  /**
+   * Drops what is queued of channel {@code channelId}, which its person may no longer read, but an
+   * {@code inbox.removed}: it says only that an item is gone, and the count with it, which nothing
+   * after the removal says again.
+   */
   void purgeChannel(String channelId) {
     lock.lock();
     try {
-      changes.removeIf(delivery -> channelId.equals(delivery.event().channelId()));
+      changes.removeIf(
+          delivery -> purged(delivery) && channelId.equals(delivery.event().channelId()));
       words.removeIf(queued -> channelId.equals(queued.channelId()));
     } finally {
       lock.unlock();
     }
   }
 
+  /** Drops what is queued of thread {@code threadId} as {@link #purgeChannel} does a channel's. */
   void purgeThread(String threadId) {
     lock.lock();
     try {
-      changes.removeIf(delivery -> threadId.equals(delivery.event().threadId()));
+      changes.removeIf(
+          delivery -> purged(delivery) && threadId.equals(delivery.event().threadId()));
       words.removeIf(queued -> threadId.equals(queued.threadId()));
     } finally {
       lock.unlock();
     }
+  }
+
+  private static boolean purged(Delivery delivery) {
+    return delivery.event().type() != StreamLog.EventType.INBOX_REMOVED;
   }
 
   void close() {

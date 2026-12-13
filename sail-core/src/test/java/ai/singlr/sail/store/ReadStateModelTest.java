@@ -74,6 +74,8 @@ class ReadStateModelTest {
   private ThreadAgents threadAgents;
   private int world;
   private StreamLog log;
+
+  /** What the stores told of messages and reads; an inbox's own events are InboxStoreTest's. */
   private final List<StreamLog.Event> heard = new ArrayList<>();
 
   @BeforeEach
@@ -82,7 +84,14 @@ class ReadStateModelTest {
     new SchemaManager(db).migrate();
     fdes = new FdeStore(db);
     projects = new ProjectStore(db);
-    log = new StreamLog(db, (event, audience) -> heard.add(event));
+    log =
+        new StreamLog(
+            db,
+            (event, audience) -> {
+              if (!event.type().wire().startsWith("inbox.")) {
+                heard.add(event);
+              }
+            });
     channels = new ChannelStore(db, log);
     threads = new ThreadStore(db, log);
     threadMessages = new ThreadMessages(db, log);

@@ -1158,6 +1158,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item("Show Latency", #selector(WorkbenchView.toggleLatency(_:)), "l", [.command, .option], target: terminals), .separator(),
             item("Show Preview", #selector(FilePane.toggleMarkdown(_:)), "P", [.command, .shift]),
             item("Show Sidebar", #selector(ShellApp.toggleSidebar(_:)), WorkbenchBar.filesShortcut.key, WorkbenchBar.filesShortcut.modifiers, target: self), .separator(),
+            item("Show \(InboxWords.inbox)", #selector(ShellApp.showInbox(_:)), "I", [.command, .shift], target: self),
         ] + ChannelPart.allCases.enumerated().map { index, part in
             let shows = item("Show \(part.said)", #selector(ShellApp.showChannelPart(_:)), "\(index + 1)", [.command, .option], target: self)
             shows.tag = index
@@ -1225,6 +1226,11 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         _ = channels.pick(part)
     }
 
+    /// ⇧⌘I, View ▸ Show Inbox: Channels shows the person's inbox, as its row in the sidebar does.
+    @objc func showInbox(_: Any?) {
+        channels.showInbox()
+    }
+
     /// The channel view a View item shows, by its place among them.
     private static func channelPart(of item: NSMenuItem?) -> ChannelPart? {
         item.flatMap { ChannelPart.allCases.indices.contains($0.tag) ? ChannelPart.allCases[$0.tag] : nil }
@@ -1254,7 +1260,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
 extension ShellApp: NSMenuItemValidation {
     /// View ▸ ⌃⌘S says what it will do right now, and is off, with its reason, where it does nothing;
-    /// View ▸ Show Threads and Show Board are on only while Channels shows a channel and no sheet, the view shown ticked;
+    /// View ▸ Show Threads and Show Board are on only while Channels shows a channel in the window shown and no sheet, the view
+    /// shown ticked; View ▸ Show Inbox is on only while Channels shows in the window shown and its sidebar offers the Inbox (the
+    /// person read), and no sheet, ticked while it shows;
     /// File ▸ Add Workspace is off while Workspaces shows no workspace of this Mac's (signed out);
     /// Sail ▸ Check for Updates is off, with its reason, for a build that is no release or while
     /// no one is signed in; Sail ▸ Change Server and Sign Out are off where there is no session to
@@ -1272,8 +1280,12 @@ extension ShellApp: NSMenuItemValidation {
         }
         if item.action == #selector(showChannelPart(_:)) {
             let part = Self.channelPart(of: item)
-            item.state = channels.part == part ? .on : .off
-            return rail.selected == .channels && channels.header?.parts != nil && window.attachedSheet == nil
+            item.state = !channels.inboxChosen && channels.part == part ? .on : .off
+            return rail.selected == .channels && window.isVisible && !channels.inboxChosen && channels.header?.parts != nil && window.attachedSheet == nil
+        }
+        if item.action == #selector(showInbox(_:)) {
+            item.state = channels.inboxChosen ? .on : .off
+            return rail.selected == .channels && window.isVisible && channels.sidebar.inboxOpen != nil && window.attachedSheet == nil
         }
         guard item.action == #selector(toggleSidebar(_:)) else { return true }
         let command = sidebarCommand

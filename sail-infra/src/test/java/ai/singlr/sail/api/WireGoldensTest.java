@@ -223,6 +223,7 @@ class WireGoldensTest {
       recordAgentExamples(fixture, recorder, ada, bob);
       TurnWireGoldens.record(turnDir, recorder, ADA_ID, BOB_ID);
       TaskWireGoldens.record(recorder, ADA_ID, BOB_ID);
+      InboxWireGoldens.record(recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());
@@ -487,7 +488,8 @@ class WireGoldensTest {
     for (var type : StreamLog.EventType.values()) {
       if (type == StreamLog.EventType.MESSAGE_CHANGED
           || type == StreamLog.EventType.TASK_CHANGED
-          || type == StreamLog.EventType.TASK_REMOVED) {
+          || type == StreamLog.EventType.TASK_REMOVED
+          || type.wire().startsWith("inbox.")) {
         continue;
       }
       var frame = recorded.get(type.wire());

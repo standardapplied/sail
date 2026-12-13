@@ -6,11 +6,12 @@ import SailLook
 /// A list before it is listed, as the design's loading frame draws it, three rows with skeleton
 /// bars where their words will be, a grid line between them. A workspaces list's rows are wide
 /// rows under a head: a name, instance, state and owner in the wide row's columns. A channel's
-/// threads are two-line rows: a title with its time at the line's end, a detail under it.
+/// threads are two-line rows: a title with its time at the line's end, a detail under it, past the
+/// new mark's slot; the inbox's are the same from the row's inset, as its rows keep no such slot.
 @MainActor
 final class SkeletonRows: NSView {
     enum Kind {
-        case workspaces, threads
+        case workspaces, threads, inbox
 
         /// Where its first row starts: under the head, where it has one.
         var top: Double {
@@ -45,7 +46,7 @@ final class SkeletonRows: NSView {
             bars = [[Skeleton(width: 46, height: 8, look: look)]] + Self.words.map { words in
                 [Skeleton(width: words.name, look: look), Skeleton(width: words.place, height: 8, look: look), Skeleton(width: 74, height: 18, look: look), Skeleton(width: 60, look: look)]
             }
-        case .threads:
+        case .threads, .inbox:
             bars = Self.threadWords.map { words in
                 [Skeleton(width: words.title, look: look), Skeleton(width: Self.timeWidth, height: 8, look: look), Skeleton(width: words.detail, height: 8, look: look)]
             }
@@ -70,7 +71,7 @@ final class SkeletonRows: NSView {
         LayoutPasses.ran(in: self)
         switch kind {
         case .workspaces: layOutWorkspaces()
-        case .threads: layOutThreads()
+        case .threads, .inbox: layOutTwoLines()
         }
     }
 
@@ -92,10 +93,10 @@ final class SkeletonRows: NSView {
         }
     }
 
-    /// Each row's title and detail from the row's words' start, past the new mark's slot, its time
-    /// at the row's end on the title's line; mirrored right to left.
-    private func layOutThreads() {
-        let start = RowStyle.list.leading + TwoLineRowMeasure.markSlot, end = Double(bounds.width) - RowStyle.list.trailing
+    /// Each row's title and detail from the row's words' start, past the new mark's slot where its
+    /// rows keep one, its time at the row's end on the title's line; mirrored right to left.
+    private func layOutTwoLines() {
+        let start = RowStyle.list.leading + (kind == .threads ? TwoLineRowMeasure.markSlot : 0), end = Double(bounds.width) - RowStyle.list.trailing
         for (index, row) in bars.enumerated() {
             let top = Double(index) * RowStyle.list.height
             let heights = row.map { Double($0.intrinsicContentSize.height) }

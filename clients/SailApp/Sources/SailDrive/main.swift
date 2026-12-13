@@ -79,6 +79,7 @@ ShellApp.run(passkeys: { _ in passkey }, connect: { plane in
 }, vault: vault) { shell in
     SailList.stopsOnMisuse = true
     Hover.driven = { _ in nil }
+    MenuBalance.shared.start()
     let driver = Driver(shell: shell, passkey: passkey, signed: signed, local: local, gatesTiming: gatesTiming, script: script, plan: plan, out: out)
     Task { @MainActor in driver.start() }
 }

@@ -182,6 +182,7 @@ extension InboxKind {
         case .approval: "Approval"
         case .limit: "Limit reached"
         case .review: "Review"
+        case .waits: "Waiting on you"
         case .mention: "Mention"
         }
     }

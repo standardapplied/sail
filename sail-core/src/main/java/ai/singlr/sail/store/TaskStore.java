@@ -25,6 +25,9 @@ import java.util.Objects;
  * agent's claim's lapse deadline and the next {@link #lapse()} pass (or the next write on that
  * task), a read may still show {@code in_progress}.
  *
+ * <p>A write that puts a task in review, or says whom it waits on, puts it in that person's inbox
+ * ({@link InboxItems#task}), and one that ends either takes it out.
+ *
  * <p>Nothing is written to tasks when a person leaves a channel or a restricted thread. A person
  * who left still holds their claim until the accountable person takes the task over or back (an
  * agent's claim lapses at its bound); an accountable person who no longer acts in the thread may be
@@ -174,6 +177,7 @@ public final class TaskStore {
             db.queryOne(MessagingAccess.THREAD_SHARED_SQL, ThreadStore::mapThread, waiter)
                 .ifPresent(waiting -> appendChanged(waiting, waiting.task(), now));
           }
+          InboxItems.task(db, streamLog, thread, task, null, personId, now);
           var updated =
               active.lapsed() ? access.requireThread(personId, threadId) : thread.withTask(null);
           return new Positioned<>(updated, streamLog.position());
@@ -309,6 +313,7 @@ public final class TaskStore {
     TaskWaits.replace(db, thread.id(), waits, false);
     var created = new Task(Task.Stage.READY, now, accountable, needs, null, null, waits, limit);
     appendChanged(thread, created, now);
+    InboxItems.task(db, streamLog, thread, null, created, personId, now);
     return new Created<>(thread.withTask(created), true, streamLog.position());
   }
 
@@ -331,6 +336,7 @@ public final class TaskStore {
     if (!next.equals(task)) {
       store(thread.id(), task, next, active.claim(), now);
       appendChanged(thread, next, now);
+      InboxItems.task(db, streamLog, thread, task, next, personId, now);
     }
     var result =
         active.lapsed() ? access.requireThread(personId, thread.id()) : thread.withTask(next);

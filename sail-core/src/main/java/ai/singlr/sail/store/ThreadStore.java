@@ -483,6 +483,7 @@ public final class ThreadStore {
               threadId,
               personId);
           db.execute(ADVANCE_UNREAD_ABOVE_SQL, channelId, personId, activity);
+          InboxItems.mentioned(db, streamLog, firstMessage.at(activity), channelId);
           return new Created<>(draft.withActivity(activity), true, streamLog.position());
         });
   }
@@ -586,6 +587,7 @@ public final class ThreadStore {
                     thread.channelId(),
                     access.channelUnread(thread.channelId(), memberToRemoveId)),
                 now);
+            InboxItems.lost(db, streamLog, memberToRemoveId, thread.channelId(), threadId, now);
           }
           return new Positioned<>(updated, streamLog.position());
         });

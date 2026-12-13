@@ -46,7 +46,7 @@ extension GalleryEntry {
         ChannelThread.BoardTask(stage: .known(stage), stageAt: now, needs: needs, accountable: accountable, claimant: claimant, claimedAt: claimant.map { _ in now })
     }
 
-    static func tile(_ id: String, _ title: String, claim: String?, _ state: ThreadState, _ task: ChannelThread.BoardTask, blocked: Bool = false, pending: Bool = false, outcome: TaskOutcome? = nil) -> BoardTileFacts {
+    static func tile(_ id: String, _ title: String, claim: String?, _ state: ThreadState, _ task: ChannelThread.BoardTask, blocked: Bool = false, pending: Bool = false, outcome: WriteOutcome? = nil) -> BoardTileFacts {
         BoardTileFacts(
             id: id, card: BoardCardFacts(title: title, claimant: claim, state: state), offers: TaskOffer.offered(task, me: me, blocked: blocked, waitedOn: false), pending: pending,
             outcome: outcome
@@ -118,31 +118,40 @@ extension TaskStage {
     static let board: [TaskStage] = [.ready, .inProgress, .inReview, .done]
 }
 
-/// A card over the items its menu offers, as the menu lists them: each group under a gap, those that take the task away in the
-/// error's ink; or that it offers nothing.
+/// What a menu is opened on (a card, a row) over the items its menu offers, as the menu lists them: each group under a gap, those
+/// that destroy something in the error's ink; or that it offers nothing.
 @MainActor
 final class MenuSpecimen: NSView {
     static let width = 240.0
 
     let size: NSSize
-    private let card: SailControls.BoardCard
+    private let top: NSView
+    private let topHeight: Double
     /// Each item's words, and whether a gap stands before it.
     private let lines: [(label: NSTextField, startsGroup: Bool)]
 
-    init(_ facts: BoardCardFacts, offers: [TaskOffer], look: Look) {
-        card = BoardCard(facts, look: look, target: nil, action: nil)
+    /// `top`, `height` tall, over `actions` as its menu lists them.
+    init(_ top: NSView, height: Double, actions: [SailList.Action], look: Look) {
+        self.top = top
+        topHeight = height
         func label(_ words: String, _ ink: Tint) -> NSTextField {
             NSTextField(labelWithAttributedString: NSAttributedString(string: words, attributes: [.font: NSFont.interface(.label), .foregroundColor: NSColor(ink)]))
         }
-        let items = TaskOffer.actions(offers) { _ in }.map { (label($0.title, $0.destructive ? Tint(look.error) : look.text), $0.startsGroup) }
+        let items = actions.map { (label($0.title, $0.destructive ? Tint(look.error) : look.text), $0.startsGroup) }
         lines = items.isEmpty ? [(label("Offers nothing", look.textTertiary), false)] : items
         let groups = Double(lines.count { $0.startsGroup })
-        size = NSSize(width: Self.width, height: card.height(at: Self.width) + Look.Space.s + Double(lines.count) * Self.line + groups * Look.Space.s)
+        size = NSSize(width: Self.width, height: height + Look.Space.s + Double(lines.count) * Self.line + groups * Look.Space.s)
         super.init(frame: .zero)
-        addSubview(card)
+        addSubview(top)
         for line in lines {
             addSubview(line.label)
         }
+    }
+
+    /// A card saying `facts` over what its menu offers of `offers`.
+    convenience init(_ facts: BoardCardFacts, offers: [TaskOffer], look: Look) {
+        let card = BoardCard(facts, look: look, target: nil, action: nil)
+        self.init(card, height: card.height(at: Self.width), actions: TaskOffer.actions(offers) { _ in }, look: look)
     }
 
     private static let line = TextStyle<TextFace.Sans>.label.lineHeight
@@ -158,9 +167,9 @@ final class MenuSpecimen: NSView {
 
     override func layout() {
         super.layout()
-        let width = Double(bounds.width), cardHeight = card.height(at: width)
-        card.frame = NSRect(x: 0, y: 0, width: width, height: cardHeight)
-        var y = cardHeight + Look.Space.s
+        let width = Double(bounds.width)
+        top.frame = NSRect(x: 0, y: 0, width: width, height: topHeight)
+        var y = topHeight + Look.Space.s
         for line in lines {
             if line.startsGroup { y += Look.Space.s }
             line.label.frame = NSRect(x: BoardMeasure.headLeading, y: y, width: width - BoardMeasure.headLeading, height: Self.line)

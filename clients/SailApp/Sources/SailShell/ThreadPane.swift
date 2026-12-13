@@ -98,7 +98,7 @@ package final class ThreadPane: NSView {
     private var warned: SailError?
     /// What became of a write of the thread's task that failed, under the header.
     package private(set) var taskNote: Banner?
-    private var noted: TaskOutcome?
+    private var noted: WriteOutcome?
     /// The composer was made in a look before the one shown, while it was hidden.
     private var composerStale = false
     private var screen: ThreadScreen?
@@ -223,7 +223,7 @@ package final class ThreadPane: NSView {
         }
         header?.state = screen.state
         header?.chip = chip(screen.id)
-        note(store?.outcome(ofTask: screen.id).flatMap(TaskOutcome.init))
+        note(store?.outcome(ofTask: screen.id).flatMap(WriteOutcome.init))
     }
 
     /// Thread `id`'s task as its header's chip says it to the person, once the thread is read and while the store asks the server:
@@ -572,7 +572,7 @@ package final class ThreadPane: NSView {
 
     /// The banner under the header saying what became of a write of the thread's task that failed, made again only when that
     /// changes.
-    private func note(_ outcome: TaskOutcome?) {
+    private func note(_ outcome: WriteOutcome?) {
         guard outcome != noted else { return }
         noted = outcome
         taskNote?.removeFromSuperview()

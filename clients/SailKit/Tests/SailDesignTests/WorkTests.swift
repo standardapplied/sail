@@ -57,7 +57,7 @@ import Testing
     /// An inbox item's row: what it says on one line, its channel and what it asks, or until when
     /// it is snoozed; no mark and no slot.
     @Test func anInboxItemsRowSaysItsChannelAndWhatItAsks() {
-        #expect(InboxKind.allCases.map(\.said) == ["Question", "Approval", "Limit reached", "Review", "Mention"])
+        #expect(InboxKind.allCases.map(\.said) == ["Question", "Approval", "Limit reached", "Review", "Waiting on you", "Mention"])
         #expect(TwoLineRow.inbox(.ask, text: "Claude wants\nto run", channel: "app", ago: "4 min ago", snoozed: nil)
             == TwoLineRow(title: "Claude wants to run", time: "4 min ago", detail: "# app · Question"))
         #expect(TwoLineRow.inbox(.mention, text: "Hi", channel: "acme", ago: "1 d ago", snoozed: .nextReply).detail == "# acme · Snoozed until the next reply")

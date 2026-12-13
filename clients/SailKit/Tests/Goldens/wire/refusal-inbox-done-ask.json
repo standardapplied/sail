@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/inbox/00000000-0000-7000-8000-000000000017:done"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "Answer this in the thread, or snooze it."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

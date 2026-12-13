@@ -37,9 +37,9 @@ public struct BoardTileFacts: Equatable {
     public let card: BoardCardFacts
     public let offers: [TaskOffer]
     public let pending: Bool
-    public let outcome: TaskOutcome?
+    public let outcome: WriteOutcome?
 
-    public init(id: String, card: BoardCardFacts, offers: [TaskOffer], pending: Bool = false, outcome: TaskOutcome? = nil) {
+    public init(id: String, card: BoardCardFacts, offers: [TaskOffer], pending: Bool = false, outcome: WriteOutcome? = nil) {
         self.id = id
         self.card = card
         self.offers = offers
@@ -61,9 +61,9 @@ extension BoardTileFacts {
     }
 }
 
-/// What became of a write of a task that failed: refused, in the server's words, and nothing made; or not known, the server may
-/// have made it.
-public enum TaskOutcome: Equatable, Sendable {
+/// What became of a write that failed, of a task or an inbox item: refused, in the server's words, and nothing made; or not known,
+/// the server may have made it.
+public enum WriteOutcome: Equatable, Sendable {
     case refused(String)
     case unconfirmed
 }

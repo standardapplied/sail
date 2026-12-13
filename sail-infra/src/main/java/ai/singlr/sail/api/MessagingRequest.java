@@ -5,12 +5,15 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.engine.NameValidator;
+import ai.singlr.sail.store.InboxItem;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.ThreadAgents;
 import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,6 +36,8 @@ final class MessagingRequest {
       Set.of("client_id", "decision", "message", "answers");
   private static final Set<String> STEPS_QUERY = Set.of("after");
   private static final Set<String> TERMINAL_TICKET_FIELDS = Set.of("session", "open");
+  private static final Set<String> SNOOZE_FIELDS = Set.of("until");
+  private static final String NEXT_REPLY = "next_reply";
 
   record CreateChannel(String clientId, String name) {}
 
@@ -137,6 +142,20 @@ final class MessagingRequest {
     var replyBody = new LinkedHashMap<>(body);
     replyBody.remove("client_id");
     return new AnswerAsk(clientId, ChatAnswers.reply(replyBody));
+  }
+
+  /** Until when an inbox item is snoozed: an instant, or {@code next_reply}. */
+  static InboxItem.Snooze snooze(Map<String, Object> body) {
+    rejectUnknown(body, SNOOZE_FIELDS);
+    var until = requireString(body, "until");
+    if (NEXT_REPLY.equals(until)) {
+      return new InboxItem.NextReply();
+    }
+    try {
+      return new InboxItem.Until(DateTimeUtils.parse(until));
+    } catch (DateTimeParseException e) {
+      throw new IllegalArgumentException("until must be an instant or \"next_reply\".", e);
+    }
   }
 
   static ThreadAgents.Direct direct(Map<String, Object> body) {

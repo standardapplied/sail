@@ -271,6 +271,25 @@ import Testing
         _ = try await bench.asked(Self.board)
     }
 
+    /// The keys held by the threads' list are given up as the board shows (its cards take none), and a card clicked gives them to
+    /// the threads, where its thread opens; while the board shows, a key reaching the hidden list chooses nothing.
+    @Test func theKeysLeaveTheThreadsForTheBoardAndComeBackWithACard() async throws {
+        let bench = try Bench()
+        try await ThreadPaneTests.launch(bench, as: Self.bob)
+        let view = bench.view, window = bench.window
+        window.makeFirstResponder(view.threads.list)
+        #expect(view.pick(.board))
+        #expect(window.firstResponder !== view.threads.list)
+        try await bench.asked(Self.board).answer(try Wire.answer("board", seq: 5) { body in
+            body["cards"] = [try? Self.card(Self.shipBoard, "Ship board", "ready")].compactMap(\.self)
+            body["next"] = nil
+        })
+        await bench.until { Self.said(bench) != ["reading"] }
+        bench.view.layoutSubtreeIfNeeded()
+        try Self.tile(bench, Self.shipBoard).card.performClick(nil)
+        #expect(view.part == .threads && window.firstResponder === view.threads.list)
+    }
+
     /// Off the board, the thread's chip is Add to Board, which puts it there as ready and accountable to the person; its chip then
     /// says it, a write of it in flight on the chip, and a refusal said under the header in the server's words.
     @Test func theThreadsChipPutsItOnTheBoardAndSaysItsWrites() async throws {

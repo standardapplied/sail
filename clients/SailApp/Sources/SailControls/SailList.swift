@@ -585,7 +585,10 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
 
     // MARK: Keys
 
+    /// A key while the list is not shown does nothing, the arrows moving no choice: its section left, or its pane hidden, with the
+    /// keys still on it.
     override public func keyDown(with event: NSEvent) {
+        guard !isHiddenOrHasHiddenAncestor else { return }
         guard !act(on: event) else { return }
         if event.keyCode == 53 { cancelOperation(nil) } else { super.keyDown(with: event) }
     }

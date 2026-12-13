@@ -1,8 +1,8 @@
 import SailControls
 import SailLook
 
-/// The sidebar's place row: a channel in each state, one being created, and This Mac, at the left
-/// panel's standard width and at its least.
+/// The sidebar's place row: a channel in each state, one being created, This Mac, and the Inbox with
+/// open items and with none, at the left panel's standard width and at its least.
 @MainActor
 extension GalleryEntry {
     static let channelRow = GalleryEntry(name: "channel-row", title: "Channel row", columns: 3, specimens: channelRows)
@@ -17,6 +17,9 @@ extension GalleryEntry {
         let longPaused = ChannelRow(name: "billing-and-invoicing-platform-reliability", agentsPaused: true)
         func place(_ label: String, _ row: ChannelRow, _ pose: Pose = Pose()) -> Specimen {
             listed(label, SidebarRowCell.item(id: "row", row, look: look, mono: mono), style: .sidebar, width: sidebar, look: look, mono: mono, pose: pose)
+        }
+        func inbox(_ label: String, open: Int, _ pose: Pose = Pose()) -> Specimen {
+            listed(label, SidebarRowCell.inbox(id: "row", open: open, look: look, mono: mono), style: .sidebar, width: sidebar, look: look, mono: mono, pose: pose)
         }
         return [
             place("rest, read", read),
@@ -37,9 +40,14 @@ extension GalleryEntry {
             place("This Mac", .thisMac()),
             place("This Mac, unread", .thisMac(unread: true)),
             place("This Mac, chosen", .thisMac(), Pose(chosen: true)),
+            inbox("Inbox, 3 open", open: 3),
+            inbox("Inbox, none open", open: 0),
+            inbox("Inbox, 3 open, chosen", open: 3, Pose(chosen: true)),
+            inbox("Inbox, 128 open, narrow, hover", open: 128, Pose(width: sidebarLeast, hovered: true)),
             place("right to left", unread, Pose(rightToLeft: true)),
             place("right to left, paused, hover", longPaused, Pose(hovered: true, rightToLeft: true)),
             place("right to left, This Mac", .thisMac(), Pose(chosen: true, rightToLeft: true)),
+            inbox("right to left, Inbox, 3 open", open: 3, Pose(rightToLeft: true)),
         ]
     }
 }

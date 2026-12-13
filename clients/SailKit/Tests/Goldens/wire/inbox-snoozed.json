@@ -1,0 +1,28 @@
+{
+  "request": {
+    "body": {
+      "until": "2026-11-12T09:00:00.000Z"
+    },
+    "method": "POST",
+    "path": "/v1/inbox/00000000-0000-7000-8000-000000000028:snooze"
+  },
+  "response": {
+    "body": {
+      "at": "2026-11-11T09:00:00.656Z",
+      "channel_id": "00000000-0000-7000-8000-000000000026",
+      "id": "00000000-0000-7000-8000-000000000028",
+      "inbox_open": 1,
+      "kind": "mention",
+      "message": "00000000-0000-7000-8000-000000000027.2",
+      "schema_version": 1,
+      "snoozed_until": "2026-11-12T09:00:00.000Z",
+      "state": "snoozed",
+      "text": "Bob, the inbox is ready to try.",
+      "thread_id": "00000000-0000-7000-8000-000000000027"
+    },
+    "headers": {
+      "seq": "12"
+    },
+    "status": 200
+  }
+}

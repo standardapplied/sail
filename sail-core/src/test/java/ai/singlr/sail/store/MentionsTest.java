@@ -281,12 +281,14 @@ class MentionsTest {
             List.of(ada, "claude-code"));
     assertTrue(joinPost.created());
     assertEquals(List.of(ada, "claude-code"), joinPost.value().mentions());
-    assertEquals(eventsBeforeJoin + 3, ChannelStoreTest.eventCount(db));
+    assertEquals(eventsBeforeJoin + 4, ChannelStoreTest.eventCount(db));
 
     var events = ChannelStoreTest.readEvents(db);
-    var msgEvent = events.get(events.size() - 3);
-    var changedEvent = events.get(events.size() - 2);
-    var readEvent = events.getLast();
+    var msgEvent = events.get(events.size() - 4);
+    var changedEvent = events.get(events.size() - 3);
+    var readEvent = events.get(events.size() - 2);
+    assertEquals("inbox.added", events.getLast().get("type"), "Ada is mentioned");
+    assertEquals(ada, events.getLast().get("person_id"));
     assertEquals("message.added", msgEvent.get("type"));
     assertNull(msgEvent.get("person_id"));
     assertEquals("thread.changed", changedEvent.get("type"));
@@ -419,13 +421,15 @@ class MentionsTest {
     assertEquals("codex", created.value().agent());
     assertEquals(ThreadAgents.Direct.OWNER, created.value().direct());
     assertEquals(
-        eventsBefore + 2,
+        eventsBefore + 3,
         ChannelStoreTest.eventCount(db),
-        "thread.added and message.added only, no thread.changed");
+        "thread.added, message.added and Bob's inbox.added, no thread.changed");
 
     var events = ChannelStoreTest.readEvents(db);
-    var threadAdded = events.get(events.size() - 2);
-    var messageAdded = events.getLast();
+    var threadAdded = events.get(events.size() - 3);
+    var messageAdded = events.get(events.size() - 2);
+    assertEquals("inbox.added", events.getLast().get("type"));
+    assertEquals(bob, events.getLast().get("person_id"));
     assertEquals("thread.added", threadAdded.get("type"));
     assertEquals("message.added", messageAdded.get("type"));
     @SuppressWarnings("unchecked")

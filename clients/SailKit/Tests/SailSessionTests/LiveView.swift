@@ -3,8 +3,8 @@ import SailAPI
 @testable import SailSession
 
 /// What the server holds for one person, read fresh over HTTP for what their store holds: their channels; for each channel whose
-/// threads the store holds, every thread (all pages) and the members; the open thread with every message; and the open board, every
-/// card (all pages).
+/// threads the store holds, every thread (all pages) and the members; the open thread with every message; the open board, every
+/// card (all pages); and the open inbox, every item (all pages).
 struct LiveView {
     var me: Me
     var threads: [String: [ChannelThread]] = [:]
@@ -12,6 +12,7 @@ struct LiveView {
     var thread: ChannelThread?
     var messages: [ChannelMessage] = []
     var cards: [BoardCard] = []
+    var items: [InboxItem] = []
 
     @MainActor
     static func read(for store: SessionStore, with client: SailClient) async throws -> LiveView {
@@ -34,6 +35,14 @@ struct LiveView {
             repeat {
                 let page = try await client.read(.board(channel: board, before: next, limit: 100)).response
                 view.cards += page.cards
+                next = page.next
+            } while next != nil
+        }
+        if store.inbox != nil {
+            var next: String?
+            repeat {
+                let page = try await client.read(.inbox(before: next, limit: 100)).response
+                view.items += page.items
                 next = page.next
             } while next != nil
         }
@@ -68,6 +77,7 @@ struct LiveView {
         }
         found += open(store, view)
         found += board(store, view)
+        found += inbox(store, view)
         for outgoing in store.pending { found.append("pending: \(outgoing.clientID.rawValue) \(outgoing.into) failed \(String(describing: outgoing.failed))") }
         for (scope, error) in store.failed { found.append("failed: \(scope): \(error)") }
         for (key, error) in store.refusals { found.append("refusal kept: \(key): \(error)") }
@@ -165,6 +175,22 @@ struct LiveView {
             let same = mine.thread.title == server.thread.title && mine.thread.task == server.thread.task && Set(mine.blockedBy) == Set(server.blockedBy)
             return same ? nil : "board card \(mine.thread.id): store \(card(mine)), server \(card(server))"
         }
+    }
+
+    /// The open inbox's items beside every item of the server's at or before the store's boundary (all once it has no page left), in
+    /// its order and whole. An inbox held at no cursor must have a failure said for it, as a board must.
+    @MainActor
+    private static func inbox(_ store: SessionStore, _ view: LiveView) -> [String] {
+        guard let inbox = store.inbox else { return [] }
+        guard inbox.isRead else {
+            let failed = store.failed[.inbox] != nil || store.failed[.inboxPage] != nil
+            return failed ? [] : ["inbox: unread, with no failure and no read asked"]
+        }
+        let theirs = view.items.filter { Inbox.Place($0).map(inbox.holds) == true }
+        guard inbox.items.map(\.id) == theirs.map(\.id) else {
+            return ["inbox: store items \(inbox.items.map(\.id)), server's to the store's last \(theirs.map(\.id))"]
+        }
+        return zip(inbox.items, theirs).compactMap { mine, server in mine == server ? nil : "inbox item \(mine.id): store \(mine), server \(server)" }
     }
 
     private static func card(_ card: BoardCard) -> String {

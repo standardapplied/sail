@@ -94,6 +94,9 @@ public final class SidebarRowCell: NSView {
         /// A place the person works in: a channel, its `#`, or This Mac, its laptop, each a bare
         /// tile.
         case channel(ChannelRow)
+        /// A place of the app's own among the channels, no channel (the Inbox): its icon, a bare
+        /// tile, and its name as a channel's row says it.
+        case place(ChannelRow, icon: LineIcon)
         /// Nothing: the row is quiet words.
         case words
     }
@@ -163,6 +166,7 @@ public final class SidebarRowCell: NSView {
         case let .tile(icon): tile = Tile(name, icon: icon, look: look, mono: mono)
         case let .glyph(icon, quiet): tile = Tile(name, icon: icon, bare: true, quiet: quiet, look: look, mono: mono)
         case let .channel(row): tile = Tile(ChannelRow.sign, icon: row.icon, bare: true, look: look, mono: mono)
+        case let .place(_, icon): tile = Tile(name, icon: icon, bare: true, look: look, mono: mono)
         case .state, .words: tile = nil
         }
         let stated = if case .state = lead { true } else { false }
@@ -271,7 +275,7 @@ public final class SidebarRowCell: NSView {
             words = Draw.text(name, .interface(strong ? .labelStrong : .label.weighted(.medium)), ink).cut(.byTruncatingTail)
         case .state:
             words = Draw.text(name, .interface(strong ? .labelStrong : .label), look.text).cut(.byTruncatingMiddle)
-        case let .channel(row):
+        case let .channel(row), let .place(row, _):
             words = Draw.text(name, .interface(row.style(strong: strong && !row.pending)), row.ink(strong: strong && !row.pending, look: look)).cut(.byTruncatingTail)
         case .words:
             words = Draw.text(name, .interface(.small), look.textTertiary).cut(.byTruncatingTail)
@@ -294,13 +298,16 @@ extension SidebarRowCell.Lead {
 
     /// A place never opens, so its row keeps no disclosure slot: its sign stands at the row's inset.
     var keepsDisclosureSlot: Bool {
-        if case .channel = self { false } else { true }
+        switch self {
+        case .channel, .place: false
+        case .tile, .glyph, .state, .words: true
+        }
     }
 
     /// Its name is said whole on hover while it is cut: a workspace's, and a place's.
     var saysWhenCut: Bool {
         switch self {
-        case .state, .channel: true
+        case .state, .channel, .place: true
         case .tile, .glyph, .words: false
         }
     }
@@ -318,6 +325,14 @@ extension SidebarRowCell {
     /// The sidebar's item for a place, as `id`; a pending one cannot be chosen.
     public static func item(id: String, _ row: ChannelRow, look: Look, mono: LabelFont) -> SailList.Item {
         SailList.Item(id: id, name: row.name, voice: row.name, content: channel(row, look: look, mono: mono), inert: row.pending)
+    }
+
+    /// The person's inbox's row, as `id`: its icon and name as a place's, in full ink while `open`
+    /// items are open, their count said at its end; nothing there at none.
+    public static func inbox(id: String, open: Int, look: Look, mono: LabelFont) -> SailList.Item {
+        let row = ChannelRow(name: InboxWords.inbox, unread: open > 0), count = open > 0 ? "\(open)" : nil
+        let voice = open > 0 ? "\(row.name), \(InboxWords.open(open))" : row.name
+        return SailList.Item(id: id, name: row.name, voice: voice, content: SidebarRowCell(row.name, lead: .place(row, icon: InboxWords.icon), note: count, look: look, mono: mono))
     }
 }
 

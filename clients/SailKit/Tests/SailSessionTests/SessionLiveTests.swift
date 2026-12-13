@@ -190,6 +190,43 @@ struct SessionLiveTests {
         try await world.expectSameAsServer("after the board was read again and the claim given back")
     }
 
+    /// Bob's other device mentions Ada in a thread of a channel of theirs: her count of open items rises by the stream alone, her inbox
+    /// closed; she opens it, snoozes the mention to the next reply, Bob's reply opens it again, and she marks it done. Her inbox and
+    /// both counts match the server at each step; Bob, asked nothing, keeps his.
+    @Test(.timeLimit(.minutes(10))) func anInboxIsKeptTrueByItsEvents() async throws {
+        let world = try await LiveWorld.make()
+        defer { world.stop() }
+        let (a, b) = (world.a, world.b)
+        let channel = try await world.aDevice.createChannel(Live.name("inbox")).id
+        _ = try await world.aDevice.add(world.ids.b, to: channel)
+        let thread = try await world.bDevice.startThread(in: channel, text: "Bob starts a thread").id
+        try await world.step(a, "hear the inbox's channel") { a.store.me?.channels.contains { $0.id == channel } == true && a.settled }
+        let (open, bobs) = (try #require(a.store.me?.inboxOpen), b.store.me?.inboxOpen)
+        let sent = a.transport.sent.count
+        _ = try await world.bDevice.post("Ada, have a look.", in: thread, mentioning: [world.ids.a])
+        try await world.step(a, "count the mention, her inbox closed") { a.store.me?.inboxOpen == open + 1 }
+        #expect(a.store.inbox == nil && a.gets(since: sent).isEmpty, "the count rose by the stream alone")
+        try await world.expectSameAsServer("after the mention")
+
+        a.store.openInbox()
+        try await world.step(a, "hold her inbox") { a.store.inbox?.isRead == true && a.settled }
+        let mention = try #require(a.store.inbox?.items.first { $0.threadID == thread })
+        #expect(mention.kind == .known(.mention) && mention.channelID == channel && mention.state == .known(.open) && mention.message != nil)
+        let state = { a.store.inbox?.items.first { $0.id == mention.id }?.state }
+        a.store.snooze(item: mention.id, until: .nextReply)
+        try await world.step(a, "snooze it to the next reply") { state() == .known(.snoozed) && a.store.me?.inboxOpen == open && a.settled }
+        try await world.expectSameAsServer("after the snooze")
+
+        _ = try await world.bDevice.post("A reply.", in: thread)
+        try await world.step(a, "hear the reply open it again") { state() == .known(.open) && a.store.me?.inboxOpen == open + 1 }
+        try await world.expectSameAsServer("after the reply")
+
+        a.store.done(item: mention.id)
+        try await world.step(a, "mark it done") { state() == nil && a.store.me?.inboxOpen == open && a.settled }
+        try await world.expectSameAsServer("after it was marked done")
+        #expect(b.store.me?.inboxOpen == bobs, "Bob was asked nothing")
+    }
+
     /// The differential check: a seeded random run of both apps, their other devices and Carol, set beside the server at quiet
     /// points (``LiveRun``).
     /// Its bound is long enough for a run of a few thousand operations.

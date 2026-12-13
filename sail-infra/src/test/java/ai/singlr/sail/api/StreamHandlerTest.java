@@ -14,6 +14,7 @@ import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.HostToken;
+import ai.singlr.sail.store.InboxItem;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.TaskStore;
@@ -351,6 +352,51 @@ class StreamHandlerTest {
         assertEquals(total, handler.lapseTaskClaims());
         assertEquals(0, handler.lapseTaskClaims());
       }
+    }
+  }
+
+  @Test
+  @Timeout(value = 30, unit = TimeUnit.SECONDS)
+  void wakeInboxSnoozesRepeatsWhileBatchesComeBackFullWithInjectedClock() throws Exception {
+    var clock = new ManualClock(Instant.parse("2026-12-12T10:00:00Z"), Duration.ofDays(7));
+    try (var fixture =
+        MessagingServerFixture.start(
+            new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
+      var ada = fixture.addPerson("ada", "Ada", "member");
+      var bob = fixture.addPerson("bob", "Bob", "member");
+      var ch = fixture.stores().channels().createChannel(ada.id(), "c1", "app").value();
+      fixture.stores().channels().addMember(ada.id(), ch.id(), bob.id());
+      var total = MessagingLimits.INBOX_WAKE_BATCH + 7;
+      var until = new InboxItem.Until(clock.instant().plusSeconds(60));
+      for (var i = 0; i < total; i++) {
+        var thread =
+            fixture
+                .stores()
+                .threads()
+                .createThread(
+                    ada.id(),
+                    ch.id(),
+                    "t-" + i,
+                    "T" + i,
+                    "hi",
+                    ThreadStore.Visibility.CHANNEL,
+                    List.of(bob.id()))
+                .value();
+        var item =
+            fixture.stores().inbox().page(bob.id(), null, 1).value().items().stream()
+                .filter(each -> each.threadId().equals(thread.id()))
+                .findFirst()
+                .orElseThrow();
+        fixture.stores().inbox().snooze(bob.id(), item.id(), until);
+      }
+      clock.advance(Duration.ofSeconds(60));
+      try (var handler =
+          new StreamHandler(
+              fixture.stores(), TestAuth.sessions(fixture.db()), new RateLimitGate())) {
+        assertEquals(total, handler.wakeInboxSnoozes());
+        assertEquals(0, handler.wakeInboxSnoozes());
+      }
+      assertEquals((long) total, fixture.stores().channels().me(bob.id()).value().inboxOpen());
     }
   }
 

@@ -39,7 +39,10 @@ public final class StreamLog {
     MESSAGE_ADDED("message.added"),
     MESSAGE_CHANGED("message.changed"),
     TASK_CHANGED("task.changed"),
-    TASK_REMOVED("task.removed");
+    TASK_REMOVED("task.removed"),
+    INBOX_ADDED("inbox.added"),
+    INBOX_CHANGED("inbox.changed"),
+    INBOX_REMOVED("inbox.removed");
 
     private final String wire;
 
@@ -150,7 +153,7 @@ public final class StreamLog {
       FROM stream_events e
       WHERE e.seq > ?1 AND e.seq <= ?2
         AND (e.person_id IS NULL OR e.person_id = ?3)
-        AND ((e.person_id = ?3 AND e.type IN ('%s', '%s'))
+        AND ((e.person_id = ?3 AND e.type IN ('%s', '%s', '%s'))
              OR (EXISTS (
                      SELECT 1
                      FROM channel_members m
@@ -166,6 +169,7 @@ public final class StreamLog {
           .formatted(
               EventType.CHANNEL_REMOVED.wire(),
               EventType.THREAD_REMOVED.wire(),
+              EventType.INBOX_REMOVED.wire(),
               MessagingAccess.visibleSince("?3", "e.seq"));
 
   /**
@@ -249,8 +253,10 @@ public final class StreamLog {
   /**
    * Reads the events in {@code (after, upTo]} visible to {@code personId} as the membership and
    * thread-participation rows stand now, a restricted thread's only from the position the person
-   * began to take part at ({@link MessagingAccess#visibleSince}). The span is bounded by {@link
-   * MessagingLimits#STREAM_PAGE} so one call examines at most that many rows of the log.
+   * began to take part at ({@link MessagingAccess#visibleSince}). Three of a person's own events
+   * reach them whatever they see now, since each says only that something is gone: {@code
+   * channel.removed}, {@code thread.removed} and {@code inbox.removed}. The span is bounded by
+   * {@link MessagingLimits#STREAM_PAGE} so one call examines at most that many rows of the log.
    */
   public List<Event> page(String personId, long after, long upTo) {
     MessagingLimits.requirePersonId(personId, "Person id");

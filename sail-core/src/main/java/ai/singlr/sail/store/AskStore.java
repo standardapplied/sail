@@ -226,6 +226,8 @@ public final class AskStore {
                   0L);
           var written = MessageWrite.into(db, streamLog, audience, message);
           TurnStore.announceThreadChanged(db, streamLog, open.threadId(), at);
+          InboxItems.asked(
+              db, streamLog, written, open.channelId(), open.ownerId(), question, options);
           return Optional.of(written);
         });
   }
@@ -470,9 +472,7 @@ public final class AskStore {
               StreamLog.Audience.thread(
                   threadAccess.channelId(), threadId, threadAccess.restrictedTo());
           var written = MessageWrite.into(db, streamLog, audience, answerMessage);
-          var activity = written.event();
-          MessageWrite.markReadByAuthor(
-              db, threadAccess.channelId(), threadId, personId, nextSeq, activity);
+          MessageWrite.markReadByAuthor(db, streamLog, threadAccess.channelId(), written);
           var updatedDetail =
               AskDetail.withAnswered(row.message().detail(), personId, reply, answerId);
           db.execute(UPDATE_DETAIL_SQL, updatedDetail, threadId, askSeq);
@@ -486,6 +486,7 @@ public final class AskStore {
           if (threadAccess.unread()) {
             MessageWrite.tellAuthorsDevicesTheyRead(access, streamLog, personId, threadId, at);
           }
+          InboxItems.askClosed(db, streamLog, personId, threadId, askSeq, at);
           return new Created<>(written, true, streamLog.position());
         });
   }
@@ -535,6 +536,8 @@ public final class AskStore {
     var updated = AskDetail.withDetail(ask, updatedDetail);
     streamLog.append(
         audience, StreamLog.EventType.MESSAGE_CHANGED, MessagingObjects.messageObject(updated), at);
+    InboxItems.askClosed(
+        db, streamLog, AskDetail.parseAsk(ask.detail()).to(), ask.threadId(), ask.seq(), at);
     return updated;
   }
 }

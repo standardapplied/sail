@@ -7,9 +7,16 @@ public enum TaskStage: String, CaseIterable, Codable, Sendable {
     case done, dropped
 }
 
-/// What an inbox item asks of its person (`inbox_item.kind`).
+/// What an inbox item asks of its person (`inbox_item.kind`): an agent's question or its asking leave to act, a limit reached, a task
+/// to review or that waits on them, a mention of them.
 public enum InboxKind: String, CaseIterable, Codable, Sendable {
-    case ask, approval, limit, review, mention
+    case ask, approval, limit, review, waits, mention
+
+    /// Whether its person may mark an item of it done. An agent's question or approval is not: it ends only when it is answered in
+    /// its thread, and is snoozed until then; the server refuses it done.
+    public var canBeMarkedDone: Bool {
+        self != .ask && self != .approval
+    }
 }
 
 /// What an agent's ask requests (`ask.request.type`): the decisions its answer may name follow

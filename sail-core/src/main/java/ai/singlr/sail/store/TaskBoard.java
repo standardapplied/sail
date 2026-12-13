@@ -27,8 +27,8 @@ public final class TaskBoard {
 
   private record Placed(Card card, long order) {
 
-    PageToken.BoardPosition position() {
-      return new PageToken.BoardPosition(
+    PageToken.Position position() {
+      return new PageToken.Position(
           order, DateTimeUtils.toMillis(card.thread().task().stageAt()), card.thread().id());
     }
   }
@@ -61,7 +61,8 @@ public final class TaskBoard {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireChannelId(channelId);
     var pageLimit = MessagingLimits.requirePageLimit(limit);
-    var before = beforeToken == null ? null : PageToken.decodeBoard(beforeToken);
+    var before =
+        beforeToken == null ? null : PageToken.decodePosition(PageToken.Scope.BOARD, beforeToken);
     return db.read(
         () -> {
           access.requireChannelMember(personId, channelId);
@@ -76,14 +77,15 @@ public final class TaskBoard {
                       channelId,
                       personId,
                       before.order(),
-                      before.stageAtMillis(),
-                      before.threadId(),
+                      before.millis(),
+                      before.id(),
                       pageLimit + 1);
           var hasMore = rows.size() > pageLimit;
           var page = hasMore ? rows.subList(0, pageLimit) : rows;
           var next =
               hasMore
-                  ? Optional.of(PageToken.encodeBoard(page.getLast().position()))
+                  ? Optional.of(
+                      PageToken.encodePosition(PageToken.Scope.BOARD, page.getLast().position()))
                   : Optional.<String>empty();
           return new Positioned<>(
               new BoardPage(page.stream().map(Placed::card).toList(), next), position);

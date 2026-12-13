@@ -263,6 +263,11 @@ class ThreadAsksTest {
       assertEquals(Map.of("message", askId, "to", bench.samId), mapOf(objectOf(opened), "ask"));
       assertEquals(opened.json(), samDev2.nextFrame(WAIT).json());
       assertEquals(opened.json(), tomDev.nextFrame(WAIT).json());
+      var asked = samDev1.nextFrame(WAIT);
+      assertEquals("inbox.added", asked.json().get("type"));
+      assertEquals("approval", objectOf(asked).get("kind"));
+      assertEquals(askId, objectOf(asked).get("message"));
+      assertEquals(asked.json(), samDev2.nextFrame(WAIT).json());
 
       var res =
           answerAsk(tAllow, askId, "sam", Map.of("client_id", "c-allow", "decision", "allow"));
@@ -284,6 +289,10 @@ class ThreadAsksTest {
 
       assertEquals("thread.changed", s1Settled.json().get("type"));
       assertFalse(objectOf(s1Settled).containsKey("ask"));
+      assertEquals("thread.read", samDev1.nextFrame(WAIT).json().get("type"));
+      var gone = samDev1.nextFrame(WAIT);
+      assertEquals("inbox.removed", gone.json().get("type"));
+      assertEquals(Map.of("id", objectOf(asked).get("id"), "inbox_open", 0), objectOf(gone));
       assertEquals(s1Settled.json(), s2Settled.json());
       assertEquals(s1Settled.json(), tSettled.json());
 

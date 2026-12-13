@@ -252,6 +252,36 @@ import Testing
         }
     }
 
+    /// The inbox: a tray, its outline one line closed on itself from the foot of its left wall round,
+    /// and the shelf across it from wall to wall, dipping to a notch in its middle and clear of the
+    /// foot by more than the line's width; every line across or up on a pixel's middle in the
+    /// sidebar's 15 pt mark at one pixel a point, and on whole pixels at two. Not the cardboard
+    /// ``LineIcon/box``, and the same either way round.
+    @Test func theInboxIsATrayWithItsNotchedShelf() throws {
+        let strokes = LineIcon.inbox.strokes
+        try #require(strokes.count == 5, "\(Self.ends(strokes))")
+        #expect(Self.isOneLine(strokes[0 ..< 4], closed: true), "\(Self.ends(strokes))")
+        guard case let .lines(shelf, _) = strokes[4] else {
+            Issue.record("the shelf is \(strokes[4])")
+            return
+        }
+        #expect(shelf.first == LineIcon.Point(4, 12) && shelf.last == LineIcon.Point(20, 12) && shelf.map(\.x) == shelf.map(\.x).sorted())
+        let notch = shelf.map(\.y).max() ?? 0
+        #expect(notch > 12 && 20 - notch - LineIcon.width >= LineIcon.width, "the notch is \(20 - notch - LineIcon.width) clear of the foot")
+        let mark = 15.0 / LineIcon.side
+        let lines = strokes.compactMap { stroke -> [LineIcon.Point]? in if case let .lines(points, _) = stroke { points } else { nil } }
+        for line in lines {
+            for (a, b) in zip(line, line.dropFirst()) where a.x == b.x || a.y == b.y {
+                let along = a.x == b.x ? a.x : a.y
+                for (scale, offset) in [(1.0, 0.5), (2.0, 0.0)] {
+                    let pixels = along * mark * scale - offset
+                    #expect(abs(pixels - pixels.rounded()) < 1e-6, "\(a) to \(b) at \(scale)x is \(pixels + offset) px")
+                }
+            }
+        }
+        #expect(strokes != LineIcon.box.strokes && !LineIcon.inbox.mirrors)
+    }
+
     /// Stop is the design's `i-stop` (`rect x=7 y=7 width=10 height=10 rx=1.5`), filled; the same
     /// either way round.
     @Test func stopIsTheDesignsSquareFilled() {

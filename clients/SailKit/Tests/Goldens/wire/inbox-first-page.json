@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/inbox?limit=1"
+  },
+  "response": {
+    "body": {
+      "inbox_open": 2,
+      "items": [
+        {
+          "at": "2026-11-11T09:00:00.656Z",
+          "channel_id": "00000000-0000-7000-8000-000000000026",
+          "id": "00000000-0000-7000-8000-000000000030",
+          "kind": "waits",
+          "state": "open",
+          "text": "Waits on you: Review the copy",
+          "thread_id": "00000000-0000-7000-8000-000000000029"
+        }
+      ],
+      "next": "aW5ib3guMS4xNzk0Mzg3NjAwNjU2LjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDAzMA",
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "11"
+    },
+    "status": 200
+  }
+}

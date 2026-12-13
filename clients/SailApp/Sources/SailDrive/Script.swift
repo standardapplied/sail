@@ -1189,6 +1189,26 @@ struct Step: Decodable {
     var cardMenu: [String]?
     /// The open thread's header says this on its task's chip within `seconds`.
     var threadChip: String?
+    /// The sidebar's Inbox says this count of open items within `seconds`; "" for none.
+    var inboxRail: String?
+    /// The sidebar's Inbox clicked.
+    var chooseInbox: Bool?
+    /// The inbox says these, row by row (``InboxView/said``), within `seconds`.
+    var inboxSays: [String]?
+    /// The menu of the inbox's row of the first title opened as a person opens it, by the second (`ellipsis`: a click on its ⋯, the
+    /// pointer over the row; `right-click`), and its item of the third chosen once AppKit tracks it.
+    var inboxMenu: [String]?
+    /// The inbox's row of the first title offers the rest, in order, on it and in its menu, within `seconds`.
+    var inboxOffers: [String]?
+    /// The inbox's row of this title clicked.
+    var chooseInboxItem: String?
+    /// Whether the store holds the person's inbox open, within `seconds`.
+    var inboxHeld: Bool?
+    /// What holds the keys in the Channels section within `seconds`: `threads` (its list), `inbox` (its list), `sidebar`, or
+    /// `neither`.
+    var channelsKeys: String?
+    /// The thread open in the Channels section is the one of this title, read, within `seconds`.
+    var threadOpen: String?
 
     /// A route and the recorded example of `folder` (`wire` by default) that answers it from now on: a page of messages only up to
     /// message `upTo`, numbers of its body given anew (`fields`, as a thread's `last_read_seq` and `activity` the server would say

@@ -4,7 +4,7 @@ import SailControls
 import SailLook
 import SailSession
 
-/// The Channels section, live from the app's ``SessionStore``: the sidebar of the person's channels
+/// The Channels section, live from the app's ``SessionStore``: the sidebar of the person's inbox, their channels
 /// and This Mac (``ChannelsSidebar``), and beside it the chosen channel's header (``ChannelHeader``),
 /// whose room is kept whatever it shows so nothing under it moves, over the channel's view its switch
 /// chose: its threads (``ThreadsPane``) and beside them the thread chosen (``ThreadPane``), which says
@@ -12,21 +12,25 @@ import SailSession
 /// only while it shows. Each channel's view is the one chosen for it last this launch, its threads
 /// at first. Clicking a card opens its thread in the threads, where the switch goes back to the
 /// board. A board the store let go (its read refused after a break) is opened again while it shows, its first read then saying
-/// why. The board is let go while the section is hidden or its window closed, and opened again when it shows. The first channel is
+/// why. The board is let go while the section is hidden or its window closed, and opened again when it shows. The Inbox, chosen in
+/// the sidebar, shows the person's inbox (``InboxPane``) in place of the channel's header and view, held open in the store as the
+/// board is, while it shows; clicking an item opens its thread in its channel's threads, and choosing a channel leaves it. The
+/// sidebar's Inbox counts the open items whether it shows or not. The first channel is
 /// opened when the section is first shown, then the one chosen
 /// last this launch. Each part is drawn again only for what touched it: the sidebar for the person
 /// and their channels, the threads for them too and, with the header's members, for the channel's
 /// list, the header's word for the connection (and the sidebar while it shows a channel being
 /// created, which goes once the store no longer asks), the row chosen for the open thread, the thread
-/// for its own changes (``ThreadPane/changed(_:)``), and the board, while it shows, for its own and
-/// for the names and states its cards say; an agent's words draw its speaking line alone.
+/// for its own changes (``ThreadPane/changed(_:)``), the board, while it shows, for its own and
+/// for the names and states its cards say, and the inbox, while it shows, for its own and for the
+/// channels its rows name; an agent's words draw its speaking line alone.
 /// New Thread writes a new thread in the thread's place, the threads shown, and opens it once the channel holds it; the row of one not started yet
 /// writes it there again, and offers Ask Again while it may be started, or Discard once it was not;
 /// New Channel, at the sidebar's head, asks for a channel's name (``NewChannelSheet``), and opens the
 /// channel the server made once the person's channels hold it. Add People, at the end of the header's
 /// members, asks who to add to the channel shown (``AddPeopleSheet``), which ends when another channel
 /// is chosen or its channel is no longer the person's.
-/// The rows' times are said again every ``Look/Timing/ages`` while the section is shown and in its
+/// The rows' times, the threads' and the inbox's, are said again every ``Look/Timing/ages`` while the section is shown and in its
 /// window. Its three columns are laid by arithmetic (``columns(_:sidebar:)``), so the threads and
 /// the thread keep their least widths at the window's least size.
 @MainActor
@@ -70,6 +74,7 @@ public final class ChannelsView: NSView {
             pane.clear()
             pane.store = store
             board.store = store
+            inbox.store = store
             changed([.me, .threads, .connection])
         }
     }
@@ -90,7 +95,10 @@ public final class ChannelsView: NSView {
     var onSignInAgain: @MainActor () -> Void = {}
     /// The time the rows' times are said as of.
     var now: @MainActor () -> Date = { Date() } {
-        didSet { pane.now = now }
+        didSet {
+            pane.now = now
+            inbox.now = now
+        }
     }
 
     var look: Look {
@@ -103,6 +111,9 @@ public final class ChannelsView: NSView {
     package let threads: ThreadsPane
     package let pane: ThreadPane
     package let board: BoardPane
+    package let inbox: InboxPane
+    /// The Inbox is chosen in the sidebar, and shows in place of the channel while the section does.
+    package private(set) var inboxChosen = false
     package private(set) var draws = Draws()
     /// The view chosen last this launch for each channel that was not shown its threads.
     package private(set) var parts: [String: ChannelPart] = [:]
@@ -123,13 +134,17 @@ public final class ChannelsView: NSView {
         threads = ThreadsPane(look: look, mono: mono, titleFont: titleFont)
         pane = ThreadPane(look: look, mono: mono, titleFont: titleFont)
         board = BoardPane(look: look, mono: mono, titleFont: titleFont)
+        inbox = InboxPane(look: look, mono: mono, titleFont: titleFont)
         super.init(frame: .zero)
         pane.clipsToBounds = true
         board.isHidden = true
-        for view in [sidebar, threads, pane, board] as [NSView] {
+        inbox.isHidden = true
+        for view in [sidebar, threads, pane, board, inbox] as [NSView] {
             addSubview(view)
         }
         board.onOpen = { [weak self] id in self?.openFromTheBoard(id) }
+        inbox.onOpen = { [weak self] channel, thread in self?.openFromTheInbox(channel: channel, thread: thread) }
+        sidebar.onInbox = { [weak self] in self?.showInbox(movingKeys: false) }
         sidebar.onChoose = { [weak self] id in
             self?.made = nil
             self?.choose(id)
@@ -189,7 +204,10 @@ public final class ChannelsView: NSView {
         pane.cameIntoSight()
         ages = Timer.scheduledTimer(withTimeInterval: Look.Timing.ages, repeats: true) { [weak self] timer in
             guard let self else { return timer.invalidate() }
-            MainActor.assumeIsolated { self.drawThreads() }
+            MainActor.assumeIsolated {
+                self.drawThreads()
+                if self.inboxShows { self.inbox.show() }
+            }
         }
     }
 
@@ -197,8 +215,8 @@ public final class ChannelsView: NSView {
     /// window.
     package private(set) var keyWatch: (any NSObjectProtocol)?
     private var closeWatch: (any NSObjectProtocol)?
-    /// Its window was closed and has not been key since: closing a window hides none of its views, so the board is let go here, and
-    /// opened again when the window is key again.
+    /// Its window was closed and has not been key since: closing a window hides none of its views, so the board and the inbox are let
+    /// go here, and opened again when the window is key again.
     private var closed = false
 
     override public func viewDidMoveToWindow() {
@@ -217,12 +235,13 @@ public final class ChannelsView: NSView {
                 MainActor.assumeIsolated {
                     self?.closed = true
                     self?.store?.closeBoard()
+                    self?.store?.closeInbox()
                 }
             }
         }
     }
 
-    /// The window key: what is in sight is read, and the board shown again after the window was closed.
+    /// The window key: what is in sight is read, and the board or the inbox shown again after the window was closed.
     private func becameKey() {
         if closed, !isHiddenOrHasHiddenAncestor {
             closed = false
@@ -237,14 +256,21 @@ public final class ChannelsView: NSView {
 
     /// Whether the board shows: chosen, in a section shown, in a window not closed.
     private var boardShows: Bool {
-        part == .board && !isHiddenOrHasHiddenAncestor && !closed
+        !inboxChosen && part == .board && !isHiddenOrHasHiddenAncestor && !closed
     }
 
-    /// Hidden, the section lets the board go: the store holds it open only while it shows, and showing the section again opens it.
+    /// Whether the inbox shows: chosen, in a section shown, in a window not closed.
+    private var inboxShows: Bool {
+        inboxChosen && !isHiddenOrHasHiddenAncestor && !closed
+    }
+
+    /// Hidden, the section lets the board and the inbox go: the store holds each open only while it shows, and showing the section
+    /// again opens it.
     override public func viewDidHide() {
         super.viewDidHide()
         ages = nil
         store?.closeBoard()
+        store?.closeInbox()
     }
 
     /// What a change of the store's touched, drawn again. The person's read touches the threads'
@@ -256,7 +282,9 @@ public final class ChannelsView: NSView {
             newChannel?.show()
         }
         if changed.contains(.me) { openTheMade() }
-        if changed.contains(.me) || changed.contains(.connection) && sidebar.rows.contains(where: { $0.row.pending }) { drawSidebar() }
+        if changed.contains(.me) || changed.contains(.connection) && sidebar.rows.contains(where: { $0.row.pending }) || changed.contains(.inbox) && sidebar.inboxOpen != store?.me?.inboxOpen {
+            drawSidebar()
+        }
         let opened = changed.contains(.me) && openTheChosen()
         if let reopen, let store, let person = store.me?.person.id {
             self.reopen = nil
@@ -271,6 +299,9 @@ public final class ChannelsView: NSView {
         if boardShows, !changed.isDisjoint(with: [.board, .me, .connection]) || changed.contains(.threads) && named != boardNamed {
             boardNamed = named
             if let store, store.asks, store.board == nil { showThePart() } else { board.show() }
+        }
+        if inboxShows, !changed.isDisjoint(with: [.inbox, .me, .connection]) {
+            if let store, store.asks, store.inbox == nil { showThePart() } else { inbox.show() }
         }
         if let addPeople, !changed.isDisjoint(with: [.me, .threads, .connection]) {
             if addPeople.channel == chosen { addPeople.show() } else { addPeople.withdraw() }
@@ -295,25 +326,50 @@ public final class ChannelsView: NSView {
         chosen.flatMap { parts[$0] } ?? .threads
     }
 
-    /// The chosen channel's view shown: its board held open in the store while it shows, and let go otherwise.
+    /// The inbox while it is chosen, else the chosen channel's header and view shown: the board and the inbox each held open in the
+    /// store while it shows (chosen, in a section shown, in a window not closed), and let go otherwise.
     private func showThePart() {
-        let onBoard = part == .board
-        threads.isHidden = onBoard
-        pane.isHidden = onBoard
+        let onBoard = !inboxChosen && part == .board
+        header?.isHidden = inboxChosen
+        threads.isHidden = onBoard || inboxChosen
+        pane.isHidden = onBoard || inboxChosen
         board.isHidden = !onBoard
+        inbox.isHidden = !inboxChosen
         board.channel = onBoard ? chosen : nil
         guard let store else { return }
-        if onBoard, let chosen, store.board?.channel != chosen {
+        let shows = !isHiddenOrHasHiddenAncestor && !closed
+        if onBoard, shows, let chosen, store.board?.channel != chosen {
             store.open(board: chosen)
-        } else if !onBoard, store.board != nil {
+        } else if !(onBoard && shows), store.board != nil {
             store.closeBoard()
         }
+        if inboxChosen, shows, store.inbox == nil {
+            store.openInbox()
+        } else if !(inboxChosen && shows), store.inbox != nil {
+            store.closeInbox()
+        }
         if onBoard { board.show() }
+        if inboxChosen { inbox.show() }
+    }
+
+    /// The Inbox chosen, as View ▸ Show Inbox chooses it, or, not `movingKeys`, its row in the sidebar: shown in place of the
+    /// channel, the keys going to it where they were held in what it hides. A row of the sidebar chosen leaves the keys where its
+    /// click puts them, with the sidebar, whatever held them as the row was chosen. A channel just made no longer pulls the person
+    /// out of the inbox.
+    package func showInbox(movingKeys: Bool = true) {
+        guard !inboxChosen else { return }
+        let moves = movingKeys && keysInThePlace
+        made = nil
+        inboxChosen = true
+        showThePart()
+        drawSidebar()
+        if moves { giveKeys() }
     }
 
     /// The view `part` chosen on the header's switch for the channel shown.
     private func choose(part: ChannelPart) {
         guard let chosen, part != self.part else { return }
+        let moves = keysInThePlace
         parts[chosen] = part == .threads ? nil : part
         header?.parts?.chosen = part
         showThePart()
@@ -322,6 +378,21 @@ public final class ChannelsView: NSView {
             drawThreads()
             pane.cameIntoSight()
         }
+        if moves { giveKeys() }
+    }
+
+    /// Whether the keys are held in what shows in the channel's place (its threads and thread, its board, the inbox), or by no view
+    /// of the window: they then go to what shows there next (``giveKeys()``). Held elsewhere (the sidebar), they stay.
+    private var keysInThePlace: Bool {
+        guard let window else { return false }
+        guard let holder = KeyHolder.of(window.firstResponder) as? NSView else { return true }
+        return [threads, pane, board, inbox].contains { !$0.isHidden && holder.isDescendant(of: $0) }
+    }
+
+    /// The keys given to what shows in the channel's place now: the inbox's list, or the threads' list; no view while the board
+    /// shows, whose cards take none.
+    private func giveKeys() {
+        window?.makeFirstResponder(inboxChosen ? inbox.inbox.list : part == .board ? nil : threads.list)
     }
 
     /// The view `part` chosen as a click on the header's switch chooses it: whether it shows now.
@@ -331,27 +402,55 @@ public final class ChannelsView: NSView {
         return self.part == part
     }
 
-    /// A card of the board clicked: its thread opened, then the threads shown, where the switch goes back to the board; the thread
-    /// shown before is let go first, so it is never seen again on the way and marked read.
+    /// A card of the board clicked: its thread opened, then the threads shown, where the switch goes back to the board, the keys
+    /// given to them; the thread shown before is let go first, so it is never seen again on the way and marked read.
     private func openFromTheBoard(_ id: String) {
         if store?.openThread != id {
             pane.clear()
             store?.open(thread: id)
         }
         choose(part: .threads)
+        giveKeys()
     }
 
-    /// Channel `id` chosen in the sidebar: opened, unless it is open; the thread shown is let go when another channel is chosen,
-    /// its read answered or not.
+    /// An item of the inbox clicked: its thread opened, then its channel's threads shown in place of the inbox, where the sidebar
+    /// goes back to it, the keys given to them; the thread shown before is let go first, so it is never seen again on the way and
+    /// marked read.
+    private func openFromTheInbox(channel: String, thread: String) {
+        made = nil
+        inboxChosen = false
+        if store?.openThread != thread {
+            pane.clear()
+            store?.open(thread: thread)
+        }
+        chosen = channel
+        parts[channel] = nil
+        if !openTheChosen() { drawThreads() }
+        drawSidebar()
+        drawHeader()
+        threads.choose(chosenRow)
+        pane.cameIntoSight()
+        giveKeys()
+    }
+
+    /// Channel `id` chosen in the sidebar: opened, unless it is open, in place of the inbox, the keys left with the sidebar its click
+    /// gives them to (``showInbox(movingKeys:)``); the thread shown is let go when another channel is chosen, its read answered or
+    /// not.
     private func choose(_ id: String) {
-        let before = chosen
+        let before = chosen, wasInbox = inboxChosen
+        inboxChosen = false
         chosen = id
         if case let .composing(channel, _) = pane.showing, channel != id { pane.clear() }
         if let store, store.openThread != nil, id != before || store.thread.map({ $0.channelID != id }) == true {
             pane.clear()
             store.closeThread()
         }
-        openTheChosen()
+        let opened = openTheChosen()
+        if wasInbox, !opened {
+            drawSidebar()
+            drawThreads()
+            pane.cameIntoSight()
+        }
     }
 
     /// New Channel asked over the section's window, once at a time, while the store asks the server.
@@ -384,7 +483,7 @@ public final class ChannelsView: NSView {
 
     private func drawSidebar() {
         draws.sidebar += 1
-        sidebar.show(store?.sidebar() ?? [.thisMac], chosen: chosen)
+        sidebar.show(store?.sidebar() ?? [.thisMac], inbox: store?.me?.inboxOpen, chosen: inboxChosen ? ChannelsSidebar.inbox : chosen)
     }
 
     /// The row chosen in the threads: the new thread written, else the thread open.
@@ -427,6 +526,7 @@ public final class ChannelsView: NSView {
                 )
                 made.members.onAddPeople = { [weak self] in self?.askAddPeople() }
                 made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+                made.isHidden = inboxChosen
                 addSubview(made)
                 return made
             }
@@ -471,6 +571,7 @@ public final class ChannelsView: NSView {
         threads.look = look
         pane.look = look
         board.look = look
+        inbox.look = look
         needsDisplay = true
     }
 
@@ -500,6 +601,7 @@ public final class ChannelsView: NSView {
         threads.frame = reading(NSRect(x: widths.sidebar, y: top, width: widths.threads, height: under))
         pane.frame = reading(NSRect(x: widths.sidebar + widths.threads, y: top, width: widths.rest, height: under))
         board.frame = reading(NSRect(x: widths.sidebar, y: top, width: widths.threads + widths.rest, height: under))
+        inbox.frame = reading(NSRect(x: widths.sidebar, y: 0, width: widths.threads + widths.rest, height: height))
     }
 
     /// `rect`, measured from the leading edge, where it stands in the reading direction.
@@ -514,17 +616,19 @@ public final class ChannelsView: NSView {
     }
 }
 
-/// The Channels section's sidebar (``SidePanel``): Channels in its header, then a row a place
-/// (``ChannelRow``): each of the person's channels as the server lists them, in full ink while
-/// something in it is unread, then This Mac. Choosing a channel shows it; This Mac opens the This
-/// Mac workbench as the rail's Sessions does, and the channel shown stays chosen.
+/// The Channels section's sidebar (``SidePanel``): Channels in its header, then, once the person is
+/// read, their Inbox, in full ink while it holds open items, their count at its end; then a row a
+/// place (``ChannelRow``): each of the person's channels as the server lists them, in full ink while
+/// something in it is unread, then This Mac. Choosing the Inbox or a channel shows it; This Mac opens
+/// the This Mac workbench as the rail's Sessions does, and what was shown stays chosen.
 @MainActor
 package final class ChannelsSidebar: SidePanel {
     static let remembered = "channels.sidebar.width"
-    /// This Mac's row, which no channel's id is.
-    package static let thisMac = "\u{0}thisMac"
+    /// This Mac's row and the Inbox's, which no channel's id is.
+    package static let thisMac = "\u{0}thisMac", inbox = "\u{0}inbox"
 
     var onChoose: @MainActor (String) -> Void = { _ in }
+    var onInbox: @MainActor () -> Void = {}
     var onThisMac: @MainActor () -> Void = {}
     var onNewChannel: @MainActor () -> Void = {}
     override var look: Look {
@@ -535,8 +639,10 @@ package final class ChannelsSidebar: SidePanel {
     package let newChannel: SailButton
     package let list: SailList
     package let scroll: QuietScrollView
-    /// Each row as drawn, in order.
+    /// Each place's row as drawn, in order, under the Inbox's.
     package private(set) var rows: [(id: String, row: ChannelRow)] = []
+    /// The count of open items the Inbox's row says; nil while it shows none, the person not read.
+    package private(set) var inboxOpen: Int?
     private var chosen: String?
     private var drawing = false
     private let mono: LabelFont
@@ -555,6 +661,7 @@ package final class ChannelsSidebar: SidePanel {
         addSubview(newChannel)
         list.onChoose = { [weak self] id in
             guard let self, !drawing, let id else { return }
+            if id == Self.inbox { return onInbox() }
             guard id == Self.thisMac else { return onChoose(id) }
             onThisMac()
             choose(chosen)
@@ -566,8 +673,9 @@ package final class ChannelsSidebar: SidePanel {
         nil
     }
 
-    /// `entries` as rows, `chosen` the channel chosen: only rows that changed are made again.
-    func show(_ entries: [SidebarEntry], chosen: String?) {
+    /// `entries` as rows under the Inbox's, which counts `open` items (nil: none), `chosen` the row chosen: only rows that changed
+    /// are made again.
+    func show(_ entries: [SidebarEntry], inbox open: Int?, chosen: String?) {
         let shown: [(id: String, row: ChannelRow)] = entries.map { entry in
             switch entry {
             case let .channel(channel): (channel.id, ChannelRow(name: channel.name, unread: channel.unread, agentsPaused: channel.agentsPaused))
@@ -576,20 +684,23 @@ package final class ChannelsSidebar: SidePanel {
             }
         }
         self.chosen = chosen
-        if shown.map(\.id) != rows.map(\.id) || shown.map(\.row) != rows.map(\.row) {
+        if open != inboxOpen || shown.map(\.id) != rows.map(\.id) || shown.map(\.row) != rows.map(\.row) {
             let before = Dictionary(rows.map { ($0.id, $0.row) }, uniquingKeysWith: { first, _ in first })
-            let changed = Set(shown.filter { row in before[row.id].map { $0 != row.row } ?? false }.map(\.id))
+            let recounted = open != nil && inboxOpen != nil && open != inboxOpen ? [Self.inbox] : []
+            let changed = Set(shown.filter { row in before[row.id].map { $0 != row.row } ?? false }.map(\.id) + recounted)
             drawing = true
-            list.apply(items(shown), changed: changed)
+            list.apply(items(shown, inbox: open), changed: changed)
             drawing = false
             rows = shown
+            inboxOpen = open
             needsLayout = true
         }
         choose(chosen)
     }
 
-    private func items(_ shown: [(id: String, row: ChannelRow)]) -> [SailList.Entry] {
-        shown.map { .item(SidebarRowCell.item(id: $0.id, $0.row, look: look, mono: mono)) }
+    private func items(_ shown: [(id: String, row: ChannelRow)], inbox open: Int?) -> [SailList.Entry] {
+        let inbox = open.map { [SailList.Entry.item(SidebarRowCell.inbox(id: Self.inbox, open: $0, look: look, mono: mono))] } ?? []
+        return inbox + shown.map { .item(SidebarRowCell.item(id: $0.id, $0.row, look: look, mono: mono)) }
     }
 
     private func choose(_ id: String?) {
@@ -606,7 +717,7 @@ package final class ChannelsSidebar: SidePanel {
     private func relook() {
         scroll.look = look
         newChannel.look = look
-        list.recolour(items(rows), look: look)
+        list.recolour(items(rows, inbox: inboxOpen), look: look)
     }
 
     override func widthChanged() {

@@ -52,6 +52,8 @@ public final class MessagingLimits {
   public static final long TASK_LIMIT_CENTS_MAX = 10_000_000L;
   public static final long TASK_LIMIT_SECONDS_MIN = 1L;
   public static final long TASK_LIMIT_SECONDS_MAX = 2_592_000L;
+  public static final int INBOX_WAKE_BATCH = 100;
+  public static final Duration INBOX_WAKE_PASS = Duration.ofMinutes(1);
 
   /** Matches {@code fdes.id} ({@code fde_<hex>} or canonical UUIDs for future agent members). */
   public static final Pattern PERSON_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}");
@@ -64,6 +66,10 @@ public final class MessagingLimits {
 
   public static String requireThreadId(String threadId) {
     return requireUuid(threadId, "Thread id");
+  }
+
+  public static String requireInboxItemId(String itemId) {
+    return requireUuid(itemId, "Inbox item id");
   }
 
   public static String requireClaimToken(String token) {

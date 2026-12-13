@@ -1251,9 +1251,9 @@ extension Timer {
     }
 }
 
-/// A menu chosen from while AppKit tracks it, once the menu itself says its tracking began
+/// A menu chosen from as a person chooses, once the menu itself says its tracking began
 /// (`NSMenu.didBeginTrackingNotification`): a turn of that tracking loop later the menu is put
-/// away and `choose` done, and `done` comes true. On macOS 27, where the drive's clicks are
+/// away, and once it says its tracking ended, `choose` is done a turn after and `done` comes true. On macOS 27, where the drive's clicks are
 /// queued, a menu a click opens opens as the app takes the click, a turn or more after it was
 /// queued, so neither the click's return nor a time can say it opened; only the menu can. Abandoned
 /// (its step gave up waiting), it stops observing and nothing of it stays registered, so a later
@@ -1299,8 +1299,18 @@ final class MenuTracked: NSObject {
     @objc private func began(_ note: Notification) {
         guard let menu = note.object as? NSMenu, matches(menu) else { return }
         NotificationCenter.default.removeObserver(self)
+        NotificationCenter.default.addObserver(self, selector: #selector(ended(_:)), name: NSMenu.didEndTrackingNotification, object: menu)
+        Timer.onMain(after: 0) { menu.cancelTracking() }
+    }
+
+    /// The menu put away: its item is chosen now, a turn later, as AppKit sends a person's choice once the menu has gone. Chosen
+    /// while it still tracked, an item that takes away the view the menu was shown for (a card's stage moved off its column) left
+    /// AppKit's menu session open, which no later menu a button pops up could then begin (the drive on a3f71ad61: the board card's
+    /// context menu began and never ended, and the inbox's ⋯ answered `popUp` false at once).
+    @objc private func ended(_ note: Notification) {
+        guard let menu = note.object as? NSMenu else { return }
+        NotificationCenter.default.removeObserver(self)
         Timer.onMain(after: 0) { [self] in
-            menu.cancelTracking()
             if !abandoned, let index = pick(menu) { menu.performActionForItem(at: index) }
             done = true
         }

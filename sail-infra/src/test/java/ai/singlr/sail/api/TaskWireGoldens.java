@@ -92,9 +92,11 @@ final class TaskWireGoldens {
       assertTrue(t2.compareTo(t1) > 0, "t2 UUIDv7 sorts newer than t1");
       var startMillis = DateTimeUtils.toMillis(START);
       recorder.pinId(
-          PageToken.encodeBoard(new PageToken.BoardPosition(3L, startMillis, t2)),
-          PageToken.encodeBoard(
-              new PageToken.BoardPosition(3L, startMillis, recorder.canonicalId(t2))));
+          PageToken.encodePosition(
+              PageToken.Scope.BOARD, new PageToken.Position(3L, startMillis, t2)),
+          PageToken.encodePosition(
+              PageToken.Scope.BOARD,
+              new PageToken.Position(3L, startMillis, recorder.canonicalId(t2))));
 
       try (var live = fixture.openStream("/v1/stream", ada.token())) {
         live.live(WAIT);
@@ -207,9 +209,11 @@ final class TaskWireGoldens {
             bob.token(),
             Map.of("stage", "in_review"));
         assertEquals("task.changed", live.nextFrame(WAIT).json().get("type"));
+        assertEquals("inbox.added", live.nextFrame(WAIT).json().get("type"));
 
         fixture.send("PUT", "/v1/threads/" + t1 + "/task", ada.token(), Map.of("stage", "ready"));
         assertEquals("task.changed", live.nextFrame(WAIT).json().get("type"));
+        assertEquals("inbox.removed", live.nextFrame(WAIT).json().get("type"));
         var tokenClaim =
             YamlUtil.parseMap(
                 fixture
@@ -229,9 +233,11 @@ final class TaskWireGoldens {
             bob.token(),
             Map.of("stage", "in_review", "claim_token", tokenClaim.get("claim_token").toString()));
         assertEquals("task.changed", live.nextFrame(WAIT).json().get("type"));
+        assertEquals("inbox.added", live.nextFrame(WAIT).json().get("type"));
 
         fixture.send("PUT", "/v1/threads/" + t1 + "/task", ada.token(), Map.of("stage", "done"));
         assertEquals("task.changed", live.nextFrame(WAIT).json().get("type"));
+        assertEquals("inbox.removed", live.nextFrame(WAIT).json().get("type"));
 
         fixture.stores().tasks().claim(bob.id(), t2, "claim-lapse", false, TaskStore.Claimer.AGENT);
         assertEquals("task.changed", live.nextFrame(WAIT).json().get("type"));

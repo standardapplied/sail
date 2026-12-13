@@ -188,6 +188,7 @@ class StreamModelTest {
     private boolean live;
     private boolean initialized;
     private boolean offTheRoster;
+    private long inboxOpen;
     private final Map<String, LocalChannel> localChannels = new HashMap<>();
     private final Map<String, Long> channelHydratedAt = new HashMap<>();
     private final Map<String, Boolean> toldUnread = new HashMap<>();
@@ -212,6 +213,7 @@ class StreamModelTest {
       if (!initialized) {
         var me = channels.me(personId);
         cursor = me.seq();
+        inboxOpen = me.value().inboxOpen();
         for (var ch : me.value().channels()) {
           hydrateChannel(ch.id(), ch.name(), ch.agentsPaused());
         }
@@ -285,9 +287,13 @@ class StreamModelTest {
 
     private void checkAccessInvariant(String when, StreamLog.Event event) {
       if (event.type() == StreamLog.EventType.CHANNEL_REMOVED
-          || event.type() == StreamLog.EventType.THREAD_REMOVED) {
+          || event.type() == StreamLog.EventType.THREAD_REMOVED
+          || event.type() == StreamLog.EventType.INBOX_REMOVED) {
         assertEquals(personId, event.personId(), when + " " + label + ": removal must be targeted");
         return;
+      }
+      if (event.type().wire().startsWith("inbox.")) {
+        assertEquals(personId, event.personId(), when + " " + label + ": an inbox is its own");
       }
       if (event.personId() != null) {
         assertEquals(personId, event.personId(), when + " " + label + ": targeted event mismatch");
@@ -310,6 +316,10 @@ class StreamModelTest {
       var envelope = YamlUtil.parseMap(event.payload());
       var obj = (Map<String, Object>) envelope.get("object");
       var chId = event.channelId();
+      if (event.type().wire().startsWith("inbox.")) {
+        inboxOpen = ((Number) obj.get("inbox_open")).longValue();
+        return;
+      }
       if (event.type() != StreamLog.EventType.CHANNEL_ADDED
           && event.type() != StreamLog.EventType.CHANNEL_REMOVED) {
         var hydrated = channelHydratedAt.get(chId);
@@ -339,6 +349,7 @@ class StreamModelTest {
         }
         case MESSAGE_ADDED -> applyMessage(event, obj);
         case MESSAGE_CHANGED, TASK_CHANGED, TASK_REMOVED -> {}
+        case INBOX_ADDED, INBOX_CHANGED, INBOX_REMOVED -> throw new AssertionError("unreachable");
       }
     }
 
@@ -586,6 +597,7 @@ class StreamModelTest {
             c.id(), new ChannelStore.Channel(c.id(), c.name(), c.agentsPaused(), unread));
       }
       assertEquals(expectedChannels, actualChannels, label + " channels & derived unread");
+      assertEquals(me.inboxOpen(), inboxOpen, label + " inbox_open as the stream told it");
       var freshUnread = new TreeMap<String, Boolean>();
       me.channels().forEach(c -> freshUnread.put(c.id(), c.unread()));
       assertEquals(

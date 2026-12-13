@@ -1025,7 +1025,10 @@ class TurnStoreTest {
     turns.closed(sClose, end, new TurnStore.Usage(1L, 1L, null, 3_000L), AT.plusSeconds(3), null);
 
     assertEquals(
-        List.of(StreamLog.EventType.MESSAGE_CHANGED, StreamLog.EventType.THREAD_CHANGED),
+        List.of(
+            StreamLog.EventType.MESSAGE_CHANGED,
+            StreamLog.EventType.INBOX_REMOVED,
+            StreamLog.EventType.THREAD_CHANGED),
         published.stream().map(StreamLog.Event::type).toList());
     assertEquals(
         AskStore.withdrawnSentence("claude-code"),
@@ -1052,7 +1055,10 @@ class TurnStoreTest {
     turns.abandon(abThread.id(), 1L, AT.plusSeconds(5));
 
     assertEquals(
-        List.of(StreamLog.EventType.MESSAGE_CHANGED, StreamLog.EventType.THREAD_CHANGED),
+        List.of(
+            StreamLog.EventType.MESSAGE_CHANGED,
+            StreamLog.EventType.INBOX_REMOVED,
+            StreamLog.EventType.THREAD_CHANGED),
         published.stream().map(StreamLog.Event::type).toList());
     assertEquals(
         AskStore.withdrawnSentence("claude-code"),

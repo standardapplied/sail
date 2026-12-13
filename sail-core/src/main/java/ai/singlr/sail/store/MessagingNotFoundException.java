@@ -6,8 +6,9 @@
 package ai.singlr.sail.store;
 
 /**
- * Raised when a channel, thread or person does not exist or is not visible to the caller, using one
- * message per kind so an unauthorised caller cannot distinguish refusal from absence.
+ * Raised when a channel, thread, person or inbox item does not exist or is not visible to the
+ * caller, using one message per kind so an unauthorised caller cannot distinguish refusal from
+ * absence.
  */
 public final class MessagingNotFoundException extends RuntimeException {
 
@@ -38,6 +39,10 @@ public final class MessagingNotFoundException extends RuntimeException {
   public static MessagingNotFoundException session(String session) {
     return new MessagingNotFoundException(
         "No live session '" + session + "' of yours in this thread's computer.");
+  }
+
+  public static MessagingNotFoundException inboxItem() {
+    return new MessagingNotFoundException("That item is not in your inbox.");
   }
 
   public static MessagingNotFoundException ask() {

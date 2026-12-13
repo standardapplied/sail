@@ -211,6 +211,12 @@ package final class ThreadsPane: NSView {
         if let state { ChannelsView.centre(state, in: place) }
     }
 
+    /// Hidden, its list gives up the keys: no one sees it, and a key would choose a thread behind what shows.
+    override package func viewDidHide() {
+        super.viewDidHide()
+        if KeyHolder.isFirst(list) { window?.makeFirstResponder(nil) }
+    }
+
     override package func draw(_: NSRect) {
         NSColor(Tint(look.surface)).setFill()
         bounds.fill()

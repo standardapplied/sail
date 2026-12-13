@@ -133,7 +133,8 @@ class AskStoreTest {
         List.of(
             StreamLog.EventType.MESSAGE_ADDED,
             StreamLog.EventType.MESSAGE_CHANGED,
-            StreamLog.EventType.THREAD_CHANGED),
+            StreamLog.EventType.THREAD_CHANGED,
+            StreamLog.EventType.INBOX_REMOVED),
         events.stream().map(StreamLog.Event::type).toList());
   }
 
@@ -154,11 +155,13 @@ class AskStoreTest {
     assertEquals(
         List.of(
             StreamLog.EventType.MESSAGE_CHANGED,
+            StreamLog.EventType.INBOX_REMOVED,
             StreamLog.EventType.MESSAGE_ADDED,
-            StreamLog.EventType.THREAD_CHANGED),
+            StreamLog.EventType.THREAD_CHANGED,
+            StreamLog.EventType.INBOX_ADDED),
         events.stream().map(StreamLog.Event::type).toList());
     assertEquals(
-        Map.of("message", second.id().format(), "to", ada), objectOf(events.get(2)).get("ask"));
+        Map.of("message", second.id().format(), "to", ada), objectOf(events.get(3)).get("ask"));
     assertEquals(
         AskStore.withdrawnSentence("claude-code"),
         asks.ask(ada, thread.id(), first.seq()).withdrawn());
@@ -248,10 +251,14 @@ class AskStoreTest {
     assertEquals(1L, recorded.turn());
     assertNull(recorded.text());
     assertEquals(
-        List.of(StreamLog.EventType.MESSAGE_ADDED, StreamLog.EventType.THREAD_CHANGED),
+        List.of(
+            StreamLog.EventType.MESSAGE_ADDED,
+            StreamLog.EventType.THREAD_CHANGED,
+            StreamLog.EventType.INBOX_ADDED),
         events.stream().map(StreamLog.Event::type).toList());
     assertEquals(StreamLog.Audience.thread(channelId, open.id(), null), audiences.getFirst());
     assertEquals(audiences.getFirst(), audiences.get(1));
+    assertEquals(StreamLog.Audience.person(channelId, open.id(), ada), audiences.get(2));
 
     var wire = objectOf(events.getFirst());
     assertEquals(open.id() + ".1", wire.get("turn_id"));
@@ -334,7 +341,10 @@ class AskStoreTest {
 
     assertEquals(1, asks.withdrawn(session, "req-1", sentence, AT.plusSeconds(2)));
     assertEquals(
-        List.of(StreamLog.EventType.MESSAGE_CHANGED, StreamLog.EventType.THREAD_CHANGED),
+        List.of(
+            StreamLog.EventType.MESSAGE_CHANGED,
+            StreamLog.EventType.INBOX_REMOVED,
+            StreamLog.EventType.THREAD_CHANGED),
         events.stream().map(StreamLog.Event::type).toList());
     assertNull(events.getFirst().personId());
     assertEquals(sentence, asks.ask(ada, thread.id(), first.seq()).withdrawn());
@@ -397,10 +407,14 @@ class AskStoreTest {
 
     assertEquals(2, count);
     assertEquals(
-        List.of(StreamLog.EventType.MESSAGE_CHANGED, StreamLog.EventType.MESSAGE_CHANGED),
+        List.of(
+            StreamLog.EventType.MESSAGE_CHANGED,
+            StreamLog.EventType.INBOX_REMOVED,
+            StreamLog.EventType.MESSAGE_CHANGED,
+            StreamLog.EventType.INBOX_REMOVED),
         events.stream().map(StreamLog.Event::type).toList());
     assertEquals(a1.seq(), ((Number) objectOf(events.get(0)).get("seq")).longValue());
-    assertEquals(a4.seq(), ((Number) objectOf(events.get(1)).get("seq")).longValue());
+    assertEquals(a4.seq(), ((Number) objectOf(events.get(2)).get("seq")).longValue());
     assertEquals(0, asks.withdrawOpen(thread.id(), 1L, sentence, AT.plusSeconds(5)));
   }
 
@@ -490,7 +504,8 @@ class AskStoreTest {
             StreamLog.EventType.MESSAGE_ADDED,
             StreamLog.EventType.MESSAGE_CHANGED,
             StreamLog.EventType.THREAD_CHANGED,
-            StreamLog.EventType.THREAD_READ),
+            StreamLog.EventType.THREAD_READ,
+            StreamLog.EventType.INBOX_REMOVED),
         events.stream().map(StreamLog.Event::type).toList());
     assertNull(events.get(2).personId(), "the thread's change is told to everyone who sees it");
     assertEquals(false, objectOf(events.get(2)).containsKey("ask"));
@@ -696,13 +711,13 @@ class AskStoreTest {
             .orElseThrow();
     var firstOpen = new ThreadStore.OpenAsk(first.id(), ada);
     assertEquals(firstOpen, askOf(thread.id()));
-    assertEquals(wire(firstOpen), objectOf(events.getLast()).get("ask"));
+    assertEquals(wire(firstOpen), objectOf(lastThreadChanged()).get("ask"));
 
     var second =
         asks.asked(session, "r2", "Two?", List.of("allow", "deny"), SAMPLE_REQUEST, AT)
             .orElseThrow();
     assertEquals(firstOpen, askOf(thread.id()), "the oldest open ask stands while it is open");
-    assertEquals(wire(firstOpen), objectOf(events.getLast()).get("ask"));
+    assertEquals(wire(firstOpen), objectOf(lastThreadChanged()).get("ask"));
 
     asks.answered(
         ada,
@@ -714,17 +729,23 @@ class AskStoreTest {
     var secondOpen = new ThreadStore.OpenAsk(second.id(), ada);
     assertEquals(secondOpen, askOf(thread.id()));
     assertEquals(
-        List.of(StreamLog.EventType.THREAD_CHANGED, StreamLog.EventType.THREAD_READ),
-        events.subList(events.size() - 2, events.size()).stream()
+        List.of(
+            StreamLog.EventType.THREAD_CHANGED,
+            StreamLog.EventType.THREAD_READ,
+            StreamLog.EventType.INBOX_REMOVED),
+        events.subList(events.size() - 3, events.size()).stream()
             .map(StreamLog.Event::type)
             .toList());
-    assertEquals(wire(secondOpen), objectOf(events.get(events.size() - 2)).get("ask"));
+    assertEquals(wire(secondOpen), objectOf(lastThreadChanged()).get("ask"));
 
     events.clear();
     asks.withdrawn(session, "r2", AskStore.withdrawnSentence("claude-code"), AT);
     assertNull(askOf(thread.id()));
     assertEquals(
-        List.of(StreamLog.EventType.MESSAGE_CHANGED, StreamLog.EventType.THREAD_CHANGED),
+        List.of(
+            StreamLog.EventType.MESSAGE_CHANGED,
+            StreamLog.EventType.INBOX_REMOVED,
+            StreamLog.EventType.THREAD_CHANGED),
         events.stream().map(StreamLog.Event::type).toList());
     var told = objectOf(events.getLast());
     assertFalse(told.containsKey("ask"));
@@ -778,9 +799,20 @@ class AskStoreTest {
         threads.threads(carol, channelId, null, 50).value().threads().stream()
             .noneMatch(seen -> seen.id().equals(secret.id())));
     assertThrows(MessagingNotFoundException.class, () -> threads.thread(carol, secret.id()));
-    assertEquals(StreamLog.EventType.THREAD_CHANGED, events.getLast().type());
+    assertEquals(StreamLog.EventType.THREAD_CHANGED, events.get(events.size() - 2).type());
     assertEquals(
-        Set.of(ada, bob), Set.copyOf(audiences.getLast().participants()), "told as the thread is");
+        Set.of(ada, bob),
+        Set.copyOf(audiences.get(audiences.size() - 2).participants()),
+        "told as the thread is");
+    assertEquals(StreamLog.EventType.INBOX_ADDED, events.getLast().type());
+    assertEquals(StreamLog.Audience.person(channelId, secret.id(), ada), audiences.getLast());
+  }
+
+  private StreamLog.Event lastThreadChanged() {
+    return events.reversed().stream()
+        .filter(event -> event.type() == StreamLog.EventType.THREAD_CHANGED)
+        .findFirst()
+        .orElseThrow();
   }
 
   private ThreadStore.OpenAsk askOf(String threadId) {

@@ -12,6 +12,7 @@ import ai.singlr.sail.store.ChannelCandidates;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.Created;
 import ai.singlr.sail.store.FdeStore;
+import ai.singlr.sail.store.InboxStore;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.Sqlite;
@@ -31,11 +32,11 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * HTTP router for channels, members, threads, participants, messages, a thread's computer and
- * {@code GET /v1/me}. Mounted beside {@link ApiRouter} on {@code /v1/me}, {@code /v1/channels} and
- * {@code /v1/threads}; shares {@link ApiExchange}'s error ladder and response writer and declares
- * {@link Gate#MEMBERSHIP} on every route but a thread's terminal ticket, which declares {@link
- * Gate#TERMINAL}, the terminal door's own gate.
+ * HTTP router for channels, members, threads, participants, messages, a thread's computer, the
+ * inbox and {@code GET /v1/me}. Mounted beside {@link ApiRouter} on {@code /v1/me}, {@code
+ * /v1/channels}, {@code /v1/threads} and {@code /v1/inbox}; shares {@link ApiExchange}'s error
+ * ladder and response writer and declares {@link Gate#MEMBERSHIP} on every route but a thread's
+ * terminal ticket, which declares {@link Gate#TERMINAL}, the terminal door's own gate.
  */
 public final class MessagingRouter implements HttpHandler, RouteTable {
 
@@ -46,6 +47,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
 
   private static final String CHANNEL = "/v1/channels/{channel}";
   private static final String THREAD = "/v1/threads/{thread}";
+  private static final String INBOX = "/v1/inbox";
 
   /**
    * The stores, stream log and fan-out hub a {@link MessagingRouter} and {@link StreamHandler}
@@ -62,6 +64,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       ThreadAgents agents,
       TaskStore tasks,
       TaskBoard board,
+      InboxStore inbox,
       InstantSource clock) {
 
     private static final InstantSource SYSTEM_CLOCK = InstantSource.system();
@@ -77,6 +80,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       Objects.requireNonNull(agents, "agents");
       Objects.requireNonNull(tasks, "tasks");
       Objects.requireNonNull(board, "board");
+      Objects.requireNonNull(inbox, "inbox");
       Objects.requireNonNull(clock, "clock");
     }
 
@@ -101,6 +105,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
           new ThreadAgents(db, log),
           new TaskStore(db, log, clock),
           new TaskBoard(db, log),
+          new InboxStore(db, log, clock),
           clock);
     }
   }
@@ -180,6 +185,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
 
   private final MessagingEndpoints endpoints;
   private final TaskEndpoints taskEndpoints;
+  private final InboxEndpoints inboxEndpoints;
   private final ApiAuth auth;
   private final RateLimitGate rateLimits;
   private final List<Route<MessagingEndpoints.Endpoint>> routes;
@@ -197,6 +203,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       RateLimitGate rateLimits) {
     this.endpoints = new MessagingEndpoints(stores, turns, terminal);
     this.taskEndpoints = new TaskEndpoints(stores.tasks(), stores.board());
+    this.inboxEndpoints = new InboxEndpoints(stores.inbox());
     this.auth = Objects.requireNonNull(auth, "auth");
     this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
     this.routes = table();
@@ -264,7 +271,10 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
         route(POST, THREAD + "/messages/{message}:answer", writes, endpoints::answerAsk),
         route(GET, THREAD + "/steps/{message}", membership, endpoints::steps),
         route(GET, THREAD + "/computer", membership, endpoints::computer),
-        route(POST, THREAD + "/terminal:ticket", Gate.TERMINAL, endpoints::terminalTicket));
+        route(POST, THREAD + "/terminal:ticket", Gate.TERMINAL, endpoints::terminalTicket),
+        route(GET, INBOX, membership, inboxEndpoints::page),
+        route(POST, INBOX + "/{item}:snooze", writes, inboxEndpoints::snooze),
+        route(POST, INBOX + "/{item}:done", writes, inboxEndpoints::done));
   }
 
   private static Route<MessagingEndpoints.Endpoint> route(

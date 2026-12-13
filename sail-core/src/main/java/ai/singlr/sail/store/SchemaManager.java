@@ -12,6 +12,7 @@ import ai.singlr.sail.sync.SyncTransportException;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Creates the one schema this release opens. A fresh database gets it in one shot, stamped {@value
@@ -35,12 +36,12 @@ import java.util.stream.Collectors;
  * erased with them), {@code commit_emails} (the email a person commits with in one project here,
  * erased with them or the project), {@code channels}, {@code channel_members}, {@code threads},
  * {@code thread_participants}, {@code thread_reads}, {@code thread_tasks}, {@code task_waits},
- * {@code thread_turns}, {@code messages} and {@code stream_events} (the channels this server keeps,
- * which no box syncs), {@code session_usage} session's highest running total here and what its runs
- * were given of it, which retention never touches) and {@code uncounted_runs} (the runs main erased
- * before this box saw them finish). A spec's kept sums of its runs ({@code runs_total} through
- * {@code run_cost_usd}) are box-local columns: each box folds the run rows it holds, so they never
- * join a snapshot either.
+ * {@code thread_turns}, {@code messages}, {@code inbox_items} and {@code stream_events} (the
+ * channels this server keeps, which no box syncs), {@code session_usage} session's highest running
+ * total here and what its runs were given of it, which retention never touches) and {@code
+ * uncounted_runs} (the runs main erased before this box saw them finish). A spec's kept sums of its
+ * runs ({@code runs_total} through {@code run_cost_usd}) are box-local columns: each box folds the
+ * run rows it holds, so they never join a snapshot either.
  */
 public final class SchemaManager {
 
@@ -48,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1016;
+  public static final int CURRENT_VERSION = 1017;
 
   /** The version {@link #BASELINE} is: the oldest database this release walks forward. */
   public static final int BASELINE_VERSION = 1008;
@@ -969,7 +970,39 @@ public final class SchemaManager {
                       waits_for TEXT NOT NULL REFERENCES thread_tasks(thread_id) ON DELETE CASCADE,
                       PRIMARY KEY (thread_id, waits_for)
                   ) WITHOUT ROWID""",
-                  "CREATE INDEX idx_task_waits_target ON task_waits(waits_for)")));
+                  "CREATE INDEX idx_task_waits_target ON task_waits(waits_for)")),
+          new Migration(
+              1017,
+              Stream.concat(
+                      Stream.of(
+                          """
+                  CREATE TABLE inbox_items (
+                      id TEXT PRIMARY KEY,
+                      person_id TEXT NOT NULL REFERENCES fdes(id) ON DELETE CASCADE,
+                      thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+                      channel_id TEXT NOT NULL,
+                      cause TEXT NOT NULL CHECK (cause IN ('ask', 'needs', 'review', 'mention')),
+                      ask_seq INTEGER NOT NULL DEFAULT 0,
+                      kind TEXT NOT NULL CHECK (kind IN ('ask', 'approval', 'review', 'waits', 'mention')),
+                      message_seq INTEGER,
+                      text TEXT NOT NULL,
+                      options TEXT,
+                      at INTEGER NOT NULL,
+                      snoozed_until INTEGER,
+                      snoozed_to_reply INTEGER NOT NULL DEFAULT 0 CHECK (snoozed_to_reply IN (0, 1)),
+                      open INTEGER GENERATED ALWAYS AS
+                          (snoozed_until IS NULL AND snoozed_to_reply = 0) VIRTUAL,
+                      CHECK (snoozed_until IS NULL OR snoozed_to_reply = 0)
+                  )""",
+                          "CREATE UNIQUE INDEX idx_inbox_items_cause"
+                              + " ON inbox_items(person_id, thread_id, cause, ask_seq)",
+                          "CREATE INDEX idx_inbox_items_person ON inbox_items(person_id, open, at, id)",
+                          "CREATE INDEX idx_inbox_items_wake ON inbox_items(snoozed_until, id)"
+                              + " WHERE snoozed_until IS NOT NULL",
+                          "CREATE INDEX idx_inbox_items_reply ON inbox_items(thread_id)"
+                              + " WHERE snoozed_to_reply = 1"),
+                      InboxItems.BACKFILL.stream())
+                  .toList()));
 
   private final Sqlite db;
 

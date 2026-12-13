@@ -72,6 +72,27 @@ import Testing
         #expect(mac.tile?.bare == true && mac.tile?.icon == .laptop && mac.label.stringValue == "This Mac")
     }
 
+    /// The Inbox is led by its icon as This Mac is by its laptop; with open items its name is strong in full ink and their count is
+    /// said at its end, and VoiceOver hears it; with none, it is quiet as a read channel and says no count.
+    @Test func theInboxCountsItsOpenItemsAndSaysNoneAtNone() throws {
+        func listed(_ open: Int) throws -> (SailList, SidebarRowCell) {
+            let list = SailList(rowStyle: .sidebar, look: .light, mono: try ControlsTests.mono())
+            list.entries = [.item(SidebarRowCell.inbox(id: "inbox", open: open, look: .light, mono: try ControlsTests.mono()))]
+            list.frame = NSRect(x: 0, y: 0, width: 236, height: Double(list.rect(ofRow: 0).maxY))
+            let view = try #require(list.rowView(atRow: 0, makeIfNecessary: true))
+            view.layoutSubtreeIfNeeded()
+            return (list, try #require(WorkComponentsTests.views(in: view).compactMap { $0 as? SidebarRowCell }.first))
+        }
+        let (list, three) = try listed(3)
+        #expect(three.tile?.bare == true && three.tile?.icon == InboxWords.icon && three.label.stringValue == InboxWords.inbox)
+        #expect(three.note?.stringValue == "3" && three.note?.isHidden == false)
+        #expect(Self.drawn(three).weight == .semibold && Self.drawn(three).ink == NSColor(Look.light.text))
+        #expect(list.entries.first.map { if case let .item(item) = $0 { item.voice } else { "" } } == "Inbox, 3 open")
+        let (quietList, none) = try listed(0)
+        #expect(none.note == nil && Self.drawn(none).weight == .regular && Self.drawn(none).ink == NSColor(Look.light.textSecondary))
+        #expect(quietList.entries.first.map { if case let .item(item) = $0 { item.voice } else { "" } } == "Inbox")
+    }
+
     /// A channel being created is dimmed and cannot be chosen, and its name stays quiet under the pointer.
     @Test func aChannelBeingCreatedIsDimmedAndOpensNothing() throws {
         let (_, list, view, cell) = try Self.listed(ChannelRow(name: "design", pending: true))

@@ -19,7 +19,7 @@ import java.util.Optional;
 
 /**
  * Server-sent events handler for {@code GET /v1/stream?after=<cursor>} and owner of the stream's
- * periodic heartbeat and log-trim passes.
+ * periodic passes: the heartbeat, the log's trim, task claims' lapse and inbox snoozes' end.
  */
 public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseable {
 
@@ -31,6 +31,7 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
   private final PeriodicPass heartbeats;
   private final PeriodicPass trimmer;
   private final PeriodicPass taskClaims;
+  private final PeriodicPass inboxSnoozes;
   private final List<Route<StreamHandler>> routes =
       List.of(new Route<>("GET", "/v1/stream", Gate.MEMBERSHIP, this));
 
@@ -41,6 +42,7 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
     this.heartbeats = new PeriodicPass("stream-heartbeat", stores.hub()::heartbeat);
     this.trimmer = new PeriodicPass("stream-trim", this::trim);
     this.taskClaims = new PeriodicPass("task-claims", this::lapseTaskClaims);
+    this.inboxSnoozes = new PeriodicPass("inbox-snoozes", this::wakeInboxSnoozes);
   }
 
   @Override
@@ -52,6 +54,7 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
     heartbeats.start(MessagingLimits.STREAM_HEARTBEAT);
     trimmer.start(TRIM_INTERVAL);
     taskClaims.start(MessagingLimits.TASK_LAPSE_PASS);
+    inboxSnoozes.start(MessagingLimits.INBOX_WAKE_PASS);
   }
 
   /**
@@ -80,11 +83,23 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
     return total;
   }
 
+  /** Opens inbox items whose snooze has ended in bounded batches until a batch comes back short. */
+  int wakeInboxSnoozes() {
+    var total = 0;
+    int woken;
+    do {
+      woken = stores.inbox().wake();
+      total += woken;
+    } while (woken == MessagingLimits.INBOX_WAKE_BATCH);
+    return total;
+  }
+
   @Override
   public void close() {
     heartbeats.close();
     trimmer.close();
     taskClaims.close();
+    inboxSnoozes.close();
     stores.hub().close();
   }
 

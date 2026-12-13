@@ -5,13 +5,14 @@
 
 package ai.singlr.sail.store;
 
+import ai.singlr.sail.common.Ids;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.regex.Pattern;
 
 /**
  * Opaque pagination cursors as unpadded URL base64: a thread's {@code activity} for a channel's
- * threads, and a card's {@link BoardPosition} for its board.
+ * threads, and a {@link Position} for a channel's board and a person's inbox.
  */
 public final class PageToken {
 
@@ -47,35 +48,65 @@ public final class PageToken {
   }
 
   /**
-   * Where a card stands on a channel's board: its stage's {@code board_order} (3 {@code ready}, 2
-   * {@code in_progress}, 1 {@code in_review}, 0 {@code done}), when it entered that stage, in epoch
-   * milliseconds, and its thread's id. The board is read in descending order of all three.
+   * Which page a {@link Position} is a place in, each with its tag, which opens the token's text,
+   * and the greatest order a place of it has: a channel's board, untagged since it was first issued
+   * (its greatest order a {@code ready} card's), and a person's inbox (an open item's). A token of
+   * one is refused by the other.
    */
-  public record BoardPosition(long order, long stageAtMillis, String threadId) {}
+  public enum Scope {
+    BOARD("", 3L),
+    INBOX("inbox.", 1L);
 
-  /** {@code position} as unpadded URL base64 of {@code <order>.<stage_at millis>.<thread id>}. */
-  public static String encodeBoard(BoardPosition position) {
-    if (position.order() < 0L || position.order() > 3L || position.stageAtMillis() < 0L) {
+    private final String tag;
+    private final long maxOrder;
+
+    Scope(String tag, long maxOrder) {
+      this.tag = tag;
+      this.maxOrder = maxOrder;
+    }
+  }
+
+  /**
+   * Where a row stands in a page read in descending order of all three: its group's {@code order},
+   * a time in epoch milliseconds, and its id. On a channel's board the group is the stage's {@code
+   * board_order} (3 {@code ready}, 2 {@code in_progress}, 1 {@code in_review}, 0 {@code done}), the
+   * time when the task entered it and the id its thread's; in an inbox, 1 an open item and 0 a
+   * snoozed one, the time the item's {@code at} and the id the item's.
+   */
+  public record Position(long order, long millis, String id) {}
+
+  /**
+   * {@code position} in {@code scope} as unpadded URL base64 of {@code <tag><order>.<millis>.<id>}.
+   */
+  public static String encodePosition(Scope scope, Position position) {
+    if (position.order() < 0L || position.order() > scope.maxOrder || position.millis() < 0L) {
       throw invalid();
     }
-    MessagingLimits.requireThreadId(position.threadId());
-    var text = position.order() + "." + position.stageAtMillis() + "." + position.threadId();
+    try {
+      Ids.requireUuid(position.id());
+    } catch (IllegalArgumentException e) {
+      throw invalid(e);
+    }
+    var text = scope.tag + position.order() + "." + position.millis() + "." + position.id();
     return ENCODER.encodeToString(text.getBytes(StandardCharsets.US_ASCII));
   }
 
-  public static BoardPosition decodeBoard(String token) {
+  /** The position of {@code scope} that {@code token} names: one the server made for it. */
+  public static Position decodePosition(Scope scope, String token) {
     if (token == null || token.isEmpty()) {
       throw invalid();
     }
     try {
       var decoded = new String(DECODER.decode(token), StandardCharsets.US_ASCII);
-      var parts = decoded.split("\\.", 3);
+      if (!decoded.startsWith(scope.tag)) {
+        throw invalid();
+      }
+      var parts = decoded.substring(scope.tag.length()).split("\\.", 3);
       if (parts.length != 3 || !NON_NEGATIVE_DECIMAL.matcher(parts[1]).matches()) {
         throw invalid();
       }
-      var position =
-          new BoardPosition(Long.parseLong(parts[0]), Long.parseLong(parts[1]), parts[2]);
-      if (!encodeBoard(position).equals(token)) {
+      var position = new Position(Long.parseLong(parts[0]), Long.parseLong(parts[1]), parts[2]);
+      if (!encodePosition(scope, position).equals(token)) {
         throw invalid();
       }
       return position;

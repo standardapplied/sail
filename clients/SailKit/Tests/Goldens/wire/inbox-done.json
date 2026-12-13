@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/inbox/00000000-0000-7000-8000-000000000028:done"
+  },
+  "response": {
+    "body": {
+      "id": "00000000-0000-7000-8000-000000000028",
+      "inbox_open": 1,
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "16"
+    },
+    "status": 200
+  }
+}

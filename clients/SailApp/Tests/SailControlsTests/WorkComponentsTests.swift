@@ -95,7 +95,8 @@ import Testing
     }
 
     /// An inbox row offers its ask's first answer on the row and the rest in its menu, or Mark Done
-    /// on the row where it has none; each action gives its own decision, snooze or done.
+    /// on the row where it has none; each action gives its own decision, snooze or done; it snoozes
+    /// only the ways it is given, and offers no Mark Done where it is given no done.
     @Test func anInboxRowOffersOneAnswerOnTheRow() {
         var said: [String] = []
         let buttons = [CardButton(title: "Allow", kind: .primary, decision: .allow, trailing: false), CardButton(title: "Don’t Allow", kind: .quiet, decision: .deny, trailing: true)]
@@ -108,6 +109,12 @@ import Testing
         let plain = InboxRow.actions(answers: [], answer: { _ in }, snooze: { _ in }, done: {})
         #expect(plain.map(\.title) == ["Mark Done", "Snooze for an Hour", "Snooze Until Tomorrow", "Snooze Until the Next Reply"] && plain.map(\.onRow) == [true, false, false, false])
         #expect(plain.map(\.startsGroup) == [false, false, false, false])
+        let snoozed = InboxRow.actions(answers: [], snoozes: [.hour, .tomorrow], answer: { _ in }, snooze: { _ in }, done: {})
+        #expect(snoozed.map(\.title) == ["Mark Done", "Snooze for an Hour", "Snooze Until Tomorrow"], "only the ways it is given")
+        let asked = InboxRow.actions(answers: [], answer: { _ in }, snooze: { _ in }, done: nil)
+        #expect(asked.map(\.title) == ["Snooze for an Hour", "Snooze Until Tomorrow", "Snooze Until the Next Reply"] && !asked.contains(where: \.onRow), "no done, no Mark Done")
+        let approved = InboxRow.actions(answers: buttons, answer: { _ in }, snooze: { _ in }, done: nil)
+        #expect(approved.map(\.title) == ["Allow", "Don’t Allow", "Snooze for an Hour", "Snooze Until Tomorrow", "Snooze Until the Next Reply"])
     }
 
     static let overflowing = TwoLineRow(

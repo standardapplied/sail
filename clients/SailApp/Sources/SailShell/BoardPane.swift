@@ -128,7 +128,7 @@ package final class BoardPane: NSView {
             let facts = BoardCardFacts(title: thread.title, claimant: claim, state: store.state(of: thread, named: named))
             let offers = TaskOffer.offered(task, me: me, blocked: !card.blockedBy.isEmpty, waitedOn: waitedOn.contains(thread.id))
             let outcome = store.outcome(ofTask: thread.id)
-            return BoardTileFacts(id: thread.id, card: facts, offers: offers, pending: outcome == .underWay, outcome: outcome.flatMap(TaskOutcome.init))
+            return BoardTileFacts(id: thread.id, card: facts, offers: offers, pending: outcome == .underWay, outcome: outcome.flatMap(WriteOutcome.init))
         }
     }
 
@@ -139,8 +139,8 @@ package final class BoardPane: NSView {
     }
 }
 
-extension TaskOutcome {
-    /// A write's outcome as a card or a thread says it: one that failed, refused or not known; nil, under way or none.
+extension WriteOutcome {
+    /// A write's outcome as a card, a thread or an inbox row says it: one that failed, refused or not known; nil, under way or none.
     init?(_ outcome: CommandOutcome) {
         switch outcome {
         case let .refused(words): self = .refused(words)

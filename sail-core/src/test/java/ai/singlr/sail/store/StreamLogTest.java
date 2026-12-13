@@ -403,7 +403,9 @@ class StreamLogTest {
     threads.addParticipant(ada, secret.id(), bob);
     var posted =
         threadMessages.postMessage(
-            ada, open.id(), "m2", "reply", ThreadMessages.ReplyWhen.NOW, List.of());
+            ada, open.id(), "m2", "reply", ThreadMessages.ReplyWhen.NOW, List.of(bob));
+    threadMessages.postMessage(
+        ada, open.id(), "m3", "again", ThreadMessages.ReplyWhen.NOW, List.of(bob));
     var tasks = new TaskStore(db, log, DateTimeUtils::now);
     tasks.put(ada, open.id(), new TaskStore.Change(null, null, null, null, null, null));
     tasks.remove(ada, open.id());
@@ -414,17 +416,20 @@ class StreamLogTest {
                 StreamLog.EventType.MESSAGE_CHANGED,
                 MessagingObjects.messageObject(posted.value()),
                 DateTimeUtils.now()));
-    channels.readThread(bob, open.id(), 2L);
+    channels.readThread(bob, open.id(), 3L);
     channels.readChannel(bob, ch.id(), ChannelStoreTest.position(db));
     threads.removeParticipant(ada, secret.id(), bob);
     channels.removeMember(ada, ch.id(), bob);
 
     var seenTypes = EnumSet.noneOf(StreamLog.EventType.class);
-    var channelTypes =
+    var personalTypes =
         Set.of(
             StreamLog.EventType.CHANNEL_ADDED,
             StreamLog.EventType.CHANNEL_CHANGED,
-            StreamLog.EventType.CHANNEL_REMOVED);
+            StreamLog.EventType.CHANNEL_REMOVED,
+            StreamLog.EventType.INBOX_ADDED,
+            StreamLog.EventType.INBOX_CHANGED,
+            StreamLog.EventType.INBOX_REMOVED);
 
     for (var item : published) {
       var event = item.event();
@@ -440,8 +445,8 @@ class StreamLogTest {
       @SuppressWarnings("unchecked")
       var object = (Map<String, Object>) envelope.get("object");
       assertNotNull(object);
-      if (channelTypes.contains(event.type())) {
-        assertNotNull(event.personId(), "channel event is person-targeted: " + event.type());
+      if (personalTypes.contains(event.type())) {
+        assertNotNull(event.personId(), "a personal event is person-targeted: " + event.type());
       }
       if (event.personId() == null) {
         assertFalse(

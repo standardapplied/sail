@@ -1,0 +1,27 @@
+{
+  "request": {
+    "body": {
+      "until": "next_reply"
+    },
+    "method": "POST",
+    "path": "/v1/inbox/00000000-0000-7000-8000-000000000030:snooze"
+  },
+  "response": {
+    "body": {
+      "at": "2026-11-11T09:00:00.656Z",
+      "channel_id": "00000000-0000-7000-8000-000000000026",
+      "id": "00000000-0000-7000-8000-000000000030",
+      "inbox_open": 0,
+      "kind": "waits",
+      "schema_version": 1,
+      "snoozed_until": "next_reply",
+      "state": "snoozed",
+      "text": "Waits on you: Review the copy",
+      "thread_id": "00000000-0000-7000-8000-000000000029"
+    },
+    "headers": {
+      "seq": "13"
+    },
+    "status": 200
+  }
+}

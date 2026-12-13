@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.harness.Harnesses;
@@ -81,6 +82,7 @@ class SchemaManagerTest {
             "fde_pairings",
             "fde_ssh_keys",
             "fdes",
+            "inbox_items",
             "main_limits",
             "materialized_files",
             "messages",
@@ -210,7 +212,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L),
+        List.of(1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     assertEquals(
@@ -243,7 +245,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L),
+        List.of(1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     assertEquals(
@@ -292,7 +294,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L),
+        List.of(1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     var thread =
@@ -363,7 +365,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1011L, 1012L, 1013L, 1014L, 1015L, 1016L),
+        List.of(1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     var chat = new ChatStore(db).find("chat-1").orElseThrow();
@@ -451,7 +453,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1012L, 1013L, 1014L, 1015L, 1016L),
+        List.of(1012L, 1013L, 1014L, 1015L, 1016L, 1017L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     var threadMessages = new ThreadMessages(db, new StreamLog(db, StreamLog.Listener.NONE));
@@ -511,7 +513,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1013L, 1014L, 1015L, 1016L),
+        List.of(1013L, 1014L, 1015L, 1016L, 1017L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     var thread =
         new ThreadStore(db, new StreamLog(db, StreamLog.Listener.NONE))
@@ -569,7 +571,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1014L, 1015L, 1016L),
+        List.of(1014L, 1015L, 1016L, 1017L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("Hi|fde_ada|claude-code|owner|1|app|ada", "Quiet|fde_bob|null|owner|0|null|null"),
@@ -646,7 +648,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1015L, 1016L),
+        List.of(1015L, 1016L, 1017L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     var thread =
@@ -660,6 +662,146 @@ class SchemaManagerTest {
       new SchemaManager(fresh).migrate();
       assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
     }
+  }
+
+  /**
+   * The database 1016 made, an agent's turn open in a thread with an ask of its owner open, one
+   * answered and a question, and tasks in review and waiting on people: walked to this release with
+   * the inbox it would hold now, told to no one, and nothing for a person who no longer sees the
+   * thread.
+   */
+  @Test
+  void aV1016DatabaseIsWalkedToThisOneWithTheInboxItsThreadsAskFor() {
+    stageV1016Threads();
+    var schema = new SchemaManager(db);
+
+    schema.migrate();
+    schema.migrate();
+
+    assertEquals(
+        List.of(1016L, 1017L),
+        db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
+    assertEquals(
+        List.of(
+            "fde_ada|" + THREAD + "|ask|2|approval|2|Run echo hi?|allow,allow_always,deny|20|1",
+            "fde_ada|" + THREAD + "|ask|4|ask|4|Which branch?||40|1",
+            "fde_ada|" + THREAD + "|review|0|review||Ready for your review: Ship||50|1",
+            "fde_ada|" + UNTITLED + "|needs|0|waits||A task waits on you.||60|1"),
+        db.query(
+            "SELECT person_id || '|' || thread_id || '|' || cause || '|' || ask_seq || '|' || kind"
+                + " || '|' || COALESCE(message_seq, '') || '|' || text || '|'"
+                + " || COALESCE(options, '') || '|' || at || '|' || open"
+                + " FROM inbox_items ORDER BY thread_id, cause, ask_seq",
+            row -> row.text(0)),
+        "nothing for Bob, who left the channel, nor for an answered ask");
+    for (var id : db.query("SELECT id FROM inbox_items", row -> row.text(0))) {
+      assertEquals(id, Ids.requireUuid(id));
+    }
+    assertEquals(
+        0L,
+        db.queryOne("SELECT COUNT(*) FROM stream_events", row -> row.integer(0)).orElseThrow(),
+        "an item made at the upgrade is told to no one");
+    var log = new StreamLog(db, StreamLog.Listener.NONE);
+    assertEquals(4L, new ChannelStore(db, log).me("fde_ada").value().inboxOpen());
+    try (var fresh = Sqlite.open(tempDir.resolve("fresh-1016.db"))) {
+      new SchemaManager(fresh).migrate();
+      assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
+    }
+  }
+
+  private static final String CHANNEL = "00000000-0000-7000-8000-000000000001";
+  private static final String THREAD = "00000000-0000-7000-8000-000000000002";
+  private static final String UNTITLED = "00000000-0000-7000-8000-000000000003";
+
+  /** What 1016 held of two threads, their tasks and the open turn of the first. */
+  private void stageV1016Threads() {
+    stageReleaseThrough(1016);
+    for (var person : List.of("ada", "bob")) {
+      db.execute(
+          "INSERT INTO fdes (id, handle, display_name, email, created_at)"
+              + " VALUES ('fde_' || ?1, ?1, ?1, ?1 || '@example.com', 1)",
+          person);
+    }
+    db.execute(
+        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
+            + " VALUES (?1, 'app', 'fde_ada', 'c1', 10)",
+        CHANNEL);
+    db.execute(
+        "INSERT INTO channel_members"
+            + " (channel_id, member_id, kind, name, read_through, unread_above, joined_at, left_at)"
+            + " VALUES (?1, 'fde_ada', 'person', 'Ada', 1, 1, 10, NULL),"
+            + " (?1, 'fde_bob', 'person', 'Bob', 1, 1, 10, 70)",
+        CHANNEL);
+    for (var thread :
+        List.of(List.of(THREAD, "Ship", "t1", "2"), List.of(UNTITLED, " ", "t2", "3"))) {
+      db.execute(
+          "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
+              + " last_seq, last_author_id, last_text, last_at, activity, created_at, agent,"
+              + " direct, agent_handed, computer_project, computer_workspace, direct_since)"
+              + " VALUES (?1, ?2, ?3, 'channel', 'fde_ada', ?4, 4, 'fde_ada', 'hello', 10, ?5, 10,"
+              + " 'claude-code', 'owner', 1, 'app', 'ada', 0)",
+          thread.get(0),
+          CHANNEL,
+          thread.get(1),
+          thread.get(2),
+          Long.parseLong(thread.get(3)));
+      db.execute(
+          "INSERT INTO thread_participants (thread_id, member_id, since) VALUES (?1, 'fde_ada', 1)",
+          thread.get(0));
+    }
+    db.execute(
+        "INSERT INTO thread_turns (thread_id, turn, agent, session, handed_from, handed_to, since)"
+            + " VALUES (?1, 1, 'claude-code', 's1', 0, 1, 15)",
+        THREAD);
+    stageMessage(THREAD, 1, "fde_ada", "text", null, null);
+    stageMessage(
+        THREAD,
+        2,
+        "claude-code",
+        "ask",
+        1L,
+        "{\"ask\":{\"to\":\"fde_ada\",\"request_id\":\"r1\",\"question\":\"Run echo hi?\","
+            + "\"options\":[\"allow\",\"allow_always\",\"deny\"],"
+            + "\"request\":{\"type\":\"permission\"}}}");
+    stageMessage(
+        THREAD,
+        3,
+        "claude-code",
+        "ask",
+        1L,
+        "{\"ask\":{\"to\":\"fde_ada\",\"request_id\":\"r2\",\"question\":\"Done?\","
+            + "\"options\":[\"allow\",\"deny\"],\"request\":{\"type\":\"plan\"},"
+            + "\"answered\":{\"by\":\"fde_ada\",\"decision\":\"allow\"}}}");
+    stageMessage(
+        THREAD,
+        4,
+        "claude-code",
+        "ask",
+        1L,
+        "{\"ask\":{\"to\":\"fde_ada\",\"request_id\":\"r3\",\"question\":\"Which branch?\","
+            + "\"options\":[\"answer\"],\"request\":{}}}");
+    db.execute(
+        "INSERT INTO thread_tasks (thread_id, channel_id, stage, stage_at, accountable, needs)"
+            + " VALUES (?1, ?3, 'in_review', 50, 'fde_ada', 'fde_bob'),"
+            + " (?2, ?3, 'ready', 60, 'fde_bob', 'fde_ada')",
+        THREAD,
+        UNTITLED,
+        CHANNEL);
+  }
+
+  private void stageMessage(
+      String thread, long seq, String author, String kind, Long turn, String detail) {
+    db.execute(
+        "INSERT INTO messages"
+            + " (thread_id, seq, author_id, kind, text, client_id, reply_when, at, event,"
+            + " mentions, turn, steps, seconds, detail)"
+            + " VALUES (?1, ?2, ?3, ?4, NULL, NULL, NULL, ?2 * 10, ?2, NULL, ?5, NULL, NULL, ?6)",
+        thread,
+        seq,
+        author,
+        kind,
+        turn,
+        detail);
   }
 
   @Test
@@ -751,7 +893,8 @@ class SchemaManagerTest {
             1013, "444318d1931041f459555aa821e8d358aaed03a876462c0587199e31bbca7a1f",
             1014, "89ab519060d6ea8bd0934aed8335d6c1639545d8ddb40977b2fe2012bb70543b",
             1015, "913dac6a260c258f0af8f51e44d4394579f809e2992e4544ec83947b109e70bd",
-            1016, "a36ddac2886c6dd0a9e2453050b0d6371c0f01c9177152f3db2efc207516863e"),
+            1016, "a36ddac2886c6dd0a9e2453050b0d6371c0f01c9177152f3db2efc207516863e",
+            1017, "dd724e3fb83814ee5b540c846c660bd012568b99aaf09fdcc37873792b58fe8e"),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(

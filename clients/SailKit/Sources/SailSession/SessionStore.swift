@@ -86,7 +86,8 @@ public final class SessionStore {
     }
 
     /// What a change touched, so a screen redraws only what shows it: `threads` is a channel's list, its members and its pages;
-    /// `spoken` alone is all an agent's words ever change, one frame about every 50 ms.
+    /// `spoken` alone is all an agent's words ever change, one frame about every 50 ms; `inbox` is the open inbox, the writes of its
+    /// items and the person's count of open items (`me.inboxOpen`), which a read of the person may change too.
     public struct Changed: OptionSet, Sendable {
         public let rawValue: Int
 
@@ -95,31 +96,34 @@ public final class SessionStore {
         }
 
         public static let me = Self(rawValue: 1), threads = Self(rawValue: 2), thread = Self(rawValue: 4), messages = Self(rawValue: 8)
-        public static let spoken = Self(rawValue: 16), connection = Self(rawValue: 32), board = Self(rawValue: 64)
-        static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board]
+        public static let spoken = Self(rawValue: 16), connection = Self(rawValue: 32), board = Self(rawValue: 64), inbox = Self(rawValue: 128)
+        static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board, .inbox]
     }
 
     /// What is asked of the server one at a time: a read, whose failure a screen says and asks again, or, quietly, a thread's read
     /// mark, a thread read alone for its row, or one read alone for its card on the open board. A board's first page and its next are
-    /// asked apart (`board` and `cards`), so the one never holds the other back.
+    /// asked apart (`board` and `cards`), so the one never holds the other back, and the inbox's likewise (`inbox` and `inboxPage`).
     public enum Scope: Hashable, Sendable {
         case me
         case channel(String)
         case thread(String)
         case board(String)
         case cards(String)
+        case inbox
+        case inboxPage
         case mark(String)
         case row(String)
         case card(String)
 
         var changed: Changed {
             switch self {
-            case .me: .me
+            case .me: [.me, .inbox]
             case .channel: .threads
             case .thread: [.thread, .messages, .spoken]
             case .mark: .held
             case .row: [.threads, .thread]
             case .board, .cards, .card: .board
+            case .inbox, .inboxPage: .inbox
             }
         }
     }
@@ -132,9 +136,9 @@ public final class SessionStore {
     }
 
     /// An object a command's answer placed, by the piece it placed it in: the person's channels (a channel's `unread`), a list's
-    /// row, a member of a channel's list, the open thread, or a card of the open board.
+    /// row, a member of a channel's list, the open thread, a card of the open board, or an item of the open inbox.
     enum Placed: Hashable {
-        case me(String), list(String), member(String, String), thread(String), card(String)
+        case me(String), list(String), member(String, String), thread(String), card(String), item(String)
     }
 
     /// The people who can be added to a channel, as Add People holds them: being read, read, or why they could not be.
@@ -158,6 +162,10 @@ public final class SessionStore {
     public internal(set) var board: Board?
     /// The person's writes to tasks not answered yet, or not taken, by thread: one a thread at a time.
     public internal(set) var taskWrites: [String: TaskWrite] = [:]
+    /// The person's inbox a screen shows (``openInbox()``).
+    public internal(set) var inbox: Inbox?
+    /// The person's writes to inbox items not answered yet, or not taken, by item: one an item at a time.
+    public internal(set) var inboxWrites: [String: InboxWrite] = [:]
     /// The people who can be added to the channel Add People shows, held only while it shows (``readCandidates(of:)``).
     public internal(set) var candidates: (channel: String, list: Roster)?
     /// How many reads of them were asked: only the last one's answer is held.
@@ -196,6 +204,8 @@ public final class SessionStore {
     let sleep: @Sendable (Duration) async throws -> Void
     let uptime: @Sendable () -> Duration
     var meAt: Cursor?
+    /// The cursor the count of open items `me` holds is true at: the read, answer or event that last told it.
+    var inboxOpenAt: Cursor?
     var listsAt: [String: Cursor] = [:]
     /// The token of each held list's next page; none after its last.
     var next: [String: String] = [:]
@@ -274,12 +284,12 @@ public final class SessionStore {
         spawn { [self] in await run() }
     }
 
-    /// Ends every task of the store's, for good; an answer that comes after is not used. What is held stays, but the board and the
-    /// writes of tasks, which nothing would answer or keep true any more.
+    /// Ends every task of the store's, for good; an answer that comes after is not used. What is held stays, but the board, the inbox
+    /// and the writes of tasks and items, which nothing would answer or keep true any more.
     public func stop() {
         moveOn()
         for task in tasks.values { task.cancel() }
-        (board, taskWrites) = (nil, [:])
+        (board, taskWrites, inbox, inboxWrites) = (nil, [:], nil, [:])
         set(.stopped)
     }
 
@@ -326,8 +336,8 @@ public final class SessionStore {
     }
 
     /// Asks again the read of `scope` that failed: the person's (the wait before the next connection is cut, or they are read
-    /// again), a channel's (its first page, or the next when it holds one at a cursor), the board's first page or its next, or the
-    /// open thread's (the page before the oldest held when it is held at a cursor and has one, or else the thread).
+    /// again), a channel's (its first page, or the next when it holds one at a cursor), the board's or the inbox's first page or its
+    /// next, or the open thread's (the page before the oldest held when it is held at a cursor and has one, or else the thread).
     public func retry(_ scope: Scope) {
         guard failed[scope] != nil else { return }
         switch scope {
@@ -339,7 +349,9 @@ public final class SessionStore {
         case let .thread(id) where openThread == id: open(thread: id)
         case let .board(id): open(board: id)
         case let .cards(id) where board?.channel == id: moreCards()
-        case .thread, .mark, .row, .cards, .card: break
+        case .inbox: openInbox()
+        case .inboxPage where inbox != nil: moreInbox()
+        case .thread, .mark, .row, .cards, .card, .inboxPage: break
         }
     }
 
@@ -432,9 +444,12 @@ public final class SessionStore {
         }
     }
 
-    /// Everything asked before is let go: its answers, the events kept for them, their failures, and what the server refused.
+    /// Everything asked before is let go: its answers, the events kept for them, their failures, and what the server refused; and the
+    /// cursor the count of open items was told at, so the next read of the person is held whatever cursor it is at (a server put in
+    /// place of another starts its cursors again lower).
     func moveOn() {
         generation += 1
+        inboxOpenAt = nil
         kept = []
         answeredAt = [:]
         asking = []
@@ -509,11 +524,14 @@ public final class SessionStore {
     }
 
     /// The person as a read at `at` tells them, but for what a command answered above it placed: a channel's `unread`, the only part
-    /// of a channel a command sets, or a channel it placed whole (the class's rule).
+    /// of a channel a command sets, or a channel it placed whole (the class's rule); and but for a count of open items told later than
+    /// the read, by an answer or an event.
     func hold(_ me: Me, at: Cursor) {
         let placed = self.me?.channels.filter { answered(.me($0.id), after: at) } ?? []
         let read = me.channels.map { channel in placed.first { $0.id == channel.id }.map { channel.marked($0.unread) } ?? channel }
-        self.me = me.replacing(read + placed.filter { held in !me.channels.contains { $0.id == held.id } })
+        let counted = inboxOpenAt.map { $0 > at } == true ? self.me?.inboxOpen : nil
+        self.me = me.replacing(read + placed.filter { held in !me.channels.contains { $0.id == held.id } }).counting(counted ?? me.inboxOpen)
+        if counted == nil { inboxOpenAt = at }
     }
 
     /// Whether a command's answer above a read at `at` placed `object` in its piece: the read does not show it yet.

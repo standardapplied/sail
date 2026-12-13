@@ -112,6 +112,9 @@ extension Channel {
 
 extension Me {
     func replacing(_ channels: [Channel]) -> Me { Me(person: person, server: server, channels: channels, inboxOpen: inboxOpen) }
+
+    /// The person with `open` items open in their inbox.
+    func counting(_ open: Int) -> Me { Me(person: person, server: server, channels: channels, inboxOpen: open) }
 }
 
 extension SessionStore.Spoken {

@@ -12,7 +12,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.store.PageToken;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -900,6 +902,26 @@ class MessagingRouterTest {
     assertEquals(200, stopped.statusCode());
     assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(stopped));
     asked.add("POST " + inThread + ":interrupt");
+    fixture.send(
+        "POST",
+        thread + "/messages",
+        ada.token(),
+        Map.of("client_id", "m3", "text", "Bob?", "when", "now", "mentions", List.of(bob.id())));
+    var inbox = positioned(asked, "GET", "/v1/inbox", "/v1/inbox", bob, null);
+    var item = "/v1/inbox/" + itemsOf(inbox).getFirst().get("id");
+    positioned(
+        asked,
+        "POST",
+        "/v1/inbox/{item}:snooze",
+        item + ":snooze",
+        bob,
+        Map.of("until", "next_reply"));
+    var beforeDone = fixture.stores().streamLog().position();
+    var done = fixture.send("POST", item + ":done", bob.token(), null);
+    assertEquals(200, done.statusCode(), done.body());
+    assertTrue(fixture.stores().streamLog().position() > beforeDone);
+    assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(done));
+    asked.add("POST /v1/inbox/{item}:done");
     positioned(
         asked, "DELETE", inThread + "/agents/{id}", thread + "/agents/claude-code", ada, null);
     positioned(
@@ -1005,6 +1027,238 @@ class MessagingRouterTest {
     }
     asked.add(method + " " + pattern);
     return first.body().isEmpty() ? Map.of() : YamlUtil.parseMap(first.body());
+  }
+
+  @Test
+  void anInboxIsItsCallersAloneToReadSnoozeAndMarkDoneAndEveryRefusalIsSaid() throws Exception {
+    var channel = channelWith("c-inbox", "inbox", bob, admin);
+    var thread = startedBy(ada, channel, "t-in");
+    fixture.send(
+        "POST",
+        thread + "/messages",
+        ada.token(),
+        Map.of(
+            "client_id", "m1", "text", "Bob, look.", "when", "now", "mentions", List.of(bob.id())));
+
+    var read = fixture.send("GET", "/v1/inbox", bob.token(), null);
+    assertEquals(200, read.statusCode(), read.body());
+    assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(read));
+    var body = YamlUtil.parseMap(read.body());
+    assertEquals(1, body.get("inbox_open"));
+    assertFalse(body.containsKey("next"));
+    var item = itemsOf(body).getFirst();
+    assertEquals("mention", item.get("kind"));
+    assertEquals("Bob, look.", item.get("text"));
+    assertEquals(thread.substring("/v1/threads/".length()) + ".2", item.get("message"));
+    assertEquals("open", item.get("state"));
+    var path = "/v1/inbox/" + item.get("id");
+
+    for (var other : List.of(ada, admin)) {
+      assertEquals(
+          List.of(),
+          itemsOf(YamlUtil.parseMap(fixture.send("GET", "/v1/inbox", other.token(), null).body())));
+      var notTheirs = fixture.send("POST", path + ":done", other.token(), null);
+      assertEquals(404, notTheirs.statusCode(), "an admin no differently");
+      assertEquals("That item is not in your inbox.", errorMessage(notTheirs));
+      assertEquals(
+          404,
+          fixture
+              .send("POST", path + ":snooze", other.token(), Map.of("until", "next_reply"))
+              .statusCode());
+    }
+
+    var snoozed =
+        fixture.send(
+            "POST", path + ":snooze", bob.token(), Map.of("until", "2026-12-31T09:00:00Z"));
+    assertEquals(200, snoozed.statusCode(), snoozed.body());
+    var told = YamlUtil.parseMap(snoozed.body());
+    assertEquals("snoozed", told.get("state"));
+    assertEquals("2026-12-31T09:00:00.000Z", told.get("snoozed_until"));
+    assertEquals(0, told.get("inbox_open"));
+    assertEquals(
+        0,
+        YamlUtil.parseMap(fixture.send("GET", "/v1/me", bob.token(), null).body())
+            .get("inbox_open"));
+
+    for (var refused :
+        List.of(
+            fixture.send("POST", path + ":snooze", bob.token(), Map.of("until", "soon")),
+            fixture.send("POST", path + ":snooze", bob.token(), Map.of("until", 5)),
+            fixture.send("POST", path + ":snooze", bob.token(), Map.of()),
+            fixture.send(
+                "POST",
+                path + ":snooze",
+                bob.token(),
+                Map.of("until", "next_reply", "why", "busy")),
+            fixture.send(
+                "POST", path + ":snooze", bob.token(), Map.of("until", "2020-01-01T00:00:00Z")),
+            fixture.send("POST", path + ":snooze?x=1", bob.token(), Map.of("until", "next_reply")),
+            fixture.send("POST", path + ":done", bob.token(), Map.of("now", true)),
+            fixture.send("POST", path + ":done?x=1", bob.token(), null),
+            fixture.send("POST", "/v1/inbox/not-an-id:done", bob.token(), null),
+            fixture.send("GET", "/v1/inbox?limit=0", bob.token(), null),
+            fixture.send("GET", "/v1/inbox?before=nope", bob.token(), null),
+            fixture.send(
+                "GET",
+                "/v1/inbox?before="
+                    + PageToken.encodePosition(
+                        PageToken.Scope.BOARD,
+                        new PageToken.Position(1L, 1L, Ids.newId().toString())),
+                bob.token(),
+                null),
+            fixture.send(
+                "GET",
+                channel
+                    + "/board?before="
+                    + PageToken.encodePosition(
+                        PageToken.Scope.INBOX,
+                        new PageToken.Position(1L, 1L, Ids.newId().toString())),
+                bob.token(),
+                null),
+            fixture.send(
+                "POST",
+                "/v1/inbox/" + Ids.newId() + ":snooze",
+                bob.token(),
+                Map.of("until", "2020-01-01T00:00:00Z")),
+            fixture.send("GET", "/v1/inbox?after=1", bob.token(), null))) {
+      assertEquals(422, refused.statusCode(), refused.body());
+      assertEquals("invalid_request", errorCode(refused));
+    }
+    assertEquals(
+        "until must be an instant or \"next_reply\".",
+        errorMessage(fixture.send("POST", path + ":snooze", bob.token(), Map.of("until", "soon"))));
+    assertEquals(
+        "until must be in the future.",
+        errorMessage(
+            fixture.send(
+                "POST", path + ":snooze", bob.token(), Map.of("until", "2020-01-01T00:00:00Z"))));
+
+    var done = fixture.send("POST", path + ":done", bob.token(), null);
+    assertEquals(200, done.statusCode(), done.body());
+    assertEquals(
+        Map.of("schema_version", 1, "id", item.get("id"), "inbox_open", 0),
+        YamlUtil.parseMap(done.body()));
+    var again = fixture.send("POST", path + ":done", bob.token(), null);
+    assertEquals(404, again.statusCode());
+    assertEquals("That item is not in your inbox.", errorMessage(again));
+
+    fixture.send(
+        "POST",
+        thread + "/messages",
+        ada.token(),
+        Map.of(
+            "client_id", "m2", "text", "Bob again.", "when", "now", "mentions", List.of(bob.id())));
+    var channelRead = fixture.send("POST", channel + ":read", bob.token(), upToNow());
+    assertEquals(
+        Long.toString(fixture.stores().streamLog().position()),
+        seq(channelRead),
+        "a channel's read answers where the stream stands after the mentions it read");
+    assertEquals(
+        0,
+        YamlUtil.parseMap(fixture.send("GET", "/v1/me", bob.token(), null).body())
+            .get("inbox_open"));
+  }
+
+  @Test
+  void aReadOnlyCredentialReadsItsInboxAndWritesNothingAndOneOfNoPersonHasNone() throws Exception {
+    var viewer = fixture.addPerson("vera", "Vera", "viewer");
+    var channel = channelWith("c-view", "view", viewer);
+    var thread = startedBy(ada, channel, "t-view");
+    fixture.send(
+        "POST",
+        thread + "/messages",
+        ada.token(),
+        Map.of(
+            "client_id", "m1", "text", "Vera?", "when", "now", "mentions", List.of(viewer.id())));
+
+    var read = fixture.send("GET", "/v1/inbox", viewer.token(), null);
+    assertEquals(200, read.statusCode(), read.body());
+    var path = "/v1/inbox/" + itemsOf(YamlUtil.parseMap(read.body())).getFirst().get("id");
+    for (var refused :
+        List.of(
+            fixture.send("POST", path + ":snooze", viewer.token(), Map.of("until", "next_reply")),
+            fixture.send("POST", path + ":done", viewer.token(), null))) {
+      assertEquals(403, refused.statusCode(), refused.body());
+      assertEquals("read_only_credential", errorCode(refused));
+    }
+
+    var machine = fixture.machineToken("ci-bot", "admin");
+    var agentless = fixture.send("GET", "/v1/inbox", machine, null);
+    assertEquals(403, agentless.statusCode());
+    assertEquals("This credential acts for no person.", errorMessage(agentless));
+  }
+
+  @Test
+  void inboxEventsReachTheirPersonAloneAndAnItemGoneWithItsChannelIsToldOnReplay()
+      throws Exception {
+    var wait = Duration.ofSeconds(10);
+    var channel = channelWith("c-told", "told", bob);
+    var thread = startedBy(ada, channel, "t-told");
+    try (var adaStream = fixture.openStream("/v1/stream", ada.token());
+        var bobStream = fixture.openStream("/v1/stream", bob.token())) {
+      adaStream.live(wait);
+      bobStream.live(wait);
+
+      fixture.send(
+          "POST",
+          thread + "/messages",
+          ada.token(),
+          Map.of("client_id", "m1", "text", "Bob?", "when", "now", "mentions", List.of(bob.id())));
+
+      assertEquals("message.added", bobStream.nextFrame(wait).json().get("type"));
+      var added = bobStream.nextFrame(wait);
+      assertEquals("inbox.added", added.json().get("type"));
+      assertEquals(1, objectOf(added).get("inbox_open"));
+      assertEquals("message.added", adaStream.nextFrame(wait).json().get("type"));
+      fixture.send(
+          "POST",
+          thread + "/messages",
+          ada.token(),
+          Map.of("client_id", "m2", "text", "Nobody.", "when", "now"));
+      assertEquals(
+          "message.added",
+          adaStream.nextFrame(wait).json().get("type"),
+          "Ada is told nothing of Bob's inbox");
+    }
+    var before = fixture.stores().streamLog().position();
+    fixture.send("DELETE", channel + "/members/" + bob.id(), ada.token(), null);
+    try (var replay = fixture.openStream("/v1/stream?after=" + before, bob.token())) {
+      assertEquals("hello", replay.nextFrame(wait).event());
+      assertEquals("channel.removed", replay.nextFrame(wait).json().get("type"));
+      var gone = replay.nextFrame(wait);
+      assertEquals("inbox.removed", gone.json().get("type"));
+      assertEquals(0, objectOf(gone).get("inbox_open"));
+      assertEquals("live", replay.nextFrame(wait).event());
+    }
+  }
+
+  private String channelWith(String clientId, String name, MessagingServerFixture.Caller... people)
+      throws Exception {
+    var channel =
+        "/v1/channels/"
+            + YamlUtil.parseMap(
+                    fixture
+                        .send(
+                            "POST",
+                            "/v1/channels",
+                            ada.token(),
+                            Map.of("client_id", clientId, "name", name))
+                        .body())
+                .get("id");
+    for (var person : people) {
+      fixture.send("POST", channel + "/members", ada.token(), Map.of("id", person.id()));
+    }
+    return channel;
+  }
+
+  @SuppressWarnings("unchecked")
+  private static List<Map<String, Object>> itemsOf(Map<String, Object> page) {
+    return (List<Map<String, Object>>) page.get("items");
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> objectOf(MessagingServerFixture.SseFrame frame) {
+    return (Map<String, Object>) frame.json().get("object");
   }
 
   private Set<String> messagingRoutes() {

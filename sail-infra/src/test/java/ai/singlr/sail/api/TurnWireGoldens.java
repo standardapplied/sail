@@ -287,6 +287,18 @@ final class TurnWireGoldens {
     var askOpenedFrame = live.nextFrame(WAIT);
     assertEquals("thread.changed", askOpenedFrame.json().get("type"));
     recorder.recordFrame("stream-thread-changed-ask-opened", askOpenedFrame);
+    var approvalFrame = live.nextFrame(WAIT);
+    assertEquals("inbox.added", approvalFrame.json().get("type"));
+    recorder.recordFrame("stream-inbox-added-approval", approvalFrame);
+    var inbox = recorder.record(http::send, "inbox-approval", "GET", "/v1/inbox", sam, null);
+    var approval = (Map<?, ?>) ((List<?>) inbox.get("items")).getFirst();
+    recorder.record(
+        http::send,
+        "refusal-inbox-done-ask",
+        "POST",
+        "/v1/inbox/" + approval.get("id") + ":done",
+        sam,
+        null);
 
     recorder.record(
         http::send,
@@ -324,6 +336,7 @@ final class TurnWireGoldens {
     assertEquals("thread.changed", askAnsweredFrame.json().get("type"));
     recorder.recordFrame("stream-thread-changed-ask-answered", askAnsweredFrame);
     assertEquals("thread.read", live.nextFrame(WAIT).json().get("type"));
+    assertEquals("inbox.removed", live.nextFrame(WAIT).json().get("type"));
 
     recorder.record(
         http::send,
@@ -337,12 +350,14 @@ final class TurnWireGoldens {
     bench.chat.says(CANCELLABLE);
     assertEquals("message.added", live.nextFrame(WAIT).json().get("type"));
     assertEquals("thread.changed", live.nextFrame(WAIT).json().get("type"));
+    assertEquals("inbox.added", live.nextFrame(WAIT).json().get("type"));
 
     bench.chat.clock.advance(Duration.ofSeconds(1));
     bench.chat.says(CANCELS);
     var changedWithdrawnFrame = live.nextFrame(WAIT);
     assertEquals("message.changed", changedWithdrawnFrame.json().get("type"));
     recorder.recordFrame("stream-message-changed-withdrawn", changedWithdrawnFrame);
+    assertEquals("inbox.removed", live.nextFrame(WAIT).json().get("type"));
     var askWithdrawnFrame = live.nextFrame(WAIT);
     assertEquals("thread.changed", askWithdrawnFrame.json().get("type"));
     recorder.recordFrame("stream-thread-changed-ask-withdrawn", askWithdrawnFrame);

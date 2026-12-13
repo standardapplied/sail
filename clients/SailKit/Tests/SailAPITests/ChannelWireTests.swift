@@ -27,7 +27,10 @@ private func wrote(_ value: some Encodable) throws -> Data {
 private let turned = "00000000-0000-7000-8000-000000000009"
 private let asked = "00000000-0000-7000-8000-000000000014"
 private let agents = "00000000-0000-7000-8000-000000000008"
-private let (tasked, waiting, board) = ("00000000-0000-7000-8000-000000000020", "00000000-0000-7000-8000-000000000019", "00000000-0000-7000-8000-000000000021")
+private let (tasked, waiting, board) = ("00000000-0000-7000-8000-000000000021", "00000000-0000-7000-8000-000000000020", "00000000-0000-7000-8000-000000000022")
+private let (mentioned, waitsOnBob) = ("00000000-0000-7000-8000-000000000028", "00000000-0000-7000-8000-000000000030")
+private let approval = "00000000-0000-7000-8000-000000000017"
+private let tomorrow = (try? Date.ISO8601FormatStyle().parse("2026-11-12T09:00:00Z")) ?? .distantPast
 
 private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "me": { try wrote(try await $0.send(.me)) },
@@ -61,7 +64,7 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "thread-terminal-ticket": { try wrote(try await $0.send(try .threadTerminalTicket(turned))) },
     "board": { try wrote(try await $0.send(.board(channel: board, limit: 1))) },
     "board-next-page": {
-        try wrote(try await $0.send(.board(channel: board, before: "My4xNzk0Mzg3NjAwNjU2LjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDAxOQ", limit: 1)))
+        try wrote(try await $0.send(.board(channel: board, before: "My4xNzk0Mzg3NjAwNjU2LjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDAyMA", limit: 1)))
     },
     "task-put": { try wrote(try await $0.send(try .changeTask(tasked, TaskChange(limit: .init(usd: 5, seconds: 3600))))) },
     "task-changed": { try wrote(try await $0.send(try .changeTask(tasked, TaskChange(stage: .inReview)))) },
@@ -69,7 +72,17 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "task-claim-retried": { try wrote(try await $0.send(try .claimTask(tasked, clientID: ClientID(rawValue: "claim-1")))) },
     "task-released": { try wrote(try await $0.send(try .releaseClaim(tasked))) },
     "task-removed": { try wrote(try await $0.send(.removeTask(waiting))) },
+    "inbox": { try wrote(try await $0.send(.inbox())) },
+    "inbox-approval": { try wrote(try await $0.send(.inbox())) },
+    "inbox-first-page": { try wrote(try await $0.send(.inbox(limit: 1))) },
+    "inbox-next-page": { try wrote(try await $0.send(.inbox(before: "aW5ib3guMS4xNzk0Mzg3NjAwNjU2LjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDAzMA", limit: 1))) },
+    "inbox-snoozed": { try wrote(try await $0.send(try .snooze(item: mentioned, until: .instant(tomorrow)))) },
+    "inbox-snoozed-next-reply": { try wrote(try await $0.send(try .snooze(item: waitsOnBob, until: .nextReply))) },
+    "inbox-done": { try wrote(try await $0.send(.done(item: mentioned))) },
 ]
+
+/// The keys of a request's body that hold an instant, by the golden's name: compared as the instants they name, not as their text.
+private let instants: [String: [String]] = ["inbox-snoozed": ["until"]]
 
 /// The keys of an answer this client does not keep, by the golden's name: a claim's token, as a person's claim is theirs by who they
 /// are and the app writes to it without one.
@@ -81,6 +94,8 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
     "refusal-thread-computer-not-owner": (.forbidden, { _ = try await $0.send(.threadComputer(turned)) }),
     "refusal-task-claimed": (.conflict, { _ = try await $0.send(try .claimTask(tasked, clientID: ClientID(rawValue: "claim-2"))) }),
     "refusal-task-move": (.conflict, { _ = try await $0.send(try .changeTask(tasked, TaskChange(stage: .inReview))) }),
+    "refusal-inbox-not-yours": (.notFound, { _ = try await $0.send(.done(item: mentioned)) }),
+    "refusal-inbox-done-ask": (.conflict, { _ = try await $0.send(.done(item: approval)) }),
 ]
 
 private func the(_ thread: ChannelThread.Last, read: Int, participants: [String], activity: Int, channel unread: ChannelThread.ChannelUnread? = nil) -> ChannelThread {
@@ -133,7 +148,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         #expect(request.method.rawValue == exchange.method)
         #expect(request.path == exchange.path)
         #expect(request.headers["Authorization"] == "Bearer tok")
-        #expect(try json(request.body) == json(exchange.requestBody))
+        #expect(try instantsRead(json(request.body), at: instants[name]) == instantsRead(json(exchange.requestBody), at: instants[name]))
         #expect((200 ..< 300).contains(exchange.status))
         guard !exchange.body.isEmpty else { #expect(answer.isEmpty); return }
         let envelope = try #require(try json(exchange.body))
@@ -421,6 +436,17 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
     private func send(_ exchange: Exchange) async throws -> MemberList {
         try await served(exchange).1.send(.members(channel: channel))
     }
+}
+
+/// `body` with the value at each of `keys` read as the instant it names, to the millisecond.
+private func instantsRead(_ body: NSDictionary?, at keys: [String]?) throws -> NSDictionary? {
+    guard let body, let keys else { return body }
+    let read = try keys.reduce(into: body as? [String: Any] ?? [:]) { body, key in
+        let text = try #require(body[key] as? String, "\(key) is not an instant")
+        let date = try (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text)) ?? Date.ISO8601FormatStyle().parse(text)
+        body[key] = date.milliseconds
+    }
+    return read as NSDictionary
 }
 
 private extension Exchange {

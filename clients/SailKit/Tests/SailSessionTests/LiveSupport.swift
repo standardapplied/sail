@@ -174,10 +174,10 @@ final class LiveApp {
     }
 
     /// Nothing the store asked of the server is on its way: it listens, no read is in flight, every post, new thread, answer and
-    /// write of a task is answered.
+    /// write of a task or an inbox item is answered.
     var settled: Bool {
         store.connection == .live && store.reading == 0 && store.pending.allSatisfy { $0.failed != nil } && store.answering.isEmpty
-            && store.taskWrites.values.allSatisfy { $0.failed != nil }
+            && store.taskWrites.values.allSatisfy { $0.failed != nil } && store.inboxWrites.values.allSatisfy { $0.failed != nil }
     }
 
     var person: String {
@@ -218,6 +218,12 @@ struct LiveDevice {
         try await client.read(try .postMessage(text, thread: thread, clientID: clientID, when: .now)).response
     }
 
+    /// A post in `thread` that mentions `people`, as another app sends one (WIRE.md section 4): the kit's own post names no one.
+    func post(_ text: String, in thread: String, mentioning people: [String]) async throws -> PostAnswer {
+        let body = try SailJSON.encode(Mentioning(clientID: ClientID(), text: text, mentions: people))
+        return try await client.read(Endpoint<PostAnswer>(.post, Route.messages(thread: thread), body: body)).response
+    }
+
     func read(thread: String, through seq: Int) async throws -> ChannelThread {
         try await client.read(try .readThread(thread, through: seq)).response
     }
@@ -229,6 +235,19 @@ struct LiveDevice {
     /// The server's cursor now, as a read of the person answers it.
     func cursor() async throws -> Cursor {
         try await client.read(.me).cursor
+    }
+}
+
+/// The body of a post that mentions people, sent now.
+private struct Mentioning: Encodable {
+    let clientID: ClientID
+    let text: String
+    let mentions: [String]
+    let when = "now"
+
+    private enum CodingKeys: String, CodingKey {
+        case text, mentions, when
+        case clientID = "client_id"
     }
 }
 

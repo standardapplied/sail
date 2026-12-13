@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/inbox/00000000-0000-7000-8000-000000000028:done"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "not_found",
+        "field_errors": [],
+        "message": "That item is not in your inbox."
+      },
+      "schema_version": 1
+    },
+    "status": 404
+  }
+}

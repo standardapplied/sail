@@ -49,7 +49,7 @@ public final class ChannelStore {
 
   public record Member(String channelId, MemberKind kind, String id, String name, boolean left) {}
 
-  public record Me(Person person, String serverId, List<Channel> channels, int inboxOpen) {}
+  public record Me(Person person, String serverId, List<Channel> channels, long inboxOpen) {}
 
   private record ExistingMember(MemberKind kind, String name, long readThrough, boolean left) {}
 
@@ -181,7 +181,8 @@ public final class ChannelStore {
                   ME_CHANNELS_SQL,
                   row -> new Channel(row.text(0), row.text(1), false, row.integer(2) != 0),
                   personId);
-          return new Positioned<>(new Me(person, serverId, channels, 0), position);
+          return new Positioned<>(
+              new Me(person, serverId, channels, InboxItems.openCount(db, personId)), position);
         });
   }
 
@@ -364,6 +365,7 @@ public final class ChannelStore {
               StreamLog.EventType.MEMBER_CHANGED,
               MessagingObjects.memberObject(leftMember),
               now);
+          InboxItems.lost(db, streamLog, memberToRemoveId, channelId, null, now);
           return streamLog.position();
         });
   }
@@ -394,13 +396,14 @@ public final class ChannelStore {
           }
           db.execute(UPDATE_READ_THROUGH_SQL, channelId, personId, upTo);
           var read = readOf(channelAccess, access.channelUnread(channelId, personId), upTo);
-          return new Positioned<>(
-              read,
-              streamLog.append(
-                  StreamLog.Audience.person(channelId, null, personId),
-                  StreamLog.EventType.CHANNEL_CHANGED,
-                  MessagingObjects.channelReadObject(read.channel(), read.upTo()),
-                  DateTimeUtils.now()));
+          var now = DateTimeUtils.now();
+          streamLog.append(
+              StreamLog.Audience.person(channelId, null, personId),
+              StreamLog.EventType.CHANNEL_CHANGED,
+              MessagingObjects.channelReadObject(read.channel(), read.upTo()),
+              now);
+          InboxItems.channelRead(db, streamLog, personId, channelId, upTo, now);
+          return new Positioned<>(read, streamLog.position());
         });
   }
 
@@ -451,13 +454,15 @@ public final class ChannelStore {
           var read =
               new ThreadRead(
                   thread.withLastReadSeq(seq), access.channelUnread(thread.channelId(), personId));
+          var now = DateTimeUtils.now();
           var eventSeq =
               streamLog.append(
                   StreamLog.Audience.person(thread.channelId(), threadId, personId),
                   StreamLog.EventType.THREAD_READ,
                   MessagingObjects.threadReadObject(read),
-                  DateTimeUtils.now());
+                  now);
           db.execute(ThreadStore.ADVANCE_UNREAD_ABOVE_SQL, thread.channelId(), personId, eventSeq);
+          InboxItems.read(db, streamLog, personId, threadId, seq, now);
           return new Positioned<>(read, streamLog.position());
         });
   }

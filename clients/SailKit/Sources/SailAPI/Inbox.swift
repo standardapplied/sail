@@ -1,0 +1,170 @@
+import Foundation
+
+/// An item of the caller's inbox (`inbox_item`): something that asks them, made and ended by the server alone, which they snooze or
+/// mark done. It names its thread and its channel for the app to open, and `message` the message it is about where there is one (an
+/// agent's ask, the newest mention); `text` is a preview cut at 280 Unicode scalars, the whole being in the thread; `options` are the
+/// decisions an approval offers. `at` is when it was made, or for a mention when its newest message was posted. `snoozedUntil` is
+/// present exactly while it is snoozed.
+public struct InboxItem: Codable, Equatable, Sendable, Identifiable {
+    /// Whether an item is open, and counted in the person's `inbox_open`, or snoozed, and not.
+    public enum State: String, CaseIterable, Codable, Sendable {
+        case open, snoozed
+    }
+
+    /// Until when an item is snoozed: an instant, or the next message in its thread by anyone but its person (`"next_reply"`).
+    public enum Until: Codable, Equatable, Sendable {
+        case instant(Date)
+        case nextReply
+
+        private static let nextReplyWord = "next_reply"
+
+        public init(from decoder: any Decoder) throws {
+            let value = try decoder.singleValueContainer()
+            self = try value.decode(String.self) == Self.nextReplyWord ? .nextReply : .instant(value.decode(Date.self))
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var value = encoder.singleValueContainer()
+            switch self {
+            case let .instant(date): try value.encode(date)
+            case .nextReply: try value.encode(Self.nextReplyWord)
+            }
+        }
+    }
+
+    /// An item as it now is, with the person's count of open items once its change is made: what a snooze answers, and what
+    /// `inbox.added` and `inbox.changed` carry.
+    public struct Counted: Codable, Equatable, Sendable {
+        public let item: InboxItem
+        public let inboxOpen: Int
+
+        public init(item: InboxItem, inboxOpen: Int) {
+            self.item = item
+            self.inboxOpen = inboxOpen
+        }
+
+        public init(from decoder: any Decoder) throws {
+            item = try InboxItem(from: decoder)
+            inboxOpen = try decoder.container(keyedBy: OpenKey.self).decode(Int.self, forKey: .inboxOpen)
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            try item.encode(to: encoder)
+            var container = encoder.container(keyedBy: OpenKey.self)
+            try container.encode(inboxOpen, forKey: .inboxOpen)
+        }
+    }
+
+    /// An item out of the inbox, by its id, with the person's count of open items after it: what `:done` answers, and what
+    /// `inbox.removed` carries.
+    public struct Gone: Codable, Equatable, Sendable {
+        public let id: String
+        public let inboxOpen: Int
+
+        public init(id: String, inboxOpen: Int) {
+            self.id = id
+            self.inboxOpen = inboxOpen
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id
+            case inboxOpen = "inbox_open"
+        }
+    }
+
+    public let id: String
+    public let kind: Open<InboxKind>
+    public let threadID: String
+    public let channelID: String
+    public let message: String?
+    public let text: String
+    public let options: [Open<ChatDecision>]?
+    public let at: Date
+    public let state: Open<State>
+    public let snoozedUntil: Until?
+
+    public init(
+        id: String, kind: Open<InboxKind>, threadID: String, channelID: String, message: String? = nil, text: String,
+        options: [Open<ChatDecision>]? = nil, at: Date, state: Open<State>, snoozedUntil: Until? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.threadID = threadID
+        self.channelID = channelID
+        self.message = message
+        self.text = text
+        self.options = options
+        self.at = at
+        self.state = state
+        self.snoozedUntil = snoozedUntil
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, message, text, options, at, state
+        case threadID = "thread_id"
+        case channelID = "channel_id"
+        case snoozedUntil = "snoozed_until"
+    }
+
+    private enum OpenKey: String, CodingKey {
+        case inboxOpen = "inbox_open"
+    }
+}
+
+/// A page of the caller's inbox, in the inbox's order: every open item before every snoozed one, in each the latest `at` first, and two
+/// at the same millisecond by id, greater first (comparing the bytes). `next`, when a page is left, is an opaque token at this page's
+/// last item, passed back as it came: the pages after hold exactly the items after that place. `inboxOpen` is the person's count of
+/// open items, true at the page's `Seq`.
+public struct InboxPage: Codable, Equatable, Sendable {
+    public let items: [InboxItem]
+    public let next: String?
+    public let inboxOpen: Int
+
+    public init(items: [InboxItem], next: String? = nil, inboxOpen: Int) {
+        self.items = items
+        self.next = next
+        self.inboxOpen = inboxOpen
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case items, next
+        case inboxOpen = "inbox_open"
+    }
+}
+
+extension Route {
+    package static let inbox = ["v1", "inbox"]
+
+    package static func inbox(item id: String) -> [String] {
+        inbox + [id]
+    }
+}
+
+private struct SnoozeAsked: Encodable {
+    let until: InboxItem.Until
+}
+
+extension Endpoint where Response == InboxPage {
+    /// A page of the caller's inbox: the first, or the one after the page whose `next` is `before`, a token passed back as it came.
+    public static func inbox(before: String? = nil, limit: Int? = nil) -> Self {
+        Self(.get, Route.inbox, query: [("before", before), ("limit", limit.map(String.init))])
+    }
+}
+
+extension Endpoint where Response == InboxItem.Counted {
+    /// Puts item `id` away until `until`, an instant to come or the next reply in its thread. The snooze it already has writes nothing
+    /// and answers it as it is; any other replaces the one it has. Answers the item and the open count after it.
+    public static func snooze(item id: String, until: InboxItem.Until) throws(SailError) -> Self {
+        Self(.post, Route.inbox(item: id), action: "snooze", body: try SailJSON.encode(SnoozeAsked(until: until)))
+    }
+}
+
+extension Endpoint where Response == InboxItem.Gone {
+    /// Takes item `id` out of the caller's inbox, and nothing else: a task's review or wait marked done leaves the task as it was.
+    /// Answers its id and the open count after it. An agent's question or approval is refused `409` (``InboxKind/canBeMarkedDone``): it
+    /// is answered in its thread or snoozed. Sent again, it is refused `404` as an item not in the inbox: the server keeps no record of
+    /// what was done.
+    public static func done(item id: String) -> Self {
+        Self(.post, Route.inbox(item: id), action: "done")
+    }
+}

@@ -249,9 +249,7 @@ public final class ThreadMessages {
               StreamLog.Audience.thread(
                   threadAccess.channelId(), threadId, threadAccess.restrictedTo());
           var message = MessageWrite.into(db, streamLog, audience, draft);
-          var activity = message.event();
-          MessageWrite.markReadByAuthor(
-              db, threadAccess.channelId(), threadId, personId, nextSeq, activity);
+          MessageWrite.markReadByAuthor(db, streamLog, threadAccess.channelId(), message);
           if (joining) {
             db.execute(ThreadAgents.SET_AGENT_SQL, mentionedAgent, nextSeq - 1L, threadId);
             var updated = access.requireThread(personId, threadId);
@@ -264,6 +262,7 @@ public final class ThreadMessages {
           if (threadAccess.unread()) {
             MessageWrite.tellAuthorsDevicesTheyRead(access, streamLog, personId, threadId, now);
           }
+          InboxItems.mentioned(db, streamLog, message, threadAccess.channelId());
           return new Created<>(message, true, streamLog.position());
         });
   }

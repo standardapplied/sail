@@ -170,6 +170,50 @@ public final class MessagingObjects {
     return object;
   }
 
+  /**
+   * An item of a person's inbox. {@code snoozed_until} is present while it is snoozed: an instant,
+   * or {@code next_reply} for the next reply in its thread ({@link InboxItem.NextReply}).
+   */
+  public static Map<String, Object> inboxObject(InboxItem item) {
+    var map = new LinkedHashMap<String, Object>();
+    map.put("id", item.id());
+    map.put("kind", item.kind().wire());
+    map.put("thread_id", item.threadId());
+    map.put("channel_id", item.channelId());
+    if (item.message() != null) {
+      map.put("message", item.message().format());
+    }
+    map.put("text", item.text());
+    if (!item.options().isEmpty()) {
+      map.put("options", item.options());
+    }
+    map.put("at", DateTimeUtils.format(item.at()));
+    map.put("state", item.open() ? "open" : "snoozed");
+    switch (item.snoozed()) {
+      case InboxItem.Until until -> map.put("snoozed_until", DateTimeUtils.format(until.at()));
+      case InboxItem.NextReply _ -> map.put("snoozed_until", "next_reply");
+      case null -> {}
+    }
+    return map;
+  }
+
+  /** What is told of an item gone from a person's inbox: its id. */
+  public static Map<String, Object> inboxRemovedObject(String id) {
+    var map = new LinkedHashMap<String, Object>();
+    map.put("id", id);
+    return map;
+  }
+
+  /**
+   * {@code object}, an item of a person's inbox or what is told of one gone, with {@code
+   * inbox_open}: how many of their items are open, which they cannot work out from the items they
+   * hold.
+   */
+  public static Map<String, Object> withInboxOpen(Map<String, Object> object, long open) {
+    object.put("inbox_open", open);
+    return object;
+  }
+
   public static Map<String, Object> messageObject(ThreadMessages.Message message) {
     var map = new LinkedHashMap<String, Object>();
     map.put("id", message.id().format());

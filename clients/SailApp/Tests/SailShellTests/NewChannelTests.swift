@@ -105,6 +105,21 @@ import Testing
         #expect(bench.view.chosen == Wire.channel)
     }
 
+    /// The Inbox chosen after a channel is made keeps it: the channel made, let go by a later read of the person and held again,
+    /// does not pull the person out of it.
+    @Test func theInboxChosenAfterAChannelIsMadeKeepsIt() async throws {
+        let (bench, asking, stream) = try await Self.streaming()
+        let me = try await Self.madeDuringARead(bench, asking, stream)
+        bench.view.showInbox()
+        me.answer(try Wire.answer("me", seq: 9) { $0["channels"] = [ChannelsViewTests.app] })
+        let answering = Self.answerReads(bench, inbox: true)
+        defer { answering.cancel() }
+        let reopened = try #require(await bench.desk.opened.next())
+        reopened.write(Wire.hello(), try Wire.frame("channel-added", id: 10) { $0["object"] = Self.design }, Wire.live(cursor: 10))
+        await bench.until { bench.store.me?.channels.count == 2 && bench.store.connection == .live }
+        #expect(bench.view.inboxChosen && bench.view.sidebar.list.chosen == ChannelsSidebar.inbox)
+    }
+
     static let design: [String: Any] = ["id": made, "name": "design", "agents_paused": false, "unread": false]
 
     /// The stream broken and the person read again, that read held; meanwhile the create of `design` answered and its channel chosen.
@@ -122,11 +137,13 @@ import Testing
         return me
     }
 
-    /// Every read of a channel's threads or members answered, empty and at 3, until cancelled.
-    static func answerReads(_ bench: ChannelsViewTests.Bench) -> Task<Void, Never> {
+    /// Every read of a channel's threads or members answered, empty and at 3, and the inbox's where `inbox` says, until cancelled.
+    static func answerReads(_ bench: ChannelsViewTests.Bench, inbox: Bool = false) -> Task<Void, Never> {
         Task { @MainActor in
             while let asked = await bench.desk.asked.next(), !Task.isCancelled {
-                if asked.line.hasSuffix("/members") {
+                if inbox, asked.line.hasPrefix("GET /v1/inbox") {
+                    asked.answer((try? Wire.answer("inbox", seq: 3) { $0["items"] = []; $0["inbox_open"] = 0 }) ?? HTTPResponse(status: 500, body: Data()))
+                } else if asked.line.hasSuffix("/members") {
                     asked.answer((try? Wire.answer("channel-members", seq: 3)) ?? HTTPResponse(status: 500, body: Data()))
                 } else if asked.line.contains("/threads?") {
                     asked.answer((try? Wire.answer("channel-threads", seq: 3) { $0["threads"] = []; $0["next"] = nil }) ?? HTTPResponse(status: 500, body: Data()))

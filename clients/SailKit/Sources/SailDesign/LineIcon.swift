@@ -45,6 +45,12 @@ public enum LineIcon: String, CaseIterable, Sendable {
     /// shackle over its middle; every straight line on an odd number of sevenths of six units, so a
     /// 14 pt mark draws each crisp, on a pixel's middle at one pixel a point and on whole pixels at two.
     case lock
+    /// The inbox, leading its row in the sidebar: a tray, its sides sloping out from its top to its
+    /// walls, its foot's corners round, and the shelf across it at the walls' tops dipping to a notch
+    /// in its middle; every line across or up an odd number of 0.8 units into the box, so the
+    /// sidebar's 15 pt mark draws each crisp, on a pixel's middle at one pixel a point and on whole
+    /// pixels at two.
+    case inbox
 
     public static let side = 24.0, width = 1.75
 
@@ -162,6 +168,11 @@ public enum LineIcon: String, CaseIterable, Sendable {
         case .lock:
             return Self.box(30.0 / 7, 78.0 / 7, 108.0 / 7, 60.0 / 7, corner: 2) + [
                 line((54.0 / 7, 78.0 / 7), (54.0 / 7, 54.0 / 7)), .arc(Point(12, 54.0 / 7), radius: 30.0 / 7, from: 180, to: 360), line((114.0 / 7, 54.0 / 7), (114.0 / 7, 78.0 / 7)),
+            ]
+        case .inbox:
+            return [
+                line((4, 18), (4, 12), (7.2, 4), (16.8, 4), (20, 12), (20, 18)), .arc(Point(18, 18), radius: 2, from: 0, to: 90), line((18, 20), (6, 20)),
+                .arc(Point(6, 18), radius: 2, from: 90, to: 180), line((4, 12), (8, 12), (9.6, 15.2), (14.4, 15.2), (16, 12), (20, 12)),
             ]
         case .people:
             return [

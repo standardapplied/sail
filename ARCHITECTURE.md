@@ -163,6 +163,7 @@ The `*Store` classes plus the sync, journal and messaging machinery, all over `S
 | `ThreadAgents` | `threads.agent`, `agent_handed` and `direct`: the agent taking part in a thread and who directs it | Local |
 | `TaskStore` | `thread_tasks` and `task_waits`: a thread's task, its claim and the claim's lapse (`TaskLapse`); the rules of a change are `TaskChange`, what a task waits for `TaskWaits` | Local |
 | `TaskBoard` | the read of a channel's board over `thread_tasks` | Local |
+| `InboxStore` | `inbox_items`: a person's inbox as they read it, its snooze and done, and the pass that ends snoozes; what the server puts in it as threads change is `InboxItems` | Local |
 | `StreamLog` | `stream_events`, the strictly monotonic per-box messaging change log and `sqlite_sequence` position | Local |
 
 The sync and journal support classes live in the same package: `ChangeLog` (the append-only
@@ -6333,9 +6334,10 @@ and shared; each view keeps its own command queue, atlases and display link.
 The server side of the model Sail is becoming (channels, threads, a board, an inbox), built beside
 rooms and specs and sharing nothing with them: no `ChangeLog`, no `EventBus`, no sync. Built so
 far: the tables, the stores, the access rule, the HTTP calls, the change stream (`GET /v1/stream`),
-agents in a thread, their turns, asks, and tasks and the board for people. No screen uses it yet.
+agents in a thread, their turns, asks, tasks and the board for people, and each person's inbox. No
+screen uses it yet.
 
-### Tables (migrations 1010 to 1016)
+### Tables (migrations 1010 to 1017)
 
 | Table | Holds | Key and indexes, and what each is for |
 |---|---|---|
@@ -6348,6 +6350,7 @@ agents in a thread, their turns, asks, and tasks and the board for people. No sc
 | `thread_turns` | each agent turn of a thread: `agent`, `session` (`chat_sessions.id`, no foreign key because a chat is erased with its workspace), `handed_from`, `handed_to`, `first_item`, `last_item`, `since`, `ended_at`, `steps`, `tokens_in`, `tokens_out`, `cost_usd`, `duration_ms` | `(thread_id, turn)`, no rowid; unique partial `idx_thread_turns_open` on `(thread_id) WHERE ended_at IS NULL`, enforcing at most one open turn per thread and serving thread reads and settlement sweeps; partial `idx_thread_turns_session` on `(session) WHERE ended_at IS NULL`, serving `TurnStore.closed` by chat session |
 | `thread_tasks` | one task per thread on a channel's board: `channel_id`, `stage` (`ready`, `in_progress`, `in_review`, `done`, `dropped`), `stage_at` (epoch milliseconds when it entered its stage), `board_order` (generated, virtual: 3 `ready`, 2 `in_progress`, 1 `in_review`, 0 `done`, NULL `dropped`), `accountable`, `needs` (nullable; `"nobody"` on the wire), `limit_cents`/`limit_seconds` (nullable), and the live claim (`claimant`, `claim_token`, `claim_client_id`, `claimed_at`, all non-null iff `stage = 'in_progress'`, and `claim_lapses_at`, set only for an agent's claim) | `thread_id`, no rowid, cascade-deleted with `threads`; partial `idx_thread_tasks_board` on `(channel_id, board_order, stage_at, thread_id) WHERE board_order IS NOT NULL` driving board reads; partial `idx_thread_tasks_lapse` on `(claim_lapses_at) WHERE claim_lapses_at IS NOT NULL AND needs IS NULL` serving `TaskStore.lapse()` |
 | `task_waits` | directed acyclic dependency edges between channel-visible tasks of the same channel | `(thread_id, waits_for)`, no rowid, cascade-deleted with `thread_tasks`; `idx_task_waits_target` on `(waits_for)`, by which a task's waiters are found when it is dropped or taken off the board |
+| `inbox_items` | one thing in a person's inbox: `person_id` (cascade-deleted with `fdes`), `thread_id` (cascade-deleted with `threads`), `channel_id`, `cause` (`ask`, `needs`, `review`, `mention`: what made it, which decides what ends it), `ask_seq` (the ask's message seq for an `ask`, 0 otherwise), `kind` (the wire's `ask`, `approval`, `review`, `waits`, `mention`), `message_seq` (the ask's, or the newest mention's; NULL for a task's), `text`, `options` (comma-joined decisions, an approval's only), `at`, and its snooze: `snoozed_until` (epoch milliseconds) or `snoozed_to_reply` (1), never both; `open` (generated, virtual) is 1 while neither is set | `id`; unique `idx_inbox_items_cause` on `(person_id, thread_id, cause, ask_seq)`: one item a person a thread a cause, and one an ask, by which every write that ends one finds it; `idx_inbox_items_person` on `(person_id, open, at, id)`, driving the page and the open count; partial `idx_inbox_items_wake` on `(snoozed_until, id) WHERE snoozed_until IS NOT NULL`, serving the wake pass; partial `idx_inbox_items_reply` on `(thread_id) WHERE snoozed_to_reply = 1`, by which a message opens what waits for it |
 | `stream_events` | the log the stream reads: one row for every stored change | `seq`, `AUTOINCREMENT`: one sequence for the whole server. Catch-up pages range-read this key (`STREAM_PAGE` seqs at a time) and check each row against current membership and thread visibility |
 
 Migration 1012 also adds `chat_sessions.thread_id` and its unique partial index
@@ -6429,14 +6432,14 @@ whose thread carries `activity` (`channel-threads`, `thread-created`, `thread-pa
 
 | Call | Answers |
 |---|---|
-| `GET /v1/me` | the person, the server's id (the database's catalog id), their channels each with `unread`, `inbox_open` 0 |
+| `GET /v1/me` | the person, the server's id (the database's catalog id), their channels each with `unread`, `inbox_open` (their open inbox items, read in the same snapshot) |
 | `POST /v1/channels` `{client_id, name}` | `201` the channel; the creator is its first member |
 | `POST /v1/channels/{c}:read` `{up_to}` | the channel, with `read_up_to`; everything the caller sees in it that was told at or before the stream position `up_to` is read, and nothing told after, stored as one mark (`read_through`) that only rises: what the person had seen when they read it, so a read sent late or after one that named a later position reads no more. `up_to` is required (`422` when missing, not an integer, below 1, or past where the stream stands). A read at or below the mark, or of a channel that holds nothing unread, writes nothing and answers the channel as it is. `unread` is true when something told after `up_to` is unread |
 | `GET` · `POST {id}` · `DELETE …/{id}` `/v1/channels/{c}/members` | the members, those who left included (`left`), followed by one `kind: "agent"` member (`harness: <id>`, `left: false`) for each agent the channel offers; `201` the member; `204`. Any member adds a person; a person removes themself and only the channel's creator removes someone else (`403`), until channels have admins. A removal marks, never deletes; the last member cannot leave (`409`) |
 | `GET /v1/channels/{c}/candidates` | `{candidates: [{id, name, handle}]}`: the people the caller can add, by `id`, at most `MessagingLimits.CANDIDATES_MAX` (1,000), the first by id (no page; a query is refused `422`). Active people of the roster as the caller may read it (`FdeStore.visibleTo`, in the scope `Access.audience` gives the caller: everyone for a person whose projects are not restricted, else those who can touch a project they hold, as `GET /v1/fdes`) who are not members now: one who left is listed again; a disabled person and the caller are not; an agent never. One snapshot: the caller's membership, the position, the channel's active member ids by its key, the caller's roster row, the roster (`ChannelCandidates.of`) |
 | `GET /v1/channels/{c}/threads?before=&limit=` | a page, newest activity first, and `next` when there is more |
 | `POST /v1/channels/{c}/threads` `{client_id, title?, text, visibility?, mentions?}` | `201` the thread, with `channel: {id, unread}` as a post answers it; it, its first message and any agent joined by a mention are one transaction |
-| `GET /v1/channels/{c}/board?before=&limit=` | a page of cards (`{thread, blocked_by}`) of every task but those `dropped`, in the board's order (below), driving from `idx_thread_tasks_board` under `MessagingAccess.VISIBLE`, with `next` (`PageToken.encodeBoard`) when there is more |
+| `GET /v1/channels/{c}/board?before=&limit=` | a page of cards (`{thread, blocked_by}`) of every task but those `dropped`, in the board's order (below), driving from `idx_thread_tasks_board` under `MessagingAccess.VISIBLE`, with `next` (`PageToken.encodePosition`) when there is more |
 | `POST {id}` · `DELETE …/{id}` `/v1/threads/{t}/participants` | the thread; its owner cannot be removed (`409`) |
 | `POST {id}` · `DELETE …/{id}` `/v1/threads/{t}/agents` | the thread; only someone who would direct the agent adds it, the owner, or anyone who posts there once `direct` is `participants` and the agent asks before it acts (`403` in words for anyone else; `409` if another is already taking part), and only the thread's owner removes its agent (`403`); neither moves `activity` |
 | `PUT /v1/threads/{t}/direct` `{direct}` | the thread; only the thread's owner sets `direct` (`owner` or `participants`, `403` otherwise); does not move `activity` |
@@ -6445,6 +6448,9 @@ whose thread carries `activity` (`channel-threads`, `thread-created`, `thread-pa
 | `POST /v1/threads/{t}/task:claim` `{client_id, take_over?}` | `201` (or `200` on a retried `client_id`) the thread with top-level `claim_token` (no route says when a claim lapses: every caller is a person, whose claim has none); `take_over: true` is accountable-only on a claimed task and mints a new token |
 | `POST /v1/threads/{t}/task:renew` `{claim_token?}` | `200` the thread; a person's claim has no bound, so nothing is written; writes no stream event; `409` on a wrong or dead token, or, with none, "Nobody holds this task." or "<name> holds this task." |
 | `POST /v1/threads/{t}/task:release` `{claim_token?}` | `200` the thread back in `ready` with its claim cleared and `needs` kept; refused as `task:renew` is |
+| `GET /v1/inbox?before=&limit=` | `{items, next?, inbox_open}`: a page of the caller's items, open first then snoozed, each the latest first (below), with `next` (`PageToken.encodePosition`) when there is more |
+| `POST /v1/inbox/{i}:snooze` `{until}` | `200` the item with `inbox_open`; `until` is an instant to come (`422` "until must be in the future.") or `next_reply`; the item's snooze as it stands writes nothing |
+| `POST /v1/inbox/{i}:done` | `200` `{id, inbox_open}`: the item is gone from the inbox and nothing else changes; `409` "Answer this in the thread, or snooze it." for an agent's `ask` or `approval` (`InboxItem.Kind.asks`), checked after the item is found; `404` once it is gone |
 | `POST /v1/threads/{t}:read` `{seq}` | the thread, with `channel: {id, unread}`: whether the caller's channel still holds something unread once this read is stored; the mark never moves back |
 | `POST /v1/threads/{t}:interrupt` | the thread; stops the open turn asynchronously when the caller may direct (`403` otherwise while an agent is taking part; no-op with no agent or no open turn); no body or query |
 | `GET /v1/threads/{t}` | one thread as the caller sees it, with their `last_read_seq`, its open `turn` (with `words` and `next_index` while this server holds them) and `Seq` header |
@@ -6833,7 +6839,7 @@ a client reproduces from the task fields it holds: a card `a` comes before a car
 order, (1) `a`'s stage comes first in `ready`, `in_progress`, `in_review`, `done`; (2) at the same
 stage, `a.stage_at` is later; (3) at the same `stage_at` (the same millisecond), `a`'s thread id is
 greater, comparing the ids' bytes (`ORDER BY board_order DESC, stage_at DESC, thread_id DESC`). The
-`next` cursor (`PageToken.encodeBoard`) is the last card's position, unpadded URL base64 of the
+`next` cursor (`PageToken.encodePosition`) is the last card's position, unpadded URL base64 of the
 ASCII text `<board_order>.<stage_at epoch milliseconds>.<thread id>` (for example
 `3.1794387600656.<id>`), and the next page is the cards strictly after it,
 `(board_order, stage_at, thread_id) < (?, ?, ?)`, a range of the index; a cursor that does not
@@ -6848,6 +6854,65 @@ A restricted thread nobody takes part in any more (its last participant left the
 nobody: every query that reads whom a thread's events are for (`TaskLapse`, `ThreadMessages.note`,
 `TurnStore`, `AskStore`, `MessagingAccess`) answers the empty list for it, never the NULL that means
 the whole channel.
+
+### The inbox
+
+Each person's inbox is stored (`inbox_items`, migration 1017) and written by the server alone, as
+threads change: a person snoozes an item and marks it done (`InboxStore`), and nothing else; an
+agent's ask is not marked done (`409`), as it ends only with its answer in the thread. Every
+write that makes or ends an item does it in its own transaction (`InboxItems`, called from the
+store whose change causes it) and tells the item's person alone, by a personal `inbox.added`,
+`inbox.changed` or `inbox.removed` carrying `inbox_open`, their count of open items as that event leaves it: a change that tells a person several things (a channel read that reads three mentions, a channel left, a batch of snoozes ending) counts their open items once (`InboxItems.OPEN_COUNT_SQL`) and steps the count back through what each later event opened or took away, so the three mentions are told 2, 1 and 0. An item is
+made only for a person who acts in its thread (`MessagingAccess.acts`, so never for an agent), and
+every read of an inbox (the page, the count, a snooze, a done) joins the item's thread under
+`MessagingAccess.visible` beside its own person, so an item of a thread its person no longer sees
+is never answered, whatever is stored.
+
+| Cause | Made when | Kind, text, options | Ends when |
+|---|---|---|---|
+| an agent's ask | `AskStore.asked`, for `ask.to` (the thread's owner) | `approval` for a permission or a plan, with the ask's decisions as `options`; `ask` for a question, with none; `text` the ask's question clipped as a thread's preview (280 code points) | the ask is answered (`AskStore.answered`) or withdrawn by any path (`AskStore.withdrawOne`: asked again, the harness's withdrawal, the turn's end, a stop, a cut, an undone turn, an orphan closed after a restart) |
+| a mention | a post or a new thread's first message names a person (not its author, not an agent) | `mention`, `text` the message clipped as a preview, `message` the message | the person reads the thread to the message (`POST …:read`, a post of theirs or an answer there, which read the thread for its author) or reads the channel past it; a later mention in the thread replaces it in place (`inbox.changed`, open again) |
+| a review | a task enters `in_review`, for its accountable person unless they made the move | `review`, "Ready for your review: <title>" | the task leaves `in_review`, goes off the board, or another becomes accountable (who gets it unless they made the change) |
+| a wait | a task's `needs` names a person, unless they named themselves | `waits`, "Waits on you: <title>" ("A task waits on you." and "A task is ready for your review." for a thread with no title: `InboxItems.taskText`, one SQL rule from the thread's title) | `needs` changes (to another, who gets it, or to nobody, as `done` and `dropped` make it) or the task goes off the board |
+
+Every item goes, with an `inbox.removed`, in the transaction that takes its thread from its person:
+leaving or being removed from the channel (`ChannelStore.removeMember`, every item of the channel)
+or from a restricted thread (`ThreadStore.removeParticipant`); a person taken off the roster loses
+theirs by the foreign key, with their streams. The `inbox.removed` is appended after the
+`channel.removed` or `thread.removed` that takes the scope, so a stream that drops what it holds of
+that scope on the removal still sends it (a queued `inbox.removed` survives that drop too,
+`StreamConnection.purgeChannel`), and a replay sends a person's `inbox.removed` whatever
+they see now (`StreamLog.PAGE_SQL`), as it does `channel.removed` and `thread.removed`: it says
+only that an id is gone.
+
+**At the upgrade.** Migration 1017 makes, in SQL and told to no one, what the inbox would hold by
+then (`InboxItems.BACKFILL`): each ask still open in its thread's open turn, for the person it asks
+(an approval unless its decisions include `answer`, `InboxItems.approvesSql`, the rule
+`InboxItems.approves` decides a live ask by; its question cut at 280 code points as
+`MessagingLimits.preview` cuts it), each task in review for its accountable person and each task
+that waits on a person for them (`InboxItems.taskText`), each only for a person who acts in the
+thread then. Who made a task's change is not stored, so the person who made it gets the item too.
+No mention is made: a mention read since is not told apart from one not read, short of the read
+marks every read already settles. Its ids are random version-4 UUIDs made in SQL, where no
+Java runs.
+
+**Snoozes.** `snoozed_until` ends by the clock: `StreamHandler` runs a fourth `PeriodicPass`
+(`inbox-snoozes`, every `INBOX_WAKE_PASS` = 1 minute) calling `InboxStore.wake()` in batches of
+`INBOX_WAKE_BATCH` (100) through `idx_inbox_items_wake` until a batch comes back short; a read never
+writes, so a read may show an item snoozed up to a minute past its instant, and the instant is
+stored, so a restart only delays it to the first pass. `next_reply` ends at the next reply in the
+item's thread, a person's or an agent's message by anyone but its person (`MessageWrite.into`, one
+statement on every message but a `note`, by `idx_inbox_items_reply`): a `note` is Sail's or the
+harness's words (a lapsed claim, a turn cut or unable to start) and wakes nothing. A snooze until
+an instant that is not to come is `422`.
+
+**The page.** Items are read in descending order of `(open, at, id)`: open ones first, then
+snoozed, each the latest `at` first (when the item was made, or its newest mention), two of the
+same millisecond by id, greater first. `next` is `PageToken.encodePosition` of the last item in
+`PageToken.Scope.INBOX`, `inbox.<open>.<at epoch milliseconds>.<id>`: the tag keeps a board's
+cursor (untagged, as it was first issued) and an inbox's apart, each refused by the other (`422`).
+The page after holds the items strictly after it, a range
+of `idx_inbox_items_person`.
 
 ### The log
 
@@ -6987,7 +7052,8 @@ nor `unread`) are `message.added`, `message.changed` (whole updated message obje
 `last` nor `activity`), `thread.added` for a new thread, `thread.changed`,
 `member.added`, `member.changed`, `task.changed` (whole task object; moves neither `last` nor
 `activity`) and `task.removed`; personal rows (carrying `person_id` and sent only to that
-person's devices) are `thread.read`, the channel-read's `channel.changed` (the channel with the
+person's devices) are `inbox.added`, `inbox.changed` and `inbox.removed` (the inbox, above),
+`thread.read`, the channel-read's `channel.changed` (the channel with the
 `unread` it left and `read_up_to`, the position the mark now stands at: a thread last active by
 then is read to its end, and one active since only as far as it had come by then),
 `channel.added`, `channel.removed`, the `thread.added` sent to a person added to a restricted
@@ -7169,8 +7235,7 @@ disconnected or cost a durable `change` event. `next()` drains durable `changes`
 
 #### Not built
 
-The inbox is not built yet. Also still
-open for later: a write to the roster or to `stream_events` made by another process (the CLI) is
+An inbox item of kind `limit` is not made: limits are not enforced yet. Also still open for later: a write to the roster or to `stream_events` made by another process (the CLI) is
 not announced to the server's hub, so it reaches open streams only through `StreamRecheck` and
 catch-up; and the unread check of
 `GET /v1/me` walks restricted threads a member is not in that are newer than their mark until they
@@ -7185,10 +7250,10 @@ read from the plans of the very SQL the stores run (`MessagingCeilingsTest`, `St
 
 | Call | Statements | Held to |
 |---|---|---|
-| post a message | 11, and 12 with the caller's channel flag the route adds (`ChannelStore.flagged`, one keyed read that finds the thread's channel and its flag); 3 more when its author had not read the thread to its end (the thread as they now see it, their channel's flag, the `thread.read` for their other devices) | one of them reads the position the message carries as `event` (`StreamLog.appendMoving`); one write transaction; the same on a thread of 2 and of 5,001 messages, for channel-visible and restricted threads, with a hub listening and connections open; no scan; `messages` read only through the `client_id` index; the event row and publication gone with a rolled-back post |
-| post a message mentioning 2 active members | 12 | one extra `json_each` membership query; the same on a thread of 2 and of 5,001 messages; no scan |
-| post a message mentioning an agent that joins | 18 | adds the offered-agent lookup, whether its author may add it, `threads` update and `thread.changed` event in the same transaction; the same on 2 and 5,001 messages; no scan |
-| post a message mentioning the agent already taking part | 14 | the same on 2 and 5,001 messages; no scan |
+| post a message | 13 (one opens what was snoozed to its thread's next reply, one takes from its author's inbox the mention it reads), and 14 with the caller's channel flag the route adds (`ChannelStore.flagged`, one keyed read that finds the thread's channel and its flag); 3 more when its author had not read the thread to its end (the thread as they now see it, their channel's flag, the `thread.read` for their other devices) | one of them reads the position the message carries as `event` (`StreamLog.appendMoving`); one write transaction; the same on a thread of 2 and of 5,001 messages, for channel-visible and restricted threads, with a hub listening and connections open; no scan; `messages` read only through the `client_id` index; the event row and publication gone with a rolled-back post |
+| post a message mentioning 2 active members | 19 | one extra `json_each` membership query, one upsert of both mentions, and each person's count and `inbox.added`; the same on a thread of 2 and of 5,001 messages; no scan |
+| post a message mentioning an agent that joins | 20 | adds the offered-agent lookup, whether its author may add it, `threads` update and `thread.changed` event in the same transaction; the same on 2 and 5,001 messages; no scan |
+| post a message mentioning the agent already taking part | 16 | the same on 2 and 5,001 messages; no scan |
 | start a thread | 14, and 15 with the caller's channel flag the route adds | two of them read the positions its `thread.added` carries as `activity` and its first message as `event` (`StreamLog.appendMoving`); the same after 0 and 40 earlier threads |
 | add someone to a restricted thread | 11 | one of them reads the position its `thread.changed` carries; a channel-visible thread's takes 7 |
 | `addAgent` | 10 | the same on 2 and 5,001 messages; no scan |
@@ -7199,34 +7264,38 @@ read from the plans of the very SQL the stores run (`MessagingCeilingsTest`, `St
 | a page of threads | 5 | the same for 1 row and 100; one query for the page, by `idx_threads_channel_activity` and `idx_thread_turns_open`, with no scan and no sort |
 | `GET /v1/threads/{t}` | 4 | the same on a thread of 2 and of 5,001 messages; one query (`MessagingAccess.THREAD_DETAIL_SQL`, joining `idx_thread_turns_open`) plus position in one read snapshot; no scan, no sort |
 | a page of messages | 5 | the same for 1 row and 100; one range read of the table's key, and the thread as its reader sees it (`MessagingAccess.THREAD_DETAIL_SQL`, which admits the reader and gives the page its `last_read_seq`) |
-| `GET /v1/me` | 5 | the same for 1 channel and 200; over HTTP, where the credential and the person are read first, the same count for 1 and 200 too (`MessagingRouterTest`) |
-| read a thread | 8, and 5 when it is already read | one of them asks whether the reader's channel is still unread (`ChannelStore.CHANNEL_UNREAD_SQL`, from their bound, by `(channel_id, activity)`); the same on a thread of 2 messages and of 5,001; no scan, no sort |
-| read a channel | 8, and 2 rows written (the mark, the event); 5 and none when it reads nothing | one reads where the stream stands, which `up_to` may not pass, and the channel's flag is asked before the mark moves and after; the same for 1 unread thread and 100,000 |
+| `GET /v1/me` | 6 | one of them counts the open inbox items (`InboxItems.OPEN_COUNT_SQL`, by `idx_inbox_items_person`); the same for 1 channel and 200; over HTTP, where the credential and the person are read first, the same count for 1 and 200 too (`MessagingRouterTest`) |
+| read a thread | 9, and 5 when it is already read (one takes the mention it reads from the inbox) | one of them asks whether the reader's channel is still unread (`ChannelStore.CHANNEL_UNREAD_SQL`, from their bound, by `(channel_id, activity)`); the same on a thread of 2 messages and of 5,001; no scan, no sort |
+| read a channel | 10 (one takes the mentions it reads from the inbox, and one reads where the stream stands after them, the answer's `Seq`), and 2 rows written (the mark, the event); 5 and none when it reads nothing | one reads where the stream stands, which `up_to` may not pass, and the channel's flag is asked before the mark moves and after; the same for 1 unread thread and 100,000 |
 | `last_read_seq` of a thread active above the mark | inside the page's one query | on a thread of 5,000 messages with 3 unread: a walk of the thread's own key from its newest message; no scan, no sort |
 | `StreamLog.open` | 5 | the same on a log of 10 and of 5,000 rows; reads position, floor and active channels in one read snapshot; no scan (`StreamLogTest`) |
 | `StreamLog.page` | 1 | the same on a log of 10 and of 5,000 rows; searches `stream_events` by integer primary key range (`STREAM_PAGE` span) and checks `channel_members`, `threads` and `thread_participants` by key; no scan, no sort (`StreamLogTest`) |
 | reconnect with a recent cursor (`after = position - 3`) | 7 (`open`, 1 page, the floor asked again) | sends exactly 3 events on a log of thousands (`StreamHubTest`) |
 | remove a person from the roster | 12 + 1 for each channel they are an active member of | 12 in no channel, 15 in 3, 52 in 40; the same 15 with 2,000 members and 2,000 messages in each of the 3; the memberships read by key with no scan (`MessagingCeilingsTest`) |
-| stream fan-out of one post | 11 statements (`postMessage`), `hub.offered()` +3 | with 500 connections in other channels and 3 in this one, for both channel-visible and restricted threads; rolled-back write publishes nothing (`StreamHubTest`) |
+| stream fan-out of one post | 13 statements (`postMessage`), `hub.offered()` +3 | with 500 connections in other channels and 3 in this one, for both channel-visible and restricted threads; rolled-back write publishes nothing (`StreamHubTest`) |
 | `TurnStore.waiting` | 5 | the same on 2 and 5,001 messages and 2,000 chat items; reads messages by primary key range, no scan, no sort |
 | `TurnStore.claim` | 9 | one write transaction; the same on 2 and 5,001 messages; no scan |
 | `TurnStore.opened` | 4 | one write transaction; the same regardless of history or chat log size |
-| `TurnStore.closed` (text and steps) | 20 | two of them read the position each of its two messages carries as `event`, one looks for asks still open (`OPEN_ASKS_OF_TURN_SQL`, `seq > handed_to`) and withdraws them; one write transaction; folds `chat_items` through `idx_chat_items_kind` with no scan and no sort; the same on 2 and 5,001 messages and 2,000 earlier chat items |
+| `TurnStore.closed` (text and steps) | 22 | two of them read the position each of its two messages carries as `event`, one looks for asks still open (`OPEN_ASKS_OF_TURN_SQL`, `seq > handed_to`) and withdraws them; one write transaction; folds `chat_items` through `idx_chat_items_kind` with no scan and no sort; the same on 2 and 5,001 messages and 2,000 earlier chat items |
 | `UnsettledTurns.unowned` | 4 | one read snapshot; walks only `idx_thread_turns_open` and `idx_chat_sessions_thread`; no table scan, no sort |
 | `TurnStore.stepsOf` | 5 | one read snapshot (access check, keyed `STEPS_OF_SQL` lookup and `position()` for the `Seq` header); no scan, no sort |
-| `AskStore.asked` | 8 | one write transaction; looks up open turn via `idx_thread_turns_session` and writes through `MessageWrite.into`; the same on 2 and 5,001 messages; no scan, no sort |
-| `AskStore.withdrawn` | 6 | one write transaction; walks `messages` by primary key `(thread_id=? AND seq>?)` strictly above `handed_to`; the same on 2 and 5,001 messages; no scan, no sort |
-| `AskStore.withdrawOpen` | 6 | one write transaction (for 1 open ask); walks `messages` by primary key `(thread_id=? AND seq>?)` strictly above `handed_to`; the same on 2 and 5,001 messages; no scan, no sort |
+| `AskStore.asked` | 14 | three of them make the owner's item (its insert, their count, their `inbox.added`); one write transaction; looks up open turn via `idx_thread_turns_session` and writes through `MessageWrite.into`; the same on 2 and 5,001 messages; no scan, no sort |
+| `AskStore.withdrawn` | 11 | three of them take the owner's item out; one write transaction; walks `messages` by primary key `(thread_id=? AND seq>?)` strictly above `handed_to`; the same on 2 and 5,001 messages; no scan, no sort |
+| `AskStore.withdrawOpen` | 9 | three of them take the owner's item out; one write transaction (for 1 open ask); walks `messages` by primary key `(thread_id=? AND seq>?)` strictly above `handed_to`; the same on 2 and 5,001 messages; no scan, no sort |
 | `AskStore.ask` | 4 | one read snapshot (visibility check and primary-key lookup of the ask); the same on 2 and 5,001 messages; no scan, no sort |
-| `AskStore.answered` | 17 | three of them tell the owner's other devices (`thread.read`) when the answer read more than itself; one write transaction (visibility, `client_id` idempotency check, ask lookup, `MessageWrite.into`, `MessageWrite.markReadByAuthor`, detail update, `message.changed` and `position()`); the same on 2 and 5,001 messages; no scan, no sort |
+| `AskStore.answered` | 24 | three of them take the owner's item out, and two more are every message's and every post's inbox statements; three of them tell the owner's other devices (`thread.read`) when the answer read more than itself; one write transaction (visibility, `client_id` idempotency check, ask lookup, `MessageWrite.into`, `MessageWrite.markReadByAuthor`, detail update, `message.changed` and `position()`); the same on 2 and 5,001 messages; no scan, no sort |
 | `TaskStore.put` (put on board) | 6 | one write transaction (`requireThread`, `INSERT INTO thread_tasks`, `task.changed` and `position()`); no scan |
-| `TaskStore.put` (change) | 7 | one write transaction (`requireThread`, `acts` check, `UPDATE thread_tasks`, `task.changed` and `position()`); no scan |
+| `TaskStore.put` (change) | 7, and 3 more for each inbox item it makes or ends (a review, a wait: its insert or delete, the person's count, their event) | one write transaction (`requireThread`, `acts` check, `UPDATE thread_tasks`, `task.changed` and `position()`); no scan |
 | `TaskStore.claim` | 6 | one write transaction (`requireThread`, conditional `UPDATE ... WHERE stage = 'ready'`, `task.changed` and `position()`); no scan |
 | `TaskStore.renew` (an agent's claim) | 6 | one write transaction (`requireThread`, claim lookup, `UPDATE thread_tasks`, `position()`); writes no stream event, and a person's claim no row; no scan |
 | `TaskStore.release` | 7 | one write transaction (`requireThread`, claim lookup, `UPDATE thread_tasks`, `task.changed` and `position()`); no scan |
 | `TaskStore.remove` | 8 | one write transaction (`requireThread`, active-waiter check and waiter list via `idx_task_waits_target`, `DELETE FROM thread_tasks`, `task.removed` and `position()`), and two more for each `done` or `dropped` task that waited for it (its thread read and its `task.changed`); no scan |
 | `TaskStore.lapse` (1 due claim) | 9 | one write transaction (due claims via `idx_thread_tasks_lapse`, clear claim, `MessageWrite.into` note, `task.changed`); no scan, no sort |
 | `TaskBoard.page` | 5 | one read snapshot (`requireChannelMember`, `position()`, one `MessagingAccess.boardSeen` query, a range of `idx_thread_tasks_board`); the same at 2 and 2,000 tasks in four stages; no scan, no sort |
+| `InboxStore.page` | 5 | one read snapshot (`position()`, one page query driving from `idx_inbox_items_person` under `MessagingAccess.visible`, the open count); the same at 2 items and 2,000; no scan, no sort |
+| `InboxStore.snooze` | 7, and 5 for the snooze it already has | one write transaction (the item under `MessagingAccess.visible`, `UPDATE`, the count, `inbox.changed`, `position()`); the same at 2 items and 2,000 |
+| `InboxStore.done` | 7 | one write transaction (the item, `DELETE`, the count, `inbox.removed`, `position()`); the same at 2 items and 2,000 |
+| `InboxStore.wake` (1 due snooze) | 5 | one write transaction (due snoozes via `idx_inbox_items_wake`, the count, `inbox.changed`); no scan, no sort |
 
 `MessagingLoadIT` fills a database (1,000,000 messages in 20,000 threads in CI; 10,000,000 in
 200,000 by hand, the command in its Javadoc) and holds the same counts and plans on it, reporting

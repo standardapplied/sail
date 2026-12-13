@@ -82,6 +82,7 @@ extension Driver {
         }
         if let done = await performThread(step) { return done }
         if let done = await performBoard(step) { return done }
+        if let done = await performInbox(step) { return done }
         if let done = await performNewChannel(step) { return done }
         if let done = await performAddPeople(step) { return done }
         if step.channelsFit == true {
@@ -212,21 +213,152 @@ extension Driver {
                 return (false, "\(title)'s ⋯ did not show under the pointer, or could not be clicked")
             }
         case "right-click":
-            guard let window = tile.window, let event = NSEvent.mouseEvent(
-                with: .rightMouseDown, location: clickPoint(NSPoint(x: tile.card.bounds.midX, y: tile.card.bounds.midY), in: tile.card), modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
-            ) else {
+            guard rightClick(NSPoint(x: tile.card.bounds.midX, y: tile.card.bounds.midY), in: tile.card) else {
                 tracked.abandon()
                 return (false, "no right-click could be made on \(title)")
             }
-            NSApp.postEvent(event, atStart: false)
         default:
             tracked.abandon()
             return (false, "no way \(way) to open a menu")
         }
         let chose = await tracked.chosen(within: seconds, by: self)
         Hover.put(over: tile, false)
-        return (chose, chose ? "chose \(item) from \(title)'s menu, opened by \(way)" : "the \(way) on \(title) opened no menu")
+        guard chose else { return (false, "the \(way) on \(title) opened no menu; \(MenuBalance.shared.said)") }
+        guard MenuBalance.shared.even else { return (false, "chose \(item) from \(title)'s menu, but a menu is left tracking: \(MenuBalance.shared.said)") }
+        return (true, "chose \(item) from \(title)'s menu, opened by \(way)")
+    }
+
+    /// The inbox's steps: the count its row in the sidebar says, that row clicked, what the inbox says, a row's menu opened as a
+    /// person opens it and an item of it chosen, what a row offers, a row clicked, whether the store holds the inbox; and what holds
+    /// the keys in the section and the thread open there.
+    private func performInbox(_ step: Step) async -> (Bool, String)? {
+        let view = shell.channels, list = view.inbox.inbox.list
+        let row = { (title: String) in
+            list.entries.lazy.compactMap { entry -> String? in if case let .item(item) = entry, item.name == title { item.id } else { nil } }.first
+        }
+        if let count = step.inboxRail {
+            let said = { view.sidebar.inboxOpen.map { $0 > 0 ? "\($0)" : "" } }
+            let says = await waitUntil(step.seconds ?? 10) { said() == count }
+            return (says, "the sidebar's Inbox says \(said().map { "“\($0)”" } ?? "nothing, as it shows none"); “\(count)” wanted")
+        }
+        if step.chooseInbox == true {
+            guard await waitUntil(step.seconds ?? 10, { view.sidebar.inboxOpen != nil }), await clickRow(ChannelsSidebar.inbox, in: view.sidebar.list) else {
+                return (false, "the sidebar's Inbox could not be clicked")
+            }
+            let shown = await waitUntil(step.seconds ?? 5) { view.inboxChosen && !view.inbox.isHidden }
+            return (shown, "the section shows \(view.inboxChosen ? "the inbox" : view.chosen ?? "no channel")")
+        }
+        if let rows = step.inboxSays {
+            let says = await waitUntil(step.seconds ?? 10) { view.inbox.inbox.said == rows }
+            return (says, "the inbox says \(view.inbox.inbox.said); \(rows) wanted")
+        }
+        if let asked = step.inboxMenu, asked.count == 3 {
+            return await openInboxMenu(on: asked[0], by: asked[1], choosing: asked[2], within: step.seconds ?? 10)
+        }
+        if let wanted = step.inboxOffers, let title = wanted.first {
+            let offered = {
+                list.entries.lazy.compactMap { entry -> [String]? in if case let .item(item) = entry, item.name == title { item.actions.map(\.title) } else { nil } }.first
+            }
+            let same = await waitUntil(step.seconds ?? 10) { offered() == Array(wanted.dropFirst()) }
+            return (same, "\(title) offers \(offered().map { "\($0)" } ?? "nothing, as no inbox row says it"); \(wanted.dropFirst()) wanted")
+        }
+        if let title = step.chooseInboxItem {
+            view.layoutSubtreeIfNeeded()
+            guard await waitUntil(step.seconds ?? 10, { row(title) != nil }), let id = row(title), await clickRow(id, in: list) else {
+                return (false, "no inbox row says \(title): \(view.inbox.inbox.said)")
+            }
+            let left = await waitUntil(step.seconds ?? 5) { !view.inboxChosen && !view.pane.isHidden }
+            return (left, "clicked \(title); the section shows \(view.inboxChosen ? "the inbox" : view.chosen ?? "no channel")")
+        }
+        if let held = step.inboxHeld {
+            let holds = await waitUntil(step.seconds ?? 5) { (self.shell.sessions?.inbox != nil) == held }
+            return (holds, "the store \(shell.sessions?.inbox == nil ? "holds no" : "holds the") inbox")
+        }
+        if let wanted = step.channelsKeys {
+            let holder = { () -> String in
+                let held = KeyHolder.of(self.shell.window.firstResponder)
+                if held === view.threads.list { return "threads" }
+                if held === list { return "inbox" }
+                if held === view.sidebar.list { return "sidebar" }
+                return "neither"
+            }
+            let holds = await waitUntil(step.seconds ?? 5) { holder() == wanted }
+            return (holds, "the keys are with the \(holder()); the \(wanted) wanted, first responder \(String(describing: shell.window.firstResponder))")
+        }
+        if let title = step.threadOpen {
+            let open = { self.shell.sessions.flatMap { store in store.thread.flatMap { $0.id == store.openThread ? $0.title : nil } } }
+            let opened = await waitUntil(step.seconds ?? 10) { open() == title && !view.pane.isHidden }
+            return (opened, "the open thread is \(open().map { "“\($0)”" } ?? "none read"); “\(title)” wanted")
+        }
+        return nil
+    }
+
+    /// A right-click at `point` in `view` as a person makes one, its press and its release queued for the app: the press shows the
+    /// view's menu, which the release leaves open. A press with no release is no person's click.
+    func rightClick(_ point: NSPoint, in view: NSView) -> Bool {
+        guard let window = view.window else { return false }
+        let location = clickPoint(point, in: view)
+        func event(_ type: NSEvent.EventType) -> NSEvent? {
+            NSEvent.mouseEvent(
+                with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: type == .rightMouseDown ? 1 : 0
+            )
+        }
+        guard let down = event(.rightMouseDown), let up = event(.rightMouseUp) else { return false }
+        NSApp.postEvent(down, atStart: false)
+        NSApp.postEvent(up, atStart: false)
+        return true
+    }
+
+    /// The menu of the inbox's row titled `title` opened by a real click on its ⋯, the pointer put over the row and its actions
+    /// shown first and the ⋯ found again as the app takes the click, as every row's ⋯ is clicked
+    /// (``click(modifiers:count:on:meanwhile:)``), or by a right-click on the row, and its item `item` chosen as a person chooses
+    /// it (``MenuTracked``), every menu then ended (``MenuBalance/even``); one that opened no menu says what a click on the ⋯ reached
+    /// and which menus did open.
+    private func openInboxMenu(on title: String, by way: String, choosing item: String, within seconds: Double) async -> (Bool, String) {
+        let inbox = shell.channels.inbox.inbox, list = inbox.list
+        shell.channels.layoutSubtreeIfNeeded()
+        let id = { list.entries.lazy.compactMap { entry -> String? in if case let .item(row) = entry, row.name == title { row.id } else { nil } }.first }
+        guard await waitUntil(seconds, { id() != nil }), let row = id() else { return (false, "no inbox row says \(title): \(inbox.said)") }
+        let tracked = MenuTracked(titled: item), seen = MenusSeen()
+        defer { seen.stop() }
+        let more = { Self.more(row, holding: item, in: list) }
+        switch way {
+        case "ellipsis":
+            list.point(at: row)
+            guard await waitUntil(seconds, { list.actionsShown(row) && more() != nil }) else {
+                tracked.abandon()
+                list.point(at: nil)
+                return (false, "\(title)'s actions did not show under the pointer")
+            }
+            guard await click(on: { more().map { ($0, NSPoint(x: $0.bounds.midX, y: $0.bounds.midY)) } }) else {
+                tracked.abandon()
+                list.point(at: nil)
+                return (false, "\(title)'s ⋯ could not be clicked")
+            }
+        case "right-click":
+            guard let index = list.entries.firstIndex(where: { if case let .item(entry) = $0 { entry.id == row } else { false } }) else {
+                tracked.abandon()
+                return (false, "no right-click could be made on \(title)")
+            }
+            let rect = list.rect(ofRow: index)
+            guard rightClick(NSPoint(x: rect.midX, y: rect.midY), in: list) else {
+                tracked.abandon()
+                return (false, "no right-click could be made on \(title)")
+            }
+        default:
+            tracked.abandon()
+            return (false, "no way \(way) to open a menu")
+        }
+        let chose = await tracked.chosen(within: seconds, by: self)
+        let hit = more().flatMap { button in
+            list.window.map { window in Hover.hit(in: window, at: button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)) }
+        }.map { view in view.map { "\(type(of: $0))\($0 === more() ? ", its ⋯" : "")" } ?? "nothing" } ?? "no ⋯ to test"
+        let facts = "its actions \(list.actionsShown(row) ? "shown" : "not shown"), a click on its ⋯ reaching \(hit), menus that began tracking: \(seen.titles), \(MenuBalance.shared.said)"
+        list.point(at: nil)
+        guard chose else { return (false, "the \(way) on \(title) opened no menu; \(facts)") }
+        guard MenuBalance.shared.even else { return (false, "chose \(item) from \(title)'s menu, but a menu is left tracking: \(MenuBalance.shared.said)") }
+        return (true, "chose \(item) from \(title)'s menu, opened by \(way)")
     }
 
     /// New Channel's steps: its name typed as a person types it, a button of it clicked, and what it says read as facts.
@@ -361,6 +493,65 @@ extension Driver {
         let controls = ([header.members.button as NSView, header.newThread] + [header.parts].compactMap(\.self)).map { $0.convert($0.bounds, to: header) }
         guard controls.allSatisfy({ header.bounds.insetBy(dx: -0.5, dy: -0.5).contains($0) }) else { return "the header's controls \(controls) leave its bar \(header.bounds)" }
         return nil
+    }
+}
+
+/// Every menu that began and ended tracking in the drive's run, counted from its start: whether one began and never ended, and
+/// the last few, each its first item. A menu step holds that every menu it opened ended (``even``): one left tracking leaves AppKit
+/// refusing every menu a button pops up after it.
+@MainActor
+final class MenuBalance: NSObject {
+    static let shared = MenuBalance()
+    private var begun = 0, ended = 0
+    private var last: [String] = []
+
+    func start() {
+        NotificationCenter.default.addObserver(self, selector: #selector(began(_:)), name: NSMenu.didBeginTrackingNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(ended(_:)), name: NSMenu.didEndTrackingNotification, object: nil)
+    }
+
+    var said: String {
+        "begun \(begun), ended \(ended), last \(last)"
+    }
+
+    /// Every menu that began has ended: no menu session is left open for the next menu to be refused by.
+    var even: Bool {
+        begun == ended
+    }
+
+    @objc private func began(_ note: Notification) {
+        begun += 1
+        record(true, note)
+    }
+
+    @objc private func ended(_ note: Notification) {
+        ended += 1
+        record(false, note)
+    }
+
+    private func record(_ begins: Bool, _ note: Notification) {
+        last.append("\(begins ? "began" : "ended") \((note.object as? NSMenu)?.items.first?.title ?? "a menu with no items")")
+        if last.count > 6 { last.removeFirst() }
+    }
+}
+
+/// The first item of every menu that begins tracking while it watches, in order: what a step that waited for one menu opened
+/// instead, or that none opened.
+@MainActor
+final class MenusSeen: NSObject {
+    private(set) var titles: [String] = []
+
+    override init() {
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(began(_:)), name: NSMenu.didBeginTrackingNotification, object: nil)
+    }
+
+    func stop() {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func began(_ note: Notification) {
+        titles.append((note.object as? NSMenu)?.items.first?.title ?? "an empty menu")
     }
 }
 

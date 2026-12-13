@@ -3,8 +3,8 @@ import SailAPI
 import SailKitTestSupport
 import Testing
 
-private let channel = "00000000-0000-7000-8000-000000000021"
-private let (shipping, testing) = ("00000000-0000-7000-8000-000000000020", "00000000-0000-7000-8000-000000000019")
+private let channel = "00000000-0000-7000-8000-000000000022"
+private let (shipping, testing) = ("00000000-0000-7000-8000-000000000021", "00000000-0000-7000-8000-000000000020")
 private let (ada, bob) = ("fde_00000000000000000000000000000001", "fde_00000000000000000000000000000002")
 private let instant = (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-11T09:00:00.656Z")) ?? .distantPast
 private let limit = ChannelThread.BoardTask.Limit(usd: 5, seconds: 3600)
@@ -40,7 +40,7 @@ private func served(_ name: String) throws -> SailClient {
 
     @Test func aTaskTakenOffTheBoardAnswersItsThreadWithNoTaskAndSailsNoteLast() async throws {
         let (removed, at) = try await served("task-removed").read(.removeTask(testing))
-        #expect(removed.id == testing && removed.task == nil && removed.activity == 19 && at == Cursor(21))
+        #expect(removed.id == testing && removed.task == nil && removed.activity == 23 && at == Cursor(25))
         #expect(removed.last.author == "sail")
     }
 
@@ -56,7 +56,7 @@ private func served(_ name: String) throws -> SailClient {
     /// The claimant moves their task with no token: their claim is theirs by who they are.
     @Test func theClaimantMovesTheirTaskWithNoTokenAndItsStageSaysWhen() async throws {
         let (moved, at) = try await served("task-changed").read(try .changeTask(shipping, TaskChange(stage: .inReview)))
-        #expect(moved.task == .init(stage: .known(.inReview), stageAt: instant.addingTimeInterval(3600), accountable: ada, limit: limit) && at == Cursor(13))
+        #expect(moved.task == .init(stage: .known(.inReview), stageAt: instant.addingTimeInterval(3600), accountable: ada, limit: limit) && at == Cursor(14))
     }
 
     @Test func aChangeToATaskSendsOnlyWhatItAsks() throws {

@@ -99,7 +99,7 @@ import Testing
 
     // MARK: The board
 
-    static func tile(_ id: String, _ title: String = "Fix the flaky sign-in test", offers: [TaskOffer] = [.claim], pending: Bool = false, outcome: TaskOutcome? = nil) -> BoardTileFacts {
+    static func tile(_ id: String, _ title: String = "Fix the flaky sign-in test", offers: [TaskOffer] = [.claim], pending: Bool = false, outcome: WriteOutcome? = nil) -> BoardTileFacts {
         BoardTileFacts(id: id, card: BoardCardFacts(title: title, claimant: nil, state: .quiet), offers: offers, pending: pending, outcome: outcome)
     }
 
