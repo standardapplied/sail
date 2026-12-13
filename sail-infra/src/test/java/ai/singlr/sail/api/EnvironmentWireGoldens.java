@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.TemplateBuildService;
@@ -16,6 +17,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -23,7 +25,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * (V5a1): a member's read of one set up, its template saved by hand, and of one not set up; a
  * change of its repositories and the event it sends; repositories cloned to one folder, refused
  * under each; a change over a stale tag; a change by a member who may not configure the project,
- * though their scope lets them read it (rule 5); and the event a build's step sends.
+ * though their scope lets them read it (rule 5); and the event a build's step sends. Then, of the
+ * same channel, its template's verbs ({@link TemplateWireGoldens}), read from a recording box.
  */
 final class EnvironmentWireGoldens {
 
@@ -36,14 +39,23 @@ final class EnvironmentWireGoldens {
       throws Exception {
     var template = new AtomicReference<TemplateBuildService.Status>();
     var environments = new AtomicReference<Environments>();
+    var box = new FakeTemplates(DateTimeUtils.clock);
+    var onTheBox = new AtomicBoolean();
     try (var fixture =
         MessagingServerFixture.start(
+            DateTimeUtils.clock,
+            TurnWireGoldens.door(),
             stores -> {
               environments.set(
                   new Environments(
-                      stores.environments(),
-                      new EnvironmentTemplates(definitions -> Map.of("app", template.get())),
+                      stores,
+                      new EnvironmentTemplates(
+                          definitions ->
+                              onTheBox.get()
+                                  ? box.reader().statuses(definitions)
+                                  : Map.of("app", template.get())),
                       new EnvironmentSizes(definition -> List.of()),
+                      box,
                       Runnable::run));
               return environments.get();
             })) {
@@ -149,7 +161,21 @@ final class EnvironmentWireGoldens {
 
         template.set(TemplateStatuses.building("app", "ada", 11, SAVED));
         environments.get().moved("app");
-        recorder.recordFrame("stream-environment-changed-building", changed(live));
+        var building = changed(live);
+        recorder.recordFrame("stream-environment-changed-building", building);
+
+        onTheBox.set(true);
+        TemplateWireGoldens.record(
+            new TemplateWireGoldens.Scene(
+                recorder,
+                fixture,
+                live,
+                Long.parseLong(building.id()),
+                box,
+                environments.get(),
+                app,
+                ada,
+                bob));
       }
     }
   }

@@ -78,6 +78,27 @@ public interface PtyAdmission {
   }
 
   /**
+   * Asked once a session of {@code who} runs in workspace {@code workspace} of {@code project},
+   * after {@link #enter}: throws, with the reason, when they are no longer the one who may have it
+   * there, and the host ends the session it just started. A place whose admission can pass to
+   * someone else between the door and the session's start (a template being edited, taken over in
+   * that moment) asks again here, so whoever lost it then is left with no session in it; every
+   * other place admits what {@link #enter} admitted.
+   */
+  default void entered(String project, String workspace, PtyIdentity.Person who)
+      throws IOException {}
+
+  /**
+   * Asked on each sweep of the host of a session of {@code who} that runs in workspace {@code
+   * workspace} of {@code project}: throws, with the reason, once it is theirs to have there no
+   * more, and the host ends it. Only a place whose admission can pass to someone else while a
+   * session runs (a template's edit, taken over or closed) says anything here; a verb its own
+   * editor asked of it keeps the session.
+   */
+  default void typing(String project, String workspace, PtyIdentity.Person who)
+      throws IOException {}
+
+  /**
    * Throws, with the reason, when {@code who} may not read the files of workspace {@code workspace}
    * of {@code project}: decided as entering it is ({@link #workspace}), then {@link Stopped} when
    * it is not running, which nothing here starts. Asked of a files ticket, and again when a script

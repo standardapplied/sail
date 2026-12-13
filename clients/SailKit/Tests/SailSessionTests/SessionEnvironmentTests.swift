@@ -96,7 +96,7 @@ private func retag(_ frame: inout [String: Any], _ tag: String) {
         })
         try await bench.asked("GET \(path)").answer(try Wire.answer("environment", seq: 13) { body in
             (body["set_up"], body["repositories"], body["computer"], body["template"]) = (false, [], nil, nil)
-            body["may"] = ["change": false, "set_up": true]
+            body["may"] = ["change": false, "set_up": true, "template": false]
         })
         await bench.until { held(bench)?.may == .init(change: false, setUp: true) }
         #expect(held(bench)?.setUp == false && bench.desk.asked.count == 0)
@@ -135,6 +135,44 @@ private func retag(_ frame: inout [String: Any], _ tag: String) {
         stream.write(try Wire.frame("environment-changed-building", id: 17))
         await bench.until { held(bench)?.template?.state == .known(.building) }
         #expect(bench.store.environment?.built == nil)
+    }
+
+    /// A build kept as built is the template's as that build left it: it is kept across events that tell nothing of the template,
+    /// let go when an edit opens, not claimed again by the version a save leaves, nor kept over a version that moved with no build
+    /// seen (a save whose edit was never heard); a build seen running and ready after that is kept as built again.
+    @Test func aBuildKeptAsBuiltIsLetGoByAnEditOrASaveAndKeptAgainByALaterBuild() async throws {
+        let (bench, stream) = try await opened()
+        let ready = { (id: Int, version: String, tag: String, editing: [String: Any]?) in
+            try Wire.frame("environment-changed", id: id) { frame in
+                var object = frame["object"] as? [String: Any] ?? [:]
+                var template = object["template"] as? [String: Any] ?? [:]
+                (template["version"], template["stale"], template["editing"]) = (version, false, editing)
+                (object["template"], object["tag"]) = (template, tag)
+                frame["object"] = object
+            }
+        }
+        let built = { (from: Int, version: String) in
+            stream.write(try Wire.frame("environment-changed-building", id: from))
+            await bench.until { held(bench)?.template?.state == .known(.building) }
+            stream.write(try ready(from + 1, version, "built-\(version)", nil))
+            await bench.until { held(bench)?.tag == "built-\(version)" }
+        }
+        try await built(15, "v6")
+        let build = try #require(bench.store.environment?.built)
+        stream.write(try ready(17, "v6", "unrelated", nil))
+        await bench.until { held(bench)?.tag == "unrelated" }
+        #expect(bench.store.environment?.built == build, "an event that tells nothing of the template keeps it")
+        stream.write(try ready(18, "v6", "editing", ["by": "fde_00000000000000000000000000000003", "phase": "open", "since": "2026-11-11T09:00:00.656Z"]))
+        await bench.until { held(bench)?.tag == "editing" }
+        #expect(held(bench)?.template?.editing != nil && bench.store.environment?.built == nil, "an edit lets it go")
+        stream.write(try ready(19, "v7", "saved", nil))
+        await bench.until { held(bench)?.tag == "saved" }
+        #expect(held(bench)?.template?.version == "v7" && bench.store.environment?.built == nil, "a save's version is not a build's")
+        try await built(20, "v8")
+        #expect(bench.store.environment?.built == build, "a later build is kept as built again")
+        stream.write(try ready(22, "v9", "saved-unheard", nil))
+        await bench.until { held(bench)?.tag == "saved-unheard" }
+        #expect(bench.store.environment?.built == nil, "a version that moved with no build seen is not that build's")
     }
 
     /// The change is sent over its tag; its answer is the Environment's version where it is held, which an event below it does not

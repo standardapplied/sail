@@ -7,6 +7,7 @@ package ai.singlr.sail.pty;
 
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
+import ai.singlr.sail.engine.NameValidator;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
@@ -120,6 +121,21 @@ public sealed interface PtyMessage {
     /** Whether this names no harness: a session that runs a command. */
     public boolean none() {
       return harness.isEmpty();
+    }
+  }
+
+  /**
+   * The place of a project's template among its workspaces: a session there runs in the instance
+   * {@code <project>--tmpl}, as one in a workspace runs in {@code <project>-<workspace>}. No
+   * workspace has this name (a workspace's starts with a letter or a digit), and the template's own
+   * door admits the editor of its open edit alone.
+   */
+  String TEMPLATE_PLACE = "-tmpl";
+
+  /** Refuses {@code place} unless it is a workspace's name or the template's place. */
+  static void requireValidPlace(String place) {
+    if (!TEMPLATE_PLACE.equals(place)) {
+      NameValidator.requireValidWorkspaceName(place);
     }
   }
 

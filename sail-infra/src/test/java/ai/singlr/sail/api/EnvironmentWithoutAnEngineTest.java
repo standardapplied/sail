@@ -47,10 +47,9 @@ class EnvironmentWithoutAnEngineTest {
             definition -> {
               throw new IOException("incus: command not found");
             },
-            new TemplateMoves());
-    fixture =
-        MessagingServerFixture.start(
-            stores -> Environments.onTheBox(stores.environments(), noEngine));
+            new TemplateMoves(),
+            TemplateBox.NONE);
+    fixture = MessagingServerFixture.start(stores -> Environments.onTheBox(stores, noEngine));
     ada = fixture.addPerson("ada", "Ada", "member");
     bob = fixture.addPerson("bob", "Bob", "member");
     walk =
@@ -76,7 +75,7 @@ class EnvironmentWithoutAnEngineTest {
   void setUpIsAnsweredWithoutItsTemplateWhichAnEventTellsAndEveryReadThenMatches()
       throws Exception {
     var bobsBefore = read(bob);
-    assertEquals(Map.of("change", false, "set_up", true), bobsBefore.get("may"));
+    assertEquals(Map.of("change", false, "set_up", true, "template", false), bobsBefore.get("may"));
 
     try (var bobs = fixture.openStream("/v1/stream", bob.token())) {
       bobs.live(WAIT);
@@ -103,7 +102,7 @@ class EnvironmentWithoutAnEngineTest {
       var told = toldWhere(bobs, object -> object.containsKey("template"));
       assertEquals(Map.of("state", "unavailable", "stale", false), told.get("template"));
       var bobsNow = read(bob);
-      assertEquals(Map.of("change", true, "set_up", false), bobsNow.get("may"));
+      assertEquals(Map.of("change", true, "set_up", false, "template", false), bobsNow.get("may"));
       assertNotEquals(bobsBefore.get("may"), bobsNow.get("may"), "Set Up turns over Bob's may");
       assertEquals(told, withoutMay(bobsNow), "Bob's read is the event's object with his may");
       var adasNow = read(ada);

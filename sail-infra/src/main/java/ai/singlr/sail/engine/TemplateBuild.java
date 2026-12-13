@@ -15,7 +15,6 @@ import ai.singlr.sail.pty.PtyAdmission;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collection;
@@ -76,14 +75,12 @@ public final class TemplateBuild {
 
   /**
    * What a read says of a build cut short that sail-api has not ended yet: it ends each one as it
-   * starts and then once a minute ({@link #CLEANUP_EVERY}), so this is true at every moment.
+   * starts and then once a minute ({@link TemplateBuildService#CLEANUP_EVERY}), so this is true at
+   * every moment.
    */
   public static final String CUT_PENDING =
       "The build stopped before it finished; its template is being cleaned, or is cleaned within a"
           + " minute.";
-
-  /** How often sail-api looks for builds cut short to end, beside once as it starts. */
-  public static final Duration CLEANUP_EVERY = Duration.ofMinutes(1);
 
   /** What a build cut short or failed is told to do: build again, from where it stopped. */
   public static final Remedy RESUMES =
@@ -272,6 +269,26 @@ public final class TemplateBuild {
     NotStopped(String template, Exception cause) {
       super(template + " was cleaned but could not be stopped: " + cause.getMessage(), cause);
     }
+  }
+
+  /**
+   * Records, for a build {@code by} asked at {@code at} that could not begin, that it ended at once
+   * with {@code failure}: its words when they were written for a person, else that the runner could
+   * not finish. Nothing is recorded over a build under way.
+   */
+  public void neverBegan(String project, String by, Instant at, Exception failure) {
+    var file = TemplateRecord.fileOf(projectsDir, project);
+    if (TemplateRecord.read(file).filter(TemplateRecord::running).isPresent()) {
+      return;
+    }
+    var said = failure instanceof Remedied;
+    TemplateRecord.started(by, at, STEPS)
+        .ended(
+            TemplateRecord.Outcome.FAILED,
+            clock.get(),
+            said ? Remedied.reasonOf(failure).strip() : PtyAdmission.Unavailable.UNFINISHED,
+            said ? Remedied.remedyOf(failure) : PtyAdmission.Unavailable.REMEDY)
+        .write(file);
   }
 
   /** Whether {@code project}'s template is being built now: its lock is held. */

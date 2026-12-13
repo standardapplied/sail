@@ -7,6 +7,7 @@ package ai.singlr.sail.engine;
 
 import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.identity.Actor;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -33,6 +34,12 @@ import java.util.function.Function;
  */
 public final class TemplateBuildService {
 
+  /**
+   * How often sail-api looks for builds cut short to end ({@link #endCutShort}), beside once as it
+   * starts.
+   */
+  public static final Duration CLEANUP_EVERY = Duration.ofMinutes(1);
+
   /** What a project's template is, for a person. */
   public enum State {
     /** A version is current: workspaces are created from it. */
@@ -55,7 +62,10 @@ public final class TemplateBuildService {
    * current, whether that version was built from the definition as it is, its last build's record,
    * running or ended, any open edit session, and the hand-saved facts when the current version was
    * saved by hand; {@code joined} when a request that asked for a build found this one under way,
-   * and {@code builtNothing} when it found the version current and built nothing.
+   * {@code builtNothing} when it found the version current and built nothing, {@code running} while
+   * its instance runs (a build's, or an open edit's), and {@code present} while the box has its
+   * instance at all: a template never built has none, and neither has one deleted under an open
+   * edit, which a save that was cut (its instance there, no version current) is told apart from.
    */
   public record Status(
       String project,
@@ -66,7 +76,9 @@ public final class TemplateBuildService {
       Optional<TemplateEdit.Editing> editing,
       Optional<TemplateEdit.Saved> saved,
       boolean joined,
-      boolean builtNothing) {
+      boolean builtNothing,
+      boolean running,
+      boolean present) {
     public Status {
       Objects.requireNonNull(project, "project");
       Objects.requireNonNull(state, "state");
@@ -213,7 +225,9 @@ public final class TemplateBuildService {
             now.editing(),
             now.saved(),
             false,
-            true);
+            true,
+            now.running(),
+            now.present());
   }
 
   /**
@@ -295,7 +309,12 @@ public final class TemplateBuildService {
         editing,
         saved,
         joined && now.state() == State.BUILDING,
-        false);
+        false,
+        inspected
+            .instance()
+            .filter(instance -> instance.state() instanceof ContainerState.Running)
+            .isPresent(),
+        inspected.instance().isPresent());
   }
 
   /**
@@ -328,6 +347,8 @@ public final class TemplateBuildService {
         told,
         Optional.empty(),
         Optional.empty(),
+        false,
+        false,
         false,
         false);
   }

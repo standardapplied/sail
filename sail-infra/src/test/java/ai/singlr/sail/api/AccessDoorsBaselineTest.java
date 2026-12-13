@@ -61,6 +61,7 @@ import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -415,7 +416,9 @@ class AccessDoorsBaselineTest {
    * agent it starts is listed by an earlier row. The terminal host behind the door is the real one,
    * over loopback TCP, deciding each as it decides that open or attach; its sessions in a project
    * run {@code cat}, for want of an Incus. Asked after every other door and outside a rehearsal:
-   * the host answers from its own threads, and each ask mints a credential.
+   * the host answers from its own threads, and each ask mints a credential. Last, with an edit of
+   * acme's template open by the owner ({@link TemplateDoorRows#seatEditor}), a ticket to open a
+   * terminal in that template for every asker.
    */
   private Seated tickets(World world, Corpus corpus) throws IOException {
     var roles =
@@ -667,6 +670,26 @@ class AccessDoorsBaselineTest {
           }
         }
       }
+      TemplateDoorRows.seatEditor(world, seated.channel());
+      for (var asker : askers.entrySet()) {
+        var label = asker.getKey() + " asks a ticket to open a terminal in the template of acme";
+        corpus.put(
+            label,
+            answer(
+                new Door(
+                    label,
+                    ops ->
+                        door.issue(
+                            asker.getValue(),
+                            Map.of(
+                                "action",
+                                "open",
+                                "project",
+                                "acme",
+                                "workspace",
+                                PtyMessage.TEMPLATE_PLACE))),
+                null));
+      }
     }
     return seated;
   }
@@ -757,7 +780,7 @@ class AccessDoorsBaselineTest {
    * V5 rule 5's two doors of the messaging routes, asked by each person of the roster as the role
    * rule makes them: the Environment of the seated channel read, and a computer started for the
    * thread of its member granted beta alone that has none. Each rehearsed, so nothing it writes
-   * stays.
+   * stays. Then the doors of that channel's template ({@link TemplateDoorRows#ask}).
    */
   private static void channelDoors(World world, Seated seated, Corpus corpus) {
     var roles =
@@ -797,6 +820,7 @@ class AccessDoorsBaselineTest {
                   messaging(
                       () -> "ok begun " + starts.start(person, seated.bare()).value().begun())));
     }
+    TemplateDoorRows.ask(world, roles, seated.channel(), corpus);
   }
 
   /**
@@ -899,10 +923,18 @@ class AccessDoorsBaselineTest {
 
         @Override
         public void resizes(String project, ProjectDefinition.Resources from) {}
+
+        @Override
+        public Optional<EnvironmentStore.Failure> failure(String project) {
+          return Optional.empty();
+        }
+
+        @Override
+        public void asks(String project, String builder, Instant at) {}
       };
 
   /** A messaging door's answer, or its refusal in its own words. */
-  private static String messaging(Supplier<String> door) {
+  static String messaging(Supplier<String> door) {
     try {
       return door.get();
     } catch (MessagingNotFoundException

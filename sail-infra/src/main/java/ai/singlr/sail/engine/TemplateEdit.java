@@ -19,7 +19,6 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
-import java.util.stream.Stream;
 
 /**
  * Hand-editing a project's template: opening an edit session starts the template without anyone's
@@ -28,6 +27,15 @@ import java.util.stream.Stream;
  * records who saved it with their note and snapshots the next version; discarding stops it,
  * restores the newest version's snapshot and clears the edit mark. The template's lock is held only
  * for the duration of each verb, never across the edit session.
+ *
+ * <p>Beside the mark the template carries everyone who entered the edit since it opened ({@link
+ * OpenEdit}): its opener, anyone the command line put back in it, and each editor it was handed to.
+ * A save searches the template for the tokens of every one of them, so what an earlier editor left
+ * is never snapshotted into a version because the edit changed hands.
+ *
+ * <p>A lane made by {@link #only} acts on one edit alone, the one its mark names: a verb asked of
+ * an edit that was closed meanwhile, another opened since, is refused ({@link NotThatEdit}) under
+ * the template's lock and changes nothing.
  */
 public final class TemplateEdit {
 
@@ -38,7 +46,8 @@ public final class TemplateEdit {
   static final String NOTE_KEY = "user.sail.template.note";
 
   /** The assignments that clear the edit mark. */
-  static final List<String> CLOSED = List.of(EDITING_BY_KEY + "=", EDITING_SINCE_KEY + "=");
+  static final List<String> CLOSED =
+      List.of(EDITING_BY_KEY + "=", EDITING_SINCE_KEY + "=", OpenEdit.EDITORS_KEY + "=");
 
   private static final int MAX_NOTE_LENGTH = 200;
 
@@ -48,6 +57,28 @@ public final class TemplateEdit {
       Objects.requireNonNull(by, "by");
       Objects.requireNonNull(since, "since");
     }
+
+    /**
+     * Whether the edit open on {@code instance} is the one this marks: it carries this mark, or,
+     * its mark cleared by a save that was cut, this mark's editor saved it.
+     */
+    boolean marks(BoxInstances.Instance instance) {
+      return editingOf(instance)
+          .map(this::equals)
+          .orElseGet(() -> savedOf(instance).map(Saved::by).filter(by::equals).isPresent());
+    }
+  }
+
+  /**
+   * How a template stands to an edit asked of it: {@code OPEN} with the edit asked of, {@code
+   * ANOTHER} with a different one, {@code NONE} with no edit, {@code GONE} when the box has no such
+   * template.
+   */
+  public enum Held {
+    OPEN,
+    ANOTHER,
+    NONE,
+    GONE
   }
 
   /** The edit session a caller is now in, and whether it was open before they asked. */
@@ -76,6 +107,21 @@ public final class TemplateEdit {
     }
   }
 
+  /**
+   * Refused: the edit open on a template is not the one a verb was asked of. That one was saved or
+   * discarded on the box, and another opened since.
+   */
+  public static final class NotThatEdit extends IllegalStateException {
+    private static final long serialVersionUID = 1L;
+
+    public NotThatEdit(String project) {
+      super(
+          project
+              + "'s template holds another edit than the one this was asked of, so nothing was"
+              + " changed.");
+    }
+  }
+
   @FunctionalInterface
   private interface Action<T> {
     T run() throws Exception;
@@ -87,8 +133,11 @@ public final class TemplateEdit {
   private final Path projectsDir;
   private final Supplier<Instant> clock;
   private final LongSupplier nanos;
+  private final OpenEdit which;
 
   /**
+   * A lane whose verbs act on whichever edit a template has open.
+   *
    * @param observer reads Incus, always for real
    * @param shell makes every change, narrating it instead in a dry run
    * @param locks the box's lock directory, where each verb holds the template's lock
@@ -103,22 +152,42 @@ public final class TemplateEdit {
       Path projectsDir,
       Supplier<Instant> clock,
       LongSupplier nanos) {
+    this(observer, shell, locks, projectsDir, clock, nanos, OpenEdit.ANY);
+  }
+
+  private TemplateEdit(
+      ShellExec observer,
+      ShellExec shell,
+      Path locks,
+      Path projectsDir,
+      Supplier<Instant> clock,
+      LongSupplier nanos,
+      OpenEdit which) {
     this.observer = Objects.requireNonNull(observer, "observer");
     this.shell = Objects.requireNonNull(shell, "shell");
     this.locks = Objects.requireNonNull(locks, "locks");
     this.projectsDir = Objects.requireNonNull(projectsDir, "projectsDir");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.nanos = Objects.requireNonNull(nanos, "nanos");
+    this.which = which;
+  }
+
+  /**
+   * This lane, its verbs on an open edit ({@link #save}, {@link #discard}, {@link #takeOver},
+   * {@link #resume}, {@link #rest}) acting on the edit marked {@code mark} alone: each compares the
+   * template's mark with it under the template's lock and is refused ({@link NotThatEdit}) when it
+   * is another's or another time's. A save cut after it cleared the mark is that edit when {@code
+   * mark}'s editor saved it.
+   */
+  public TemplateEdit only(Editing mark) {
+    return new TemplateEdit(
+        observer, shell, locks, projectsDir, clock, nanos, OpenEdit.marked(mark));
   }
 
   /** The open edit session recorded on {@code instance}, empty when none is recorded. */
   public static Optional<Editing> editingOf(BoxInstances.Instance instance) {
-    var by = instance.key(EDITING_BY_KEY);
     var since = instance.key(EDITING_SINCE_KEY).flatMap(TemplateEdit::parseInstant);
-    if (by.isEmpty() || since.isEmpty()) {
-      return Optional.empty();
-    }
-    return Optional.of(new Editing(by.get(), since.get()));
+    return instance.key(EDITING_BY_KEY).flatMap(by -> since.map(at -> new Editing(by, at)));
   }
 
   /** The hand-saved version facts recorded on {@code instance}, empty for a built version. */
@@ -167,7 +236,8 @@ public final class TemplateEdit {
    * Opens an edit session on {@code project}'s template for {@code by}: starts the template if it
    * is not running and records the edit mark in one config write, without giving any credentials.
    * When an edit is already open, whoever opened it, the caller is put back in that one: the
-   * template is started if it stopped and the recorded opener and time stay as they are.
+   * template is started if it stopped and the recorded opener and time stay as they are, and a
+   * caller who was not in it before is listed among its editors first, since they type in it.
    */
   public Opened open(String project, String by) throws Exception {
     NameValidator.requireValidProjectName(project);
@@ -198,10 +268,24 @@ public final class TemplateEdit {
           if (existing.isPresent()) {
             var edited = inspected.instance().orElseThrow();
             WorkspaceTemplate.requireUsable(observer, edited.pool());
+            if (!OpenEdit.editors(edited).contains(by)) {
+              var listed =
+                  new ContainerConfig(shell, locks)
+                      .set(template, List.of(OpenEdit.editorsWith(edited, by)));
+              if (!listed.ok()) {
+                throw new IOException(
+                    "Could not list "
+                        + by
+                        + " among the editors of "
+                        + template
+                        + ": "
+                        + listed.reason());
+              }
+            }
             startIfStopped(edited, template);
             return new Opened(existing.get(), true);
           }
-          if (cut(inspected)) {
+          if (OpenEdit.cut(inspected)) {
             throw Remedied.state(
                 project + "'s template has a save that did not finish, so no edit is opened.",
                 waysOut(project));
@@ -228,7 +312,10 @@ public final class TemplateEdit {
                 new ContainerConfig(shell, locks)
                     .set(
                         template,
-                        List.of(EDITING_BY_KEY + "=" + by, EDITING_SINCE_KEY + "=" + since));
+                        List.of(
+                            EDITING_BY_KEY + "=" + by,
+                            EDITING_SINCE_KEY + "=" + since,
+                            OpenEdit.EDITORS_KEY + "=" + by));
             if (!marked.ok()) {
               throw new IOException(
                   "Could not mark " + template + " as being edited: " + marked.reason());
@@ -246,11 +333,13 @@ public final class TemplateEdit {
   /**
    * Saves an open edit on {@code project}'s template as the next version: validates {@code rawNote}
    * first, then under the template's lock starts it if stopped, cleans and searches for the tokens
-   * of {@code by} and of whoever opened the edit, stops it, writes the version and saved keys in
-   * one call that also clears the edit mark (leaving {@value WorkspaceTemplate#INPUTS_KEY}
-   * untouched), and snapshots {@code vN}, so a version's snapshot carries its own record and no
-   * mark. A save that fails puts the keys back; one cut between the key write and the snapshot is
-   * still an edit to finish ({@link #cut}).
+   * of {@code by} and of everyone who entered the edit ({@link OpenEdit#searched}: its opener, and
+   * each editor it was handed to), stops it, writes the version and saved keys in one call that
+   * also clears the edit mark (leaving {@value WorkspaceTemplate#INPUTS_KEY} untouched), snapshots
+   * {@code vN}, so a version's snapshot carries its own record and no mark, and only then clears
+   * the edit's editors. A save that fails puts the keys back; one cut between the key write and the
+   * snapshot is still an edit to finish ({@link OpenEdit#cut}), and still everyone's who typed in
+   * it, whoever saves it again or takes it over.
    */
   public SavedVersion save(
       String project, String by, String rawNote, Function<String, Collection<String>> tokensOf)
@@ -267,11 +356,8 @@ public final class TemplateEdit {
           var instance = requireEditing(project);
           WorkspaceTemplate.requireUsable(observer, instance.pool());
           var versions = WorkspaceTemplate.versionNumbers(observer, template);
-          var before =
-              editingOf(instance).map(Editing::by).or(() -> savedOf(instance).map(Saved::by));
           var tokens =
-              Stream.concat(Stream.of(by), before.stream())
-                  .distinct()
+              OpenEdit.searched(instance, by).stream()
                   .flatMap(handle -> tokensOf.apply(handle).stream())
                   .distinct()
                   .toList();
@@ -322,9 +408,10 @@ public final class TemplateEdit {
             }
             new SnapshotManager(shell, locks).create(template, version);
           } catch (Exception failure) {
-            restoreKeys(config, template, instance, failure);
+            SavedKeys.restore(config, template, instance, failure);
             throw failure;
           }
+          SavedKeys.forgetEditors(config, template);
           return new SavedVersion(project, template, version, new Saved(by, at, note));
         });
   }
@@ -356,6 +443,114 @@ public final class TemplateEdit {
         });
   }
 
+  /**
+   * Hands the open edit of {@code project}'s template to {@code by} at {@code since}: under the
+   * template's lock it is stopped, which ends every session in it, and the edit mark names its new
+   * editor, who joins those listed as its editors. What was changed in it stays, for them to save
+   * or discard; it starts again when they enter it ({@link #resume}). One already theirs since
+   * {@code since} was handed over before (a hand-over a restart runs again): nothing is done.
+   */
+  public void takeOver(String project, String by, Instant since) throws Exception {
+    NameValidator.requireValidProjectName(project);
+    requirePerson(by);
+    Objects.requireNonNull(since, "since");
+    var template = WorkspaceTemplate.nameOf(project);
+    locked(
+        project,
+        template,
+        () -> {
+          var handed = new Editing(by, since);
+          var inspected = new WorkspaceTemplate(observer, shell, locks).inspect(project);
+          if (inspected
+              .instance()
+              .flatMap(TemplateEdit::editingOf)
+              .filter(handed::equals)
+              .isPresent()) {
+            return by;
+          }
+          var instance = which.require(project, inspected);
+          if (instance.state().live()) {
+            new ContainerManager(shell).stop(template);
+          }
+          var marked =
+              new ContainerConfig(shell, locks)
+                  .set(
+                      template,
+                      List.of(
+                          EDITING_BY_KEY + "=" + by,
+                          EDITING_SINCE_KEY + "=" + since,
+                          OpenEdit.editorsWith(instance, by)));
+          if (!marked.ok()) {
+            throw new IOException(
+                "Could not mark " + template + " as edited by " + by + ": " + marked.reason());
+          }
+          return by;
+        });
+  }
+
+  /**
+   * Starts {@code project}'s template when an edit of it is open and it stopped, with nobody's
+   * credentials: what its editor's terminal needs. Whether it started it.
+   */
+  public boolean resume(String project) throws Exception {
+    NameValidator.requireValidProjectName(project);
+    var template = WorkspaceTemplate.nameOf(project);
+    return locked(
+        project,
+        template,
+        () -> {
+          var instance = requireEditing(project);
+          WorkspaceTemplate.requireUsable(observer, instance.pool());
+          return startIfStopped(instance, template);
+        });
+  }
+
+  /**
+   * Stops {@code project}'s template while an edit of it stays open (an edit left alone, V5 rule
+   * 18): nothing is saved, discarded or unmarked. Whether it stopped it.
+   */
+  public boolean rest(String project) throws Exception {
+    return rest(project, () -> Boolean.TRUE);
+  }
+
+  /**
+   * As {@link #rest(String)}, only while {@code alone} answers true, asked under the template's
+   * lock once the template is found running: what the command line's verbs hold too, so a shell one
+   * of them opens is either seen by {@code alone} or opened once the stop is done.
+   */
+  public boolean rest(String project, Supplier<Boolean> alone) throws Exception {
+    NameValidator.requireValidProjectName(project);
+    Objects.requireNonNull(alone, "alone");
+    var template = WorkspaceTemplate.nameOf(project);
+    return locked(
+        project,
+        template,
+        () -> {
+          var instance = requireEditing(project);
+          if (!instance.state().live() || !alone.get()) {
+            return false;
+          }
+          new ContainerManager(shell).stop(template);
+          return true;
+        });
+  }
+
+  /**
+   * How {@code project}'s template stands to the edit this lane acts on ({@link #only}; any, for a
+   * lane that names none): an edit is open while it carries the edit mark or a save of it was cut
+   * ({@link OpenEdit#cut}). Read under the template's lock, so no verb of the engine's is half way
+   * through a change of it (Incus can list an instance another change holds with none of its keys,
+   * which would read as gone): a lock held past {@link Workspaces#CREATE_WAIT} is {@link
+   * Workspaces.Busy}.
+   */
+  public Held held(String project) throws Exception {
+    NameValidator.requireValidProjectName(project);
+    return locked(
+        project,
+        WorkspaceTemplate.nameOf(project),
+        () -> which.held(new WorkspaceTemplate(observer, shell, locks).inspect(project)));
+  }
+
   /** The refusal of a build while an edit is open. */
   static IllegalStateException notBuiltWhileEditing(String project, Editing editing) {
     return Remedied.state(
@@ -375,16 +570,6 @@ public final class TemplateEdit {
         ") or discard it (",
         Remedy.sail("project template discard", project),
         ").");
-  }
-
-  /**
-   * Whether a save of the template was cut between its key write and its snapshot: it carries a
-   * save's facts and no version is current. The key write clears the edit mark, so a version's
-   * snapshot never carries one; this is how save and discard still know there is an edit to finish.
-   */
-  private static boolean cut(WorkspaceTemplate.Inspection inspected) {
-    return inspected.current().isEmpty()
-        && inspected.instance().flatMap(TemplateEdit::savedOf).isPresent();
   }
 
   private static void requirePerson(String by) {
@@ -408,15 +593,13 @@ public final class TemplateEdit {
     }
   }
 
+  /**
+   * The instance of {@code project}'s template when an edit is open on it and is the one this lane
+   * acts on ({@link OpenEdit#require}).
+   */
   private BoxInstances.Instance requireEditing(String project)
       throws IOException, InterruptedException, TimeoutException {
-    var inspected = new WorkspaceTemplate(observer, shell, locks).inspect(project);
-    if (inspected.instance().flatMap(TemplateEdit::editingOf).isEmpty() && !cut(inspected)) {
-      throw Remedied.state(
-          project + "'s template has no edit open.",
-          Remedy.of("Open one first: ", Remedy.sail("project template edit", project), "."));
-    }
-    return inspected.instance().orElseThrow();
+    return which.require(project, new WorkspaceTemplate(observer, shell, locks).inspect(project));
   }
 
   private boolean startIfStopped(BoxInstances.Instance instance, String template)
@@ -433,30 +616,6 @@ public final class TemplateEdit {
       new ContainerManager(shell).stop(template);
     } catch (IOException | TimeoutException stopping) {
       failure.addSuppressed(stopping);
-    }
-  }
-
-  private static void restoreKeys(
-      ContainerConfig config, String template, BoxInstances.Instance before, Exception failure)
-      throws InterruptedException {
-    var revert =
-        List.of(
-            WorkspaceTemplate.CURRENT_KEY
-                + "="
-                + before.key(WorkspaceTemplate.CURRENT_KEY).orElse(""),
-            SAVED_BY_KEY + "=" + before.key(SAVED_BY_KEY).orElse(""),
-            SAVED_AT_KEY + "=" + before.key(SAVED_AT_KEY).orElse(""),
-            NOTE_KEY + "=" + before.key(NOTE_KEY).orElse(""),
-            EDITING_BY_KEY + "=" + before.key(EDITING_BY_KEY).orElse(""),
-            EDITING_SINCE_KEY + "=" + before.key(EDITING_SINCE_KEY).orElse(""));
-    try {
-      var reverted = config.set(template, revert);
-      if (!reverted.ok()) {
-        failure.addSuppressed(
-            new IOException("Could not restore keys on " + template + ": " + reverted.reason()));
-      }
-    } catch (IOException | TimeoutException reverting) {
-      failure.addSuppressed(reverting);
     }
   }
 

@@ -363,7 +363,7 @@ final class Driver {
         "press", "modifiers", "menuItem", "contextMenu", "choose", "arrangement", "at", "fontPoints", "items", "seconds", "name",
         "pasteLogin", "loginSheetSays", "loginSheetIs", "loginSheetClick", "pasteboardHolds", "setPasteboard", "holdAnswers", "unreachable", "pauseHost",
         "projectSheetType", "projectSheetClick", "projectSheetIs", "projectSheetReturnTwice", "goldenRenamed", "createAsked", "projects", "noRows", "templateRead", "window", "leastWindow",
-        "environmentSheetType", "environmentSheetClick", "environmentSheetIs", "newChannelType", "newChannelClick", "newChannelIs", "addPeopleType", "addPeopleClick", "addPeopleIs", "membersSay", "channelsAsked", "channelsSidebar", "wireAnswers", "channelsSessionEnds", "streamEnds", "threadsSay", "accountShot", "accountSays", "signInSays", "signInPrints", "signInEnds", "signInPress", "signInOpened", "signInTyped", "chatSays", "chatAppend",
+        "environmentSheetType", "environmentSheetClick", "environmentSheetIs", "templateSheetIs", "templateSheetType", "templateSheetClick", "newChannelType", "newChannelClick", "newChannelIs", "addPeopleType", "addPeopleClick", "addPeopleIs", "membersSay", "channelsAsked", "channelsSidebar", "wireAnswers", "channelsSessionEnds", "streamEnds", "threadsSay", "accountShot", "accountSays", "signInSays", "signInPrints", "signInEnds", "signInPress", "signInOpened", "signInTyped", "chatSays", "chatAppend",
     ]
 
     /// The step's keys that are set.

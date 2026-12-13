@@ -217,6 +217,28 @@ class PtyHostAccessAdmissionTest {
             .getMessage());
   }
 
+  /**
+   * Asked once a session runs: a workspace is whose it was when it was entered, and a template is
+   * its editor's alone, so with no edit open nobody keeps a session there.
+   */
+  @Test
+  void aSessionThatRunsIsAskedAgainOnlyOfATemplate() {
+    var root = new PtyIdentity.Person(new Actor("root", Role.ADMIN, Actor.Lane.API));
+
+    assertDoesNotThrow(() -> admission.entered("acme", "fix-login", root));
+    assertEquals(
+        "Only the person editing acme's template opens its terminal. Take the edit over in the"
+            + " channel's Environment, or ask its editor.",
+        assertThrows(IOException.class, () -> admission.entered("acme", "-tmpl", root))
+            .getMessage());
+    assertDoesNotThrow(() -> admission.typing("acme", "fix-login", root));
+    assertEquals(
+        "Only the person editing acme's template opens its terminal. Take the edit over in the"
+            + " channel's Environment, or ask its editor.",
+        assertThrows(IOException.class, () -> admission.typing("acme", "-tmpl", root)).getMessage(),
+        "and so does each sweep of one that runs");
+  }
+
   @Test
   void anUnassignedRoomIsPinnedByEveryWriterOfItsProject() {
     assertDoesNotThrow(

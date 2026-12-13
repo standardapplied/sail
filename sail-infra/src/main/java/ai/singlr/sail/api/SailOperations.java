@@ -1597,7 +1597,7 @@ public final class SailOperations implements HostOperations {
                     project,
                     Actor.current().handle(),
                     note,
-                    handle -> gitTokensOf(handle).values()),
+                    handle -> TemplateTokens.of(fdeStore, handle)),
         (saved, status) -> new TemplateResponse(status));
   }
 
@@ -1619,6 +1619,7 @@ public final class SailOperations implements HostOperations {
                   var box = box();
                   WorkspaceDoors.requireBuild(
                       projectCatalog(), project, box.isNode() ? box.handle() : null);
+                  TemplateEditDoor.requireOwn(controlPlane, project);
                   var done = action.call();
                   templateMoves.moved(project);
                   return answer.apply(
@@ -1647,13 +1648,13 @@ public final class SailOperations implements HostOperations {
 
   /**
    * Ends the template builds of this box's projects cut short, now and then every {@link
-   * TemplateBuild#CLEANUP_EVERY}: a build sail-api's stop cut, and one whose own process ended (a
-   * command-line build killed) while sail-api ran, each template stripped of its builder's
+   * TemplateBuildService#CLEANUP_EVERY}: a build sail-api's stop cut, and one whose own process
+   * ended (a command-line build killed) while sail-api ran, each template stripped of its builder's
    * credentials and stopped before its record says so. Answers the passes, to close as sail-api
    * stops.
    */
   public AutoCloseable cleanCutTemplateBuilds() {
-    return cleanCutTemplateBuilds(TemplateBuild.CLEANUP_EVERY);
+    return cleanCutTemplateBuilds(TemplateBuildService.CLEANUP_EVERY);
   }
 
   AutoCloseable cleanCutTemplateBuilds(Duration every) {
@@ -1696,7 +1697,16 @@ public final class SailOperations implements HostOperations {
         this::templateStatuses,
         definition ->
             ProjectResourceReconciler.onThisBox(shell.observer(), shell).reconcile(definition),
-        templateMoves);
+        templateMoves,
+        new BoxTemplates(
+            this,
+            this::templateEdit,
+            this::templateBuild,
+            new BoxTemplates.Reads(
+                handle -> TemplateTokens.of(fdeStore, handle),
+                new BoxInstances(shell.observer()),
+                sessionYield,
+                handle -> roles().principal(RoleRule.Credential.person(handle, Actor.Lane.API)))));
   }
 
   /**

@@ -31,6 +31,36 @@
       "template": {
         "build": {
           "by": "fde_00000000000000000000000000000001",
+          "groups": [
+            {
+              "first_step": 1,
+              "name": "container_created"
+            },
+            {
+              "first_step": 5,
+              "name": "tools_installed"
+            },
+            {
+              "first_step": 10,
+              "name": "runtimes_installed"
+            },
+            {
+              "first_step": 11,
+              "name": "repositories_cloned"
+            },
+            {
+              "first_step": 13,
+              "name": "services_set_up"
+            },
+            {
+              "first_step": 15,
+              "name": "agents_installed"
+            },
+            {
+              "first_step": 17,
+              "name": "ready"
+            }
+          ],
           "started_at": "2026-11-11T08:30:00.000Z",
           "step": 11,
           "step_names": [

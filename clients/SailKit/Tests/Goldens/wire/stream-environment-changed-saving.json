@@ -1,0 +1,104 @@
+{
+  "data": {
+    "channel_id": "00000000-0000-7000-8000-000000000038",
+    "object": {
+      "agents_found": [
+        "claude-code",
+        "codex"
+      ],
+      "changed": {
+        "at": "2026-11-11T09:00:00.656Z",
+        "by": "fde_00000000000000000000000000000001"
+      },
+      "channel_id": "00000000-0000-7000-8000-000000000038",
+      "computer": {
+        "cpu": 4,
+        "disk": "50GB",
+        "memory": "8GB"
+      },
+      "repositories": [
+        {
+          "path": "app",
+          "url": "https://github.com/acme/app.git"
+        },
+        {
+          "path": "web",
+          "url": "https://github.com/acme/web.git"
+        }
+      ],
+      "set_up": true,
+      "tag": "de3de696850a",
+      "template": {
+        "build": {
+          "by": "fde_00000000000000000000000000000003",
+          "ended_at": "2026-11-11T09:00:00.656Z",
+          "groups": [
+            {
+              "first_step": 1,
+              "name": "container_created"
+            },
+            {
+              "first_step": 5,
+              "name": "tools_installed"
+            },
+            {
+              "first_step": 10,
+              "name": "runtimes_installed"
+            },
+            {
+              "first_step": 11,
+              "name": "repositories_cloned"
+            },
+            {
+              "first_step": 13,
+              "name": "services_set_up"
+            },
+            {
+              "first_step": 15,
+              "name": "agents_installed"
+            },
+            {
+              "first_step": 17,
+              "name": "ready"
+            }
+          ],
+          "started_at": "2026-11-11T09:00:00.656Z",
+          "step": 18,
+          "step_names": [
+            "container_launched",
+            "disk_quota_set",
+            "resource_limits_set",
+            "network_ready",
+            "packages_installed",
+            "ssh_configured",
+            "podman_installed",
+            "testcontainers_configured",
+            "git_configured",
+            "runtimes_installed",
+            "repos_cloned",
+            "workspace_files_pushed",
+            "services_provisioned",
+            "prune_cron_configured",
+            "agent_tools_installed",
+            "skills_installed",
+            "complete",
+            "template_finished"
+          ],
+          "steps": 18
+        },
+        "editing": {
+          "by": "fde_00000000000000000000000000000004",
+          "phase": "saving",
+          "since": "2026-11-11T09:00:00.656Z"
+        },
+        "stale": false,
+        "state": "ready",
+        "version": "v1"
+      }
+    },
+    "schema_version": 1,
+    "type": "environment.changed"
+  },
+  "event": "change",
+  "id": 27
+}

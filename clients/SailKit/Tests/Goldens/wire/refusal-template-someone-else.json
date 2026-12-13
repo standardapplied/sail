@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000038/environment/template:edit"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "Someone else is editing this channel's template: take it over to edit it."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

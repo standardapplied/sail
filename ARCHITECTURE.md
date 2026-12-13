@@ -1448,13 +1448,20 @@ own, about three (2.9 to 4.3 s over 32 creates, median 3.2 s).
       `BUILD_TEMPLATE` gate as `template:build`) refuse a missing template, a template with no
       current version, an active or cut-short build record, an unproven template, or a credential
       that names no person; otherwise they start the template if stopped, without giving anyone's credentials, and
-      record `user.sail.template.editing.by` and `user.sail.template.editing.since` in one
-      `ContainerConfig.set`. The CLI then opens a login shell as the workspace user (`ShellCommand.runShell`)
+      record `user.sail.template.editing.by`, `user.sail.template.editing.since` and
+      `user.sail.template.editing.editors` (everyone who entered the edit, by handle in the order
+      they did, comma-separated: here its opener) in one `ContainerConfig.set`. The CLI then opens a login shell as the workspace user (`ShellCommand.runShell`)
       and prints the save and discard commands when it exits.
     - `edit` on a template whose edit is already open (a dropped shell, a reboot, a save refused
       for a token found) puts the caller back in that edit, whoever opened it, since the gate is
-      who may build the template: under the template's lock it starts the template if stopped,
-      gives nobody's credentials and writes no key, so the recorded opener and time stay. The CLI
+      who may build the template: under the template's lock it lists the caller among the edit's
+      editors when they were not in it before (one `ContainerConfig.set` of the editors key, before
+      anything is started, since they type in it), starts the template if stopped and gives
+      nobody's credentials, so the recorded opener and time stay. The route refuses another admin
+      (`409`, "Someone else is editing this template from its channel: take the edit over in the
+      channel's Environment.") while the server holds the edit as someone else's in the channel
+      whose Environment the project is (`TemplateEditDoor`), and so do the save and discard routes;
+      the command line does not. The CLI
       says whose edit it is and since when before the shell opens (`enteredLine`); the route
       answers 200 with the same map and `already_open: true` (`TemplateEditResponse`; `false`
       when this call opened it, and `--json` prints the same). No lock is held across a shell, so
@@ -1464,14 +1471,19 @@ own, about three (2.9 to 4.3 s over 32 creates, median 3.2 s).
       validate the note once before anything is read or changed (stripped, 1 to 200 characters, no
       ISO control characters, at least one letter or digit), then under the template's lock start
       the template if stopped, run `WorkspaceCredentials.clean` with the stored git tokens of the
-      saver and of whoever opened the edit (the route's; the command line searches for the box's
-      person's, as its build does), stop it, write `user.sail.template.current`, `.last`,
+      saver, of whom the edit mark names and of everyone the editors key lists (`OpenEdit.searched`:
+      an edit handed over, or entered by another admin, is searched for all of them; the route's
+      and the channel's, fail-closed through `TemplateTokens`: an editor the roster no longer holds
+      refuses the save, since their tokens cannot be named; the command line's save searches the
+      same way, through `HostIdentity.templateTokens`, from the roster on the box), stop
+      it, write `user.sail.template.current`, `.last`,
       `.saved.by`, `.saved.at` and `.note` in one `ContainerConfig.set` (leaving
       `user.sail.template.inputs` untouched so an unchanged definition stays current) that also
-      clears the two edit keys, and snapshot `v(max(existing vN snapshots, last) + 1)`: a
-      version's snapshot carries its own record and no edit mark. A save cut between that key
+      clears the edit mark, snapshot `v(max(existing vN snapshots, last) + 1)`, and only then clear
+      the editors key: a version's snapshot carries its own record and no edit mark (it may carry
+      the editors of the edit it saved, which nothing reads there). A save cut between that key
       write and the snapshot (sail-api restarted, the box rebooted) leaves the saved facts with no
-      version current, which `save` and `discard` take for the edit it still is, so either
+      version current and the editors listed, which `save` and `discard` take for the edit it still is, so either
       finishes it; until then creates are refused, and `edit` enters nothing and names the two. Every restore clears
       the mark as well (`WorkspaceTemplate.restoreNewest`). A token
       found or a clean that fails leaves the edit open without marking the template unproven,
@@ -1480,13 +1492,21 @@ own, about three (2.9 to 4.3 s over 32 creates, median 3.2 s).
       saved keys.
     - `sudo sail project template discard <p>` and `POST /v1/projects/{p}/template:discard` stop
       the template if live, restore the newest version's snapshot (sharing `WorkspaceTemplate.restoreNewest`
-      with `rollBack`), clear the two edit keys and leave it stopped.
+      with `rollBack`), clear the three edit keys and leave it stopped.
+    - A channel's verbs (`TemplateBox`) run each of `save`, `discard`, `takeOver`, `resume` and
+      `rest` on one edit alone, the one whose mark its row keeps (`TemplateEdit.only`): the mark is
+      compared under the template's lock, a save that was cut being the edit of whoever saved it,
+      and a verb that finds another edit is refused (`TemplateEdit.NotThatEdit`) having changed
+      nothing. `takeOver` stops the template, marks it its new editor's since the time the server
+      recorded and adds them to the editors; asked again of a template marked so already it does
+      nothing. A lane that names no edit (the command line, the project routes) acts on whichever
+      is open.
     - While an edit is open, workspace creates keep cloning the current `vN`, a build of a changed
       definition is refused in `WorkspaceTemplate.buildIfStale`, and server restarts or host reboots
       leave the edit open for `save` or `discard` to finish (`endCutShort` leaves open edits alone,
-      and both `save` and `discard` work when the template was stopped meanwhile). The five edit and
+      and both `save` and `discard` work when the template was stopped meanwhile). The six edit and
       saved keys are in `Workspaces.TEMPLATE_KEYS` so clones drop them with the ready mark.
-    *`TemplateEditTest`, `TemplateEditRoutesTest`, `RouteGateSweepTest`, `ScopedReadsTest`,
+    *`TemplateEditTest`, `TemplateEditHandOverTest`, `TemplateEditRoutesTest`, `RouteGateSweepTest`, `ScopedReadsTest`,
     `ProjectWorkspaceCommandTest`, `RootRequiredTest`,
     `WorkspaceIT.anEditSessionSavesToTheNextVersionAndDiscardRestoresIt`.*
   - **The record.** Each build, from either door, keeps `<projects>/<p>/template-build.json`, written
@@ -1501,7 +1521,7 @@ own, about three (2.9 to 4.3 s over 32 creates, median 3.2 s).
   - **A build cut short** (sail-api restarted, a command-line build killed) leaves a record with no
     outcome and a free lock. A read says it as it is, at once: `interrupted`, its template being
     cleaned or cleaned within a minute. sail-api ends every one as it starts and then once a minute
-    (`TemplateBuild.CLEANUP_EVERY`), so a command-line build killed while sail-api runs is ended
+    (`TemplateBuildService.CLEANUP_EVERY`), so a command-line build killed while sail-api runs is ended
     within a minute, never left running with its builder's token until a restart: under the lock,
     the template is started if stopped, stripped, searched for its builder's tokens (as stored
     then; the values a build is given live only in its process and are never written) and
@@ -3998,7 +4018,10 @@ grant on its own work alone is refused there, since no work is in hand.
   person's workspace home, their harness login and git token included, as no admin has a shell
   there. The decision is asked again at every sweep of the host, for each files connection's workspace
   as it is labelled then, as well as for its credential, so a re-own, a disown or a relabel ends
-  a connection its person may no longer enter (F8).
+  a connection its person may no longer enter (F8). Each live session in a template (`-tmpl`) is
+  asked of the template's door again the same way, by whom it was started for
+  (`PtySessionHost.recheckTemplates`): its person removed from the channel, deactivated, no longer
+  an admin, or the edit taken over, the session ends in the door's words (V5 rule 27).
 - Admins are never scoped.
 
 **Whose a resource is.** `Resources` builds each resource from the row in hand, with the project
@@ -6358,7 +6381,7 @@ screen uses it yet.
 | `task_waits` | directed acyclic dependency edges between channel-visible tasks of the same channel | `(thread_id, waits_for)`, no rowid, cascade-deleted with `thread_tasks`; `idx_task_waits_target` on `(waits_for)`, by which a task's waiters are found when it is dropped or taken off the board |
 | `inbox_items` | one thing in a person's inbox: `person_id` (cascade-deleted with `fdes`), `thread_id` (cascade-deleted with `threads`), `channel_id`, `cause` (`ask`, `needs`, `review`, `mention`: what made it, which decides what ends it), `ask_seq` (the ask's message seq for an `ask`, 0 otherwise), `kind` (the wire's `ask`, `approval`, `review`, `waits`, `mention`), `message_seq` (the ask's, or the newest mention's; NULL for a task's), `text`, `options` (comma-joined decisions, an approval's only), `at`, and its snooze: `snoozed_until` (epoch milliseconds) or `snoozed_to_reply` (1), never both; `open` (generated, virtual) is 1 while neither is set | `id`; unique `idx_inbox_items_cause` on `(person_id, thread_id, cause, ask_seq)`: one item a person a thread a cause, and one an ask, by which every write that ends one finds it; `idx_inbox_items_person` on `(person_id, open, at, id)`, driving the page and the open count; partial `idx_inbox_items_wake` on `(snoozed_until, id) WHERE snoozed_until IS NOT NULL`, serving the wake pass; partial `idx_inbox_items_reply` on `(thread_id) WHERE snoozed_to_reply = 1`, by which a message opens what waits for it |
 | `thread_computers` | a thread's own computer (V5): `project`, `workspace` (`t-` and the last 8 hex of the thread id, `ComputerRules.nameOf`), `state` (`starting`, `running`, `stopped`, `failed`, `gone`; `gone` is told as `none`), `template_version` (nullable), `reason` (why the last make or start failed, its owner's alone), `shared` (1 for a thread bound before V5 to its owner's workspace, which it shares until it is gone), `since`, `attempt` (which make or start may end the `starting` it began) | `thread_id`, no rowid, cascade-deleted with `threads`; unique partial `idx_thread_computers_name` on `(project, workspace) WHERE shared = 0 AND state <> 'gone'`: no two threads' own computers share a name |
-| `channel_environments` | the project a channel's Environment is (V5, rule 4): `project` (unique: one channel a project), `shown` (the fingerprint, a SHA-256 of the environment object last told to the channel, null until told) and `shown_seq` (the event that told it) | `channel_id`, no rowid, cascade-deleted with `channels`; the unique `project` index serves `channelOf(project)` |
+| `channel_environments` | the project a channel's Environment is (V5, rule 4): `project` (unique: one channel a project), `shown` (the fingerprint, a SHA-256 of the environment object last told to the channel, null until told), `shown_seq` (the event that told it) and `template_current` (its template's current version as last told, migration 1020; null while none is known; each move of it tells every own computer of the channel's threads a `computer.changed`, `TemplateCurrent`) | `channel_id`, no rowid, cascade-deleted with `channels`; the unique `project` index serves `channelOf(project)` |
 | `stream_events` | the log the stream reads: one row for every stored change | `seq`, `AUTOINCREMENT`: one sequence for the whole server. Catch-up pages range-read this key (`STREAM_PAGE` seqs at a time) and check each row against current membership and thread visibility |
 
 Migration 1012 also adds `chat_sessions.thread_id` and its unique partial index
@@ -6467,7 +6490,7 @@ whose thread carries `activity` (`channel-threads`, `thread-created`, `thread-pa
 | `POST /v1/threads/{t}:interrupt` | the thread; stops the open turn asynchronously when the caller may direct (`403` otherwise while an agent is taking part; no-op with no agent or no open turn); no body or query |
 | `GET /v1/threads/{t}` | one thread as the caller sees it, with their `last_read_seq`, its open `turn` (with `words` and `next_index` while this server holds them) and `Seq` header |
 | `POST /v1/threads/{t}/computer:start` | the owner's: `202 {thread_id, computer}` when the thread's computer is begun (made or started off the request, as the owner), `200` writing nothing when it is starting or running; refusals in `ComputerStarts` and `ComputerRefusal`'s words; no body or query |
-| `GET /v1/threads/{t}/computer` | the owner's: `{kind, state, template_version?, since?, project, workspace, reason?}`, `reason` only while `failed`; `409` while it has none or one running or stopped is no longer theirs |
+| `GET /v1/threads/{t}/computer` | the owner's: `{kind, state, template_version?, template_current?, since?, project, workspace, reason?}`, `reason` only while `failed`; `409` while it has none or one running or stopped is no longer theirs |
 | `POST /v1/threads/{t}/files:ticket` | the owner's (`ThreadComputers.files`, gate `TERMINAL`): `201 {ticket, address, expires_at, place: {project, workspace}}` with `Seq`, the terminal door's files ticket for the thread's computer while it runs; refused, never starting it: `404` unseen, `403` anyone else (an admin too), `409` none or gone, `404 terminal_not_offered`, `403 read_only_credential`, `409` starting or failed, `409 workspace_stopped` stopped; no body or query |
 | `GET /v1/threads/{t}/messages?before_seq=&limit=` | a page, newest first, and the caller's `last_read_seq` of the thread: the value `GET /v1/threads/{t}` answers, the channel's read counted in, read in the page's snapshot with its `Seq` |
 | `POST /v1/threads/{t}/messages` `{client_id, text, when, mentions?}` | `201` the message, with `channel: {id, unread}`: the caller's channel once the post has read the thread for them; an agent mentioned by someone who may add it joins in the same transaction (anyone else's mention of an agent is stored and joins nothing); a newly created message with `when: "now"` from someone who may direct stops an open turn (from anyone else it stores normally and interrupts nothing); only a message of someone who directs the agent is ever handed to it |

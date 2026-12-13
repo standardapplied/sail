@@ -1,4 +1,5 @@
 import Foundation
+import SailAPI
 
 /// A drive script: steps run in order once the preview's session attached. Each step is one
 /// object naming one action; `name` labels it in the report and its saved image.
@@ -1227,6 +1228,24 @@ struct Step: Decodable {
     /// <address>`, `path N <folder>`, `path N refused <words>`, "warning <title>" or "refused <title>" over the foot, "Start Over
     /// offered", "Saving" or "Setting Up"; "closed" once it is not up.
     var environmentSheetIs: [String]?
+    /// The button of this title in the Environment clicked where it stands, scrolled into view first: the Template section's
+    /// action, its build card's Build Again, the edit session's Save, Discard and Start, or what it offers in its terminal's place.
+    var templateClick: String?
+    /// The template's sheet now asking (Save Template, Discard, Take Over) says each of these facts within `seconds`: "open", its
+    /// title, "<confirm> on" or "<confirm> off", its word in flight, "refused <words>", "help <words>"; "closed" once none is up.
+    var templateSheetIs: [String]?
+    /// Save Template's note clicked and this typed into it, in place of what it held.
+    var templateSheetType: String?
+    /// The button of this title on the template's sheet clicked; the sheet may stay.
+    var templateSheetClick: String?
+    /// The template's terminal attached to its session on the runner, which then prints this: the terminal shows it.
+    var templateTerminalPrints: String?
+    /// The bytes typed into the template's terminal session, which the runner's door kept, are these within `seconds`.
+    var templateTerminalTyped: String?
+    /// The window's first responder is in the template's `terminal`, or `elsewhere`, within `seconds`.
+    var templateKeys: String?
+    /// The template's terminal is `open`, `none`, or says this title in its place, within `seconds`.
+    var templateTerminalIs: String?
     /// The board says these, column by column (``BoardView/said``), within `seconds`.
     var boardSays: [String]?
     /// The card of the first title offers the rest in its menu, in order, within `seconds`.
@@ -1281,6 +1300,9 @@ struct Step: Decodable {
         /// Words of the answer given anew, by their path, its keys and its lists' places joined by dots (`error.message`,
         /// `candidates.0.name`).
         var texts: [String: String]?
+        /// Values of the answer given anew, any JSON, by their path as `texts`' (`may.template`): a key is added where its
+        /// object holds none.
+        var values: [String: JSONValue]?
         var seq: Int?
     }
 }

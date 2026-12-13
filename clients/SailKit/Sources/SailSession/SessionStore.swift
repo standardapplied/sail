@@ -183,6 +183,8 @@ public final class SessionStore {
     public internal(set) var environment: HeldEnvironment?
     /// The person's change of an Environment, until its screen lets it go: one at a time.
     public internal(set) var environmentWrite: EnvironmentWrite?
+    /// What the person asked of a channel's template, until its screen lets it go: one at a time.
+    public internal(set) var templateWrite: TemplateWrite?
     /// The people who can be added to the channel Add People shows, held only while it shows (``readCandidates(of:)``).
     public internal(set) var candidates: (channel: String, list: Roster)?
     /// How many reads of them were asked: only the last one's answer is held.
@@ -318,11 +320,12 @@ public final class SessionStore {
     }
 
     /// Ends every task of the store's, for good; an answer that comes after is not used. What is held stays, but the board, the inbox,
-    /// the Environment and the writes of tasks, items, computers and Environments, which nothing would answer or keep true any more.
+    /// the Environment and the writes of tasks, items, computers, Environments and templates, which nothing would answer or keep true
+    /// any more.
     public func stop() {
         moveOn()
         for task in tasks.values { task.cancel() }
-        (board, taskWrites, inbox, inboxWrites, computerStarts, environment, environmentWrite) = (nil, [:], nil, [:], [:], nil, nil)
+        (board, taskWrites, inbox, inboxWrites, computerStarts, environment, environmentWrite, templateWrite) = (nil, [:], nil, [:], [:], nil, nil, nil)
         set(.stopped)
     }
 

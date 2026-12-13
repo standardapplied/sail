@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.config.ProjectDefinition;
+import ai.singlr.sail.engine.BuildGroup;
 import ai.singlr.sail.engine.ProjectProvisioner;
 import ai.singlr.sail.engine.TemplateBuild;
 import ai.singlr.sail.engine.TemplateBuildService;
@@ -44,6 +45,12 @@ final class EnvironmentTemplates {
    * say.
    */
   private record Known(TemplateBuildService.Status status, long begun) {}
+
+  /** The groups a build's steps are shown in, as the Environment says them. */
+  static final List<EnvironmentStore.Group> GROUPS =
+      BuildGroup.ALL.stream()
+          .map(group -> new EnvironmentStore.Group(group.name(), group.firstStep()))
+          .toList();
 
   private final Reader reader;
   private final boolean engine;
@@ -106,6 +113,16 @@ final class EnvironmentTemplates {
     }
   }
 
+  /** {@code project}'s template as last read; empty while unread or when Incus could not say. */
+  Optional<TemplateBuildService.Status> status(String project) {
+    return Optional.ofNullable(known.get(project)).map(Known::status);
+  }
+
+  /** Whether {@code project}'s template ran when it was last read. */
+  boolean running(String project) {
+    return status(project).filter(TemplateBuildService.Status::running).isPresent();
+  }
+
   /**
    * Whether a reader was answered {@code project}'s Environment without its template since this was
    * last asked: the read that follows tells it again.
@@ -161,10 +178,7 @@ final class EnvironmentTemplates {
             saved.map(TemplateEdit.Saved::by).orElse(null),
             saved.map(TemplateEdit.Saved::at).orElse(null),
             saved.map(TemplateEdit.Saved::note).orElse(null),
-            status
-                .editing()
-                .map(edit -> new EnvironmentStore.Editing(edit.by(), edit.since()))
-                .orElse(null),
+            status.running(),
             status.build().map(EnvironmentTemplates::build).orElse(null)));
   }
 
@@ -188,6 +202,7 @@ final class EnvironmentTemplates {
         record.step(),
         record.steps(),
         TemplateBuild.STEP_NAMES,
+        GROUPS,
         record.endedAt(),
         record.reason(),
         record.remedy() == null ? null : record.remedy().toMaps());

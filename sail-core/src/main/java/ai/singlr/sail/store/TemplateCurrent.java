@@ -1,0 +1,89 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.store;
+
+import java.time.Instant;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * The current version of a channel's template as the box last read it, stored beside the channel's
+ * Environment ({@code channel_environments.template_current}) so that a thread's computer says it
+ * in the one query that reads the thread, beside the version the computer was cloned from (V5 rule
+ * 16: "v4 · v5 is current"), and a thread needs no Environment to say it. It is the version of the
+ * Environment the channel was last told ({@link EnvironmentStore#retell}), stored with that
+ * telling: a box whose Incus does not answer, and a template not read yet, say nothing of it, so
+ * what is stored is kept; a template that has no current version stores none. Each time it moves,
+ * every computer of its own a thread of the channel has is told again ({@link
+ * ComputerStore#templateMoved}), since it is part of what that computer says.
+ */
+final class TemplateCurrent {
+
+  /** Migration 1020's column: null until the box's first read of the template is told. */
+  static final String MIGRATION =
+      "ALTER TABLE channel_environments ADD COLUMN template_current TEXT";
+
+  /**
+   * Joins, to thread {@code t} and its computer {@code h}, the Environment {@code e} whose {@code
+   * template_current} that computer is told beside: its channel's, while the computer is the
+   * thread's own (never the workspace it shares with its owner's other threads, which was cloned
+   * from no version of it) and a workspace of the project the Environment still is. A join on the
+   * Environment's key, so the query that reads the thread reads it.
+   */
+  static final String OF_A_COMPUTER =
+      """
+      LEFT JOIN channel_environments e
+        ON e.channel_id = t.channel_id AND e.project = h.project AND h.shared = 0""";
+
+  private static final String MOVED_SQL =
+      """
+      UPDATE channel_environments SET template_current = ?2
+      WHERE channel_id = ?1 AND template_current IS NOT ?2""";
+
+  private TemplateCurrent() {}
+
+  /**
+   * Whether {@code environment}, a channel's as rendered, says what its template's current version
+   * is: its template was read and Incus answered.
+   */
+  static boolean known(Map<String, Object> environment) {
+    return environment.get("template") instanceof Map<?, ?> template
+        && !EnvironmentStore.State.UNAVAILABLE.wire().equals(template.get("state"));
+  }
+
+  /** The current version of its template {@code environment} says, null when it says none. */
+  static String of(Map<String, Object> environment) {
+    return environment.get("template") instanceof Map<?, ?> template
+            && template.get("version") instanceof String version
+        ? version
+        : null;
+  }
+
+  /** Whether {@code held}, the version stored, is still what {@code environment} leaves stored. */
+  static boolean kept(Map<String, Object> environment, String held) {
+    return !known(environment) || Objects.equals(of(environment), held);
+  }
+
+  /**
+   * Stores what {@code environment}, channel {@code channelId}'s as it is told, says of its
+   * template, in the caller's transaction, and tells each computer of the channel's threads at
+   * {@code at} when that moved it: a version no longer the one stored, or none where one was.
+   */
+  static void store(
+      Sqlite db,
+      StreamLog streamLog,
+      String channelId,
+      Map<String, Object> environment,
+      Instant at) {
+    if (!known(environment)) {
+      return;
+    }
+    db.execute(MOVED_SQL, channelId, of(environment));
+    if (db.changes() > 0) {
+      ComputerStore.templateMoved(db, streamLog, channelId, at);
+    }
+  }
+}

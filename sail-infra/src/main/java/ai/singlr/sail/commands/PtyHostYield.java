@@ -10,6 +10,7 @@ import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.engine.FileMutex;
 import ai.singlr.sail.engine.SailPaths;
+import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.pty.PtySessionHost;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -88,6 +89,22 @@ final class PtyHostYield implements SessionYield {
     }
     try (var client = SessionClient.connect(socket, dispatchCredential(socket))) {
       return client.list().stream().anyMatch(info -> info.live() && session.equals(info.name()));
+    }
+  }
+
+  @Override
+  public Attendance attendance(String project, String workspace) throws IOException {
+    if (!Files.exists(socket)) {
+      return Attendance.NONE;
+    }
+    try (var client = SessionClient.connect(socket, dispatchCredential(socket))) {
+      var there =
+          client.list().stream()
+              .filter(info -> info.live())
+              .filter(info -> project.equals(info.project()) && workspace.equals(info.workspace()))
+              .toList();
+      return new Attendance(
+          there.size(), there.stream().mapToInt(PtyMessage.SessionInfo::attached).sum());
     }
   }
 

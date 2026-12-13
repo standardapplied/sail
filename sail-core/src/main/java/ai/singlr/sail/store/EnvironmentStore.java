@@ -30,9 +30,10 @@ import java.util.Set;
  * channel_environments}, rule 4), read by every member who has not left (rule 28) and changed by a
  * member who may configure projects (rule 1), and the fingerprint of the environment last told to
  * the channel ({@code shown}), so each real change is told once by {@code environment.changed},
- * whichever door, build or pass sees it. What the box knows beside the definition (the template as
- * Incus last said it, a size on its way to the workspaces) comes from the caller's {@link Facts},
- * read from memory: nothing here waits on Incus.
+ * whichever door, build or pass sees it, and with each telling the current version of its template
+ * ({@link TemplateCurrent}), which a thread's computer is told beside. What the box knows beside
+ * the definition (the template as Incus last said it, a size on its way to the workspaces) comes
+ * from the caller's {@link Facts}, read from memory: nothing here waits on Incus.
  */
 public final class EnvironmentStore {
 
@@ -85,13 +86,11 @@ public final class EnvironmentStore {
     }
   }
 
-  /** An open edit session of the template: who opened it ({@code by}, a handle) and since when. */
-  public record Editing(String by, Instant since) {}
-
   /**
    * A template build, running or ended: who started it ({@code by}, a handle) and when, its step of
    * its steps by name, and once it ended when and, when it failed, why and what to do ({@code
-   * remedy} as its parts).
+   * remedy} as its parts). {@code groups} are the groups its steps are shown in (rule 21), in its
+   * order.
    */
   public record Build(
       String by,
@@ -99,21 +98,27 @@ public final class EnvironmentStore {
       int step,
       int steps,
       List<String> stepNames,
+      List<Group> groups,
       Instant endedAt,
       String reason,
       List<Map<String, Object>> remedy) {
 
     public Build {
       stepNames = List.copyOf(stepNames);
+      groups = List.copyOf(groups);
       remedy = remedy == null ? null : List.copyOf(remedy);
     }
   }
 
+  /** A group of a build's steps: its name as the wire says it, and the first step it holds. */
+  public record Group(String name, int firstStep) {}
+
   /**
    * A project's template as the box last read it: its state, the version workspaces are created
    * from, whether that version was built from the definition as it is now ({@code stale} when not),
-   * the hand-saved facts ({@code savedBy} a handle), an open edit, and the last build. Each but
-   * {@code state} and {@code stale} is null when it has none.
+   * the hand-saved facts ({@code savedBy} a handle), whether its instance runs now (what an open
+   * edit is {@code stopped} without), and the last build. Each but {@code state}, {@code stale} and
+   * {@code running} is null when it has none.
    */
   public record Template(
       State state,
@@ -122,7 +127,7 @@ public final class EnvironmentStore {
       String savedBy,
       Instant savedAt,
       String note,
-      Editing editing,
+      boolean running,
       Build build) {
 
     public Template {
@@ -131,7 +136,24 @@ public final class EnvironmentStore {
 
     /** The template of a box that has no container engine to build one. */
     public static Template unavailable() {
-      return new Template(State.UNAVAILABLE, null, false, null, null, null, null, null);
+      return new Template(State.UNAVAILABLE, null, false, null, null, null, false, null);
+    }
+  }
+
+  /**
+   * The last template verb of this server's that did not succeed: which ({@code verb}, as the wire
+   * says it), who asked ({@code by}, a person id) and when, and, for a reader who builds and edits
+   * the template alone, why in the server's words and what to do ({@code remedy} as its parts).
+   */
+  public record Failure(
+      String verb, String by, Instant at, String reason, List<Map<String, Object>> remedy) {
+
+    public Failure {
+      Objects.requireNonNull(verb, "verb");
+      Objects.requireNonNull(by, "by");
+      Objects.requireNonNull(at, "at");
+      Objects.requireNonNull(reason, "reason");
+      remedy = remedy == null ? null : List.copyOf(remedy);
     }
   }
 
@@ -170,6 +192,16 @@ public final class EnvironmentStore {
      * so.
      */
     void resizes(String project, ProjectDefinition.Resources from);
+
+    /** The last template verb of {@code project} that failed; empty when the last one did not. */
+    Optional<Failure> failure(String project);
+
+    /**
+     * A verb about to commit asks {@code project}'s template of the box: what failed before is no
+     * longer the last word, and a build ({@code builder} its builder's handle, null for any other
+     * verb) is under way from {@code at}, so the environment it renders says building.
+     */
+    void asks(String project, String builder, Instant at);
   }
 
   /**
@@ -192,8 +224,22 @@ public final class EnvironmentStore {
   public record Changed(
       Map<String, Object> environment, boolean setUp, long seq, String project, boolean resized) {}
 
+  /**
+   * A template verb's answer: the environment after it as its asker reads it, whether it began
+   * something ({@code false}: it was under way already, and nothing was written), the cursor it is
+   * true at, and the project it is.
+   */
+  public record Asked(Map<String, Object> environment, boolean began, long seq, String project) {}
+
   /** A channel and the project its Environment is. */
   public record Linked(String channelId, String project) {}
+
+  /** A template verb was asked of a box that builds no templates. */
+  public static final class NoEngine extends RuntimeException {
+    NoEngine() {
+      super("This server has no container engine, so it builds no templates.");
+    }
+  }
 
   /** The change was asked over an environment that changed since its writer read it. */
   public static final class Stale extends RuntimeException {
@@ -202,8 +248,7 @@ public final class EnvironmentStore {
     }
   }
 
-  private record Seen(
-      String channelId, String channelName, String project, ProjectStore.ProjectRow row) {
+  record Seen(String channelId, String channelName, String project, ProjectStore.ProjectRow row) {
 
     /** The definition, null while none is catalogued or what is catalogued cannot be read. */
     ProjectDefinition definition() {
@@ -218,10 +263,13 @@ public final class EnvironmentStore {
     }
   }
 
-  private record Held(String channelName, String project, String shown) {}
+  private record Held(String channelName, String project, String shown, String current) {}
 
-  /** A channel's Environment as stored, and the fingerprint of what it was last told. */
-  private record Told(Seen seen, String shown) {}
+  /**
+   * A channel's Environment as stored, the fingerprint of what it was last told, and its template's
+   * current version as stored ({@link TemplateCurrent}).
+   */
+  private record Told(Seen seen, String shown, String current) {}
 
   /** Whose thread's own computer workspace {@code ?2} of project {@code ?1} is. */
   private static final String OWNER_SQL =
@@ -231,7 +279,7 @@ public final class EnvironmentStore {
 
   private static final String HELD_SQL =
       """
-      SELECT c.name, e.project, e.shown
+      SELECT c.name, e.project, e.shown, e.template_current
       FROM channels c
       LEFT JOIN channel_environments e ON e.channel_id = c.id
       WHERE c.id = ?1""";
@@ -244,8 +292,8 @@ public final class EnvironmentStore {
   private static final String SHOWN_SQL =
       "UPDATE channel_environments SET shown = ?2, shown_seq = ?3 WHERE channel_id = ?1";
 
-  private final Sqlite db;
-  private final StreamLog streamLog;
+  final Sqlite db;
+  final StreamLog streamLog;
   private final MessagingAccess access;
   private final ProjectStore projects;
   private final InstantSource clock;
@@ -403,7 +451,10 @@ public final class EnvironmentStore {
   /**
    * As {@link #retell(String, Facts)}; told even when it is what the channel was last told when
    * {@code again}: a reader was answered it without its template, which this tells. A pass that
-   * finds nothing moved reads, and begins no write.
+   * finds nothing moved reads, and begins no write. Its template's current version is stored as it
+   * is told ({@link TemplateCurrent#store}); one that is not what is stored though the channel was
+   * told this Environment (a database walked from before it was stored) is stored with no event of
+   * the Environment, each computer it reaches told.
    */
   public boolean retell(String channelId, Facts facts, boolean again) {
     if (!again && db.read(() -> told(channelId, facts)).orElse(true)) {
@@ -417,6 +468,7 @@ public final class EnvironmentStore {
           }
           var environment = render(held.get().seen(), facts);
           if (!again && EnvironmentObjects.fingerprint(environment).equals(held.get().shown())) {
+            TemplateCurrent.store(db, streamLog, channelId, environment, clock.instant());
             return false;
           }
           tell(held.get().seen(), environment);
@@ -425,18 +477,24 @@ public final class EnvironmentStore {
   }
 
   /**
-   * Whether channel {@code channelId} was last told its Environment as it renders now; empty for
-   * one with no Environment.
+   * Whether channel {@code channelId} was last told its Environment as it renders now, and stores
+   * the current version of its template that says; empty for one with no Environment.
    */
   private Optional<Boolean> told(String channelId, Facts facts) {
     return held(channelId)
         .map(
-            held ->
-                EnvironmentObjects.fingerprint(render(held.seen(), facts)).equals(held.shown()));
+            held -> {
+              var environment = render(held.seen(), facts);
+              return EnvironmentObjects.fingerprint(environment).equals(held.shown())
+                  && TemplateCurrent.kept(environment, held.current());
+            });
   }
 
   private Optional<Told> held(String channelId) {
-    return db.queryOne(HELD_SQL, row -> new Held(row.text(0), row.text(1), row.text(2)), channelId)
+    return db.queryOne(
+            HELD_SQL,
+            row -> new Held(row.text(0), row.text(1), row.text(2), row.text(3)),
+            channelId)
         .filter(held -> held.project() != null)
         .map(
             held ->
@@ -446,7 +504,8 @@ public final class EnvironmentStore {
                         held.channelName(),
                         held.project(),
                         projects.findByName(held.project()).orElse(null)),
-                    held.shown()));
+                    held.shown(),
+                    held.current()));
   }
 
   /**
@@ -454,7 +513,7 @@ public final class EnvironmentStore {
    * environment}: whether they may change it or set it up, and their own workspaces that kept their
    * old size by name.
    */
-  private Map<String, Object> personal(
+  Map<String, Object> personal(
       Seen seen, String personId, Map<String, Object> environment, Facts facts) {
     if (seen.definition() == null) {
       var named = projects.findByName(seen.channelName());
@@ -463,7 +522,11 @@ public final class EnvironmentStore {
               && configures(
                   seen.channelName(),
                   named.map(ProjectStore.ProjectRow::createdBy).orElse(Actor.current().handle()));
-      return EnvironmentObjects.personal(environment, false, setUp, List.of());
+      return EnvironmentObjects.personal(
+          environment,
+          new EnvironmentObjects.May(false, setUp, false),
+          List.of(),
+          Optional.empty());
     }
     var mine =
         facts.sizing(seen.project()).map(Sizing::failed).orElse(List.of()).stream()
@@ -474,7 +537,13 @@ public final class EnvironmentStore {
                         .isPresent())
             .toList();
     return EnvironmentObjects.personal(
-        environment, configures(seen.row().name(), seen.row().createdBy()), false, mine);
+        environment,
+        new EnvironmentObjects.May(
+            configures(seen.row().name(), seen.row().createdBy()),
+            false,
+            EnvironmentTemplate.builds(seen)),
+        mine,
+        facts.failure(seen.project()));
   }
 
   /**
@@ -547,7 +616,7 @@ public final class EnvironmentStore {
         + " already exists, and only someone who may configure it links this channel to it.";
   }
 
-  private Seen seen(String personId, String channelId) {
+  Seen seen(String personId, String channelId) {
     var channel = access.requireChannelMember(personId, channelId);
     var project =
         db.queryOne(
@@ -570,21 +639,33 @@ public final class EnvironmentStore {
         projects.findByName(seen.project()).orElseThrow());
   }
 
-  /** Appends {@code environment}'s event and records it as told: answers the event's cursor. */
-  private long tell(Seen seen, Map<String, Object> environment) {
+  /**
+   * Appends {@code environment}'s event and records it as told, with the current version of its
+   * template when it says one, each computer of the channel's threads told when that moved ({@link
+   * TemplateCurrent#store}): answers the Environment's event's cursor.
+   */
+  long tell(Seen seen, Map<String, Object> environment) {
+    var at = clock.instant();
     var seq =
         streamLog.append(
             StreamLog.Audience.channel(seen.channelId()),
             StreamLog.EventType.ENVIRONMENT_CHANGED,
             environment,
-            clock.instant());
+            at);
     db.execute(SHOWN_SQL, seen.channelId(), EnvironmentObjects.fingerprint(environment), seq);
+    TemplateCurrent.store(db, streamLog, seen.channelId(), environment, at);
     return seq;
   }
 
-  private Map<String, Object> render(Seen seen, Facts facts) {
+  Map<String, Object> render(Seen seen, Facts facts) {
     return EnvironmentObjects.environment(
-        seen.channelId(), seen.project(), seen.row(), seen.definition(), facts, this::ids);
+        seen.channelId(),
+        seen.project(),
+        seen.row(),
+        seen.definition(),
+        facts,
+        seen.definition() == null ? Optional.empty() : TemplateEdits.find(db, seen.channelId()),
+        this::ids);
   }
 
   /** The person id of each of {@code handles} the roster holds, in one statement; none for none. */

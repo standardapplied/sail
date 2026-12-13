@@ -401,6 +401,22 @@ package struct BuildCardShows: Equatable {
         self.foot = foot
     }
 
+    /// Everything it says but the time, a line each, in the order it is drawn, as the drive reads it: Build Again by its title, or
+    /// by its word in flight.
+    package var lines: [String] {
+        let marks = groups.map { group in
+            let mark = switch group.mark {
+            case .done: "done"
+            case .running: "running"
+            case .failed: "failed"
+            case .coming: "to come"
+            }
+            return "\(group.name) · \(mark)"
+        }
+        let again = buildsAgain ? [asking ? TemplateWords.building : "Build Again"] : []
+        return [title, started, [at, missed].compactMap(\.self).joined(separator: " · ")].compactMap(\.self).filter { !$0.isEmpty } + marks + reason + again + [foot].compactMap(\.self) + refusal
+    }
+
     /// The Workspaces page's `card`, as it is drawn.
     package init(_ card: WorkspacesModel.BuildCard) {
         let stage: Stage = switch card.stage {

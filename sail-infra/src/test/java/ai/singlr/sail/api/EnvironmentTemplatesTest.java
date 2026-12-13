@@ -74,7 +74,7 @@ class EnvironmentTemplatesTest {
                 "ada",
                 AT,
                 "Added the toolchain.",
-                null,
+                false,
                 null)),
         templates.template("app", APP, Optional.empty()));
     var bigger = APP.withResources(new ProjectDefinition.Resources(8, "16GB", "100GB"));
@@ -122,12 +122,18 @@ class EnvironmentTemplatesTest {
               Optional.of(new TemplateEdit.Editing("bob", AT)),
               Optional.empty(),
               false,
-              false));
+              false,
+              true,
+              true));
       templates.read(List.of(APP));
 
       var template = templates.template("app", APP, Optional.empty()).orElseThrow();
       assertEquals(state.name(), template.state().name());
-      assertEquals(new EnvironmentStore.Editing("bob", AT), template.editing());
+      assertTrue(template.running(), "its instance runs, which an open edit is stopped without");
+      assertEquals(
+          Optional.of(new TemplateEdit.Editing("bob", AT)),
+          templates.status("app").orElseThrow().editing(),
+          "the engine's mark of an open edit is kept for the pass to reconcile");
       assertEquals(
           new EnvironmentStore.Build(
               "ada",
@@ -135,11 +141,26 @@ class EnvironmentTemplatesTest {
               7,
               TemplateBuild.STEPS,
               TemplateBuild.STEP_NAMES,
+              EnvironmentTemplates.GROUPS,
               AT,
               "The clone failed.",
               Remedy.of("Try again.").toMaps()),
           template.build());
     }
+  }
+
+  @Test
+  void theGroupsABuildsStepsAreShownInAreTheEnginesInItsOrder() {
+    assertEquals(
+        List.of(
+            new EnvironmentStore.Group("container_created", 1),
+            new EnvironmentStore.Group("tools_installed", 5),
+            new EnvironmentStore.Group("runtimes_installed", 10),
+            new EnvironmentStore.Group("repositories_cloned", 11),
+            new EnvironmentStore.Group("services_set_up", 13),
+            new EnvironmentStore.Group("agents_installed", 15),
+            new EnvironmentStore.Group("ready", 17)),
+        EnvironmentTemplates.GROUPS);
   }
 
   @Test
@@ -158,6 +179,9 @@ class EnvironmentTemplatesTest {
         EnvironmentStore.State.UNAVAILABLE,
         templates.template("app", APP, Optional.empty()).orElseThrow().state(),
         "a template readable before and no longer is said unavailable, and logged");
+    assertEquals(
+        Optional.empty(), templates.status("app"), "and nothing of it is held to reconcile with");
+    assertEquals(Optional.empty(), templates.status("unread"));
 
     var other = APP.withName("web");
     next.set(new InterruptedException());

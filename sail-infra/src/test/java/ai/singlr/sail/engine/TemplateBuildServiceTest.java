@@ -695,6 +695,20 @@ class TemplateBuildServiceTest {
     assertEquals(1, provisions.get());
   }
 
+  @Test
+  void aStatusSaysWhetherTheTemplatesInstanceRunsNow() throws Exception {
+    var config =
+        ", \"user.sail.template.current\": \"v3\", \"user.sail.template.inputs\": \"%s\""
+            .formatted(inputs());
+    var running = incus(ZFS, template("Running", config), snapshots("v3"));
+    var stopped = incus(ZFS, current("v3", inputs()), snapshots("v3"));
+    var none = incus(ZFS, "[]", "[]");
+
+    assertTrue(builds(running).status(acme()).running(), "an open edit's, or a build's");
+    assertFalse(builds(stopped).status(acme()).running());
+    assertFalse(builds(none).status(acme()).running(), "a template never built has no instance");
+  }
+
   /** Nothing to build: the answer is the template as a read right after it says it. */
   @Test
   void aStartOfATemplateBuiltFromTheDefinitionAsItIsBuildsNothingAndAnswersAsAReadDoes()
@@ -718,7 +732,9 @@ class TemplateBuildServiceTest {
             read.editing(),
             read.saved(),
             false,
-            true),
+            true,
+            read.running(),
+            read.present()),
         status,
         "otherwise it is what a read right after says");
     assertEquals(0, provisions.get());

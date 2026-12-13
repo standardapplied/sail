@@ -205,6 +205,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }, host: thisMac.host, fonts: mono, onSignIn: { [weak self] in self?.signInAgain() },
             files: { [weak self] in self?.thisMac.filesSupply ?? .standard }
         )
+        channels.environment.machine = channels.pane.machine
     }
 
     public func applicationDidFinishLaunching(_: Notification) {
@@ -252,6 +253,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     package func reached() {
         thisMac.reached()
         channels.pane.reached()
+        channels.environment.edit.reached()
         sessions?.reconnectNow()
     }
 
@@ -962,7 +964,6 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             called = [:]
         }
         if let whoami { updates?.check(server: whoami.version) }
-        channels.environment.capabilities = whoami?.capabilities ?? []
         workspaces.client = flow.client()
         workspaces.person = person
         takePreference(defaults.string(forKey: Self.chosenKey(person, Self.preferenceKind)).flatMap(FormPreference.init(rawValue:)))
@@ -973,6 +974,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             terminalsSignIn = flow.signIns
             thisMac.signedInAgain()
             channels.pane.signedInAgain()
+            channels.environment.edit.signedInAgain()
         }
         if signedIn == nil {
             workspaces.signedOut()

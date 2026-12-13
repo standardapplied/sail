@@ -32,11 +32,11 @@ import java.util.Optional;
 final class ThreadComputers {
 
   /**
-   * A ticket into the thread's computer, at {@code at}: a terminal's names the session it starts
-   * as, attaching to it or opening it there; a files ticket names none.
+   * A ticket into the place {@code at} (a thread's computer, or a channel's template): a terminal's
+   * names the session it starts as, attaching to it or opening it there; a files ticket names none.
    */
   record Ticket(
-      TicketResponse ticket, Optional<Session> session, ThreadStore.Computer at, long seq) {
+      TicketResponse ticket, Optional<Session> session, ComputerMaker.Place at, long seq) {
 
     /** The session a terminal ticket starts as, and whether it opens it or attaches to it. */
     record Session(String name, boolean opens) {}
@@ -146,12 +146,42 @@ final class ThreadComputers {
       }
       default -> {}
     }
-    if (open) {
-      return opened(door, credential, computer, own.seq());
-    }
     var handle = fdes.byId(personId).map(FdeStore.Fde::handle).orElse(personId);
-    var listed =
-        door.sessions(credential, computer.project(), computer.workspace(), null).sessions();
+    return seated(
+        door,
+        credential,
+        handle,
+        new Seat(placeOf(computer), "this thread's computer", own.seq()),
+        session,
+        open);
+  }
+
+  /**
+   * Where a terminal ticket leads: the place, what a person calls it ({@code where}, in a refusal's
+   * words), and the cursor the answer is true at.
+   */
+  record Seat(ComputerMaker.Place place, String where, long seq) {}
+
+  /**
+   * A terminal ticket into {@code seat}'s place for person {@code handle}, holding {@code
+   * credential}, as the server chooses its session: {@code session} when they name the one they
+   * hold, a new one when {@code open}, else their own newest live shell there no client holds, else
+   * a new one.
+   */
+  static Ticket seated(
+      TerminalTickets door,
+      String credential,
+      String handle,
+      Seat seat,
+      String session,
+      boolean open) {
+    var place = seat.place();
+    var where = seat.where();
+    var seq = seat.seq();
+    if (open) {
+      return opened(door, credential, place, seq);
+    }
+    var listed = door.sessions(credential, place.project(), place.workspace(), null).sessions();
     var mine =
         listed.stream()
             .filter(row -> row.live() && row.agent().none() && row.opener().equals(handle));
@@ -159,14 +189,17 @@ final class ThreadComputers {
         session != null
             ? mine.filter(row -> row.name().equals(session))
                 .findFirst()
-                .orElseThrow(() -> MessagingNotFoundException.session(session))
+                .orElseThrow(() -> MessagingNotFoundException.session(session, where))
             : mine.filter(row -> row.attached() == 0).findFirst().orElse(null);
     if (chosen == null) {
-      return opened(door, credential, computer, own.seq());
+      return opened(door, credential, place, seq);
     }
     var ticket = door.issue(credential, Map.of("action", "attach", "session", chosen.name()));
-    return new Ticket(
-        ticket, Optional.of(new Ticket.Session(chosen.name(), false)), computer, own.seq());
+    return new Ticket(ticket, Optional.of(new Ticket.Session(chosen.name(), false)), place, seq);
+  }
+
+  private static ComputerMaker.Place placeOf(ThreadStore.Computer computer) {
+    return new ComputerMaker.Place(computer.project(), computer.workspace());
   }
 
   /**
@@ -192,20 +225,19 @@ final class ThreadComputers {
               "This thread's computer is stopped: start it to open its files.");
       default -> {}
     }
-    var ticket = door.issue(credential, asked("files", computer));
-    return new Ticket(ticket, Optional.empty(), computer, own.seq());
+    var ticket = door.issue(credential, asked("files", placeOf(computer)));
+    return new Ticket(ticket, Optional.empty(), placeOf(computer), own.seq());
   }
 
   private static Ticket opened(
-      TerminalTickets door, String credential, ThreadStore.Computer computer, long seq) {
-    var ticket = door.issue(credential, asked("open", computer));
+      TerminalTickets door, String credential, ComputerMaker.Place place, long seq) {
+    var ticket = door.issue(credential, asked("open", place));
     var session = "app-" + Ids.newId().toString().replace("-", "").substring(24);
-    return new Ticket(ticket, Optional.of(new Ticket.Session(session, true)), computer, seq);
+    return new Ticket(ticket, Optional.of(new Ticket.Session(session, true)), place, seq);
   }
 
-  /** The door's request for {@code action} in the thread's computer, its workspace named. */
-  private static Map<String, Object> asked(String action, ThreadStore.Computer computer) {
-    return Map.of(
-        "action", action, "project", computer.project(), "workspace", computer.workspace());
+  /** The door's request for {@code action} in {@code place}, its workspace named. */
+  private static Map<String, Object> asked(String action, ComputerMaker.Place place) {
+    return Map.of("action", action, "project", place.project(), "workspace", place.workspace());
   }
 }

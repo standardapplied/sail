@@ -210,17 +210,35 @@ final class MessagingServerFixture implements AutoCloseable {
       RateLimitGate rateLimits, StreamHub hub, InstantSource clock, SyncConfig box)
       throws IOException {
     return start(
-        rateLimits, hub, clock, box, stores -> Environments.withoutEngine(stores.environments()));
+        rateLimits,
+        hub,
+        clock,
+        box,
+        SailApiServer.PrivateNetwork.NONE,
+        stores -> Environments.withoutEngine(stores));
   }
 
   /** A fixture whose channels' Environments are {@code environments}' of its stores. */
   static MessagingServerFixture start(Function<MessagingRouter.Stores, Environments> environments)
       throws IOException {
+    return start(InstantSource.system(), SailApiServer.PrivateNetwork.NONE, environments);
+  }
+
+  /**
+   * As {@link #start(Function)}, its stores reading {@code clock} and its terminal tickets asked of
+   * {@code network}'s door.
+   */
+  static MessagingServerFixture start(
+      InstantSource clock,
+      SailApiServer.PrivateNetwork network,
+      Function<MessagingRouter.Stores, Environments> environments)
+      throws IOException {
     return start(
         new RateLimitGate(),
         new StreamHub(StreamHub.Limits.DEFAULT),
-        InstantSource.system(),
+        clock,
         SyncConfig.unset(),
+        network,
         environments);
   }
 
@@ -229,6 +247,7 @@ final class MessagingServerFixture implements AutoCloseable {
       StreamHub hub,
       InstantSource clock,
       SyncConfig box,
+      SailApiServer.PrivateNetwork network,
       Function<MessagingRouter.Stores, Environments> environments)
       throws IOException {
     var db = Sqlite.openMemory();
@@ -259,7 +278,7 @@ final class MessagingServerFixture implements AutoCloseable {
             rateLimits,
             project -> null,
             SseHandler.RoomTurns.NONE,
-            SailApiServer.PrivateNetwork.NONE,
+            network,
             Optional.of(
                 SailApiServer.Messaging.of(
                     stores, MessagingRouter.Turns.none(stores), environments.apply(stores))));

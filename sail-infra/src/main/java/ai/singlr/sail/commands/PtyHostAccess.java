@@ -114,6 +114,20 @@ final class PtyHostAccess implements PtyIdentity.Resolver, PtyIdentity.Holders, 
   }
 
   @Override
+  public void entered(String project, String workspace, PtyIdentity.Person who) throws IOException {
+    try (var opened = operations.get()) {
+      opened.pty().enteredWorkspace(project, workspace, who);
+    }
+  }
+
+  @Override
+  public void typing(String project, String workspace, PtyIdentity.Person who) throws IOException {
+    try (var opened = operations.get()) {
+      opened.pty().typingWorkspace(project, workspace, who);
+    }
+  }
+
+  @Override
   public Optional<LoginStore.Login> agent(
       String project, String workspace, PtyMessage.Agent agent, PtyIdentity.Person who)
       throws IOException {

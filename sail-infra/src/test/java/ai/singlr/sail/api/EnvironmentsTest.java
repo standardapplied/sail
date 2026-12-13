@@ -340,13 +340,14 @@ class EnvironmentsTest {
   void aBoxThatCannotReadItsTemplatesSaysThemUnavailableAndAChannelSetUpReadsItsOwnOnce() {
     var unreadable =
         new Environments(
-            stores.environments(),
+            stores,
             new EnvironmentTemplates(
                 definitions -> {
                   definitions.forEach(definition -> reads.add(definition.name()));
                   throw new IOException("incus: command not found");
                 }),
             new EnvironmentSizes(definition -> List.of()),
+            TemplateBox.NONE,
             executor);
     var bare = stores.channels().createChannel(ada, "c-bare", "bare").value().id();
 
@@ -364,7 +365,7 @@ class EnvironmentsTest {
     executor.quiesce();
     assertEquals(List.of("bare"), reads, "read off the request");
     assertEquals(Map.of("state", "unavailable", "stale", false), templateOf(events().getLast()));
-    var withoutEngine = Environments.withoutEngine(stores.environments());
+    var withoutEngine = Environments.withoutEngine(stores);
     assertEquals(
         "unavailable",
         ((Map<?, ?>)
@@ -383,8 +384,9 @@ class EnvironmentsTest {
               return Map.of("app", template.get());
             },
             definition -> List.of(),
-            moves);
-    var onTheBox = Environments.onTheBox(stores.environments(), box);
+            moves,
+            TemplateBox.NONE);
+    var onTheBox = Environments.onTheBox(stores, box);
     Acting.as("ada", () -> projects.upsert(TestDefinitions.named("web")));
     stores.channels().createChannel(ada, "c-web", "web");
 
@@ -400,7 +402,7 @@ class EnvironmentsTest {
 
   private Environments environments() {
     return new Environments(
-        stores.environments(),
+        stores,
         new EnvironmentTemplates(
             definitions -> {
               definitions.forEach(definition -> reads.add(definition.name()));
@@ -411,6 +413,7 @@ class EnvironmentsTest {
               resized.add(definition.name());
               return List.copyOf(sized);
             }),
+        TemplateBox.NONE,
         executor);
   }
 

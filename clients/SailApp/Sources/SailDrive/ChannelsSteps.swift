@@ -604,6 +604,8 @@ extension Step {
         var object: [String: String]?
         /// Numbers of the object it carries given anew, as a channel read's `read_up_to`.
         var numbers: [String: Int]?
+        /// Values of the object it carries given anew, any JSON, by their path, its keys joined by dots (`template.editing.by`).
+        var values: [String: JSONValue]?
         var index: Int?
         var text: String?
 
@@ -618,6 +620,7 @@ extension Step {
                 if let seq { object["seq"] = seq }
                 for (key, value) in self.object ?? [:] { object[key] = value }
                 for (key, value) in numbers ?? [:] { object[key] = value }
+                for (path, value) in values ?? [:] { JSONValue.set(value, at: path[...], in: &object) }
                 data["object"] = object
             }
         }

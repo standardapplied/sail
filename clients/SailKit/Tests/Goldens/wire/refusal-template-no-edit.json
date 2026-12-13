@@ -1,0 +1,18 @@
+{
+  "request": {
+    "body": {},
+    "method": "POST",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000038/environment/template/terminal:ticket"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "This channel's template has no edit open: Edit opens one."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

@@ -488,7 +488,8 @@ class WorkspacesTest {
     var cleared =
         calls.indexOf(
             "incus config set acme--tmpl user.sail.template.unproven="
-                + " user.sail.template.editing.by= user.sail.template.editing.since=");
+                + " user.sail.template.editing.by= user.sail.template.editing.since="
+                + " user.sail.template.editing.editors=");
     var started = calls.indexOf("incus start acme--tmpl");
     assertTrue(restored >= 0 && restored < cleared && cleared < started, calls.toString());
     assertEquals(List.of(true), builtFresh, "every step runs again on the restored version");
@@ -1681,7 +1682,7 @@ class WorkspacesTest {
                         + " user.sail.creating= user.sail.template.of= user.sail.template.current="
                         + " user.sail.template.inputs= user.sail.template.last="
                         + " user.sail.template.editing.by= user.sail.template.editing.since="
-                        + " user.sail.template.saved.by= user.sail.template.saved.at="
+                        + " user.sail.template.editing.editors= user.sail.template.saved.by= user.sail.template.saved.at="
                         + " user.sail.template.note= user.sail.inputs="));
     assertTrue(
         0 <= prepare

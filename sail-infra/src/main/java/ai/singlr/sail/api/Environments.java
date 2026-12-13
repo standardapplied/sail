@@ -6,9 +6,14 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.config.ProjectDefinition;
+import ai.singlr.sail.engine.TemplateBuild;
+import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.EnvironmentStore;
+import ai.singlr.sail.store.EnvironmentTemplate;
 import ai.singlr.sail.store.Positioned;
+import ai.singlr.sail.store.TemplateEdits;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -17,7 +22,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Function;
 
 /**
  * Channels' Environments (V5a1): read and changed through {@link EnvironmentStore}, with what the
@@ -37,35 +42,52 @@ public final class Environments {
   static final Duration EVERY = Duration.ofSeconds(30);
 
   private final EnvironmentStore store;
+  private final EnvironmentTemplate verbs;
   private final EnvironmentTemplates templates;
   private final EnvironmentSizes sizes;
   private final Executor executor;
+  private final TemplateNotes notes = new TemplateNotes();
+  private final TemplateJobs jobs;
   private final Set<String> asked = ConcurrentHashMap.newKeySet();
-  private final Map<String, ReentrantLock> locks = new ConcurrentHashMap<>();
+  private final ProjectLocks locks = new ProjectLocks();
 
   /**
-   * @param executor where a template moved is read again and told, off the caller's thread
+   * @param box runs a channel's template verbs
+   * @param executor where a template moved is read again and told, and a template verb run, off the
+   *     caller's thread
    */
   Environments(
-      EnvironmentStore store,
+      MessagingRouter.Stores stores,
       EnvironmentTemplates templates,
       EnvironmentSizes sizes,
+      TemplateBox box,
       Executor executor) {
-    this.store = Objects.requireNonNull(store, "store");
+    this.store = stores.environments();
+    this.verbs = new EnvironmentTemplate(store, stores.clock());
     this.templates = Objects.requireNonNull(templates, "templates");
     this.sizes = Objects.requireNonNull(sizes, "sizes");
     this.executor = Objects.requireNonNull(executor, "executor");
+    this.jobs =
+        new TemplateJobs(
+            this,
+            verbs.edits(),
+            box,
+            notes,
+            new TemplateTending(this, verbs.edits(), verbs.typists(), box, stores.clock()),
+            executor,
+            stores.clock());
   }
 
   /**
    * The Environments of a server that keeps no templates and sizes no workspaces: every template
    * unavailable, a size change applied to nothing.
    */
-  static Environments withoutEngine(EnvironmentStore store) {
+  static Environments withoutEngine(MessagingRouter.Stores stores) {
     return new Environments(
-        store,
+        stores,
         EnvironmentTemplates.unavailable(),
         new EnvironmentSizes(definition -> List.of()),
+        TemplateBox.NONE,
         Runnable::run);
   }
 
@@ -74,13 +96,14 @@ public final class Environments {
    * project's containers, each on a virtual thread, and each move of a template its builds and
    * doors make told ({@code box}'s moves).
    */
-  public static Environments onTheBox(EnvironmentStore store, EnvironmentBox box) {
+  public static Environments onTheBox(MessagingRouter.Stores stores, EnvironmentBox box) {
     Executor offRequest = task -> Thread.ofVirtual().name("sail-environment").start(task);
     var environments =
         new Environments(
-            store,
+            stores,
             new EnvironmentTemplates(box.templates()),
             new EnvironmentSizes(box.resizer()),
+            box.verbs(),
             offRequest);
     box.moves().listen(environments::moved);
     return environments;
@@ -123,6 +146,107 @@ public final class Environments {
   }
 
   /**
+   * {@code POST …/environment/template:build} by member {@code personId}: decided and told at once,
+   * built off the request as them.
+   */
+  EnvironmentStore.Asked build(String personId, String channelId) {
+    var builder = Actor.current().handle();
+    var asked = asked(told -> verbs.build(personId, channelId, told));
+    if (asked.began()) {
+      jobs.build(
+          asked.project(), builder, notes.building(asked.project()).orElseThrow().startedAt());
+    }
+    return asked;
+  }
+
+  /**
+   * A verb of the edit of channel {@code channelId}'s template by member {@code personId} ({@code
+   * template:edit}, {@code :save}, {@code :discard}, {@code :take-over}): decided and told at once,
+   * run off the request.
+   */
+  EnvironmentStore.Asked edit(String personId, String channelId, TemplateEdits.Ask ask) {
+    var asked = asked(told -> verbs.edit(personId, channelId, ask, told));
+    if (asked.began()) {
+      jobs.run(channelId, asked.project());
+    }
+    return asked;
+  }
+
+  /**
+   * The project whose template's terminal member {@code personId}, its editor, opens in channel
+   * {@code channelId}, at the cursor that is true at.
+   */
+  Positioned<String> typed(String personId, String channelId) {
+    return verbs.typed(personId, channelId);
+  }
+
+  /**
+   * {@code project}'s edited template is started off the request for the terminal of {@code
+   * personId}, its editor in channel {@code channelId}, when it is not known to run.
+   */
+  void resumed(String personId, String channelId, String project) {
+    if (!running(project)) {
+      jobs.resume(channelId, project, personId);
+    }
+  }
+
+  /**
+   * Someone left a channel or was removed from one: the template of each open edit whose editor no
+   * longer types in it is stopped off the request, now, as a thread's computer whose owner is gone
+   * is (V5b rule 11).
+   */
+  void membersChanged() {
+    executor.execute(() -> Actor.run(Actor.system(), () -> jobs.tending().unseat(store.linked())));
+  }
+
+  private EnvironmentStore.Asked asked(Function<Told, EnvironmentStore.Asked> verb) {
+    var told = new Told();
+    EnvironmentStore.Asked asked;
+    try {
+      asked = verb.apply(told);
+    } catch (RuntimeException refused) {
+      if (told.building != null) {
+        notes.began(told.building);
+      }
+      throw refused;
+    }
+    told.asking.forEach(notes::asks);
+    told.unread.forEach(this::moved);
+    return asked;
+  }
+
+  /** Whether {@code project}'s template ran when it was last read. */
+  boolean running(String project) {
+    return templates.running(project);
+  }
+
+  /**
+   * Runs {@code work} on {@code project}'s template alone (no read of it, and no other verb,
+   * meanwhile), then reads it again, holds its edit to what the box says and tells its channel.
+   */
+  void settled(String project, Runnable work) {
+    locks.locked(
+        project,
+        () -> {
+          work.run();
+          store.channelOf(project).ifPresent(channel -> readAndTell(project, channel));
+        });
+  }
+
+  /**
+   * As {@link #settled}, when no other work of {@code project} runs now; else nothing, and false:
+   * what a pass asks, which has another turn coming and must not wait behind a long verb.
+   */
+  boolean settledIfFree(String project, Runnable work) {
+    return locks.lockedIfFree(
+        project,
+        () -> {
+          work.run();
+          store.channelOf(project).ifPresent(channel -> readAndTell(project, channel));
+        });
+  }
+
+  /**
    * {@code project}'s template may have moved (a build's step, its end, an edit, a save, a
    * discard): read again and told off the caller's thread. A move asked while one waits to run is
    * folded into it.
@@ -143,11 +267,29 @@ public final class Environments {
         linked.stream().flatMap(each -> store.definition(each.project()).stream()).toList());
     for (var each : linked) {
       try {
+        reconciled(each.project(), each.channelId());
         store.retell(each.channelId(), new Told(), templates.answeredUnread(each.project()));
       } catch (RuntimeException failed) {
         ApiLog.unexpected("telling the Environment of " + each.project(), failed);
       }
     }
+    jobs.recover(linked);
+    jobs.tending().tend(linked);
+  }
+
+  /**
+   * Holds channel {@code channel}'s edit to what {@code project}'s template said when last read,
+   * under the project's lock, so no word older than a verb that ended is acted on. A project whose
+   * lock another thread holds (a verb runs on it) is left: its verb reads and tells when it ends,
+   * and no pass waits behind it.
+   */
+  private void reconciled(String project, String channel) {
+    locks.lockedIfFree(
+        project,
+        () ->
+            templates
+                .status(project)
+                .ifPresent(status -> jobs.reconcile(channel, project, status)));
   }
 
   /**
@@ -167,6 +309,7 @@ public final class Environments {
                         + " but is not linked to it: someone who may configure "
                         + name
                         + " sets the channel up to link it."));
+    jobs.recover(store.linked());
     var passes = new PeriodicPass("environments", this::pass);
     passes.runIfIdle();
     passes.start(EVERY);
@@ -179,17 +322,15 @@ public final class Environments {
    * current, before the size stops being pending, and tells it.
    */
   private void resize(String project) {
-    var lock = lockOf(project);
-    lock.lock();
-    try {
-      var definition = store.definition(project);
-      var failed = definition.map(sizes::apply).orElse(List.of());
-      definition.ifPresent(read -> templates.read(List.of(read)));
-      sizes.done(project, failed);
-      store.channelOf(project).ifPresent(channel -> store.retell(channel, new Told()));
-    } finally {
-      lock.unlock();
-    }
+    locks.locked(
+        project,
+        () -> {
+          var definition = store.definition(project);
+          var failed = definition.map(sizes::apply).orElse(List.of());
+          definition.ifPresent(read -> templates.read(List.of(read)));
+          sizes.done(project, failed);
+          store.channelOf(project).ifPresent(channel -> store.retell(channel, new Told()));
+        });
   }
 
   /**
@@ -202,26 +343,29 @@ public final class Environments {
       reading.run();
       return;
     }
-    var lock = lockOf(project);
-    lock.lock();
-    try {
-      reading.run();
-      store.definition(project).ifPresent(read -> templates.read(List.of(read)));
-      store.retell(channel.get(), new Told(), templates.answeredUnread(project));
-    } finally {
-      lock.unlock();
-    }
+    locks.locked(
+        project,
+        () -> {
+          reading.run();
+          readAndTell(project, channel.get());
+        });
   }
 
-  /** {@code project}'s lock: one read of its template, or one resize of it, at a time. */
-  private ReentrantLock lockOf(String project) {
-    return locks.computeIfAbsent(project, held -> new ReentrantLock());
+  /**
+   * Under {@code project}'s lock: its template read again, its edit held to it, its channel told.
+   */
+  private void readAndTell(String project, String channel) {
+    store.definition(project).ifPresent(read -> templates.read(List.of(read)));
+    reconciled(project, channel);
+    store.retell(channel, new Told(), templates.answeredUnread(project));
   }
 
   /** What one render knows beside the definition, and whether its change moved the size. */
   private final class Told implements EnvironmentStore.Facts {
     private boolean resized;
+    private String building;
     private final Set<String> unread = new LinkedHashSet<>();
+    private final Set<String> asking = new LinkedHashSet<>();
 
     @Override
     public Optional<EnvironmentStore.Template> template(
@@ -230,7 +374,50 @@ public final class Environments {
       if (template.isEmpty()) {
         unread.add(project);
       }
-      return template;
+      var asked = notes.building(project);
+      return asked.isEmpty()
+          ? template
+          : template.map(
+              read ->
+                  new EnvironmentStore.Template(
+                      EnvironmentStore.State.BUILDING,
+                      read.version(),
+                      read.stale(),
+                      read.savedBy(),
+                      read.savedAt(),
+                      read.note(),
+                      read.running(),
+                      asked.get()));
+    }
+
+    /**
+     * The last verb of {@code project} that failed, none once this render's verb asks another: the
+     * note itself is forgotten only when the verb's transaction returned, so a verb that could not
+     * be written forgets nothing.
+     */
+    @Override
+    public Optional<EnvironmentStore.Failure> failure(String project) {
+      return asking.contains(project) ? Optional.empty() : notes.failure(project);
+    }
+
+    @Override
+    public void asks(String project, String builder, Instant at) {
+      asking.add(project);
+      if (builder != null) {
+        building = project;
+        notes.builds(
+            project,
+            new EnvironmentStore.Build(
+                builder,
+                at,
+                0,
+                TemplateBuild.STEPS,
+                TemplateBuild.STEP_NAMES,
+                EnvironmentTemplates.GROUPS,
+                null,
+                null,
+                null));
+      }
     }
 
     @Override

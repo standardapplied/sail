@@ -83,25 +83,16 @@ struct SessionLiveTests {
         _ = try await world.aDevice.add(world.ids.b, to: channel)
         let mine = try await world.aDevice.startThread(in: channel, text: "a thread with no computer").id
         let hidden = try await ada.read(try .startThread(channel: channel, clientID: ClientID(), text: "Ada's alone", visibility: .restricted)).response.id
-        func refused(_ what: String, _ call: () async throws -> Void) async throws -> Refusal {
-            do {
-                try await call()
-            } catch let SailError.refused(refusal) {
-                print("SessionLiveTests: computer: \(what): \(refusal.code) '\(refusal.message)'")
-                return refusal
-            }
-            throw LiveStuck(description: "\(what) was not refused")
-        }
-        let other = try await refused("another member's start") { _ = try await bob.send(.startComputer(mine)) }
+        let other = try await Live.refused("computer", "another member's start") { _ = try await bob.send(.startComputer(mine)) }
         #expect(other == Refusal(code: .known(.forbidden), message: "Only this thread's owner starts its computer."))
-        let unseen = try await refused("a start of a thread Bob does not see") { _ = try await bob.send(.startComputer(hidden)) }
+        let unseen = try await Live.refused("computer", "a start of a thread Bob does not see") { _ = try await bob.send(.startComputer(hidden)) }
         #expect(unseen.code == .known(.notFound))
         let bodied = Endpoint<StartedComputer>(.post, Route.thread(mine) + ["computer"], action: "start", body: Data(#"{"template":"v1"}"#.utf8))
-        let field = try await refused("a start with a body") { _ = try await ada.send(bodied) }
+        let field = try await Live.refused("computer", "a start with a body") { _ = try await ada.send(bodied) }
         #expect(field.code == .known(.invalidRequest))
-        let none = try await refused("the owner's start in a channel with no project") { _ = try await ada.send(.startComputer(mine)) }
+        let none = try await Live.refused("computer", "the owner's start in a channel with no project") { _ = try await ada.send(.startComputer(mine)) }
         #expect(none == Refusal(code: .known(.conflict), message: "This channel has no Environment yet."))
-        let read = try await refused("the owner's read of a thread with no computer") { _ = try await ada.send(.threadComputer(mine)) }
+        let read = try await Live.refused("computer", "the owner's read of a thread with no computer") { _ = try await ada.send(.threadComputer(mine)) }
         #expect(read == Refusal(code: .known(.conflict), message: "This thread has no computer yet: Start Computer creates one."))
 
         let a = world.a
@@ -329,6 +320,87 @@ struct SessionLiveTests {
         let scoped = try await dan.read(.environment(channel: channel)).response
         #expect(try Live.without("may", scoped) == Live.without("may", now), "a member granted no project reads it by membership (rule 5)")
         #expect(scoped.may == .init(change: false, setUp: false), "and may change nothing of it (rule 1)")
+    }
+
+    /// A channel's template from the channel (WIRE.md section 4l) on a server with no container engine (the VM's darwin build), as
+    /// far as it can be provoked there. No one builds and edits the template of a channel not set up. Once Ada sets it up, Erin,
+    /// an admin and a member, reads that she builds and edits it, and Ada and Bob, members who are no admins, that they do not;
+    /// Bob is refused every verb and the terminal's ticket in the server's words (403), Carol, no member, as of a channel she
+    /// does not see (404), and Erin for the engine the server does not have, the first refusal the wire's order reaches for her.
+    /// Ada's store says its own ask refused in the same words. A refused verb writes nothing and tells nothing: both apps, which
+    /// hold the Environment open throughout, still match a fresh read.
+    @Test(.timeLimit(.minutes(10))) func aChannelsTemplateIsAskedOfAServerThatBuildsNoneAndRefusedInWords() async throws {
+        let world = try await LiveWorld.make()
+        defer { world.stop() }
+        let (a, b) = (world.a, world.b)
+        let (bob, carol, erin) = (world.bDevice.client, world.carol.client, try Live.client("ADMIN"))
+        let erinID = try await erin.read(.me).response.person.id
+        let channel = try await world.aDevice.createChannel(Live.name("template")).id
+        _ = try await world.aDevice.add(world.ids.b, to: channel)
+        _ = try await world.aDevice.add(erinID, to: channel)
+        let read = { (app: LiveApp) in app.store.environment?.environment }
+        for app in [a, b] {
+            try await world.step(app, "hear the template's channel") { app.store.me?.channels.contains { $0.id == channel } == true && app.settled }
+            app.store.open(environment: channel)
+            try await world.step(app, "read the Environment") { app.store.environment?.isRead == true && app.settled }
+        }
+        /// Each verb of the template and its terminal's ticket, as `client` asks them, by name.
+        func asks(_ client: SailClient) -> [(String, @MainActor () async throws -> Void)] {
+            [
+                ("build", { _ = try await client.send(try .template(.build, channel: channel)) }),
+                ("edit", { _ = try await client.send(try .template(.edit, channel: channel)) }),
+                ("save", { _ = try await client.send(try .template(.save(note: "Added the linters."), channel: channel)) }),
+                ("discard", { _ = try await client.send(try .template(.discard, channel: channel)) }),
+                ("take-over", { _ = try await client.send(try .template(.takeOver(from: erinID), channel: channel)) }),
+                ("terminal ticket", { _ = try await client.send(try .templateTerminalTicket(channel: channel)) }),
+            ]
+        }
+
+        let bare = try #require(read(a))
+        let erins = try await erin.read(.environment(channel: channel)).response
+        #expect(!bare.setUp && bare.may?.template == false && !erins.setUp && erins.may?.template == false, "no one builds the template of a channel not set up")
+        let unset = try await Live.refused("template", "an admin's build in a channel not set up") { _ = try await erin.send(try .template(.build, channel: channel)) }
+        #expect(unset.code == .known(.conflict) && unset.message == "This channel has no Environment yet.")
+
+        _ = try await world.aDevice.client.send(try .changeEnvironment(channel: channel, EnvironmentChange(repositories: [], computer: .init(cpu: 2, memory: "4GB", disk: "30GB")), tag: bare.tag))
+        for app in [a, b] {
+            try await world.step(app, "hear it set up and its template read") { read(app)?.setUp == true && read(app)?.template != nil && app.settled }
+        }
+        let set = try await erin.read(.environment(channel: channel)).response
+        #expect(set.setUp && set.template?.state == .known(.unavailable) && set.may?.template == true, "an admin who is a member builds and edits it")
+        #expect(set.templateOffers(me: erinID) == .none, "and is offered nothing of a template the server cannot build")
+        for (name, view) in [("Ada", "A_VIEW"), ("Bob", "B_VIEW")] {
+            let theirs = try await Live.client(view).read(.environment(channel: channel)).response
+            #expect(theirs.may?.template == false && theirs.template?.state == .known(.unavailable), "\(name), a member who is no admin, does not")
+        }
+
+        for (name, ask) in asks(bob) {
+            let refusal = try await Live.refused("template", "a member's \(name)", ask)
+            #expect(refusal.code == .known(.forbidden) && refusal.message == "Only an admin who is a member of this channel builds and edits its template.", "\(name)")
+        }
+        for (name, ask) in asks(carol) {
+            let refusal = try await Live.refused("template", "\(name) by one who is no member", ask)
+            #expect(refusal.code == .known(.notFound), "\(name)")
+        }
+        for (name, ask) in asks(erin) {
+            let refusal = try await Live.refused("template", "an admin's \(name)", ask)
+            let said = name == "terminal ticket"
+                ? Refusal(code: .known(.conflict), message: "This channel's template has no edit open: Edit opens one.")
+                : Refusal(code: .known(.containerError), message: "This server has no container engine, so it builds no templates.")
+            #expect(refusal.code == said.code && refusal.message == said.message, "\(name)")
+        }
+
+        a.store.ask(template: channel, .edit)
+        try await world.step(a, "hear the store's ask refused") { a.store.templateWrite?.outcome != .underWay && a.settled }
+        let said = Refusal(code: .known(.forbidden), message: "Only an admin who is a member of this channel builds and edits its template.")
+        #expect(a.store.templateWrite?.outcome == .refused(.refused(said)), "the store's ask says the server's words and began nothing")
+        a.store.settleTemplateWrite()
+
+        try await world.quiet()
+        for (app, view) in [(a, "A_VIEW"), (b, "B_VIEW")] {
+            let fresh = try await Live.client(view).read(.environment(channel: channel)).response
+            #expect(read(app) == fresh, "\(app.name)'s Environment matches a fresh read: no refused verb told anything")
+        }
     }
 
     /// The differential check: a seeded random run of both apps, their other devices and Carol, set beside the server at quiet

@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -30,7 +31,7 @@ import java.util.regex.Pattern;
 public final class EnvironmentObjects {
 
   /** The author id of what no person on the roster did. */
-  static final String SAIL = "sail";
+  public static final String SAIL = "sail";
 
   /** The harnesses that chat, in Sail's order: what a channel set up installs, and offers. */
   static final List<String> CHATTING =
@@ -56,6 +57,7 @@ public final class EnvironmentObjects {
       ProjectStore.ProjectRow row,
       ProjectDefinition definition,
       EnvironmentStore.Facts facts,
+      Optional<TemplateEdits.Edit> edit,
       Function<Set<String>, Map<String, String>> ids) {
     var map = new LinkedHashMap<String, Object>();
     map.put("channel_id", channelId);
@@ -71,7 +73,8 @@ public final class EnvironmentObjects {
     if (definition.resources() != null) {
       map.put("computer", computer(definition.resources(), facts.sizing(project)));
     }
-    template.ifPresent(known -> map.put("template", template(known, people)));
+    template.ifPresent(
+        known -> map.put("template", template(known, edit, facts.failure(project), people)));
     map.put("agents_found", offeredBy(definition));
     if (row.updatedAt() != null) {
       var changed = new LinkedHashMap<String, Object>();
@@ -150,20 +153,42 @@ public final class EnvironmentObjects {
   }
 
   /**
-   * {@code environment} with what {@code reader} is told of it alone ({@code may}: whether they may
-   * change it or set it up, as {@code Access} decides it for them) and, by name, the workspaces of
-   * theirs that kept their old size ({@code mine}), each with why.
+   * What a reader may do, as {@code Access} decides it for them: change the Environment, set it up,
+   * and build and edit its template.
+   */
+  record May(boolean change, boolean setUp, boolean template) {}
+
+  /**
+   * {@code environment} with what its reader is told of it alone: {@code may}; by name, the
+   * workspaces of theirs that kept their old size ({@code mine}), each with why; and, for one who
+   * builds and edits the template, why its last verb failed ({@code failure}).
    */
   static Map<String, Object> personal(
       Map<String, Object> environment,
-      boolean change,
-      boolean setUp,
-      List<EnvironmentStore.Unsized> mine) {
+      May allowed,
+      List<EnvironmentStore.Unsized> mine,
+      Optional<EnvironmentStore.Failure> failure) {
     var map = new LinkedHashMap<String, Object>(environment);
     var may = new LinkedHashMap<String, Object>();
-    may.put("change", change);
-    may.put("set_up", setUp);
+    may.put("change", allowed.change());
+    may.put("set_up", allowed.setUp());
+    may.put("template", allowed.template());
     map.put("may", may);
+    if (allowed.template()
+        && failure.isPresent()
+        && map.get("template") instanceof Map<?, ?> shared
+        && shared.get("failed") instanceof Map<?, ?> said) {
+      @SuppressWarnings("unchecked")
+      var failed = new LinkedHashMap<String, Object>((Map<String, Object>) said);
+      failed.put("reason", withoutUserInfo(failure.get().reason()));
+      if (failure.get().remedy() != null) {
+        failed.put("remedy", withoutUserInfo((Object) failure.get().remedy()));
+      }
+      @SuppressWarnings("unchecked")
+      var template = new LinkedHashMap<String, Object>((Map<String, Object>) shared);
+      template.put("failed", failed);
+      map.put("template", template);
+    }
     if (!mine.isEmpty() && map.get("computer") instanceof Map<?, ?> shared) {
       @SuppressWarnings("unchecked")
       var computer = new LinkedHashMap<String, Object>((Map<String, Object>) shared);
@@ -208,7 +233,10 @@ public final class EnvironmentObjects {
   }
 
   private static Map<String, Object> template(
-      EnvironmentStore.Template template, Map<String, String> ids) {
+      EnvironmentStore.Template template,
+      Optional<TemplateEdits.Edit> edit,
+      Optional<EnvironmentStore.Failure> failure,
+      Map<String, String> ids) {
     var map = new LinkedHashMap<String, Object>();
     map.put("state", template.state().wire());
     if (template.version() != null) {
@@ -220,12 +248,15 @@ public final class EnvironmentObjects {
       map.put("saved_at", DateTimeUtils.format(template.savedAt()));
       map.put("note", template.note());
     }
-    if (template.editing() != null) {
-      var editing = new LinkedHashMap<String, Object>();
-      editing.put("by", idOf(template.editing().by(), ids));
-      editing.put("since", DateTimeUtils.format(template.editing().since()));
-      map.put("editing", editing);
-    }
+    edit.ifPresent(open -> map.put("editing", editing(open, template)));
+    failure.ifPresent(
+        last -> {
+          var failed = new LinkedHashMap<String, Object>();
+          failed.put("verb", last.verb());
+          failed.put("by", last.by());
+          failed.put("at", DateTimeUtils.format(last.at()));
+          map.put("failed", failed);
+        });
     if (template.build() != null) {
       var build = template.build();
       var told = new LinkedHashMap<String, Object>();
@@ -234,6 +265,17 @@ public final class EnvironmentObjects {
       told.put("step", build.step());
       told.put("steps", build.steps());
       told.put("step_names", build.stepNames());
+      told.put(
+          "groups",
+          build.groups().stream()
+              .map(
+                  group -> {
+                    var said = new LinkedHashMap<String, Object>();
+                    said.put("name", group.name());
+                    said.put("first_step", group.firstStep());
+                    return (Map<String, Object>) said;
+                  })
+              .toList());
       if (build.endedAt() != null) {
         told.put("ended_at", DateTimeUtils.format(build.endedAt()));
       }
@@ -248,6 +290,29 @@ public final class EnvironmentObjects {
     return map;
   }
 
+  /**
+   * An open edit as the wire says it: an idle one whose template does not run is {@code stopped},
+   * with when the server stopped it for being left alone, if it did (rule 18).
+   */
+  private static Map<String, Object> editing(
+      TemplateEdits.Edit edit, EnvironmentStore.Template template) {
+    var stopped =
+        edit.phase() == TemplateEdits.Phase.OPEN
+            && !template.running()
+            && template.state() != EnvironmentStore.State.UNAVAILABLE;
+    var editing = new LinkedHashMap<String, Object>();
+    editing.put("by", Objects.requireNonNullElse(edit.editor(), SAIL));
+    editing.put("since", DateTimeUtils.format(edit.since()));
+    editing.put("phase", stopped ? "stopped" : edit.phase().wire());
+    if (stopped && edit.restedAt() != null) {
+      editing.put("left_at", DateTimeUtils.format(edit.restedAt()));
+    }
+    if (edit.fromEditor() != null || edit.phase() == TemplateEdits.Phase.TAKING_OVER) {
+      editing.put("from", Objects.requireNonNullElse(edit.fromEditor(), SAIL));
+    }
+    return editing;
+  }
+
   private static Set<String> handles(
       ProjectStore.ProjectRow row, EnvironmentStore.Template template) {
     var handles = new LinkedHashSet<String>();
@@ -257,9 +322,6 @@ public final class EnvironmentObjects {
     if (template != null) {
       if (template.savedBy() != null) {
         handles.add(template.savedBy());
-      }
-      if (template.editing() != null) {
-        handles.add(template.editing().by());
       }
       if (template.build() != null) {
         handles.add(template.build().by());

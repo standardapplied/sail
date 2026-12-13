@@ -16,6 +16,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -122,6 +123,26 @@ public final class TestWorkspaces {
         return false;
       }
     };
+  }
+
+  /**
+   * {@code project}'s template as Incus lists it, on {@link #POOL}'s pool: in {@code status}, its
+   * version {@code v1} current, and marked as edited by {@code editor} since {@code since} when
+   * {@code editor} is not null.
+   */
+  public static String template(String project, String status, String editor, Instant since) {
+    var editing =
+        editor == null
+            ? ""
+            : ", \"user.sail.template.editing.by\": \"%s\", \"user.sail.template.editing.since\": \"%s\""
+                .formatted(editor, since);
+    return """
+        [{"name": "%s--tmpl", "status": "%s", "type": "container",
+          "created_at": "2026-11-12T09:00:00Z",
+          "config": {"user.sail.template.of": "%s", "user.sail.template.current": "v1",
+            "user.sail.template.inputs": "inputs"%s},
+          "expanded_devices": {"root": {"path": "/", "pool": "tank", "type": "disk"}}}]"""
+        .formatted(project, status, project, editing);
   }
 
   /** The memory of a box these tests make: room for every workspace they ask for. */

@@ -100,7 +100,7 @@ public final class TerminalTickets {
               + " of a person's files to read.");
     }
     if (workspace != null && !workspace.isBlank() && !workspace.equals("main")) {
-      NameValidator.requireValidWorkspaceName(workspace);
+      PtyMessage.requireValidPlace(workspace);
     }
     PtyMessage answer;
     try {
@@ -133,7 +133,7 @@ public final class TerminalTickets {
   WorkspaceSessionsResponse sessions(
       String credential, String project, String workspace, Instant since) {
     NameValidator.requireValidProjectName(project);
-    NameValidator.requireValidWorkspaceName(workspace);
+    PtyMessage.requireValidPlace(workspace);
     var place = workspace.equals("main") ? "" : workspace;
     PtyMessage answer;
     try {

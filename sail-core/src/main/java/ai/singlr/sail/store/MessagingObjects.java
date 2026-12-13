@@ -112,8 +112,10 @@ public final class MessagingObjects {
   /**
    * A thread's {@code computer}, the same bytes for everyone who reads the thread: {@code none}
    * while it has none (never had one, or it is gone), else a {@code workspace} in its state, since
-   * when, and the template version it was cloned from when that is known. Never why it failed, nor
-   * which workspace it is: those its owner alone is told ({@link #ownComputerObject}).
+   * when, the template version it was cloned from when that is known, and the template's current
+   * version ({@code template_current}) for a computer of the thread's own while one is known. Never
+   * why it failed, nor which workspace it is: those its owner alone is told ({@link
+   * #ownComputerObject}).
    */
   public static Map<String, Object> computerObject(ThreadStore.Computer computer) {
     var map = new LinkedHashMap<String, Object>();
@@ -126,6 +128,9 @@ public final class MessagingObjects {
     map.put("state", computer.state().wire());
     if (computer.templateVersion() != null) {
       map.put("template_version", computer.templateVersion());
+    }
+    if (computer.templateCurrent() != null) {
+      map.put("template_current", computer.templateCurrent());
     }
     map.put("since", DateTimeUtils.format(computer.since()));
     return map;

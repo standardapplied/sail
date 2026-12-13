@@ -40,18 +40,55 @@ package struct EnvironmentFacts: Equatable {
         }
     }
 
-    /// The Template section: skeleton rows until it is read; else a banner over its rows and a quiet line under them, or the build
-    /// card in their place.
+    /// What the Template section's head offers: Build, Edit, Continue Editing or Take Over.
+    package enum Action: Equatable, Sendable {
+        case build, edit, continueEditing, takeOver
+
+        package var title: String {
+            switch self {
+            case .build: TemplateWords.build
+            case .edit: TemplateWords.edit
+            case .continueEditing: TemplateWords.continueEditing
+            case .takeOver: TemplateWords.takeOver
+            }
+        }
+
+        /// What its button says while it is asked, or while the server does it.
+        package var flying: String? {
+            switch self {
+            case .build: TemplateWords.building
+            case .edit: TemplateWords.opening
+            case .takeOver: TemplateWords.takingOver
+            case .continueEditing: nil
+            }
+        }
+    }
+
+    /// The action at the Template section's head, in flight while it is asked or the server does it.
+    package struct Offer: Equatable {
+        package let action: Action
+        package var flying = false
+
+        package init(_ action: Action, flying: Bool = false) {
+            self.action = action
+            self.flying = flying
+        }
+    }
+
+    /// The Template section: skeleton rows until it is read; else its action at its head, the build card, banners over its rows and
+    /// a quiet line under them.
     package struct Template: Equatable {
         package var reading = false
-        package var notice: Notice?
+        package var offer: Offer?
+        package var notices: [Notice] = []
         package var rows: [Row] = []
         package var line: String?
         package var build: BuildCardShows?
 
-        package init(reading: Bool = false, notice: Notice? = nil, rows: [Row] = [], line: String? = nil, build: BuildCardShows? = nil) {
+        package init(reading: Bool = false, offer: Offer? = nil, notices: [Notice] = [], rows: [Row] = [], line: String? = nil, build: BuildCardShows? = nil) {
             self.reading = reading
-            self.notice = notice
+            self.offer = offer
+            self.notices = notices
             self.rows = rows
             self.line = line
             self.build = build
@@ -90,6 +127,10 @@ package final class EnvironmentView: NSView {
     var onSetUp: @MainActor () -> Void = {}
     /// Try Again pressed where the read failed.
     var onTryAgain: @MainActor () -> Void = {}
+    /// The Template section's action pressed, at its head or, Build Again, on its build card.
+    var onTemplate: @MainActor (EnvironmentFacts.Action) -> Void = { _ in }
+    /// The Template section's action at its head, while one shows.
+    package private(set) var templateAction: SailButton?
 
     var look: Look {
         didSet {
@@ -123,6 +164,7 @@ package final class EnvironmentView: NSView {
         super.init(frame: .zero)
         scroll.documentView = document
         addSubview(scroll)
+        buildCard.onBuildAgain = { [weak self] in self?.onTemplate(.build) }
     }
 
     @available(*, unavailable)
@@ -140,7 +182,7 @@ package final class EnvironmentView: NSView {
         self.shows = shows
         column?.removeFromSuperview()
         state?.removeFromSuperview()
-        (column, state) = (nil, nil)
+        (column, state, templateAction) = (nil, nil, nil)
         switch shows {
         case .reading: column = BlockColumn(reading())
         case let .failed(error):
@@ -189,17 +231,21 @@ package final class EnvironmentView: NSView {
         return blocks
     }
 
-    /// The Template section: its head, then skeleton rows, the build card, or a banner over its rows and a line under them.
+    /// The Template section: its head with its action, then skeleton rows, or the build card, its banners, its rows and a line
+    /// under them.
     private func template(_ template: EnvironmentFacts.Template, labels: [String]) -> [EnvironmentParts.Block] {
-        var blocks = [head(EnvironmentWords.template)]
+        templateAction = template.offer.map { offer in
+            let made = button(offer.action.title, .small, #selector(templateAction(_:)))
+            made.fly(offer.flying ? offer.action.flying : nil)
+            return made
+        }
+        var blocks = [head(EnvironmentWords.template, actions: [templateAction].compactMap(\.self))]
         if template.reading { return blocks + [EnvironmentParts.skeletons([90, 140, 160, 280], look: look)] }
         if let build = template.build {
             if buildCard.build != build { buildCard.show(build) }
-            return blocks + [EnvironmentParts.card(buildCard, look: look) { [buildCard] in buildCard.height(width: $0) }]
+            blocks.append(EnvironmentParts.card(buildCard, look: look) { [buildCard] in buildCard.height(width: $0) })
         }
-        if let notice = template.notice {
-            blocks.append(EnvironmentParts.banner(Banner(notice.tone, title: notice.title, line: notice.line, bold: false, look: look)))
-        }
+        blocks += template.notices.map { EnvironmentParts.banner(Banner($0.tone, title: $0.title, line: $0.line, bold: false, look: look)) }
         if !template.rows.isEmpty { blocks.append(EnvironmentParts.rows(template.rows.map { ($0.label, $0.value) }, labels: labels, look: look)) }
         if let line = template.line { blocks.append(EnvironmentParts.line(line, ink: look.textTertiary)) }
         return blocks
@@ -241,6 +287,11 @@ package final class EnvironmentView: NSView {
         onTryAgain()
     }
 
+    @objc private func templateAction(_: Any?) {
+        guard case let .shown(facts) = shows, let offer = facts.template.offer else { return }
+        onTemplate(offer.action)
+    }
+
     /// How tall the page's column and its padding are at `width`: what the page scrolls through.
     package func height(width: Double) -> Double {
         (column?.height(width: Self.columnWidth(width)) ?? 0) + 2 * EnvironmentParts.top
@@ -254,8 +305,9 @@ package final class EnvironmentView: NSView {
     }
 
     /// What the page says, a line each, as the drive reads it: "reading"; a section's name and its action ("Repositories ·
-    /// Change"), then each row ("app · github.com/acme/app"), what a frame says when it holds nothing, a line under it, a banner by
-    /// its tone ("warning · title · line") and a build card by its title; or the words in place of the sections and their action.
+    /// Change", "Template · Edit", or "Template · Opening" while it is in flight), then each row ("app · github.com/acme/app"), what
+    /// a frame says when it holds nothing, a line under it, a banner by its tone ("warning · title · line") and a build card by its
+    /// lines (``BuildCardShows/lines``); or the words in place of the sections and their action.
     package var said: [String] {
         switch shows {
         case nil, .reading?: return ["reading"]
@@ -265,13 +317,13 @@ package final class EnvironmentView: NSView {
             let head = { (name: String, acts: Bool) in acts && facts.changes ? "\(name) · \(EnvironmentWords.change)" : name }
             let rows = { (rows: [EnvironmentFacts.Row]) in rows.map { [$0.label, $0.value].compactMap(\.self).joined(separator: " · ") } }
             let template = facts.template
-            let notice = template.notice.map { ["\($0.tone)", $0.title, $0.line].compactMap(\.self).joined(separator: " · ") }
+            let notices = template.notices.map { ["\($0.tone)", $0.title, $0.line].compactMap(\.self).joined(separator: " · ") }
             var said: [String] = [head(EnvironmentWords.repositories, true)]
             said += facts.repositories.isEmpty ? [EnvironmentWords.noRepositories] : rows(facts.repositories)
             said.append(head(EnvironmentWords.computer, true))
             said += (facts.computer.isEmpty ? [EnvironmentWords.noSize] : rows(facts.computer)) + facts.computerSaid
-            said.append(EnvironmentWords.template)
-            said += (template.reading ? ["reading"] : []) + [template.build?.title, notice].compactMap(\.self) + rows(template.rows)
+            said.append([EnvironmentWords.template, template.offer.map { $0.flying ? $0.action.flying ?? $0.action.title : $0.action.title }].compactMap(\.self).joined(separator: " · "))
+            said += (template.reading ? ["reading"] : []) + (template.build?.lines ?? []) + notices + rows(template.rows)
             said += [template.line].compactMap(\.self)
             return said + [EnvironmentWords.agents] + facts.agents
         }

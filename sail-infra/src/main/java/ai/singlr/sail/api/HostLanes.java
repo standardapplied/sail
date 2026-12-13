@@ -19,9 +19,11 @@ import ai.singlr.sail.engine.HostAccess;
 import ai.singlr.sail.engine.HostToken;
 import ai.singlr.sail.engine.NameValidator;
 import ai.singlr.sail.engine.ProjectCatalogRename;
+import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.engine.SessionLogin;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.SyncOperations;
+import ai.singlr.sail.engine.TemplateEdit;
 import ai.singlr.sail.engine.WorkspaceOwner;
 import ai.singlr.sail.engine.Workspaces;
 import ai.singlr.sail.harness.Harnesses;
@@ -48,10 +50,12 @@ import ai.singlr.sail.store.RunStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.SpecStore;
 import ai.singlr.sail.store.Sqlite;
+import ai.singlr.sail.store.TemplateTypists;
 import ai.singlr.sail.store.TokenStore;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -311,6 +315,11 @@ final class HostLanes {
     }
 
     @Override
+    public Collection<String> templateTokens(String handle) {
+      return TemplateTokens.of(new FdeStore(db), handle);
+    }
+
+    @Override
     public SshGateway.Decision authorizeGateway(String command, String handle) {
       return SshGateway.authorize(
           command, handle, new FdeStore(db), roles, new AuthSessionStore(db));
@@ -416,7 +425,34 @@ final class HostLanes {
     public void admitWorkspace(
         String project, String workspace, Action action, PtyIdentity.Person who)
         throws IOException {
+      if (PtyMessage.TEMPLATE_PLACE.equals(workspace)) {
+        admitEditor(project, who);
+        return;
+      }
       decide(project, workspace, found(project, workspace), who, action, WorkspaceDoors.TERMINAL);
+    }
+
+    /**
+     * Admits {@code who} into {@code project}'s template only as the editor of its open edit (V5
+     * rule 27), as {@link TemplateTypists#typing} decides it for the server too: an admin, a member
+     * of the channel whose Environment the project is, and the one the server records as editing it
+     * while no verb runs on it. Another admin is refused as anyone is, before a take-over and after
+     * one, and so is one the project is not there for. Answers the mark the box holds that edit
+     * under, which is the edit they were admitted to and no later one.
+     */
+    private TemplateEdit.Editing admitEditor(String project, PtyIdentity.Person who)
+        throws IOException {
+      var mark =
+          new TemplateTypists(db)
+              .typing(who.actor(), project)
+              .orElseThrow(() -> notTheEditor(project));
+      return new TemplateEdit.Editing(mark.by(), mark.since());
+    }
+
+    private static IOException notTheEditor(String project) {
+      return Remedied.io(
+          "Only the person editing " + project + "'s template opens its terminal.",
+          Remedy.of("Take the edit over in the channel's Environment, or ask its editor."));
     }
 
     /**
@@ -427,6 +463,11 @@ final class HostLanes {
     @Override
     public void admitFiles(String project, String workspace, PtyIdentity.Person who)
         throws IOException {
+      if (PtyMessage.TEMPLATE_PLACE.equals(workspace)) {
+        throw Remedied.io(
+            "A template's files are not opened here: its editor changes it in its terminal.",
+            Remedy.NONE);
+      }
       var found = found(project, workspace, workspaces::findOne);
       decide(project, workspace, found, who, Action.USE_WORKSPACE, WorkspaceDoors.FILES);
       if (!(found.state() instanceof ContainerState.Running)) {
@@ -454,6 +495,9 @@ final class HostLanes {
     public Optional<LoginStore.Login> admitAgent(
         String project, String workspace, PtyMessage.Agent agent, PtyIdentity.Person who)
         throws IOException {
+      if (PtyMessage.TEMPLATE_PLACE.equals(workspace)) {
+        throw Remedied.io("No agent starts in a template: it holds nobody's sign-in.", Remedy.NONE);
+      }
       var found = found(project, workspace);
       var owner = personOf(found);
       var harness = Harnesses.of(agent.harness());
@@ -574,6 +618,10 @@ final class HostLanes {
     @Override
     public void enterWorkspace(String project, String workspace, PtyIdentity.Person who)
         throws IOException {
+      if (PtyMessage.TEMPLATE_PLACE.equals(workspace)) {
+        enterTemplate(project, who);
+        return;
+      }
       try {
         workspaces.startExisting(
             definitions.require(project),
@@ -582,6 +630,64 @@ final class HostLanes {
             found ->
                 decide(
                     project, workspace, found, who, Action.USE_WORKSPACE, WorkspaceDoors.TERMINAL));
+      } catch (Exception failed) {
+        if (failed instanceof InterruptedException) {
+          Thread.currentThread().interrupt();
+        }
+        throw told(failed);
+      }
+    }
+
+    /**
+     * A session in a template is its editor's still once it runs, or it is refused and the host
+     * ends it: a take-over, a save or a discard asked between the door and the session's start is
+     * in the server's record by now, and one asked after this stops the template, which ends the
+     * session. Either way nobody is left with a session in an edit that is not theirs. A workspace
+     * is whose it was when it was entered.
+     */
+    @Override
+    public void enteredWorkspace(String project, String workspace, PtyIdentity.Person who)
+        throws IOException {
+      if (PtyMessage.TEMPLATE_PLACE.equals(workspace)) {
+        admitEditor(project, who);
+      }
+    }
+
+    /**
+     * A session that runs in a template is its person's while they are its edit's editor still
+     * ({@link TemplateTypists#stillTyping}): a save or a discard they asked keeps it, a take-over,
+     * the edit closed or their standing lost does not. A workspace is whose it was when it was
+     * entered.
+     */
+    @Override
+    public void typingWorkspace(String project, String workspace, PtyIdentity.Person who)
+        throws IOException {
+      if (PtyMessage.TEMPLATE_PLACE.equals(workspace)
+          && !new TemplateTypists(db).stillTyping(who.actor(), project)) {
+        throw notTheEditor(project);
+      }
+    }
+
+    /**
+     * Readies {@code project}'s template for its editor's session: started when it stopped (an edit
+     * left alone, or taken over), with nobody's credentials, and only while it holds the edit
+     * {@code who} was admitted to: one taken over in the moment since is not started for them
+     * ({@link TemplateEdit#only}, compared under the template's lock).
+     */
+    private void enterTemplate(String project, PtyIdentity.Person who) throws IOException {
+      var admitted = admitEditor(project, who);
+      try {
+        new TemplateEdit(
+                shell,
+                shell,
+                SailPaths.locksDir(),
+                SailPaths.projectsDir(),
+                DateTimeUtils::now,
+                System::nanoTime)
+            .only(admitted)
+            .resume(project);
+      } catch (TemplateEdit.NotThatEdit takenSince) {
+        throw notTheEditor(project);
       } catch (Exception failed) {
         if (failed instanceof InterruptedException) {
           Thread.currentThread().interrupt();

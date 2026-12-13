@@ -118,6 +118,7 @@ class SchemaManagerTest {
             "sync_scope",
             "sync_state",
             "task_waits",
+            "template_edits",
             "thread_computers",
             "thread_participants",
             "thread_reads",
@@ -215,7 +216,9 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L),
+        List.of(
+            1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L,
+            1020L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     assertEquals(
@@ -248,7 +251,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L),
+        List.of(1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     assertEquals(
@@ -297,7 +300,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L),
+        List.of(1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     var thread =
@@ -368,7 +371,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L),
+        List.of(1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     var chat = new ChatStore(db).find("chat-1").orElseThrow();
@@ -456,7 +459,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L),
+        List.of(1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     var threadMessages = new ThreadMessages(db, new StreamLog(db, StreamLog.Listener.NONE));
@@ -516,7 +519,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L),
+        List.of(1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     var thread =
         new ThreadStore(db, new StreamLog(db, StreamLog.Listener.NONE))
@@ -574,7 +577,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1014L, 1015L, 1016L, 1017L, 1018L, 1019L),
+        List.of(1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("Hi|fde_ada|claude-code|owner|1|app|ada", "Quiet|fde_bob|null|owner|0|null|null"),
@@ -651,7 +654,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1015L, 1016L, 1017L, 1018L, 1019L),
+        List.of(1015L, 1016L, 1017L, 1018L, 1019L, 1020L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     var thread =
@@ -682,7 +685,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1016L, 1017L, 1018L, 1019L),
+        List.of(1016L, 1017L, 1018L, 1019L, 1020L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of(
@@ -745,7 +748,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1017L, 1018L, 1019L),
+        List.of(1017L, 1018L, 1019L, 1020L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of(THREAD + "|app|ada|running|1|0|null|null", ALSO + "|app|ada|running|1|0|null|null"),
@@ -838,7 +841,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1018L, 1019L),
+        List.of(1018L, 1019L, 1020L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of(
@@ -859,6 +862,74 @@ class SchemaManagerTest {
     try (var fresh = Sqlite.open(tempDir.resolve("fresh-1018.db"))) {
       new SchemaManager(fresh).migrate();
       assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
+    }
+  }
+
+  /**
+   * The database 1019 made, channel {@code app} linked to the project of its name: walked to this
+   * release, it gains the edit sessions of channels' templates ({@code template_edits}), none open,
+   * and where its template's current version is stored, none yet; its link kept as it was and told
+   * to no one.
+   */
+  @Test
+  void aV1019DatabaseIsWalkedToThisOneWithNoTemplateEditOpen() {
+    stageV1016Threads();
+    db.execute("DELETE FROM schema_version");
+    db.execute(
+        "INSERT INTO projects (name, definition, created_by, created_at, updated_by, updated_at)"
+            + " VALUES ('app', '{\"name\":\"app\"}', 'ada', 1, 'ada', 1)");
+    for (var migration : SchemaManager.MIGRATIONS) {
+      if (migration.version() >= 1017 && migration.version() <= 1019) {
+        migration.statements().forEach(db::execute);
+      }
+    }
+    db.execute("INSERT INTO schema_version (version, applied_at) VALUES (1019, 1)");
+    var schema = new SchemaManager(db);
+
+    schema.migrate();
+    schema.migrate();
+
+    assertEquals(
+        List.of(1019L, 1020L),
+        db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
+    assertEquals(
+        List.of(
+            "channel_id",
+            "editor",
+            "since",
+            "phase",
+            "note",
+            "from_editor",
+            "from_since",
+            "rested_at",
+            "mark_by",
+            "mark_since"),
+        db.query("SELECT name FROM pragma_table_info('template_edits')", row -> row.text(0)));
+    assertEquals(
+        0L,
+        db.queryOne("SELECT COUNT(*) FROM template_edits", row -> row.integer(0)).orElseThrow(),
+        "no edit is open after the upgrade");
+    assertEquals(
+        List.of(CHANNEL + "|app"),
+        db.query(
+            "SELECT channel_id || '|' || project FROM channel_environments", row -> row.text(0)),
+        "the channel's Environment is the project it was");
+    var environment = List.of("channel_id", "project", "shown", "shown_seq", "template_current");
+    assertEquals(environment, columns(db, "channel_environments"));
+    assertEquals(
+        List.of(true),
+        db.query(
+            "SELECT template_current IS NULL FROM channel_environments",
+            row -> row.integer(0) != 0),
+        "its template's current version is stored once the box's read of it is told");
+    assertEquals(
+        0L,
+        db.queryOne("SELECT COUNT(*) FROM stream_events", row -> row.integer(0)).orElseThrow(),
+        "the upgrade tells no one");
+    try (var fresh = Sqlite.open(tempDir.resolve("fresh-1019.db"))) {
+      new SchemaManager(fresh).migrate();
+      assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
+      assertEquals(environment, columns(fresh, "channel_environments"));
     }
   }
 
@@ -1051,7 +1122,8 @@ class SchemaManagerTest {
             Map.entry(1016, "a36ddac2886c6dd0a9e2453050b0d6371c0f01c9177152f3db2efc207516863e"),
             Map.entry(1017, "dd724e3fb83814ee5b540c846c660bd012568b99aaf09fdcc37873792b58fe8e"),
             Map.entry(1018, "519fe552431ab7c030e1533069544c4a9a3c79ceaf206c489cb4b36cfef37c93"),
-            Map.entry(1019, "e42e4ff63fd6608920bfc3b5678de14e5acfbd449b0b673df63dae1f5de8d8dd")),
+            Map.entry(1019, "e42e4ff63fd6608920bfc3b5678de14e5acfbd449b0b673df63dae1f5de8d8dd"),
+            Map.entry(1020, "f592b2717f4c1ee578b08cbc47e83cbce45d2fff2bc823904274285ecf29bcd7")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -1063,6 +1135,11 @@ class SchemaManagerTest {
             .toList(),
         SchemaManager.MIGRATIONS.stream().map(SchemaManager.Migration::version).toList(),
         "one migration a version, in order, the last the current version");
+  }
+
+  private static List<String> columns(Sqlite database, String table) {
+    return database.query(
+        "SELECT name FROM pragma_table_info('" + table + "')", row -> row.text(0));
   }
 
   private static List<String> objects(Sqlite database) {

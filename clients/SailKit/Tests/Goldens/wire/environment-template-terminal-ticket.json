@@ -1,0 +1,25 @@
+{
+  "request": {
+    "body": {},
+    "method": "POST",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000038/environment/template/terminal:ticket"
+  },
+  "response": {
+    "body": {
+      "address": "127.0.0.1:7900",
+      "expires_at": "2026-11-11T09:00:30.656Z",
+      "place": {
+        "project": "app",
+        "workspace": "-tmpl"
+      },
+      "schema_version": 1,
+      "session": "app-0a1b2c3d",
+      "start": "open",
+      "ticket": "tkt-golden"
+    },
+    "headers": {
+      "seq": "22"
+    },
+    "status": 201
+  }
+}

@@ -119,14 +119,17 @@ public final class TurnStore {
   static final String WAITING_THREAD_SQL =
       """
       SELECT t.id, t.channel_id, t.owner_id, t.agent, t.agent_handed,
-             h.project, h.workspace, h.state, h.template_version, h.since, h.shared
+             h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
+             e.template_current
       FROM threads t
       LEFT JOIN thread_computers h ON h.thread_id = t.id
+      %s
       WHERE t.id = ?1
         AND t.agent IS NOT NULL
         AND NOT EXISTS (
             SELECT 1 FROM thread_turns u
-            WHERE u.thread_id = t.id AND u.ended_at IS NULL)""";
+            WHERE u.thread_id = t.id AND u.ended_at IS NULL)"""
+          .formatted(TemplateCurrent.OF_A_COMPUTER);
 
   /**
    * The newest {@code ?4} human text messages of thread {@code ?1} in {@code (?2, ?3]} that may be

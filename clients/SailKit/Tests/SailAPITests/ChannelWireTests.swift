@@ -40,6 +40,11 @@ private let computers = "00000000-0000-7000-8000-000000000033"
 private let stopped = "00000000-0000-7000-8000-000000000037"
 /// The recorded channels of an Environment: one set up, one not.
 private let (environed, unset) = ("00000000-0000-7000-8000-000000000038", "00000000-0000-7000-8000-000000000039")
+/// What the recorded request `name` sent under `key`: a note or a person the recording chose, which a call sends back as recorded.
+private func sent(_ name: String, _ key: String) throws -> String {
+    try #require(try json(try recorded(name).requestBody)?[key] as? String)
+}
+
 private let withWeb = EnvironmentChange(repositories: [.init(url: "https://github.com/acme/app.git", path: "app"), .init(url: "https://github.com/acme/web.git", path: "web")])
 private let recordedSince = (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-27T09:00:00.000Z")) ?? .distantPast
 private let tomorrow = (try? Date.ISO8601FormatStyle().parse("2026-11-12T09:00:00Z")) ?? .distantPast
@@ -99,6 +104,12 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "environment": { try wrote(try await $0.send(.environment(channel: environed))) },
     "environment-not-set-up": { try wrote(try await $0.send(.environment(channel: unset))) },
     "environment-put": { try wrote(try await $0.send(try .changeEnvironment(channel: environed, withWeb, tag: "9774e4831b84"))) },
+    "environment-template-build": { try wrote(try await $0.send(try .template(.build, channel: environed))) },
+    "environment-template-edit": { try wrote(try await $0.send(try .template(.edit, channel: environed))) },
+    "environment-template-save": { try wrote(try await $0.send(try .template(.save(note: try sent("environment-template-save", "note")), channel: environed))) },
+    "environment-template-discard": { try wrote(try await $0.send(try .template(.discard, channel: environed))) },
+    "environment-template-take-over": { try wrote(try await $0.send(try .template(.takeOver(from: try sent("environment-template-take-over", "from")), channel: environed))) },
+    "environment-template-terminal-ticket": { try wrote(try await $0.send(try .templateTerminalTicket(channel: environed))) },
 ]
 
 /// The keys of a request's body that hold an instant, by the golden's name: compared as the instants they name, not as their text.
@@ -125,6 +136,11 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
     "refusal-environment-stale": (.preconditionFailed, { _ = try await $0.send(try .changeEnvironment(channel: environed, withWeb, tag: "9774e4831b84")) }),
     "refusal-environment-invalid": (.invalidRequest, { _ = try await $0.send(try .changeEnvironment(channel: environed, withWeb, tag: "9774e4831b84")) }),
     "refusal-environment-not-yours": (.forbidden, { _ = try await $0.send(try .changeEnvironment(channel: environed, EnvironmentChange(repositories: []), tag: "9774e4831b84")) }),
+    "refusal-template-not-admin": (.forbidden, { _ = try await $0.send(try .template(.build, channel: environed)) }),
+    "refusal-template-someone-else": (.conflict, { _ = try await $0.send(try .template(.edit, channel: environed)) }),
+    "refusal-template-not-editor": (.forbidden, { _ = try await $0.send(try .template(.save(note: try sent("refusal-template-not-editor", "note")), channel: environed)) }),
+    "refusal-template-invalid-note": (.invalidRequest, { _ = try await $0.send(try .template(.save(note: try sent("refusal-template-invalid-note", "note")), channel: environed)) }),
+    "refusal-template-no-edit": (.conflict, { _ = try await $0.send(try .templateTerminalTicket(channel: environed)) }),
 ]
 
 private func the(_ thread: ChannelThread.Last, read: Int, participants: [String], activity: Int, channel unread: ChannelThread.ChannelUnread? = nil) -> ChannelThread {
@@ -388,6 +404,17 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         #expect(told.map(\.state) == [.known(.starting), .known(.running), .known(.failed), .known(.none)])
         #expect(told.map(\.templateVersion) == [nil, "v4", nil, nil] && told.last?.kind == .known(.none) && told.last?.since == nil)
         #expect(told.dropLast().allSatisfy { $0.kind == .known(.workspace) && $0.since != nil })
+    }
+
+    /// Rule 16: a save makes another version of the channel's template current, and each thread's own computer is told it
+    /// (`template_current`) beside the version it was cloned from, so the thread says "v2 · v3 is current" with no Environment.
+    @Test func aComputerIsToldTheVersionASaveMadeCurrentBesideItsOwn() throws {
+        let data = try #require(try Goldens.object("wire/stream-computer-changed-template-current.json")["data"] as? [String: Any])
+        #expect(data["type"] as? String == "computer.changed")
+        let object = try #require(data["object"] as? [String: Any])
+        let computer = try SailJSON.decode(ChannelThread.Computer.self, from: JSONSerialization.data(withJSONObject: object), route: "template-current")
+        #expect(computer.templateVersion == "v2" && computer.templateCurrent == "v3" && computer.state == .known(.running))
+        #expect(computer.standing == .behind(own: "v2", current: "v3"))
     }
 
     @Test func aTurnsMessagesAreItsTextItsStepsAndItsNoteEachWithItsTurnAndAServerMadeClientID() async throws {

@@ -218,7 +218,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
     this(
         stores,
         Turns.none(stores),
-        Environments.withoutEngine(stores.environments()),
+        Environments.withoutEngine(stores),
         Optional.empty(),
         auth,
         rateLimits);
@@ -241,7 +241,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
     this.inboxEndpoints = new InboxEndpoints(stores.inbox());
     this.auth = Objects.requireNonNull(auth, "auth");
     this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
-    this.routes = table(environments);
+    this.routes = table(environments, terminal);
   }
 
   @Override
@@ -274,8 +274,23 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
     };
   }
 
-  private List<Route<MessagingEndpoints.Endpoint>> table(Environments environments) {
+  /**
+   * A member removed from a channel, or leaving it, may be the editor of its template's open edit:
+   * {@code environments} stops a template its editor no longer types in.
+   */
+  private MessagingEndpoints.Endpoint removingMember(Environments environments) {
+    return (personId, exchange, params) -> {
+      var removed = endpoints.removeMember(personId, exchange, params);
+      environments.membersChanged();
+      return removed;
+    };
+  }
+
+  private List<Route<MessagingEndpoints.Endpoint>> table(
+      Environments environments, Optional<TerminalTickets> terminal) {
     var environment = new EnvironmentEndpoints(environments);
+    var template = new TemplateEndpoints(environments, terminal);
+    var ofTemplate = CHANNEL + "/environment/template";
     var membership = Gate.MEMBERSHIP;
     var writes = Gate.MEMBERSHIP_WRITES;
     return List.of(
@@ -285,12 +300,18 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
         route(GET, CHANNEL + "/members", membership, endpoints::members),
         route(GET, CHANNEL + "/candidates", writes, endpoints::candidates),
         route(POST, CHANNEL + "/members", writes, endpoints::addMember),
-        route(DELETE, CHANNEL + "/members/{id}", writes, endpoints::removeMember),
+        route(DELETE, CHANNEL + "/members/{id}", writes, removingMember(environments)),
         route(GET, CHANNEL + "/threads", membership, endpoints::threads),
         route(POST, CHANNEL + "/threads", writes, endpoints::createThread),
         route(GET, CHANNEL + "/board", membership, taskEndpoints::board),
         route(GET, CHANNEL + "/environment", membership, environment::read),
         route(PUT, CHANNEL + "/environment", writes, environment::change),
+        route(POST, ofTemplate + ":build", writes, template::build),
+        route(POST, ofTemplate + ":edit", writes, template::edit),
+        route(POST, ofTemplate + ":save", writes, template::save),
+        route(POST, ofTemplate + ":discard", writes, template::discard),
+        route(POST, ofTemplate + ":take-over", writes, template::takeOver),
+        route(POST, ofTemplate + "/terminal:ticket", Gate.TERMINAL, template::terminalTicket),
         route(POST, THREAD + "/participants", writes, endpoints::addParticipant),
         route(DELETE, THREAD + "/participants/{id}", writes, endpoints::removeParticipant),
         route(POST, THREAD + "/agents", writes, endpoints::addAgent),

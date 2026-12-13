@@ -229,6 +229,12 @@ public final class PtySessionHost implements AutoCloseable {
   private final Set<Served> served = ConcurrentHashMap.newKeySet();
 
   /**
+   * Who each session in a template was started for, by its name ({@link #entered}): what each sweep
+   * asks the template's door of again ({@link #recheckTemplates}).
+   */
+  private final Map<String, Typist> typists = new ConcurrentHashMap<>();
+
+  /**
    * When each workspace's drops are next swept, by its instance, on the network's clock: due {@link
    * #SWEEP_AFTER} once its lock was made, and run by the first {@link #tick} at or past it.
    */
@@ -261,6 +267,9 @@ public final class PtySessionHost implements AutoCloseable {
 
   private record Admitted(SocketChannel channel, Credential credential, PtyIdentity who) {}
 
+  /** A session in {@code project}'s template, started for {@code who}. */
+  private record Typist(PtySession session, String project, PtyIdentity.Person who) {}
+
   /** A files connection to workspace {@code workspace} of {@code project}, on {@code channel}. */
   private record Served(
       String project,
@@ -283,6 +292,10 @@ public final class PtySessionHost implements AutoCloseable {
 
   /** Whether a pass asking each files connection's workspace again is under way. */
   private final java.util.concurrent.atomic.AtomicBoolean rechecking =
+      new java.util.concurrent.atomic.AtomicBoolean();
+
+  /** Whether a pass asking each template session's door again is under way. */
+  private final java.util.concurrent.atomic.AtomicBoolean recheckingTemplates =
       new java.util.concurrent.atomic.AtomicBoolean();
 
   /**
@@ -1099,7 +1112,7 @@ public final class PtySessionHost implements AutoCloseable {
         case OPEN -> {
           NameValidator.requireValidProjectName(target);
           if (!request.workspace().isBlank()) {
-            NameValidator.requireValidWorkspaceName(request.workspace());
+            PtyMessage.requireValidPlace(request.workspace());
           }
         }
         case ATTACH -> NameValidator.requireValidSessionName(target);
@@ -1408,7 +1421,7 @@ public final class PtySessionHost implements AutoCloseable {
           throw new IllegalArgumentException(
               "Workspace '" + m.workspace() + "' names no project; a workspace is a project's.");
         }
-        NameValidator.requireValidWorkspaceName(m.workspace());
+        PtyMessage.requireValidPlace(m.workspace());
       }
       requireValidGeometry(m.cols(), m.rows());
       cwd = requireValidCwd(m.cwd());
@@ -1459,10 +1472,42 @@ public final class PtySessionHost implements AutoCloseable {
         return new PtyMessage.Err(UNSERVED);
       }
     }
-    if (m.agent().none()) {
-      return create(m, who, cwd, null);
+    var answer = m.agent().none() ? create(m, who, cwd, null) : startAgent(m, who, cwd, login);
+    return answer instanceof PtyMessage.Ok && !m.workspace().isBlank()
+        ? entered(m, who, answer)
+        : answer;
+  }
+
+  /**
+   * Asks the workspace's door once the session {@code m} asked for runs ({@link
+   * PtyAdmission#entered}): {@code started} when it is {@code who}'s to have there still, else the
+   * session is ended at once and the refusal answered. A door that cannot say leaves the session,
+   * which it admitted a moment ago. A session in a template is kept with whom it was started for
+   * before the door is asked, so one whose door could not say is asked again by each sweep ({@link
+   * #recheckTemplates}) as any other is.
+   */
+  private PtyMessage entered(PtyMessage.Create m, PtyIdentity.Person who, PtyMessage started) {
+    var session = sessions.get(m.session());
+    if (PtyMessage.TEMPLATE_PLACE.equals(m.workspace()) && session != null) {
+      typists.put(m.session(), new Typist(session, m.project(), who));
     }
-    return startAgent(m, who, cwd, login);
+    try {
+      admission.entered(m.project(), m.workspace(), who);
+      return started;
+    } catch (IOException refused) {
+      typists.remove(m.session());
+      log("refused", who.fde(), m.session(), "no longer entered");
+      synchronized (this) {
+        var running = sessions.get(m.session());
+        if (running != null) {
+          remove(m.session(), running);
+        }
+      }
+      return told(refused, PtyMessage.TicketRefusal.FORBIDDEN, who, m.session()).err();
+    } catch (RuntimeException unavailable) {
+      log("workspace-check-failed", who.fde(), m.project(), unavailable.toString());
+      return started;
+    }
   }
 
   /**
@@ -2188,6 +2233,61 @@ public final class PtySessionHost implements AutoCloseable {
   }
 
   /**
+   * Asks the door of each live session in a template whether it is its person's still ({@link
+   * PtyAdmission#typing}), on a thread of its own, once for each template and person: a session
+   * whose person may no longer type there (removed from the channel, deactivated, no longer an
+   * admin, the edit taken over or closed) ends in the door's words, while the server stops the
+   * template besides; a save or a discard its own editor asked keeps it, as a failed one leaves the
+   * edit as it was. A door that cannot say leaves it for the next sweep. One pass at a time.
+   */
+  private void recheckTemplates() {
+    typists.entrySet().removeIf(each -> sessions.get(each.getKey()) != each.getValue().session());
+    typists.values().removeIf(typist -> !typist.session().live());
+    if (typists.isEmpty() || !recheckingTemplates.compareAndSet(false, true)) {
+      return;
+    }
+    var now = List.copyOf(typists.values());
+    Thread.ofVirtual()
+        .name("pty-template-recheck")
+        .start(
+            () -> {
+              try {
+                var asked = new HashMap<List<String>, Optional<IOException>>();
+                for (var typist : now) {
+                  asked
+                      .computeIfAbsent(
+                          List.of(typist.project(), typist.who().fde()),
+                          key -> refusedAgain(typist))
+                      .ifPresent(
+                          refused -> {
+                            log(
+                                "refused",
+                                typist.who().fde(),
+                                typist.session().name(),
+                                "no longer types in the template");
+                            typist.session().end(PtyMessage.Err.of(refused).message());
+                          });
+                }
+              } finally {
+                recheckingTemplates.set(false);
+              }
+            });
+  }
+
+  /** Why the template's door no longer admits {@code typist}'s person; empty while it does. */
+  private Optional<IOException> refusedAgain(Typist typist) {
+    try {
+      admission.typing(typist.project(), PtyMessage.TEMPLATE_PLACE, typist.who());
+      return Optional.empty();
+    } catch (IOException refused) {
+      return Optional.of(refused);
+    } catch (RuntimeException unavailable) {
+      log("workspace-check-failed", typist.who().fde(), typist.project(), unavailable.toString());
+      return Optional.empty();
+    }
+  }
+
+  /**
    * Ends every files connection, telling each {@code why} within a second: the host is handing over
    * or stopping, and no files connection outlives this run of it.
    */
@@ -2374,6 +2474,7 @@ public final class PtySessionHost implements AutoCloseable {
     }
     severChanged();
     recheckFiles();
+    recheckTemplates();
     sessions.forEach(
         (name, session) -> {
           if (session.live()

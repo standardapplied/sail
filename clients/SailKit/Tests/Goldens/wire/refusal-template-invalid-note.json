@@ -1,0 +1,25 @@
+{
+  "request": {
+    "body": {
+      "note": "— · —"
+    },
+    "method": "POST",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000038/environment/template:save"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "field_errors": [
+          {
+            "field": "note",
+            "message": "The note must include at least one letter or digit."
+          }
+        ],
+        "message": "The note must include at least one letter or digit."
+      },
+      "schema_version": 1
+    },
+    "status": 422
+  }
+}

@@ -3,7 +3,8 @@ import SailAPI
 /// A channel's Environment as the store holds it while a screen shows it (``SessionStore/open(environment:)``): read, and then kept
 /// true by `environment.changed` as every piece the store holds is, at a cursor; at none while its first read is on its way or its
 /// read again failed. What its reader may do comes with a read alone, and goes with it. A template build seen running while it is held and seen ready since is kept as `built`, until the screen lets
-/// the Environment go or another build begins.
+/// the Environment go, another build begins, or the template is no longer as that build left it: an edit of it is told, or its
+/// version moved with no build seen, as a save's does.
 public struct HeldEnvironment: Equatable, Sendable {
     public let channel: String
     public internal(set) var environment: ChannelEnvironment?
@@ -21,12 +22,13 @@ public struct HeldEnvironment: Equatable, Sendable {
     }
 
     /// `told` in place of what is held: a build held running that `told` says is ready is kept as built, with what `told` says of
-    /// it where it says anything; a template in any other state lets a build kept as built go.
+    /// it where it says anything; a template in any other state, with an edit, or at another version than the one held lets a
+    /// build kept as built go, so the version a save leaves is never said built.
     mutating func hold(_ told: ChannelEnvironment) {
         let was = environment?.template, now = told.template
         if now?.state == .known(.ready), was?.state == .known(.building) {
             built = now?.build ?? was?.build
-        } else if now?.state != .known(.ready) {
+        } else if now?.state != .known(.ready) || now?.editing != nil || now?.version != was?.version {
             built = nil
         }
         environment = told
@@ -130,23 +132,32 @@ extension SessionStore {
     }
 
     /// An `environment.changed`, told alone (WIRE.md section 4): the Environment of the channel it names, where it is held and the
-    /// event is newer, but where a change's answer at or above it placed it. An event says nothing of its reader, so what they may do
-    /// and which of their own workspaces kept their old size stay as last read; when it tells the channel set up or no longer set up
-    /// (what they may do turns on it), a new size being applied, or another count of workspaces that kept their old size, the
-    /// Environment is read again, quietly, for the reader's own.
+    /// event is newer, but where a change's answer at or above it placed it. An event says nothing of its reader, so what they may do,
+    /// which of their own workspaces kept their old size and why a verb of the template's failed stay as last read; when it tells
+    /// what only a read says for them (``tells(_:moreThan:)``), the Environment is read again, quietly, for the reader's own.
     func apply(environment change: Change) throws(SailError) -> Changed {
         let told = try change.object(ChannelEnvironment.self)
         guard var held = environment, held.channel == change.channelID else { return [] }
         let news = fresh(&held.at, change.id, .environment(held.channel))
-        let was = held.environment?.computer
-        let reads =
-            news
-            && (told.setUp != held.environment?.setUp || told.computer?.keptOldSize != was?.keptOldSize
-                || told.computer?.applying == true && was?.applying != true)
+        let reads = news && Self.tells(told, moreThan: held.environment)
         if news { held.hold(told.keeping(held.environment)) }
         environment = held
         if reads { readAgain(environment: held.channel) }
         return news ? .environment : []
+    }
+
+    /// Whether an event's `told` says that something of its reader's own, which only a read carries, is no longer what `held` holds:
+    /// the channel set up or no longer set up (what they may do turns on it), a new size being applied or another count of workspaces
+    /// that kept their old size (which of their own did), or, to one who builds and edits the template, a failure of a verb that is
+    /// not the one held, or is the one held without why it failed: a read again for why that failed is asked again by the next
+    /// event that tells the failure, and by none once why is held. What they may do of the template does not turn on its state, so
+    /// an edit or a build that moves asks nothing.
+    private static func tells(_ told: ChannelEnvironment, moreThan held: ChannelEnvironment?) -> Bool {
+        let was = held?.computer
+        let sized = told.computer?.keptOldSize != was?.keptOldSize || told.computer?.applying == true && was?.applying != true
+        let why = held?.template?.failed
+        let failed = held?.may?.template == true && told.template?.failed.map { !$0.isSame(as: why) || why?.reason == nil } == true
+        return told.setUp != held?.setUp || sized || failed
     }
 
     /// `channel`'s Environment read again while it is held, its failure unsaid: the next event that asks reads it again.
@@ -157,8 +168,8 @@ extension SessionStore {
         }
     }
 
-    /// The Environment a change's answer at `cursor` tells, where it is held, as its object: but where a newer piece holds it.
-    private func place(_ told: ChannelEnvironment, at cursor: Cursor, answer: Bool) {
+    /// The Environment a command's answer at `cursor` tells, where it is held, as its object: but where a newer piece holds it.
+    func place(_ told: ChannelEnvironment, at cursor: Cursor, answer: Bool) {
         guard var held = environment, held.channel == told.channelID else { return }
         if fresh(&held.at, cursor, .environment(held.channel), answer: answer) { held.hold(told) }
         environment = held

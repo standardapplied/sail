@@ -157,6 +157,54 @@ class TerminalTicketsTest {
   }
 
   /**
+   * The template's place ({@code -tmpl}) is one the door takes beside a workspace's name: an open
+   * there is asked of the host by that place, its sessions are the ones made there, and nothing
+   * else that is no workspace's name is taken.
+   */
+  @Test
+  void theTemplatesPlaceIsOpenedAndListedAsAWorkspaceIs() {
+    var asked = new ArrayList<String>();
+    var door =
+        new TerminalTickets(
+            new TerminalTickets.Host() {
+              @Override
+              public PtyMessage ticket(
+                  String credential,
+                  PtyMessage.TicketAction action,
+                  String target,
+                  String workspace) {
+                asked.add(action + " " + target + "/" + workspace);
+                return new PtyMessage.Ticket("tkt");
+              }
+
+              @Override
+              public PtyMessage sessions(String credential) {
+                return new PtyMessage.Sessions(
+                    List.of(
+                        info("app-t", "acme", "-tmpl", true, "ana", 1_000),
+                        info("app-w", "acme", "try", true, "ana", 1_000),
+                        info("app-o", "other", "-tmpl", true, "ana", 1_000)),
+                    "");
+              }
+            },
+            TERMINAL);
+
+    door.issue("cred", Map.of("action", "open", "project", "acme", "workspace", "-tmpl"));
+
+    assertEquals(List.of("OPEN acme/-tmpl"), asked);
+    assertEquals(List.of("app-t"), names(door.sessions("tok-ana", "acme", "-tmpl", null)));
+    for (var refused : List.of("-tmpl2", "-other")) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              door.issue(
+                  "cred", Map.of("action", "open", "project", "acme", "workspace", refused)));
+      assertThrows(
+          IllegalArgumentException.class, () -> door.sessions("tok-ana", "acme", refused, null));
+    }
+  }
+
+  /**
    * A workspace's sessions are the host's listing for the caller's own credential, which the host
    * decides as it decides that caller's attach: kept to that project and workspace ({@code main}
    * the project's own container), to sessions made since the workspace's instance was (none of an

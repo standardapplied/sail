@@ -9,7 +9,8 @@
       "channel_id": "00000000-0000-7000-8000-000000000039",
       "may": {
         "change": false,
-        "set_up": true
+        "set_up": true,
+        "template": false
       },
       "repositories": [],
       "schema_version": 1,

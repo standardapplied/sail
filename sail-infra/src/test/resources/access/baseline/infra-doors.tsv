@@ -4,6 +4,7 @@ a machine token asks a ticket to open a terminal in acme	denied FORBIDDEN 403 To
 a machine token asks a ticket to open a terminal in beta	denied FORBIDDEN 403 Token 'corpus-ci' is bound to no FDE, so it is issued no ticket: the host's own token is the box's person, who exists only on the unix socket, and a machine token acts for no one. Use a token of your own. | 
 a machine token asks a ticket to open a terminal in delta	denied FORBIDDEN 403 Token 'corpus-ci' is bound to no FDE, so it is issued no ticket: the host's own token is the box's person, who exists only on the unix socket, and a machine token acts for no one. Use a token of your own. | 
 a machine token asks a ticket to open a terminal in omega	denied FORBIDDEN 403 Token 'corpus-ci' is bound to no FDE, so it is issued no ticket: the host's own token is the box's person, who exists only on the unix socket, and a machine token acts for no one. Use a token of your own. | 
+a machine token asks a ticket to open a terminal in the template of acme	denied FORBIDDEN 403 Token 'corpus-ci' is bound to no FDE, so it is issued no ticket: the host's own token is the box's person, who exists only on the unix socket, and a machine token acts for no one. Use a token of your own. | 
 a machine token asks a ticket to open a terminal in workspace ghost of acme	denied FORBIDDEN 403 Token 'corpus-ci' is bound to no FDE, so it is issued no ticket: the host's own token is the box's person, who exists only on the unix socket, and a machine token acts for no one. Use a token of your own. | 
 a machine token asks a ticket to open a terminal in workspace loose of acme	denied FORBIDDEN 403 Token 'corpus-ci' is bound to no FDE, so it is issued no ticket: the host's own token is the box's person, who exists only on the unix socket, and a machine token acts for no one. Use a token of your own. | 
 a machine token asks a ticket to open a terminal in workspace sam-own of acme	denied FORBIDDEN 403 Token 'corpus-ci' is bound to no FDE, so it is issued no ticket: the host's own token is the box's person, who exists only on the unix socket, and a machine token acts for no one. Use a token of your own. | 
@@ -35,6 +36,7 @@ ada's room agent credential asks a ticket to open a terminal in acme	denied FORB
 ada's room agent credential asks a ticket to open a terminal in beta	denied FORBIDDEN 403 This credential is a run's or a room agent's, which acts for no person, so it has no terminals. | 
 ada's room agent credential asks a ticket to open a terminal in delta	denied FORBIDDEN 403 This credential is a run's or a room agent's, which acts for no person, so it has no terminals. | 
 ada's room agent credential asks a ticket to open a terminal in omega	denied FORBIDDEN 403 This credential is a run's or a room agent's, which acts for no person, so it has no terminals. | 
+ada's room agent credential asks a ticket to open a terminal in the template of acme	denied FORBIDDEN 403 This credential is a run's or a room agent's, which acts for no person, so it has no terminals. | 
 ada's room agent credential asks a ticket to open a terminal in workspace ghost of acme	denied FORBIDDEN 403 This credential is a run's or a room agent's, which acts for no person, so it has no terminals. | 
 ada's room agent credential asks a ticket to open a terminal in workspace loose of acme	denied FORBIDDEN 403 This credential is a run's or a room agent's, which acts for no person, so it has no terminals. | 
 ada's room agent credential asks a ticket to open a terminal in workspace sam-own of acme	denied FORBIDDEN 403 This credential is a run's or a room agent's, which acts for no person, so it has no terminals. | 
@@ -66,6 +68,7 @@ ada's run credential asks a ticket to open a terminal in acme	denied FORBIDDEN 4
 ada's run credential asks a ticket to open a terminal in beta	denied FORBIDDEN 403 This credential is a run's or a room agent's, which acts for no person, so it has no terminals. | 
 ada's run credential asks a ticket to open a terminal in delta	denied FORBIDDEN 403 This credential is a run's or a room agent's, which acts for no person, so it has no terminals. | 
 ada's run credential asks a ticket to open a terminal in omega	denied FORBIDDEN 403 This credential is a run's or a room agent's, which acts for no person, so it has no terminals. | 
+ada's run credential asks a ticket to open a terminal in the template of acme	denied FORBIDDEN 403 This credential is a run's or a room agent's, which acts for no person, so it has no terminals. | 
 ada's run credential asks a ticket to open a terminal in workspace ghost of acme	denied FORBIDDEN 403 This credential is a run's or a room agent's, which acts for no person, so it has no terminals. | 
 ada's run credential asks a ticket to open a terminal in workspace loose of acme	denied FORBIDDEN 403 This credential is a run's or a room agent's, which acts for no person, so it has no terminals. | 
 ada's run credential asks a ticket to open a terminal in workspace sam-own of acme	denied FORBIDDEN 403 This credential is a run's or a room agent's, which acts for no person, so it has no terminals. | 
@@ -3761,6 +3764,7 @@ fde ada asks a ticket to open a terminal in acme	ok TicketResponse
 fde ada asks a ticket to open a terminal in beta	ok TicketResponse
 fde ada asks a ticket to open a terminal in delta	ok TicketResponse
 fde ada asks a ticket to open a terminal in omega	denied NOT_FOUND 404 Project 'omega' is not in the catalog. | Create it with 'sail project create omega', or sync it from main with 'sail sync'.
+fde ada asks a ticket to open a terminal in the template of acme	ok TicketResponse
 fde ada asks a ticket to open a terminal in workspace ghost of acme	denied NOT_FOUND 404 Project 'acme' has no workspace 'ghost' on this box. | List them with: sail project workspace list acme.
 fde ada asks a ticket to open a terminal in workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so no one may enter it. | Create a workspace of your own; an admin may delete this one.
 fde ada asks a ticket to open a terminal in workspace sam-own of acme	denied FORBIDDEN 403 Workspace 'sam-own' belongs to 'sam', not you. | Ask sam to enter it.
@@ -3775,8 +3779,12 @@ fde ada asks a ticket to read the files of workspace spare of acme	denied FORBID
 fde ada asks a ticket to read the files of workspace t-lab of acme	denied FORBIDDEN 403 Workspace 't-lab' belongs to 'sam', not you. | Ask sam to enter it.
 fde ada asks a ticket to read the files of workspace try of acme	ok welcomed
 fde ada asks the files ticket of the thread of channel lab	denied MessagingRefusedException Only this thread's owner opens its files. Ask them, or start a thread of your own.
+fde ada asks the terminal ticket of the template of channel lab	ok project acme
+fde ada builds the template of channel lab	ok began true
+fde ada discards the edit of the template of channel lab	ok began true
 fde ada lists the sessions in workspace main of acme	ok WorkspaceSessionsResponse lounge
 fde ada lists the sessions in workspace try of acme	ok WorkspaceSessionsResponse
+fde ada opens an edit of the template of channel lab	ok began true
 fde ada pins a terminal to attic on a node as cli admin root all	denied IOException Room 'attic' was not found. | 
 fde ada pins a terminal to attic on main as cli admin root all	denied IOException Room 'attic' was not found. | 
 fde ada pins a terminal to b-room on a node as cli admin root all	ok admitted
@@ -3792,6 +3800,7 @@ fde ada pins a terminal to lobby under beta on main as cli admin root all	denied
 fde ada pins a terminal to s-ada on a node as cli admin root all	ok admitted
 fde ada pins a terminal to s-ada on main as cli admin root all	ok admitted
 fde ada reads the Environment of channel lab	ok set_up true
+fde ada saves the edit of the template of channel lab	ok began true
 fde ada starts Claude Code on a stored login in workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so no one may enter it. | Create a workspace of your own; an admin may delete this one.
 fde ada starts Claude Code on a stored login in workspace sam-own of acme	denied FORBIDDEN 403 Workspace 'sam-own' belongs to 'sam', not you. | Ask sam to enter it.
 fde ada starts Claude Code on a stored login in workspace spare of acme	denied FORBIDDEN 403 Workspace 'spare' belongs to 'bob', not you. | Ask bob to enter it.
@@ -3803,12 +3812,14 @@ fde ada starts Claude Code signed in inside in workspace spare of acme	denied FO
 fde ada starts Claude Code signed in inside in workspace t-lab of acme	denied FORBIDDEN 403 Workspace 't-lab' belongs to 'sam', not you. | Ask sam to enter it.
 fde ada starts Claude Code signed in inside in workspace try of acme	ok started
 fde ada starts the computer of the bare thread of channel lab	denied MessagingRefusedException Only this thread's owner starts its computer.
+fde ada takes over the edit of the template of channel lab	ok began true
 fde bob asks a ticket to attach to ghost	denied NOT_FOUND 404 There is no session 'ghost' on this box that you may attach. | 
 fde bob asks a ticket to attach to lounge	denied NOT_FOUND 404 There is no session 'lounge' on this box that you may attach. | 
 fde bob asks a ticket to open a terminal in acme	denied FORBIDDEN 403 Box 'ada' belongs to 'ada', not you. | Ask ada to operate it, or have an admin do it.
 fde bob asks a ticket to open a terminal in beta	denied FORBIDDEN 403 Box 'ada' belongs to 'ada', not you. | Ask ada to operate it, or have an admin do it.
 fde bob asks a ticket to open a terminal in delta	denied FORBIDDEN 403 Box 'ada' belongs to 'ada', not you. | Ask ada to operate it, or have an admin do it.
 fde bob asks a ticket to open a terminal in omega	denied FORBIDDEN 403 Box 'ada' belongs to 'ada', not you. | Ask ada to operate it, or have an admin do it.
+fde bob asks a ticket to open a terminal in the template of acme	denied FORBIDDEN 403 Only the person editing acme's template opens its terminal. | Take the edit over in the channel's Environment, or ask its editor.
 fde bob asks a ticket to open a terminal in workspace ghost of acme	denied NOT_FOUND 404 Project 'acme' has no workspace 'ghost' on this box. | List them with: sail project workspace list acme.
 fde bob asks a ticket to open a terminal in workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so no one may enter it. | Create a workspace of your own; an admin may delete this one.
 fde bob asks a ticket to open a terminal in workspace sam-own of acme	denied FORBIDDEN 403 Workspace 'sam-own' belongs to 'sam', not you. | Ask sam to enter it.
@@ -3823,8 +3834,12 @@ fde bob asks a ticket to read the files of workspace spare of acme	ok welcomed
 fde bob asks a ticket to read the files of workspace t-lab of acme	denied FORBIDDEN 403 Workspace 't-lab' belongs to 'sam', not you. | Ask sam to enter it.
 fde bob asks a ticket to read the files of workspace try of acme	denied FORBIDDEN 403 Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
 fde bob asks the files ticket of the thread of channel lab	denied MessagingNotFoundException Thread not found.
+fde bob asks the terminal ticket of the template of channel lab	denied MessagingNotFoundException Channel not found.
+fde bob builds the template of channel lab	denied MessagingNotFoundException Channel not found.
+fde bob discards the edit of the template of channel lab	denied MessagingNotFoundException Channel not found.
 fde bob lists the sessions in workspace main of acme	ok WorkspaceSessionsResponse
 fde bob lists the sessions in workspace try of acme	ok WorkspaceSessionsResponse
+fde bob opens an edit of the template of channel lab	denied MessagingNotFoundException Channel not found.
 fde bob pins a terminal to attic on a node as cli admin root all	denied IOException Room 'attic' was not found. | 
 fde bob pins a terminal to attic on main as cli admin root all	denied IOException Room 'attic' was not found. | 
 fde bob pins a terminal to b-room on a node as cli admin root all	denied Io Your credential is read-only and cannot post in rooms. | Ask an admin for a member or admin credential.
@@ -3838,6 +3853,7 @@ fde bob pins a terminal to lobby on main as cli admin root all	ok admitted
 fde bob pins a terminal to s-ada on a node as cli admin root all	denied Io Your credential is read-only and cannot post in rooms. | Ask an admin for a member or admin credential.
 fde bob pins a terminal to s-ada on main as cli admin root all	ok admitted
 fde bob reads the Environment of channel lab	denied MessagingNotFoundException Channel not found.
+fde bob saves the edit of the template of channel lab	denied MessagingNotFoundException Channel not found.
 fde bob starts Claude Code on a stored login in workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so no one may enter it. | Create a workspace of your own; an admin may delete this one.
 fde bob starts Claude Code on a stored login in workspace sam-own of acme	denied FORBIDDEN 403 Workspace 'sam-own' belongs to 'sam', not you. | Ask sam to enter it.
 fde bob starts Claude Code on a stored login in workspace spare of acme	denied Io No Claude Code login stored for bob, so a Claude Code session cannot start in spare. | Create an API key in the Claude Console, then sail agent login claude-code.
@@ -3849,12 +3865,14 @@ fde bob starts Claude Code signed in inside in workspace spare of acme	ok starte
 fde bob starts Claude Code signed in inside in workspace t-lab of acme	denied FORBIDDEN 403 Workspace 't-lab' belongs to 'sam', not you. | Ask sam to enter it.
 fde bob starts Claude Code signed in inside in workspace try of acme	denied FORBIDDEN 403 Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
 fde bob starts the computer of the bare thread of channel lab	denied MessagingNotFoundException Thread not found.
+fde bob takes over the edit of the template of channel lab	denied MessagingNotFoundException Channel not found.
 fde root asks a ticket to attach to ghost	denied NOT_FOUND 404 There is no session 'ghost' on this box that you may attach. | 
 fde root asks a ticket to attach to lounge	ok TicketResponse
 fde root asks a ticket to open a terminal in acme	ok TicketResponse
 fde root asks a ticket to open a terminal in beta	ok TicketResponse
 fde root asks a ticket to open a terminal in delta	ok TicketResponse
 fde root asks a ticket to open a terminal in omega	denied NOT_FOUND 404 Project 'omega' is not in the catalog. | Create it with 'sail project create omega', or sync it from main with 'sail sync'.
+fde root asks a ticket to open a terminal in the template of acme	denied FORBIDDEN 403 Only the person editing acme's template opens its terminal. | Take the edit over in the channel's Environment, or ask its editor.
 fde root asks a ticket to open a terminal in workspace ghost of acme	denied NOT_FOUND 404 Project 'acme' has no workspace 'ghost' on this box. | List them with: sail project workspace list acme.
 fde root asks a ticket to open a terminal in workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so no one may enter it. | Create a workspace of your own; an admin may delete this one.
 fde root asks a ticket to open a terminal in workspace sam-own of acme	denied FORBIDDEN 403 Workspace 'sam-own' belongs to 'sam', not you. | Ask sam to enter it.
@@ -3869,8 +3887,12 @@ fde root asks a ticket to read the files of workspace spare of acme	denied FORBI
 fde root asks a ticket to read the files of workspace t-lab of acme	denied FORBIDDEN 403 Workspace 't-lab' belongs to 'sam', not you. | Ask sam to enter it.
 fde root asks a ticket to read the files of workspace try of acme	denied FORBIDDEN 403 Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
 fde root asks the files ticket of the thread of channel lab	denied MessagingNotFoundException Thread not found.
+fde root asks the terminal ticket of the template of channel lab	denied MessagingNotFoundException Channel not found.
+fde root builds the template of channel lab	denied MessagingNotFoundException Channel not found.
+fde root discards the edit of the template of channel lab	denied MessagingNotFoundException Channel not found.
 fde root lists the sessions in workspace main of acme	ok WorkspaceSessionsResponse lounge
 fde root lists the sessions in workspace try of acme	ok WorkspaceSessionsResponse
+fde root opens an edit of the template of channel lab	denied MessagingNotFoundException Channel not found.
 fde root pins a terminal to attic on a node as cli admin root all	denied IOException Room 'attic' was not found. | 
 fde root pins a terminal to attic on main as cli admin root all	denied IOException Room 'attic' was not found. | 
 fde root pins a terminal to b-room on a node as cli admin root all	denied Io Your credential is read-only and cannot post in rooms. | Ask an admin for a member or admin credential.
@@ -3884,6 +3906,7 @@ fde root pins a terminal to lobby on main as cli admin root all	ok admitted
 fde root pins a terminal to s-ada on a node as cli admin root all	denied Io Your credential is read-only and cannot post in rooms. | Ask an admin for a member or admin credential.
 fde root pins a terminal to s-ada on main as cli admin root all	ok admitted
 fde root reads the Environment of channel lab	denied MessagingNotFoundException Channel not found.
+fde root saves the edit of the template of channel lab	denied MessagingNotFoundException Channel not found.
 fde root starts Claude Code on a stored login in workspace loose of acme	denied FORBIDDEN 403 Workspace 'loose' has no owner, so no one may enter it. | Create a workspace of your own; an admin may delete this one.
 fde root starts Claude Code on a stored login in workspace sam-own of acme	denied FORBIDDEN 403 Workspace 'sam-own' belongs to 'sam', not you. | Ask sam to enter it.
 fde root starts Claude Code on a stored login in workspace spare of acme	denied FORBIDDEN 403 Workspace 'spare' belongs to 'bob', not you. | Ask bob to enter it.
@@ -3895,12 +3918,20 @@ fde root starts Claude Code signed in inside in workspace spare of acme	denied F
 fde root starts Claude Code signed in inside in workspace t-lab of acme	denied FORBIDDEN 403 Workspace 't-lab' belongs to 'sam', not you. | Ask sam to enter it.
 fde root starts Claude Code signed in inside in workspace try of acme	denied FORBIDDEN 403 Workspace 'try' belongs to 'ada', not you. | Ask ada to enter it.
 fde root starts the computer of the bare thread of channel lab	denied MessagingNotFoundException Thread not found.
+fde root takes over the edit of the template of channel lab	denied MessagingNotFoundException Channel not found.
+fde sam as an admin scoped to beta asks the terminal ticket of the template of channel lab	denied MessagingRefusedException Only an admin who is a member of this channel builds and edits its template.
+fde sam as an admin scoped to beta builds the template of channel lab	denied MessagingRefusedException Only an admin who is a member of this channel builds and edits its template.
+fde sam as an admin scoped to beta discards the edit of the template of channel lab	denied MessagingRefusedException Only an admin who is a member of this channel builds and edits its template.
+fde sam as an admin scoped to beta opens an edit of the template of channel lab	denied MessagingRefusedException Only an admin who is a member of this channel builds and edits its template.
+fde sam as an admin scoped to beta saves the edit of the template of channel lab	denied MessagingRefusedException Only an admin who is a member of this channel builds and edits its template.
+fde sam as an admin scoped to beta takes over the edit of the template of channel lab	denied MessagingRefusedException Only an admin who is a member of this channel builds and edits its template.
 fde sam asks a ticket to attach to ghost	denied NOT_FOUND 404 There is no session 'ghost' on this box that you may attach. | 
 fde sam asks a ticket to attach to lounge	denied NOT_FOUND 404 There is no session 'lounge' on this box that you may attach. | 
 fde sam asks a ticket to open a terminal in acme	denied FORBIDDEN 403 Box 'ada' belongs to 'ada', not you. | Ask ada to operate it, or have an admin do it.
 fde sam asks a ticket to open a terminal in beta	denied FORBIDDEN 403 Box 'ada' belongs to 'ada', not you. | Ask ada to operate it, or have an admin do it.
 fde sam asks a ticket to open a terminal in delta	denied FORBIDDEN 403 Box 'ada' belongs to 'ada', not you. | Ask ada to operate it, or have an admin do it.
 fde sam asks a ticket to open a terminal in omega	denied FORBIDDEN 403 Box 'ada' belongs to 'ada', not you. | Ask ada to operate it, or have an admin do it.
+fde sam asks a ticket to open a terminal in the template of acme	denied NOT_FOUND 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
 fde sam asks a ticket to open a terminal in workspace ghost of acme	denied NOT_FOUND 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
 fde sam asks a ticket to open a terminal in workspace loose of acme	denied NOT_FOUND 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
 fde sam asks a ticket to open a terminal in workspace sam-own of acme	denied NOT_FOUND 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
@@ -3915,8 +3946,12 @@ fde sam asks a ticket to read the files of workspace spare of acme	denied NOT_FO
 fde sam asks a ticket to read the files of workspace t-lab of acme	ok welcomed
 fde sam asks a ticket to read the files of workspace try of acme	denied NOT_FOUND 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
 fde sam asks the files ticket of the thread of channel lab	ok issued true
+fde sam asks the terminal ticket of the template of channel lab	denied MessagingRefusedException Only an admin who is a member of this channel builds and edits its template.
+fde sam builds the template of channel lab	denied MessagingRefusedException Only an admin who is a member of this channel builds and edits its template.
+fde sam discards the edit of the template of channel lab	denied MessagingRefusedException Only an admin who is a member of this channel builds and edits its template.
 fde sam lists the sessions in workspace main of acme	ok WorkspaceSessionsResponse
 fde sam lists the sessions in workspace try of acme	ok WorkspaceSessionsResponse
+fde sam opens an edit of the template of channel lab	denied MessagingRefusedException Only an admin who is a member of this channel builds and edits its template.
 fde sam pins a terminal to attic on a node as cli admin root all	denied IOException Room 'attic' was not found. | 
 fde sam pins a terminal to attic on main as cli admin root all	denied IOException Room 'attic' was not found. | 
 fde sam pins a terminal to b-room on a node as cli admin root all	denied Io Your credential is read-only and cannot post in rooms. | Ask an admin for a member or admin credential.
@@ -3930,6 +3965,7 @@ fde sam pins a terminal to lobby on main as cli admin root all	denied IOExceptio
 fde sam pins a terminal to s-ada on a node as cli admin root all	denied IOException Room 's-ada' was not found. | 
 fde sam pins a terminal to s-ada on main as cli admin root all	denied IOException Room 's-ada' was not found. | 
 fde sam reads the Environment of channel lab	ok set_up true
+fde sam saves the edit of the template of channel lab	denied MessagingRefusedException Only an admin who is a member of this channel builds and edits its template.
 fde sam starts Claude Code on a stored login in workspace loose of acme	denied NOT_FOUND 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
 fde sam starts Claude Code on a stored login in workspace sam-own of acme	denied NOT_FOUND 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
 fde sam starts Claude Code on a stored login in workspace spare of acme	denied NOT_FOUND 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
@@ -3941,12 +3977,14 @@ fde sam starts Claude Code signed in inside in workspace spare of acme	denied NO
 fde sam starts Claude Code signed in inside in workspace t-lab of acme	ok started
 fde sam starts Claude Code signed in inside in workspace try of acme	denied NOT_FOUND 404 Project 'acme' is not in the catalog. | Create it with 'sail project create acme', or sync it from main with 'sail sync'.
 fde sam starts the computer of the bare thread of channel lab	ok begun true
+fde sam takes over the edit of the template of channel lab	denied MessagingRefusedException Only an admin who is a member of this channel builds and edits its template.
 fde vic asks a ticket to attach to ghost	denied NOT_FOUND 404 There is no session 'ghost' on this box that you may attach. | 
 fde vic asks a ticket to attach to lounge	denied NOT_FOUND 404 There is no session 'lounge' on this box that you may attach. | 
 fde vic asks a ticket to open a terminal in acme	denied FORBIDDEN 403 Box 'ada' belongs to 'ada', not you. | Ask ada to operate it, or have an admin do it.
 fde vic asks a ticket to open a terminal in beta	denied FORBIDDEN 403 Box 'ada' belongs to 'ada', not you. | Ask ada to operate it, or have an admin do it.
 fde vic asks a ticket to open a terminal in delta	denied FORBIDDEN 403 Box 'ada' belongs to 'ada', not you. | Ask ada to operate it, or have an admin do it.
 fde vic asks a ticket to open a terminal in omega	denied FORBIDDEN 403 Box 'ada' belongs to 'ada', not you. | Ask ada to operate it, or have an admin do it.
+fde vic asks a ticket to open a terminal in the template of acme	denied FORBIDDEN 403 Only the person editing acme's template opens its terminal. | Take the edit over in the channel's Environment, or ask its editor.
 fde vic asks a ticket to open a terminal in workspace ghost of acme	denied NOT_FOUND 404 Project 'acme' has no workspace 'ghost' on this box. | List them with: sail project workspace list acme.
 fde vic asks a ticket to open a terminal in workspace loose of acme	denied FORBIDDEN 403 Your credential is read-only and cannot enter workspaces. | Ask an admin for a member or admin credential.
 fde vic asks a ticket to open a terminal in workspace sam-own of acme	denied FORBIDDEN 403 Your credential is read-only and cannot enter workspaces. | Ask an admin for a member or admin credential.
@@ -3961,8 +3999,12 @@ fde vic asks a ticket to read the files of workspace spare of acme	denied FORBID
 fde vic asks a ticket to read the files of workspace t-lab of acme	denied FORBIDDEN 403 Your credential is read-only and cannot enter workspaces. | Ask an admin for a member or admin credential.
 fde vic asks a ticket to read the files of workspace try of acme	denied FORBIDDEN 403 Your credential is read-only and cannot enter workspaces. | Ask an admin for a member or admin credential.
 fde vic asks the files ticket of the thread of channel lab	denied MessagingNotFoundException Thread not found.
+fde vic asks the terminal ticket of the template of channel lab	denied MessagingNotFoundException Channel not found.
+fde vic builds the template of channel lab	denied MessagingNotFoundException Channel not found.
+fde vic discards the edit of the template of channel lab	denied MessagingNotFoundException Channel not found.
 fde vic lists the sessions in workspace main of acme	ok WorkspaceSessionsResponse
 fde vic lists the sessions in workspace try of acme	ok WorkspaceSessionsResponse
+fde vic opens an edit of the template of channel lab	denied MessagingNotFoundException Channel not found.
 fde vic pins a terminal to attic on a node as cli admin root all	denied IOException Room 'attic' was not found. | 
 fde vic pins a terminal to attic on main as cli admin root all	denied IOException Room 'attic' was not found. | 
 fde vic pins a terminal to b-room on a node as cli admin root all	denied Io Your credential is read-only and cannot post in rooms. | Ask an admin for a member or admin credential.
@@ -3978,6 +4020,7 @@ fde vic pins a terminal to lobby under beta on main as cli admin root all	denied
 fde vic pins a terminal to s-ada on a node as cli admin root all	denied Io Your credential is read-only and cannot post in rooms. | Ask an admin for a member or admin credential.
 fde vic pins a terminal to s-ada on main as cli admin root all	denied Io Your credential is read-only and cannot post in rooms. | Ask an admin for a member or admin credential.
 fde vic reads the Environment of channel lab	denied MessagingNotFoundException Channel not found.
+fde vic saves the edit of the template of channel lab	denied MessagingNotFoundException Channel not found.
 fde vic starts Claude Code on a stored login in workspace loose of acme	denied FORBIDDEN 403 Your credential is read-only and cannot enter workspaces. | Ask an admin for a member or admin credential.
 fde vic starts Claude Code on a stored login in workspace sam-own of acme	denied FORBIDDEN 403 Your credential is read-only and cannot enter workspaces. | Ask an admin for a member or admin credential.
 fde vic starts Claude Code on a stored login in workspace spare of acme	denied FORBIDDEN 403 Your credential is read-only and cannot enter workspaces. | Ask an admin for a member or admin credential.
@@ -3989,6 +4032,7 @@ fde vic starts Claude Code signed in inside in workspace spare of acme	denied FO
 fde vic starts Claude Code signed in inside in workspace t-lab of acme	denied FORBIDDEN 403 Your credential is read-only and cannot enter workspaces. | Ask an admin for a member or admin credential.
 fde vic starts Claude Code signed in inside in workspace try of acme	denied FORBIDDEN 403 Your credential is read-only and cannot enter workspaces. | Ask an admin for a member or admin credential.
 fde vic starts the computer of the bare thread of channel lab	denied MessagingNotFoundException Thread not found.
+fde vic takes over the edit of the template of channel lab	denied MessagingNotFoundException Channel not found.
 list bob's logins as agent member ada-agent acme	denied FORBIDDEN_ADMIN_ONLY 403 Only an admin may manage people. | Ask an admin to do it.
 list bob's logins as agent member ada-agent all	denied FORBIDDEN_ADMIN_ONLY 403 Only an admin may manage people. | Ask an admin to do it.
 list bob's logins as agent member ada-agent beta	denied FORBIDDEN_ADMIN_ONLY 403 Only an admin may manage people. | Ask an admin to do it.
@@ -21819,6 +21863,7 @@ the host token asks a ticket to open a terminal in acme	denied FORBIDDEN 403 Tok
 the host token asks a ticket to open a terminal in beta	denied FORBIDDEN 403 Token 'admin' is bound to no FDE, so it is issued no ticket: the host's own token is the box's person, who exists only on the unix socket, and a machine token acts for no one. Use a token of your own. | 
 the host token asks a ticket to open a terminal in delta	denied FORBIDDEN 403 Token 'admin' is bound to no FDE, so it is issued no ticket: the host's own token is the box's person, who exists only on the unix socket, and a machine token acts for no one. Use a token of your own. | 
 the host token asks a ticket to open a terminal in omega	denied FORBIDDEN 403 Token 'admin' is bound to no FDE, so it is issued no ticket: the host's own token is the box's person, who exists only on the unix socket, and a machine token acts for no one. Use a token of your own. | 
+the host token asks a ticket to open a terminal in the template of acme	denied FORBIDDEN 403 Token 'admin' is bound to no FDE, so it is issued no ticket: the host's own token is the box's person, who exists only on the unix socket, and a machine token acts for no one. Use a token of your own. | 
 the host token asks a ticket to open a terminal in workspace ghost of acme	denied FORBIDDEN 403 Token 'admin' is bound to no FDE, so it is issued no ticket: the host's own token is the box's person, who exists only on the unix socket, and a machine token acts for no one. Use a token of your own. | 
 the host token asks a ticket to open a terminal in workspace loose of acme	denied FORBIDDEN 403 Token 'admin' is bound to no FDE, so it is issued no ticket: the host's own token is the box's person, who exists only on the unix socket, and a machine token acts for no one. Use a token of your own. | 
 the host token asks a ticket to open a terminal in workspace sam-own of acme	denied FORBIDDEN 403 Token 'admin' is bound to no FDE, so it is issued no ticket: the host's own token is the box's person, who exists only on the unix socket, and a machine token acts for no one. Use a token of your own. | 

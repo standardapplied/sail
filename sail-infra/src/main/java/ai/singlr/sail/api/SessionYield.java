@@ -84,4 +84,23 @@ public interface SessionYield {
   default boolean live(String session) throws IOException {
     return false;
   }
+
+  /**
+   * The host's sessions in one place now: how many are {@code live}, and how many clients are
+   * {@code attached} to those, all of them together. A session nobody is attached to stays live, so
+   * the two differ whenever a terminal's window was closed on a shell that runs on.
+   */
+  record Attendance(int live, int attached) {
+    /** No session, and nobody attached. */
+    public static final Attendance NONE = new Attendance(0, 0);
+  }
+
+  /**
+   * Who is at the sessions in workspace {@code workspace} of {@code project} now ({@code -tmpl} for
+   * its template), as the host counts them. A seam with no host has no session there; a host that
+   * is there and could not be asked throws.
+   */
+  default Attendance attendance(String project, String workspace) throws IOException {
+    return Attendance.NONE;
+  }
 }

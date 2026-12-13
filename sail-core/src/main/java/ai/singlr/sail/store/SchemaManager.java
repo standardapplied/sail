@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1019;
+  public static final int CURRENT_VERSION = 1020;
 
   /** The version {@link #BASELINE} is: the oldest database this release walks forward. */
   public static final int BASELINE_VERSION = 1008;
@@ -1027,7 +1027,8 @@ public final class SchemaManager {
                       + NOW
                       + " FROM threads"
                       + " WHERE computer_project IS NOT NULL AND computer_workspace IS NOT NULL")),
-          new Migration(1019, EnvironmentStore.MIGRATION));
+          new Migration(1019, EnvironmentStore.MIGRATION),
+          new Migration(1020, TemplateEdits.MIGRATION));
 
   private final Sqlite db;
 

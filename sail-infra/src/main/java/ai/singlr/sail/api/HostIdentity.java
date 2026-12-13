@@ -16,6 +16,7 @@ import ai.singlr.sail.store.TokenStore;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -58,6 +59,13 @@ public interface HostIdentity {
    * one source a host command clones with. Empty when the box names no person on its roster.
    */
   Optional<Map<String, String>> gitTokens();
+
+  /**
+   * The git tokens person {@code handle} stored, which a save of a template they typed in searches
+   * it for: refused when the roster no longer holds them ({@link TemplateTokens}), as every save of
+   * a template is, the box's command line's too.
+   */
+  Collection<String> templateTokens(String handle);
 
   SshGateway.Decision authorizeGateway(String command, String handle);
 

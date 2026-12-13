@@ -11,17 +11,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import ai.singlr.sail.Sail;
+import ai.singlr.sail.api.OperationsFactory;
+import ai.singlr.sail.common.Remedied;
+import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.engine.OperatorCommand;
 import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.engine.TemplateBuildService;
 import ai.singlr.sail.engine.TemplateEdit;
 import ai.singlr.sail.engine.WorkspaceTemplate;
 import ai.singlr.sail.engine.Workspaces;
+import ai.singlr.sail.identity.Acting;
+import ai.singlr.sail.store.FdeStore;
+import ai.singlr.sail.store.SchemaManager;
+import ai.singlr.sail.store.Sqlite;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
 
 class ProjectWorkspaceCommandTest {
@@ -194,6 +203,54 @@ class ProjectWorkspaceCommandTest {
         ProjectTemplateCommand.enteredLine("acme", "dana", new TemplateEdit.Opened(mark, true)));
   }
 
+  /**
+   * A save on the box searches the template for the tokens of everyone who typed in the edit, as
+   * the server's saves do, from the roster this box holds: fail-closed, refused in the server's
+   * words for one the roster no longer holds, whose tokens Sail cannot name; but never for the
+   * saver, who has root on it already and may sign by their account on a box with no box person.
+   */
+  @Test
+  void aSaveOnTheBoxSearchesEveryEditorsTokensAndRefusesOneTheRosterNoLongerHolds(@TempDir Path dir)
+      throws Exception {
+    var path = dir.resolve("sail.db");
+    try (var db = Sqlite.open(path)) {
+      new SchemaManager(db).migrate();
+      Acting.system(
+          () -> {
+            var fdes = new FdeStore(db);
+            var uday = fdes.add("uday", "Uday", "uday@x", "admin").id();
+            fdes.logins().storeGit(uday, "github.com", "ghp_uday_token_00002");
+            return fdes.add("dana", "Dana", "dana@x", "admin").id();
+          });
+    }
+    try (var operations = OperationsFactory.open(path)) {
+      var searched = ProjectTemplateCommand.searched(operations, "uday");
+
+      assertEquals(List.of("ghp_uday_token_00002"), List.copyOf(searched.apply("uday")));
+      assertEquals(List.of(), List.copyOf(searched.apply("dana")), "one who stored none has none");
+      var refused = assertThrows(IllegalStateException.class, () -> searched.apply("erin"));
+      assertEquals(
+          List.of(
+              "erin typed in this template and is no longer on this box's roster, so Sail cannot"
+                  + " search it for their git tokens and does not save it.",
+              Remedy.of(
+                  "Discard the edit. A box admin can look in the template on the box before then,"
+                      + " and remove what should not be kept.")),
+          List.of(((Remedied) refused).reason(), ((Remedied) refused).remedy()));
+
+      var byAccount = ProjectTemplateCommand.searched(operations, "ops");
+      assertEquals(
+          List.of(),
+          List.copyOf(byAccount.apply("ops")),
+          "the saver signing by their account, off the roster, is not refused: none of theirs");
+      assertEquals(List.of("ghp_uday_token_00002"), List.copyOf(byAccount.apply("uday")));
+      assertThrows(
+          IllegalStateException.class,
+          () -> byAccount.apply("erin"),
+          "another editor off the roster still refuses the save");
+    }
+  }
+
   @Test
   void templateEditNextLinesNamePasteableSaveAndDiscardCommands() {
     var sudoLines = ProjectTemplateCommand.nextLines("acme", OperatorCommand.SUDO);
@@ -274,7 +331,9 @@ class ProjectWorkspaceCommandTest {
             Optional.empty(),
             Optional.empty(),
             false,
-            false);
+            false,
+            false,
+            true);
     assertEquals(
         List.of("  Project:  acme", "  State:    missing", "  Version:  none"),
         ProjectTemplateCommand.statusLines(missing));
@@ -289,7 +348,9 @@ class ProjectWorkspaceCommandTest {
             Optional.of(new TemplateEdit.Editing("dana", at)),
             Optional.of(new TemplateEdit.Saved("uday", savedAt, "installed jq")),
             false,
-            false);
+            false,
+            true,
+            true);
     assertEquals(
         List.of(
             "  Project:  acme",

@@ -280,7 +280,7 @@ public final class ServerStartCommand implements Runnable {
             new BoxInstances(new ShellExecutor(false)),
             operations.threadMachines());
     shutdown.register(threadTurns);
-    var environments = Environments.onTheBox(messaging.environments(), operations.environmentBox());
+    var environments = Environments.onTheBox(messaging, operations.environmentBox());
     var server =
         new SailApiServer(
             host,

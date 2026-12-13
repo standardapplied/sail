@@ -830,6 +830,20 @@ class MessagingRouterTest {
           "POST /v1/threads/{thread}/terminal:ticket",
           "POST /v1/threads/{thread}/files:ticket");
 
+  /**
+   * A channel's template's verbs and its terminal ticket, which this server, with no container
+   * engine, refuses: their cursors are {@code TemplateRoutesTest}'s and {@code
+   * TemplateTicketRouteTest}'s.
+   */
+  private static final List<String> TEMPLATE =
+      List.of(
+          "POST /v1/channels/{channel}/environment/template:build",
+          "POST /v1/channels/{channel}/environment/template:edit",
+          "POST /v1/channels/{channel}/environment/template:save",
+          "POST /v1/channels/{channel}/environment/template:discard",
+          "POST /v1/channels/{channel}/environment/template:take-over",
+          "POST /v1/channels/{channel}/environment/template/terminal:ticket");
+
   @Test
   void everyRouteAnswersTheCursorItsAnswerIsTrueAtAndACommandSentAgainTheCurrentOne()
       throws Exception {
@@ -972,6 +986,7 @@ class MessagingRouterTest {
     asked.add(STEPS_DETAIL);
     asked.add(ANSWER_ASK);
     asked.addAll(COMPUTER);
+    asked.addAll(TEMPLATE);
     assertEquals(messagingRoutes(), asked);
   }
 

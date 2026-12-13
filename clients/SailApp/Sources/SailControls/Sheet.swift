@@ -101,6 +101,9 @@ public final class Sheet: NSObject {
         self.titleFont = titleFont
         self.look = look
         super.init()
+        // A field's own help is what the sheet says from the start, where it says it under the field: so it reads as shown, and a
+        // new look, which says again what is said, keeps it.
+        if note == nil { said.help = field?.help }
         paint(title: title, body: body)
         self.cancel.target = self
         self.cancel.action = #selector(cancelled(_:))

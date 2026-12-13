@@ -212,17 +212,21 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
 
     /// The computer behind a thread, if it has one: which it is, its owner alone asks the thread for (``ThreadComputer``). The
     /// same for everyone who reads the thread: never why it failed. `since` is when it entered its state, absent with `none`;
-    /// `templateVersion` the version of the channel's template it was cloned from, once known.
+    /// `templateVersion` the version of the channel's template it was cloned from, once known; `templateCurrent` the version of
+    /// that template new computers are cloned from now, on a computer of the thread's own while the server knows it, told again
+    /// (`computer.changed`) when a build or a save makes another current.
     public struct Computer: Codable, Equatable, Sendable {
         public let kind: Open<Kind>
         public let state: Open<State>
         public let templateVersion: String?
+        public let templateCurrent: String?
         public let since: Date?
 
-        public init(kind: Open<Kind>, state: Open<State>, templateVersion: String? = nil, since: Date? = nil) {
+        public init(kind: Open<Kind>, state: Open<State>, templateVersion: String? = nil, templateCurrent: String? = nil, since: Date? = nil) {
             self.kind = kind
             self.state = state
             self.templateVersion = templateVersion
+            self.templateCurrent = templateCurrent
             self.since = since
         }
 
@@ -238,6 +242,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         private enum CodingKeys: String, CodingKey {
             case kind, state, since
             case templateVersion = "template_version"
+            case templateCurrent = "template_current"
         }
     }
 
@@ -351,6 +356,7 @@ public struct ThreadComputer: Codable, Equatable, Sendable {
     public let kind: Open<ChannelThread.Computer.Kind>
     public let state: Open<ChannelThread.Computer.State>
     public let templateVersion: String?
+    public let templateCurrent: String?
     public let since: Date?
     public let project: String
     public let workspace: String
@@ -363,6 +369,7 @@ public struct ThreadComputer: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case kind, state, since, project, workspace, reason
         case templateVersion = "template_version"
+        case templateCurrent = "template_current"
     }
 }
 
@@ -443,7 +450,8 @@ public struct ThreadFilesTicket: Codable, Equatable, Sendable {
     }
 }
 
-private struct ThreadTicketAsked: Encodable {
+/// What a terminal ticket asked by a thread, or by a channel for its template, names.
+struct ThreadTicketAsked: Encodable {
     let session: String?
     let open: Bool?
 }

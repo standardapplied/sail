@@ -78,7 +78,8 @@ public final class ThreadStore {
    * project}, its owner's, in {@code state} since {@code since}, cloned from {@code
    * templateVersion} of the channel's template (null when not known), and {@code shared} when it is
    * the owner's workspace that the thread's agent first ran in before threads had computers of
-   * their own (V5, rule 9).
+   * their own (V5, rule 9). {@code templateCurrent} is the current version of that template as the
+   * box last read it ({@link TemplateCurrent}): null when none is known, and for a shared one.
    */
   public record Computer(
       String project,
@@ -86,7 +87,8 @@ public final class ThreadStore {
       ComputerStore.State state,
       String templateVersion,
       Instant since,
-      boolean shared) {
+      boolean shared,
+      String templateCurrent) {
 
     /** Whether the thread has this computer still: one gone is none. */
     public boolean present() {
@@ -104,7 +106,8 @@ public final class ThreadStore {
           ComputerStore.State.of(row.text(first + 2)).orElseThrow(),
           row.text(first + 3),
           row.instant(first + 4),
-          row.integer(first + 5) != 0);
+          row.integer(first + 5) != 0,
+          row.text(first + 6));
     }
   }
 
@@ -632,7 +635,7 @@ public final class ThreadStore {
             ? null
             : new OpenAsk(new MessageId(row.text(0), row.integer(19)), row.text(20)),
         Computer.map(row, 21),
-        Task.map(row, 27),
+        Task.map(row, 28),
         new LastMessage(row.integer(6), row.text(7), row.text(8), row.instant(9)),
         row.integer(13),
         row.integer(10),

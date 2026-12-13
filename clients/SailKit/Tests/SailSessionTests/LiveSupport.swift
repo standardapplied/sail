@@ -7,7 +7,8 @@ import Testing
 
 /// What `scripts/live-check` hands the live suite in its environment: the server's address, the channel the walk starts from, and
 /// the tokens of Ada (`A`), Bob (`B`) and Carol (`C`): each one's app (`TOKEN_A`), other device (`TOKEN_A_DIRECT`) and reader of
-/// what the server holds for them (`TOKEN_A_VIEW`), each its own credential so that none spends another's request budget.
+/// what the server holds for them (`TOKEN_A_VIEW`), each its own credential so that none spends another's request budget; of Dan,
+/// scoped to no project (`TOKEN_D_VIEW`); and of Erin, the only admin (`TOKEN_ADMIN`).
 enum Live {
     static let environment = ProcessInfo.processInfo.environment
     static let url = environment["SAIL_LIVE_URL"].flatMap(URL.init(string:))
@@ -33,6 +34,18 @@ enum Live {
         var object = try #require(try JSONSerialization.jsonObject(with: try SailJSON.encode(environment)) as? [String: Any])
         object[field] = nil
         return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    }
+
+    /// The refusal `call` ends in, said in the run's output under `walk`; a call that is not refused ends the test.
+    @MainActor
+    static func refused(_ walk: String, _ what: String, _ call: @MainActor () async throws -> Void) async throws -> Refusal {
+        do {
+            try await call()
+        } catch let SailError.refused(refusal) {
+            print("SessionLiveTests: \(walk): \(what): \(refusal.code) '\(refusal.message)'")
+            return refusal
+        }
+        throw LiveStuck(description: "\(what) was not refused")
     }
 
     /// The server's own budget of requests a credential may send a minute (`RateLimitGate`): a run that asks faster than a person

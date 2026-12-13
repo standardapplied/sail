@@ -36,9 +36,10 @@ public final class MessagingNotFoundException extends RuntimeException {
     return new MessagingNotFoundException("The detail of these steps is no longer kept.");
   }
 
-  public static MessagingNotFoundException session(String session) {
+  /** No live session named {@code session} is the caller's in {@code where}. */
+  public static MessagingNotFoundException session(String session, String where) {
     return new MessagingNotFoundException(
-        "No live session '" + session + "' of yours in this thread's computer.");
+        "No live session '" + session + "' of yours in " + where + ".");
   }
 
   public static MessagingNotFoundException inboxItem() {

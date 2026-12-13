@@ -5,6 +5,8 @@
 
 package ai.singlr.sail.commands;
 
+import ai.singlr.sail.api.HostOperations;
+import ai.singlr.sail.api.OperationsFactory;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.engine.Banner;
@@ -16,8 +18,10 @@ import ai.singlr.sail.engine.TemplateBuildService;
 import ai.singlr.sail.engine.TemplateEdit;
 import ai.singlr.sail.engine.WorkspaceTemplate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.function.Function;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Help.Ansi;
@@ -91,6 +95,22 @@ public final class ProjectTemplateCommand implements Runnable {
         .editing()
         .ifPresent(edit -> lines.add("  Editing:  by " + edit.by() + " since " + edit.since()));
     return lines;
+  }
+
+  /**
+   * Whose tokens a save on the box by {@code saver} searches the template for, each of everyone who
+   * typed in the edit, as the server's saves do: fail-closed, refused for an editor the roster no
+   * longer holds ({@link ai.singlr.sail.api.HostIdentity#templateTokens}). The saver is the one
+   * exception: they have root on the template already, and on a box whose roster names no box
+   * person they sign by their account ({@code SUDO_USER}), so for them the roster's tokens are
+   * searched when it holds them and none when it does not.
+   */
+  static Function<String, Collection<String>> searched(HostOperations operations, String saver) {
+    var identity = operations.identity();
+    return handle ->
+        handle.equals(saver) && identity.fde(handle).isEmpty()
+            ? List.of()
+            : identity.templateTokens(handle);
   }
 
   private static OperatorCommand operator() {
@@ -260,8 +280,11 @@ public final class ProjectTemplateCommand implements Runnable {
         Banner.printBranding(System.out, Ansi.AUTO);
         System.out.println();
       }
-      var saved =
-          edits(dryRun).save(project, keeper.who(), note, handle -> keeper.tokens().values());
+      TemplateEdit.SavedVersion saved;
+      try (var operations = OperationsFactory.open()) {
+        var who = keeper.who();
+        saved = edits(dryRun).save(project, who, note, searched(operations, who));
+      }
       if (json) {
         System.out.println(CliJson.stringify(readStatus(config).toMap()));
         return;

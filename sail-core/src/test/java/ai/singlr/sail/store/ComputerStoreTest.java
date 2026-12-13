@@ -12,7 +12,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.identity.Acting;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -85,7 +87,7 @@ class ComputerStoreTest {
     var computer = begun.value().computer();
     assertEquals(
         new ThreadStore.Computer(
-            "app", "t-00000001", ComputerStore.State.STARTING, null, AT, false),
+            "app", "t-00000001", ComputerStore.State.STARTING, null, AT, false, null),
         computer);
     assertEquals(events + 1, ChannelStoreTest.eventCount(db));
     assertEquals(log.position(), begun.seq());
@@ -274,7 +276,7 @@ class ComputerStoreTest {
 
     var begun = computers.begin(ada, first, List.of("ignored"), 0, true).value().computer();
     assertEquals(
-        new ThreadStore.Computer("app", "ada", ComputerStore.State.STARTING, null, AT, true),
+        new ThreadStore.Computer("app", "ada", ComputerStore.State.STARTING, null, AT, true, null),
         begun);
     assertTrue(computers.begin(ada, second, List.of("ignored"), 0, true).value().begun());
     var job = computers.job(first).orElseThrow();
@@ -457,6 +459,189 @@ class ComputerStoreTest {
 
   static final long BEGIN_STATEMENTS = 10;
   static final long BEGIN_UP_STATEMENTS = 5;
+
+  /**
+   * A thread's own computer says, beside the version it was cloned from, the current version of its
+   * channel's template as the box last read it (rule 16), in every reading of it and in each {@code
+   * computer.changed}, the same bytes for everyone, in the statements a begin and a read took
+   * before; and the newer version a save then makes, told it by a {@code computer.changed} after
+   * the channel's {@code environment.changed}, so a thread that holds no Environment says it.
+   */
+  @Test
+  void aThreadsOwnComputerSaysItsChannelsCurrentTemplateVersionInTheSameStatements() {
+    var thread = thread(ada, "t1", ThreadStore.Visibility.CHANNEL);
+    current("v5");
+    var read = db.statements();
+    assertNull(threads.thread(bob, thread).value().computer());
+    var readStatements = db.statements() - read;
+
+    var before = db.statements();
+    var begun = computers.begin(ada, thread, List.of("t-00000001"), 4, true).value().computer();
+    assertEquals(BEGIN_STATEMENTS, db.statements() - before);
+    assertEquals(
+        new ThreadStore.Computer(
+            "app", "t-00000001", ComputerStore.State.STARTING, null, AT, false, "v5"),
+        begun);
+    assertEquals(
+        Map.of(
+            "kind",
+            "workspace",
+            "state",
+            "starting",
+            "template_current",
+            "v5",
+            "since",
+            DateTimeUtils.format(AT)),
+        lastChanged());
+    assertEquals(begun, computers.job(thread).orElseThrow().computer());
+
+    assertTrue(computers.ran(thread, 1L, "v4"));
+    var running =
+        new ThreadStore.Computer(
+            "app", "t-00000001", ComputerStore.State.RUNNING, "v4", AT, false, "v5");
+    assertEquals(
+        Map.of(
+            "kind",
+            "workspace",
+            "state",
+            "running",
+            "template_version",
+            "v4",
+            "template_current",
+            "v5",
+            "since",
+            DateTimeUtils.format(AT)),
+        lastChanged());
+    read = db.statements();
+    assertEquals(running, threads.thread(bob, thread).value().computer());
+    assertEquals(readStatements, db.statements() - read, "a join, no query of its own");
+    assertEquals(
+        List.of(running),
+        threads.threads(bob, channelId, null, null).value().threads().stream()
+            .map(ThreadStore.Thread::computer)
+            .toList());
+    var owned = computers.owned(ada, thread, "no").value();
+    assertEquals(List.of("v5", running), List.of(owned.templateCurrent(), owned.computer()));
+    assertEquals(running, computers.tended(thread).orElseThrow().computer());
+
+    var events = ChannelStoreTest.eventCount(db);
+    current("v6");
+    assertEquals(
+        List.of("environment.changed", "computer.changed"),
+        ChannelStoreTest.readEvents(db).stream()
+            .skip(events)
+            .map(event -> event.get("type"))
+            .toList());
+    var told = ChannelStoreTest.readEvents(db).getLast();
+    assertEquals(
+        List.of(channelId, thread), List.of(told.get("channel_id"), told.get("thread_id")));
+    assertEquals(
+        MessagingObjects.computerObject(
+            new ThreadStore.Computer(
+                "app", "t-00000001", ComputerStore.State.RUNNING, "v4", AT, false, "v6")),
+        lastChanged());
+    assertEquals("v6", threads.thread(bob, thread).value().computer().templateCurrent());
+    events = ChannelStoreTest.eventCount(db);
+    current("v6", false);
+    assertEquals(events, ChannelStoreTest.eventCount(db), "nothing moved, nobody is told");
+    assertTrue(computers.moved(thread, ComputerStore.State.RUNNING, ComputerStore.State.STOPPED));
+    assertEquals(
+        List.of("v4", "v6"),
+        List.of(lastChanged().get("template_version"), lastChanged().get("template_current")));
+    assertEquals(
+        "v6",
+        computers
+            .begin(ada, thread, List.of("ignored"), 4, true)
+            .value()
+            .computer()
+            .templateCurrent(),
+        "started again, it says the version current now");
+  }
+
+  /**
+   * A computer that shares its owner's workspace was cloned from no version of the channel's
+   * template and says no current one, as it says none it was cloned from (4i); nor does one of
+   * another project than the channel's Environment now is, a thread with none, or one in a channel
+   * whose template's version the box has not said.
+   */
+  @Test
+  void aSharedComputerOneOfAnotherProjectAndAThreadWithNoneSayNoCurrentVersion() {
+    var own = thread(ada, "t1", ThreadStore.Visibility.CHANNEL);
+    var shared = thread(ada, "t2", ThreadStore.Visibility.CHANNEL);
+    var none = thread(ada, "t3", ThreadStore.Visibility.CHANNEL);
+    computers.begin(ada, own, List.of("t-00000001"), 4, true);
+    assertNull(threads.thread(ada, own).value().computer().templateCurrent(), "none is known yet");
+    current("v5");
+    db.execute(
+        "INSERT INTO thread_computers (thread_id, project, workspace, state, shared, since)"
+            + " VALUES (?1, 'app', 'ada', 'stopped', 1, ?2)",
+        shared,
+        AT);
+
+    assertEquals("v5", threads.thread(ada, own).value().computer().templateCurrent());
+    var sharing =
+        new ThreadStore.Computer("app", "ada", ComputerStore.State.STOPPED, null, AT, true, null);
+    assertEquals(sharing, threads.thread(ada, shared).value().computer());
+    assertEquals(
+        Map.of("kind", "workspace", "state", "stopped", "since", DateTimeUtils.format(AT)),
+        MessagingObjects.computerObject(sharing));
+    assertNull(
+        computers
+            .begin(ada, shared, List.of("ignored"), 4, true)
+            .value()
+            .computer()
+            .templateCurrent());
+    assertNull(threads.thread(ada, none).value().computer());
+    assertEquals(
+        Map.of("kind", "none", "state", "none"),
+        MessagingObjects.threadObject(threads.thread(ada, none).value(), false).get("computer"));
+
+    var events = ChannelStoreTest.eventCount(db);
+    current("v6");
+    assertEquals(
+        List.of("environment.changed", "computer.changed"),
+        ChannelStoreTest.readEvents(db).stream()
+            .skip(events)
+            .map(event -> event.get("type"))
+            .toList(),
+        "the thread's own computer alone is told: not the shared one, nor a thread with none");
+    assertEquals(own, ChannelStoreTest.readEvents(db).getLast().get("thread_id"));
+
+    db.execute("UPDATE thread_computers SET project = 'web' WHERE thread_id = ?1", own);
+    events = ChannelStoreTest.eventCount(db);
+    current("v7");
+    assertEquals(
+        events + 1, ChannelStoreTest.eventCount(db), "a computer of another project is not");
+    assertNull(
+        threads.thread(ada, own).value().computer().templateCurrent(),
+        "a workspace of another project is no clone of this template");
+  }
+
+  /** The box reads the channel's template current at {@code version}, and its channel is told. */
+  private void current(String version) {
+    current(version, true);
+  }
+
+  /**
+   * The box reads the channel's template current at {@code version}: whether that is news to the
+   * channel is {@code told}.
+   */
+  private void current(String version, boolean told) {
+    if (new ProjectStore(db).findByName("app").isEmpty()) {
+      Acting.as("ada", () -> new ProjectStore(db).upsert(TestDefinitions.named("app")));
+    }
+    var facts = new FakeFacts();
+    facts.template = FakeFacts.template(EnvironmentStore.State.READY, version, false, false);
+    assertEquals(
+        told, new EnvironmentStore(db, log, InstantSource.fixed(AT)).retell(channelId, facts));
+  }
+
+  /** The object of the last event, a {@code computer.changed}. */
+  private Map<?, ?> lastChanged() {
+    var event = ChannelStoreTest.readEvents(db).getLast();
+    assertEquals("computer.changed", event.get("type"));
+    return (Map<?, ?>) YamlUtil.parseMap((String) event.get("payload")).get("object");
+  }
 
   private String thread(String owner, String clientId, ThreadStore.Visibility visibility) {
     return threads

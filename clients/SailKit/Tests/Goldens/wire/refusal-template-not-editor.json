@@ -1,0 +1,20 @@
+{
+  "request": {
+    "body": {
+      "note": "Added the linters."
+    },
+    "method": "POST",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000038/environment/template:save"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "forbidden",
+        "field_errors": [],
+        "message": "Only the person who opened this edit saves or discards it: take it over first."
+      },
+      "schema_version": 1
+    },
+    "status": 403
+  }
+}

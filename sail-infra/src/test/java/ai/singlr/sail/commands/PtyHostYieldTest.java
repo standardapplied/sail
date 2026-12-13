@@ -94,6 +94,43 @@ class PtyHostYieldTest {
   }
 
   /**
+   * Who is at the sessions of a place, as the host counts them for its dispatch authority: a
+   * session nobody is attached to is live and unattended, an ended one is none, and a host that is
+   * not there has no session at all.
+   */
+  @Test
+  void theSessionsOfAPlaceAreCountedLiveAndAttachedWhoeverOpenedThem() throws Exception {
+    assertEquals(
+        SessionYield.Attendance.NONE,
+        new PtyHostYield(dir.resolve("absent.sock")).attendance("", ""),
+        "no socket means no host and no sessions");
+
+    try (var host =
+        PtyHostCommand.startHost(
+            dir.resolve("h.sock"),
+            dir.resolve("s"),
+            RESOLVER,
+            PtyAdmissions.NONE,
+            PtyEvents.NONE)) {
+      var yield = new PtyHostYield(dir.resolve("h.sock"));
+      try (var mady = SessionClient.connect(dir.resolve("h.sock"), "tok-mady")) {
+        mady.create("left", List.of("sh", "-c", "read a"), "/tmp", "", "", 80, 24);
+        mady.create("gone", List.of("sh", "-c", "read a"), "/tmp", "", "", 80, 24);
+      }
+      yield.end(List.of("gone"), new SessionYield.Ending("r", ""));
+
+      assertEquals(
+          new SessionYield.Attendance(1, 0),
+          yield.attendance("", ""),
+          "one lives with no client at it; the ended one is none");
+      assertEquals(
+          SessionYield.Attendance.NONE,
+          yield.attendance("acme", "-tmpl"),
+          "and none of them is in acme's template");
+    }
+  }
+
+  /**
    * A resume session opened through the gateway belongs to the FDE who attached, not to the box
    * owner the API would be. The seam speaks as the host's dispatch authority, so the claim ends
    * every displaced session whoever opened it — the box owner's, another FDE's, all in one pass.

@@ -54,13 +54,15 @@ public final class ComputerStore {
 
   /**
    * A thread its owner reads for its computer: the project its channel's Environment is ({@link
-   * EnvironmentStore}; null while it has none), which a new computer is a workspace of, its
-   * computer (null while it never had one) and why its last make or start failed (null unless it is
-   * {@code failed}).
+   * EnvironmentStore}; null while it has none), which a new computer is a workspace of, and the
+   * current version of that project's template as the box last read it ({@code templateCurrent},
+   * null when none is known), its computer (null while it never had one) and why its last make or
+   * start failed (null unless it is {@code failed}).
    */
   public record Owned(
       String threadId,
       String project,
+      String templateCurrent,
       String ownerId,
       ThreadStore.Computer computer,
       String reason) {}
@@ -159,11 +161,11 @@ public final class ComputerStore {
     }
   }
 
-  private record Found(String project, String reason, long attempt) {}
+  private record Found(String project, String current, String reason) {}
 
   private static final String FOUND_SQL =
       """
-      SELECT e.project, h.reason, COALESCE(h.attempt, 0)
+      SELECT e.project, e.template_current, h.reason
       FROM threads t
       LEFT JOIN channel_environments e ON e.channel_id = t.channel_id
       LEFT JOIN thread_computers h ON h.thread_id = t.id
@@ -216,10 +218,12 @@ public final class ComputerStore {
   private static final String ROW_SQL =
       """
       SELECT h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
-             t.owner_id, h.attempt, t.title
+             e.template_current, t.owner_id, h.attempt, t.title
       FROM thread_computers h
       JOIN threads t ON t.id = h.thread_id
-      WHERE h.thread_id = ?1""";
+      %s
+      WHERE h.thread_id = ?1"""
+          .formatted(TemplateCurrent.OF_A_COMPUTER);
 
   private static final String MOVE_SQL =
       """
@@ -240,6 +244,7 @@ public final class ComputerStore {
       """
       SELECT h.thread_id, t.owner_id,
              h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
+             e.template_current,
              EXISTS (SELECT 1 FROM thread_turns u
                      WHERE u.thread_id = h.thread_id AND u.ended_at IS NULL),
              (SELECT MAX(u.ended_at) FROM thread_turns u WHERE u.thread_id = h.thread_id),
@@ -247,10 +252,28 @@ public final class ComputerStore {
              %s
       FROM thread_computers h
       JOIN threads t ON t.id = h.thread_id
+      %s
       LEFT JOIN thread_tasks k ON k.thread_id = h.thread_id
       WHERE h.state IN ('running', 'stopped') AND (?1 IS NULL OR h.thread_id = ?1)
       ORDER BY h.thread_id"""
-          .formatted(MessagingAccess.OWNER_ACTS);
+          .formatted(MessagingAccess.OWNER_ACTS, TemplateCurrent.OF_A_COMPUTER);
+
+  /**
+   * Every computer of its own a thread of channel {@code ?1} has, but one gone: the columns {@link
+   * ThreadStore.Computer#map} reads from 1, the template's current version among them, after its
+   * thread's id, then who reads the thread (its channel, visibility and a restricted one's
+   * participants), as {@link #tell} reads them.
+   */
+  private static final String OF_A_CHANNEL_SQL =
+      """
+      SELECT h.thread_id, h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
+             e.template_current, t.channel_id, t.visibility, %s
+      FROM thread_computers h
+      JOIN threads t ON t.id = h.thread_id
+      %s
+      WHERE t.channel_id = ?1 AND e.channel_id IS NOT NULL AND h.state <> 'gone'
+      ORDER BY h.thread_id"""
+          .formatted(MessagingAccess.RESTRICTED_PARTICIPANTS_SQL, TemplateCurrent.OF_A_COMPUTER);
 
   private final Sqlite db;
   private final StreamLog streamLog;
@@ -316,6 +339,7 @@ public final class ComputerStore {
           var name = again ? held.workspace() : free(threadId, project, names);
           var now = clock.instant();
           var version = again ? held.templateVersion() : null;
+          var current = again ? held.templateCurrent() : owned.templateCurrent();
           var attempt =
               db.queryOne(
                       BEGIN_SQL,
@@ -328,7 +352,8 @@ public final class ComputerStore {
                       now)
                   .orElseThrow();
           var computer =
-              new ThreadStore.Computer(project, name, State.STARTING, version, now, shared);
+              new ThreadStore.Computer(
+                  project, name, State.STARTING, version, now, shared, current);
           tell(threadId, computer, now);
           return new Positioned<>(new Begun(computer, true, attempt), position());
         });
@@ -353,10 +378,10 @@ public final class ComputerStore {
                     row ->
                         new Job(
                             threadId,
-                            row.text(6),
-                            row.text(8),
+                            row.text(7),
+                            row.text(9),
                             ThreadStore.Computer.map(row, 0),
-                            row.integer(7)),
+                            row.integer(8)),
                     threadId)
                 .filter(job -> job.computer().state() == State.STARTING));
   }
@@ -473,13 +498,14 @@ public final class ComputerStore {
       throw new MessagingRefusedException(notOwner);
     }
     var found =
-        db.queryOne(FOUND_SQL, row -> new Found(row.text(0), row.text(1), row.integer(2)), threadId)
+        db.queryOne(FOUND_SQL, row -> new Found(row.text(0), row.text(1), row.text(2)), threadId)
             .orElseThrow(MessagingNotFoundException::thread);
     var computer = thread.computer();
     var failed = computer != null && computer.state() == State.FAILED;
     return new Owned(
         threadId,
         found.project(),
+        found.current(),
         thread.ownerId(),
         computer,
         withReason && failed ? found.reason() : null);
@@ -505,21 +531,46 @@ public final class ComputerStore {
   private void tell(String threadId, ThreadStore.Computer computer, Instant at) {
     var audience =
         db.queryOne(
-                MessagingAccess.THREAD_AUDIENCE_SQL,
-                row ->
-                    StreamLog.Audience.thread(
-                        row.text(0),
-                        threadId,
-                        ThreadStore.Visibility.RESTRICTED.wire().equals(row.text(1))
-                            ? MessagingAccess.parseParticipants(row.text(2))
-                            : null),
-                threadId)
+                MessagingAccess.THREAD_AUDIENCE_SQL, row -> audience(row, 0, threadId), threadId)
             .orElseThrow();
     streamLog.append(
         audience,
         StreamLog.EventType.COMPUTER_CHANGED,
         MessagingObjects.computerObject(computer),
         at);
+  }
+
+  /**
+   * Channel {@code channelId}'s template has another current version (V5 rule 16), in the caller's
+   * transaction: each computer of its own a thread of the channel has says it, so each is told
+   * again at {@code at} ({@code computer.changed}), in one read of them all.
+   */
+  static void templateMoved(Sqlite db, StreamLog streamLog, String channelId, Instant at) {
+    record Moved(StreamLog.Audience audience, ThreadStore.Computer computer) {}
+    db.query(
+            OF_A_CHANNEL_SQL,
+            row -> new Moved(audience(row, 8, row.text(0)), ThreadStore.Computer.map(row, 1)),
+            channelId)
+        .forEach(
+            moved ->
+                streamLog.append(
+                    moved.audience(),
+                    StreamLog.EventType.COMPUTER_CHANGED,
+                    MessagingObjects.computerObject(moved.computer()),
+                    at));
+  }
+
+  /**
+   * Who reads thread {@code threadId}, from its channel, visibility and a restricted one's
+   * participants at columns {@code first} on.
+   */
+  private static StreamLog.Audience audience(Sqlite.Row row, int first, String threadId) {
+    return StreamLog.Audience.thread(
+        row.text(first),
+        threadId,
+        ThreadStore.Visibility.RESTRICTED.wire().equals(row.text(first + 1))
+            ? MessagingAccess.parseParticipants(row.text(first + 2))
+            : null);
   }
 
   private long position() {
@@ -531,10 +582,10 @@ public final class ComputerStore {
         row.text(0),
         row.text(1),
         ThreadStore.Computer.map(row, 2),
-        row.integer(8) != 0,
-        row.isNull(9) ? null : row.instant(9),
-        row.isNull(10) ? null : Task.Stage.of(row.text(10)).orElseThrow(),
-        row.isNull(11) ? null : row.instant(11),
-        row.integer(12) != 0);
+        row.integer(9) != 0,
+        row.isNull(10) ? null : row.instant(10),
+        row.isNull(11) ? null : Task.Stage.of(row.text(11)).orElseThrow(),
+        row.isNull(12) ? null : row.instant(12),
+        row.integer(13) != 0);
   }
 }

@@ -100,6 +100,9 @@ actor GoldenDesk: Transport {
         for (path, value) in answer.texts ?? [:] {
             exchange = try exchange.altered(at: path.split(separator: ".").map { Int($0).map { $0 as any JSONPathStep } ?? String($0) }, to: value)
         }
+        for (path, value) in answer.values ?? [:] {
+            exchange = try exchange.altered(at: path.split(separator: ".").map { Int($0).map { $0 as any JSONPathStep } ?? String($0) }, to: value.plain)
+        }
         let headers = answer.seq.map { exchange.headers.merging(["seq": String($0)]) { $1 } } ?? exchange.headers
         answers[answer.route] = HTTPResponse(status: exchange.status, headers: headers, body: exchange.body)
         held[answer.route] = .zero
@@ -301,6 +304,9 @@ actor GoldenDesk: Transport {
         if request.method == .get, request.path.hasSuffix("/sessions"), let door = Self.door {
             return HTTPResponse(status: 200, headers: [:], body: Self.encoded(door.listing))
         }
+        if request.method == .post, request.path.hasSuffix("/environment/template/terminal:ticket"), let door = Self.door {
+            return HTTPResponse(status: 201, headers: [:], body: Self.encoded(Self.threadTicket(request, at: door, in: Self.templatePlace)))
+        }
         if request.method == .post, request.path.hasSuffix("/terminal:ticket"), let door = Self.door {
             return HTTPResponse(status: 201, headers: [:], body: Self.encoded(Self.threadTicket(request, at: door)))
         }
@@ -321,17 +327,22 @@ actor GoldenDesk: Transport {
     /// Where the recorded threads' computer is, as the recorded `thread-computer` says it.
     static let threadPlace = ThreadPlace(project: "acme", workspace: "try")
 
+    /// Where a channel's template is, as a template's terminal ticket says it (WIRE.md section 4l).
+    static let templatePlace = ThreadPlace(project: "app", workspace: "-tmpl")
+
     /// A thread's terminal ticket, as the server chooses it: to the session the request names; a new one when it asks to open;
     /// else the person's own newest live shell at the door that no client holds, or a new one; at the door, in the thread's place.
-    static func threadTicket(_ request: HTTPRequest, at door: FakeRunnerDoor) -> ThreadTerminalTicket {
+    /// A template's, in the template's `place`, is to the session named or a new one: a save, a discard and a take-over each end
+    /// every session in a template, so none is left there to attach to.
+    static func threadTicket(_ request: HTTPRequest, at door: FakeRunnerDoor, in place: ThreadPlace = threadPlace) -> ThreadTerminalTicket {
         let asked = (try? JSONSerialization.jsonObject(with: request.body ?? Data())) as? [String: Any] ?? [:]
         let named = asked["session"] as? String
-        let free = door.listing.live(for: "uday").first { $0.agent == nil && $0.attached == 0 }?.name
+        let free = place == threadPlace ? door.listing.live(for: "uday").first { $0.agent == nil && $0.attached == 0 }?.name : nil
         let session = asked["open"] as? Bool == true ? nil : named ?? free
         let name = session ?? Place.runnerSessions + UUID().uuidString.prefix(8).lowercased()
-        let ticket = door.issue(for: session.map { .attach(session: $0) } ?? .open(project: threadPlace.project, workspace: threadPlace.workspace))
+        let ticket = door.issue(for: session.map { .attach(session: $0) } ?? .open(project: place.project, workspace: place.workspace))
         return ThreadTerminalTicket(
-            ticket: ticket.ticket, address: ticket.address, expiresAt: ticket.expiresAt, session: name, start: session == nil ? .open : .attach, place: threadPlace
+            ticket: ticket.ticket, address: ticket.address, expiresAt: ticket.expiresAt, session: name, start: session == nil ? .open : .attach, place: place
         )
     }
 

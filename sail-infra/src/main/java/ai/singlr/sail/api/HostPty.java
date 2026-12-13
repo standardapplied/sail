@@ -55,6 +55,19 @@ public interface HostPty {
   void enterWorkspace(String project, String workspace, PtyIdentity.Person who) throws IOException;
 
   /**
+   * {@link PtyAdmission#entered}: asked once {@code who}'s session runs in the workspace, and
+   * refused when it is theirs to have there no more.
+   */
+  void enteredWorkspace(String project, String workspace, PtyIdentity.Person who)
+      throws IOException;
+
+  /**
+   * {@link PtyAdmission#typing}: asked on each sweep of {@code who}'s session that runs in the
+   * workspace, and refused once it is theirs to have there no more.
+   */
+  void typingWorkspace(String project, String workspace, PtyIdentity.Person who) throws IOException;
+
+  /**
    * {@link PtyAdmission#agent}: the stored login an agent starts with in {@code who}'s workspace.
    */
   Optional<LoginStore.Login> admitAgent(

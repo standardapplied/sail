@@ -48,9 +48,7 @@ public final class SailApiServer implements AutoCloseable {
 
     public static Messaging of(MessagingRouter.Stores stores) {
       return new Messaging(
-          stores,
-          MessagingRouter.Turns.none(stores),
-          Environments.withoutEngine(stores.environments()));
+          stores, MessagingRouter.Turns.none(stores), Environments.withoutEngine(stores));
     }
 
     public static Messaging of(

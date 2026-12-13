@@ -9,26 +9,36 @@ import SailSession
 /// of their own. Change, offered where the server says the person may change it, and Set Up on a channel not set up where it says
 /// they may set it up, each while the store asks the server, open one Change Environment sheet over the window (``ChangeEnvironmentSheet``), which sends its change as the store
 /// sends it and is told what came of it; a sheet left open while its channel is no longer shown is withdrawn. The template's card
-/// says its state, its words for who may build it (`whoami`'s `build`) and anyone else, and a build that finished while the page
-/// was shown with a check until the page is left. People are named as the channel's members name them.
+/// says its state, what the person is offered of it as the kit says the server would take it (``ChannelEnvironment/templateOffers(me:)``,
+/// nothing while the store no longer asks), its words for who builds and edits it (the server's `may.template`) and anyone else,
+/// and a build that finished while the page was shown with a check until the page is left. Build, Edit, Continue Editing and Take
+/// Over, and the edit session that stands in the page's place, are its ``TemplateEdit``'s. People are named as the channel's
+/// members name them.
 @MainActor
 package final class EnvironmentPane: NSView {
     /// How many times the page was drawn from the store: what a test holds a change's reach to.
     package private(set) var draws = 0
 
     var store: SessionStore? {
-        didSet { sheet?.withdraw() }
+        didSet {
+            guard store !== oldValue else { return }
+            sheet?.withdraw()
+            edit.leave()
+        }
     }
 
-    /// The channel whose Environment it shows; nil, none. Another channel withdraws a Change sheet open for this one.
+    /// The channel whose Environment it shows; nil, none. Another channel withdraws a Change sheet open for this one, and ends the
+    /// template's edit session shown for it (the edit stays open at the server).
     var channel: String? {
-        didSet { if channel != oldValue { sheet?.withdraw() } }
+        didSet {
+            guard channel != oldValue else { return }
+            sheet?.withdraw()
+            edit.leave()
+        }
     }
 
-    /// What the person signed in may do, as their `whoami` names it: whether they may build a template.
-    var capabilities: [Open<Capability>] = [] {
-        didSet { if capabilities != oldValue, channel != nil { show() } }
-    }
+    /// What the template's terminal is made with; nil, none is.
+    var machine: ThreadMachine?
 
     /// The time zone its times are said in, and the time they are said as of.
     var timeZone = TimeZone.current
@@ -38,10 +48,13 @@ package final class EnvironmentPane: NSView {
         didSet {
             page.look = look
             sheet?.look = look
+            edit.relook()
         }
     }
 
     package let page: EnvironmentView
+    /// The template's build and edit, as the person asks them here.
+    package private(set) lazy var edit = TemplateEdit(pane: self, mono: mono, titleFont: titleFont)
     /// Change Environment, while it asks.
     package private(set) var sheet: ChangeEnvironmentSheet?
     /// The channel the sheet was opened for.
@@ -58,6 +71,7 @@ package final class EnvironmentPane: NSView {
         addSubview(page)
         page.onChange = { [weak self] in self?.askChange() }
         page.onSetUp = { [weak self] in self?.askChange() }
+        page.onTemplate = { [weak self] in self?.edit.pressed($0) }
         page.onTryAgain = { [weak self] in
             guard let self, let channel else { return }
             store?.retry(.environment(channel))
@@ -79,13 +93,12 @@ package final class EnvironmentPane: NSView {
         store?.asks == true && (environment.setUp ? environment.may?.change : environment.may?.setUp) == true
     }
 
-    private var builds: Bool {
-        capabilities.contains(.known(.build))
-    }
-
-    /// The page drawn again from the store, and the sheet told what came of its change.
+    /// The page drawn again from the store, its template's edit told first, and the sheet told what came of its change. The page
+    /// is hidden while the edit session stands in its place.
     func show() {
         draws += 1
+        edit.told()
+        page.isHidden = edit.session != nil
         page.show(shows)
         guard let store, let write = store.environmentWrite, write.outcome != .underWay else { return }
         if write.channel == sheetChannel { sheet?.took(write.outcome) }
@@ -97,12 +110,20 @@ package final class EnvironmentPane: NSView {
         guard let store, let channel, let held = store.environment, held.channel == channel else { return .reading }
         guard let environment = held.environment else { return store.failed[.environment(channel)].map(EnvironmentShows.failed) ?? .reading }
         guard environment.setUp else { return .notSetUp(setsUp: changes(environment)) }
-        let saying = EnvironmentSaying(me: store.me?.person.id, builds: builds, now: now(), timeZone: timeZone) { [weak self] id in self?.named(id) ?? SessionStore.someone }
+        let me = store.me?.person.id
+        var saying = saying(me: me, builds: environment.may?.template == true)
+        if store.asks, let me { saying.offers = environment.templateOffers(me: me) }
+        (saying.asking, saying.refused, saying.ended) = (edit.asking, edit.refused, edit.ended)
         return .shown(EnvironmentFacts(environment, built: held.built, changes: changes(environment), saying: saying))
     }
 
+    /// How people and times are said to person `me` here, who `builds` the template or does not.
+    func saying(me: String?, builds: Bool = true) -> EnvironmentSaying {
+        EnvironmentSaying(me: me, builds: builds, now: now(), timeZone: timeZone) { [weak self] id in self?.named(id) ?? SessionStore.someone }
+    }
+
     /// What `id` is called in the channel shown.
-    private func named(_ id: String) -> String {
+    func named(_ id: String) -> String {
         channel.flatMap { store?.name(of: id, in: $0) } ?? SessionStore.someone
     }
 
@@ -129,21 +150,55 @@ package final class EnvironmentPane: NSView {
         window.beginSheet(made) { _ in }
     }
 
+    /// Out of its window, or hidden with its section, the template's edit session ends as when another channel is shown: shown
+    /// again, the page offers Continue Editing, and nothing asked before is taken up unasked.
+    override package func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { edit.leave() }
+    }
+
+    override package func viewDidHide() {
+        super.viewDidHide()
+        edit.leave()
+    }
+
     override package func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
         page.frame = bounds
+        edit.session?.frame = bounds
     }
 }
 
-/// How the page says people and times to the person: who they are, what each person is called, whether they may build a template,
-/// and the time it is where they are.
+/// An ask of the template's the server refused, or did not answer: its sentence, then what to do where it says.
+package struct TemplateRefused: Equatable {
+    package let ask: TemplateAsk
+    package let words: [String]
+
+    package init(_ ask: TemplateAsk, _ error: SailError) {
+        self.ask = ask
+        words = TemplateWords.refusal(error)
+    }
+}
+
+/// How the page says people and times to the person: who they are, what each person is called, whether they build and edit the
+/// template, and the time it is where they are; and what stands of the template for them now: what they are offered, what they
+/// asked that is not answered yet, an ask refused, and what became of their own save or discard.
 package struct EnvironmentSaying {
     let me: String?
     let builds: Bool
     let now: Date
     let timeZone: TimeZone
     let named: @MainActor (String) -> String
+    package var offers = TemplateOffers.none
+    package var asking: TemplateAsk?
+    package var refused: TemplateRefused?
+    package var ended: EnvironmentFacts.Notice?
+
+    /// A take-over of theirs is asked and not answered yet.
+    var takesOver: Bool {
+        if case .takeOver = asking { true } else { false }
+    }
 
     package init(me: String?, builds: Bool, now: Date, timeZone: TimeZone, named: @escaping @MainActor (String) -> String) {
         self.me = me
@@ -194,37 +249,106 @@ extension EnvironmentFacts {
 }
 
 extension EnvironmentFacts.Template {
-    /// The Template section for `template`, as `saying` says it, `built` the build that finished while it was shown: the build
-    /// card while it builds, failed, or built; a banner for a server with no container engine, a template whose repositories
-    /// changed, or one someone is editing; the rows of what is known of it, and what a missing one means. Build, Build Again, Edit,
-    /// Take Over and Continue Editing are the next slice's: none is offered, and an admin is told what anyone is.
+    /// The Template section for `template`, as `saying` says it, `built` the build that finished while it was shown. Its build
+    /// card while it builds, once it failed (a build that could not begin too, and one that failed with a version still current,
+    /// over that version's rows), or built, Build Again on a failed one where the person is offered a build. Banners, in this
+    /// order: an ask of theirs the server refused, in its words; the last verb of an edit that did not succeed; what became of
+    /// their own save or discard; a server with no container engine; repositories changed since it was built; and the open edit,
+    /// who and since, what the server is doing with it, and that it stopped. Then the rows of what is known of it, and what a
+    /// missing one means. At its head, the one action the person is offered (``EnvironmentSaying/offers``): Build, where no card
+    /// offers it again; else Edit, Continue Editing or Take Over; in flight while it is asked or the server does it.
     @MainActor
     package init(_ template: ChannelEnvironment.Template, built: ChannelEnvironment.Template.Build?, saying: EnvironmentSaying) {
-        if let built, template.state == .known(.ready) {
-            self.init(build: Self.card(built, .done, version: template.version, saying: saying))
-            return
+        let state = template.state
+        var card: BuildCardShows?
+        if let built, state == .known(.ready) {
+            card = Self.card(built, .done, version: template.version, saying: saying)
+        } else if let build = template.build, state == .known(.building) || state == .known(.failed) || build.reason != nil {
+            card = Self.card(build, state == .known(.building) ? .building : .failed, version: nil, saying: saying)
         }
-        if let build = template.build, [.known(.building), .known(.failed)].contains(template.state) {
-            self.init(build: Self.card(build, template.state == .known(.building) ? .building : .failed, version: nil, saying: saying))
-            return
+        let builtNow = card?.stage == .done
+        var notices: [EnvironmentFacts.Notice] = []
+        if let refused = saying.refused, card?.buildsAgain != true || refused.ask != .build {
+            notices.append(.init(.error, refused.words[0], line: refused.words.dropFirst().first))
+        } else if let refused = saying.refused {
+            card?.refusal = refused.words
         }
-        let rows = Self.rows(of: template, saying: saying)
-        switch template.state {
-        case .known(.unavailable): self.init(notice: .init(.info, EnvironmentWords.unavailable, line: EnvironmentWords.noComputer))
+        if let failed = template.failed { notices.append(Self.notice(of: failed, editing: template.editing, saying: saying)) }
+        if let ended = saying.ended { notices.append(ended) }
+        var rows = Self.rows(of: template, saying: saying), line: String?
+        switch state {
+        case .known(.unavailable):
+            notices.append(.init(.info, EnvironmentWords.unavailable, line: EnvironmentWords.noComputer))
+            rows = []
         case .known(.missing):
-            self.init(rows: [.init(EnvironmentWords.version, EnvironmentWords.noneYet)], line: EnvironmentWords.missing + (saying.builds ? "" : " " + EnvironmentWords.askToBuild))
-        case .known(.failed): self.init(notice: .init(.error, EnvironmentWords.buildFailed, line: saying.builds ? nil : WorkspacesModel.BuildCard.askABuilder), rows: rows)
+            rows = [.init(EnvironmentWords.version, EnvironmentWords.noneYet)]
+            line = EnvironmentWords.missing + (saying.builds ? "" : " " + EnvironmentWords.askToBuild)
+        case .known(.building): if card != nil { rows = [] }
+        case .known(.failed):
+            if card == nil { notices.append(.init(.error, EnvironmentWords.buildFailed, line: saying.builds ? nil : WorkspacesModel.BuildCard.askABuilder)) } else { rows = [] }
         default:
-            if template.stale {
-                let line = saying.builds ? EnvironmentWords.startsFrom(template.version ?? EnvironmentWords.noneYet) : EnvironmentWords.askToBuild
-                self.init(notice: .init(.warning, EnvironmentWords.stale, line: line), rows: rows)
-            } else if let editing = template.editing {
-                let you = editing.by == saying.me, name = saying.named(editing.by)
-                self.init(notice: .init(.info, EnvironmentWords.editing(name, you: you, since: saying.clock(editing.since)), line: you ? nil : EnvironmentWords.onlyEditor(name)), rows: rows)
-            } else {
-                self.init(rows: rows)
+            if builtNow { rows = [] }
+            if template.stale, !builtNow {
+                notices.append(.init(.warning, EnvironmentWords.stale, line: saying.builds ? EnvironmentWords.startsFrom(template.version ?? EnvironmentWords.noneYet) : EnvironmentWords.askToBuild))
             }
         }
+        if let editing = template.editing { notices.append(Self.notice(of: editing, version: template.version, saying: saying)) }
+        self.init(offer: Self.offer(template.editing, card: card, saying: saying), notices: notices, rows: rows, line: line, build: card)
+    }
+
+    /// The action at the section's head: the person's own edit being opened or taken over, in flight; else what they are offered,
+    /// in flight while it is asked: Build, but where the card offers it as Build Again, when the head offers Edit where they are
+    /// offered that too (a build that keeps failing may need the template edited); else Edit, Continue Editing or Take Over.
+    @MainActor
+    private static func offer(_ editing: ChannelEnvironment.Template.Editing?, card: BuildCardShows?, saying: EnvironmentSaying) -> EnvironmentFacts.Offer? {
+        let offers = saying.offers
+        if let editing, editing.by == saying.me {
+            if editing.phase == .known(.opening) { return .init(.edit, flying: true) }
+            if editing.phase == .known(.takingOver) { return .init(.takeOver, flying: true) }
+        }
+        if offers.build, card?.buildsAgain != true { return .init(.build, flying: saying.asking == .build) }
+        if offers.edit { return .init(.edit, flying: saying.asking == .edit) }
+        if offers.continueEditing { return .init(.continueEditing) }
+        if offers.takeOver { return .init(.takeOver, flying: saying.takesOver) }
+        return nil
+    }
+
+    /// The open edit, as its editor and anyone else are told it.
+    @MainActor
+    private static func notice(of editing: ChannelEnvironment.Template.Editing, version: String?, saying: EnvironmentSaying) -> EnvironmentFacts.Notice {
+        let you = editing.by == saying.me, name = saying.named(editing.by), since = saying.clock(editing.since)
+        let said = EnvironmentWords.editing(name, you: you, since: since)
+        let stopped = editing.leftAt == nil ? TemplateWords.notRunning : TemplateWords.leftAlone
+        guard you else {
+            switch editing.phase {
+            case .known(.stopped): return .init(.info, said + " " + stopped, line: TemplateWords.othersKept(name))
+            case let .known(phase):
+                let from = editing.from.map { $0 == saying.me ? TemplateWords.you : saying.named($0) }
+                return .init(.info, TemplateWords.other(name, phase, from: from) ?? said, line: saying.builds ? nil : EnvironmentWords.onlyEditor(name))
+            case .unknown: return .init(.info, said, line: saying.builds ? nil : EnvironmentWords.onlyEditor(name))
+            }
+        }
+        switch editing.phase {
+        case .known(.opening): return .init(.info, TemplateWords.openingForYou)
+        case .known(.stopped): return .init(.info, said + " " + stopped, line: TemplateWords.yoursKept)
+        case .known(.saving): return .init(.info, TemplateWords.savingYours, line: TemplateWords.untilSaved(version))
+        case .known(.discarding): return .init(.info, TemplateWords.discardingYours, line: TemplateWords.staysAt(version))
+        case .known(.takingOver): return .init(.info, TemplateWords.takingOverFrom(editing.from.map(saying.named)))
+        case .known(.open), .unknown: return .init(.info, said)
+        }
+    }
+
+    /// The last verb of an edit that did not succeed: the server's reason and what to do where it gives them to this reader, else
+    /// that it did not; and, of their own save or discard, that the edit stays open with their changes.
+    @MainActor
+    static func notice(of failed: ChannelEnvironment.Template.Failed, editing: ChannelEnvironment.Template.Editing?, saying: EnvironmentSaying) -> EnvironmentFacts.Notice {
+        let you = failed.by == saying.me
+        var verb: TemplateVerb?
+        if case let .known(known) = failed.verb { verb = known }
+        let kept = you && editing?.by == saying.me && (verb == .save || verb == .discard) ? TemplateWords.keptAndOpen : nil
+        let fix = Said.fix(failed.remedy ?? [], otherwise: nil)
+        let line = [fix, kept].compactMap(\.self).joined(separator: " ")
+        return .init(.error, failed.reason ?? TemplateWords.failed(verb, by: saying.named(failed.by), you: you), line: line.isEmpty ? nil : line)
     }
 
     /// A template's version, who saved it, when, and its note, each where it is known.
@@ -237,29 +361,32 @@ extension EnvironmentFacts.Template {
         ].compactMap(\.self)
     }
 
-    /// The build card for `build` at `stage`: the building one, the one done (saved as `version`), or the one that failed, with its
-    /// words for who may build it and anyone else; none offers Build Again yet.
+    /// The build card for `build` at `stage`: the building one, the one done (saved as `version`), or the one that failed, its
+    /// groups the server's (rule 21), with Build Again and what it keeps where the person is offered a build, in flight while it is
+    /// asked, and its words for anyone else. A build that could not begin (it ended at no step) says so with no bar and no groups.
     @MainActor
     private static func card(_ build: ChannelEnvironment.Template.Build, _ stage: BuildCardShows.Stage, version: String?, saying: EnvironmentSaying) -> BuildCardShows {
         let steps = max(build.steps, 1), step = stage == .done ? steps : min(max(build.step, 1), steps)
         let started = EnvironmentWords.started(by: build.by == saying.me ? "you" : saying.named(build.by), at: saying.clock(build.startedAt))
-        let groups = WorkspacesModel.BuildCard.marks(build.stepNames, at: stage == .done ? steps + 1 : step, failed: stage == .failed).map { BuildCardShows.Group($0.name, $0.mark) }
-        return switch stage {
+        let groups = WorkspacesModel.BuildCard.marks(groups: build.groups, of: steps, at: stage == .done ? steps + 1 : step, failed: stage == .failed).map { BuildCardShows.Group($0.name, $0.mark) }
+        switch stage {
         case .building:
-            BuildCardShows(
-                stage: .building, title: EnvironmentWords.building, started: started, startedAt: build.startedAt, done: Double(step) / Double(steps), at: "step \(step) of \(steps)",
-                groups: groups, foot: EnvironmentWords.keepsGoing
+            return BuildCardShows(
+                stage: .building, title: EnvironmentWords.building, started: started, startedAt: build.startedAt, done: Double(min(max(build.step, 0), steps)) / Double(steps),
+                at: "step \(step) of \(steps)", groups: groups, foot: EnvironmentWords.keepsGoing
             )
         case .done:
-            BuildCardShows(
+            return BuildCardShows(
                 stage: .done, title: EnvironmentWords.built, started: started + (version.map { " · saved as \($0)" } ?? ""), startedAt: build.startedAt,
                 endedAt: build.endedAt ?? build.startedAt, done: 1, at: "step \(steps) of \(steps)", groups: groups, foot: version.map(EnvironmentWords.newThreadsStart)
             )
         case .failed, .unstarted:
-            BuildCardShows(
-                stage: .failed, title: EnvironmentWords.buildFailed, started: started, startedAt: build.startedAt, endedAt: build.endedAt ?? build.startedAt,
-                done: Double(step) / Double(steps), at: "stopped at step \(step) of \(steps)", groups: groups,
-                reason: WorkspacesModel.BuildCard.reason(build.reason, remedy: build.remedy), foot: saying.builds ? nil : WorkspacesModel.BuildCard.askABuilder
+            let again = saying.offers.build, began = build.step > 0
+            return BuildCardShows(
+                stage: .failed, title: began ? EnvironmentWords.buildFailed : TemplateWords.didNotStart, started: started, startedAt: build.startedAt,
+                endedAt: build.endedAt ?? build.startedAt, done: began ? Double(step) / Double(steps) : 0, at: began ? "stopped at step \(step) of \(steps)" : nil,
+                groups: began ? groups : [], reason: WorkspacesModel.BuildCard.reason(build.reason, remedy: build.remedy), buildsAgain: again, asking: saying.asking == .build,
+                foot: again ? (began ? WorkspacesModel.BuildCard.picksUp(at: step, of: steps) : nil) : saying.builds ? nil : WorkspacesModel.BuildCard.askABuilder
             )
         }
     }

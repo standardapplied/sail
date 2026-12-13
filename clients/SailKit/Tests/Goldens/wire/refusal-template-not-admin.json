@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000038/environment/template:build"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "forbidden",
+        "field_errors": [],
+        "message": "Only an admin who is a member of this channel builds and edits its template."
+      },
+      "schema_version": 1
+    },
+    "status": 403
+  }
+}

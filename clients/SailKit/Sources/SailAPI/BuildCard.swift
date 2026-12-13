@@ -118,7 +118,7 @@ extension WorkspacesModel {
         /// What Build Again keeps of a build stopped at `step` of `steps`: the server resumes at the
         /// step that did not finish, unless every step before the last had (a failure at the last
         /// step), when it runs them all again (`TemplateBuild.tracker`).
-        static func picksUp(at step: Int, of steps: Int) -> String {
+        public static func picksUp(at step: Int, of steps: Int) -> String {
             switch step {
             case 1, steps: "Build Again runs every step again."
             case 2: "Build Again picks up at step 2; the step before it is kept."
@@ -142,7 +142,26 @@ extension WorkspacesModel {
                     spans[spans.count - 1].last = index + 1
                 }
             }
-            return spans.indices.map { index -> Group in
+            return marks(spans, at: step, failed: failed)
+        }
+
+        /// The groups of a channel's template's build as the server tells them (`groups`, each from its first step to the step
+        /// before the next one's, the last to `steps`), in the kit's words, marked as ``marks(_:at:failed:)`` marks its own: a
+        /// group this app does not know is part of the one before it.
+        public static func marks(groups: [ChannelEnvironment.Template.Build.Group], of steps: Int, at step: Int, failed: Bool) -> [Group] {
+            var spans: [(name: String, last: Int)] = []
+            for group in groups {
+                guard case let .known(name) = group.name else { continue }
+                if !spans.isEmpty { spans[spans.count - 1].last = group.firstStep - 1 }
+                spans.append((name.words, steps))
+            }
+            return marks(spans, at: step, failed: failed)
+        }
+
+        /// Each of `spans`, which runs from the step after the one before it to its `last`, done, running (failed, when `failed`)
+        /// or to come by the step `step` the build is on.
+        private static func marks(_ spans: [(name: String, last: Int)], at step: Int, failed: Bool) -> [Group] {
+            spans.indices.map { index -> Group in
                 let first = index == 0 ? 1 : spans[index - 1].last + 1, last = spans[index].last
                 let mark: Mark = last < step ? .done : first > step ? .coming : failed ? .failed : .running
                 return Group(name: spans[index].name, mark: mark)

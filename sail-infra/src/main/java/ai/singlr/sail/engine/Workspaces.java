@@ -75,6 +75,7 @@ public final class Workspaces {
           WorkspaceTemplate.LAST_KEY,
           TemplateEdit.EDITING_BY_KEY,
           TemplateEdit.EDITING_SINCE_KEY,
+          OpenEdit.EDITORS_KEY,
           TemplateEdit.SAVED_BY_KEY,
           TemplateEdit.SAVED_AT_KEY,
           TemplateEdit.NOTE_KEY,

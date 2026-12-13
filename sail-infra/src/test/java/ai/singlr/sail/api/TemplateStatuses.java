@@ -33,7 +33,9 @@ final class TemplateStatuses {
         Optional.empty(),
         Optional.of(new TemplateEdit.Saved(savedBy, at, "Added the toolchain.")),
         false,
-        false);
+        false,
+        false,
+        true);
   }
 
   /** No version yet, a build of {@code by}'s at step {@code step}. */
@@ -47,7 +49,9 @@ final class TemplateStatuses {
         Optional.empty(),
         Optional.empty(),
         false,
-        false);
+        false,
+        true,
+        true);
   }
 
   /**
@@ -68,7 +72,49 @@ final class TemplateStatuses {
         Optional.empty(),
         Optional.empty(),
         false,
-        false);
+        false,
+        false,
+        true);
+  }
+
+  /**
+   * {@code definition}'s template as a box holds it: version {@code version} current (null for
+   * none), its last build, the engine's mark of an open edit, the hand-saved facts and whether its
+   * instance runs, and whether the box has its instance at all ({@code present}). Its state is as
+   * the build service reads it: building while its build runs, else ready with a version, else
+   * failed after a build that built none, else missing.
+   */
+  static TemplateBuildService.Status held(
+      ProjectDefinition definition,
+      String version,
+      Optional<TemplateRecord> build,
+      Optional<TemplateEdit.Editing> editing,
+      Optional<TemplateEdit.Saved> saved,
+      boolean running,
+      boolean present) {
+    TemplateBuildService.State state;
+    if (build.filter(TemplateRecord::running).isPresent()) {
+      state = TemplateBuildService.State.BUILDING;
+    } else if (version != null) {
+      state = TemplateBuildService.State.READY;
+    } else {
+      state =
+          build.filter(last -> last.outcome() != TemplateRecord.Outcome.BUILT).isPresent()
+              ? TemplateBuildService.State.FAILED
+              : TemplateBuildService.State.MISSING;
+    }
+    return new TemplateBuildService.Status(
+        definition.name(),
+        state,
+        Optional.ofNullable(version).map(current -> current(definition, current)),
+        false,
+        build,
+        editing,
+        version == null ? Optional.empty() : saved,
+        false,
+        false,
+        running,
+        present);
   }
 
   private static WorkspaceTemplate.Template current(ProjectDefinition definition, String version) {

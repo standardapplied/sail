@@ -69,12 +69,11 @@ import Testing
     /// up; who it says may set it up is offered Set Up. Their `whoami` decides neither.
     @Test func whoMayNotChangeItIsOfferedNothing() async throws {
         let viewer = try Bench()
-        viewer.view.environment.capabilities = [.known(.read), .known(.write)]
-        try await Self.onTheEnvironment(viewer, may: ["change": false, "set_up": false])
+        try await Self.onTheEnvironment(viewer, may: ["change": false, "set_up": false, "template": false])
         let seen = try Self.facts(viewer)
         #expect(!seen.changes)
         let bare = try Bench()
-        try await Self.onTheEnvironment(bare, may: ["change": false, "set_up": false], "environment-not-set-up")
+        try await Self.onTheEnvironment(bare, may: ["change": false, "set_up": false, "template": false], "environment-not-set-up")
         #expect(bare.view.environment.shows == .notSetUp(setsUp: false) && bare.view.environment.page.state?.isHidden == false)
         let setter = try Bench()
         try await Self.onTheEnvironment(setter, "environment-not-set-up")
@@ -117,7 +116,7 @@ import Testing
         stream.write(try Wire.frame("environment-changed", id: 6) { $0["channel_id"] = Wire.channel })
         await bench.until { (try? Self.facts(bench))?.repositories.count == 2 }
         let template = try Self.facts(bench).template
-        #expect(template.notice == .init(.warning, "Repositories changed: build the template to include them.", line: "Ask an admin to build it."))
+        #expect(template.notices == [.init(.warning, "Repositories changed: build the template to include them.", line: "Ask an admin to build it.")])
         stream.write(try Wire.frame("environment-changed-building", id: 7) { $0["channel_id"] = Wire.channel })
         await bench.until { (try? Self.facts(bench))?.template.build != nil }
         let build = try #require(try Self.facts(bench).template.build)

@@ -72,19 +72,19 @@ class TemplateEditTest {
         .formatted(status, extraConfig);
   }
 
-  private static String current(String status, String version, String extra) {
+  static String current(String status, String version, String extra) {
     return template(
         status,
         ", \"user.sail.template.current\": \"%s\", \"user.sail.template.inputs\": \"%s\"%s"
             .formatted(version, inputs(), extra));
   }
 
-  private static String editingConfig(String by, Instant since, String extra) {
+  static String editingConfig(String by, Instant since, String extra) {
     return ", \"user.sail.template.editing.by\": \"%s\", \"user.sail.template.editing.since\": \"%s\"%s"
         .formatted(by, since, extra);
   }
 
-  private static String snapshots(String... names) {
+  static String snapshots(String... names) {
     return "["
         + String.join(
             ",",
@@ -94,7 +94,7 @@ class TemplateEditTest {
         + "]";
   }
 
-  private static ScriptedShellExecutor incus(String instances, String snaps) {
+  static ScriptedShellExecutor incus(String instances, String snaps) {
     return new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
         .onOk("incus storage list --format json", ZFS)
         .onOk("incus list --format json", instances)
@@ -181,12 +181,21 @@ class TemplateEditTest {
 
     assertEquals(new TemplateEdit.Opened(new TemplateEdit.Editing("uday", AT), true), entered);
     assertEquals(
-        List.of(),
+        caller.equals("uday")
+            ? List.of()
+            : List.of(
+                List.of(
+                    "incus",
+                    "config",
+                    "set",
+                    "acme--tmpl",
+                    "user.sail.template.editing.editors=uday,dana")),
         shell.arguments().stream()
             .filter(a -> a.getFirst().equals("incus"))
             .filter(a -> List.of("start", "stop", "exec", "config").contains(a.get(1)))
             .toList(),
-        "a running template is entered as it is, its mark unwritten and nothing run in it");
+        "a running template is entered as it is, its mark unwritten and nothing run in it:"
+            + " another who enters it is listed among its editors, and that is all");
   }
 
   @Test
@@ -198,7 +207,14 @@ class TemplateEditTest {
 
     assertEquals(new TemplateEdit.Opened(new TemplateEdit.Editing("uday", AT), true), entered);
     assertEquals(
-        List.of(List.of("incus", "start", "acme--tmpl")),
+        List.of(
+            List.of(
+                "incus",
+                "config",
+                "set",
+                "acme--tmpl",
+                "user.sail.template.editing.editors=uday,dana"),
+            List.of("incus", "start", "acme--tmpl")),
         shell.arguments().stream()
             .filter(a -> a.getFirst().equals("incus"))
             .filter(a -> List.of("start", "stop", "exec", "config").contains(a.get(1)))
@@ -218,7 +234,8 @@ class TemplateEditTest {
     var mark =
         calls.indexOf(
             "incus config set acme--tmpl user.sail.template.editing.by=dana"
-                + " user.sail.template.editing.since=2026-11-17T09:00:00Z");
+                + " user.sail.template.editing.since=2026-11-17T09:00:00Z"
+                + " user.sail.template.editing.editors=dana");
     assertTrue(start >= 0 && start < mark, String.valueOf(calls));
     assertFalse(calls.stream().anyMatch(c -> c.contains("git-credentials")));
     assertFalse(calls.stream().anyMatch(c -> c.contains("authorized_keys")));
@@ -238,7 +255,8 @@ class TemplateEditTest {
             .invocations()
             .contains(
                 "incus config set acme--tmpl user.sail.template.editing.by=dana"
-                    + " user.sail.template.editing.since=2026-11-17T09:00:00Z"));
+                    + " user.sail.template.editing.since=2026-11-17T09:00:00Z"
+                    + " user.sail.template.editing.editors=dana"));
   }
 
   @Test
@@ -337,18 +355,22 @@ class TemplateEditTest {
                     "user.sail.template.editing.by=",
                     "user.sail.template.editing.since="));
     var snapshot = calls.indexOf("incus snapshot create acme--tmpl v4");
+    var forgotten =
+        calls.indexOf("incus config set acme--tmpl user.sail.template.editing.editors=");
     assertTrue(
         0 <= settled
             && settled < strip
             && strip < held
             && held < stop
             && stop < keyWrite
-            && keyWrite < snapshot,
+            && keyWrite < snapshot
+            && snapshot < forgotten,
         String.join("\n", calls));
     assertEquals(
-        1L,
+        2L,
         calls.stream().filter(c -> c.startsWith("incus config set")).count(),
-        "one key write, before the snapshot, which so carries no edit mark");
+        "one key write before the snapshot, which so carries no edit mark, and the editors"
+            + " forgotten after it, so a save cut between the two is still every editor's");
     assertTrue(
         shell.inputs().contains("ghp_dana\nghp_uday\n"),
         "searched for both saver and opener tokens: " + shell.inputs());
@@ -447,7 +469,8 @@ class TemplateEditTest {
                     "user.sail.template.saved.at=2026-11-16T10:00:00Z",
                     "user.sail.template.note=earlier change",
                     "user.sail.template.editing.by=dana",
-                    "user.sail.template.editing.since=2026-11-17T09:00:00Z")),
+                    "user.sail.template.editing.since=2026-11-17T09:00:00Z",
+                    "user.sail.template.editing.editors=")),
         String.join("\n", shell.invocations()));
     assertFalse(
         shell.arguments().getLast().stream()
@@ -523,7 +546,8 @@ class TemplateEditTest {
     var clear =
         calls.indexOf(
             "incus config set acme--tmpl user.sail.template.unproven="
-                + " user.sail.template.editing.by= user.sail.template.editing.since=");
+                + " user.sail.template.editing.by= user.sail.template.editing.since="
+                + " user.sail.template.editing.editors=");
     assertTrue(0 <= stop && stop < restore && restore < clear, String.join("\n", calls));
   }
 
@@ -717,7 +741,8 @@ class TemplateEditTest {
                     "user.sail.template.saved.at=",
                     "user.sail.template.note=",
                     "user.sail.template.editing.by=dana",
-                    "user.sail.template.editing.since=2026-11-17T09:00:00Z")),
+                    "user.sail.template.editing.since=2026-11-17T09:00:00Z",
+                    "user.sail.template.editing.editors=")),
         String.join("\n", shell.invocations()));
   }
 

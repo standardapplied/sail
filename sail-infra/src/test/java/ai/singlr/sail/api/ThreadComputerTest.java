@@ -104,7 +104,7 @@ class ThreadComputerTest {
         "made once, as its owner");
     assertEquals(
         new ThreadStore.Computer(
-            "acme", name, ComputerStore.State.RUNNING, "v1", DateTimeUtils.now(), false),
+            "acme", name, ComputerStore.State.RUNNING, "v1", DateTimeUtils.now(), false, null),
         bench
             .stores
             .threads()

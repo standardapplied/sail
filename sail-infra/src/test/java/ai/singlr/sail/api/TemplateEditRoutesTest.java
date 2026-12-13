@@ -24,6 +24,7 @@ import ai.singlr.sail.store.HeldProjects;
 import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
+import ai.singlr.sail.store.TemplateEdits;
 import ai.singlr.sail.store.TokenStore;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
@@ -99,14 +100,21 @@ class TemplateEditRoutesTest {
   }
 
   private static ScriptedShellExecutor editingIncus() {
+    return editingIncus("uday");
+  }
+
+  /** Acme's template running with uday's edit open, its editors {@code editors}. */
+  private static ScriptedShellExecutor editingIncus(String editors) {
     var template =
         """
         {"name": "acme--tmpl", "status": "Running", "type": "container",
          "config": {"user.sail.template.of": "acme", "user.sail.template.current": "v1",
                     "user.sail.template.inputs": "in",
                     "user.sail.template.editing.by": "uday",
-                    "user.sail.template.editing.since": "2026-11-17T09:00:00Z"},
-         "expanded_devices": {"root": {"path": "/", "pool": "tank", "type": "disk"}}}""";
+                    "user.sail.template.editing.since": "2026-11-17T09:00:00Z",
+                    "user.sail.template.editing.editors": "%s"},
+         "expanded_devices": {"root": {"path": "/", "pool": "tank", "type": "disk"}}}"""
+            .formatted(editors);
     return new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
         .onOk("incus storage list --format json", TestWorkspaces.POOL)
         .onOk("incus snapshot list acme--tmpl --format json", TestWorkspaces.V1)
@@ -203,12 +211,19 @@ class TemplateEditRoutesTest {
         assertEquals(
             Map.of("by", "uday", "since", "2026-11-17T09:00:00Z"), entered.body().get("editing"));
         assertEquals(
-            List.of(),
+            List.of(
+                List.of(
+                    "incus",
+                    "config",
+                    "set",
+                    "acme--tmpl",
+                    "user.sail.template.editing.editors=uday,ada")),
             saveIncus.arguments().stream()
                 .filter(a -> a.getFirst().equals("incus"))
                 .filter(a -> List.of("start", "stop", "exec", "config").contains(a.get(1)))
                 .toList(),
-            "ada is put back in uday's edit: nothing started, marked or run in the template");
+            "ada is put back in uday's edit, listed among its editors: nothing started, marked"
+                + " anew or run in the template");
         assertEquals(
             "forbidden_admin_only",
             ask(saveServer, sam, "/v1/projects/acme/template:edit", "").code(),
@@ -226,6 +241,129 @@ class TemplateEditRoutesTest {
         assertTrue(saveIncus.invocations().contains("incus snapshot restore acme--tmpl v1"));
       } finally {
         saveServer.stop(0);
+      }
+    }
+  }
+
+  /**
+   * One editor at a time on these routes too (V5 rule 17): while the server holds an edit of the
+   * project's template for someone else, opened or adopted in the channel whose Environment the
+   * project is, another admin neither enters, saves nor discards it here, and is pointed to the
+   * channel's Take Over. Its editor still does all three; so does anyone once no edit is held.
+   */
+  @Test
+  void whileTheServerHoldsSomeoneElsesEditAnotherAdminIsRefusedAndPointedToTheChannel()
+      throws Exception {
+    try (var db = Sqlite.open(tempDir.resolve("held.db"))) {
+      new SchemaManager(db).migrate();
+      HeldProjects.hold(db, "acme");
+      var fdes = new FdeStore(db);
+      var tokens = new TokenStore(db);
+      var udayId = Acting.system(() -> fdes.add("uday", "Uday", "uday@x", "admin").id());
+      var ada =
+          Acting.system(
+              () -> {
+                new ProjectStore(db).upsert(ACME);
+                return tokens
+                    .create("ada", "admin", fdes.add("ada", "Ada", "ada@x", "admin").id(), null)
+                    .token();
+              });
+      var uday = Acting.system(() -> tokens.create("uday", "admin", udayId, null).token());
+      var stores = MessagingRouter.Stores.open(db);
+      var channel = stores.channels().createChannel(udayId, "c-acme", "acme").value().id();
+      stores.environments().link(channel, "acme");
+      var edits = new TemplateEdits(db);
+      edits.adopted(channel, udayId, new TemplateEdits.Mark("uday", AT));
+      var incus = editingIncus();
+      var server = serve(db, incus, new SyncConfig(SyncConfig.ROLE_MAIN, null, "ada", "main"));
+      try {
+        for (var route :
+            List.of(
+                Map.entry("/v1/projects/acme/template:edit", ""),
+                Map.entry("/v1/projects/acme/template:save", "{\"note\": \"added jq\"}"),
+                Map.entry("/v1/projects/acme/template:discard", ""))) {
+          var refused = ask(server, ada, route.getKey(), route.getValue());
+          assertEquals(
+              List.of(
+                  409,
+                  "conflict",
+                  "Someone else is editing this template from its channel: take the edit over in"
+                      + " the channel's Environment."),
+              List.of(refused.status(), refused.code(), refused.message()),
+              route.getKey());
+        }
+        assertEquals(
+            List.of(),
+            incus.arguments().stream()
+                .filter(a -> a.getFirst().equals("incus"))
+                .filter(
+                    a -> List.of("start", "stop", "exec", "config", "snapshot").contains(a.get(1)))
+                .filter(a -> !a.subList(1, 3).equals(List.of("snapshot", "list")))
+                .toList(),
+            "nothing was entered, saved or discarded");
+
+        var own = ask(server, uday, "/v1/projects/acme/template:edit", "");
+        assertEquals(
+            List.of(200, true),
+            List.of(own.status(), own.body().get("already_open")),
+            "its editor enters it");
+
+        assertTrue(edits.closed(channel, TemplateEdits.Phase.OPEN));
+        edits.adopted(channel, null, new TemplateEdits.Mark("ghost", AT));
+        var nobodys = ask(server, ada, "/v1/projects/acme/template:discard", "");
+        assertEquals(
+            List.of(409, TemplateEditDoor.SOMEONE_ELSE),
+            List.of(nobodys.status(), nobodys.message()),
+            "an edit the server holds of someone the roster does not hold is no admin's here");
+
+        assertTrue(edits.closed(channel, TemplateEdits.Phase.OPEN));
+        var free = ask(server, ada, "/v1/projects/acme/template:discard", "");
+        assertEquals(200, free.status(), "with no edit held here, the route does what it did");
+        assertTrue(incus.invocations().contains("incus snapshot restore acme--tmpl v1"));
+      } finally {
+        server.stop(0);
+      }
+    }
+  }
+
+  /**
+   * A save is fail-closed on whom it searches for: one of the edit's editors the roster no longer
+   * holds has no tokens Sail can name, so the save is refused in words and nothing is changed; the
+   * edit stays open, to discard.
+   */
+  @Test
+  void aSaveWhoseEditorTheRosterNoLongerHoldsIsRefusedAndChangesNothing() throws Exception {
+    try (var db = Sqlite.open(tempDir.resolve("gone.db"))) {
+      new SchemaManager(db).migrate();
+      HeldProjects.hold(db, "acme");
+      var fdes = new FdeStore(db);
+      var uday =
+          Acting.system(
+              () -> {
+                new ProjectStore(db).upsert(ACME);
+                var id = fdes.add("uday", "Uday", "uday@x", "admin").id();
+                fdes.logins().storeGit(id, "github.com", "ghp_uday_token_00002");
+                return new TokenStore(db).create("uday", "admin", id, null).token();
+              });
+      var incus = editingIncus("uday,erin");
+      var server = serve(db, incus, new SyncConfig(SyncConfig.ROLE_MAIN, null, "uday", "main"));
+      try {
+        var refused =
+            ask(server, uday, "/v1/projects/acme/template:save", "{\"note\": \"added jq\"}");
+
+        assertEquals(
+            List.of(409, "erin" + TemplateTokens.GONE),
+            List.of(refused.status(), refused.message()),
+            refused.toString());
+        assertEquals(
+            List.of(),
+            incus.arguments().stream()
+                .filter(a -> a.getFirst().equals("incus"))
+                .filter(a -> List.of("start", "stop", "exec", "config").contains(a.get(1)))
+                .toList(),
+            "nothing was started, searched or written");
+      } finally {
+        server.stop(0);
       }
     }
   }
@@ -295,7 +433,9 @@ class TemplateEditRoutesTest {
                     Optional.empty(),
                     Optional.empty(),
                     false,
-                    false))
+                    false,
+                    false,
+                    true))
             .toMap();
     assertEquals(
         Map.of(
@@ -326,7 +466,9 @@ class TemplateEditRoutesTest {
                     Optional.of(new TemplateEdit.Editing("dana", AT)),
                     Optional.of(new TemplateEdit.Saved("uday", SAVED_AT, "installed jq")),
                     false,
-                    false))
+                    false,
+                    true,
+                    true))
             .toMap();
     assertEquals("uday", enriched.get("saved_by"));
     assertEquals("2026-11-17T09:15:00Z", enriched.get("saved_at"));

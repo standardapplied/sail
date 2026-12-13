@@ -12,7 +12,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -265,11 +265,20 @@ public final class BoxInstances {
    * live member's process, or by hand), read in one {@code incus operation list}.
    */
   public Set<String> inUse() throws IOException, InterruptedException, TimeoutException {
+    return operations().keySet();
+  }
+
+  /**
+   * How many running Incus operations name each instance now, read in one {@code incus operation
+   * list}: an instance nothing acts in is not among them.
+   */
+  public Map<String, Integer> operations()
+      throws IOException, InterruptedException, TimeoutException {
     var result = shell.exec(List.of("incus", "operation", "list", "--format", "json"));
     if (!result.ok()) {
       throw new IOException("incus operation list failed: " + result.stderr());
     }
-    var names = new HashSet<String>();
+    var counts = new HashMap<String, Integer>();
     for (var operation : YamlUtil.parseList(result.stdout())) {
       if (!"Running".equals(operation.get("status"))
           || !(operation.get("resources") instanceof Map<?, ?> resources)
@@ -278,10 +287,10 @@ public final class BoxInstances {
       }
       for (var url : instances) {
         var path = String.valueOf(url).replaceFirst("\\?.*$", "");
-        names.add(path.substring(path.lastIndexOf('/') + 1));
+        counts.merge(path.substring(path.lastIndexOf('/') + 1), 1, Integer::sum);
       }
     }
-    return names;
+    return counts;
   }
 
   /** The instance named {@code name}, when Incus has one. */
