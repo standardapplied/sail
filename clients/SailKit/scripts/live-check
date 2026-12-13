@@ -2,7 +2,7 @@
 # live-check SAIL: the live check of the app's SessionStore against a real `sail` server, run INSIDE
 # a throwaway macOS VM (a tart clone), never on a person's Mac. It starts the server SAIL (a darwin
 # `sail` binary) on 127.0.0.1 with a data directory of its own, adds three people (Ada, Bob and
-# Carol) to its roster and mints API tokens for them with the server's own CLI, makes the channel the
+# Carol, and Dan, scoped to no project) to its roster and mints API tokens for them with the server's own CLI, makes the channel the
 # scripted walk starts from over HTTP, and runs `swift test --filter SessionLiveTests` (or the filter
 # SAIL_LIVE_FILTER names) in this package with what the suite reads in its environment. The server is
 # stopped and its directory removed on every way out. No token is printed: each stands only in the
@@ -89,18 +89,21 @@ for person in ada:Ada bob:Bob carol:Carol; do
   "$sail" fde add "${person%%:*}" --name "${person#*:}" > /dev/null
   for device in store direct view; do mint "${person%%:*}-$device" "${person%%:*}"; done
 done
+"$sail" fde add dan --name Dan --scoped > /dev/null
+mint dan-view dan
 bob=$(api bob-view GET /v1/me | plutil -extract person.id raw -)
 channel=$(api ada-direct POST /v1/channels '{"client_id":"live-walk","name":"walk"}' | plutil -extract id raw -)
 api ada-direct POST "/v1/channels/$channel/members" "{\"id\":\"$bob\"}" > /dev/null
-echo "live-check: Ada, Bob and Carol are on the roster with three tokens each; Ada made the channel walk ($channel) and added Bob"
+echo "live-check: Ada, Bob and Carol are on the roster with three tokens each, Dan scoped to no project with one; Ada made the channel walk ($channel) and added Bob"
 
 export SAIL_LIVE_URL=http://127.0.0.1:$port SAIL_LIVE_CHANNEL=$channel
 SAIL_LIVE_TOKEN_A=$(< "$data/ada-store") SAIL_LIVE_TOKEN_B=$(< "$data/bob-store")
 SAIL_LIVE_TOKEN_A_DIRECT=$(< "$data/ada-direct") SAIL_LIVE_TOKEN_B_DIRECT=$(< "$data/bob-direct")
 SAIL_LIVE_TOKEN_A_VIEW=$(< "$data/ada-view") SAIL_LIVE_TOKEN_B_VIEW=$(< "$data/bob-view")
 SAIL_LIVE_TOKEN_C=$(< "$data/carol-direct") SAIL_LIVE_TOKEN_C_VIEW=$(< "$data/carol-view")
+SAIL_LIVE_TOKEN_D_VIEW=$(< "$data/dan-view")
 export SAIL_LIVE_TOKEN_A SAIL_LIVE_TOKEN_B SAIL_LIVE_TOKEN_A_DIRECT SAIL_LIVE_TOKEN_B_DIRECT SAIL_LIVE_TOKEN_A_VIEW SAIL_LIVE_TOKEN_B_VIEW
-export SAIL_LIVE_TOKEN_C SAIL_LIVE_TOKEN_C_VIEW
+export SAIL_LIVE_TOKEN_C SAIL_LIVE_TOKEN_C_VIEW SAIL_LIVE_TOKEN_D_VIEW
 status=0
 SWIFT_BACKTRACE=enable=yes,interactive=no swift test -j 5 --filter "$filter" || status=$?
 if grep -qE 'ERROR|Exception' "$data/server.log"; then

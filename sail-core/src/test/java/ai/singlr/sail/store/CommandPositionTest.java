@@ -70,6 +70,7 @@ class CommandPositionTest {
   @Test
   void everyCommandAnswersThePositionItsOwnWritesLeftAndTheCurrentOneWhenItWroteNothing() {
     var channel = channels.createChannel(ada, "c-setup", "app").value().id();
+    EnvironmentStoreTest.link(db, channel, "app");
     var open = thread(channel, "t-open", ThreadStore.Visibility.CHANNEL);
     var secret = thread(channel, "t-secret", ThreadStore.Visibility.RESTRICTED);
     threadMessages.postMessage(
@@ -109,6 +110,7 @@ class CommandPositionTest {
   @Test
   void aPostSentAgainAnswersTheEventOfTheFirstPostAndThePositionAsItStands() {
     var channel = channels.createChannel(ada, "c-setup", "app").value().id();
+    EnvironmentStoreTest.link(db, channel, "app");
     var open = thread(channel, "t-open", ThreadStore.Visibility.CHANNEL);
     own.clear();
 

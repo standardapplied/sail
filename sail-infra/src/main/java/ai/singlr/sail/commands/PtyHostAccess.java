@@ -78,6 +78,13 @@ final class PtyHostAccess implements PtyIdentity.Resolver, PtyIdentity.Holders, 
   }
 
   @Override
+  public void project(String project, String workspace, PtyIdentity.Person who) throws IOException {
+    try (var opened = operations.get()) {
+      opened.pty().admitProject(project, workspace, who);
+    }
+  }
+
+  @Override
   public void instance(String project) throws IOException {
     try (var opened = operations.get()) {
       opened.pty().admitInstance(project);

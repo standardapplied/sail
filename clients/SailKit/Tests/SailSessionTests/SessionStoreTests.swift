@@ -58,6 +58,11 @@ import Testing
             })
             await bench.until { bench.store.thread != nil }
         }
+        if data["type"] as? String == "environment.changed" {
+            bench.store.open(environment: channel)
+            await bench.desk.asked.next()?.answer(try Wire.answer("environment", seq: 0) { $0["tag"] = "read" })
+            await bench.until { bench.store.environment?.isRead == true }
+        }
         let before = Seen(bench.store)
         let ignored: Set<String> = ["stream-hello", "stream-live", "stream-words"]
         opened.write(try Wire.frame(String(name.dropFirst(Goldens.streamFramePrefix.count))))
@@ -349,6 +354,7 @@ struct Seen: Equatable {
     let thread: ChannelThread?
     let messages: [ChannelMessage]
     let spoken: SessionStore.Spoken?
+    let environment: HeldEnvironment?
 
     @MainActor
     init(_ store: SessionStore) {
@@ -358,6 +364,7 @@ struct Seen: Equatable {
         thread = store.thread
         messages = store.messages
         spoken = store.spoken
+        environment = store.environment
     }
 }
 

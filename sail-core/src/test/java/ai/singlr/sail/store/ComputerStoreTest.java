@@ -56,6 +56,7 @@ class ComputerStoreTest {
     ada = fdes.add("ada", "Ada", "ada@example.com", "member").id();
     bob = fdes.add("bob", "Bob", "bob@example.com", "member").id();
     channelId = channels.createChannel(ada, "ch-1", "app").value().id();
+    new EnvironmentStore(db, log, InstantSource.fixed(AT)).link(channelId, "app");
     channels.addMember(ada, channelId, bob);
   }
 
@@ -159,7 +160,7 @@ class ComputerStoreTest {
     var owned = computers.owned(ada, thread, "No.").value();
     assertEquals("no pool", owned.reason());
     assertEquals(ComputerStore.State.FAILED, owned.computer().state());
-    assertEquals("app", owned.channelName());
+    assertEquals("app", owned.project());
     assertEquals(ada, owned.ownerId());
 
     var again = computers.begin(ada, thread, List.of("t-00000001"), 4, true).value();

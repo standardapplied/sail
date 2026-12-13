@@ -1,0 +1,225 @@
+import Foundation
+import SailAPI
+import SailKitTestSupport
+@testable import SailSession
+import Testing
+
+private let environed = "00000000-0000-7000-8000-000000000038"
+private let path = "/v1/channels/\(environed)/environment"
+private let bigger = EnvironmentChange(computer: .init(cpu: 8, memory: "16GB", disk: "100GB"))
+
+/// The recorded `environment.changed` frame, its Environment told with `tag`.
+private func retag(_ frame: inout [String: Any], _ tag: String) {
+    var object = frame["object"] as? [String: Any] ?? [:]
+    object["tag"] = tag
+    frame["object"] = object
+}
+
+/// A channel's Environment (WIRE.md section 4): held only while a screen shows it, kept true by `environment.changed` under the store's
+/// rules and read again after a break; a change of it is sent over its tag, and is changed (its answer placed, which an older event
+/// does not undo), refused in the server's words, not confirmed, or stale with theirs read again.
+@MainActor
+@Suite(.timeLimit(.minutes(1))) struct SessionEnvironmentTests {
+    /// The store launched with the Environment open, read at `seq`.
+    private func opened(seq: Int = 12) async throws -> (Bench, StreamDesk.Opened) {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.open(environment: environed)
+        #expect(bench.store.environment?.isRead == false && bench.store.environment?.environment == nil)
+        try await bench.asked("GET \(path)").answer(try Wire.answer("environment", seq: seq))
+        await bench.until { bench.store.environment?.isRead == true }
+        return (bench, stream)
+    }
+
+    private func held(_ bench: Bench) -> ChannelEnvironment? {
+        bench.store.environment?.environment
+    }
+
+    @Test func itIsReadWhileItShowsKeptTrueByItsEventsOnceAndLetGo() async throws {
+        let (bench, stream) = try await opened()
+        #expect(held(bench)?.tag == "9774e4831b84" && bench.store.environment?.at == Cursor(12))
+        bench.store.open(environment: environed)
+        #expect(bench.desk.asked.count == 0, "held: opening it again asks nothing")
+        stream.write(try Wire.frame("environment-changed", id: 12))
+        stream.write(try Wire.frame("environment-changed", id: 13) { $0["channel_id"] = elsewhere })
+        await bench.until { bench.store.cursor == Cursor(13) }
+        #expect(held(bench)?.tag == "9774e4831b84", "an event at its cursor, or of another channel, is not applied")
+        stream.write(try Wire.frame("environment-changed", id: 14))
+        await bench.until { held(bench)?.tag == "de3de696850a" }
+        #expect(held(bench)?.repositories.map(\.path) == ["app", "web"] && held(bench)?.template?.stale == true)
+        bench.store.closeEnvironment()
+        #expect(bench.store.environment == nil)
+        stream.write(try Wire.frame("environment-changed", id: 15))
+        await bench.until { bench.store.cursor == Cursor(15) }
+        #expect(bench.store.environment == nil && bench.desk.asked.count == 0)
+    }
+
+    /// An event says nothing of its reader: what they may do and which of their own workspaces kept their old size stay as last read.
+    /// One that tells a new size being applied, or another count of workspaces that kept their old size, has the Environment read
+    /// again for the reader's own; one that tells neither asks nothing.
+    @Test func anEventKeepsTheReadersOwnAndReadsAgainWhenTheSizesCountMoves() async throws {
+        let (bench, stream) = try await opened()
+        #expect(held(bench)?.may == .init(change: true, setUp: false))
+        stream.write(try Wire.frame("environment-changed", id: 13))
+        await bench.until { held(bench)?.tag == "de3de696850a" }
+        #expect(held(bench)?.may == .init(change: true, setUp: false) && bench.desk.asked.count == 0)
+        let applying: [String: Any] = ["cpu": 8, "memory": "16GB", "disk": "100GB", "pending": true, "kept_old_size": 2]
+        stream.write(try Wire.frame("environment-changed", id: 14) { frame in
+            var object = frame["object"] as? [String: Any] ?? [:]
+            object["computer"] = applying
+            frame["object"] = object
+        })
+        try await bench.asked("GET \(path)").answer(try Wire.answer("environment", seq: 14) { body in
+            var computer = applying
+            computer["failed"] = [["workspace": "t-1a2b3c4d", "reason": "The workspace is stopped."]]
+            body["computer"] = computer
+        })
+        await bench.until { held(bench)?.computer?.kept.count == 1 }
+        stream.write(try Wire.frame("environment-changed", id: 15) { frame in
+            var object = frame["object"] as? [String: Any] ?? [:]
+            (object["computer"], object["tag"]) = (["cpu": 8, "memory": "16GB", "disk": "100GB", "kept_old_size": 2], "later")
+            frame["object"] = object
+        })
+        await bench.until { held(bench)?.tag == "later" }
+        #expect(held(bench)?.computer?.kept == [.init(workspace: "t-1a2b3c4d", reason: "The workspace is stopped.")] && held(bench)?.computer?.applying == false)
+        #expect(held(bench)?.may == .init(change: true, setUp: false) && bench.desk.asked.count == 0)
+    }
+
+    /// What the reader may do turns on whether the channel is set up, which an event alone does not say for them: one that tells it
+    /// set up, or no longer set up, has the Environment read again, and the read's `may` held.
+    @Test func anEventThatTellsItSetUpOrNotReadsWhatTheReaderMayDoAgain() async throws {
+        let (bench, stream) = try await opened()
+        stream.write(try Wire.frame("environment-changed", id: 13) { frame in
+            var object = frame["object"] as? [String: Any] ?? [:]
+            (object["set_up"], object["repositories"], object["computer"], object["template"]) = (false, [], nil, nil)
+            frame["object"] = object
+        })
+        try await bench.asked("GET \(path)").answer(try Wire.answer("environment", seq: 13) { body in
+            (body["set_up"], body["repositories"], body["computer"], body["template"]) = (false, [], nil, nil)
+            body["may"] = ["change": false, "set_up": true]
+        })
+        await bench.until { held(bench)?.may == .init(change: false, setUp: true) }
+        #expect(held(bench)?.setUp == false && bench.desk.asked.count == 0)
+    }
+
+    @Test func aReadThatFailedIsSaidAndAskedAgain() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        bench.store.open(environment: environed)
+        try await bench.asked("GET \(path)").reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.failed[.environment(environed)] != nil }
+        bench.store.retry(.environment(environed))
+        #expect(bench.store.failed[.environment(environed)] == nil)
+        try await bench.asked("GET \(path)").answer(try Wire.answer("environment", seq: 12))
+        await bench.until { bench.store.environment?.isRead == true }
+        bench.store.closeEnvironment()
+        #expect(bench.store.failed[.environment(environed)] == nil)
+    }
+
+    /// A build seen running and then ready is kept as built until the Environment is let go, or another build begins.
+    @Test func aBuildThatFinishesWhileItIsHeldIsKeptAsBuilt() async throws {
+        let (bench, stream) = try await opened()
+        stream.write(try Wire.frame("environment-changed-building", id: 15))
+        await bench.until { held(bench)?.template?.state == .known(.building) }
+        #expect(bench.store.environment?.built == nil)
+        let build = held(bench)?.template?.build
+        stream.write(try Wire.frame("environment-changed", id: 16) { frame in
+            var object = frame["object"] as? [String: Any] ?? [:]
+            var template = object["template"] as? [String: Any] ?? [:]
+            (template["version"], template["stale"]) = ("v6", false)
+            object["template"] = template
+            frame["object"] = object
+        })
+        await bench.until { held(bench)?.template?.version == "v6" }
+        #expect(bench.store.environment?.built == build && build != nil)
+        stream.write(try Wire.frame("environment-changed-building", id: 17))
+        await bench.until { held(bench)?.template?.state == .known(.building) }
+        #expect(bench.store.environment?.built == nil)
+    }
+
+    /// The change is sent over its tag; its answer is the Environment's version where it is held, which an event below it does not
+    /// take back and one above it moves on; it is kept as changed until its screen lets it go.
+    @Test func aChangesAnswerIsPlacedAndAnOlderEventDoesNotUndoIt() async throws {
+        let (bench, stream) = try await opened()
+        bench.store.change(environment: environed, bigger, tag: "9774e4831b84")
+        let put = try await bench.asked("PUT \(path)"), body = try SailJSON.encode(bigger)
+        #expect(put.request.headers["If-Match"] == "9774e4831b84" && put.request.body == body)
+        bench.store.change(environment: environed, EnvironmentChange(), tag: "9774e4831b84")
+        #expect(bench.desk.asked.count == 0, "nothing is sent while a change is on its way")
+        put.answer(try Wire.answer("environment-put", seq: 20))
+        await bench.until { bench.store.environmentWrite?.outcome != .underWay }
+        let answered = try #require(held(bench))
+        #expect(bench.store.environmentWrite?.outcome == .changed(answered) && answered.repositories.map(\.path) == ["app", "web"] && answered.tag == "de3de696850a")
+        stream.write(try Wire.frame("environment-changed", id: 19) { retag(&$0, "older") })
+        await bench.until { bench.store.cursor == Cursor(19) }
+        #expect(held(bench) == answered, "an event below the answer does not take it back")
+        stream.write(try Wire.frame("environment-changed", id: 21) { retag(&$0, "later") })
+        await bench.until { held(bench)?.tag == "later" }
+        bench.store.settleEnvironmentWrite()
+        #expect(bench.store.environmentWrite == nil)
+    }
+
+    /// Refused in words, the change made nothing and says why; with no answer it is not confirmed, and never sent again by the store.
+    @Test func aChangeIsRefusedInTheServersWordsOrNotConfirmed() async throws {
+        let (bench, _) = try await opened()
+        bench.store.change(environment: environed, bigger, tag: "9774e4831b84")
+        try await bench.asked("PUT \(path)").answer(try Wire.answer("refusal-environment-not-yours", seq: 0))
+        await bench.until { bench.store.environmentWrite?.outcome != .underWay }
+        guard case let .refused(.refused(refusal))? = bench.store.environmentWrite?.outcome else {
+            Issue.record("not refused: \(String(describing: bench.store.environmentWrite))")
+            return
+        }
+        #expect(refusal.message == "Only people who may configure projects change a channel's Environment.")
+        bench.store.change(environment: environed, bigger, tag: "9774e4831b84")
+        try await bench.asked("PUT \(path)").reply(.failure(.unreachable("cut")))
+        await bench.until { bench.store.environmentWrite?.outcome != .underWay }
+        #expect(bench.store.environmentWrite?.outcome == .unconfirmed(.unreachable("cut")) && bench.desk.asked.count == 0)
+    }
+
+    /// Refused as stale, the Environment is read again and held, and the outcome carries it; when that read fails the refusal is
+    /// said as it came.
+    @Test func aStaleChangeReadsTheEnvironmentAgainAndCarriesTheirs() async throws {
+        let (bench, _) = try await opened()
+        bench.store.change(environment: environed, bigger, tag: "9774e4831b84")
+        try await bench.asked("PUT \(path)").answer(try Wire.answer("refusal-environment-stale", seq: 0))
+        try await bench.asked("GET \(path)").answer(try Wire.answer("environment", seq: 18) { $0["tag"] = "theirs" })
+        await bench.until { bench.store.environmentWrite?.outcome != .underWay }
+        let theirs = try #require(held(bench))
+        #expect(theirs.tag == "theirs" && bench.store.environmentWrite?.outcome == .stale(theirs: theirs) && bench.store.environment?.at == Cursor(18))
+        bench.store.change(environment: environed, bigger, tag: "theirs")
+        let again = try await bench.asked("PUT \(path)")
+        #expect(again.request.headers["If-Match"] == "theirs")
+        again.answer(try Wire.answer("refusal-environment-stale", seq: 0))
+        try await bench.asked("GET \(path)").reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.environmentWrite?.outcome != .underWay }
+        guard case let .refused(.refused(refusal))? = bench.store.environmentWrite?.outcome else {
+            Issue.record("not refused: \(String(describing: bench.store.environmentWrite))")
+            return
+        }
+        #expect(refusal.code == .known(.preconditionFailed) && refusal.message == "The Environment changed since you read it.")
+    }
+
+    /// After a break the Environment is read again and held in place of what was; one whose read again fails stays as it was, at no
+    /// cursor, its failure said.
+    @Test func itIsReadAgainAfterABreak() async throws {
+        let (bench, stream) = try await opened()
+        try await breakStream(bench, stream)
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 20))
+        try await bench.asked("GET \(path)").answer(try Wire.answer("environment", seq: 20) { $0["tag"] = "again" })
+        let opened = try #require(await bench.desk.opened.next())
+        #expect(held(bench)?.tag == "again" && bench.store.environment?.at == Cursor(20))
+        try await breakStream(bench, opened)
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 30))
+        try await bench.asked("GET \(path)").reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.failed[.environment(environed)] != nil }
+        #expect(held(bench)?.tag == "again" && bench.store.environment?.isRead == false)
+    }
+
+    /// The channel taken away takes its Environment.
+    @Test func aChannelRemovedTakesItsEnvironment() async throws {
+        let (bench, stream) = try await opened()
+        stream.write(try Wire.frame("channel-removed", id: 13) { $0["channel_id"] = environed })
+        await bench.until { bench.store.cursor == Cursor(13) }
+        #expect(bench.store.environment == nil)
+    }
+}

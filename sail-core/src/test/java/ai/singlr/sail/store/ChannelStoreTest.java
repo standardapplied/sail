@@ -566,6 +566,9 @@ class ChannelStoreTest {
     var app = channels.createChannel(ada, "c-app", "app").value();
     var plain = channels.createChannel(ada, "c-plain", "plain").value();
     var broken = channels.createChannel(ada, "c-broken", "broken").value();
+    EnvironmentStoreTest.link(db, app.id(), "app");
+    EnvironmentStoreTest.link(db, plain.id(), "plain");
+    EnvironmentStoreTest.link(db, broken.id(), "broken");
     db.execute(
         "INSERT INTO projects (name, definition, created_by, created_at, updated_by, updated_at)"
             + " VALUES ('broken', '{not valid json', 'ada', 1, 'ada', 1)");

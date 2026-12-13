@@ -17,9 +17,6 @@ import SailLook
 @MainActor
 package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
     static let width = 600.0, inset = Look.Space.m
-    static let inner = Look.Space.s, rowGap = Look.Space.s, sizesHeight = ButtonSize.small.height
-    /// A column narrower than this puts each path under its URL.
-    static let sideBySide = 480.0
 
     /// Sends the create and gives its answer: the host's client.
     var send: @MainActor (ProjectDefinition) async -> Result<DefinedProject, SailError> = { _ in .failure(.unreachable("nothing sends it")) }
@@ -36,10 +33,9 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
             for view in body.subviews + content.subviews + [agentsAgain as NSView] {
                 (view as? SailTextField)?.look = look
                 (view as? SailButton)?.look = look
-                (view as? LinkButton)?.look = look
                 (view as? AgentCheck)?.look = look
             }
-            sizes.look = look
+            rows.look = look
             scroll.look = look
             content.look = look
             show()
@@ -48,27 +44,20 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
 
     package private(set) var model: NewProject
     package let name: SailTextField
-    package private(set) var urls: [SailTextField] = []
-    package private(set) var paths: [SailTextField] = []
-    package private(set) var removes: [SailButton] = []
-    package let addRepo: LinkButton
+    /// REPOSITORIES and SIZE.
+    package let rows: RepositoryRows
     package private(set) var checks: [AgentCheck] = []
     /// Try Again under AGENTS while the harnesses could not be listed: asks them again.
     package let agentsAgain: SailButton
-    package let sizes: Segments<NewProject.Size>
-    package let custom: [(part: NewProject.Part, field: SailTextField)]
     package let cancel: SailButton
     package let create: SailButton
     /// The refusal over the foot, while one stands.
     package private(set) var refusal: Banner?
     private let heading = NSTextField(wrappingLabelWithString: "")
-    private let reposLabel = NSTextField(labelWithString: "")
     private let agentsLabel = NSTextField(labelWithString: "")
     private let agentsHelp = NSTextField(wrappingLabelWithString: "")
-    private let sizeLabel = NSTextField(labelWithString: "")
-    private let sizeHelp = NSTextField(wrappingLabelWithString: "")
     private let footHelp = NSTextField(wrappingLabelWithString: "")
-    private let body = SheetBody()
+    private let body: SheetBody
     private let scroll: QuietScrollView
     private let content: SheetGround
     private let titleFont: TitleFont
@@ -93,23 +82,20 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
         sheetWidth = width
         self.room = room
         name = SailTextField(label: "Name", placeholder: "", help: NewProject.nameHelp, look: look, mono: mono)
-        addRepo = LinkButton("Add Repository", look: look, target: nil, action: nil)
         agentsAgain = SailButton("Try Again", kind: .secondary, size: .small, look: look, target: nil, action: nil)
-        sizes = Segments(NewProject.Size.allCases, chosen: .medium, height: Self.sizesHeight, look: look, said: \.rawValue)
-        custom = [(NewProject.Part.cores, "Cores"), (.memory, "Memory (GB)"), (.disk, "Disk (GB)")].map { part, label in
-            (part: part, field: SailTextField(label: label, placeholder: "", look: look, mono: mono))
-        }
         cancel = SailButton("Cancel", kind: .secondary, look: look, target: nil, action: nil)
         create = SailButton("Create Project", kind: .primary, look: look, target: nil, action: nil)
         scroll = QuietScrollView(look: look)
         content = SheetGround(look: look)
+        let body = SheetBody()
+        self.body = body
+        rows = RepositoryRows(in: body, direction: direction, look: look, mono: mono)
         super.init(contentRect: NSRect(x: 0, y: 0, width: width, height: 400), styleMask: [.titled], backing: .buffered, defer: true)
         title = "New project"
         contentView = content
         scroll.documentView = body
         content.addSubview(scroll)
-        wire()
-        let fields: [NSView] = [heading, name, reposLabel, addRepo, agentsLabel, agentsHelp, sizeLabel, sizes, sizeHelp] + custom.map(\.field)
+        let fields: [NSView] = [heading, name, agentsLabel, agentsHelp]
         for view in fields {
             body.addSubview(view)
         }
@@ -119,24 +105,21 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
         for view in [content, scroll, body] as [NSView] + fields + [footHelp, cancel, create] {
             view.userInterfaceLayoutDirection = direction
         }
+        wire()
         initialFirstResponder = name.field
         show()
     }
 
     private func wire() {
         name.field.delegate = self
-        addRepo.target = self
-        addRepo.action = #selector(addRepository(_:))
         agentsAgain.target = self
         agentsAgain.action = #selector(listAgents(_:))
-        sizes.onChoose = { [weak self] size in
-            self?.model.choose(size)
-            self?.show()
+        rows.onEdit = { [weak self] edit in
+            guard let self else { return }
+            edit(&model.fields)
+            show()
         }
-        for (part, field) in custom {
-            field.field.delegate = self
-            field.field.stringValue = model.custom[part] ?? ""
-        }
+        rows.onCommand = { [weak self] selector in self?.control(selector) ?? false }
         cancel.target = self
         cancel.action = #selector(cancelled(_:))
         create.target = self
@@ -160,102 +143,39 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
         name.error = model.nameRefused?.said
         name.remedy = model.nameRefused?.remedy
         y = layout.place(name, x: x, y: y, width: column) + SheetMeasure.gap
-        y = repositories(x: x, y: y, width: column) + SheetMeasure.gap
+        y = rows.repositories(model.fields, x: x, y: y, width: column, layout: layout) + SheetMeasure.gap
         y = agents(x: x, y: y, width: column) + SheetMeasure.gap
-        y = size(x: x, y: y, width: column)
+        y = rows.size(model.fields, x: x, y: y, width: column, layout: layout)
         y = footRefusal(x: x, y: y, width: column) + SheetMeasure.padding
-        let acts = !model.underWay
-        for field in [name] + urls + paths + custom.map(\.field) {
-            field.isEnabled = acts
-        }
-        for control in removes as [NSControl] + [addRepo] {
-            control.isEnabled = acts
-        }
-        sizes.isEnabled = acts
-        let foot = footer()
-        let shown = min(y, max(room - foot, 0))
+        name.isEnabled = !model.underWay
+        rows.enable(!model.underWay)
+        footHelp.attributedStringValue = layout.text(NewProject.footHelp, .small, look.textTertiary, wraps: true)
+        let foot = layout.foot(footHelp, buttons: [create, cancel])
+        let shown = layout.frame(self, body: body, scroll: scroll, ground: content, fields: y, foot: foot, room: room)
         if y > shown, !overflows, isVisible { scroll.flashScrollers() }
         overflows = y > shown
-        body.frame = NSRect(x: 0, y: 0, width: sheetWidth, height: y)
-        scroll.frame = NSRect(x: 0, y: 0, width: sheetWidth, height: shown)
-        placeFooter(top: shown)
-        content.footerTop = shown
-        let height = shown + foot
-        setContentSize(NSSize(width: sheetWidth, height: height))
-        content.frame = NSRect(x: 0, y: 0, width: sheetWidth, height: height)
-        content.needsDisplay = true
+        create.fly(model.underWay ? "Creating" : nil)
+        create.isEnabled = model.creates || model.underWay
+        cancel.isEnabled = !model.underWay
+        layout.place(foot: footHelp, buttons: [create, cancel], top: shown, height: foot)
         chainKeys()
-    }
-
-    /// REPOSITORIES: a row each, the URL and its folder side by side where the column is wide
-    /// enough and the folder under the URL where it is not, × at the row's end; then Add Repository.
-    private func repositories(x: Double, y: Double, width: Double) -> Double {
-        reposLabel.attributedStringValue = eyebrow("Repositories")
-        var y = layout.place(reposLabel, x: x, y: y, width: width) + Self.inner
-        syncRows()
-        let remove = Double(removes.first?.intrinsicContentSize.width ?? 0), lead = width - remove - Self.rowGap
-        let wide = width >= Self.sideBySide, urlWidth = wide ? ((lead - Self.rowGap) * 1.35 / 2.35).rounded() : lead
-        for (at, repo) in model.repos.enumerated() {
-            if urls[at].field.stringValue != repo.url { urls[at].field.stringValue = repo.url }
-            if paths[at].field.stringValue != repo.path { paths[at].field.stringValue = repo.path }
-            paths[at].error = model.pathsRefused[at]?.said
-            paths[at].remedy = model.pathsRefused[at]?.remedy
-            let top = y
-            y = layout.place(urls[at], x: x, y: y, width: urlWidth)
-            let pathX = wide ? x + urlWidth + Self.rowGap : x, pathTop = wide ? top : y + Self.rowGap
-            y = max(y, layout.place(paths[at], x: pathX, y: pathTop, width: wide ? lead - urlWidth - Self.rowGap : lead))
-            let size = removes[at].intrinsicContentSize
-            let box = NSRect(x: x + width - Double(size.width), y: top + (FieldSize.regular.height - Double(size.height)) / 2, width: Double(size.width), height: Double(size.height))
-            removes[at].frame = layout.mirrored(box).insetBy(dx: -Look.controlRoom, dy: -Look.controlRoom)
-            y += wide ? Self.rowGap : SheetMeasure.gap
-        }
-        let link = addRepo.intrinsicContentSize
-        addRepo.frame = layout.mirrored(NSRect(x: x, y: y, width: Double(link.width), height: Double(link.height)))
-        return y + Double(link.height)
-    }
-
-    /// A URL field, a path field and × for each repository, made or dropped as the rows change.
-    private func syncRows() {
-        while urls.count < model.repos.count {
-            let url = SailTextField(label: nil, placeholder: "github.com/acme/app", look: look, mono: mono)
-            let path = SailTextField(label: nil, placeholder: "", look: look, mono: mono)
-            path.prefix = NewProject.folder
-            let remove = SailButton(icon: .close, label: "Remove Repository", kind: .quiet, size: .small, look: look, target: self, action: #selector(removeRepository(_:)))
-            for field in [url, path] {
-                field.userInterfaceLayoutDirection = .leftToRight
-                field.field.font = mono.font(.code) as NSFont
-                field.field.delegate = self
-            }
-            remove.userInterfaceLayoutDirection = direction
-            for view in [url, path, remove] as [NSView] {
-                body.addSubview(view)
-            }
-            urls.append(url)
-            paths.append(path)
-            removes.append(remove)
-        }
-        while urls.count > model.repos.count {
-            for view in [urls.removeLast(), paths.removeLast(), removes.removeLast()] as [NSView] {
-                view.removeFromSuperview()
-            }
-        }
     }
 
     /// AGENTS: a check for each harness, two to a line, and the help; or why none could be listed,
     /// with Try Again under it.
     private func agents(x: Double, y: Double, width: Double) -> Double {
-        agentsLabel.attributedStringValue = eyebrow("Agents")
-        var y = layout.place(agentsLabel, x: x, y: y, width: width) + Self.inner
+        agentsLabel.attributedStringValue = layout.eyebrow("Agents", mono: mono)
+        var y = layout.place(agentsLabel, x: x, y: y, width: width) + RepositoryRows.inner
         syncChecks()
-        let half = ((width - Self.rowGap) / 2).rounded(.down)
+        let half = ((width - RepositoryRows.rowGap) / 2).rounded(.down)
         for (at, check) in checks.enumerated() {
             check.checked = model.agents[at].checked
             check.isEnabled = !model.underWay
-            let column = Double(at % 2), top = y + Double(at / 2) * (AgentCheck.height + Self.rowGap)
-            check.frame = layout.mirrored(NSRect(x: x + column * (half + Self.rowGap), y: top, width: half, height: AgentCheck.height))
+            let column = Double(at % 2), top = y + Double(at / 2) * (AgentCheck.height + RepositoryRows.rowGap)
+            check.frame = layout.mirrored(NSRect(x: x + column * (half + RepositoryRows.rowGap), y: top, width: half, height: AgentCheck.height))
         }
         let lines = (checks.count + 1) / 2
-        y += Double(lines) * AgentCheck.height + Double(max(lines - 1, 0)) * Self.rowGap + (lines > 0 ? Self.inner : 0)
+        y += Double(lines) * AgentCheck.height + Double(max(lines - 1, 0)) * RepositoryRows.rowGap + (lines > 0 ? RepositoryRows.inner : 0)
         let unlisted = model.agentsUnlisted
         agentsHelp.attributedStringValue = layout.text(unlisted ?? NewProject.agentsHelp, .small, unlisted == nil ? look.textTertiary : Tint(look.error), wraps: true)
         y = layout.place(agentsHelp, x: x, y: y, width: width)
@@ -266,8 +186,8 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
         if agentsAgain.superview == nil { body.addSubview(agentsAgain) }
         agentsAgain.userInterfaceLayoutDirection = direction
         let again = agentsAgain.intrinsicContentSize
-        agentsAgain.frame = layout.mirrored(NSRect(x: x, y: y + Self.inner, width: Double(again.width), height: Double(again.height))).insetBy(dx: -Look.controlRoom, dy: -Look.controlRoom)
-        return y + Self.inner + Double(again.height)
+        agentsAgain.frame = layout.mirrored(NSRect(x: x, y: y + RepositoryRows.inner, width: Double(again.width), height: Double(again.height))).insetBy(dx: -Look.controlRoom, dy: -Look.controlRoom)
+        return y + RepositoryRows.inner + Double(again.height)
     }
 
     /// A check for each harness listed, made again when they are listed again.
@@ -289,90 +209,40 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
         }
     }
 
-    /// SIZE: the four sizes, Custom's three fields when it is chosen, and the help naming the size.
-    private func size(x: Double, y: Double, width: Double) -> Double {
-        sizeLabel.attributedStringValue = eyebrow("Size")
-        var y = layout.place(sizeLabel, x: x, y: y, width: width) + Self.inner
-        sizes.chosen = model.size
-        sizes.frame = layout.mirrored(NSRect(x: x, y: y, width: width, height: Self.sizesHeight))
-        y += Self.sizesHeight + Self.inner
-        let customised = model.size == .custom, third = ((width - 2 * Self.rowGap) / 3).rounded(.down)
-        var bottom = y
-        for (at, (part, field)) in custom.enumerated() {
-            field.isHidden = !customised
-            guard customised else { continue }
-            if field.field.stringValue != model.custom[part] { field.field.stringValue = model.custom[part] ?? "" }
-            bottom = max(bottom, layout.place(field, x: x + Double(at) * (third + Self.rowGap), y: y, width: third))
-        }
-        y = customised ? bottom + Self.inner : y
-        sizeHelp.attributedStringValue = layout.text(model.sizeHelp, .small, look.textTertiary, wraps: true)
-        return layout.place(sizeHelp, x: x, y: y, width: width)
-    }
-
     /// A refusal that names no field, over the foot; where it stands, the fields scroll to it.
     private func footRefusal(x: Double, y: Double, width: Double) -> Double {
         refusal?.removeFromSuperview()
         refusal = nil
-        guard let said = model.refused.first else { return y }
-        let banner = Banner(.error, title: said, line: model.refused.count > 1 ? model.refused.dropFirst().joined(separator: " ") : nil, look: look)
+        guard let said = model.fields.refused.first else { return y }
+        let banner = Banner(.error, title: said, line: model.fields.refused.count > 1 ? model.fields.refused.dropFirst().joined(separator: " ") : nil, look: look)
         banner.userInterfaceLayoutDirection = direction
         body.addSubview(banner)
         refusal = banner
         return layout.place(banner, x: x, y: y + SheetMeasure.gap, width: width)
     }
 
-    /// The foot's height: the help taking the room the buttons leave, wrapped there.
-    private func footer() -> Double {
-        let buttons = Double(cancel.intrinsicContentSize.width + create.intrinsicContentSize.width) + SheetMeasure.buttonGap
-        let room = max(sheetWidth - 2 * SheetMeasure.footer - buttons - SheetMeasure.footer, 1)
-        footHelp.attributedStringValue = layout.text(NewProject.footHelp, .small, look.textTertiary, wraps: true)
-        let help = SheetLayout.height(footHelp, room), button = Double(create.intrinsicContentSize.height)
-        return max(help, button) + 2 * SheetMeasure.footer
-    }
-
-    private func placeFooter(top: Double) {
-        let middle = top + (footer() / 2).rounded()
-        create.fly(model.underWay ? "Creating" : nil)
-        create.isEnabled = model.creates || model.underWay
-        cancel.isEnabled = !model.underWay
-        var trailing = sheetWidth - SheetMeasure.footer
-        for button in [create, cancel] {
-            let size = button.intrinsicContentSize
-            let box = NSRect(x: trailing - Double(size.width), y: middle - Double(size.height) / 2, width: Double(size.width), height: Double(size.height))
-            button.frame = layout.mirrored(box).insetBy(dx: -Look.controlRoom, dy: -Look.controlRoom)
-            trailing = Double(box.minX) - SheetMeasure.buttonGap
-        }
-        let room = max(trailing - SheetMeasure.footer - SheetMeasure.footer + SheetMeasure.buttonGap, 1), help = SheetLayout.height(footHelp, room)
-        footHelp.frame = layout.mirrored(NSRect(x: SheetMeasure.footer, y: middle - help / 2, width: room, height: help))
-    }
-
     /// Tab: the name, each repository's URL and path, Add Repository, the agents' Try Again while
     /// shown, Custom's fields while shown, Cancel, Create Project.
     private func chainKeys() {
-        let repos = zip(urls, paths).flatMap { [$0.field, $1.field] as [NSView] }
+        let keys = rows.keys(model.fields)
         let again: [NSView] = agentsAgain.superview == nil ? [] : [agentsAgain]
-        let shownCustom: [NSView] = model.size == .custom ? custom.map { $0.field.field } : []
-        let chain: [NSView] = [name.field] + repos + [addRepo] + again + shownCustom + [cancel, create]
+        let chain: [NSView] = [name.field] + keys.repositories + again + keys.custom + [cancel, create]
         for (at, view) in chain.enumerated() { view.nextKeyView = chain[(at + 1) % chain.count] }
     }
 
     package func controlTextDidChange(_ note: Notification) {
         guard let changed = note.object as? NSTextField else { return }
-        if changed === name.field {
-            model.named(changed.stringValue)
-        } else if let row = urls.firstIndex(where: { $0.field === changed }) {
-            model.typeURL(changed.stringValue, row: row)
-        } else if let row = paths.firstIndex(where: { $0.field === changed }) {
-            model.typePath(changed.stringValue, row: row)
-        } else if let part = custom.first(where: { $0.field.field === changed })?.part {
-            let kept = model.typeCustom(part, changed.stringValue)
-            if changed.stringValue != kept { changed.stringValue = kept }
-        }
+        guard changed === name.field else { return }
+        model.named(changed.stringValue)
         show()
     }
 
-    /// Return creates; Escape cancels, as Cancel does, which waits for a create under way.
     package func control(_: NSControl, textView _: NSTextView, doCommandBy selector: Selector) -> Bool {
+        control(selector)
+    }
+
+    /// Return creates; Escape cancels, as Cancel does, which waits for a create under way.
+    private func control(_ selector: Selector) -> Bool {
         switch selector {
         case #selector(NSResponder.insertNewline(_:)): createNow()
         case #selector(NSResponder.cancelOperation(_:)): cancelled(nil)
@@ -388,18 +258,6 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
     package override func becomeKey() {
         super.becomeKey()
         if overflows { scroll.flashScrollers() }
-    }
-
-    @objc private func addRepository(_: Any?) {
-        model.addRepo()
-        show()
-        if let url = urls.last { makeFirstResponder(url.field) }
-    }
-
-    @objc private func removeRepository(_ sender: Any?) {
-        guard let button = sender as? SailButton, let row = removes.firstIndex(where: { $0 === button }) else { return }
-        model.removeRepo(row)
-        show()
     }
 
     @objc private func cancelled(_: Any?) {
@@ -448,8 +306,8 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
             show()
             if model.nameRefused != nil {
                 makeFirstResponder(name.field)
-            } else if let row = model.pathsRefused.keys.min() {
-                makeFirstResponder(paths[row].field)
+            } else if let field = rows.refused(model.fields) {
+                makeFirstResponder(field)
             } else if let refusal {
                 body.scrollToVisible(refusal.frame)
             }
@@ -466,13 +324,6 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
         ended = true
         sheetParent?.endSheet(self)
         onEnd()
-    }
-
-    /// A group's mono eyebrow, set to the leading edge.
-    private func eyebrow(_ words: String) -> NSAttributedString {
-        let eyebrow = NSMutableAttributedString(attributedString: Draw.eyebrow(words, mono: mono, ink: look.textTertiary))
-        eyebrow.addAttribute(.paragraphStyle, value: layout.paragraph(wraps: false), range: NSRange(location: 0, length: eyebrow.length))
-        return eyebrow
     }
 
     private var layout: SheetLayout {

@@ -16,7 +16,9 @@ import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.common.WireSchema;
+import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.webauthn.RegisteredCredential;
 import java.time.Clock;
 import java.time.Duration;
@@ -116,6 +118,7 @@ class StreamLogTest {
     var t1 = Instant.parse("2026-12-08T00:00:00Z");
     DateTimeUtils.clock = Clock.fixed(t0, ZoneOffset.UTC);
     var channel = channels.createChannel(ada, "c1", "app").value();
+    EnvironmentStoreTest.link(db, channel.id(), "app");
 
     db.transaction(
         () -> {
@@ -175,6 +178,7 @@ class StreamLogTest {
     var recent = Instant.parse("2026-12-08T00:00:00Z");
     DateTimeUtils.clock = Clock.fixed(recent, ZoneOffset.UTC);
     var channel = channels.createChannel(ada, "c1", "app").value();
+    EnvironmentStoreTest.link(db, channel.id(), "app");
     var stamps = List.of(old, recent, old, recent);
     var first = log.position() + 1;
     db.transaction(
@@ -203,6 +207,7 @@ class StreamLogTest {
   @Test
   void pageEnforcesDeliveryRuleForAllEventTypesAndCurrentMembership() {
     var ch = channels.createChannel(ada, "c1", "app").value();
+    EnvironmentStoreTest.link(db, ch.id(), "app");
     channels.addMember(ada, ch.id(), bob);
     var openThread =
         threads
@@ -305,6 +310,7 @@ class StreamLogTest {
   @Test
   void listenerRunsAfterCommitInOrderWithExactAudiencesAndSkipsRollbacks() {
     var ch = channels.createChannel(ada, "c1", "app").value();
+    EnvironmentStoreTest.link(db, ch.id(), "app");
     assertEquals(1, published.size());
     assertEquals(StreamLog.EventType.CHANNEL_ADDED, published.getFirst().event().type());
     assertEquals(StreamLog.Audience.person(ch.id(), null, ada), published.getFirst().audience());
@@ -390,6 +396,7 @@ class StreamLogTest {
   @Test
   void everySharedEventOmitsPerPersonFieldsAndEveryChannelEventIsTargeted() {
     var ch = channels.createChannel(ada, "c1", "app").value();
+    EnvironmentStoreTest.link(db, ch.id(), "app");
     channels.addMember(ada, ch.id(), bob);
     var open =
         threads
@@ -412,6 +419,9 @@ class StreamLogTest {
     tasks.remove(ada, open.id());
     new ComputerStore(db, log, InstantSource.system())
         .begin(ada, open.id(), List.of("t-1"), 4, true);
+    Acting.as("ada", () -> new ProjectStore(db).upsert(TestDefinitions.named("app")));
+    new EnvironmentStore(db, log, InstantSource.system())
+        .retell(ch.id(), EnvironmentStoreTest.nothingKnown());
     db.transaction(
         () ->
             log.append(
@@ -495,6 +505,7 @@ class StreamLogTest {
   @Test
   void openAndPageHoldFixedCountsAndIndexedPlansOnSmallAndLargeLogs() {
     var ch = channels.createChannel(ada, "c1", "app").value();
+    EnvironmentStoreTest.link(db, ch.id(), "app");
     var thread =
         threads
             .createThread(
@@ -663,6 +674,7 @@ class StreamLogTest {
     var kim = fdes.byHandle("kim").orElseThrow().id();
     var lee = fdes.byHandle("lee").orElseThrow().id();
     var channel = channels.createChannel(ada, "c1", "app").value().id();
+    EnvironmentStoreTest.link(db, channel, "app");
     channels.addMember(ada, channel, lee);
 
     assertEquals(List.of("kim"), fdes.withdraw(List.of("main-lee"), "ada"));
@@ -759,6 +771,7 @@ class StreamLogTest {
   @Test
   void whoReadsResolvesChannelAndRestrictedAudiencesUnderSnapshotLock() {
     var ch = channels.createChannel(ada, "c1", "app").value();
+    EnvironmentStoreTest.link(db, ch.id(), "app");
     channels.addMember(ada, ch.id(), bob);
     var open =
         threads
@@ -814,6 +827,7 @@ class StreamLogTest {
   @Test
   void appendMovingGivesTheObjectItsOwnPositionBeforeAndAfterTrimToEmpty() {
     var ch = channels.createChannel(ada, "c1", "app").value();
+    EnvironmentStoreTest.link(db, ch.id(), "app");
     var at = DateTimeUtils.now();
     var given = new AtomicLong();
 

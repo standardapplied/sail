@@ -40,7 +40,7 @@ import ai.singlr.sail.engine.ContainerState;
 import ai.singlr.sail.engine.HostInfo;
 import ai.singlr.sail.engine.NameValidator;
 import ai.singlr.sail.engine.ProjectProvisioner;
-import ai.singlr.sail.engine.ProvisionListener;
+import ai.singlr.sail.engine.ProjectResourceReconciler;
 import ai.singlr.sail.engine.RunPlace;
 import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.engine.SharedProjectFiles;
@@ -61,6 +61,7 @@ import ai.singlr.sail.store.AttentionStore;
 import ai.singlr.sail.store.BlobStore;
 import ai.singlr.sail.store.BoxCredentialStore;
 import ai.singlr.sail.store.ChangeLog;
+import ai.singlr.sail.store.ChannelComputers;
 import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.Erasure;
 import ai.singlr.sail.store.EventStore;
@@ -117,6 +118,7 @@ public final class SailOperations implements HostOperations {
   private ChatListing chatListing;
   private HostSchema schema;
   private TemplateBuildService templateBuildService;
+  private final TemplateMoves templateMoves = new TemplateMoves();
   private Predicate<String> asksForCredentials = new ShellExecutor(false)::asksForCredentials;
 
   /** The host facets exist once the control-plane database is known; the web lane needs none. */
@@ -1570,7 +1572,7 @@ public final class SailOperations implements HostOperations {
                                           tokens.values(),
                                           SailPaths.templateProvisionState(project),
                                           caller,
-                                          ProvisionListener.NOOP,
+                                          templateMoves.steps(project),
                                           provision,
                                           started,
                                           false)));
@@ -1618,6 +1620,7 @@ public final class SailOperations implements HostOperations {
                   WorkspaceDoors.requireBuild(
                       projectCatalog(), project, box.isNode() ? box.handle() : null);
                   var done = action.call();
+                  templateMoves.moved(project);
                   return answer.apply(
                       done, templateBuildService().status(projects.definition(project)));
                 }));
@@ -1677,9 +1680,36 @@ public final class SailOperations implements HostOperations {
               new WorkspaceTemplate(shell.observer(), shell, SailPaths.locksDir()),
               shell,
               handle -> gitTokensOf(handle).values(),
-              failed -> ApiLog.unexpected("a template build", failed));
+              failed -> ApiLog.unexpected("a template build", failed),
+              templateMoves::moved);
     }
     return templateBuildService;
+  }
+
+  /**
+   * The box's side of channels' Environments: each template read as this box's builds keep it, a
+   * project's containers sized as its definition says, and each template this server's builds and
+   * doors move.
+   */
+  public EnvironmentBox environmentBox() {
+    return new EnvironmentBox(
+        this::templateStatuses,
+        definition ->
+            ProjectResourceReconciler.onThisBox(shell.observer(), shell).reconcile(definition),
+        templateMoves);
+  }
+
+  /**
+   * Each of {@code definitions}' templates now, by project: the first that Incus cannot say ends
+   * the read, so a box with no container engine is asked once a pass.
+   */
+  private Map<String, TemplateBuildService.Status> templateStatuses(
+      List<ProjectDefinition> definitions) throws Exception {
+    var statuses = new LinkedHashMap<String, TemplateBuildService.Status>();
+    for (var definition : definitions) {
+      statuses.put(definition.name(), templateBuildService().status(definition));
+    }
+    return statuses;
   }
 
   /** The git tokens person {@code handle} stored on this box; none for one it does not know. */
@@ -1777,7 +1807,10 @@ public final class SailOperations implements HostOperations {
         identity()::workspaceOwner,
         sessionYield,
         chats()::forgetWorkspace,
-        box.isNode() ? box.handle() : null);
+        box.isNode() ? box.handle() : null,
+        controlPlane == null
+            ? WorkspaceDoors.Members.NONE
+            : new ChannelComputers(controlPlane)::owns);
   }
 
   /** Whether a run of spec {@code spec} of {@code project} is live on this box. */

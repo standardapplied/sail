@@ -134,6 +134,7 @@ class MessagingCeilingsTest {
   @Test
   void postMessageTakesAFixedNumberOfStatementsRegardlessOfHistoryAndNeverScans() {
     var channel = channels.createChannel(ada, "c1", "app").value();
+    EnvironmentStoreTest.link(db, channel.id(), "app");
     var thread =
         threads
             .createThread(
@@ -244,6 +245,7 @@ class MessagingCeilingsTest {
   @Test
   void postMessageRollsBackStreamEventAndThreadUpdateWhenMessageInsertFails() {
     var channel = channels.createChannel(ada, "c1", "app").value();
+    EnvironmentStoreTest.link(db, channel.id(), "app");
     var thread =
         threads
             .createThread(
@@ -282,6 +284,7 @@ class MessagingCeilingsTest {
   @Test
   void threadsPageAndMessagesPageHaveFixedCountsAndIndexedNoSortPlans() {
     var channel = channels.createChannel(ada, "c1", "app").value();
+    EnvironmentStoreTest.link(db, channel.id(), "app");
     var firstThread =
         threads
             .createThread(
@@ -367,6 +370,7 @@ class MessagingCeilingsTest {
   @Test
   void singleThreadReadTakesAFixedNumberOfStatementsRegardlessOfHistoryAndNeverScans() {
     var channel = channels.createChannel(ada, "c1", "app").value();
+    EnvironmentStoreTest.link(db, channel.id(), "app");
     var thread =
         threads
             .createThread(
@@ -405,6 +409,7 @@ class MessagingCeilingsTest {
   @Test
   void readingAThreadAnswersItsChannelsFlagInTheSameCountOnAThreadOfTwoMessagesAndOf5001() {
     var channel = channels.createChannel(ada, "c1", "app").value();
+    EnvironmentStoreTest.link(db, channel.id(), "app");
     channels.addMember(ada, channel.id(), bob);
     var thread =
         threads
@@ -475,6 +480,7 @@ class MessagingCeilingsTest {
   @Test
   void readThreadAndReadChannelHaveFixedCountsAndNoScanPlans() {
     var channel = channels.createChannel(ada, "c1", "app").value();
+    EnvironmentStoreTest.link(db, channel.id(), "app");
     channels.addMember(ada, channel.id(), bob);
     var t1 =
         threads
@@ -548,6 +554,7 @@ class MessagingCeilingsTest {
   @Test
   void aMessageInAThreadReadThroughTheMarkLeavesWhatWasReadRead() {
     var channel = channels.createChannel(ada, "c1", "app").value();
+    EnvironmentStoreTest.link(db, channel.id(), "app");
     channels.addMember(ada, channel.id(), bob);
     var thread =
         threads
@@ -580,6 +587,7 @@ class MessagingCeilingsTest {
   @Test
   void readingAChannelIsOneMarkAndOneEventForOneUnreadThreadOrAHundredThousand() {
     var channel = channels.createChannel(ada, "c1", "app").value();
+    EnvironmentStoreTest.link(db, channel.id(), "app");
     channels.addMember(ada, channel.id(), bob);
     threads.createThread(
         ada, channel.id(), "t1", "", "one", ThreadStore.Visibility.CHANNEL, List.of());
@@ -744,6 +752,7 @@ class MessagingCeilingsTest {
   @Timeout(value = 1, unit = TimeUnit.MINUTES)
   void concurrentPostsToTheSameThreadProduceDenseSeqsWithNoHoles() throws Exception {
     var channel = channels.createChannel(ada, "c1", "app").value();
+    EnvironmentStoreTest.link(db, channel.id(), "app");
     channels.addMember(ada, channel.id(), bob);
     var thread =
         threads
@@ -819,6 +828,7 @@ class MessagingCeilingsTest {
                           install: [claude-code, codex]
                         """)));
     var channel = channels.createChannel(ada, "c-agent", "app").value();
+    EnvironmentStoreTest.link(db, channel.id(), "app");
     channels.addMember(ada, channel.id(), bob);
     channels.addMember(ada, channel.id(), carol);
     var open =
@@ -882,6 +892,7 @@ class MessagingCeilingsTest {
                           install: [claude-code]
                         """)));
     var channel = channels.createChannel(ada, "c-turn", "app").value();
+    EnvironmentStoreTest.link(db, channel.id(), "app");
     var thread =
         threads
             .createThread(
@@ -1016,6 +1027,7 @@ class MessagingCeilingsTest {
                           install: [claude-code]
                         """)));
     var channel = channels.createChannel(ada, "c-ask", "app").value();
+    EnvironmentStoreTest.link(db, channel.id(), "app");
     var thread =
         threads
             .createThread(
@@ -1110,6 +1122,7 @@ class MessagingCeilingsTest {
                           type: claude-code
                         """)));
     var channel = channels.createChannel(ada, "c-asks", "app").value();
+    EnvironmentStoreTest.link(db, channel.id(), "app");
     var chats = new ChatStore(db);
     var turns = new TurnStore(db, log);
     var at = Instant.parse("2026-12-08T12:00:00Z");
@@ -1178,6 +1191,7 @@ class MessagingCeilingsTest {
     var clock = new AtomicReference<>(Instant.parse("2026-12-08T12:00:00Z"));
     var tasks = new TaskStore(db, log, clock::get);
     var channel = channels.createChannel(ada, "c-task", "app").value();
+    EnvironmentStoreTest.link(db, channel.id(), "app");
     channels.addMember(ada, channel.id(), bob);
     var t1 =
         threads
@@ -1329,6 +1343,7 @@ class MessagingCeilingsTest {
     var clock = new AtomicReference<>(Instant.parse("2026-12-12T09:00:00Z"));
     var inbox = new InboxStore(db, log, clock::get);
     var channel = channels.createChannel(ada, "c-inbox", "app").value();
+    EnvironmentStoreTest.link(db, channel.id(), "app");
     channels.addMember(ada, channel.id(), bob);
     var thread =
         threads
@@ -1587,6 +1602,7 @@ class MessagingCeilingsTest {
   @Test
   void anEventThatMovesAThreadCostsOneReadOfThePositionWhateverTheLogHolds() {
     var channel = channels.createChannel(ada, "c1", "app").value();
+    EnvironmentStoreTest.link(db, channel.id(), "app");
     channels.addMember(ada, channel.id(), bob);
     channels.addMember(ada, channel.id(), carol);
     for (var history : List.of(0, 40)) {

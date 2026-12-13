@@ -1270,6 +1270,47 @@ class AccessTest {
     }
   }
 
+  /**
+   * Rule 5: a member of a channel reaches its Environment's project, and a workspace of it,
+   * whatever their scope; the role and ownership still decide, and nothing reached otherwise
+   * widens.
+   */
+  @Test
+  void aChannelsMemberReachesItsProjectWhateverTheirScopeAndNothingElseWidens() {
+    var scoped = Actors.OWNER_API.withScope(ProjectScope.of(List.of("beta")));
+    var project = Resources.project("acme", Actors.OTHER);
+    var workspace = Resources.workspace("t-1a2b3c4d", "acme", Actors.OWNER);
+
+    assertEquals(new Decision.NotFound(), Access.decide(scoped, Action.READ, project));
+    assertEquals(new Decision.NotFound(), Access.decide(scoped, Action.ENTER_WORKSPACE, workspace));
+    assertEquals(
+        new Decision.Allowed(),
+        Access.decide(scoped, Action.READ, Resources.throughChannel(project)));
+    assertEquals(
+        new Decision.Allowed(),
+        Access.decide(scoped, Action.ENTER_WORKSPACE, Resources.throughChannel(workspace)));
+    assertEquals(
+        Decision.Refused.class,
+        Access.decide(
+                Actors.VIEWER.withScope(ProjectScope.of(List.of("beta"))),
+                Action.ENTER_WORKSPACE,
+                Resources.throughChannel(workspace))
+            .getClass());
+    assertEquals(
+        Decision.Refused.class,
+        Access.decide(
+                Actors.OTHER_API.withScope(ProjectScope.of(List.of("beta"))),
+                Action.ENTER_WORKSPACE,
+                Resources.throughChannel(workspace))
+            .getClass());
+    assertEquals(
+        "Only a project or its workspace is reached through a channel, not SPEC auth",
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> Resources.throughChannel(Resources.spec("auth", "acme", "ada", "ada")))
+            .getMessage());
+  }
+
   @Test
   void aRowOfNoKnownProjectIsOnlyAnUnrestrictedScopes() {
     var placeless = Resources.spec("auth", null, "ada", "ada");
@@ -1332,12 +1373,13 @@ class AccessTest {
             null,
             null,
             null,
-            null);
+            null,
+            false);
 
     assertEquals(List.of("ada", "bob"), resource.owners());
     assertThrows(
         NullPointerException.class,
-        () -> new Resource(null, "auth", "acme", List.of(), null, null, null, null));
+        () -> new Resource(null, "auth", "acme", List.of(), null, null, null, null, false));
     assertEquals(
         "Only a spec or its conversation is made by a principal, not RUN r-1",
         assertThrows(

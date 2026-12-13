@@ -70,6 +70,7 @@ class UnsettledTurnsTest {
                           install: [claude-code, codex]
                         """)));
     channelId = channels.createChannel(ada, "ch-1", "app").value().id();
+    EnvironmentStoreTest.link(db, channelId, "app");
     channels.addMember(ada, channelId, bob);
   }
 

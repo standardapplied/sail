@@ -3877,7 +3877,13 @@ the row in hand. It is reached in this order, so one principal hears the same re
 
 1. Sail itself, main's decisions as a node adopts them and this box's machinery, is allowed.
 2. Audience: a resource filed under a project outside the principal's scope is not found. A box and
-   the org's people are filed under none.
+   the org's people are filed under none. A project or one of its workspaces reached as a member of
+   the channel whose Environment it is (`Resources.throughChannel`, a fact its door selects in the
+   same read) is in the member's audience whatever their scope (V5 rule 5, "membership is the
+   grant"): a channel's Environment read, its thread's computer start, and the doors of a
+   thread's own computer for its owner (`ChannelComputers`: the instance's thread label names the
+   thread, the store says it is the person's, of a channel they are still a member of, whose
+   Environment the project is) build one; no other door widens.
 3. Role: the role's cell says no: refused, read-only or admin-only; unless the agent's lane grants
    the action as its own, which decides it alone whatever the role, so a room agent, read-only by
    construction, posts in its room and narrates its run.
@@ -6337,7 +6343,7 @@ far: the tables, the stores, the access rule, the HTTP calls, the change stream 
 agents in a thread, their turns, asks, tasks and the board for people, and each person's inbox. No
 screen uses it yet.
 
-### Tables (migrations 1010 to 1018)
+### Tables (migrations 1010 to 1019)
 
 | Table | Holds | Key and indexes, and what each is for |
 |---|---|---|
@@ -6352,6 +6358,7 @@ screen uses it yet.
 | `task_waits` | directed acyclic dependency edges between channel-visible tasks of the same channel | `(thread_id, waits_for)`, no rowid, cascade-deleted with `thread_tasks`; `idx_task_waits_target` on `(waits_for)`, by which a task's waiters are found when it is dropped or taken off the board |
 | `inbox_items` | one thing in a person's inbox: `person_id` (cascade-deleted with `fdes`), `thread_id` (cascade-deleted with `threads`), `channel_id`, `cause` (`ask`, `needs`, `review`, `mention`: what made it, which decides what ends it), `ask_seq` (the ask's message seq for an `ask`, 0 otherwise), `kind` (the wire's `ask`, `approval`, `review`, `waits`, `mention`), `message_seq` (the ask's, or the newest mention's; NULL for a task's), `text`, `options` (comma-joined decisions, an approval's only), `at`, and its snooze: `snoozed_until` (epoch milliseconds) or `snoozed_to_reply` (1), never both; `open` (generated, virtual) is 1 while neither is set | `id`; unique `idx_inbox_items_cause` on `(person_id, thread_id, cause, ask_seq)`: one item a person a thread a cause, and one an ask, by which every write that ends one finds it; `idx_inbox_items_person` on `(person_id, open, at, id)`, driving the page and the open count; partial `idx_inbox_items_wake` on `(snoozed_until, id) WHERE snoozed_until IS NOT NULL`, serving the wake pass; partial `idx_inbox_items_reply` on `(thread_id) WHERE snoozed_to_reply = 1`, by which a message opens what waits for it |
 | `thread_computers` | a thread's own computer (V5): `project`, `workspace` (`t-` and the last 8 hex of the thread id, `ComputerRules.nameOf`), `state` (`starting`, `running`, `stopped`, `failed`, `gone`; `gone` is told as `none`), `template_version` (nullable), `reason` (why the last make or start failed, its owner's alone), `shared` (1 for a thread bound before V5 to its owner's workspace, which it shares until it is gone), `since`, `attempt` (which make or start may end the `starting` it began) | `thread_id`, no rowid, cascade-deleted with `threads`; unique partial `idx_thread_computers_name` on `(project, workspace) WHERE shared = 0 AND state <> 'gone'`: no two threads' own computers share a name |
+| `channel_environments` | the project a channel's Environment is (V5, rule 4): `project` (unique: one channel a project), `shown` (the fingerprint, a SHA-256 of the environment object last told to the channel, null until told) and `shown_seq` (the event that told it) | `channel_id`, no rowid, cascade-deleted with `channels`; the unique `project` index serves `channelOf(project)` |
 | `stream_events` | the log the stream reads: one row for every stored change | `seq`, `AUTOINCREMENT`: one sequence for the whole server. Catch-up pages range-read this key (`STREAM_PAGE` seqs at a time) and check each row against current membership and thread visibility |
 
 Migration 1012 also adds `chat_sessions.thread_id` and its unique partial index
@@ -6443,6 +6450,8 @@ whose thread carries `activity` (`channel-threads`, `thread-created`, `thread-pa
 | `GET /v1/channels/{c}/threads?before=&limit=` | a page, newest activity first, and `next` when there is more |
 | `POST /v1/channels/{c}/threads` `{client_id, title?, text, visibility?, mentions?}` | `201` the thread, with `channel: {id, unread}` as a post answers it; it, its first message and any agent joined by a mention are one transaction |
 | `GET /v1/channels/{c}/board?before=&limit=` | a page of cards (`{thread, blocked_by}`) of every task but those `dropped`, in the board's order (below), driving from `idx_thread_tasks_board` under `MessagingAccess.VISIBLE`, with `next` (`PageToken.encodePosition`) when there is more |
+| `GET /v1/channels/{c}/environment` | the channel's Environment (`WIRE.md` 4j) to any member who has not left, a scoped one too (rule 5); the channel's `404` to anyone else |
+| `PUT /v1/channels/{c}/environment` `{repositories?, computer?}` with `If-Match` | `200` the Environment (a no-op writes nothing), `201` when it set the channel up; `403` to a member who may not configure the project, `409` a set-up over a project of the channel's name, `412` a stale tag, `422` the body's own fields in the definition's words; `task_limit` and the agents are not taken |
 | `POST {id}` · `DELETE …/{id}` `/v1/threads/{t}/participants` | the thread; its owner cannot be removed (`409`) |
 | `POST {id}` · `DELETE …/{id}` `/v1/threads/{t}/agents` | the thread; only someone who would direct the agent adds it, the owner, or anyone who posts there once `direct` is `participants` and the agent asks before it acts (`403` in words for anyone else; `409` if another is already taking part), and only the thread's owner removes its agent (`403`); neither moves `activity` |
 | `PUT /v1/threads/{t}/direct` `{direct}` | the thread; only the thread's owner sets `direct` (`owner` or `participants`, `403` otherwise); does not move `activity` |
@@ -6486,8 +6495,8 @@ always acts for the thread's owner (`for_person` on the wire, derived from `thre
 never stored). `MessagingObjects.threadObject` adds `"agent": {"id", "for_person", "direct",
 "direct_effective"}` after `"participants"` only when `threads.agent` is non-null.
 
-`ChannelAgents.offered` decides which agents a channel offers by reading the catalog project of
-the channel's own name (`ProjectStore.findByName`), taking its definition's `agent().installs()`
+`ChannelAgents.offered` decides which agents a channel offers by reading the catalog project its
+Environment is (`channel_environments`, below), taking its definition's `agent().installs()`
 in order and keeping only harnesses Sail knows that have a chat form (`Harness.chat().isPresent()`).
 A missing project, missing agent section or unreadable project definition offers none, so a
 channel's people and posts never fail on a broken definition. `ChannelStore.members` appends those
@@ -6586,8 +6595,10 @@ change of state is one transaction, a compare-and-set on the state it changes (t
 its `attempt` too), appending one shared `computer.changed` to the thread's audience that moves
 neither `last` nor `activity`; a failure first posts Sail's one `note` (`ComputerRules.FAILED_NOTE`)
 and keeps why in `reason` for the owner's `GET …/computer` alone. `POST /v1/threads/{t}/computer:start`
-(`ComputerStarts.start`) refuses in order: not found, not the owner, no project named for the channel
-(`ComputerMaker.hasProject`), `Access.decide(ENTER_WORKSPACE)` as the owner, a name Incus cannot take,
+(`ComputerStarts.start`) refuses in order: not found, not the owner, no Environment (no project
+linked to the channel, or one the catalog no longer holds: `ComputerMaker.hasProject`),
+`Access.decide(ENTER_WORKSPACE)` as the owner on the workspace reached through the channel (rule 5:
+their scope does not hide the channel's project), a name Incus cannot take,
 a box with no Incus or ZFS pool (`500 container_error`), no template version, then, inside
 `ComputerStore.begin`'s transaction, the owner's cap (`ComputerRules.RUNNING_CAP`, their own computers
 `starting` or `running`; `ThreadMachines.runningCap`, host.yaml's `computers.per_person` when set, the refusal naming their threads whose computers run and pointing to Workspaces) and a name another thread's computer holds; it answers `202` and runs the
@@ -6633,6 +6644,57 @@ no second note. A clash of names takes the last 12, then 16, hex of the thread's
 (`ComputerRules.namesOf`); a computer that went between its read and its begin is read again
 (`ComputerStore.Changed`) before a new one is made. Proved on a real box by
 `ThreadComputerIncusIT`.
+
+**A channel's Environment (V5a1).** A channel's project is stored (`channel_environments`,
+migration 1019, linked at the upgrade to the catalogued project of the channel's name, the one
+place name equality decides, only where the channel's creator could configure that project then
+(an active admin, or an active member who sees every project or holds its grant: the CONFIGURE row
+over the roster's scope), else left for someone who may to link (a set up over an existing project
+links it, and the server's log names such channels as it starts); a project renamed here keeps its channel, `ProjectStore.rename`), and
+read from there wherever a channel's project is resolved: the agents it offers
+(`ChannelAgents.offered`), a thread's computer (`ComputerStore.owned`), and nothing by name.
+`EnvironmentStore` (`sail-core`) reads it for a member who has not left (rule 28; a scoped member
+by `Resources.throughChannel`, rule 5) and changes it for a member `Access.decide(CONFIGURE)` allows
+on the project (rule 1, decided before the tag; the journal decides the write again), under the tag of its repositories
+and size (`EnvironmentStore.tagOf`): another tag is `412`, a change that changes nothing writes and
+tells nothing, a repository asked keeps the branch and forge of the one of its address, and a
+channel with none is set up by making the project of its name (all chat-capable agents installed)
+and linking it (`201`, rule 3). It renders the wire object itself (`WIRE.md` 4j), its people by id
+in one statement, from the definition and what the box knows beside it (`EnvironmentStore.Facts`,
+read from memory): the template as `EnvironmentTemplates` last read it (`TemplateBuildService.status`,
+off the request; unavailable when Incus does not answer), judged against the definition now, and a
+size on its way (`EnvironmentSizes`, rule 23: `ProjectResourceReconciler` on a virtual thread after
+the change answered, `computer.pending` meanwhile, the workspaces that refused it in
+`computer.failed` until the next change, in memory). Each render that differs from the channel's
+stored fingerprint is told by one shared `environment.changed` in the same transaction
+(`EnvironmentStore.retell`, or the change's own), so each real change is told once, a restart
+included: `Environments` tells after each change, after each build step and end and each template
+verb this server runs (`TemplateMoves`, from `SailOperations` and `TemplateBuildService`), folded
+while one waits, under a project's lock so what it reads of Incus only moves forward, and by a pass
+every 30 s (`Environments.EVERY`) that finds what the command line or a sync changed. No request reads Incus: a template not read yet is answered absent, read off the request, and told
+then, even when it is what the channel was told before (`EnvironmentTemplates.answeredUnread`); a
+pass reads every template with Incus listed once (`TemplateBuildService.statuses`), keeps a read
+only over one begun earlier, and writes nothing for a channel that did not move. An answer adds
+what its reader alone is told (`may`, decided by `Access`, and their own workspaces that kept
+their old size by name; events carry only how many). A repository address is shown without its
+user part, a build's words too, and none is written with one (`ProjectDefinition
+.requireNoUserInAddresses`, on every write of repositories, never on a read). The first pass
+runs as the server starts, once the builds a restart cut are ended, so their template is not told
+building; a request that meets a template not read since the start (before that pass, or a channel
+just set up) reads it once. A thread's own computer is its owner's whatever their scope (rule 5): the
+workspace door (`WorkspaceDoors.decide`, its create and `HostLanes.decide` for a terminal, files
+and an agent's turn) and the pty host's project check for a session in it
+(`PtyAdmission.project(project, workspace, who)`) decide on `Resources.throughChannel` when
+`ChannelComputers.owns` says so, and on the project's scope otherwise; the owner who leaves the
+channel or the roster is refused the next ticket, and the computer is stopped (rule 11), which ends
+an open terminal in it, where an ordinary workspace's attached terminal is not cut. A resize of a project runs under its lock, one at a time, applying the
+definition as it is then; a project deleted takes its channel's link with it (in the one place a
+project row is erased, local or synced), and a rename here moves it. Statements: a read 7
+(`EnvironmentStoreTest.READ_STATEMENTS`), a re-tell 5 when nothing moved and 7 when it tells.
+SailKit holds a channel's Environment only while it shows (`SessionStore.open(environment:)`),
+keeps it true by `environment.changed` under the board's cursor rules, reads it again after a break,
+and sends a change with `If-Match`; on a `412` it reads the Environment again and hands it to the
+Change sheet, which offers Save Changes over theirs or Start Over.
 
 **Starting a turn, what is handed, and the atomic claim.** `TurnStore.waiting` reads in one
 snapshot (present only when the thread has an agent and no open turn) the unhanded human text
@@ -7331,7 +7393,7 @@ read from the plans of the very SQL the stores run (`MessagingCeilingsTest`, `St
 | `mayDirect` | 3 | one read snapshot, one query (`MessagingAccess.THREAD_DIRECT_SQL`); the same on 2 and 5,001 messages; no scan |
 | `StreamLog.whoReads` | 3 | one read snapshot, one query (`MessagingAccess.THREAD_AUDIENCE_SQL`); the same for channel-visible and restricted threads on 2 and 5,001 messages; no scan |
 | a page of threads | 5 | the same for 1 row and 100; one query for the page, by `idx_threads_channel_activity` and `idx_thread_turns_open`, joining each thread's computer by its key (`thread_computers`), with no scan and no sort |
-| begin a thread's computer (`ComputerStore.begin`) | 10, and 5 when it is starting or running already | the thread as its owner reads it (with its computer), its channel's name, the owner's computers up, the name, the row, the audience, the event, the position (`ComputerStoreTest.beginTakesAFixedNumberOfStatements`); the route's Incus reads (one pool list, one template read) come before, never the make |
+| begin a thread's computer (`ComputerStore.begin`) | 10, and 5 when it is starting or running already | the thread as its owner reads it (with its computer), its channel's Environment's project, the owner's computers up, the name, the row, the audience, the event, the position (`ComputerStoreTest.beginTakesAFixedNumberOfStatements`); the route's Incus reads (one pool list, one template read) come before, never the make |
 | `GET /v1/threads/{t}` | 4 | the same on a thread of 2 and of 5,001 messages; one query (`MessagingAccess.THREAD_DETAIL_SQL`, joining `idx_thread_turns_open`) plus position in one read snapshot; no scan, no sort |
 | a page of messages | 5 | the same for 1 row and 100; one range read of the table's key, and the thread as its reader sees it (`MessagingAccess.THREAD_DETAIL_SQL`, which admits the reader and gives the page its `last_read_seq`) |
 | `GET /v1/me` | 6 | one of them counts the open inbox items (`InboxItems.OPEN_COUNT_SQL`, by `idx_inbox_items_person`); the same for 1 channel and 200; over HTTP, where the credential and the person are read first, the same count for 1 and 200 too (`MessagingRouterTest`) |

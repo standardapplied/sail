@@ -10,6 +10,7 @@ import ai.singlr.sail.access.Action;
 import ai.singlr.sail.access.Decision;
 import ai.singlr.sail.access.ReadFilter;
 import ai.singlr.sail.access.Refusal;
+import ai.singlr.sail.access.Resource;
 import ai.singlr.sail.access.Resources;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.ProjectStore;
@@ -45,9 +46,13 @@ final class ProjectGate {
   }
 
   private static Optional<Refusal> refusing(Action action, String project, String createdBy) {
-    return switch (Access.decide(Actor.current(), action, Resources.project(project, createdBy))) {
+    return refusing(action, Resources.project(project, createdBy));
+  }
+
+  private static Optional<Refusal> refusing(Action action, Resource project) {
+    return switch (Access.decide(Actor.current(), action, project)) {
       case Decision.Allowed allowed -> Optional.empty();
-      case Decision.NotFound unread -> throw ProjectReader.absent(project);
+      case Decision.NotFound unread -> throw ProjectReader.absent(project.id());
       case Decision.Refused refused -> Optional.of(refused.refusal());
     };
   }
@@ -56,6 +61,19 @@ final class ProjectGate {
   static ProjectStore.ProjectRow readable(ProjectStore catalog, String project) {
     var row = held(catalog, project);
     requireReads(project);
+    return row;
+  }
+
+  /**
+   * The row of {@code project} in {@code catalog}, when the bound actor, a member of the channel
+   * whose Environment it is as its caller found in the store, may read it there (V5 rule 5): their
+   * scope does not hide it; their role and lane decide as for anyone.
+   */
+  static ProjectStore.ProjectRow readableByMember(ProjectStore catalog, String project) {
+    var row = held(catalog, project);
+    Refusals.enforce(
+        refusing(
+            Action.READ, Resources.throughChannel(Resources.project(project, row.createdBy()))));
     return row;
   }
 

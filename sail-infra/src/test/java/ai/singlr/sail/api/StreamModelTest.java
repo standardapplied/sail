@@ -14,6 +14,7 @@ import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.store.ChannelStore;
+import ai.singlr.sail.store.EnvironmentStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.MessagingRefusedException;
@@ -27,6 +28,7 @@ import ai.singlr.sail.store.ThreadStore;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -748,6 +750,7 @@ class StreamModelTest {
                               + name
                               + "\nagent:\n  type: claude-code\n  install: [claude-code, codex]\n")));
       var ch = channels.createChannel(actor, name, name).value();
+      new EnvironmentStore(db, log, InstantSource.system()).link(ch.id(), name);
       channelIds.add(ch.id());
       creators.put(ch.id(), actor);
       members.put(ch.id(), new HashSet<>(Set.of(actor)));

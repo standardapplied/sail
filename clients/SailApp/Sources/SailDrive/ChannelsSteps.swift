@@ -84,6 +84,7 @@ extension Driver {
         if let done = await performThread(step) { return done }
         if let done = await performBoard(step) { return done }
         if let done = await performInbox(step) { return done }
+        if let done = await performEnvironment(step) { return done }
         if let done = await performNewChannel(step) { return done }
         if let done = await performAddPeople(step) { return done }
         if step.channelsFit == true {

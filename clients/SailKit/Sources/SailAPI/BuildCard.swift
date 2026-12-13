@@ -76,8 +76,7 @@ extension WorkspacesModel {
             at = (failed ? "stopped at " : "") + "step \(step) of \(status.steps)"
             self.missed = missed ? Self.missedRead : nil
             groups = Self.groups(status.stepNames, at: step, failed: failed)
-            let words = (build.remedy ?? []).compactMap { part -> String? in if case let .words(text) = part { text } else { nil } }.joined()
-            reason = failed ? [build.reason, Said.fix(build.remedy ?? [], otherwise: words.isEmpty ? nil : words)].compactMap { $0 } : []
+            reason = failed ? Self.reason(build.reason, remedy: build.remedy) : []
             buildsAgain = failed && person.builds
             self.asking = asking
             self.refusal = refusal
@@ -106,8 +105,15 @@ extension WorkspacesModel {
             foot = person.builds ? nil : Self.askABuilder
         }
 
+        /// Why a build failed and what to do, a line each, in the server's words: its remedy's first
+        /// command as who acts, or its words where it names none.
+        public static func reason(_ reason: String?, remedy: [RemedyPart]?) -> [String] {
+            let words = (remedy ?? []).compactMap { part -> String? in if case let .words(text) = part { text } else { nil } }.joined()
+            return [reason, Said.fix(remedy ?? [], otherwise: words.isEmpty ? nil : words)].compactMap { $0 }
+        }
+
         /// Who may build a template, as a person without `build` is told.
-        static let askABuilder = "Ask an admin to build it again."
+        public static let askABuilder = "Ask an admin to build it again."
 
         /// What Build Again keeps of a build stopped at `step` of `steps`: the server resumes at the
         /// step that did not finish, unless every step before the last had (a failure at the last
@@ -120,9 +126,14 @@ extension WorkspacesModel {
             }
         }
 
-        /// "Project saved", then the groups over `names` by their first step's name, each done, running
-        /// (failed, when `failed`) or to come by the step `step` (from 1) the build is on.
+        /// "Project saved", then the groups over `names` (``marks(_:at:failed:)``).
         static func groups(_ names: [String], at step: Int, failed: Bool) -> [Group] {
+            [Group(name: saved, mark: .done)] + marks(names, at: step, failed: failed)
+        }
+
+        /// The groups over `names` by their first step's name, each done, running (failed, when
+        /// `failed`) or to come by the step `step` (from 1) the build is on.
+        public static func marks(_ names: [String], at step: Int, failed: Bool) -> [Group] {
             var spans: [(name: String, last: Int)] = []
             for (index, name) in names.enumerated() {
                 if let group = groupsByFirstStep.first(where: { $0.0 == name }) {
@@ -131,16 +142,15 @@ extension WorkspacesModel {
                     spans[spans.count - 1].last = index + 1
                 }
             }
-            let marked = spans.indices.map { index -> Group in
+            return spans.indices.map { index -> Group in
                 let first = index == 0 ? 1 : spans[index - 1].last + 1, last = spans[index].last
                 let mark: Mark = last < step ? .done : first > step ? .coming : failed ? .failed : .running
                 return Group(name: spans[index].name, mark: mark)
             }
-            return [Group(name: saved, mark: .done)] + marked
         }
 
         /// The time `date` was at, as a person reads a clock where they are ("14:02").
-        static func clock(_ date: Date, _ timeZone: TimeZone) -> String {
+        public static func clock(_ date: Date, _ timeZone: TimeZone) -> String {
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = timeZone
             let time = calendar.dateComponents([.hour, .minute], from: date)

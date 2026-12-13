@@ -139,12 +139,14 @@ final class ComputerStarts {
    * #refused} decided on one; {@link ComputerStore.Changed} when it went since it was read.
    */
   private Positioned<ComputerStore.Begun> begin(String personId, ComputerStore.Owned owned) {
+    var made = made(owned.computer());
     return store.begin(
         personId,
         owned.threadId(),
-        ComputerRules.namesOf(owned.channelName(), owned.threadId()),
+        ComputerRules.namesOf(
+            made ? owned.computer().project() : owned.project(), owned.threadId()),
         runningCap,
-        !made(owned.computer()));
+        !made);
   }
 
   /** Whether {@code held} is a computer a start starts again rather than one it makes anew. */
@@ -202,8 +204,10 @@ final class ComputerStarts {
 
   /**
    * Why {@code owned}'s computer is not begun for {@code owner}: any needs the project it is a
-   * workspace of and Access's word that its owner enters it; a new one also a name Incus takes, a
-   * box that makes computers and a template version to clone.
+   * workspace of and Access's word that its owner enters it, as a member of the channel when it is
+   * a workspace of the channel's Environment (rule 5: membership is the grant), plainly when it is
+   * another project's (a workspace shared from before, rule 9); a new one also a name Incus takes,
+   * a box that makes computers and a template version to clone.
    */
   private Optional<ComputerRefusal> refused(ComputerStore.Owned owned, Actor owner) {
     var held = owned.computer();
@@ -211,23 +215,23 @@ final class ComputerStarts {
     var place =
         made
             ? new ComputerMaker.Place(held.project(), held.workspace())
-            : new ComputerMaker.Place(owned.channelName(), ComputerRules.nameOf(owned.threadId()));
-    if (!maker.hasProject(place.project())) {
+            : new ComputerMaker.Place(owned.project(), ComputerRules.nameOf(owned.threadId()));
+    if (place.project() == null || !maker.hasProject(place.project())) {
       return Optional.of(new ComputerRefusal.NoEnvironment());
     }
+    var workspace = Resources.workspace(place.workspace(), place.project(), owner.handle());
     var decided =
         Access.decide(
             owner,
             Action.ENTER_WORKSPACE,
-            Resources.workspace(place.workspace(), place.project(), owner.handle()));
-    switch (decided) {
-      case Decision.Allowed allowed -> {}
-      case Decision.NotFound unseen -> {
-        return Optional.of(new ComputerRefusal.NoEnvironment());
-      }
-      case Decision.Refused refusal -> {
-        return Optional.of(new ComputerRefusal.NotAllowed(refusal.refusal()));
-      }
+            place.project().equals(owned.project()) && !(made && held.shared())
+                ? Resources.throughChannel(workspace)
+                : workspace);
+    if (!(decided instanceof Decision.Allowed)) {
+      return Optional.of(
+          decided instanceof Decision.Refused refused
+              ? new ComputerRefusal.NotAllowed(refused.refusal())
+              : new ComputerRefusal.NoEnvironment());
     }
     if (made) {
       return Optional.empty();

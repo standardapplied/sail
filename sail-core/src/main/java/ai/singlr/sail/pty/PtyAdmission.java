@@ -36,6 +36,17 @@ public interface PtyAdmission {
   void project(String project, PtyIdentity.Person who) throws IOException;
 
   /**
+   * As {@link #project(String, PtyIdentity.Person)}, for a session in workspace {@code workspace}
+   * of it (blank for the project's own): a door may admit into a workspace one the project's scope
+   * does not, its thread's owner into a thread's own computer (V5 rule 5). The project's own
+   * decision by default.
+   */
+  default void project(String project, String workspace, PtyIdentity.Person who)
+      throws IOException {
+    project(project, who);
+  }
+
+  /**
    * Throws, with the reason, when the instance a session in {@code project} would run in is not
    * that project's container. Asked once per open, of an open the caller may make, and never of an
    * attach, which joins a session an open already admitted. Nothing to refuse by default.

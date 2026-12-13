@@ -58,7 +58,7 @@ import Testing
     static func shown(_ build: WorkspacesModel.BuildCard, width: Double, direction: NSUserInterfaceLayoutDirection = .leftToRight) throws -> BuildCard {
         let card = BuildCard(look: .light, titleFont: try TitleFont(directory: LookTests.fonts), mono: try LabelFont(directory: LookTests.fonts))
         card.userInterfaceLayoutDirection = direction
-        card.show(build)
+        card.show(BuildCardShows(build))
         card.frame = NSRect(x: 0, y: 0, width: width, height: card.height(width: width))
         card.layout()
         return card

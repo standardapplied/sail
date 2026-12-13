@@ -39,7 +39,8 @@ public final class Resources {
         Strings.isBlank(assignee) ? null : assignee,
         null,
         null,
-        null);
+        null,
+        false);
   }
 
   /**
@@ -55,7 +56,8 @@ public final class Resources {
         spec.assignee(),
         spec.spec(),
         room,
-        spec.madeBy());
+        spec.madeBy(),
+        false);
   }
 
   /**
@@ -72,7 +74,8 @@ public final class Resources {
         resource.assignee(),
         resource.spec(),
         resource.bornIn(),
-        principal);
+        principal,
+        false);
   }
 
   /**
@@ -82,7 +85,7 @@ public final class Resources {
    * the box can tell which row a room answers to.
    */
   public static Resource room(String id, String project, String owner) {
-    return new Resource(Resource.Kind.ROOM, id, project, one(owner), null, null, null, null);
+    return new Resource(Resource.Kind.ROOM, id, project, one(owner), null, null, null, null, false);
   }
 
   /**
@@ -91,13 +94,13 @@ public final class Resources {
    * room's own.
    */
   public static Resource conversation(String id, String project, List<String> owners) {
-    return new Resource(Resource.Kind.ROOM, id, project, owners, null, null, null, null);
+    return new Resource(Resource.Kind.ROOM, id, project, owners, null, null, null, null, false);
   }
 
   /** Review {@code id} of spec {@code specId}, in {@code project}: its spec's owner's. */
   public static Resource review(String id, String project, String specId, String specOwner) {
     return new Resource(
-        Resource.Kind.REVIEW, id, project, one(specOwner), null, specId, null, null);
+        Resource.Kind.REVIEW, id, project, one(specOwner), null, specId, null, null, false);
   }
 
   /**
@@ -122,7 +125,8 @@ public final class Resources {
         null,
         adHoc ? null : specId,
         null,
-        null);
+        null,
+        false);
   }
 
   /**
@@ -140,7 +144,8 @@ public final class Resources {
         null,
         Strings.isBlank(specId) ? null : specId,
         null,
-        null);
+        null,
+        false);
   }
 
   /**
@@ -149,12 +154,34 @@ public final class Resources {
    * alone. A workspace being made is its caller's.
    */
   public static Resource workspace(String name, String project, String owner) {
-    return new Resource(Resource.Kind.WORKSPACE, name, project, one(owner), null, null, null, null);
+    return new Resource(
+        Resource.Kind.WORKSPACE, name, project, one(owner), null, null, null, null, false);
   }
 
   /** Project {@code name}, filed under itself: its creator's ({@code projects.created_by}). */
   public static Resource project(String name, String createdBy) {
-    return new Resource(Resource.Kind.PROJECT, name, name, one(createdBy), null, null, null, null);
+    return new Resource(
+        Resource.Kind.PROJECT, name, name, one(createdBy), null, null, null, null, false);
+  }
+
+  /**
+   * {@code resource}, a project or one of its workspaces, as a member of the channel whose
+   * Environment the project is reaches it there: the caller found that membership in its read, and
+   * the write that follows the decision checks it again in its own transaction. Membership is the
+   * grant (rule 5), so the project's audience admits them whatever their scope; their role, lane
+   * and ownership decide as for anyone.
+   */
+  public static Resource throughChannel(Resource resource) {
+    return new Resource(
+        resource.kind(),
+        resource.id(),
+        resource.project(),
+        resource.owners(),
+        resource.assignee(),
+        resource.spec(),
+        resource.bornIn(),
+        resource.madeBy(),
+        true);
   }
 
   /**
@@ -170,12 +197,14 @@ public final class Resources {
         null,
         null,
         null,
-        null);
+        null,
+        false);
   }
 
   /** The org's people, tokens and pairings, which no one owns: an admin's alone. */
   public static Resource people() {
-    return new Resource(Resource.Kind.PEOPLE, "people", null, List.of(), null, null, null, null);
+    return new Resource(
+        Resource.Kind.PEOPLE, "people", null, List.of(), null, null, null, null, false);
   }
 
   private static List<String> one(String owner) {

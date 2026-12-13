@@ -26,9 +26,10 @@ import java.util.Set;
  * <ol>
  *   <li>Sail itself (main's decisions as a node adopts them, this box's machinery) is allowed: it
  *       was decided already.
- *   <li>Audience: a resource filed under a project outside the actor's scope is not found. A write
- *       has had this step already, from the project the journal files its row under ({@link
- *       #withinAudience}).
+ *   <li>Audience: a resource filed under a project outside the actor's scope is not found, unless
+ *       the actor reached it as a member of the channel whose Environment the project is ({@link
+ *       Resource#throughChannel}): membership is the grant there (rule 5). A write has had this
+ *       step already, from the project the journal files its row under ({@link #withinAudience}).
  *   <li>Role: the cell of the actor's role says no: refused, read-only or admin-only; unless the
  *       actor's lane grants the action on its own work, whatever its role ({@link Cell#ITS_OWN}),
  *       which decides it alone — a room agent, read-only by construction, posts in its room and
@@ -67,7 +68,7 @@ public final class Access {
     if (actor.isSail()) {
       return ALLOWED;
     }
-    if (resource.kind().filed() && !audience(actor).admits(resource.project())) {
+    if (resource.scopedByItsProject() && !audience(actor).admits(resource.project())) {
       return NOT_FOUND;
     }
     return Decision.of(steps(actor, action, resource.kind(), resource, resource));

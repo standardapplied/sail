@@ -269,6 +269,68 @@ struct SessionLiveTests {
         #expect(b.store.me?.inboxOpen == bobs, "Bob was asked nothing")
     }
 
+    /// Ada makes a channel, which has no Environment, and sets it up over the tag of the one she read; Bob's app, holding it open,
+    /// hears it set up by `environment.changed` alone and matches a fresh read. Ada changes its size; a change sent again over the tag
+    /// she set it up with is stale, and carries the Environment as it is now, which Bob's app holds too. Dan, granted no project, reads
+    /// it once added, by membership alone (rule 5). A server with no container engine (the VM's darwin build) says its template is
+    /// unavailable. Each step is waited for a minute at most.
+    @Test(.timeLimit(.minutes(10))) func anEnvironmentIsSetUpChangedAndKeptTrueByItsEvents() async throws {
+        let world = try await LiveWorld.make()
+        defer { world.stop() }
+        let (a, b) = (world.a, world.b)
+        let channel = try await world.aDevice.createChannel(Live.name("environment")).id
+        _ = try await world.aDevice.add(world.ids.b, to: channel)
+        let read = { (app: LiveApp) in app.store.environment?.environment }
+        let outcome = { a.store.environmentWrite?.outcome }
+        for app in [a, b] {
+            try await world.step(app, "hear the Environment's channel") { app.store.me?.channels.contains { $0.id == channel } == true && app.settled }
+            app.store.open(environment: channel)
+            try await world.step(app, "read the Environment") { app.store.environment?.isRead == true && app.settled }
+        }
+        let bare = try #require(read(a))
+        #expect(!bare.setUp && bare.repositories.isEmpty && bare.computer == nil && bare.template == nil && bare.may?.setUp == true, "Ada may set it up")
+
+        a.store.change(environment: channel, EnvironmentChange(repositories: [], computer: .init(cpu: 2, memory: "4GB", disk: "30GB")), tag: bare.tag)
+        try await world.step(a, "set it up") { outcome() != nil && outcome() != .underWay && a.settled }
+        guard case let .changed(made)? = outcome() else { throw LiveStuck(description: "Set Up came to \(String(describing: outcome()))") }
+        a.store.settleEnvironmentWrite()
+        #expect(made.setUp && made.computer == .init(cpu: 2, memory: "4GB", disk: "30GB") && made.tag != bare.tag)
+        let adas = try await Live.client("A_VIEW").read(.environment(channel: channel)).response
+        #expect(
+            try Live.withoutTemplate(adas) == Live.withoutTemplate(made),
+            "a read right after Set Up agrees with its answer but in the template, which the answer may not have read yet")
+        try await world.step(a, "hear its template read") { read(a)?.template != nil && a.settled }
+        try await world.step(b, "hear it set up and its template read") { read(b)?.setUp == true && read(b)?.template != nil && b.settled }
+        let set = try await Live.client("B_VIEW").read(.environment(channel: channel)).response
+        #expect(set.template?.state == .known(.unavailable), "the VM's server has no container engine")
+        #expect(set.may == .init(change: true, setUp: false), "what Bob may do now it is set up, read again as it flipped")
+        try await world.step(b, "match a fresh read once set up") { read(b) == set }
+        let adasNow = try await Live.client("A_VIEW").read(.environment(channel: channel)).response
+        try await world.step(a, "match a fresh read once set up") { read(a) == adasNow }
+
+        a.store.change(environment: channel, EnvironmentChange(computer: .init(cpu: 4, memory: "8GB", disk: "50GB")), tag: made.tag)
+        try await world.step(a, "change its size") { outcome() != nil && outcome() != .underWay && a.settled }
+        guard case let .changed(sized)? = outcome() else { throw LiveStuck(description: "the change came to \(String(describing: outcome()))") }
+        a.store.settleEnvironmentWrite()
+        #expect(sized.computer?.cpu == 4 && sized.tag != made.tag)
+        try await world.step(b, "hear the new size applied") { read(b)?.computer == .init(cpu: 4, memory: "8GB", disk: "50GB") && b.settled }
+
+        a.store.change(environment: channel, EnvironmentChange(computer: .init(cpu: 8, memory: "16GB", disk: "100GB")), tag: made.tag)
+        try await world.step(a, "be told it changed since") { outcome() != nil && outcome() != .underWay && a.settled }
+        guard case let .stale(theirs)? = outcome() else { throw LiveStuck(description: "the stale change came to \(String(describing: outcome()))") }
+        a.store.settleEnvironmentWrite()
+        let now = try await Live.client("A_VIEW").read(.environment(channel: channel)).response
+        #expect(theirs == now && theirs.computer?.cpu == 4 && theirs.changed?.by == world.ids.a)
+        try await world.step(b, "match a fresh read once changed") { read(b) == now }
+
+        let dan = try Live.client("D_VIEW")
+        let danID = try await dan.read(.me).response.person.id
+        _ = try await world.aDevice.add(danID, to: channel)
+        let scoped = try await dan.read(.environment(channel: channel)).response
+        #expect(try Live.without("may", scoped) == Live.without("may", now), "a member granted no project reads it by membership (rule 5)")
+        #expect(scoped.may == .init(change: false, setUp: false), "and may change nothing of it (rule 1)")
+    }
+
     /// The differential check: a seeded random run of both apps, their other devices and Carol, set beside the server at quiet
     /// points (``LiveRun``).
     /// Its bound is long enough for a run of a few thousand operations.

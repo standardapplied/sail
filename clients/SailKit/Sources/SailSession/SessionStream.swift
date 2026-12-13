@@ -31,7 +31,7 @@ extension SessionStore {
         waiting?.cancel()
     }
 
-    /// The person, the open channel's threads, the open thread, the open board and the open inbox, read again, each held in place of what was when its
+    /// The person, the open channel's threads, the open thread, the open board, the open Environment and the open inbox, read again, each held in place of what was when its
     /// answer comes.
     /// One the server refuses now (gone, or no longer the person's) is let go, not asked for again and again; one whose read fails
     /// stays as it was, at no cursor, its failure said. The lists no screen has open are let go once the person is read.
@@ -84,6 +84,18 @@ extension SessionStore {
             default: break
             }
         }
+        if let channel = environment?.channel {
+            let opening = opens[.environment(channel)]
+            switch await again(asked, { [self] () async throws(SailError) in try await readEnvironment(channel) }) {
+            case let .success((read, at))? where unchanged(.environment(channel), since: opening): hold(read, of: channel, at: at)
+            case .failure(.refused)? where unchanged(.environment(channel), since: opening): environment = nil
+            case let .failure(error)? where unchanged(.environment(channel), since: opening):
+                failed[.environment(channel)] = error
+                environment?.at = nil
+            case nil: return
+            default: break
+            }
+        }
         if inbox != nil {
             let opening = opens[.inbox]
             switch await again(asked, { [self] () async throws(SailError) in try await readInbox() }) {
@@ -99,12 +111,13 @@ extension SessionStore {
         onChange(.held)
     }
 
-    /// Whether the channel, thread, board or inbox `scope` is still the open one and has not been opened again since `opening` was counted.
+    /// Whether the channel, thread, board, Environment or inbox `scope` is still the open one and has not been opened again since `opening` was counted.
     private func unchanged(_ scope: Scope, since opening: Int?) -> Bool {
         let open = switch scope {
         case let .channel(id): openChannel == id
         case let .thread(id): openThread == id
         case let .board(id): board?.channel == id
+        case let .environment(id): environment?.channel == id
         case .inbox: inbox != nil
         default: false
         }
@@ -237,6 +250,7 @@ extension SessionStore {
             if openChannel == id { openChannel = nil }
             if thread?.channelID == id { show(thread: nil) }
             if board?.channel == id { board = nil }
+            if environment?.channel == id { environment = nil }
         case "thread.added", "thread.changed", "thread.read":
             place(try change.object(ChannelThread.self), at: change.id, adds: change.type == "thread.added")
         case "thread.removed": remove(try change.object(ChannelThread.self), at: change.id)
@@ -247,6 +261,7 @@ extension SessionStore {
             return .threads
         case "task.changed", "task.removed": return try apply(task: change)
         case "computer.changed": return try apply(computer: change)
+        case "environment.changed": return try apply(environment: change)
         case "inbox.added", "inbox.changed", "inbox.removed": return try apply(inbox: change)
         default: return []
         }

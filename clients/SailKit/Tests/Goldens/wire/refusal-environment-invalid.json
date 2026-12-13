@@ -1,0 +1,38 @@
+{
+  "request": {
+    "body": {
+      "repositories": [
+        {
+          "path": "app",
+          "url": "https://github.com/acme/app.git"
+        },
+        {
+          "path": "app",
+          "url": "https://github.com/acme/web.git"
+        }
+      ]
+    },
+    "method": "PUT",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000038/environment"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "field_errors": [
+          {
+            "field": "repositories[0].path",
+            "message": "More than one repository is cloned to app: give each its own path."
+          },
+          {
+            "field": "repositories[1].path",
+            "message": "More than one repository is cloned to app: give each its own path."
+          }
+        ],
+        "message": "More than one repository is cloned to app: give each its own path."
+      },
+      "schema_version": 1
+    },
+    "status": 422
+  }
+}

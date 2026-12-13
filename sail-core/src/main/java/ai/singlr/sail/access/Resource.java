@@ -20,8 +20,11 @@ import java.util.Objects;
  * room a spec was born in when it is not its own, whose owners a create or a claim of the spec also
  * takes. {@code madeBy}, of a spec or a conversation only, is the principal whose write made the
  * spec, or the spec whose own room the conversation is, as the journal's first revision of it
- * records: an agent's work includes what it made. Built by {@link Resources}, from the row already
- * in hand.
+ * records: an agent's work includes what it made. {@code throughChannel}, of a project or one of
+ * its workspaces only, says its caller reached it as a member of the channel whose Environment the
+ * project is: membership is the grant there (rule 5, "Channels replace Projects"), so the project's
+ * audience admits them whatever their scope. Built by {@link Resources}, from the row already in
+ * hand.
  */
 public record Resource(
     Kind kind,
@@ -31,7 +34,8 @@ public record Resource(
     String assignee,
     String spec,
     Resource bornIn,
-    String madeBy) {
+    String madeBy,
+    boolean throughChannel) {
 
   /** What a resource is, which decides whether a project files it and how a refusal names it. */
   public enum Kind {
@@ -89,6 +93,10 @@ public record Resource(
   public Resource {
     Objects.requireNonNull(kind, "kind");
     owners = owners.stream().filter(Strings::isNotBlank).distinct().toList();
+    if (throughChannel && kind != Kind.PROJECT && kind != Kind.WORKSPACE) {
+      throw new IllegalArgumentException(
+          "Only a project or its workspace is reached through a channel, not " + kind + " " + id);
+    }
     if (bornIn != null && kind != Kind.SPEC) {
       throw new IllegalArgumentException("Only a spec is born in a room, not " + kind + " " + id);
     }
@@ -96,6 +104,14 @@ public record Resource(
       throw new IllegalArgumentException(
           "Only a spec or its conversation is made by a principal, not " + kind + " " + id);
     }
+  }
+
+  /**
+   * Whether its audience is its project's scope: filed under a project, and not reached through the
+   * channel whose Environment that project is, whose members it admits whatever their scope.
+   */
+  boolean scopedByItsProject() {
+    return kind.filed() && !throughChannel;
   }
 
   /**

@@ -116,6 +116,7 @@ public final class TemplateBuildService {
   private final ShellExec shell;
   private final Function<String, Collection<String>> tokensOf;
   private final Consumer<Exception> log;
+  private final Consumer<String> ended;
   private final ConcurrentHashMap<String, CompletableFuture<Boolean>> running =
       new ConcurrentHashMap<>();
   private final Set<String> ending = ConcurrentHashMap.newKeySet();
@@ -127,18 +128,22 @@ public final class TemplateBuildService {
    * @param tokensOf the git tokens a builder, by handle, stores: what a cut build's template is
    *     searched for once stripped
    * @param log told of a failure no request waits for any more, its whole cause
+   * @param ended told the project whose build this process ran ended, built or not, once its record
+   *     says so
    */
   public TemplateBuildService(
       TemplateBuild builds,
       WorkspaceTemplate lane,
       ShellExec shell,
       Function<String, Collection<String>> tokensOf,
-      Consumer<Exception> log) {
+      Consumer<Exception> log,
+      Consumer<String> ended) {
     this.builds = Objects.requireNonNull(builds, "builds");
     this.lane = Objects.requireNonNull(lane, "lane");
     this.shell = Objects.requireNonNull(shell, "shell");
     this.tokensOf = Objects.requireNonNull(tokensOf, "tokensOf");
     this.log = Objects.requireNonNull(log, "log");
+    this.ended = Objects.requireNonNull(ended, "ended");
   }
 
   /** {@code config}'s template now. */
@@ -192,6 +197,7 @@ public final class TemplateBuildService {
                     }
                   } finally {
                     running.remove(project, answer);
+                    ended.accept(project);
                   }
                 }));
     var began = awaitHeld(answer);

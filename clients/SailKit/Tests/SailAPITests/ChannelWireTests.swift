@@ -38,6 +38,9 @@ private let (computing, failing, bare, capped) = (
 private let computers = "00000000-0000-7000-8000-000000000033"
 /// The recorded thread whose computer was stopped when its files were asked.
 private let stopped = "00000000-0000-7000-8000-000000000037"
+/// The recorded channels of an Environment: one set up, one not.
+private let (environed, unset) = ("00000000-0000-7000-8000-000000000038", "00000000-0000-7000-8000-000000000039")
+private let withWeb = EnvironmentChange(repositories: [.init(url: "https://github.com/acme/app.git", path: "app"), .init(url: "https://github.com/acme/web.git", path: "web")])
 private let recordedSince = (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-27T09:00:00.000Z")) ?? .distantPast
 private let tomorrow = (try? Date.ISO8601FormatStyle().parse("2026-11-12T09:00:00Z")) ?? .distantPast
 
@@ -93,6 +96,9 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "inbox-snoozed": { try wrote(try await $0.send(try .snooze(item: mentioned, until: .instant(tomorrow)))) },
     "inbox-snoozed-next-reply": { try wrote(try await $0.send(try .snooze(item: waitsOnBob, until: .nextReply))) },
     "inbox-done": { try wrote(try await $0.send(.done(item: mentioned))) },
+    "environment": { try wrote(try await $0.send(.environment(channel: environed))) },
+    "environment-not-set-up": { try wrote(try await $0.send(.environment(channel: unset))) },
+    "environment-put": { try wrote(try await $0.send(try .changeEnvironment(channel: environed, withWeb, tag: "9774e4831b84"))) },
 ]
 
 /// The keys of a request's body that hold an instant, by the golden's name: compared as the instants they name, not as their text.
@@ -116,6 +122,9 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
     "refusal-task-move": (.conflict, { _ = try await $0.send(try .changeTask(tasked, TaskChange(stage: .inReview))) }),
     "refusal-inbox-not-yours": (.notFound, { _ = try await $0.send(.done(item: mentioned)) }),
     "refusal-inbox-done-ask": (.conflict, { _ = try await $0.send(.done(item: approval)) }),
+    "refusal-environment-stale": (.preconditionFailed, { _ = try await $0.send(try .changeEnvironment(channel: environed, withWeb, tag: "9774e4831b84")) }),
+    "refusal-environment-invalid": (.invalidRequest, { _ = try await $0.send(try .changeEnvironment(channel: environed, withWeb, tag: "9774e4831b84")) }),
+    "refusal-environment-not-yours": (.forbidden, { _ = try await $0.send(try .changeEnvironment(channel: environed, EnvironmentChange(repositories: []), tag: "9774e4831b84")) }),
 ]
 
 private func the(_ thread: ChannelThread.Last, read: Int, participants: [String], activity: Int, channel unread: ChannelThread.ChannelUnread? = nil) -> ChannelThread {
@@ -196,7 +205,8 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
             let said = try #require(try json(exchange.body)?["error"] as? [String: Any])
             #expect(refusal.code == .known(expected.code))
             #expect(refusal.message == said["message"] as? String)
-            #expect(refusal.fieldErrors.isEmpty)
+            let fields = (said["field_errors"] as? [[String: String]] ?? []).map { FieldError(field: $0["field"] ?? "", message: $0["message"] ?? "") }
+            #expect(refusal.fieldErrors == fields)
         }
     }
 

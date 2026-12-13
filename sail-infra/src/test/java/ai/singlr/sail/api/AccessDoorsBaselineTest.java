@@ -15,11 +15,13 @@ import ai.singlr.sail.commands.SessionClient;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Secrets;
+import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.config.SpecStatus;
 import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.BoxInstances;
+import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.engine.HostAccess;
 import ai.singlr.sail.engine.HostToken;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
@@ -36,10 +38,21 @@ import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.pty.PtySessionHost;
 import ai.singlr.sail.pty.SdNotify;
 import ai.singlr.sail.store.AuthSessionStore;
+import ai.singlr.sail.store.ChannelStore;
+import ai.singlr.sail.store.ComputerStore;
+import ai.singlr.sail.store.Created;
+import ai.singlr.sail.store.EnvironmentStore;
 import ai.singlr.sail.store.EventStore;
 import ai.singlr.sail.store.FdeStore;
+import ai.singlr.sail.store.MessagingConflictException;
+import ai.singlr.sail.store.MessagingNotFoundException;
+import ai.singlr.sail.store.MessagingRefusedException;
+import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.SpecStore;
+import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.SyncConflicts;
+import ai.singlr.sail.store.ThreadMessages;
+import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TokenStore;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -48,13 +61,16 @@ import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -163,7 +179,7 @@ class AccessDoorsBaselineTest {
           List.of(),
           printed.lines().filter(line -> !line.equals(UNCOLLECTED)).toList(),
           "a door prints nothing but what its rehearsal leaves uncollected");
-      tickets(world, corpus);
+      channelDoors(world, tickets(world, corpus), corpus);
       Baseline.check("infra-doors", corpus);
     }
   }
@@ -401,11 +417,13 @@ class AccessDoorsBaselineTest {
    * run {@code cat}, for want of an Incus. Asked after every other door and outside a rehearsal:
    * the host answers from its own threads, and each ask mints a credential.
    */
-  private void tickets(World world, Corpus corpus) throws IOException {
+  private Seated tickets(World world, Corpus corpus) throws IOException {
     var roles =
         new RoleRule(
             () -> new SyncConfig(SyncConfig.ROLE_MAIN, null, Cast.OWNER), new FdeStore(world.db));
-    var incus = workspacesOfAcme(world, new ScriptedShellExecutor());
+    var seated = seatThreadComputer(world);
+    var incus =
+        workspacesOfAcme(world, threadComputerOf(world, seated, new ScriptedShellExecutor()));
     var pty =
         new HostLanes.Pty(
             world.db,
@@ -440,6 +458,12 @@ class AccessDoorsBaselineTest {
               @Override
               public void project(String project, PtyIdentity.Person who) throws IOException {
                 pty.admitProject(project, who);
+              }
+
+              @Override
+              public void project(String project, String workspace, PtyIdentity.Person who)
+                  throws IOException {
+                pty.admitProject(project, workspace, who);
               }
 
               @Override
@@ -538,7 +562,9 @@ class AccessDoorsBaselineTest {
                               asker.getValue(), Map.of("action", "open", "project", project))),
                   null));
         }
-        for (var workspace : List.of("try", "spare", "loose", "ghost")) {
+        for (var workspace :
+            Stream.concat(Stream.of("try", "spare", "loose", "ghost"), THREAD_DOORS.stream())
+                .toList()) {
           var label =
               asker.getKey()
                   + " asks a ticket to open a terminal in workspace "
@@ -555,7 +581,9 @@ class AccessDoorsBaselineTest {
                               Map.of("action", "open", "project", "acme", "workspace", workspace))),
                   null));
         }
-        for (var workspace : List.of("try", "spare", "loose", "ghost")) {
+        for (var workspace :
+            Stream.concat(Stream.of("try", "spare", "loose", "ghost"), THREAD_DOORS.stream())
+                .toList()) {
           var label =
               asker.getKey()
                   + " asks a ticket to read the files of workspace "
@@ -579,6 +607,20 @@ class AccessDoorsBaselineTest {
                   new Door(label, ops -> door.sessions(asker.getValue(), "acme", workspace, null)),
                   null));
         }
+        var leftLabel =
+            asker.getKey()
+                + " asks a ticket to open a terminal in workspace t-gone of delta, its channel"
+                + " left";
+        corpus.put(
+            leftLabel,
+            answer(
+                new Door(
+                    leftLabel,
+                    ops ->
+                        door.issue(
+                            asker.getValue(),
+                            Map.of("action", "open", "project", "delta", "workspace", "t-gone"))),
+                null));
         for (var session : List.of("lounge", "ghost")) {
           var label = asker.getKey() + " asks a ticket to attach to " + session;
           corpus.put(
@@ -592,8 +634,10 @@ class AccessDoorsBaselineTest {
                   null));
         }
       }
+      threadFiles(world, roles, seated, door, askers, corpus);
       for (var asker : askers.entrySet()) {
-        for (var workspace : List.of("try", "spare", "loose")) {
+        for (var workspace :
+            Stream.concat(Stream.of("try", "spare", "loose"), THREAD_DOORS.stream()).toList()) {
           for (var agent :
               List.of(
                   new PtyMessage.Agent("claude-code", "bypassPermissions", false, false),
@@ -624,9 +668,252 @@ class AccessDoorsBaselineTest {
         }
       }
     }
+    return seated;
   }
 
   private int started;
+
+  /**
+   * V5 rule 5: a channel of acme's Environment whose member {@link World#SCOPED_FDE}, granted beta
+   * alone, owns a thread with its own computer and another with none, and the owner a member too.
+   */
+  private record Seated(
+      String channel, String thread, String computer, String bare, String leftThread) {}
+
+  /** The workspaces the thread computer rows are asked of: the seated, the left, sam's own. */
+  private static final List<String> THREAD_DOORS = List.of("t-lab", "sam-own");
+
+  private static Seated seatThreadComputer(World world) {
+    var log = new StreamLog(world.db, StreamLog.Listener.NONE);
+    var fdes = new FdeStore(world.db);
+    var sam = fdes.byHandle(World.SCOPED_FDE).orElseThrow().id();
+    var ada = fdes.byHandle(Cast.OWNER).orElseThrow().id();
+    var channels = new ChannelStore(world.db, log);
+    var channel = channels.createChannel(sam, "c-lab", "lab").value().id();
+    new EnvironmentStore(world.db, log, InstantSource.system()).link(channel, "acme");
+    channels.addMember(sam, channel, ada);
+    var threads = new ThreadStore(world.db, log);
+    var thread =
+        threads
+            .createThread(
+                sam, channel, "t-lab", "Lab", "Hi", ThreadStore.Visibility.CHANNEL, List.of())
+            .value()
+            .id();
+    var bare =
+        threads
+            .createThread(
+                sam, channel, "t-bare", "Bare", "Hi", ThreadStore.Visibility.CHANNEL, List.of())
+            .value()
+            .id();
+    var computer = "t-lab";
+    var computers = new ComputerStore(world.db, log, InstantSource.system());
+    var begun = computers.begin(sam, thread, List.of(computer), ComputerRules.RUNNING_CAP, true);
+    computers.ran(thread, begun.value().attempt(), "v1");
+    var left = channels.createChannel(sam, "c-left", "left").value().id();
+    new EnvironmentStore(world.db, log, InstantSource.system()).link(left, "delta");
+    channels.addMember(sam, left, ada);
+    var leftThread =
+        threads
+            .createThread(
+                sam, left, "t-left", "Left", "Hi", ThreadStore.Visibility.CHANNEL, List.of())
+            .value()
+            .id();
+    computers.begin(sam, leftThread, List.of("t-gone"), ComputerRules.RUNNING_CAP, true);
+    channels.removeMember(sam, left, sam);
+    var bob = fdes.byHandle(Cast.OTHER).orElseThrow().id();
+    var web = channels.createChannel(bob, "c-web", "web").value().id();
+    new EnvironmentStore(world.db, log, InstantSource.system()).link(web, "beta");
+    return new Seated(channel, thread, computer, bare, leftThread);
+  }
+
+  /**
+   * {@code incus} answering for {@code seated}'s computer, labelled its owner's and its thread's.
+   */
+  private static ScriptedShellExecutor threadComputerOf(
+      World world, Seated seated, ScriptedShellExecutor incus) {
+    var sam = new FdeStore(world.db).byHandle(World.SCOPED_FDE).orElseThrow().id();
+    var listed =
+        workspace(seated.computer(), World.SCOPED_FDE, sam)
+            .replace(
+                "\"user.sail.owner\"",
+                "\"user.sail.thread\": \"" + seated.thread() + "\", \"user.sail.owner\"");
+    var gone =
+        workspace("t-gone", World.SCOPED_FDE, sam)
+            .replace("acme", "delta")
+            .replace(
+                "\"user.sail.owner\"",
+                "\"user.sail.thread\": \"" + seated.leftThread() + "\", \"user.sail.owner\"");
+    var own = workspace("sam-own", World.SCOPED_FDE, sam);
+    for (var instance :
+        Map.of("acme-t-lab", listed, "delta-t-gone", gone, "acme-sam-own", own).entrySet()) {
+      incus
+          .onOk("incus list ^" + instance.getKey() + "$", "[" + instance.getValue() + "]")
+          .onOk("incus query /1.0/instances/" + instance.getKey(), instance.getValue());
+    }
+    return incus;
+  }
+
+  /**
+   * V5 rule 5's two doors of the messaging routes, asked by each person of the roster as the role
+   * rule makes them: the Environment of the seated channel read, and a computer started for the
+   * thread of its member granted beta alone that has none. Each rehearsed, so nothing it writes
+   * stays.
+   */
+  private static void channelDoors(World world, Seated seated, Corpus corpus) {
+    var roles =
+        new RoleRule(
+            () -> new SyncConfig(SyncConfig.ROLE_MAIN, null, Cast.OWNER), new FdeStore(world.db));
+    var log = new StreamLog(world.db, StreamLog.Listener.NONE);
+    var environments = new EnvironmentStore(world.db, log, InstantSource.system());
+    var starts =
+        new ComputerStarts(
+            new ComputerStore(world.db, log, InstantSource.system()),
+            new FakeComputers(),
+            id -> Optional.empty(),
+            ComputerRules.RUNNING_CAP,
+            task -> {},
+            thread -> {});
+    for (var fde :
+        List.of(Cast.OWNER, Cast.OTHER, Cast.ADMIN, World.VIEWER_FDE, World.SCOPED_FDE)) {
+      var person = new FdeStore(world.db).byHandle(fde).orElseThrow().id();
+      var actor = roles.principal(RoleRule.Credential.person(fde, Actor.Lane.API)).orElseThrow();
+      corpus.put(
+          "fde " + fde + " reads the Environment of channel lab",
+          world.rehearse(
+              actor,
+              () ->
+                  messaging(
+                      () ->
+                          "ok set_up "
+                              + environments
+                                  .read(person, seated.channel(), NOTHING_KNOWN)
+                                  .value()
+                                  .get("set_up"))));
+      corpus.put(
+          "fde " + fde + " starts the computer of the bare thread of channel lab",
+          world.rehearse(
+              actor,
+              () ->
+                  messaging(
+                      () -> "ok begun " + starts.start(person, seated.bare()).value().begun())));
+    }
+  }
+
+  /**
+   * {@code POST /v1/threads/{t}/files:ticket} of the seated thread, whose running computer is sam's
+   * (scoped to beta alone, so membership of the channel is his grant, rule 5), asked by each person
+   * of the roster holding their own session: issued to its owner, refused to anyone else in the
+   * route's words, before the host is asked. Asked outside a rehearsal, whose write lock the host's
+   * own reads of the box would wait on: a files ticket writes nothing.
+   */
+  private static void threadFiles(
+      World world,
+      RoleRule roles,
+      Seated seated,
+      TerminalTickets door,
+      Map<String, String> askers,
+      Corpus corpus) {
+    var log = new StreamLog(world.db, StreamLog.Listener.NONE);
+    var stores = MessagingRouter.Stores.open(world.db);
+    var turns = MessagingRouter.Turns.none(stores);
+    var threads =
+        new ThreadComputers(
+            new ComputerStore(world.db, log, InstantSource.system()),
+            new FdeStore(world.db),
+            Optional.of(door),
+            new HoldingTurns(turns));
+    for (var fde :
+        List.of(Cast.OWNER, Cast.OTHER, Cast.ADMIN, World.VIEWER_FDE, World.SCOPED_FDE)) {
+      var person = new FdeStore(world.db).byHandle(fde).orElseThrow().id();
+      var actor = roles.principal(RoleRule.Credential.person(fde, Actor.Lane.API)).orElseThrow();
+      corpus.put(
+          "fde " + fde + " asks the files ticket of the thread of channel lab",
+          Acting.by(
+              actor,
+              () ->
+                  messaging(
+                      () -> {
+                        var ticket =
+                            threads.files(person, askers.get("fde " + fde), seated.thread());
+                        return "ok issued " + (ticket.ticket() != null);
+                      })));
+    }
+  }
+
+  /**
+   * Turns that hold every thread's computer, as the box's Incus labels the seated one: the files
+   * ticket route then asks the terminal host, which decides it.
+   */
+  private record HoldingTurns(MessagingRouter.Turns none) implements MessagingRouter.Turns {
+    @Override
+    public void posted(String threadId, String authorId, boolean now) {}
+
+    @Override
+    public void settle() {}
+
+    @Override
+    public boolean holds(String ownerId, String project, String workspace, String threadId) {
+      return true;
+    }
+
+    @Override
+    public Positioned<ComputerStore.Begun> startComputer(String personId, String threadId) {
+      return none.startComputer(personId, threadId);
+    }
+
+    @Override
+    public Positioned<ThreadStore.Thread> interrupt(String personId, String threadId) {
+      return none.interrupt(personId, threadId);
+    }
+
+    @Override
+    public Map<String, Object> turnOf(ThreadStore.Thread thread) {
+      return Map.of();
+    }
+
+    @Override
+    public ThreadTurns.Steps steps(String personId, String threadId, String messageId, long after) {
+      return none.steps(personId, threadId, messageId, after);
+    }
+
+    @Override
+    public ChannelStore.Flagged<Created<ThreadMessages.Message>> answer(
+        String personId, String threadId, String messageId, String clientId, ChatWire.Reply reply) {
+      return none.answer(personId, threadId, messageId, clientId, reply);
+    }
+  }
+
+  /** What a box with no container engine knows of a project beside its definition. */
+  private static final EnvironmentStore.Facts NOTHING_KNOWN =
+      new EnvironmentStore.Facts() {
+        @Override
+        public Optional<EnvironmentStore.Template> template(
+            String project, ProjectDefinition definition) {
+          return Optional.of(EnvironmentStore.Template.unavailable());
+        }
+
+        @Override
+        public Optional<EnvironmentStore.Sizing> sizing(String project) {
+          return Optional.empty();
+        }
+
+        @Override
+        public void resizes(String project, ProjectDefinition.Resources from) {}
+      };
+
+  /** A messaging door's answer, or its refusal in its own words. */
+  private static String messaging(Supplier<String> door) {
+    try {
+      return door.get();
+    } catch (MessagingNotFoundException
+        | MessagingRefusedException
+        | MessagingConflictException refused) {
+      return "denied " + refused.getClass().getSimpleName() + " " + refused.getMessage();
+    } catch (ApiException refused) {
+      return Corpus.denied(
+          code(refused.failure().errorCode()), refused.failure().fullError(), refused.remedy());
+    }
+  }
 
   /**
    * An agent asked of the terminal host over a ticket to open a terminal in {@code workspace} of

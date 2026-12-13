@@ -1194,8 +1194,19 @@ struct Step: Decodable {
     var threadDraftHolds: String?
     /// The thread's terminal shows this, attached once in all.
     var threadTerminalShows: String?
-    /// The chosen channel's view chosen on its header's switch: `threads` or `board`.
+    /// The chosen channel's view chosen on its header's switch: `threads`, `board` or `environment`.
     var channelPart: String?
+    /// The Environment page says each of these lines (``EnvironmentView/said``), within `seconds`.
+    var environmentSays: [String]?
+    /// Change Environment's field named as New Project's are (`url N`, `path N`, `cores`, `memory`, `disk`) clicked and the second
+    /// typed into it, in place of what it held.
+    var environmentSheetType: [String]?
+    /// The button, link or size of this title on Change Environment clicked.
+    var environmentSheetClick: String?
+    /// Change Environment says each of these facts within `seconds`: its title, "<primary> on" or "<primary> off", the size, `url N
+    /// <address>`, `path N <folder>`, `path N refused <words>`, "warning <title>" or "refused <title>" over the foot, "Start Over
+    /// offered", "Saving" or "Setting Up"; "closed" once it is not up.
+    var environmentSheetIs: [String]?
     /// The board says these, column by column (``BoardView/said``), within `seconds`.
     var boardSays: [String]?
     /// The card of the first title offers the rest in its menu, in order, within `seconds`.

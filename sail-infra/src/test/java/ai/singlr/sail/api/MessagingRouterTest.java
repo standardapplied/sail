@@ -847,6 +847,7 @@ class MessagingRouterTest {
                     ada,
                     Map.of("client_id", "c1", "name", "app"))
                 .get("id");
+    fixture.link(channel.substring(channels.length() + 1), "app");
     var members = channel + "/members";
     var inChannel = "/v1/channels/{channel}";
     positioned(asked, "POST", inChannel + "/members", members, ada, Map.of("id", bob.id()));
@@ -947,6 +948,27 @@ class MessagingRouterTest {
     assertEquals(404, noAsk.statusCode());
     assertEquals("That message is not an agent's ask in this thread.", errorMessage(noAsk));
 
+    var environment = channel + "/environment";
+    var read = positioned(asked, "GET", inChannel + "/environment", environment, ada, null);
+    var repositories =
+        Map.<String, Object>of(
+            "repositories",
+            List.of(Map.of("url", "https://github.com/acme/app.git", "path", "app")));
+    var beforeChange = fixture.stores().streamLog().position();
+    var changed =
+        fixture.send("PUT", environment, ada.token(), repositories, read.get("tag").toString());
+    assertEquals(200, changed.statusCode(), changed.body());
+    assertTrue(fixture.stores().streamLog().position() > beforeChange);
+    assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(changed));
+    var unchanged =
+        fixture.send(
+            "PUT",
+            environment,
+            ada.token(),
+            repositories,
+            YamlUtil.parseMap(changed.body()).get("tag").toString());
+    assertEquals(seq(changed), seq(unchanged), "a change that changes nothing writes nothing");
+    asked.add("PUT " + inChannel + "/environment");
     asked.add(STEPS_DETAIL);
     asked.add(ANSWER_ASK);
     asked.addAll(COMPUTER);
@@ -1288,6 +1310,7 @@ class MessagingRouterTest {
                     .body())
             .get("id")
             .toString();
+    fixture.link(chId, "app");
     fixture.send("POST", "/v1/channels/" + chId + "/members", ada.token(), Map.of("id", bob.id()));
 
     var membersRes = fixture.send("GET", "/v1/channels/" + chId + "/members", ada.token(), null);

@@ -225,6 +225,7 @@ class WireGoldensTest {
       TaskWireGoldens.record(recorder, ADA_ID, BOB_ID);
       InboxWireGoldens.record(recorder, ADA_ID, BOB_ID);
       ComputerWireGoldens.record(turnDir.resolve("computers"), recorder, ADA_ID, BOB_ID);
+      EnvironmentWireGoldens.record(recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());
@@ -303,6 +304,7 @@ class WireGoldensTest {
                     Map.of("client_id", "ch-studio", "name", "studio"))
                 .body());
     var studioId = studio.get("id").toString();
+    fixture.link(studioId, "studio");
     fixture.send(
         "POST", "/v1/channels/" + studioId + "/members", ada.token(), Map.of("id", bob.id()));
     recorder.record(
@@ -491,6 +493,7 @@ class WireGoldensTest {
           || type == StreamLog.EventType.TASK_CHANGED
           || type == StreamLog.EventType.TASK_REMOVED
           || type == StreamLog.EventType.COMPUTER_CHANGED
+          || type == StreamLog.EventType.ENVIRONMENT_CHANGED
           || type.wire().startsWith("inbox.")) {
         continue;
       }

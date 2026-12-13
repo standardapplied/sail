@@ -108,7 +108,8 @@ final class WorkspaceVerbs {
             WorkspaceVerbs::ownerOf,
             dryRun ? SessionYield.NONE : new PtyHostYield(),
             dryRun ? (project, name) -> {} : WorkspaceVerbs::forgetChats,
-            keeper());
+            keeper(),
+            WorkspaceDoors.Members.NONE);
     return Actor.call(SailCommandLine.operator(), () -> door.through(doors));
   }
 

@@ -34,6 +34,7 @@ import ai.singlr.sail.ssh.SshGateway;
 import ai.singlr.sail.store.AttentionStore;
 import ai.singlr.sail.store.AuthSessionStore;
 import ai.singlr.sail.store.BlobStore;
+import ai.singlr.sail.store.ChannelComputers;
 import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.DispatchGate;
 import ai.singlr.sail.store.EventStore;
@@ -358,8 +359,31 @@ final class HostLanes {
      */
     @Override
     public void admitProject(String project, PtyIdentity.Person who) throws IOException {
+      admitProject(project, "", who);
+    }
+
+    /**
+     * As {@link #admitProject(String, PtyIdentity.Person)}, for a session in workspace {@code
+     * workspace} (blank for the project's own): a thread's own computer whose thread {@code who}
+     * owns in the channel whose Environment the project is, and is still a member of ({@link
+     * ChannelComputers}), admits them as that channel's member reaches it ({@link
+     * ProjectGate#readableByMember}) whatever their scope. The workspace's own door confirms the
+     * instance is labelled for that thread.
+     */
+    @Override
+    public void admitProject(String project, String workspace, PtyIdentity.Person who)
+        throws IOException {
+      var member =
+          !workspace.isBlank()
+              && new ChannelComputers(db).owns(who.actor().handle(), project, workspace, null);
+      var catalog = new ProjectStore(db);
       try {
-        Actor.run(who.actor(), () -> ProjectGate.readable(new ProjectStore(db), project));
+        Actor.call(
+            who.actor(),
+            () ->
+                member
+                    ? ProjectGate.readableByMember(catalog, project)
+                    : ProjectGate.readable(catalog, project));
       } catch (ApiException absent) {
         throw Remedied.io(absent.reason(), absent.remedy());
       }
@@ -606,7 +630,13 @@ final class HostLanes {
                       found,
                       owners,
                       keeper,
-                      another.isPresent()));
+                      another.isPresent(),
+                      WorkspaceDoors.ownThreadComputer(
+                          new ChannelComputers(db)::owns,
+                          Actor.current(),
+                          project,
+                          workspace,
+                          found)));
       if (refused.isPresent()) {
         throw Remedied.io(refused.get().message(), refused.get().fix());
       }

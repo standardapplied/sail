@@ -87,7 +87,8 @@ public final class SessionStore {
 
     /// What a change touched, so a screen redraws only what shows it: `threads` is a channel's list, its members and its pages;
     /// `spoken` alone is all an agent's words ever change, one frame about every 50 ms; `inbox` is the open inbox, the writes of its
-    /// items and the person's count of open items (`me.inboxOpen`), which a read of the person may change too.
+    /// items and the person's count of open items (`me.inboxOpen`), which a read of the person may change too; `environment` is the
+    /// open Environment and the person's change of one.
     public struct Changed: OptionSet, Sendable {
         public let rawValue: Int
 
@@ -97,12 +98,13 @@ public final class SessionStore {
 
         public static let me = Self(rawValue: 1), threads = Self(rawValue: 2), thread = Self(rawValue: 4), messages = Self(rawValue: 8)
         public static let spoken = Self(rawValue: 16), connection = Self(rawValue: 32), board = Self(rawValue: 64), inbox = Self(rawValue: 128)
-        static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board, .inbox]
+        public static let environment = Self(rawValue: 256)
+        static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board, .inbox, .environment]
     }
 
     /// What is asked of the server one at a time: a read, whose failure a screen says and asks again, or, quietly, a thread's read
     /// mark, a thread read alone for its row, one read alone for its card on the open board, or why the open thread's computer
-    /// failed, read by its owner. A board's first page and its next are
+    /// failed, read by its owner; or a channel's Environment while a screen shows it. A board's first page and its next are
     /// asked apart (`board` and `cards`), so the one never holds the other back, and the inbox's likewise (`inbox` and `inboxPage`).
     public enum Scope: Hashable, Sendable {
         case me
@@ -116,6 +118,7 @@ public final class SessionStore {
         case row(String)
         case card(String)
         case computer(String)
+        case environment(String)
 
         var changed: Changed {
             switch self {
@@ -127,6 +130,7 @@ public final class SessionStore {
             case .computer: .thread
             case .board, .cards, .card: .board
             case .inbox, .inboxPage: .inbox
+            case .environment: .environment
             }
         }
     }
@@ -139,10 +143,10 @@ public final class SessionStore {
     }
 
     /// An object a command's answer placed, by the piece it placed it in: the person's channels (a channel's `unread`), a list's
-    /// row, a member of a channel's list, the open thread, a card of the open board, an item of the open inbox, or the open
-    /// thread's computer.
+    /// row, a member of a channel's list, the open thread, a card of the open board, an item of the open inbox, the open
+    /// thread's computer, or the open Environment, by its channel.
     enum Placed: Hashable {
-        case me(String), list(String), member(String, String), thread(String), card(String), item(String), computer(String)
+        case me(String), list(String), member(String, String), thread(String), card(String), item(String), computer(String), environment(String)
     }
 
     /// The people who can be added to a channel, as Add People holds them: being read, read, or why they could not be.
@@ -175,6 +179,10 @@ public final class SessionStore {
     public internal(set) var inbox: Inbox?
     /// The person's writes to inbox items not answered yet, or not taken, by item: one an item at a time.
     public internal(set) var inboxWrites: [String: InboxWrite] = [:]
+    /// The channel's Environment a screen shows (``open(environment:)``).
+    public internal(set) var environment: HeldEnvironment?
+    /// The person's change of an Environment, until its screen lets it go: one at a time.
+    public internal(set) var environmentWrite: EnvironmentWrite?
     /// The people who can be added to the channel Add People shows, held only while it shows (``readCandidates(of:)``).
     public internal(set) var candidates: (channel: String, list: Roster)?
     /// How many reads of them were asked: only the last one's answer is held.
@@ -309,12 +317,12 @@ public final class SessionStore {
         spawn { [self] in await run() }
     }
 
-    /// Ends every task of the store's, for good; an answer that comes after is not used. What is held stays, but the board, the inbox
-    /// and the writes of tasks, items and computers, which nothing would answer or keep true any more.
+    /// Ends every task of the store's, for good; an answer that comes after is not used. What is held stays, but the board, the inbox,
+    /// the Environment and the writes of tasks, items, computers and Environments, which nothing would answer or keep true any more.
     public func stop() {
         moveOn()
         for task in tasks.values { task.cancel() }
-        (board, taskWrites, inbox, inboxWrites, computerStarts) = (nil, [:], nil, [:], [:])
+        (board, taskWrites, inbox, inboxWrites, computerStarts, environment, environmentWrite) = (nil, [:], nil, [:], [:], nil, nil)
         set(.stopped)
     }
 
@@ -362,7 +370,8 @@ public final class SessionStore {
 
     /// Asks again the read of `scope` that failed: the person's (the wait before the next connection is cut, or they are read
     /// again), a channel's (its first page, or the next when it holds one at a cursor), the board's or the inbox's first page or its
-    /// next, or the open thread's (the page before the oldest held when it is held at a cursor and has one, or else the thread).
+    /// next, the open Environment's, or the open thread's (the page before the oldest held when it is held at a cursor and has one, or
+    /// else the thread).
     public func retry(_ scope: Scope) {
         guard failed[scope] != nil else { return }
         switch scope {
@@ -376,6 +385,7 @@ public final class SessionStore {
         case let .cards(id) where board?.channel == id: moreCards()
         case .inbox: openInbox()
         case .inboxPage where inbox != nil: moreInbox()
+        case let .environment(id): open(environment: id)
         case .thread, .mark, .row, .cards, .card, .inboxPage, .computer: break
         }
     }

@@ -37,7 +37,6 @@ public final class TurnStore {
   public record Waiting(
       String threadId,
       String channelId,
-      String channelName,
       String ownerId,
       String agent,
       long agentHanded,
@@ -84,7 +83,6 @@ public final class TurnStore {
   private record WaitingHeader(
       String threadId,
       String channelId,
-      String channelName,
       String ownerId,
       String agent,
       long agentHanded,
@@ -120,10 +118,9 @@ public final class TurnStore {
 
   static final String WAITING_THREAD_SQL =
       """
-      SELECT t.id, t.channel_id, c.name, t.owner_id, t.agent, t.agent_handed,
+      SELECT t.id, t.channel_id, t.owner_id, t.agent, t.agent_handed,
              h.project, h.workspace, h.state, h.template_version, h.since, h.shared
       FROM threads t
-      JOIN channels c ON c.id = t.channel_id
       LEFT JOIN thread_computers h ON h.thread_id = t.id
       WHERE t.id = ?1
         AND t.agent IS NOT NULL
@@ -265,9 +262,8 @@ public final class TurnStore {
                           row.text(1),
                           row.text(2),
                           row.text(3),
-                          row.text(4),
-                          row.integer(5),
-                          ThreadStore.Computer.map(row, 6)),
+                          row.integer(4),
+                          ThreadStore.Computer.map(row, 5)),
                   threadId);
           if (header.isEmpty()) {
             return Optional.empty();
@@ -281,7 +277,6 @@ public final class TurnStore {
               new Waiting(
                   h.threadId(),
                   h.channelId(),
-                  h.channelName(),
                   h.ownerId(),
                   h.agent(),
                   h.agentHanded(),

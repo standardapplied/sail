@@ -48,7 +48,9 @@ struct RealRunnerTests {
         session.close()
     }
 
-    /// V5c: a channel named for the project, a thread of the token's person in it, its own computer started (`computer:start`, a
+    /// V5c: a channel named for the project, linked to it by Set Up as a person who may configure it links it (V5a1: a channel's
+    /// project is stored, never found by its name), its Environment then read with the real template ready at a version; a thread
+    /// of the token's person in it, its own computer started (`computer:start`, a
     /// clone of the project's template, which the workspace made before proves is built) and read until it runs; then one
     /// `files:ticket`, by the thread alone, opens a files connection through the thread's tickets that lists the workspace's folder,
     /// and the other person, who is no member of the channel, is told the thread is not found.
@@ -56,6 +58,18 @@ struct RealRunnerTests {
     func aThreadsFilesTicketListsItsOwnComputersWorkspace() async throws {
         let runner = try RealRunner(), project = try #require(RealRunner.project), run = UUID().uuidString.prefix(8).lowercased()
         let channel = try await runner.client.send(try .createChannel(project, clientID: ClientID(rawValue: "e2e-files-\(run)")))
+        let bare = try await runner.client.send(.environment(channel: channel.id))
+        #expect(!bare.setUp && bare.may?.setUp == true, "a channel made over HTTP is linked to no project until one who may configure it sets it up")
+        let linked = try await runner.client.send(try .changeEnvironment(channel: channel.id, EnvironmentChange(), tag: bare.tag))
+        #expect(linked.setUp, "Set Up links the project of the channel's name, its definition left as it is")
+        var environment = try await runner.client.send(.environment(channel: channel.id))
+        for _ in 0 ..< 30 where environment.template == nil {
+            try await Task.sleep(for: .seconds(1))
+            environment = try await runner.client.send(.environment(channel: channel.id))
+        }
+        #expect(environment.setUp && environment.computer == .init(cpu: 2, memory: "2GB", disk: "10GB"))
+        let template = try #require(environment.template, "the box reads the template off the request, then tells it")
+        #expect(template.state == .known(.ready) && template.version != nil, "the template workspace `try` was made from: \(template)")
         let thread = try await runner.client.send(try .startThread(channel: channel.id, clientID: ClientID(rawValue: "e2e-files-\(run)"), text: "Files, please."))
         _ = try await runner.client.send(.startComputer(thread.id))
         var computer = try await runner.client.send(.thread(thread.id)).computer

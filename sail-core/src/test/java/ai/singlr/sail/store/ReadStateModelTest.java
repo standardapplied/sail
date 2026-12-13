@@ -192,6 +192,7 @@ class ReadStateModelTest {
                           + channelName
                           + "\nagent:\n  type: claude-code\n  install: [claude-code, codex]\n")));
       channel = channels.createChannel(creator, "c", channelName).value().id();
+      EnvironmentStoreTest.link(db, channel, channelName);
       members.add(creator);
       marks.put(creator, log.position());
     }

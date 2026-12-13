@@ -102,7 +102,9 @@ public final class ProjectStore implements ConflictResolver, SyncedStore {
    * revision that converges.
    */
   public void upsert(ProjectDefinition definition) {
-    var document = ProjectDefinitionJson.write(ProjectDefinitionJson.validated(definition));
+    var document =
+        ProjectDefinitionJson.write(
+            ProjectDefinitionJson.validated(definition).requireNoUserInAddresses());
     db.transaction(
         () -> {
           writeRow(definition.name(), document, author(), null, null, DateTimeUtils.now());
@@ -117,7 +119,9 @@ public final class ProjectStore implements ConflictResolver, SyncedStore {
   public ProjectRow create(ProjectDefinition definition) {
     var name =
         FieldsRefused.naming("name", () -> NameValidator.requireNewProjectName(definition.name()));
-    var document = ProjectDefinitionJson.write(ProjectDefinitionJson.validated(definition));
+    var document =
+        ProjectDefinitionJson.write(
+            ProjectDefinitionJson.validated(definition).requireNoUserInAddresses());
     return db.transaction(
         () -> {
           journal.admit(name, Map.of());
@@ -175,6 +179,9 @@ public final class ProjectStore implements ConflictResolver, SyncedStore {
           for (var value : values.entrySet()) {
             next = ProjectDefinitionJson.withSection(next, value.getKey(), value.getValue());
           }
+          if (values.containsKey(Section.REPOS)) {
+            next.requireNoUserInAddresses();
+          }
           if (next.equals(definition)) {
             return held;
           }
@@ -209,11 +216,12 @@ public final class ProjectStore implements ConflictResolver, SyncedStore {
   /**
    * Renames a project by tombstoning the old identity and creating the new one, each an ordinary
    * revision that peers reconcile through the normal sync engine — so both halves propagate and the
-   * old name cannot be resurrected by a stale peer that still holds it. The old identity's
-   * tombstone carries a resurrection block: it defeats a copy, or an unbased create, of the same
-   * name on a box that never heard the name deleted, rather than losing to it (a plain delete does
-   * not); a creation over a deletion a box heard is that box's own and is offered. Idempotent — a
-   * no-op once {@code old} is gone; rejects a rename onto a name that is still live here.
+   * old name cannot be resurrected by a stale peer that still holds it; a channel whose Environment
+   * it is keeps it under its new name. The old identity's tombstone carries a resurrection block:
+   * it defeats a copy, or an unbased create, of the same name on a box that never heard the name
+   * deleted, rather than losing to it (a plain delete does not); a creation over a deletion a box
+   * heard is that box's own and is offered. Idempotent — a no-op once {@code old} is gone; rejects
+   * a rename onto a name that is still live here.
    */
   public void rename(String old, String renamed, ProjectDefinition newDefinition) {
     var canonical = ProjectDefinitionJson.write(ProjectDefinitionJson.validated(newDefinition));
@@ -226,6 +234,9 @@ public final class ProjectStore implements ConflictResolver, SyncedStore {
             throw new NameTaken(renamed);
           }
           journal.recordTombstone(old, ChangeLog.Entry.LOCAL, BLOCKING);
+          db.execute(
+              "UPDATE channel_environments SET project = ?2 WHERE project = ?1", old, renamed);
+          db.execute("UPDATE thread_computers SET project = ?2 WHERE project = ?1", old, renamed);
           eraseRow(old);
           writeRow(renamed, canonical, author(), null, null, DateTimeUtils.now());
           journal.recordRevision(renamed, ChangeLog.Entry.LOCAL, false);
@@ -558,6 +569,7 @@ public final class ProjectStore implements ConflictResolver, SyncedStore {
     @Override
     public void deleteRow(String id) {
       db.execute("DELETE FROM projects WHERE name = ?", id);
+      db.execute("DELETE FROM channel_environments WHERE project = ?", id);
     }
 
     /** A rename's tombstone carries its resurrection block; a plain deletion carries nothing. */

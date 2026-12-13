@@ -114,7 +114,8 @@ public final class ProjectTemplateCommand implements Runnable {
             new WorkspaceTemplate(shell, shell, SailPaths.locksDir()),
             shell,
             handle -> List.of(),
-            ignored -> {})
+            ignored -> {},
+            project -> {})
         .status(config);
   }
 

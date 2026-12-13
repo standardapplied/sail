@@ -106,7 +106,7 @@ final class ProjectDefinitionOperations {
    * The tag an {@code If-Match} names, without the quotes HTTP wraps it in or the weak mark a proxy
    * adds; null for none or {@code *}, which write over whatever the section holds.
    */
-  private static String unquoted(String ifMatch) {
+  static String unquoted(String ifMatch) {
     if (ifMatch == null || ifMatch.isBlank() || "*".equals(ifMatch.strip())) {
       return null;
     }

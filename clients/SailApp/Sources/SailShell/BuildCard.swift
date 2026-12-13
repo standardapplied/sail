@@ -4,15 +4,16 @@ import SailControls
 import SailLook
 
 /// The build card on a new project's page (`buildCard` of the first-impressions page, section 6),
-/// drawn from ``WorkspacesModel/BuildCard`` inside the page's list frame, which gives it the surface, its
-/// edge and a scroller where the window is too short for it. Its head: Sail's mark drawing itself
-/// while the build runs (the error mark once it stopped), the title over who started it and when,
+/// drawn from what it is shown (``BuildCardShows``, made from ``WorkspacesModel/BuildCard``) inside
+/// the page's list frame, which gives it the surface, its edge and a scroller where the window is too
+/// short for it. Its head: Sail's mark drawing itself while the build runs (the error mark once it
+/// stopped, a check once it finished), the title over who started it and when,
 /// and the time since at the right; then the bar with the step it is on, the groups of steps each
 /// done, running, failed or to come, why it stopped in the server's words, and Build Again with what
 /// it keeps, or the line at its foot. Every line wraps where it does not fit, so nothing is cut at the
 /// least window, and the whole is mirrored right to left.
 @MainActor
-final class BuildCard: NSView {
+package final class BuildCard: NSView {
     static let padding = Look.Space.xxl, gap = Look.Space.l, markColumn = 32.0, mark = TilePaint.large, headGap = Look.Space.l
     static let meter = 4.0, barGap = Look.Space.s, row = Look.Size.rowSide, rowGap = Look.Space.xs, iconColumn = 18.0, iconGap = Look.Space.s, icon = 15.0, dot = 8.0
     /// The tinted box's insets and type (the page's `.bsaid`), and the least room the line beside Build
@@ -37,7 +38,7 @@ final class BuildCard: NSView {
         didSet { keepTicking() }
     }
 
-    private(set) var build: WorkspacesModel.BuildCard?
+    private(set) var build: BuildCardShows?
     let mark: BrandMark
     let spinner: Spinner
     let again: SailButton
@@ -50,7 +51,7 @@ final class BuildCard: NSView {
         didSet { oldValue?.invalidate() }
     }
 
-    init(look: Look, titleFont: TitleFont, mono: LabelFont) {
+    package init(look: Look, titleFont: TitleFont, mono: LabelFont) {
         self.look = look
         self.titleFont = titleFont
         self.mono = mono
@@ -66,17 +67,17 @@ final class BuildCard: NSView {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) {
+    package required init?(coder: NSCoder) {
         nil
     }
 
-    override var isFlipped: Bool {
+    override package var isFlipped: Bool {
         true
     }
 
     /// Draws `build`: the mark that is drawing keeps drawing, so a read every 2 s never begins its
     /// cycle again.
-    func show(_ build: WorkspacesModel.BuildCard) {
+    package func show(_ build: BuildCardShows) {
         self.build = build
         let running = build.stage == .building
         mark.isHidden = !running
@@ -87,17 +88,17 @@ final class BuildCard: NSView {
         needsDisplay = true
     }
 
-    override func viewDidMoveToWindow() {
+    override package func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         keepTicking()
     }
 
-    override func viewDidHide() {
+    override package func viewDidHide() {
         super.viewDidHide()
         keepTicking()
     }
 
-    override func viewDidUnhide() {
+    override package func viewDidUnhide() {
         super.viewDidUnhide()
         keepTicking()
     }
@@ -121,7 +122,7 @@ final class BuildCard: NSView {
     }
 
     /// How tall it is at `width`, every line whole.
-    func height(width: Double) -> Double {
+    package func height(width: Double) -> Double {
         laid(width: width, now: Date()).height
     }
 
@@ -294,12 +295,12 @@ final class BuildCard: NSView {
         Double(ceil(text.boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).height))
     }
 
-    override func setFrameSize(_ newSize: NSSize) {
+    override package func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         needsLayout = true
     }
 
-    override func layout() {
+    override package func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
         let laid = laid(width: Double(bounds.width), now: Date())
@@ -313,10 +314,14 @@ final class BuildCard: NSView {
         }
     }
 
-    override func draw(_: NSRect) {
+    override package func draw(_: NSRect) {
         guard let build else { return }
         let laid = laid(width: Double(bounds.width), now: Date())
-        if build.stage != .building { Draw.icon(.error, in: laid.mark, ink: Tint(look.error)) }
+        switch build.stage {
+        case .building: break
+        case .done: Draw.icon(.check, in: laid.mark, ink: Tint(look.success))
+        case .failed, .unstarted: Draw.icon(.error, in: laid.mark, ink: Tint(look.error))
+        }
         if let bar = laid.bar { Draw.box(bar, radius: Look.Corner.full(Self.meter), fill: look.fillHover, edge: nil) }
         if let filled = laid.filled { Draw.box(filled, radius: Look.Corner.full(Self.meter), fill: Tint(build.stage == .failed ? look.error : look.accent), edge: nil) }
         for (mark, rect) in laid.icons {
@@ -339,5 +344,73 @@ final class BuildCard: NSView {
         for (text, rect) in laid.texts {
             text.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading])
         }
+    }
+}
+
+/// What a build card draws: its stage, its title over who started it and when, the time it ran,
+/// the bar by its step of its steps, its groups each marked, why it stopped and what to do, whether
+/// Build Again is offered and asked, a refusal of the build asked, and the line at its foot. Made from
+/// the Workspaces page's card; a done build, which that page never shows, is drawn with a check.
+package struct BuildCardShows: Equatable {
+    package enum Stage: Equatable {
+        case building, done, failed, unstarted
+    }
+
+    package struct Group: Equatable {
+        package let name: String
+        package let mark: WorkspacesModel.BuildCard.Mark
+
+        package init(_ name: String, _ mark: WorkspacesModel.BuildCard.Mark) {
+            self.name = name
+            self.mark = mark
+        }
+    }
+
+    package var stage: Stage
+    package var title: String
+    package var started: String?
+    package var startedAt: Date?
+    package var endedAt: Date?
+    package var done: Double
+    package var at: String?
+    package var missed: String?
+    package var groups: [Group]
+    package var reason: [String]
+    package var buildsAgain: Bool
+    package var asking: Bool
+    package var refusal: [String]
+    package var foot: String?
+
+    package init(
+        stage: Stage, title: String, started: String? = nil, startedAt: Date? = nil, endedAt: Date? = nil, done: Double = 0, at: String? = nil, missed: String? = nil,
+        groups: [Group] = [], reason: [String] = [], buildsAgain: Bool = false, asking: Bool = false, refusal: [String] = [], foot: String? = nil
+    ) {
+        self.stage = stage
+        self.title = title
+        self.started = started
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.done = done
+        self.at = at
+        self.missed = missed
+        self.groups = groups
+        self.reason = reason
+        self.buildsAgain = buildsAgain
+        self.asking = asking
+        self.refusal = refusal
+        self.foot = foot
+    }
+
+    /// The Workspaces page's `card`, as it is drawn.
+    package init(_ card: WorkspacesModel.BuildCard) {
+        let stage: Stage = switch card.stage {
+        case .building: .building
+        case .failed: .failed
+        case .unstarted: .unstarted
+        }
+        self.init(
+            stage: stage, title: card.title, started: card.started, startedAt: card.startedAt, endedAt: card.endedAt, done: card.done, at: card.at, missed: card.missed,
+            groups: card.groups.map { Group($0.name, $0.mark) }, reason: card.reason, buildsAgain: card.buildsAgain, asking: card.asking, refusal: card.refusal, foot: card.foot
+        )
     }
 }

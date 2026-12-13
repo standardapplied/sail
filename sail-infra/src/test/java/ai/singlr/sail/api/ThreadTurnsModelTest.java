@@ -209,6 +209,7 @@ class ThreadTurnsModelTest {
 
       var ch = stores.channels().createChannel(ownerId, "ch-acme", "acme").value();
       this.channelId = ch.id();
+      stores.environments().link(channelId, "acme");
       stores.channels().addMember(ownerId, channelId, participantId);
       stores.channels().addMember(ownerId, channelId, outsiderId);
 

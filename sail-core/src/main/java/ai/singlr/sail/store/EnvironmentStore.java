@@ -1,0 +1,604 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.store;
+
+import ai.singlr.sail.access.Access;
+import ai.singlr.sail.access.Action;
+import ai.singlr.sail.access.Decision;
+import ai.singlr.sail.access.Resources;
+import ai.singlr.sail.config.ProjectDefinition;
+import ai.singlr.sail.config.ProjectDefinition.Repo;
+import ai.singlr.sail.config.ProjectDefinition.Section;
+import ai.singlr.sail.config.ProjectDefinitionJson;
+import ai.singlr.sail.engine.NameValidator;
+import ai.singlr.sail.identity.Actor;
+import java.time.Instant;
+import java.time.InstantSource;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * A channel's Environment (V5a1): the project each channel's Environment is ({@code
+ * channel_environments}, rule 4), read by every member who has not left (rule 28) and changed by a
+ * member who may configure projects (rule 1), and the fingerprint of the environment last told to
+ * the channel ({@code shown}), so each real change is told once by {@code environment.changed},
+ * whichever door, build or pass sees it. What the box knows beside the definition (the template as
+ * Incus last said it, a size on its way to the workspaces) comes from the caller's {@link Facts},
+ * read from memory: nothing here waits on Incus.
+ */
+public final class EnvironmentStore {
+
+  /**
+   * Migration 1019: the link, and every channel linked to the catalogued project of its name, the
+   * one place a channel's project is found by name equality (rule 4), but only where the channel's
+   * creator could configure that project then: an active person whose role is admin, or member with
+   * every project in scope or a grant of it. That is {@code Access.decide(CONFIGURE)} on the
+   * project as the roster says it ({@code Policy}: CONFIGURE is a member's and an admin's, never a
+   * viewer's; the audience is the person's scope, {@code fdes.scope} and {@code project_grants}; an
+   * admin is never scoped). Anyone else could name a channel like a project before V5, and
+   * membership is now the grant: such a channel is left not set up for someone who may to link.
+   */
+  public static final List<String> MIGRATION =
+      List.of(
+          """
+          CREATE TABLE channel_environments (
+              channel_id TEXT PRIMARY KEY REFERENCES channels(id) ON DELETE CASCADE,
+              project TEXT NOT NULL UNIQUE,
+              shown TEXT,
+              shown_seq INTEGER NOT NULL DEFAULT 0
+          ) WITHOUT ROWID""",
+          """
+          INSERT INTO channel_environments (channel_id, project)
+          SELECT c.id, c.name
+          FROM channels c
+          JOIN projects p ON p.name = c.name
+          JOIN fdes f ON f.id = c.created_by
+          WHERE f.status = 'active'
+            AND (f.role = 'admin'
+                 OR (f.role = 'member'
+                     AND (f.scope = 'all'
+                          OR EXISTS (SELECT 1 FROM project_grants g
+                                     WHERE g.fde_id = f.id AND g.project = c.name))))""");
+
+  private static final String NOT_YOURS =
+      "Only people who may configure projects change a channel's Environment.";
+
+  /** What a template is, for a person (the wire's {@code template.state}). */
+  public enum State {
+    READY,
+    MISSING,
+    BUILDING,
+    FAILED,
+    /** The box has no container engine to read, or it did not answer: it builds no templates. */
+    UNAVAILABLE;
+
+    public String wire() {
+      return name().toLowerCase(Locale.ROOT);
+    }
+  }
+
+  /** An open edit session of the template: who opened it ({@code by}, a handle) and since when. */
+  public record Editing(String by, Instant since) {}
+
+  /**
+   * A template build, running or ended: who started it ({@code by}, a handle) and when, its step of
+   * its steps by name, and once it ended when and, when it failed, why and what to do ({@code
+   * remedy} as its parts).
+   */
+  public record Build(
+      String by,
+      Instant startedAt,
+      int step,
+      int steps,
+      List<String> stepNames,
+      Instant endedAt,
+      String reason,
+      List<Map<String, Object>> remedy) {
+
+    public Build {
+      stepNames = List.copyOf(stepNames);
+      remedy = remedy == null ? null : List.copyOf(remedy);
+    }
+  }
+
+  /**
+   * A project's template as the box last read it: its state, the version workspaces are created
+   * from, whether that version was built from the definition as it is now ({@code stale} when not),
+   * the hand-saved facts ({@code savedBy} a handle), an open edit, and the last build. Each but
+   * {@code state} and {@code stale} is null when it has none.
+   */
+  public record Template(
+      State state,
+      String version,
+      boolean stale,
+      String savedBy,
+      Instant savedAt,
+      String note,
+      Editing editing,
+      Build build) {
+
+    public Template {
+      Objects.requireNonNull(state, "state");
+    }
+
+    /** The template of a box that has no container engine to build one. */
+    public static Template unavailable() {
+      return new Template(State.UNAVAILABLE, null, false, null, null, null, null, null);
+    }
+  }
+
+  /** A workspace that kept its size when a new one was applied, and why. */
+  public record Unsized(String workspace, String reason) {}
+
+  /**
+   * A size on its way to a project's existing workspaces: {@code pending} while it is applied, and
+   * the workspaces that kept their old size once it was.
+   */
+  public record Sizing(boolean pending, List<Unsized> failed) {
+
+    public Sizing {
+      failed = List.copyOf(failed);
+    }
+  }
+
+  /**
+   * What the box knows of a project beside its definition, read from memory inside the transaction
+   * or snapshot that renders it: never Incus.
+   */
+  public interface Facts {
+
+    /**
+     * {@code project}'s template as last read, judged against {@code definition}; empty when
+     * unread.
+     */
+    Optional<Template> template(String project, ProjectDefinition definition);
+
+    /** Where a size change of {@code project} stands; empty when none is under way or failed. */
+    Optional<Sizing> sizing(String project);
+
+    /**
+     * A change about to commit moves {@code project}'s size from {@code from} (null when it had
+     * none): the size is on its way to the workspaces from now, so the environment it renders says
+     * so.
+     */
+    void resizes(String project, ProjectDefinition.Resources from);
+  }
+
+  /**
+   * What a {@code PUT} asks: the repositories, each its address and folder (null when not asked),
+   * the size (null when not asked), and the tag of the environment its writer read.
+   */
+  public record Change(List<Repo> repositories, ProjectDefinition.Resources computer, String tag) {
+
+    public Change {
+      repositories = repositories == null ? null : List.copyOf(repositories);
+      Objects.requireNonNull(tag, "tag");
+    }
+  }
+
+  /**
+   * A change's answer: the environment after it, whether it set the channel up, the cursor it is
+   * true at, the project it is, and whether it moved the size (from none included), which is then
+   * on its way to the workspaces.
+   */
+  public record Changed(
+      Map<String, Object> environment, boolean setUp, long seq, String project, boolean resized) {}
+
+  /** A channel and the project its Environment is. */
+  public record Linked(String channelId, String project) {}
+
+  /** The change was asked over an environment that changed since its writer read it. */
+  public static final class Stale extends RuntimeException {
+    Stale() {
+      super("The Environment changed since you read it.");
+    }
+  }
+
+  private record Seen(
+      String channelId, String channelName, String project, ProjectStore.ProjectRow row) {
+
+    /** The definition, null while none is catalogued or what is catalogued cannot be read. */
+    ProjectDefinition definition() {
+      if (row == null) {
+        return null;
+      }
+      try {
+        return row.definition();
+      } catch (IllegalArgumentException unreadable) {
+        return null;
+      }
+    }
+  }
+
+  private record Held(String channelName, String project, String shown) {}
+
+  /** A channel's Environment as stored, and the fingerprint of what it was last told. */
+  private record Told(Seen seen, String shown) {}
+
+  /** Whose thread's own computer workspace {@code ?2} of project {@code ?1} is. */
+  private static final String OWNER_SQL =
+      """
+      SELECT t.owner_id FROM thread_computers h JOIN threads t ON t.id = h.thread_id
+      WHERE h.project = ?1 AND h.workspace = ?2 AND h.shared = 0""";
+
+  private static final String HELD_SQL =
+      """
+      SELECT c.name, e.project, e.shown
+      FROM channels c
+      LEFT JOIN channel_environments e ON e.channel_id = c.id
+      WHERE c.id = ?1""";
+
+  private static final String LINK_SQL =
+      """
+      INSERT INTO channel_environments (channel_id, project) VALUES (?1, ?2)
+      ON CONFLICT (channel_id) DO UPDATE SET project = excluded.project""";
+
+  private static final String SHOWN_SQL =
+      "UPDATE channel_environments SET shown = ?2, shown_seq = ?3 WHERE channel_id = ?1";
+
+  private final Sqlite db;
+  private final StreamLog streamLog;
+  private final MessagingAccess access;
+  private final ProjectStore projects;
+  private final InstantSource clock;
+
+  public EnvironmentStore(Sqlite db, StreamLog streamLog, InstantSource clock) {
+    this.db = Objects.requireNonNull(db, "db");
+    this.streamLog = Objects.requireNonNull(streamLog, "streamLog");
+    this.access = new MessagingAccess(db);
+    this.projects = new ProjectStore(db);
+    this.clock = Objects.requireNonNull(clock, "clock");
+  }
+
+  /**
+   * Channel {@code channelId}'s Environment as member {@code personId} reads it, true at the
+   * answer's cursor; the channel's not found for anyone else. A project is read as its channel's
+   * member reaches it (rule 5): their scope does not hide it.
+   */
+  public Positioned<Map<String, Object>> read(String personId, String channelId, Facts facts) {
+    return db.read(
+        () -> {
+          var seen = seen(personId, channelId);
+          if (seen.row() != null) {
+            var decided =
+                Access.decide(
+                    Actor.current(),
+                    Action.READ,
+                    Resources.throughChannel(
+                        Resources.project(seen.row().name(), seen.row().createdBy())));
+            if (!(decided instanceof Decision.Allowed)) {
+              throw MessagingNotFoundException.channel();
+            }
+          }
+          return new Positioned<>(
+              personal(seen, personId, render(seen, facts), facts), streamLog.position());
+        });
+  }
+
+  /**
+   * The project member {@code personId}'s change of channel {@code channelId}'s Environment would
+   * write: the one it is, or the one named like the channel that setting it up makes.
+   */
+  public String projectFor(String personId, String channelId) {
+    return db.read(
+        () -> {
+          var seen = seen(personId, channelId);
+          return seen.row() != null ? seen.project() : seen.channelName();
+        });
+  }
+
+  /**
+   * Member {@code personId}'s {@code change} of channel {@code channelId}'s Environment, in one
+   * transaction: refused when it changed since its tag was read, and to anyone who may not
+   * configure its project (rule 1); a change that changes nothing writes nothing and tells nothing.
+   * On a channel not set up it makes the project named like the channel and links it (rule 3).
+   */
+  public Changed change(String personId, String channelId, Change change, Facts facts) {
+    return db.transaction(
+        () -> {
+          var seen = seen(personId, channelId);
+          if (seen.definition() != null) {
+            requireConfigures(seen.row().name(), seen.row().createdBy());
+          } else {
+            var named = projects.findByName(seen.channelName());
+            if (!configures(
+                seen.channelName(),
+                named.map(ProjectStore.ProjectRow::createdBy).orElse(Actor.current().handle()))) {
+              throw new MessagingRefusedException(
+                  named.isPresent() ? notYoursToLink(seen.channelName()) : NOT_YOURS);
+            }
+          }
+          if (!EnvironmentObjects.tagOf(seen.definition()).equals(change.tag())) {
+            throw new Stale();
+          }
+          var changed =
+              seen.definition() != null ? changed(seen, change, facts) : setUp(seen, change, facts);
+          var after = seenAfter(new Seen(channelId, seen.channelName(), changed.project(), null));
+          return new Changed(
+              personal(after, personId, changed.environment(), facts),
+              changed.setUp(),
+              changed.seq(),
+              changed.project(),
+              changed.resized());
+        });
+  }
+
+  private Changed changed(Seen seen, Change change, Facts facts) {
+    var held = seen.definition();
+    var next = EnvironmentChanges.applied(held, change);
+    if (next.equals(held)) {
+      return new Changed(render(seen, facts), false, streamLog.position(), seen.project(), false);
+    }
+    var values = new LinkedHashMap<Section, String>();
+    if (change.repositories() != null) {
+      values.put(Section.REPOS, ProjectDefinitionJson.section(next, Section.REPOS));
+    }
+    var resized = !Objects.equals(held.resources(), next.resources());
+    if (resized) {
+      values.put(Section.RESOURCES, ProjectDefinitionJson.section(next, Section.RESOURCES));
+    }
+    projects.writeSections(seen.project(), values, Map.of());
+    if (resized) {
+      facts.resizes(seen.project(), held.resources());
+    }
+    var after = seenAfter(seen);
+    var environment = render(after, facts);
+    return new Changed(environment, false, tell(after, environment), seen.project(), resized);
+  }
+
+  private Changed setUp(Seen seen, Change change, Facts facts) {
+    var name = seen.channelName();
+    try {
+      NameValidator.requireNewProjectName(name);
+    } catch (IllegalArgumentException refused) {
+      throw new IllegalArgumentException(
+          "This channel's name cannot name a project: " + refused.getMessage(), refused);
+    }
+    if (projects.findByName(name).isPresent()) {
+      db.execute(LINK_SQL, seen.channelId(), name);
+      var linked = seenAfter(new Seen(seen.channelId(), name, name, null));
+      var environment = render(linked, facts);
+      return new Changed(environment, true, tell(linked, environment), name, false);
+    }
+    var made =
+        EnvironmentChanges.applied(
+            new ProjectDefinition(
+                name,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                ProjectDefinition.Agent.created(
+                    EnvironmentObjects.CHATTING.getFirst(), EnvironmentObjects.CHATTING),
+                null),
+            change);
+    projects.create(made);
+    db.execute(LINK_SQL, seen.channelId(), name);
+    var after = seenAfter(new Seen(seen.channelId(), name, name, null));
+    var environment = render(after, facts);
+    return new Changed(environment, true, tell(after, environment), name, false);
+  }
+
+  /**
+   * Re-tells channel {@code channelId}'s Environment as it is now, when it is not what the channel
+   * was last told: answers whether it told it. One a change or a build moved, or one changed out of
+   * band (the command line, a sync) that a pass finds.
+   */
+  public boolean retell(String channelId, Facts facts) {
+    return retell(channelId, facts, false);
+  }
+
+  /**
+   * As {@link #retell(String, Facts)}; told even when it is what the channel was last told when
+   * {@code again}: a reader was answered it without its template, which this tells. A pass that
+   * finds nothing moved reads, and begins no write.
+   */
+  public boolean retell(String channelId, Facts facts, boolean again) {
+    if (!again && db.read(() -> told(channelId, facts)).orElse(true)) {
+      return false;
+    }
+    return db.transaction(
+        () -> {
+          var held = held(channelId);
+          if (held.isEmpty()) {
+            return false;
+          }
+          var environment = render(held.get().seen(), facts);
+          if (!again && EnvironmentObjects.fingerprint(environment).equals(held.get().shown())) {
+            return false;
+          }
+          tell(held.get().seen(), environment);
+          return true;
+        });
+  }
+
+  /**
+   * Whether channel {@code channelId} was last told its Environment as it renders now; empty for
+   * one with no Environment.
+   */
+  private Optional<Boolean> told(String channelId, Facts facts) {
+    return held(channelId)
+        .map(
+            held ->
+                EnvironmentObjects.fingerprint(render(held.seen(), facts)).equals(held.shown()));
+  }
+
+  private Optional<Told> held(String channelId) {
+    return db.queryOne(HELD_SQL, row -> new Held(row.text(0), row.text(1), row.text(2)), channelId)
+        .filter(held -> held.project() != null)
+        .map(
+            held ->
+                new Told(
+                    new Seen(
+                        channelId,
+                        held.channelName(),
+                        held.project(),
+                        projects.findByName(held.project()).orElse(null)),
+                    held.shown()));
+  }
+
+  /**
+   * What reader {@code personId} is told beside channel {@code seen}'s Environment {@code
+   * environment}: whether they may change it or set it up, and their own workspaces that kept their
+   * old size by name.
+   */
+  private Map<String, Object> personal(
+      Seen seen, String personId, Map<String, Object> environment, Facts facts) {
+    if (seen.definition() == null) {
+      var named = projects.findByName(seen.channelName());
+      var setUp =
+          NameValidator.isValidProjectName(seen.channelName())
+              && configures(
+                  seen.channelName(),
+                  named.map(ProjectStore.ProjectRow::createdBy).orElse(Actor.current().handle()));
+      return EnvironmentObjects.personal(environment, false, setUp, List.of());
+    }
+    var mine =
+        facts.sizing(seen.project()).map(Sizing::failed).orElse(List.of()).stream()
+            .filter(
+                unsized ->
+                    db.queryOne(OWNER_SQL, row -> row.text(0), seen.project(), unsized.workspace())
+                        .filter(personId::equals)
+                        .isPresent())
+            .toList();
+    return EnvironmentObjects.personal(
+        environment, configures(seen.row().name(), seen.row().createdBy()), false, mine);
+  }
+
+  /**
+   * The channels named like a catalogued project that are not linked to it: the ones the upgrade
+   * left for someone who may configure the project to link (V5 rule 4).
+   */
+  public List<String> unlinkedNamesakes() {
+    return db.read(
+        () ->
+            db.query(
+                """
+                SELECT c.name FROM channels c
+                JOIN projects p ON p.name = c.name
+                LEFT JOIN channel_environments e ON e.channel_id = c.id
+                WHERE e.channel_id IS NULL
+                ORDER BY c.name""",
+                row -> row.text(0)));
+  }
+
+  /** Every channel whose Environment is a project, and that project. */
+  public List<Linked> linked() {
+    return db.read(
+        () ->
+            db.query(
+                "SELECT channel_id, project FROM channel_environments ORDER BY channel_id",
+                row -> new Linked(row.text(0), row.text(1))));
+  }
+
+  /** Project {@code project}'s definition as catalogued now; empty when none can be read. */
+  public Optional<ProjectDefinition> definition(String project) {
+    return db.read(
+        () ->
+            projects
+                .findByName(project)
+                .map(row -> new Seen(null, null, project, row).definition()));
+  }
+
+  /** The channel whose Environment project {@code project} is, if any. */
+  public Optional<String> channelOf(String project) {
+    return db.read(
+        () ->
+            db.queryOne(
+                "SELECT channel_id FROM channel_environments WHERE project = ?1",
+                row -> row.text(0),
+                project));
+  }
+
+  /**
+   * Links channel {@code channelId}'s Environment to catalogued project {@code project}, as the
+   * migration links a channel to the project of its name: for a fixture that makes both after it.
+   */
+  public void link(String channelId, String project) {
+    db.transaction(() -> db.execute(LINK_SQL, channelId, project));
+  }
+
+  private void requireConfigures(String project, String createdBy) {
+    if (!configures(project, createdBy)) {
+      throw new MessagingRefusedException(NOT_YOURS);
+    }
+  }
+
+  private static boolean configures(String project, String createdBy) {
+    return Access.decide(Actor.current(), Action.CONFIGURE, Resources.project(project, createdBy))
+        instanceof Decision.Allowed;
+  }
+
+  private static String notYoursToLink(String project) {
+    return "A project named "
+        + project
+        + " already exists, and only someone who may configure it links this channel to it.";
+  }
+
+  private Seen seen(String personId, String channelId) {
+    var channel = access.requireChannelMember(personId, channelId);
+    var project =
+        db.queryOne(
+                "SELECT project FROM channel_environments WHERE channel_id = ?1",
+                row -> row.text(0),
+                channelId)
+            .orElse(null);
+    return new Seen(
+        channelId,
+        channel.channelName(),
+        project,
+        project == null ? null : projects.findByName(project).orElse(null));
+  }
+
+  private Seen seenAfter(Seen seen) {
+    return new Seen(
+        seen.channelId(),
+        seen.channelName(),
+        seen.project(),
+        projects.findByName(seen.project()).orElseThrow());
+  }
+
+  /** Appends {@code environment}'s event and records it as told: answers the event's cursor. */
+  private long tell(Seen seen, Map<String, Object> environment) {
+    var seq =
+        streamLog.append(
+            StreamLog.Audience.channel(seen.channelId()),
+            StreamLog.EventType.ENVIRONMENT_CHANGED,
+            environment,
+            clock.instant());
+    db.execute(SHOWN_SQL, seen.channelId(), EnvironmentObjects.fingerprint(environment), seq);
+    return seq;
+  }
+
+  private Map<String, Object> render(Seen seen, Facts facts) {
+    return EnvironmentObjects.environment(
+        seen.channelId(), seen.project(), seen.row(), seen.definition(), facts, this::ids);
+  }
+
+  /** The person id of each of {@code handles} the roster holds, in one statement; none for none. */
+  private Map<String, String> ids(Set<String> handles) {
+    if (handles.isEmpty()) {
+      return Map.of();
+    }
+    var marks = String.join(", ", handles.stream().map(handle -> "?").toList());
+    var found = new LinkedHashMap<String, String>();
+    db.query(
+            "SELECT handle, id FROM fdes WHERE handle IN (" + marks + ")",
+            row -> Map.entry(row.text(0), row.text(1)),
+            handles.toArray())
+        .forEach(entry -> found.put(entry.getKey(), entry.getValue()));
+    return found;
+  }
+}

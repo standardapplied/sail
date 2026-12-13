@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.config.ProjectDefinition;
@@ -37,6 +38,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -160,6 +162,17 @@ class WorkspaceDoorsTest {
     return doors(box, TestOwners::of, null);
   }
 
+  private WorkspaceDoors doors(ShellExec box, WorkspaceDoors.Members members) {
+    return new WorkspaceDoors(
+        over(box),
+        box,
+        TestOwners::of,
+        sessions,
+        (project, name) -> forgotten.add(project + "/" + name),
+        null,
+        members);
+  }
+
   private WorkspaceDoors doors(
       ShellExec box, Function<String, WorkspaceOwner> owners, String keeper) {
     return new WorkspaceDoors(
@@ -168,7 +181,8 @@ class WorkspaceDoorsTest {
         owners,
         sessions,
         (project, name) -> forgotten.add(project + "/" + name),
-        keeper);
+        keeper,
+        WorkspaceDoors.Members.NONE);
   }
 
   private Workspaces over(ShellExec box) {
@@ -392,7 +406,14 @@ class WorkspaceDoorsTest {
     var box = box(trying("Stopped", "ada"));
     var workspaces = TestWorkspaces.over(box, () -> reads.getAndIncrement() * deadline, locks);
     var doors =
-        new WorkspaceDoors(workspaces, box, TestOwners::of, sessions, (project, name) -> {}, null);
+        new WorkspaceDoors(
+            workspaces,
+            box,
+            TestOwners::of,
+            sessions,
+            (project, name) -> {},
+            null,
+            WorkspaceDoors.Members.NONE);
     var holding = new CountDownLatch(1);
     var release = new CountDownLatch(1);
     var other =
@@ -504,7 +525,8 @@ class WorkspaceDoorsTest {
             TestOwners::of,
             sessions,
             (project, name) -> {},
-            null);
+            null,
+            WorkspaceDoors.Members.NONE);
     var holding = new CountDownLatch(1);
     var release = new CountDownLatch(1);
     var other =
@@ -923,6 +945,69 @@ class WorkspaceDoorsTest {
   }
 
   /**
+   * V5 rule 5: a thread's own computer is made and started for its owner, a member of the thread's
+   * channel, whatever their scope, when the store says the thread labelled is theirs; with no such
+   * word, the project's scope decides as for any workspace, and nothing else widens.
+   */
+  @Test
+  void aThreadsOwnComputerIsMadeAndStartedForItsOwnerInItsChannelWhateverTheirScope()
+      throws Exception {
+    var scoped = Actors.OWNER_API.withScope(ProjectScope.of(List.of("beta")));
+    WorkspaceDoors.Members theirs =
+        (handle, project, workspace, thread) ->
+            handle.equals("ada") && project.equals("acme") && thread.equals("th-1");
+    var labelled =
+        workspace(
+            "Stopped",
+            ", \"user.sail.owner\": \"ada\", \"user.sail.owner_id\": \"fde_ada\","
+                + " \"user.sail.thread\": \"th-1\"");
+    var keys = List.of("user.sail.thread=th-1");
+
+    var made =
+        Actor.call(
+            scoped,
+            () -> doors(templated(), theirs).create(ACME, "try", tempDir, p -> false, keys));
+    var started = Actor.call(scoped, () -> doors(box(labelled), theirs).startExisting(ACME, "try"));
+    var unmade =
+        refused(
+            scoped,
+            () ->
+                doors(templated(), WorkspaceDoors.Members.NONE)
+                    .create(ACME, "try", tempDir, p -> false, keys));
+    var unlabelled =
+        refused(
+            scoped, () -> doors(box(trying("Stopped", "ada")), theirs).startExisting(ACME, "try"));
+
+    assertEquals("acme-try", made.instance());
+    assertEquals("acme-try", started);
+    var squatted =
+        assertThrows(
+            FieldsRefused.class,
+            () ->
+                Actor.call(
+                    Actors.OWNER_API,
+                    () ->
+                        doors(templated(), WorkspaceDoors.Members.NONE)
+                            .create(ACME, "t-1a2b3c4d", tempDir, p -> false, List.of())));
+    assertEquals(Map.of("name", WorkspaceDoors.THREADS_NAMES), squatted.fields());
+    assertThrows(
+        FieldsRefused.class,
+        () ->
+            Actor.call(
+                Actors.OWNER_API,
+                () ->
+                    doors(templated(), WorkspaceDoors.Members.NONE)
+                        .create(
+                            ACME,
+                            "t-1a2b3c4d",
+                            tempDir,
+                            p -> false,
+                            List.of("user.sail.other=x"))));
+    assertEquals(ErrorCode.PROJECT_NOT_IN_CATALOG, unmade.failure().errorCode());
+    assertEquals(ErrorCode.PROJECT_NOT_IN_CATALOG, unlabelled.failure().errorCode());
+  }
+
+  /**
    * A stop whose terminal host cannot be told still stops: its terminals end with the workspace,
    * and that is said on the server's log.
    */
@@ -952,7 +1037,13 @@ class WorkspaceDoorsTest {
           Actors.OWNER_API,
           () ->
               new WorkspaceDoors(
-                      over(box), box, TestOwners::of, untold, (project, name) -> {}, null)
+                      over(box),
+                      box,
+                      TestOwners::of,
+                      untold,
+                      (project, name) -> {},
+                      null,
+                      WorkspaceDoors.Members.NONE)
                   .stop("acme", "try", spec -> false));
     } finally {
       System.setErr(before);

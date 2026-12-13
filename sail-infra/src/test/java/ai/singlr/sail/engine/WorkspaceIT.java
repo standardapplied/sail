@@ -664,7 +664,8 @@ class WorkspaceIT extends AbstractIncusIT {
         new WorkspaceTemplate(shell, shell, SailPaths.locksDir()),
         shell,
         handle -> List.of(FAKE_TOKEN),
-        logged::add);
+        logged::add,
+        project -> {});
   }
 
   private static WorkspaceTemplate.Source recorded(
@@ -2409,7 +2410,8 @@ class WorkspaceIT extends AbstractIncusIT {
             new WorkspaceTemplate(shell, shell, SailPaths.locksDir()),
             shell,
             who -> List.of(),
-            e -> {});
+            e -> {},
+            project -> {});
 
     var first = workspaces.create(definition(), FIX, source(), null, owner.handle(), h -> owner);
     assertEquals("v1", first.template().version());

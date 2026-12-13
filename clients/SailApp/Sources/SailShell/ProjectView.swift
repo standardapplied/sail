@@ -172,8 +172,8 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         case .unlisted: break
         case let .empty(empty): views.append(PageColumn.framed(emptyState(empty), look: look))
         case let .build(build):
-            if buildCard.build != build {
-                buildCard.show(build)
+            if buildCard.build != BuildCardShows(build) {
+                buildCard.show(BuildCardShows(build))
                 buildFrame.invalidateIntrinsicContentSize()
                 buildFrame.needsLayout = true
             }

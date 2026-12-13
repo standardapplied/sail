@@ -1,0 +1,29 @@
+{
+  "request": {
+    "body": {
+      "repositories": [
+        {
+          "path": "app",
+          "url": "https://github.com/acme/app.git"
+        },
+        {
+          "path": "web",
+          "url": "https://github.com/acme/web.git"
+        }
+      ]
+    },
+    "method": "PUT",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000038/environment"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "precondition_failed",
+        "field_errors": [],
+        "message": "The Environment changed since you read it."
+      },
+      "schema_version": 1
+    },
+    "status": 412
+  }
+}

@@ -119,8 +119,10 @@ final class ThreadBench implements AutoCloseable {
     hub.onPersonEnded(turns::settle);
 
     this.acmeChannel = stores.channels().createChannel(samId, "ch-acme", "acme").value();
+    stores.environments().link(acmeChannel.id(), "acme");
     stores.channels().addMember(samId, acmeChannel.id(), tomId);
     this.betaChannel = stores.channels().createChannel(samId, "ch-beta", "beta").value();
+    stores.environments().link(betaChannel.id(), "beta");
     stores.channels().addMember(samId, betaChannel.id(), tomId);
   }
 

@@ -1049,7 +1049,7 @@ public final class PtySessionHost implements AutoCloseable {
               new PtyMessage.Err("Session '" + name + "' is not yours to attach."),
               true);
     }
-    var unheld = projectRefusal(session.origin().project(), who);
+    var unheld = projectRefusal(session.origin().project(), session.origin().workspace(), who);
     if (unheld == null) {
       return null;
     }
@@ -1065,7 +1065,7 @@ public final class PtySessionHost implements AutoCloseable {
    */
   private Refusal openRefusal(String project, String workspace, PtyIdentity.Person who) {
     if (!workspace.isBlank()) {
-      var unheld = projectRefusal(project, who);
+      var unheld = projectRefusal(project, workspace, who);
       return unheld != null ? unheld : workspaceRefusal(project, workspace, who);
     }
     try {
@@ -1077,7 +1077,7 @@ public final class PtySessionHost implements AutoCloseable {
       log("box-check-failed", who.fde(), project, unavailable.toString());
       return new Refusal(PtyMessage.TicketRefusal.UNAVAILABLE, new PtyMessage.Err(UNSERVED), false);
     }
-    return projectRefusal(project, who);
+    return projectRefusal(project, "", who);
   }
 
   /**
@@ -1213,8 +1213,11 @@ public final class PtySessionHost implements AutoCloseable {
         session ->
             refusals
                 .computeIfAbsent(
-                    session.origin().project(),
-                    project -> Optional.ofNullable(projectRefusal(project, who)))
+                    session.origin().project() + "/" + session.origin().workspace(),
+                    place ->
+                        Optional.ofNullable(
+                            projectRefusal(
+                                session.origin().project(), session.origin().workspace(), who)))
                 .isEmpty();
     var listed =
         listSessions(who, new PtyMessage.ListSessions(request.after(), request.limit()), readable);
@@ -1821,7 +1824,7 @@ public final class PtySessionHost implements AutoCloseable {
    * stopped when it is not running, which nothing here starts.
    */
   private Refusal filesRefusal(String project, String workspace, PtyIdentity.Person who) {
-    var unheld = projectRefusal(project, who);
+    var unheld = projectRefusal(project, workspace, who);
     return unheld != null ? unheld : workspaceRefusal(project, workspace, who, admission::files);
   }
 
@@ -1869,12 +1872,17 @@ public final class PtySessionHost implements AutoCloseable {
     return new Refusal(PtyMessage.TicketRefusal.UNAVAILABLE, PtyMessage.Err.of(unavailable), false);
   }
 
-  private Refusal projectRefusal(String project, PtyIdentity.Person who) {
+  /**
+   * Why {@code who} may not hold {@code project} for a session in its workspace {@code workspace}
+   * (blank for the project's own), as its door decides ({@link PtyAdmission#project(String, String,
+   * PtyIdentity.Person)}); null when they may.
+   */
+  private Refusal projectRefusal(String project, String workspace, PtyIdentity.Person who) {
     if (project == null || project.isBlank()) {
       return null;
     }
     try {
-      admission.project(project, who);
+      admission.project(project, workspace, who);
       return null;
     } catch (IOException refused) {
       return new Refusal(PtyMessage.TicketRefusal.NOT_FOUND, PtyMessage.Err.of(refused), false);

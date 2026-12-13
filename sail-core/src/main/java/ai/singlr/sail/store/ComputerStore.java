@@ -53,13 +53,14 @@ public final class ComputerStore {
   }
 
   /**
-   * A thread its owner reads for its computer: its channel's name, which is the name of the project
-   * its computer is a workspace of, its computer (null while it never had one) and why its last
-   * make or start failed (null unless it is {@code failed}).
+   * A thread its owner reads for its computer: the project its channel's Environment is ({@link
+   * EnvironmentStore}; null while it has none), which a new computer is a workspace of, its
+   * computer (null while it never had one) and why its last make or start failed (null unless it is
+   * {@code failed}).
    */
   public record Owned(
       String threadId,
-      String channelName,
+      String project,
       String ownerId,
       ThreadStore.Computer computer,
       String reason) {}
@@ -158,13 +159,13 @@ public final class ComputerStore {
     }
   }
 
-  private record Found(String channelName, String reason, long attempt) {}
+  private record Found(String project, String reason, long attempt) {}
 
   private static final String FOUND_SQL =
       """
-      SELECT c.name, h.reason, COALESCE(h.attempt, 0)
+      SELECT e.project, h.reason, COALESCE(h.attempt, 0)
       FROM threads t
-      JOIN channels c ON c.id = t.channel_id
+      LEFT JOIN channel_environments e ON e.channel_id = t.channel_id
       LEFT JOIN thread_computers h ON h.thread_id = t.id
       WHERE t.id = ?1""";
 
@@ -280,7 +281,7 @@ public final class ComputerStore {
    * Begins making or starting thread {@code threadId}'s computer for its owner {@code personId}:
    * once more the computer it has, unless it is gone, else a new one of its own, named the first of
    * {@code names} no other thread's computer of the project holds, a workspace of the project its
-   * channel is named for. One {@link State#up up} already is left as it is, nothing written.
+   * channel's Environment is. One {@link State#up up} already is left as it is, nothing written.
    * Refused while {@code cap} of the owner's other computers of their own are up, when every name
    * is held, and ({@link Changed}) when it would make a new one and the caller did not decide on
    * one ({@code mayMake} false): the computer went since the caller read it.
@@ -304,7 +305,10 @@ public final class ComputerStore {
           if (!again && !mayMake) {
             throw new Changed();
           }
-          var project = again ? held.project() : owned.channelName();
+          var project = again ? held.project() : owned.project();
+          if (project == null) {
+            throw new Changed();
+          }
           var shared = again && held.shared();
           if (!shared) {
             requireUnder(owned.ownerId(), threadId, cap);
@@ -475,7 +479,7 @@ public final class ComputerStore {
     var failed = computer != null && computer.state() == State.FAILED;
     return new Owned(
         threadId,
-        found.channelName(),
+        found.project(),
         thread.ownerId(),
         computer,
         withReason && failed ? found.reason() : null);

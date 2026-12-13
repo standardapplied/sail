@@ -9,8 +9,10 @@ import ai.singlr.sail.access.Access;
 import ai.singlr.sail.access.Action;
 import ai.singlr.sail.access.Decision;
 import ai.singlr.sail.access.Refusal;
+import ai.singlr.sail.access.Resource;
 import ai.singlr.sail.access.Resources;
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.common.Strings;
@@ -49,6 +51,20 @@ import java.util.function.Predicate;
  */
 public final class WorkspaceDoors {
 
+  /**
+   * Whether workspace {@code workspace} of {@code project} is the own computer of thread {@code
+   * threadId}, a thread the person {@code handle} owns in the channel whose Environment the project
+   * is and of which they are still a member, as the store says ({@code ChannelComputers.owns}).
+   */
+  @FunctionalInterface
+  public interface Members {
+
+    /** No thread's computer: a door that admits by scope alone (the host's command line). */
+    Members NONE = (handle, project, workspace, threadId) -> false;
+
+    boolean owns(String handle, String project, String workspace, String threadId);
+  }
+
   private final Workspaces workspaces;
   private final WorkspaceHoldings holdings;
   private final WorkspaceSignIns signIns;
@@ -56,6 +72,7 @@ public final class WorkspaceDoors {
   private final SessionYield sessions;
   private final BiConsumer<String, String> forget;
   private final String keeper;
+  private final Members members;
 
   /**
    * @param workspaces the box's workspaces
@@ -65,6 +82,8 @@ public final class WorkspaceDoors {
    * @param forget erases what this box keeps of a workspace it deleted, by project and name: its
    *     chats
    * @param keeper the node's own person on a node; null on main or a standalone box
+   * @param members whose thread's own computer a workspace is, by the store: its owner, a member of
+   *     the thread's channel, reaches it whatever their scope (V5 rule 5)
    */
   public WorkspaceDoors(
       Workspaces workspaces,
@@ -72,7 +91,8 @@ public final class WorkspaceDoors {
       Function<String, WorkspaceOwner> owners,
       SessionYield sessions,
       BiConsumer<String, String> forget,
-      String keeper) {
+      String keeper,
+      Members members) {
     this.workspaces = Objects.requireNonNull(workspaces, "workspaces");
     this.holdings = new WorkspaceHoldings(shell);
     this.signIns = new WorkspaceSignIns(shell);
@@ -80,6 +100,20 @@ public final class WorkspaceDoors {
     this.sessions = Objects.requireNonNull(sessions, "sessions");
     this.forget = Objects.requireNonNull(forget, "forget");
     this.keeper = keeper;
+    this.members = Objects.requireNonNull(members, "members");
+  }
+
+  /**
+   * Whether {@code found}, workspace {@code name} of {@code project}, is the own computer of the
+   * thread its instance is labelled for, and {@code members} says that thread is {@code actor}'s,
+   * in a channel they are still a member of: the label names the thread, the store whose it is.
+   */
+  static boolean ownThreadComputer(
+      Members members, Actor actor, String project, String name, BoxInstances.Instance found) {
+    return found
+        .key(BoxInstances.THREAD_KEY)
+        .filter(thread -> members.owns(actor.handle(), project, name, thread))
+        .isPresent();
   }
 
   /**
@@ -100,7 +134,9 @@ public final class WorkspaceDoors {
    * found}: decided on its labelled owner, the node's own person ({@code keeper}) keeping what no
    * one is labelled for ({@link #refusal}). One labelled for a person the node does not hold by id
    * ({@code another}, N1) is no one's to Access, never the node's person's, so it refuses only what
-   * the actor may not do whoever owned it, and N1 says why no one acts on it.
+   * the actor may not do whoever owned it, and N1 says why no one acts on it. A thread's own
+   * computer its owner reaches as a member of the thread's channel ({@code throughChannel}, a fact
+   * its caller found in the store) is decided as such (V5 rule 5).
    */
   static Optional<Refusal> accessRefusal(
       Actor actor,
@@ -110,18 +146,35 @@ public final class WorkspaceDoors {
       BoxInstances.Instance found,
       Function<String, WorkspaceOwner> owners,
       String keeper,
-      boolean another) {
+      boolean another,
+      boolean throughChannel) {
     if (!another) {
       return decided(
-          actor, action, project, name, Workspaces.ownerOf(found, owners).orElse(keeper), keeper);
+          actor,
+          action,
+          workspaceOf(
+              name, project, Workspaces.ownerOf(found, owners).orElse(keeper), throughChannel),
+          keeper);
     }
-    return decided(actor, action, project, name, null, keeper)
+    return decided(actor, action, workspaceOf(name, project, null, throughChannel), keeper)
         .filter(refused -> refused.kind() != Refusal.Kind.NOT_OWNER);
+  }
+
+  private static Resource workspaceOf(
+      String name, String project, String owner, boolean throughChannel) {
+    var workspace = Resources.workspace(name, project, owner);
+    return throughChannel ? Resources.throughChannel(workspace) : workspace;
   }
 
   private static Optional<Refusal> decided(
       Actor actor, Action action, String project, String name, String decided, String keeper) {
-    return switch (Access.decide(actor, action, Resources.workspace(name, project, decided))) {
+    return decided(actor, action, Resources.workspace(name, project, decided), keeper);
+  }
+
+  private static Optional<Refusal> decided(
+      Actor actor, Action action, Resource workspace, String keeper) {
+    var project = workspace.project();
+    return switch (Access.decide(actor, action, workspace)) {
       case Decision.Allowed allowed -> Optional.empty();
       case Decision.NotFound unread -> throw ProjectReader.absent(project);
       case Decision.Refused refused ->
@@ -232,7 +285,22 @@ public final class WorkspaceDoors {
           ErrorCode.FORBIDDEN,
           "This credential names no person, and a workspace is created for the person who asks.");
     }
-    requireEnter(actor, config.name(), name, actor.handle(), keeper);
+    if (name.startsWith(THREADS_PREFIX)
+        && keys.stream().noneMatch(key -> key.startsWith(BoxInstances.THREAD_KEY + "="))) {
+      throw new FieldsRefused(THREADS_NAMES, Map.of("name", THREADS_NAMES));
+    }
+    var thread =
+        keys.stream()
+            .filter(key -> key.startsWith(BoxInstances.THREAD_KEY + "="))
+            .map(key -> key.substring(BoxInstances.THREAD_KEY.length() + 1))
+            .filter(id -> members.owns(actor.handle(), config.name(), name, id))
+            .findFirst();
+    decided(
+            actor,
+            Action.ENTER_WORKSPACE,
+            workspaceOf(name, config.name(), actor.handle(), thread.isPresent()),
+            keeper)
+        .ifPresent(WorkspaceDoors::refuse);
     return workspaces.createFromCurrent(config, name, files, actor.handle(), owners, held, keys);
   }
 
@@ -364,6 +432,15 @@ public final class WorkspaceDoors {
     return AgentOffersResponse.opening(project, name, person, running, terminal, offered);
   }
 
+  /**
+   * How a thread's own computer is named ({@code ComputerRules.nameOf}), and no other workspace.
+   */
+  static final String THREADS_PREFIX = "t-";
+
+  /** What a workspace named like a thread's computer is refused with. */
+  static final String THREADS_NAMES =
+      "A workspace name starting t- is kept for threads' computers: choose another name.";
+
   /** What a door does, as its refusal says it is not done. */
   static final String STARTED = "it is not started";
 
@@ -385,8 +462,17 @@ public final class WorkspaceDoors {
         keeper == null
             ? Optional.<ApiException>empty()
             : labelledForAnother(project, name, found, owners, act, true);
+    var actor = Actor.current();
     accessRefusal(
-            Actor.current(), action, project, name, found, owners, keeper, another.isPresent())
+            actor,
+            action,
+            project,
+            name,
+            found,
+            owners,
+            keeper,
+            another.isPresent(),
+            ownThreadComputer(members, actor, project, name, found))
         .ifPresent(WorkspaceDoors::refuse);
     another.ifPresent(
         refused -> {

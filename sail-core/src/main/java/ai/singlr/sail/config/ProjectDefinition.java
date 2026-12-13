@@ -160,6 +160,33 @@ public record ProjectDefinition(
     return requireOwnPaths().requirePortsClaimedOnce();
   }
 
+  /** What a repository's address with a user part in it is refused with. */
+  public static final String USER_IN_ADDRESS =
+      "A repository's address carries no user or token: Sail uses your own git sign-in.";
+
+  private static final Pattern USER_INFO = Pattern.compile("^[a-zA-Z][a-zA-Z0-9+.-]*://[^/@]+@");
+
+  /**
+   * Refuses a repository whose address carries a user part ({@code https://user:token@host/}),
+   * naming each one's row: every member of a channel reads its addresses, and a clone signs in with
+   * its person's own git sign-in. Asked of what is written, never of what is read, so a definition
+   * stored with one before still loads.
+   */
+  public ProjectDefinition requireNoUserInAddresses() {
+    var fields = new LinkedHashMap<String, String>();
+    if (repos != null) {
+      for (var i = 0; i < repos.size(); i++) {
+        if (USER_INFO.matcher(repos.get(i).url()).find()) {
+          fields.put("repos[" + i + "].url", USER_IN_ADDRESS);
+        }
+      }
+    }
+    if (!fields.isEmpty()) {
+      throw new FieldsRefused(USER_IN_ADDRESS, fields);
+    }
+    return this;
+  }
+
   /**
    * Refuses repositories cloned to one path, or one listed before the repository whose path holds
    * it, naming each of their rows: the later clone would find a folder there and stop the build.

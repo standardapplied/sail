@@ -37,19 +37,25 @@ public final class SailApiServer implements AutoCloseable {
   }
 
   /** Messaging stores and agent-turn coordinator mounted beside the API router when present. */
-  public record Messaging(MessagingRouter.Stores stores, MessagingRouter.Turns turns) {
+  public record Messaging(
+      MessagingRouter.Stores stores, MessagingRouter.Turns turns, Environments environments) {
 
     public Messaging {
       Objects.requireNonNull(stores, "stores");
       Objects.requireNonNull(turns, "turns");
+      Objects.requireNonNull(environments, "environments");
     }
 
     public static Messaging of(MessagingRouter.Stores stores) {
-      return new Messaging(stores, MessagingRouter.Turns.none(stores));
+      return new Messaging(
+          stores,
+          MessagingRouter.Turns.none(stores),
+          Environments.withoutEngine(stores.environments()));
     }
 
-    public static Messaging of(MessagingRouter.Stores stores, MessagingRouter.Turns turns) {
-      return new Messaging(stores, turns);
+    public static Messaging of(
+        MessagingRouter.Stores stores, MessagingRouter.Turns turns, Environments environments) {
+      return new Messaging(stores, turns, environments);
     }
   }
 
@@ -219,7 +225,12 @@ public final class SailApiServer implements AutoCloseable {
       streamHandler = new StreamHandler(mounted.stores(), auth, rateLimits);
       serveMessaging(
           new MessagingRouter(
-              mounted.stores(), mounted.turns(), network.terminal(), auth, rateLimits),
+              mounted.stores(),
+              mounted.turns(),
+              mounted.environments(),
+              network.terminal(),
+              auth,
+              rateLimits),
           streamHandler,
           apiRouter);
     } else {

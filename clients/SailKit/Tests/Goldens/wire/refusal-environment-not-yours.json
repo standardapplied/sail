@@ -1,0 +1,20 @@
+{
+  "request": {
+    "body": {
+      "repositories": []
+    },
+    "method": "PUT",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000038/environment"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "forbidden",
+        "field_errors": [],
+        "message": "Only people who may configure projects change a channel's Environment."
+      },
+      "schema_version": 1
+    },
+    "status": 403
+  }
+}

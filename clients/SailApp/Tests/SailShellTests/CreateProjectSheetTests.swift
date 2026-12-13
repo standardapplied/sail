@@ -43,9 +43,9 @@ import Testing
         _ = button.sendAction(button.action, to: button.target)
     }
 
-    static func type(_ text: String, into field: SailTextField, of sheet: CreateProjectSheet) {
+    static func type(_ text: String, into field: SailTextField) {
         field.field.stringValue = text
-        sheet.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field.field))
+        field.field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field.field))
     }
 
     /// `view` clicked at its middle as a mouse-up there tells it, with none of AppKit's own tracking.
@@ -72,17 +72,17 @@ import Testing
     @Test func aPathFollowsItsURLUntilItIsTyped() throws {
         let sheet = try Self.sheet()
         defer { sheet.orderOut(nil) }
-        Self.type("github.com/acme/harbor-api", into: sheet.urls[0], of: sheet)
-        #expect(sheet.paths[0].field.stringValue == "harbor-api" && sheet.paths[0].prefix == "~/workspace/")
-        Self.type("api", into: sheet.paths[0], of: sheet)
-        Self.type("github.com/acme/harbor-web", into: sheet.urls[0], of: sheet)
-        #expect(sheet.paths[0].field.stringValue == "api" && sheet.model.repos[0].path == "api")
-        Self.press(sheet.addRepo)
-        try #require(sheet.urls.count == 2)
-        #expect(sheet.paths[1].field.stringValue.isEmpty)
-        Self.press(sheet.removes[0])
-        try #require(sheet.urls.count == 1)
-        #expect(sheet.urls[0].field.stringValue.isEmpty)
+        Self.type("github.com/acme/harbor-api", into: sheet.rows.urls[0])
+        #expect(sheet.rows.paths[0].field.stringValue == "harbor-api" && sheet.rows.paths[0].prefix == "~/workspace/")
+        Self.type("api", into: sheet.rows.paths[0])
+        Self.type("github.com/acme/harbor-web", into: sheet.rows.urls[0])
+        #expect(sheet.rows.paths[0].field.stringValue == "api" && sheet.model.fields.repos[0].path == "api")
+        Self.press(sheet.rows.addRepo)
+        try #require(sheet.rows.urls.count == 2)
+        #expect(sheet.rows.paths[1].field.stringValue.isEmpty)
+        Self.press(sheet.rows.removes[0])
+        try #require(sheet.rows.urls.count == 1)
+        #expect(sheet.rows.urls[0].field.stringValue.isEmpty)
     }
 
     /// Return pressed twice sends one create; a taken name stands under NAME in the server's words
@@ -97,16 +97,16 @@ import Testing
             return taken
         }
         sheet.onEnd = { ended = true }
-        Self.type("harbor", into: sheet.name, of: sheet)
-        Self.type("github.com/acme/harbor-api", into: sheet.urls[0], of: sheet)
+        Self.type("harbor", into: sheet.name)
+        Self.type("github.com/acme/harbor-api", into: sheet.rows.urls[0])
         let editor = NSTextView()
         for _ in 0 ..< 2 { _ = sheet.control(sheet.name.field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))) }
         await sheet.sending?.value
         #expect(sent.count == 1 && sent.first?.name == "harbor" && sent.first?.repos == [ProjectDefinition.Repo(url: "https://github.com/acme/harbor-api", path: "harbor-api")])
         #expect(sheet.name.error == "A project named harbor already exists." && sheet.name.remedy == "Choose another name, or open harbor.")
-        #expect(sheet.refusal == nil && !ended && sheet.name.field.stringValue == "harbor" && sheet.urls[0].field.stringValue == "github.com/acme/harbor-api")
+        #expect(sheet.refusal == nil && !ended && sheet.name.field.stringValue == "harbor" && sheet.rows.urls[0].field.stringValue == "github.com/acme/harbor-api")
         #expect(sheet.create.isEnabled && sheet.create.busyWord == nil)
-        Self.type("harbour", into: sheet.name, of: sheet)
+        Self.type("harbour", into: sheet.name)
         #expect(sheet.name.error == nil, "the refusal stayed under a name edited")
     }
 
@@ -115,12 +115,12 @@ import Testing
         let sheet = try Self.sheet(width: Self.least, room: 560)
         defer { sheet.orderOut(nil) }
         sheet.send = { _ in .failure(.unreachable("The network connection was lost.")) }
-        Self.type("harbor", into: sheet.name, of: sheet)
+        Self.type("harbor", into: sheet.name)
         Self.press(sheet.create)
         await sheet.sending?.value
         let banner = try #require(sheet.refusal)
         #expect(sheet.name.error == nil)
-        #expect(banner.frame.minY > sheet.sizes.frame.maxY && banner.frame.maxX <= Self.least, "the refusal at \(banner.frame)")
+        #expect(banner.frame.minY > sheet.rows.sizes.frame.maxY && banner.frame.maxX <= Self.least, "the refusal at \(banner.frame)")
         #expect(WorkspacesReachTests.outOfReach(in: try #require(sheet.contentView)) == [])
     }
 
@@ -131,19 +131,19 @@ import Testing
         defer { sheet.orderOut(nil) }
         let refused = try Self.answer(.createProject(Self.harbor), "refusal-project-repos-same-path")
         sheet.send = { _ in refused }
-        Self.type("jetty", into: sheet.name, of: sheet)
-        Self.type("https://github.com/harbor/app.git", into: sheet.urls[0], of: sheet)
-        Self.press(sheet.addRepo)
-        Self.type("https://github.com/harbor/site.git", into: sheet.urls[1], of: sheet)
-        Self.type("app", into: sheet.paths[1], of: sheet)
+        Self.type("jetty", into: sheet.name)
+        Self.type("https://github.com/harbor/app.git", into: sheet.rows.urls[0])
+        Self.press(sheet.rows.addRepo)
+        Self.type("https://github.com/harbor/site.git", into: sheet.rows.urls[1])
+        Self.type("app", into: sheet.rows.paths[1])
         Self.press(sheet.create)
         await sheet.sending?.value
         let said = "More than one repository is cloned to app: give each its own path."
-        #expect(sheet.paths.map(\.error) == [said, said] && sheet.refusal == nil && sheet.name.error == nil)
-        #expect((sheet.firstResponder as? NSTextView)?.delegate === sheet.paths[0].field, "the keys are not in the first path refused")
+        #expect(sheet.rows.paths.map(\.error) == [said, said] && sheet.refusal == nil && sheet.name.error == nil)
+        #expect((sheet.firstResponder as? NSTextView)?.delegate === sheet.rows.paths[0].field, "the keys are not in the first path refused")
         #expect(WorkspacesReachTests.outOfReach(in: try #require(sheet.contentView)) == [])
-        Self.type("site", into: sheet.paths[1], of: sheet)
-        #expect(sheet.paths[1].error == nil && sheet.paths[0].error == said)
+        Self.type("site", into: sheet.rows.paths[1])
+        #expect(sheet.rows.paths[1].error == nil && sheet.rows.paths[0].error == said)
     }
 
     /// An agent's check clicked off: the create sends the agents still checked.
@@ -155,7 +155,7 @@ import Testing
             sent.append(definition)
             return .failure(.unreachable("lost"))
         }
-        Self.type("harbor", into: sheet.name, of: sheet)
+        Self.type("harbor", into: sheet.name)
         try Self.click(sheet.checks[1])
         #expect(!sheet.checks[1].checked && sheet.checks[0].checked)
         Self.press(sheet.create)
@@ -178,14 +178,14 @@ import Testing
         }
         sheet.onEnd = { ended = true }
         window.beginSheet(sheet) { _ in }
-        Self.type("marina", into: sheet.name, of: sheet)
+        Self.type("marina", into: sheet.name)
         Self.press(sheet.create)
         _ = sheet.control(sheet.name.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.cancelOperation(_:)))
         sheet.cancelOperation(nil)
         Self.press(sheet.cancel)
         #expect(!ended && window.attachedSheet === sheet, "the sheet ended while its create was under way")
-        let controls: [NSControl] = [sheet.name.field, sheet.urls[0].field, sheet.paths[0].field, sheet.removes[0], sheet.addRepo, sheet.cancel]
-        #expect(controls.allSatisfy { !$0.isEnabled } && !sheet.sizes.isEnabled && sheet.checks.allSatisfy { !$0.isEnabled })
+        let controls: [NSControl] = [sheet.name.field, sheet.rows.urls[0].field, sheet.rows.paths[0].field, sheet.rows.removes[0], sheet.rows.addRepo, sheet.cancel]
+        #expect(controls.allSatisfy { !$0.isEnabled } && !sheet.rows.sizes.isEnabled && sheet.checks.allSatisfy { !$0.isEnabled })
         try Self.click(sheet.checks[0])
         #expect(sheet.checks[0].checked && sheet.model.agents[0].checked, "a check turned while the create was under way")
         answer.open()
@@ -202,7 +202,7 @@ import Testing
         defer { sheet.orderOut(nil) }
         let known = try Self.answer(.knownAgents, "agents")
         sheet.askAgents = { known }
-        Self.type("harbor", into: sheet.name, of: sheet)
+        Self.type("harbor", into: sheet.name)
         #expect(!sheet.create.isEnabled && sheet.checks.isEmpty && sheet.agentsAgain.superview != nil)
         #expect(Driverless.words(sheet.contentView).contains("Sail could not list the agents: Sail cannot reach the control plane at sail.example.com."))
         Self.press(sheet.agentsAgain)
@@ -222,7 +222,7 @@ import Testing
         sheet.onCreated = { named = $0 }
         sheet.onEnd = { ended = true }
         window.beginSheet(sheet) { _ in }
-        Self.type("marina", into: sheet.name, of: sheet)
+        Self.type("marina", into: sheet.name)
         _ = sheet.control(sheet.name.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
         await sheet.sending?.value
         #expect(named == "marina" && ended && window.attachedSheet == nil)
@@ -236,24 +236,24 @@ import Testing
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
             let sheet = try Self.sheet(width: width, room: 560, direction: direction)
             defer { sheet.orderOut(nil) }
-            Self.type("the-longest-name-a-project-may-have-is-sixty-three-characters-x", into: sheet.name, of: sheet)
+            Self.type("the-longest-name-a-project-may-have-is-sixty-three-characters-x", into: sheet.name)
             for row in 0 ..< 6 {
-                if row > 0 { Self.press(sheet.addRepo) }
-                Self.type("github.com/standardapplied/harbor-api-\(row)", into: sheet.urls[row], of: sheet)
+                if row > 0 { Self.press(sheet.rows.addRepo) }
+                Self.type("github.com/standardapplied/harbor-api-\(row)", into: sheet.rows.urls[row])
             }
-            sheet.sizes.onChoose(.custom)
+            sheet.rows.sizes.onChoose(.custom)
             let content = try #require(sheet.contentView)
             #expect(content.frame.width == width && content.frame.height <= 560, "\(direction.rawValue): the sheet is \(content.frame.size)")
             #expect(WorkspacesReachTests.outOfReach(in: content) == [], "\(width) \(direction.rawValue): \(WorkspacesReachTests.outOfReach(in: content))")
-            let url = sheet.urls[0].frame, path = sheet.paths[0].frame
-            if width < CreateProjectSheet.sideBySide + 2 * SheetMeasure.padding {
+            let url = sheet.rows.urls[0].frame, path = sheet.rows.paths[0].frame
+            if width < RepositoryRows.sideBySide + 2 * SheetMeasure.padding {
                 #expect(path.minY >= url.maxY - 2 * Look.controlRoom, "\(width): the path is not under its URL: \(url) \(path)")
             } else {
                 #expect(abs(path.minY - url.minY) < 0.5 && (direction == .rightToLeft ? path.maxX <= url.minX : url.maxX <= path.minX), "\(width) \(direction.rawValue): \(url) \(path)")
             }
-            let folder = sheet.paths[0]
+            let folder = sheet.rows.paths[0]
             #expect(folder.userInterfaceLayoutDirection == .leftToRight && folder.field.frame.minX > folder.box.minX + 40, "\(direction.rawValue): the path's text at \(folder.field.frame), its box at \(folder.box)")
-            let remove = sheet.removes[0].frame
+            let remove = sheet.rows.removes[0].frame
             #expect(direction == .rightToLeft ? remove.minX < url.minX : remove.maxX > url.maxX, "\(direction.rawValue): × at \(remove), the URL at \(url)")
         }
     }
@@ -264,13 +264,13 @@ import Testing
         let sheet = try Self.sheet()
         defer { sheet.orderOut(nil) }
         #expect(Driverless.words(sheet.contentView).contains("4 cores · 8 GB memory · 50 GB disk for each workspace."))
-        #expect(sheet.custom.allSatisfy { $0.field.isHidden })
-        sheet.sizes.onChoose(.large)
-        #expect(Driverless.words(sheet.contentView).contains("8 cores · 16 GB memory · 100 GB disk for each workspace.") && sheet.sizes.chosen == .large)
-        sheet.sizes.onChoose(.custom)
-        #expect(sheet.custom.allSatisfy { !$0.field.isHidden } && sheet.custom.map(\.field.field.stringValue) == ["8", "16", "100"])
-        Self.type("6 cores", into: sheet.custom[0].field, of: sheet)
-        #expect(sheet.custom[0].field.field.stringValue == "6" && Driverless.words(sheet.contentView).contains("6 cores · 16 GB memory · 100 GB disk for each workspace."))
+        #expect(sheet.rows.custom.allSatisfy { $0.field.isHidden })
+        sheet.rows.sizes.onChoose(.large)
+        #expect(Driverless.words(sheet.contentView).contains("8 cores · 16 GB memory · 100 GB disk for each workspace.") && sheet.rows.sizes.chosen == .large)
+        sheet.rows.sizes.onChoose(.custom)
+        #expect(sheet.rows.custom.allSatisfy { !$0.field.isHidden } && sheet.rows.custom.map(\.field.field.stringValue) == ["8", "16", "100"])
+        Self.type("6 cores", into: sheet.rows.custom[0].field)
+        #expect(sheet.rows.custom[0].field.field.stringValue == "6" && Driverless.words(sheet.contentView).contains("6 cores · 16 GB memory · 100 GB disk for each workspace."))
     }
 
     /// No project yet: Create Project is offered to a person who may create and build a project, and
@@ -408,7 +408,7 @@ import Testing
         Self.press(try #require(Driverless.button("Create Project", in: view.project)))
         #expect(await RunnerTabTests.until { window.attachedSheet is CreateProjectSheet }, "Create Project opened no sheet")
         let sheet = try #require(window.attachedSheet as? CreateProjectSheet)
-        Self.type("lighthouse", into: sheet.name, of: sheet)
+        Self.type("lighthouse", into: sheet.name)
         Self.press(sheet.create)
         await desk.arrived(during: Task { _ = await RunnerTabTests.until { false } })
         let asked = await desk.asked
@@ -455,7 +455,7 @@ import Testing
         Self.press(try #require(Driverless.button("Create Project", in: view.project)))
         #expect(await RunnerTabTests.until { window.attachedSheet is CreateProjectSheet }, "Create Project opened no sheet")
         let sheet = try #require(window.attachedSheet as? CreateProjectSheet)
-        Self.type("lighthouse", into: sheet.name, of: sheet)
+        Self.type("lighthouse", into: sheet.name)
         Self.press(sheet.create)
         await desk.arrived(during: Task { _ = await RunnerTabTests.until { false } })
         view.person = WorkspacesViewTests.ana

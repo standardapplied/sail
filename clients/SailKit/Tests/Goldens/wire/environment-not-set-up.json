@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000039/environment"
+  },
+  "response": {
+    "body": {
+      "agents_found": [],
+      "channel_id": "00000000-0000-7000-8000-000000000039",
+      "may": {
+        "change": false,
+        "set_up": true
+      },
+      "repositories": [],
+      "schema_version": 1,
+      "set_up": false,
+      "tag": "6cbf83e08093"
+    },
+    "headers": {
+      "seq": "11"
+    },
+    "status": 200
+  }
+}

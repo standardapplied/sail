@@ -6,6 +6,7 @@
 package ai.singlr.sail.commands;
 
 import ai.singlr.sail.api.CatalogNotificationsResolver;
+import ai.singlr.sail.api.Environments;
 import ai.singlr.sail.api.Event;
 import ai.singlr.sail.api.EventBus;
 import ai.singlr.sail.api.EventRetentionSweeper;
@@ -279,6 +280,7 @@ public final class ServerStartCommand implements Runnable {
             new BoxInstances(new ShellExecutor(false)),
             operations.threadMachines());
     shutdown.register(threadTurns);
+    var environments = Environments.onTheBox(messaging.environments(), operations.environmentBox());
     var server =
         new SailApiServer(
             host,
@@ -297,7 +299,7 @@ public final class ServerStartCommand implements Runnable {
             new SailApiServer.PrivateNetwork(
                 privateApi,
                 terminal.map(address -> new TerminalTickets(new PtyHostDoor(), address))),
-            Optional.of(SailApiServer.Messaging.of(messaging, threadTurns)));
+            Optional.of(SailApiServer.Messaging.of(messaging, threadTurns, environments)));
     var sweeper = new ExpiredRowSweeper(dbPath);
     var eventSweeper = new EventRetentionSweeper(eventStore);
     var retentionSweeper = operations.retentionSweeper();
@@ -397,6 +399,7 @@ public final class ServerStartCommand implements Runnable {
                 "  @|green ✓|@ Refreshed sail helpers in " + refreshed + " running container(s)"));
       }
       shutdown.register(operations.cleanCutTemplateBuilds());
+      shutdown.register(environments.start());
       var rearmed = rearmer.rearm();
       rearmer.start();
       presenceEmitter.start();

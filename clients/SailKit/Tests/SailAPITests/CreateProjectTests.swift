@@ -67,55 +67,55 @@ import Testing
     /// choice; Custom starts at the size chosen before and sends what is typed, its digits alone.
     @Test func theSizePresets() {
         var sheet = NewProject(agents: Self.harnesses)
-        #expect(sheet.size == .medium && sheet.sizeHelp == "4 cores · 8 GB memory · 50 GB disk for each workspace.")
-        let sent = NewProject.Size.allCases.map { size -> ProjectDefinition.Resources in
-            sheet.choose(size)
+        #expect(sheet.fields.size == .medium && sheet.fields.sizeHelp == "4 cores · 8 GB memory · 50 GB disk for each workspace.")
+        let sent = RepositoriesAndSize.Size.allCases.map { size -> ProjectDefinition.Resources in
+            sheet.fields.choose(size)
             return sheet.definition.resources
         }
         #expect(sent == [
             ProjectDefinition.Resources(cpu: 2, memory: "4GB", disk: "30GB"), ProjectDefinition.Resources(cpu: 4, memory: "8GB", disk: "50GB"),
             ProjectDefinition.Resources(cpu: 8, memory: "16GB", disk: "100GB"), ProjectDefinition.Resources(cpu: 8, memory: "16GB", disk: "100GB"),
         ])
-        #expect(sheet.typeCustom(.cores, "1 core") == "1")
-        sheet.typeCustom(.memory, "12")
-        sheet.typeCustom(.disk, "")
+        #expect(sheet.fields.typeCustom(.cores, "1 core") == "1")
+        sheet.fields.typeCustom(.memory, "12")
+        sheet.fields.typeCustom(.disk, "")
         #expect(sheet.definition.resources == ProjectDefinition.Resources(cpu: 1, memory: "12GB", disk: "0GB"))
-        #expect(sheet.sizeHelp == "1 core · 12 GB memory · 0 GB disk for each workspace.")
-        sheet.choose(.small)
-        #expect(sheet.sizeHelp == "2 cores · 4 GB memory · 30 GB disk for each workspace.")
-        sheet.choose(.large)
-        sheet.choose(.custom)
-        #expect(sheet.custom == [.cores: "8", .memory: "16", .disk: "100"], "Custom did not start from the size chosen before")
+        #expect(sheet.fields.sizeHelp == "1 core · 12 GB memory · 0 GB disk for each workspace.")
+        sheet.fields.choose(.small)
+        #expect(sheet.fields.sizeHelp == "2 cores · 4 GB memory · 30 GB disk for each workspace.")
+        sheet.fields.choose(.large)
+        sheet.fields.choose(.custom)
+        #expect(sheet.fields.custom == [.cores: "8", .memory: "16", .disk: "100"], "Custom did not start from the size chosen before")
     }
 
     /// A repository's path fills from its URL's last part, less `.git`, until the person edits it;
     /// then it stays as they typed it.
     @Test func thePathFollowsTheURLUntilEdited() {
         var sheet = NewProject(agents: Self.harnesses)
-        sheet.typeURL("github.com/acme/harbor-api", row: 0)
-        #expect(sheet.repos[0].path == "harbor-api")
-        sheet.typeURL("https://github.com/acme/harbor-web.git", row: 0)
-        #expect(sheet.repos[0].path == "harbor-web")
-        sheet.typePath("web", row: 0)
-        sheet.typeURL("github.com/acme/harbor-api", row: 0)
-        #expect(sheet.repos[0].path == "web")
-        sheet.addRepo()
-        sheet.typeURL("github.com/acme/docs/", row: 1)
-        #expect(sheet.repos.map(\.path) == ["web", "docs"])
-        sheet.removeRepo(0)
-        #expect(sheet.repos.map(\.url) == ["github.com/acme/docs/"])
+        sheet.fields.typeURL("github.com/acme/harbor-api", row: 0)
+        #expect(sheet.fields.repos[0].path == "harbor-api")
+        sheet.fields.typeURL("https://github.com/acme/harbor-web.git", row: 0)
+        #expect(sheet.fields.repos[0].path == "harbor-web")
+        sheet.fields.typePath("web", row: 0)
+        sheet.fields.typeURL("github.com/acme/harbor-api", row: 0)
+        #expect(sheet.fields.repos[0].path == "web")
+        sheet.fields.addRepo()
+        sheet.fields.typeURL("github.com/acme/docs/", row: 1)
+        #expect(sheet.fields.repos.map(\.path) == ["web", "docs"])
+        sheet.fields.removeRepo(0)
+        #expect(sheet.fields.repos.map(\.url) == ["github.com/acme/docs/"])
         for (url, path) in [
             ("github.com/acme/app?ref=main", "app"), ("github.com/acme/app.git#readme", "app"), ("git@github.com:acme/app.git", "app"), ("git@host:app.git", "app"),
             ("git@host:app", "app"), ("github.com/acme/app  ", "app"),
         ] {
-            sheet.typeURL(url, row: 0)
-            #expect(sheet.repos[0].path == path, "\(url) filled \(sheet.repos[0].path)")
+            sheet.fields.typeURL(url, row: 0)
+            #expect(sheet.fields.repos[0].path == path, "\(url) filled \(sheet.fields.repos[0].path)")
         }
-        sheet.addRepo()
-        sheet.typeURL("github.com/other/app", row: 1)
-        sheet.addRepo()
-        sheet.typeURL("github.com/third/app.git", row: 2)
-        #expect(sheet.repos.map(\.path) == ["app", "app-2", "app-3"])
+        sheet.fields.addRepo()
+        sheet.fields.typeURL("github.com/other/app", row: 1)
+        sheet.fields.addRepo()
+        sheet.fields.typeURL("github.com/third/app.git", row: 2)
+        #expect(sheet.fields.repos.map(\.path) == ["app", "app-2", "app-3"])
     }
 
     /// Create sends one definition, whole, as the server's golden create took it: the name, each
@@ -126,13 +126,13 @@ import Testing
         #expect(!sheet.creates && sheet.send() == nil, "Create offered with no name")
         sheet.named("   ")
         #expect(!sheet.creates, "Create offered for a name of spaces")
-        sheet.typePath("app", row: 0)
+        sheet.fields.typePath("app", row: 0)
         sheet.named("marina")
         #expect(!sheet.creates, "Create offered with a path and no URL to clone into it")
-        sheet.typeURL("https://github.com/harbor/app.git", row: 0)
-        sheet.addRepo()
-        sheet.typeURL("github.com/harbor/docs.git", row: 1)
-        sheet.addRepo()
+        sheet.fields.typeURL("https://github.com/harbor/app.git", row: 0)
+        sheet.fields.addRepo()
+        sheet.fields.typeURL("github.com/harbor/docs.git", row: 1)
+        sheet.fields.addRepo()
         sheet.check("pi", false)
         let sent = sheet.send()
         #expect(sent == marina)
@@ -141,7 +141,7 @@ import Testing
         #expect(sheet.send() == nil && !sheet.creates)
         var ssh = NewProject(agents: Self.harnesses)
         ssh.named("app")
-        ssh.typeURL("git@github.com:acme/app.git", row: 0)
+        ssh.fields.typeURL("git@github.com:acme/app.git", row: 0)
         #expect(ssh.send()?.repos == [ProjectDefinition.Repo(url: "git@github.com:acme/app.git", path: "app")], "an ssh address not sent as typed")
     }
 
@@ -163,12 +163,12 @@ import Testing
     @Test func aRefusalNamingAFieldStandsUnderIt() throws {
         var sheet = NewProject(agents: Self.harnesses)
         sheet.named("harbor")
-        sheet.typeURL("github.com/acme/harbor-api", row: 0)
+        sheet.fields.typeURL("github.com/acme/harbor-api", row: 0)
         _ = sheet.send()
         sheet.refuse(try Self.taken(), at: "sail.example.com")
-        #expect(sheet.nameRefused == NewProject.Refused(said: "A project named harbor already exists.", remedy: "Choose another name, or open harbor."))
-        #expect(sheet.refused.isEmpty && !sheet.underWay && sheet.name == "harbor" && sheet.repos[0].url == "github.com/acme/harbor-api" && sheet.creates)
-        sheet.choose(.large)
+        #expect(sheet.nameRefused == RepositoriesAndSize.Refused(said: "A project named harbor already exists.", remedy: "Choose another name, or open harbor."))
+        #expect(sheet.fields.refused.isEmpty && !sheet.underWay && sheet.name == "harbor" && sheet.fields.repos[0].url == "github.com/acme/harbor-api" && sheet.creates)
+        sheet.fields.choose(.large)
         #expect(sheet.nameRefused != nil)
         _ = sheet.send()
         #expect(sheet.nameRefused == nil, "a refusal stood under a name sent again")
@@ -183,24 +183,24 @@ import Testing
     @Test func aRefusalNamingAPathStandsUnderIt() throws {
         var sheet = NewProject(agents: Self.harnesses)
         sheet.named("jetty")
-        sheet.typeURL("https://github.com/harbor/app.git", row: 0)
-        sheet.addRepo()
-        sheet.addRepo()
-        sheet.typeURL("https://github.com/harbor/site.git", row: 2)
-        sheet.typePath("app", row: 2)
+        sheet.fields.typeURL("https://github.com/harbor/app.git", row: 0)
+        sheet.fields.addRepo()
+        sheet.fields.addRepo()
+        sheet.fields.typeURL("https://github.com/harbor/site.git", row: 2)
+        sheet.fields.typePath("app", row: 2)
         let sent = sheet.send()
         #expect(sent?.repos.map(\.path) == ["app", "app"])
         sheet.refuse(SailJSON.refusal(response(try Exchange("refusal-project-repos-same-path")), route: "POST /v1/projects"), at: "sail.example.com")
         let said = "More than one repository is cloned to app: give each its own path."
-        #expect(sheet.pathsRefused == [0: NewProject.Refused(said: said, remedy: nil), 2: NewProject.Refused(said: said, remedy: nil)])
-        #expect(sheet.refused.isEmpty && sheet.nameRefused == nil)
-        sheet.typePath("site", row: 2)
-        #expect(sheet.pathsRefused.keys.sorted() == [0], "an edited path kept its refusal")
-        sheet.removeRepo(1)
-        #expect(sheet.pathsRefused.isEmpty, "a refusal stayed on a row moved")
+        #expect(sheet.fields.pathsRefused == [0: RepositoriesAndSize.Refused(said: said, remedy: nil), 2: RepositoriesAndSize.Refused(said: said, remedy: nil)])
+        #expect(sheet.fields.refused.isEmpty && sheet.nameRefused == nil)
+        sheet.fields.typePath("site", row: 2)
+        #expect(sheet.fields.pathsRefused.keys.sorted() == [0], "an edited path kept its refusal")
+        sheet.fields.removeRepo(1)
+        #expect(sheet.fields.pathsRefused.isEmpty, "a refusal stayed on a row moved")
         _ = sheet.send()
         sheet.refuse(SailJSON.refusal(response(try Exchange("refusal-project-name-invalid")), route: "POST /v1/projects"), at: "sail.example.com")
-        #expect(sheet.nameRefused?.said == "Invalid project name: 'Harbor Docks'. Must match [a-z0-9][a-z0-9-]*, max 63 characters." && sheet.refused.isEmpty)
+        #expect(sheet.nameRefused?.said == "Invalid project name: 'Harbor Docks'. Must match [a-z0-9][a-z0-9-]*, max 63 characters." && sheet.fields.refused.isEmpty)
     }
 
     /// A refusal that names no field of the sheet stands over its foot, in the server's words, until
@@ -211,16 +211,16 @@ import Testing
         _ = sheet.send()
         let unnamed = try Exchange("refusal-project-name-taken").altered(at: ["error", "field_errors"], to: [Any]())
         sheet.refuse(SailJSON.refusal(response(unnamed), route: "POST /v1/projects"), at: "sail.example.com")
-        #expect(sheet.refused == ["A project named harbor already exists.", "Choose another name, or open harbor."] && sheet.nameRefused == nil)
+        #expect(sheet.fields.refused == ["A project named harbor already exists.", "Choose another name, or open harbor."] && sheet.nameRefused == nil)
         sheet.check("codex", false)
-        #expect(sheet.refused.isEmpty)
+        #expect(sheet.fields.refused.isEmpty)
         _ = sheet.send()
         sheet.refuse(.unreachable("The network connection was lost."), at: "sail.example.com")
-        sheet.typeURL("github.com/acme/app", row: 0)
-        #expect(sheet.refused.isEmpty, "the refusal over the foot stayed after the URL was edited")
+        sheet.fields.typeURL("github.com/acme/app", row: 0)
+        #expect(sheet.fields.refused.isEmpty, "the refusal over the foot stayed after the URL was edited")
         _ = sheet.send()
         sheet.refuse(.unreachable("The network connection was lost."), at: "sail.example.com")
-        #expect(sheet.refused == ["Sail cannot reach the control plane at sail.example.com."])
+        #expect(sheet.fields.refused == ["Sail cannot reach the control plane at sail.example.com."])
     }
 
     /// The created project is chosen once the projects listed show it, in This Mac's place too, and

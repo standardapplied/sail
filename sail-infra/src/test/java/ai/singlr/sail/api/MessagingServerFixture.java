@@ -32,6 +32,7 @@ import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 /**
  * Live {@link SailApiServer} with {@link MessagingRouter}, {@link StreamHandler} and real {@link
@@ -208,6 +209,28 @@ final class MessagingServerFixture implements AutoCloseable {
   static MessagingServerFixture start(
       RateLimitGate rateLimits, StreamHub hub, InstantSource clock, SyncConfig box)
       throws IOException {
+    return start(
+        rateLimits, hub, clock, box, stores -> Environments.withoutEngine(stores.environments()));
+  }
+
+  /** A fixture whose channels' Environments are {@code environments}' of its stores. */
+  static MessagingServerFixture start(Function<MessagingRouter.Stores, Environments> environments)
+      throws IOException {
+    return start(
+        new RateLimitGate(),
+        new StreamHub(StreamHub.Limits.DEFAULT),
+        InstantSource.system(),
+        SyncConfig.unset(),
+        environments);
+  }
+
+  private static MessagingServerFixture start(
+      RateLimitGate rateLimits,
+      StreamHub hub,
+      InstantSource clock,
+      SyncConfig box,
+      Function<MessagingRouter.Stores, Environments> environments)
+      throws IOException {
     var db = Sqlite.openMemory();
     new SchemaManager(db).migrate();
     var fdes = new FdeStore(db);
@@ -237,7 +260,9 @@ final class MessagingServerFixture implements AutoCloseable {
             project -> null,
             SseHandler.RoomTurns.NONE,
             SailApiServer.PrivateNetwork.NONE,
-            Optional.of(SailApiServer.Messaging.of(stores)));
+            Optional.of(
+                SailApiServer.Messaging.of(
+                    stores, MessagingRouter.Turns.none(stores), environments.apply(stores))));
     server.start();
     return new MessagingServerFixture(db, fdes, tokens, sessions, stores, server);
   }
@@ -328,8 +353,37 @@ final class MessagingServerFixture implements AutoCloseable {
     return sendRaw(method, path, token, json == null ? null : "application/json", json);
   }
 
+  /** As {@link #send(String, String, String, Map)}, naming the tag it writes over. */
+  HttpResponse<String> send(
+      String method, String path, String token, Map<String, Object> body, String ifMatch)
+      throws Exception {
+    return sendRaw(
+        method,
+        path,
+        token,
+        "application/json",
+        body == null ? null : YamlUtil.dumpJson(body),
+        Map.of("If-Match", ifMatch));
+  }
+
+  /** Links channel {@code channelId}'s Environment to project {@code project}. */
+  void link(String channelId, String project) {
+    stores.environments().link(channelId, project);
+  }
+
   HttpResponse<String> sendRaw(
       String method, String path, String token, String contentType, String rawBody)
+      throws Exception {
+    return sendRaw(method, path, token, contentType, rawBody, Map.of());
+  }
+
+  private HttpResponse<String> sendRaw(
+      String method,
+      String path,
+      String token,
+      String contentType,
+      String rawBody,
+      Map<String, String> headers)
       throws Exception {
     var publisher =
         rawBody == null
@@ -344,6 +398,7 @@ final class MessagingServerFixture implements AutoCloseable {
     if (contentType != null) {
       builder.header("Content-Type", contentType);
     }
+    headers.forEach(builder::header);
     return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
   }
 

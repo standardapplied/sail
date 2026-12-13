@@ -1,0 +1,45 @@
+{
+  "data": {
+    "channel_id": "00000000-0000-7000-8000-000000000038",
+    "object": {
+      "agents_found": [
+        "claude-code",
+        "codex"
+      ],
+      "changed": {
+        "at": "2026-11-11T09:00:00.656Z",
+        "by": "fde_00000000000000000000000000000001"
+      },
+      "channel_id": "00000000-0000-7000-8000-000000000038",
+      "computer": {
+        "cpu": 4,
+        "disk": "50GB",
+        "memory": "8GB"
+      },
+      "repositories": [
+        {
+          "path": "app",
+          "url": "https://github.com/acme/app.git"
+        },
+        {
+          "path": "web",
+          "url": "https://github.com/acme/web.git"
+        }
+      ],
+      "set_up": true,
+      "tag": "de3de696850a",
+      "template": {
+        "note": "Added the toolchain.",
+        "saved_at": "2026-11-11T08:30:00.000Z",
+        "saved_by": "fde_00000000000000000000000000000001",
+        "stale": true,
+        "state": "ready",
+        "version": "v3"
+      }
+    },
+    "schema_version": 1,
+    "type": "environment.changed"
+  },
+  "event": "change",
+  "id": 12
+}

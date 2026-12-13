@@ -37,9 +37,10 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
 }
 
 /// Where a project's template is: a version is current; one is being built; none is current and
-/// the last build failed or was cut short; or there has never been one.
+/// the last build failed or was cut short; there has never been one; or the server has no container
+/// engine to build one with.
 public enum TemplateState: String, CaseIterable, Sendable {
-    case ready, building, failed, missing
+    case ready, building, failed, missing, unavailable
 }
 
 /// What a project's container is doing: `error` when the box could not tell.

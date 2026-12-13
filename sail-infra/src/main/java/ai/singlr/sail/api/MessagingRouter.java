@@ -12,6 +12,7 @@ import ai.singlr.sail.store.ChannelCandidates;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.Created;
+import ai.singlr.sail.store.EnvironmentStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.InboxStore;
 import ai.singlr.sail.store.MessagingNotFoundException;
@@ -33,11 +34,12 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * HTTP router for channels, members, threads, participants, messages, a thread's computer, the
- * inbox and {@code GET /v1/me}. Mounted beside {@link ApiRouter} on {@code /v1/me}, {@code
- * /v1/channels}, {@code /v1/threads} and {@code /v1/inbox}; shares {@link ApiExchange}'s error
- * ladder and response writer and declares {@link Gate#MEMBERSHIP} on every route but a thread's
- * terminal and files tickets, which declare {@link Gate#TERMINAL}, the terminal door's own gate.
+ * HTTP router for channels, members, a channel's Environment, threads, participants, messages, a
+ * thread's computer, the inbox and {@code GET /v1/me}. Mounted beside {@link ApiRouter} on {@code
+ * /v1/me}, {@code /v1/channels}, {@code /v1/threads} and {@code /v1/inbox}; shares {@link
+ * ApiExchange}'s error ladder and response writer and declares {@link Gate#MEMBERSHIP} on every
+ * route but a thread's terminal and files tickets, which declare {@link Gate#TERMINAL}, the
+ * terminal door's own gate.
  */
 public final class MessagingRouter implements HttpHandler, RouteTable {
 
@@ -67,6 +69,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       TaskBoard board,
       InboxStore inbox,
       ComputerStore computers,
+      EnvironmentStore environments,
       InstantSource clock) {
 
     private static final InstantSource SYSTEM_CLOCK = InstantSource.system();
@@ -84,6 +87,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       Objects.requireNonNull(board, "board");
       Objects.requireNonNull(inbox, "inbox");
       Objects.requireNonNull(computers, "computers");
+      Objects.requireNonNull(environments, "environments");
       Objects.requireNonNull(clock, "clock");
     }
 
@@ -110,6 +114,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
           new TaskBoard(db, log),
           new InboxStore(db, log, clock),
           new ComputerStore(db, log, clock),
+          new EnvironmentStore(db, log, clock),
           clock);
     }
   }
@@ -210,13 +215,23 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
   private final List<Route<MessagingEndpoints.Endpoint>> routes;
 
   public MessagingRouter(Stores stores, ApiAuth auth, RateLimitGate rateLimits) {
-    this(stores, Turns.none(stores), Optional.empty(), auth, rateLimits);
+    this(
+        stores,
+        Turns.none(stores),
+        Environments.withoutEngine(stores.environments()),
+        Optional.empty(),
+        auth,
+        rateLimits);
   }
 
-  /** The routes over {@code stores}, a thread's terminal tickets through {@code terminal}. */
+  /**
+   * The routes over {@code stores}, channels' Environments through {@code environments}, a thread's
+   * terminal tickets through {@code terminal}.
+   */
   public MessagingRouter(
       Stores stores,
       Turns turns,
+      Environments environments,
       Optional<TerminalTickets> terminal,
       ApiAuth auth,
       RateLimitGate rateLimits) {
@@ -226,7 +241,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
     this.inboxEndpoints = new InboxEndpoints(stores.inbox());
     this.auth = Objects.requireNonNull(auth, "auth");
     this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
-    this.routes = table();
+    this.routes = table(environments);
   }
 
   @Override
@@ -259,7 +274,8 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
     };
   }
 
-  private List<Route<MessagingEndpoints.Endpoint>> table() {
+  private List<Route<MessagingEndpoints.Endpoint>> table(Environments environments) {
+    var environment = new EnvironmentEndpoints(environments);
     var membership = Gate.MEMBERSHIP;
     var writes = Gate.MEMBERSHIP_WRITES;
     return List.of(
@@ -273,6 +289,8 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
         route(GET, CHANNEL + "/threads", membership, endpoints::threads),
         route(POST, CHANNEL + "/threads", writes, endpoints::createThread),
         route(GET, CHANNEL + "/board", membership, taskEndpoints::board),
+        route(GET, CHANNEL + "/environment", membership, environment::read),
+        route(PUT, CHANNEL + "/environment", writes, environment::change),
         route(POST, THREAD + "/participants", writes, endpoints::addParticipant),
         route(DELETE, THREAD + "/participants/{id}", writes, endpoints::removeParticipant),
         route(POST, THREAD + "/agents", writes, endpoints::addAgent),

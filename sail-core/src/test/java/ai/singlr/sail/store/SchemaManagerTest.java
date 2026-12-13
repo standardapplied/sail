@@ -68,6 +68,7 @@ class SchemaManagerTest {
             "catalog",
             "change_heads",
             "change_log",
+            "channel_environments",
             "channel_members",
             "channels",
             "chat_items",
@@ -214,7 +215,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L),
+        List.of(1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     assertEquals(
@@ -247,7 +248,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L),
+        List.of(1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     assertEquals(
@@ -296,7 +297,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L),
+        List.of(1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     var thread =
@@ -367,7 +368,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L),
+        List.of(1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     var chat = new ChatStore(db).find("chat-1").orElseThrow();
@@ -455,7 +456,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L),
+        List.of(1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     var threadMessages = new ThreadMessages(db, new StreamLog(db, StreamLog.Listener.NONE));
@@ -515,7 +516,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1013L, 1014L, 1015L, 1016L, 1017L, 1018L),
+        List.of(1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     var thread =
         new ThreadStore(db, new StreamLog(db, StreamLog.Listener.NONE))
@@ -573,7 +574,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1014L, 1015L, 1016L, 1017L, 1018L),
+        List.of(1014L, 1015L, 1016L, 1017L, 1018L, 1019L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("Hi|fde_ada|claude-code|owner|1|app|ada", "Quiet|fde_bob|null|owner|0|null|null"),
@@ -650,7 +651,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1015L, 1016L, 1017L, 1018L),
+        List.of(1015L, 1016L, 1017L, 1018L, 1019L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
     var thread =
@@ -681,7 +682,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1016L, 1017L, 1018L),
+        List.of(1016L, 1017L, 1018L, 1019L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of(
@@ -744,7 +745,7 @@ class SchemaManagerTest {
     schema.migrate();
 
     assertEquals(
-        List.of(1017L, 1018L),
+        List.of(1017L, 1018L, 1019L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of(THREAD + "|app|ada|running|1|0|null|null", ALSO + "|app|ada|running|1|0|null|null"),
@@ -770,6 +771,92 @@ class SchemaManagerTest {
         db.queryOne("SELECT COUNT(*) FROM stream_events", row -> row.integer(0)).orElseThrow(),
         "the upgrade tells no one");
     try (var fresh = Sqlite.open(tempDir.resolve("fresh-1017.db"))) {
+      new SchemaManager(fresh).migrate();
+      assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
+    }
+  }
+
+  /**
+   * The database 1018 made, channel {@code app} beside the catalogued project {@code app}, channel
+   * {@code ops} with no project of its name and project {@code lonely} with no channel: walked to
+   * this release, {@code app}'s Environment is the project of its name (rule 4), stored and told to
+   * no one, {@code ops} has none, and nothing else is linked.
+   */
+  @Test
+  void aV1018DatabaseIsWalkedToThisOneEachChannelLinkedToTheProjectOfItsName() {
+    stageV1016Threads();
+    db.execute("DELETE FROM schema_version");
+    for (var migration : SchemaManager.MIGRATIONS) {
+      if (migration.version() == 1017 || migration.version() == 1018) {
+        migration.statements().forEach(db::execute);
+      }
+    }
+    db.execute("INSERT INTO schema_version (version, applied_at) VALUES (1018, 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
+            + " VALUES ('00000000-0000-7000-8000-000000000009', 'ops', 'fde_ada', 'c2', 11)");
+    for (var person :
+        List.of(
+            List.of("mallory", "member", "granted", "active"),
+            List.of("grace", "member", "granted", "active"),
+            List.of("vic", "viewer", "all", "active"),
+            List.of("gone", "member", "all", "disabled"),
+            List.of("root", "admin", "all", "active"))) {
+      db.execute(
+          "INSERT INTO fdes (id, handle, display_name, email, role, scope, status, created_at)"
+              + " VALUES ('fde_' || ?1, ?1, ?1, ?1 || '@example.com', ?2, ?3, ?4, 1)",
+          person.get(0),
+          person.get(1),
+          person.get(2),
+          person.get(3));
+    }
+    db.execute(
+        "INSERT INTO project_grants (fde_id, project, granted_at) VALUES ('fde_grace', 'granted', 1)");
+    for (var channel :
+        List.of(
+            List.of("10", "payroll", "mallory"),
+            List.of("11", "granted", "grace"),
+            List.of("12", "viewed", "vic"),
+            List.of("13", "old", "gone"),
+            List.of("14", "ruled", "root"))) {
+      db.execute(
+          "INSERT INTO channels (id, name, created_by, client_id, created_at)"
+              + " VALUES ('00000000-0000-7000-8000-0000000000' || ?1, ?2, 'fde_' || ?3, ?2, 12)",
+          channel.get(0),
+          channel.get(1),
+          channel.get(2));
+    }
+    for (var project : List.of("app", "lonely", "payroll", "granted", "viewed", "old", "ruled")) {
+      db.execute(
+          "INSERT INTO projects (name, definition, created_by, created_at, updated_by, updated_at)"
+              + " VALUES (?1, '{\"name\":\"' || ?1 || '\"}', 'ada', 1, 'ada', 1)",
+          project);
+    }
+    var schema = new SchemaManager(db);
+
+    schema.migrate();
+    schema.migrate();
+
+    assertEquals(
+        List.of(1018L, 1019L),
+        db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
+    assertEquals(
+        List.of(
+            CHANNEL + "|app|null|0",
+            "00000000-0000-7000-8000-000000000011|granted|null|0",
+            "00000000-0000-7000-8000-000000000014|ruled|null|0"),
+        db.query(
+            "SELECT channel_id || '|' || project || '|' || COALESCE(shown, 'null') || '|'"
+                + " || shown_seq FROM channel_environments ORDER BY channel_id",
+            row -> row.text(0)),
+        "a channel named like a project is linked to it only where its creator, active, could"
+            + " configure it: a member who sees every project or was granted it, or an admin; not"
+            + " one scoped without the grant, a viewer, or one disabled");
+    assertEquals(
+        0L,
+        db.queryOne("SELECT COUNT(*) FROM stream_events", row -> row.integer(0)).orElseThrow(),
+        "the upgrade tells no one");
+    try (var fresh = Sqlite.open(tempDir.resolve("fresh-1018.db"))) {
       new SchemaManager(fresh).migrate();
       assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
     }
@@ -953,17 +1040,18 @@ class SchemaManagerTest {
         digest(SchemaManager.BASELINE),
         "the baseline is frozen: append a migration");
     assertEquals(
-        Map.of(
-            1009, "a6e1fa38bcefd09563da49a9304be14512ed43c7e7605309bfbf93cfa14fe807",
-            1010, "b56efeeca1274d6198b839da2b7be363e4538f5ef00313e40ec5cdee23baa742",
-            1011, "37dc0429e2d7567da76fb9fd10222393cf7f25d9ff8ed77eae3104a12583648b",
-            1012, "71ba008274c3b4d920f3ff71435b08d5787c2fadda9a33de34c8a3432fa3be27",
-            1013, "444318d1931041f459555aa821e8d358aaed03a876462c0587199e31bbca7a1f",
-            1014, "89ab519060d6ea8bd0934aed8335d6c1639545d8ddb40977b2fe2012bb70543b",
-            1015, "913dac6a260c258f0af8f51e44d4394579f809e2992e4544ec83947b109e70bd",
-            1016, "a36ddac2886c6dd0a9e2453050b0d6371c0f01c9177152f3db2efc207516863e",
-            1017, "dd724e3fb83814ee5b540c846c660bd012568b99aaf09fdcc37873792b58fe8e",
-            1018, "519fe552431ab7c030e1533069544c4a9a3c79ceaf206c489cb4b36cfef37c93"),
+        Map.ofEntries(
+            Map.entry(1009, "a6e1fa38bcefd09563da49a9304be14512ed43c7e7605309bfbf93cfa14fe807"),
+            Map.entry(1010, "b56efeeca1274d6198b839da2b7be363e4538f5ef00313e40ec5cdee23baa742"),
+            Map.entry(1011, "37dc0429e2d7567da76fb9fd10222393cf7f25d9ff8ed77eae3104a12583648b"),
+            Map.entry(1012, "71ba008274c3b4d920f3ff71435b08d5787c2fadda9a33de34c8a3432fa3be27"),
+            Map.entry(1013, "444318d1931041f459555aa821e8d358aaed03a876462c0587199e31bbca7a1f"),
+            Map.entry(1014, "89ab519060d6ea8bd0934aed8335d6c1639545d8ddb40977b2fe2012bb70543b"),
+            Map.entry(1015, "913dac6a260c258f0af8f51e44d4394579f809e2992e4544ec83947b109e70bd"),
+            Map.entry(1016, "a36ddac2886c6dd0a9e2453050b0d6371c0f01c9177152f3db2efc207516863e"),
+            Map.entry(1017, "dd724e3fb83814ee5b540c846c660bd012568b99aaf09fdcc37873792b58fe8e"),
+            Map.entry(1018, "519fe552431ab7c030e1533069544c4a9a3c79ceaf206c489cb4b36cfef37c93"),
+            Map.entry(1019, "e42e4ff63fd6608920bfc3b5678de14e5acfbd449b0b673df63dae1f5de8d8dd")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(

@@ -333,6 +333,7 @@ class ThreadTurnsIsolationTest {
                       .body())
               .get("id")
               .toString();
+      fixture.link(ch, "acme");
       fixture.send("POST", "/v1/channels/" + ch + "/members", ada.token(), Map.of("id", bob.id()));
       var tId =
           YamlUtil.parseMap(

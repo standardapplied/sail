@@ -27,6 +27,13 @@ public interface HostPty {
 
   void admitProject(String project, PtyIdentity.Person who) throws IOException;
 
+  /**
+   * As {@link #admitProject(String, PtyIdentity.Person)}, for a session in workspace {@code
+   * workspace} of the project (blank for the project's own): a thread's own computer admits its
+   * owner, a member of the thread's channel, whatever their scope (V5 rule 5).
+   */
+  void admitProject(String project, String workspace, PtyIdentity.Person who) throws IOException;
+
   void admitInstance(String project) throws IOException;
 
   /**

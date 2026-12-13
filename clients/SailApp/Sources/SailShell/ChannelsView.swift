@@ -8,11 +8,11 @@ import SailSession
 /// and This Mac (``ChannelsSidebar``), and beside it the chosen channel's header (``ChannelHeader``),
 /// whose room is kept whatever it shows so nothing under it moves, over the channel's view its switch
 /// chose: its threads (``ThreadsPane``) and beside them the thread chosen (``ThreadPane``), which says
-/// to choose one while none is; or its board (``BoardPane``), across both, which the store holds open
-/// only while it shows. Each channel's view is the one chosen for it last this launch, its threads
+/// to choose one while none is; its board (``BoardPane``), across both; or its Environment (``EnvironmentPane``), across both too.
+/// The store holds the board and the Environment open only while each shows. Each channel's view is the one chosen for it last this launch, its threads
 /// at first. Clicking a card opens its thread in the threads, where the switch goes back to the
-/// board. A board the store let go (its read refused after a break) is opened again while it shows, its first read then saying
-/// why. The board is let go while the section is hidden or its window closed, and opened again when it shows. The Inbox, chosen in
+/// board. A board or an Environment the store let go (its read refused after a break) is opened again while it shows, its first
+/// read then saying why. Each is let go while the section is hidden or its window closed, and opened again when it shows. The Inbox, chosen in
 /// the sidebar, shows the person's inbox (``InboxPane``) in place of the channel's header and view, held open in the store as the
 /// board is, while it shows; clicking an item opens its thread in its channel's threads, and choosing a channel leaves it. The
 /// sidebar's Inbox counts the open items whether it shows or not. The first channel is
@@ -74,6 +74,7 @@ public final class ChannelsView: NSView {
             pane.clear()
             pane.store = store
             board.store = store
+            environment.store = store
             inbox.store = store
             changed([.me, .threads, .connection])
         }
@@ -97,6 +98,7 @@ public final class ChannelsView: NSView {
     var now: @MainActor () -> Date = { Date() } {
         didSet {
             pane.now = now
+            environment.now = now
             inbox.now = now
         }
     }
@@ -111,6 +113,7 @@ public final class ChannelsView: NSView {
     package let threads: ThreadsPane
     package let pane: ThreadPane
     package let board: BoardPane
+    package let environment: EnvironmentPane
     package let inbox: InboxPane
     /// The Inbox is chosen in the sidebar, and shows in place of the channel while the section does.
     package private(set) var inboxChosen = false
@@ -134,12 +137,14 @@ public final class ChannelsView: NSView {
         threads = ThreadsPane(look: look, mono: mono, titleFont: titleFont)
         pane = ThreadPane(look: look, mono: mono, titleFont: titleFont)
         board = BoardPane(look: look, titleFont: titleFont)
+        environment = EnvironmentPane(look: look, mono: mono, titleFont: titleFont)
         inbox = InboxPane(look: look, mono: mono, titleFont: titleFont)
         super.init(frame: .zero)
         pane.clipsToBounds = true
         board.isHidden = true
+        environment.isHidden = true
         inbox.isHidden = true
-        for view in [sidebar, threads, pane, board, inbox] as [NSView] {
+        for view in [sidebar, threads, pane, board, environment, inbox] as [NSView] {
             addSubview(view)
         }
         board.onOpen = { [weak self] id in
@@ -239,13 +244,14 @@ public final class ChannelsView: NSView {
                 MainActor.assumeIsolated {
                     self?.closed = true
                     self?.store?.closeBoard()
+                    self?.store?.closeEnvironment()
                     self?.store?.closeInbox()
                 }
             }
         }
     }
 
-    /// The window key: what is in sight is read, and the board or the inbox shown again after the window was closed.
+    /// The window key: what is in sight is read, and the board, the Environment or the inbox shown again after the window was closed.
     private func becameKey() {
         if closed, !isHiddenOrHasHiddenAncestor {
             closed = false
@@ -254,13 +260,19 @@ public final class ChannelsView: NSView {
         pane.cameIntoSight()
     }
 
-    /// The channel's members the board last named its cards' people by: a change of a channel's list touches the board only when it
-    /// changes them, not at every thread's change.
+    /// The channel's members the board last named its cards' people by, and the Environment its people by: a change of a channel's
+    /// list touches either only when it changes them, not at every thread's change.
     private var boardNamed: [Member]?
+    private var environmentNamed: [Member]?
 
     /// Whether the board shows: chosen, in a section shown, in a window not closed.
     private var boardShows: Bool {
         !inboxChosen && part == .board && !isHiddenOrHasHiddenAncestor && !closed
+    }
+
+    /// Whether the Environment shows: chosen, in a section shown, in a window not closed.
+    private var environmentShows: Bool {
+        !inboxChosen && part == .environment && !isHiddenOrHasHiddenAncestor && !closed
     }
 
     /// Whether the inbox shows: chosen, in a section shown, in a window not closed.
@@ -268,12 +280,13 @@ public final class ChannelsView: NSView {
         inboxChosen && !isHiddenOrHasHiddenAncestor && !closed
     }
 
-    /// Hidden, the section lets the board and the inbox go: the store holds each open only while it shows, and showing the section
-    /// again opens it.
+    /// Hidden, the section lets the board, the Environment and the inbox go: the store holds each open only while it shows, and
+    /// showing the section again opens it.
     override public func viewDidHide() {
         super.viewDidHide()
         ages = nil
         store?.closeBoard()
+        store?.closeEnvironment()
         store?.closeInbox()
     }
 
@@ -305,6 +318,10 @@ public final class ChannelsView: NSView {
         if boardShows, !changed.isDisjoint(with: [.board, .me, .connection]) || changed.contains(.threads) && named != boardNamed {
             boardNamed = named
             if let store, store.asks, store.board == nil { showThePart() } else { board.show() }
+        }
+        if environmentShows, !changed.isDisjoint(with: [.environment, .me, .connection]) || changed.contains(.threads) && named != environmentNamed {
+            environmentNamed = named
+            if let store, store.asks, store.environment == nil { showThePart() } else { environment.show() }
         }
         if inboxShows, !changed.isDisjoint(with: [.inbox, .me, .connection]) {
             if let store, store.asks, store.inbox == nil { showThePart() } else { inbox.show() }
@@ -364,16 +381,18 @@ public final class ChannelsView: NSView {
         chosen.flatMap { parts[$0] } ?? .threads
     }
 
-    /// The inbox while it is chosen, else the chosen channel's header and view shown: the board and the inbox each held open in the
-    /// store while it shows (chosen, in a section shown, in a window not closed), and let go otherwise.
+    /// The inbox while it is chosen, else the chosen channel's header and view shown: the board, the Environment and the inbox each
+    /// held open in the store while it shows (chosen, in a section shown, in a window not closed), and let go otherwise.
     private func showThePart() {
-        let onBoard = !inboxChosen && part == .board
+        let onBoard = !inboxChosen && part == .board, onEnvironment = !inboxChosen && part == .environment
         header?.isHidden = inboxChosen
-        threads.isHidden = onBoard || inboxChosen
-        pane.isHidden = onBoard || inboxChosen
+        threads.isHidden = onBoard || onEnvironment || inboxChosen
+        pane.isHidden = onBoard || onEnvironment || inboxChosen
         board.isHidden = !onBoard
+        environment.isHidden = !onEnvironment
         inbox.isHidden = !inboxChosen
         board.channel = onBoard ? chosen : nil
+        environment.channel = onEnvironment ? chosen : nil
         guard let store else { return }
         let shows = !isHiddenOrHasHiddenAncestor && !closed
         if onBoard, shows, let chosen, store.board?.channel != chosen {
@@ -381,12 +400,18 @@ public final class ChannelsView: NSView {
         } else if !(onBoard && shows), store.board != nil {
             store.closeBoard()
         }
+        if onEnvironment, shows, let chosen, store.environment?.channel != chosen {
+            store.open(environment: chosen)
+        } else if !(onEnvironment && shows), store.environment != nil {
+            store.closeEnvironment()
+        }
         if inboxChosen, shows, store.inbox == nil {
             store.openInbox()
         } else if !(inboxChosen && shows), store.inbox != nil {
             store.closeInbox()
         }
         if onBoard { board.show() }
+        if onEnvironment { environment.show() }
         if inboxChosen { inbox.show() }
     }
 
@@ -419,18 +444,19 @@ public final class ChannelsView: NSView {
         if moves { giveKeys() }
     }
 
-    /// Whether the keys are held in what shows in the channel's place (its threads and thread, its board, the inbox), or by no view
+    /// Whether the keys are held in what shows in the channel's place (its threads and thread, its board, its Environment, the inbox),
+    /// or by no view
     /// of the window: they then go to what shows there next (``giveKeys()``). Held elsewhere (the sidebar), they stay.
     private var keysInThePlace: Bool {
         guard let window else { return false }
         guard let holder = KeyHolder.of(window.firstResponder) as? NSView else { return true }
-        return [threads, pane, board, inbox].contains { !$0.isHidden && holder.isDescendant(of: $0) }
+        return [threads, pane, board, environment, inbox].contains { !$0.isHidden && holder.isDescendant(of: $0) }
     }
 
-    /// The keys given to what shows in the channel's place now: the inbox's list, or the threads' list; no view while the board
-    /// shows, whose cards take none.
+    /// The keys given to what shows in the channel's place now: the inbox's list, or the threads' list; no view while the board or
+    /// the Environment shows, which take none.
     private func giveKeys() {
-        window?.makeFirstResponder(inboxChosen ? inbox.inbox.list : part == .board ? nil : threads.list)
+        window?.makeFirstResponder(inboxChosen ? inbox.inbox.list : part == .threads ? threads.list : nil)
     }
 
     /// The view `part` chosen as a click on the header's switch chooses it: whether it shows now.
@@ -618,6 +644,7 @@ public final class ChannelsView: NSView {
         threads.look = look
         pane.look = look
         board.look = look
+        environment.look = look
         inbox.look = look
         needsDisplay = true
     }
@@ -653,6 +680,7 @@ public final class ChannelsView: NSView {
         threads.frame = reading(NSRect(x: widths.sidebar, y: top, width: widths.threads, height: under))
         pane.frame = reading(NSRect(x: widths.sidebar + widths.threads, y: top, width: widths.rest, height: under))
         board.frame = reading(NSRect(x: widths.sidebar, y: top, width: widths.threads + widths.rest, height: under))
+        environment.frame = board.frame
         inbox.frame = reading(NSRect(x: widths.sidebar, y: 0, width: widths.threads + widths.rest, height: height))
     }
 

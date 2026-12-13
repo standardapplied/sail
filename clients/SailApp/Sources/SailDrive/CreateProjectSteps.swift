@@ -13,16 +13,8 @@ extension Driver {
         let sheet = { pane.projectSheet.flatMap { $0.sheetParent == nil ? nil : $0 } }
         if let pick = step.projectSheetType, pick.count == 2 {
             guard let up = sheet(), let field = Self.field(pick[0], in: up) else { return (false, "the sheet shows no field \(pick[0])") }
-            guard await click(field.field) else { return (false, "\(pick[0]) could not be clicked") }
-            let editing = await waitUntil(step.seconds ?? 5) { (up.firstResponder as? NSTextView)?.delegate === field.field }
-            guard editing, let editor = up.firstResponder as? NSTextView else { return (false, "a click on \(pick[0]) gave it no keys") }
-            editor.selectAll(nil)
-            for character in pick[1] {
-                key(character)
-                await Task.yield()
-            }
-            let typed = await waitUntil(step.seconds ?? 5) { field.field.stringValue == pick[1] }
-            return (typed, "\(pick[0]) holds '\(field.field.stringValue)'; " + Self.facts(of: up, over: shell.window).joined(separator: ", "))
+            let typed = await typeIn(pick[1], into: field, named: pick[0], of: up, seconds: step.seconds ?? 5)
+            return (typed.0, typed.1 + "; " + Self.facts(of: up, over: shell.window).joined(separator: ", "))
         }
         if let title = step.projectSheetClick {
             guard let up = sheet(), let found = Self.target(title, in: up) else { return (false, "the sheet shows no \(title)") }
@@ -98,12 +90,16 @@ extension Driver {
 
     /// The field a step names: "name", "url N" or "path N" (from 1), "cores", "memory" or "disk".
     private static func field(_ named: String, in sheet: CreateProjectSheet) -> SailTextField? {
+        named == "name" ? sheet.name : field(named, in: sheet.rows)
+    }
+
+    /// The field of REPOSITORIES or SIZE a step names: "url N" or "path N" (from 1), "cores", "memory" or "disk".
+    static func field(_ named: String, in rows: RepositoryRows) -> SailTextField? {
         let parts = named.split(separator: " "), row = parts.count == 2 ? Int(parts[1]).map { $0 - 1 } : nil
         switch (parts.first, row) {
-        case ("name"?, nil): return sheet.name
-        case let ("url"?, row?): return sheet.urls.indices.contains(row) ? sheet.urls[row] : nil
-        case let ("path"?, row?): return sheet.paths.indices.contains(row) ? sheet.paths[row] : nil
-        default: return sheet.custom.first { "\($0.part)" == named }?.field
+        case let ("url"?, row?): return rows.urls.indices.contains(row) ? rows.urls[row] : nil
+        case let ("path"?, row?): return rows.paths.indices.contains(row) ? rows.paths[row] : nil
+        default: return rows.custom.first { "\($0.part)" == named }?.field
         }
     }
 
@@ -111,31 +107,50 @@ extension Driver {
     /// agent's check by the harness's name; and the point in it.
     private static func target(_ title: String, in sheet: CreateProjectSheet) -> (view: NSView, point: NSPoint)? {
         guard let content = sheet.contentView else { return nil }
+        return target(title, in: content, rows: sheet.rows) ?? sheet.checks.first { $0.label == title }.map { (view: $0, point: NSPoint(x: $0.bounds.midX, y: $0.bounds.midY)) }
+    }
+
+    /// What a click titled `title` lands on in a sheet's `content` holding `rows`: a button or link by its title, or a size by its
+    /// name; and the point in it.
+    static func target(_ title: String, in content: NSView, rows: RepositoryRows) -> (view: NSView, point: NSPoint)? {
         if let button = views(in: content).compactMap({ $0 as? NSButton }).first(where: { $0.title == title && !$0.isHiddenOrHasHiddenAncestor }) {
             return (view: button, point: NSPoint(x: button.bounds.midX, y: button.bounds.midY))
         }
-        if let size = NewProject.Size(rawValue: title), let index = NewProject.Size.allCases.firstIndex(of: size) {
-            let rect = sheet.sizes.rects[index]
-            return (view: sheet.sizes, point: NSPoint(x: rect.midX, y: rect.midY))
-        }
-        return sheet.checks.first { $0.label == title }.map { (view: $0, point: NSPoint(x: $0.bounds.midX, y: $0.bounds.midY)) }
+        guard let size = RepositoriesAndSize.Size(rawValue: title), let index = RepositoriesAndSize.Size.allCases.firstIndex(of: size) else { return nil }
+        let rect = rows.sizes.rects[index]
+        return (view: rows.sizes, point: NSPoint(x: rect.midX, y: rect.midY))
     }
 
     /// The sheet as the drive reads it, a fact each.
     private static func facts(of sheet: CreateProjectSheet, over window: NSWindow) -> [String] {
         let model = sheet.model, keys = (sheet.firstResponder as? NSTextView)?.delegate as? NSTextField
-        var facts = ["open", sheet.create.isEnabled && sheet.create.busyWord == nil ? "Create on" : "Create off", model.size.rawValue]
+        var facts = ["open", sheet.create.isEnabled && sheet.create.busyWord == nil ? "Create on" : "Create off", model.fields.size.rawValue]
         facts.append("agents " + sheet.checks.filter(\.checked).map(\.label).joined(separator: ", ") + " checked")
         if keys === sheet.name.field { facts.append("the keys in name") }
-        for (at, repo) in model.repos.enumerated() {
-            facts += ["url \(at + 1) \(sheet.urls[at].field.stringValue)", "path \(at + 1) \(sheet.paths[at].field.stringValue)"]
-            if repo.url != sheet.urls[at].field.stringValue || repo.path != sheet.paths[at].field.stringValue { facts.append("row \(at + 1) drawn apart from its model") }
+        for (at, repo) in model.fields.repos.enumerated() {
+            facts += ["url \(at + 1) \(sheet.rows.urls[at].field.stringValue)", "path \(at + 1) \(sheet.rows.paths[at].field.stringValue)"]
+            if repo.url != sheet.rows.urls[at].field.stringValue || repo.path != sheet.rows.paths[at].field.stringValue { facts.append("row \(at + 1) drawn apart from its model") }
         }
         if let error = sheet.name.error { facts.append("name refused \(error)") }
         if let remedy = sheet.name.remedy, sheet.name.error != nil { facts.append("remedy \(remedy)") }
-        facts.append(model.refused.first.map { "over the foot \($0)" } ?? "nothing over the foot")
+        facts.append(model.fields.refused.first.map { "over the foot \($0)" } ?? "nothing over the foot")
         if model.underWay { facts.append("Creating") }
         facts.append(window.frame.contains(sheet.frame) ? "inside the window" : "past the window: \(sheet.frame) over \(window.frame)")
         return facts
+    }
+
+    /// `text` typed into `field` of `sheet`, named `named`, as a person types it: the field clicked, what it held chosen, a key at a
+    /// time; whether it holds `text` within `seconds`.
+    func typeIn(_ text: String, into field: SailTextField, named: String, of sheet: NSWindow, seconds: Double) async -> (Bool, String) {
+        guard await click(field.field) else { return (false, "\(named) could not be clicked") }
+        let editing = await waitUntil(seconds) { (sheet.firstResponder as? NSTextView)?.delegate === field.field }
+        guard editing, let editor = sheet.firstResponder as? NSTextView else { return (false, "a click on \(named) gave it no keys") }
+        editor.selectAll(nil)
+        for character in text {
+            key(character)
+            await Task.yield()
+        }
+        let typed = await waitUntil(seconds) { field.field.stringValue == text }
+        return (typed, "\(named) holds '\(field.field.stringValue)'")
     }
 }

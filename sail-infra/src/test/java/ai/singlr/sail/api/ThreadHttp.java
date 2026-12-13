@@ -63,7 +63,11 @@ final class ThreadHttp implements AutoCloseable {
             project -> null,
             SseHandler.RoomTurns.NONE,
             network,
-            Optional.of(SailApiServer.Messaging.of(bench.stores, bench.turns)));
+            Optional.of(
+                SailApiServer.Messaging.of(
+                    bench.stores,
+                    bench.turns,
+                    Environments.withoutEngine(bench.stores.environments()))));
     this.server.start();
     this.client = HttpClient.newHttpClient();
   }

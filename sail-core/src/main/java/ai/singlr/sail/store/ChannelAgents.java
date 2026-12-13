@@ -5,53 +5,40 @@
 
 package ai.singlr.sail.store;
 
-import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.harness.Harness;
 import ai.singlr.sail.harness.Harnesses;
 import java.util.List;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
- * Resolves which chat-capable agents a channel offers from the catalog project matching the
- * channel's name, and whether a harness takes direction from the thread's owner alone.
+ * Resolves which chat-capable agents a channel offers from the project its Environment is ({@link
+ * EnvironmentStore}), and whether a harness takes direction from the thread's owner alone.
  */
 final class ChannelAgents {
-
-  private static final Set<String> CHAT_HARNESSES =
-      Harnesses.all().stream()
-          .filter(harness -> harness.chat().isPresent())
-          .map(Harness::yamlName)
-          .collect(Collectors.toUnmodifiableSet());
 
   private ChannelAgents() {}
 
   /**
-   * The chat-capable harnesses the channel's matching catalog project installs, in the order the
-   * definition names them. A missing project, an unset agent section, or an unreadable definition
-   * yields an empty list so a channel's people and posts never fail on a broken project definition.
+   * The chat-capable harnesses the project of the channel's Environment installs, in the order the
+   * definition names them. No Environment, a project the catalog no longer holds, an unset agent
+   * section, or an unreadable definition yields an empty list so a channel's people and posts never
+   * fail on a broken project definition.
    */
   static List<String> offered(Sqlite db, String channelId) {
-    var name =
-        db.queryOne("SELECT name FROM channels WHERE id = ?1", row -> row.text(0), channelId)
+    var row =
+        db.queryOne(
+                "SELECT project FROM channel_environments WHERE channel_id = ?1",
+                found -> found.text(0),
+                channelId)
+            .flatMap(project -> new ProjectStore(db).findByName(project))
             .orElse(null);
-    if (name == null) {
-      return List.of();
-    }
-    var row = new ProjectStore(db).findByName(name).orElse(null);
     if (row == null) {
       return List.of();
     }
-    ProjectDefinition definition;
     try {
-      definition = row.definition();
+      return EnvironmentObjects.offeredBy(row.definition());
     } catch (IllegalArgumentException broken) {
       return List.of();
     }
-    if (definition.agent() == null) {
-      return List.of();
-    }
-    return definition.agent().installs().stream().filter(CHAT_HARNESSES::contains).toList();
   }
 
   /**

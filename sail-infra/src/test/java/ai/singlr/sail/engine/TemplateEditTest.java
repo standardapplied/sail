@@ -633,7 +633,8 @@ class TemplateEditTest {
             new WorkspaceTemplate(shell, shell, locks()),
             shell,
             who -> List.of(),
-            e -> {});
+            e -> {},
+            project -> {});
 
     service.endCutShort(List.of("acme"));
 
@@ -653,7 +654,8 @@ class TemplateEditTest {
             new WorkspaceTemplate(plainShell, plainShell, locks()),
             plainShell,
             who -> List.of(),
-            e -> {});
+            e -> {},
+            project -> {});
     var plainMap = plainService.status(acme()).toMap();
     assertFalse(plainMap.containsKey("saved_by"));
     assertFalse(plainMap.containsKey("saved_at"));
@@ -677,7 +679,8 @@ class TemplateEditTest {
             new WorkspaceTemplate(editedShell, editedShell, locks()),
             editedShell,
             who -> List.of(),
-            e -> {});
+            e -> {},
+            project -> {});
     var editedStatus = editedService.status(acme());
     var editedMap = editedStatus.toMap();
 
@@ -808,7 +811,8 @@ class TemplateEditTest {
                 new WorkspaceTemplate(reading, reading, locks()),
                 reading,
                 who -> List.of(),
-                e -> {})
+                e -> {},
+                project -> {})
             .status(acme());
     assertEquals(Optional.empty(), status.current());
     assertEquals(Optional.empty(), status.saved(), "no version is current, so none is saved");

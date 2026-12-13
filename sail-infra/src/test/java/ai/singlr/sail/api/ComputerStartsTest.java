@@ -145,6 +145,21 @@ class ComputerStartsTest {
                 List.of())
             .value()
             .id();
+    var unset = bench.stores.channels().createChannel(bench.samId, "c-unset", "acme2").value();
+    var inUnset =
+        bench
+            .stores
+            .threads()
+            .createThread(
+                bench.samId,
+                unset.id(),
+                "th-unset",
+                "U",
+                "Hi",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
+            .value()
+            .id();
     bench.stores.channels().addMember(bench.samId, bench.acmeChannel.id(), bench.adaId);
     var events = bench.stores.streamLog().position();
 
@@ -168,6 +183,11 @@ class ComputerStartsTest {
     bench.computers.projects.remove("acme");
     assertRefused(409, "This channel has no Environment yet.", start(thread, "sam"), "");
     bench.computers.projects.add("acme");
+    assertRefused(
+        409,
+        "This channel has no Environment yet.",
+        start(inUnset, "sam"),
+        "a channel linked to no project has none, whatever project shares its name");
     bench.computers.readiness = new ComputerMaker.Unavailable("This box has no ZFS pool.");
     var unavailable = start(thread, "sam");
     assertRefused(500, "This box has no ZFS pool.", unavailable, "");
@@ -192,11 +212,77 @@ class ComputerStartsTest {
         "rule 13: their own threads named, and where to stop one");
   }
 
+  /**
+   * Rule 5: a member of the channel whose scope names only other projects is given a thread
+   * computer there, membership being the grant; once they are no member, the thread is none of
+   * theirs.
+   */
+  @Test
+  void aMemberScopedToOtherProjectsIsGivenAComputerInTheChannelByMembership() throws Exception {
+    bench.chat.fdes.restrict("tom");
+    bench.chat.fdes.grant("tom", "beta");
+    var thread = plainThread(bench.tomId, "th-scoped");
+
+    assertEquals(202, start(thread, "tom").statusCode());
+    bench.stores.channels().removeMember(bench.tomId, bench.acmeChannel.id(), bench.tomId);
+    assertRefused(404, "Thread not found.", start(thread, "tom"), "no member, no thread");
+  }
+
+  /**
+   * A workspace its owner's thread shares from before (rule 9) in a project that is not the
+   * channel's Environment is decided by the project's scope alone: membership grants only the
+   * channel's own project.
+   */
+  @Test
+  void aSharedWorkspaceOfAnotherProjectIsDecidedByScopeNotMembership() {
+    var thread = plainThread(bench.tomId, "th-zeta");
+    bench.chat.db.execute(
+        "INSERT INTO thread_computers (thread_id, project, workspace, state, shared, since)"
+            + " VALUES (?1, 'zeta', 'tom', 'stopped', 1, 0)",
+        thread);
+    bench.computers.projects.add("zeta");
+    var scoped =
+        starts(
+            id ->
+                Optional.of(
+                    new Actor("tom", Role.MEMBER, Actor.Lane.API)
+                        .withScope(ProjectScope.of(List.of("acme")))));
+
+    assertEquals(
+        Optional.of(new ComputerRefusal.NoEnvironment()),
+        scoped.forTurn(thread, bench.tomId),
+        "a project outside the scope, reached by no channel's Environment, is not found");
+  }
+
+  /**
+   * A workspace its owner's thread shares from before (rule 9), even of the channel's own project,
+   * is decided by the project's scope alone, as before V5: membership grants a thread's own
+   * computer, not an older workspace.
+   */
+  @Test
+  void aSharedWorkspaceOfTheChannelsProjectIsStillDecidedByScope() {
+    var thread = plainThread(bench.tomId, "th-shared");
+    bench.chat.db.execute(
+        "INSERT INTO thread_computers (thread_id, project, workspace, state, shared, since)"
+            + " VALUES (?1, 'acme', 'tom', 'stopped', 1, 0)",
+        thread);
+    var scoped =
+        starts(
+            id ->
+                Optional.of(
+                    new Actor("tom", Role.MEMBER, Actor.Lane.API)
+                        .withScope(ProjectScope.of(List.of("beta")))));
+
+    assertEquals(
+        Optional.of(new ComputerRefusal.NoEnvironment()), scoped.forTurn(thread, bench.tomId));
+  }
+
   /** A channel whose name leaves a thread's computer no name Incus takes is refused in words. */
   @Test
   void aChannelNameTooLongForAComputerIsRefused() throws Exception {
     var name = "a".repeat(53);
     var channel = bench.stores.channels().createChannel(bench.samId, "c-long", name).value();
+    bench.stores.environments().link(channel.id(), name);
     bench.computers.projects.add(name);
     var thread =
         bench
@@ -479,14 +565,22 @@ class ComputerStartsTest {
     var refused = viewer.forTurn(thread, bench.samId).orElseThrow();
     assertEquals(Refusal.Kind.READ_ONLY, ((ComputerRefusal.NotAllowed) refused).refusal().kind());
 
+    var tomsThread = plainThread(bench.tomId, "th-s7t");
     var scoped =
         starts(
             id ->
                 Optional.of(
-                    new Actor("sam", Role.MEMBER, Actor.Lane.API)
+                    new Actor("tom", Role.MEMBER, Actor.Lane.API)
                         .withScope(ProjectScope.of(List.of("beta")))));
     assertEquals(
-        Optional.of(new ComputerRefusal.NoEnvironment()), scoped.forTurn(thread, bench.samId));
+        Optional.empty(),
+        scoped.forTurn(tomsThread, bench.tomId),
+        "rule 5: a member's scope does not hide the channel's project");
+    var begun =
+        bench.stores.computers().owned(bench.tomId, tomsThread, "No.").value().computer().state();
+    assertTrue(
+        begun == ComputerStore.State.STARTING || begun == ComputerStore.State.RUNNING,
+        "tom's computer was begun, and its make may have ended already: " + begun);
 
     for (var i = 0; i < ComputerRules.RUNNING_CAP; i++) {
       bench
@@ -497,7 +591,11 @@ class ComputerStartsTest {
     var member = starts(bench.computers.machines().people());
     var over = member.forTurn(thread, bench.samId).orElseThrow();
     assertEquals(4L, ((ComputerRefusal.OverCap) over).refused().running());
-    assertEquals(List.of(), bench.computers.broughtUp);
+    bench.executor.quiesce();
+    assertEquals(
+        List.of("tom"),
+        bench.computers.broughtUp.stream().map(FakeComputers.BroughtUp::as).toList(),
+        "only the scoped member's computer was made: nothing of a refused turn");
   }
 
   /** Words a person reads are said as they are; anything else is the runner's, and logged. */

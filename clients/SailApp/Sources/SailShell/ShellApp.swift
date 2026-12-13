@@ -627,8 +627,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// go with them. Signed out, the welcome shows this Mac's screen; a person's sign-in opens
     /// Workspaces, and has every terminal whose session ended for want of it attach again.
     private func standing(_ signedIn: SignedIn?, byAPerson: Bool) {
-        let person = WorkspacesModel.Person(signedIn)
-        if let whoami = signedIn.flatMap({ try? $0.whoami.get() }) { updates?.check(server: whoami.version) }
+        let person = WorkspacesModel.Person(signedIn), whoami = signedIn.flatMap { try? $0.whoami.get() }
+        if let whoami { updates?.check(server: whoami.version) }
+        channels.environment.capabilities = whoami?.capabilities ?? []
         workspaces.client = flow.client()
         workspaces.person = person
         takePreference(defaults.string(forKey: Self.chosenKey(person, Self.preferenceKind)).flatMap(FormPreference.init(rawValue:)))

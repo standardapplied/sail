@@ -51,6 +51,8 @@ class TemplateBuildServiceTest {
 
   @TempDir Path tempDir;
   private final List<Exception> logged = new CopyOnWriteArrayList<>();
+  private final List<String> ended = new CopyOnWriteArrayList<>();
+  private final CountDownLatch endedOnce = new CountDownLatch(1);
   private final AtomicInteger provisions = new AtomicInteger();
 
   private static ProjectDefinition acme() {
@@ -133,7 +135,11 @@ class TemplateBuildServiceTest {
         lane(shell),
         shell,
         handle -> "dana".equals(handle) ? List.of("ghp_dana") : List.of(),
-        logged::add);
+        logged::add,
+        project -> {
+          ended.add(project);
+          endedOnce.countDown();
+        });
   }
 
   private WorkspaceTemplate.Source source(
@@ -472,7 +478,8 @@ class TemplateBuildServiceTest {
               write(finished);
               return List.of("ghp_dana");
             },
-            logged::add);
+            logged::add,
+            project -> {});
 
     builds.endCutShort(List.of("acme"));
 
@@ -614,6 +621,8 @@ class TemplateBuildServiceTest {
     assertEquals("dana", second.build().orElseThrow().by());
     assertEquals(1, provisions.get(), "one build, joined");
     assertEquals(TemplateRecord.Outcome.BUILT, record(recordFile()).outcome());
+    assertTrue(endedOnce.await(10, TimeUnit.SECONDS), "the build's end is told");
+    assertEquals(List.of("acme"), ended, "once: the joined start ran no build of its own");
   }
 
   /** A build another process runs (its record has no outcome, its lock is held) is joined. */

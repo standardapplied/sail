@@ -21,6 +21,20 @@ enum Live {
         SailClient(transport: LiveTransport(base: try #require(url)), token: try value("TOKEN_\(token)"))
     }
 
+    /// `environment` as JSON with its `template` left out: what an answer and a read right after it must agree on, the template
+    /// being one an answer may not have read yet (WIRE.md 4j).
+    static func withoutTemplate(_ environment: ChannelEnvironment) throws -> Data {
+        try without("template", environment)
+    }
+
+    /// An Environment as the server would send it, less one field: `may` is each reader's own, so two people's reads are set
+    /// beside each other without it.
+    static func without(_ field: String, _ environment: ChannelEnvironment) throws -> Data {
+        var object = try #require(try JSONSerialization.jsonObject(with: try SailJSON.encode(environment)) as? [String: Any])
+        object[field] = nil
+        return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    }
+
     /// The server's own budget of requests a credential may send a minute (`RateLimitGate`): a run that asks faster than a person
     /// does is answered 429 with no `Retry-After`, and the check's transport then waits a second and asks again.
     static let budgetWait = Duration.seconds(1)

@@ -80,6 +80,7 @@ class TurnStoreTest {
                           install: [claude-code, codex]
                         """)));
     channelId = channels.createChannel(ada, "ch-1", "app").value().id();
+    EnvironmentStoreTest.link(db, channelId, "app");
     channels.addMember(ada, channelId, bob);
   }
 
@@ -118,7 +119,6 @@ class TurnStoreTest {
     var waiting = turns.waiting(thread.id()).orElseThrow();
     assertEquals(thread.id(), waiting.threadId());
     assertEquals(channelId, waiting.channelId());
-    assertEquals("app", waiting.channelName());
     assertEquals(ada, waiting.ownerId());
     assertEquals("claude-code", waiting.agent());
     assertEquals(0L, waiting.agentHanded());
