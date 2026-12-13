@@ -37,9 +37,9 @@ public final class TwoLineRowCell: NSView {
 
     /// The list's item showing `row`, as `id`, doing `actions`, which its list lays over the row's
     /// end (``SailList/actionsOver``), the row's words running to its trailing inset; VoiceOver
-    /// hears its title and its state's word.
-    public static func item(id: String, _ row: TwoLineRow, look: Look, actions: [SailList.Action] = []) -> SailList.Item {
-        SailList.Item(id: id, name: row.title, voice: row.said, content: TwoLineRowCell(row, look: look), actions: actions)
+    /// hears its title and its state's word. Its glyph follows `motion`.
+    public static func item(id: String, _ row: TwoLineRow, look: Look, actions: [SailList.Action] = [], motion: Motion = .shared) -> SailList.Item {
+        SailList.Item(id: id, name: row.title, voice: row.said, content: TwoLineRowCell(row, look: look, motion: motion), actions: actions)
     }
 
     override public var isFlipped: Bool {

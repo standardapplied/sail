@@ -50,8 +50,12 @@ final class StatusSizes: NSView {
         self.glyph = glyph
         self.sides = sides
         self.look = look
-        let tall = sides.max() ?? 0
-        super.init(frame: NSRect(x: 0, y: 0, width: sides.reduce(0, +) + Double(sides.count - 1) * Look.Space.l, height: tall))
+        super.init(frame: Self.frame(sides))
+    }
+
+    /// The frame that holds `sides` side by side, `Look.Space.l` apart, as tall as the largest.
+    private static func frame(_ sides: [Double]) -> NSRect {
+        NSRect(x: 0, y: 0, width: sides.reduce(0, +) + Double(max(sides.count - 1, 0)) * Look.Space.l, height: sides.max() ?? 0)
     }
 
     @available(*, unavailable)

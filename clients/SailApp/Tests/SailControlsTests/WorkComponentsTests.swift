@@ -21,14 +21,15 @@ import Testing
 
     /// A list of one two-line row, `width` wide, its actions over the row's end on the surface,
     /// read `direction`: the list made so, and its row's views turned too once made, as a whole
-    /// app read right to left has them.
+    /// app read right to left has them. Its glyph follows `motion`, never this machine's setting.
     static func listed(
-        _ row: TwoLineRow, width: Double, look: Look = .light, actions: [SailList.Action] = [], direction: NSUserInterfaceLayoutDirection = .leftToRight
+        _ row: TwoLineRow, width: Double, look: Look = .light, actions: [SailList.Action] = [], direction: NSUserInterfaceLayoutDirection = .leftToRight,
+        motion: Motion = Motion(reduced: true)
     ) throws -> (SailList, TwoLineRowCell) {
         let list = SailList(rowStyle: .list, look: look, mono: try ControlsTests.mono())
         list.actionsOver = \.surface
         list.userInterfaceLayoutDirection = direction
-        list.entries = [.item(TwoLineRowCell.item(id: "row", row, look: look, actions: actions))]
+        list.entries = [.item(TwoLineRowCell.item(id: "row", row, look: look, actions: actions, motion: motion))]
         list.frame = NSRect(x: 0, y: 0, width: width, height: Double(list.rect(ofRow: 0).maxY))
         list.layoutSubtreeIfNeeded()
         let view = try #require(list.rowView(atRow: 0, makeIfNecessary: true))
@@ -300,13 +301,13 @@ import Testing
     /// out of the list's rows, the list let go, turns no more.
     @Test func aListsWorkingRowTurnsOnlyWhileItIsThere() throws {
         let working = TwoLineRow(title: "Fix the flaky upload test", time: "1 min", detail: "Ada: on it", status: Status(.working, said: "Working"), keepsGlyphSlot: true)
-        let (list, cell) = try Self.listed(working, width: 440)
+        let moving = Motion(reduced: false), (list, cell) = try Self.listed(working, width: 440, motion: moving)
         let window = TestWindow(contentRect: list.frame, styleMask: [.borderless], backing: .buffered, defer: true)
         window.contentView = Backdrop(NSColor(Tint(Look.light.surface)), holding: list)
         cell.glyph.windowShows = { _ in true }
         #expect(cell.glyph.isTurning && cell.glyph.window === window)
         let quiet = TwoLineRow(title: "Write the release notes", time: "2 d", detail: "Grace: Merged.", status: Status(.done, said: "Done"), keepsGlyphSlot: true)
-        list.apply([.item(TwoLineRowCell.item(id: "row", quiet, look: .light))], changed: ["row"])
+        list.apply([.item(TwoLineRowCell.item(id: "row", quiet, look: .light, motion: moving))], changed: ["row"])
         list.layoutSubtreeIfNeeded()
         let view = try #require(list.rowView(atRow: 0, makeIfNecessary: true))
         view.layoutSubtreeIfNeeded()
