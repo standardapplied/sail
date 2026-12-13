@@ -28,10 +28,11 @@ import Testing
         let window: NSWindow
         private let changes = WaitQueue<Int>()
 
-        init(width: Double = ChannelsViewTests.card, look: Look = .light) throws {
+        /// `view`, else one made, in a window `width` wide.
+        init(width: Double = ChannelsViewTests.card, look: Look = .light, view made: ChannelsView? = nil) throws {
             let clock = clock
             store = SessionStore(client: SailClient(transport: desk, token: "tok"), sleep: { try await clock.sleep($0) }, uptime: { clock.now })
-            view = ChannelsView(look: look, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts))
+            view = try made ?? ChannelsView(look: look, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts))
             view.now = { ChannelsViewTests.now }
             window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
             window.contentView = view

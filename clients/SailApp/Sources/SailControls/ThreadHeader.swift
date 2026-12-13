@@ -1,64 +1,91 @@
 import AppKit
+import SailAPI
 import SailLook
 
-/// A thread's header bar over its pane (``ThreadHeaderFacts``, ``ThreadHeaderMeasure``): its title,
-/// cut at its end and said whole on hover while it is; after the title a restricted thread's lock,
-/// which says on hover who reads the thread; at its end the switch between the thread's parts
-/// (``Segments``, the pane's), only where it offers more than one; before that the thread's state
-/// (``ThreadStateLabel``) at a place of its own, so it moves with nothing else; before the state,
-/// where it is given one, the thread's task (``TaskChip``): Add to Board off the board, else its
-/// stage and claimant on a small pop-up button whose menu is what the person may do with it. A
-/// hairline runs along its foot. Laid from its end: the switch, then the state, then the task, then
-/// the title, which keeps at least ``ThreadHeaderMeasure/titleLeast``; where the state's word would
-/// take that, its mark stands alone and says its word on hover (``Fit``); the task is cut at its end
-/// to what the title whole leaves it, or to a few letters past the title's least, and gives way
-/// below those. Nothing overlaps down to ``least``. Placed by arithmetic, mirrored right to left.
+/// A thread's header bar over its conversation (``ThreadHeaderFacts``, ``ThreadHeaderMeasure``): one calm row. It leads with the one
+/// state the thread is in (``ThreadStatus``) as its glyph, its word on hover; the glyph's place is kept where there is none, so the
+/// title stands where it always does. Then the title, cut at its end and said whole on hover while it is; after it a restricted
+/// thread's lock, which says on hover who reads the thread; then, while the thread is on the board, its task as quiet words, its
+/// stage and who claimed it (``ThreadTask``), the words of a write of it in their place while one is under way. At its end the
+/// owner's Terminal and Files, each opening the pane beside the conversation on its part (``onOpen``), the one open drawn held, both
+/// off with why before the thread has a computer or while Sail does not ask the server (``off``); and, for a thread read, ⋯, whose
+/// menu, hung from its trailing corner as it stands at the bar's end, is what the person may do with its task (``TaskOffer``), off
+/// while that is nothing and in flight, a spinner in place of its dots, while a write of it is under way. Laid from its end: ⋯, Files and Terminal a cluster's gap apart; from its start the
+/// glyph's place, the title, the lock and the task's words, which give way first, whole, where they and the title whole do not fit;
+/// then the title is cut, down to its least. Nothing overlaps down to ``least``. Placed by arithmetic, mirrored right to left. A
+/// hairline runs along its foot.
 @MainActor
 public final class ThreadHeader: NSView {
     public var look: Look {
         didSet { repaint() }
     }
 
-    public var state: ThreadState {
-        didSet {
-            guard state != oldValue else { return }
-            stateLabel.state = state
-            needsLayout = true
-        }
+    /// The state its glyph says; nil, none.
+    public var status: ThreadStatus? {
+        get { glyph.status }
+        set { glyph.status = newValue }
     }
 
-    /// The thread's task as the chip says it; nil, no chip.
-    public var chip: TaskChip? {
-        didSet { if chip != oldValue { makeTask() } }
+    /// The thread's task as it says it and what it offers; nil, a thread not yet read: no words and no ⋯.
+    public var task: ThreadTask? {
+        didSet { if task != oldValue { showTask() } }
     }
 
-    /// What the person chose of the chip: Add to Board, or an item of its menu.
+    /// Why its Terminal and Files cannot be opened now: no computer yet, or Sail not connected; nil, they can.
+    public var off: ThreadPartsOff? {
+        didSet { if off != oldValue { showOpeners() } }
+    }
+
+    /// The part open in the pane beside the conversation, whose button is drawn held; nil, none.
+    public var open: ThreadPart? {
+        didSet { if open != oldValue { showOpeners() } }
+    }
+
+    /// What the person chose of ⋯'s menu.
     public var onTask: @MainActor (TaskOffer) -> Void = { _ in }
+    /// The person pressed Terminal or Files: the part to open beside the conversation, or to close where it is open.
+    public var onOpen: @MainActor (ThreadPart) -> Void = { _ in }
 
     public let facts: ThreadHeaderFacts
-    /// The chip's button, while there is a chip.
-    package private(set) var task: SailButton?
+    package let glyph: StatusGlyphView
     package let title = NSTextField(labelWithString: "")
     package let lock: IconMark?
-    package let stateLabel: ThreadStateLabel
-    package let parts: Segments<ThreadPart>?
+    /// The task's words, its stage and claimant, after the title.
+    package let words = NSTextField(labelWithString: "")
+    /// The owner's buttons for the parts beside the conversation, Terminal then Files; none for anyone else.
+    package let openers: [(part: ThreadPart, button: SailButton)]
+    /// ⋯, the task's menu.
+    package let more: SailButton
 
-    public init(_ facts: ThreadHeaderFacts, state: ThreadState = .quiet, chosen: ThreadPart = .conversation, look: Look, onChoose: @escaping @MainActor (ThreadPart) -> Void) {
+    public init(_ facts: ThreadHeaderFacts, status: ThreadStatus? = nil, look: Look, mono: LabelFont) {
         self.facts = facts
-        self.state = state
         self.look = look
+        glyph = StatusGlyphView(status, look: look)
         lock = facts.restricted ? IconMark(.lock, look: look) : nil
-        stateLabel = ThreadStateLabel(state, style: ThreadHeaderMeasure.state, look: look)
-        parts = facts.switches ? Segments(facts.parts, chosen: chosen, height: ThreadHeaderMeasure.parts, look: look, said: \.said) : nil
+        openers = facts.beside.compactMap { part in
+            part.icon.map { (part, SailButton(icon: $0, label: part.said, kind: .quiet, size: ThreadHeaderMeasure.control, look: look, target: nil, action: nil)) }
+        }
+        more = SailButton(icon: .more, label: "More", kind: .quiet, size: ThreadHeaderMeasure.control, look: look, target: nil, action: nil)
         super.init(frame: .zero)
-        parts?.onChoose = onChoose
         lock?.tip = ThreadWords.restricted
         title.lineBreakMode = .byTruncatingTail
         title.maximumNumberOfLines = 1
         title.tipWhenCut(facts.title)
-        for view: NSView in [title, lock, stateLabel, parts].compactMap(\.self) {
+        words.maximumNumberOfLines = 1
+        words.isHidden = true
+        more.isHidden = true
+        more.target = self
+        more.action = #selector(openMore(_:))
+        for (part, button) in openers {
+            button.target = self
+            button.action = #selector(opened(_:))
+            button.setAccessibilitySubrole(.toggle)
+            if let keys = part.keys { button.says(menuKey: keys.said, mono: mono) }
+        }
+        for view: NSView in [glyph, title, lock, words].compactMap(\.self) + openers.map(\.button) + [more] {
             addSubview(view)
         }
+        showOpeners()
         repaint()
     }
 
@@ -75,101 +102,116 @@ public final class ThreadHeader: NSView {
         NSSize(width: NSView.noIntrinsicMetric, height: ThreadHeaderMeasure.height)
     }
 
+    override public var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+        didSet {
+            for view in subviews {
+                view.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            }
+            needsLayout = true
+        }
+    }
+
     private func repaint() {
         title.attributedStringValue = Draw.text(facts.title, .interface(ThreadHeaderMeasure.title), look.text).cut(.byTruncatingTail)
+        words.attributedStringValue = Draw.text(taskWords, .interface(ThreadHeaderMeasure.task), look.textSecondary)
+        glyph.look = look
         lock?.look = look
-        stateLabel.look = look
-        parts?.look = look
-        task?.look = look
-        if let chip, chip.said != nil, chip.busy == nil { task?.menu = menu(chip) }
+        for button in openers.map(\.button) + [more] {
+            button.look = look
+        }
+        if let task { more.menu = menu(task) }
         needsLayout = true
         needsDisplay = true
     }
 
-    /// The chip's button made again for ``chip``: Add to Board, which puts the thread on the board, or the task's words opening its
-    /// menu, off while it offers nothing; in flight under its word, with no menu, while a write of the task is under way.
-    private func makeTask() {
-        task?.removeFromSuperview()
-        task = chip.map { chip in
-            let made: SailButton
-            if let said = chip.said {
-                made = SailButton(said, kind: .secondary, size: ChannelHeaderMeasure.control, popUp: true, look: look, target: MenuOpener.shared, action: #selector(MenuOpener.open(_:)))
-                made.menu = chip.busy == nil ? menu(chip) : nil
-            } else {
-                made = SailButton(TaskOffer.addToBoard.title, kind: .secondary, size: ChannelHeaderMeasure.control, look: look, target: self, action: #selector(addToBoard(_:)))
-            }
-            made.isEnabled = !chip.offers.isEmpty
-            made.fly(chip.busy)
-            made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-            addSubview(made)
-            return made
-        }
+    /// What the task's words say: the write under way's word while one is, else its stage and claimant; nothing off the board.
+    private var taskWords: String {
+        task.flatMap { $0.busy ?? $0.said } ?? ""
+    }
+
+    /// The task said again: its words, shown while it is on the board or a write of it is under way; ⋯ shown for a thread read, off
+    /// while it offers nothing, in flight with no menu while a write of it is under way.
+    private func showTask() {
+        words.attributedStringValue = Draw.text(taskWords, .interface(ThreadHeaderMeasure.task), look.textSecondary)
+        more.isHidden = task == nil
+        more.menu = task.flatMap(menu)
+        more.isEnabled = task.map { !$0.offers.isEmpty } ?? false
+        if more.busyWord != task?.busy { more.fly(task?.busy) }
         needsLayout = true
     }
 
-    /// The chip's menu in the look: what the person may do with the task.
-    private func menu(_ chip: TaskChip) -> RowMenu {
-        RowMenu(TaskOffer.actions(chip.offers) { [weak self] in self?.onTask($0) }, look: look)
+    /// ⋯'s menu in the look: what the person may do with the task; none while a write of it is under way or it offers nothing.
+    private func menu(_ task: ThreadTask) -> RowMenu? {
+        guard task.busy == nil, !task.offers.isEmpty else { return nil }
+        return RowMenu(TaskOffer.actions(task.offers) { [weak self] in self?.onTask($0) }, look: look)
     }
 
-    @objc private func addToBoard(_: Any?) {
-        onTask(.addToBoard)
+    /// Terminal and Files as the thread's computer, the connection and the pane beside the conversation stand: on with their key on
+    /// hover while they can be opened, else off with why, but the open one, which closes; the open one held, and said to VoiceOver as
+    /// on.
+    private func showOpeners() {
+        for (part, button) in openers {
+            button.isEnabled = off == nil || open == part
+            button.why = button.isEnabled ? nil : off?.said(part)
+            button.held = open == part
+            button.setAccessibilityValue(open == part ? 1 : 0)
+        }
     }
 
-    /// How the state is said: its word whole, or its mark alone with its word on hover, where the
-    /// word would take the title's least.
-    package enum Fit: Equatable {
-        case word, mark
+    /// ⋯ pressed: its menu hung from its trailing corner, as a button at a bar's end hangs one, so it never runs past the window.
+    @objc private func openMore(_ sender: SailButton) {
+        guard let menu = sender.menu else { return }
+        MenuOpener.open(menu, fromTrailingCornerOf: sender)
     }
 
-    /// The room the lock takes after the title, its gap before it; none where the thread is not
-    /// restricted.
-    private static func lockRoom(_ facts: ThreadHeaderFacts) -> Double {
+    @objc private func opened(_ sender: SailButton) {
+        guard let part = openers.first(where: { $0.button === sender })?.part else { return }
+        onOpen(part)
+    }
+
+    /// The room the lock takes after the title, its gap before it; none where the thread is not restricted.
+    private var lockRoom: Double {
         facts.restricted ? ThreadHeaderMeasure.lockGap + ThreadHeaderMeasure.lock : 0
     }
 
-    /// The least width at which nothing in it overlaps, whatever its state: the title's least, the
-    /// lock, the widest state mark (one with its ring) and the switch, each its gap apart.
+    /// Where the title starts: after the glyph's place, kept whether or not it shows.
+    private static let titleStart = ThreadHeaderMeasure.leading + ThreadHeaderMeasure.glyph + ThreadHeaderMeasure.glyphGap
+
+    /// How many buttons stand at its end: Terminal and Files where it offers them, and ⋯.
+    private var buttons: Int {
+        openers.count + 1
+    }
+
+    /// How wide its buttons stand together, a cluster's gap apart.
+    private var buttonsWidth: Double {
+        Double(buttons) * ThreadHeaderMeasure.control.height + Double(buttons - 1) * ThreadHeaderMeasure.controlGap
+    }
+
+    /// The least width at which nothing in it overlaps, whatever it says: the glyph's place, the title's least, the lock, and the
+    /// buttons, a group's gap after the title.
     package var least: Double {
-        let mark = StateMarkPaint.side + 2 * StateMarkPaint.ringReach, switched = parts.map { ThreadHeaderMeasure.gap + Double($0.fittingSize.width) } ?? 0
-        return ThreadHeaderMeasure.leading + ThreadHeaderMeasure.titleLeast + Self.lockRoom(facts) + ThreadHeaderMeasure.gap + mark + switched + ThreadHeaderMeasure.trailing
+        Self.titleStart + ThreadHeaderMeasure.titleLeast + lockRoom + ThreadHeaderMeasure.gap + buttonsWidth + ThreadHeaderMeasure.trailing
     }
 
-    /// Where its parts stand from the leading edge, each centred in the bar: the title's room, the
-    /// lock, the task's chip, the state, the switch; how the state is said; and the room the chip is
-    /// given, beyond the title's least and the lock.
-    package var arrangement: (title: NSRect, lock: NSRect, task: NSRect, state: NSRect, parts: NSRect, fit: Fit, taskRoom: Double) {
-        let width = Double(bounds.width), height = Double(bounds.height), gap = ThreadHeaderMeasure.gap
-        func box(_ wide: Double, endingAt end: Double, tall: Double) -> NSRect {
-            NSRect(x: end - wide, y: ((height - tall) / 2).rounded(.down), width: wide, height: tall)
+    /// Where its parts stand from the leading edge, each centred in the bar: the glyph, the title's room, the lock, the task's
+    /// words (zero where they give way), and the buttons in order, each its box without the room round it.
+    package var arrangement: (glyph: NSRect, title: NSRect, lock: NSRect, words: NSRect, buttons: [NSRect]) {
+        let width = Double(bounds.width), height = Double(bounds.height), side = ThreadHeaderMeasure.control.height
+        func box(_ wide: Double, at x: Double, tall: Double) -> NSRect {
+            NSRect(x: x, y: ((height - tall) / 2).rounded(.down), width: wide, height: tall)
         }
-        let switched = parts.map { box(Double($0.fittingSize.width), endingAt: width - ThreadHeaderMeasure.trailing, tall: ThreadHeaderMeasure.parts) }
-        let stateEnd = switched.map { Double($0.minX) - gap } ?? width - ThreadHeaderMeasure.trailing
-        let start = ThreadHeaderMeasure.leading, lockRoom = Self.lockRoom(facts)
-        let mark = state.mark(look)?.room ?? 0, word = stateLabel.fittingWidth.rounded(.up)
-        let fit: Fit = stateEnd - start - word - gap >= ThreadHeaderMeasure.titleLeast + lockRoom ? .word : .mark
-        let said = fit == .word ? word : mark
-        let stated = box(said, endingAt: stateEnd, tall: ThreadHeaderMeasure.state.lineHeight)
-        let taskEnd = said > 0 ? Double(stated.minX) - gap : stateEnd
-        let taskRoom = taskEnd - start - ThreadHeaderMeasure.titleLeast - lockRoom - gap
-        let tasked = task.flatMap { task in
-            task.isHidden ? nil : box(Double(task.intrinsicContentSize.width), endingAt: taskEnd, tall: ChannelHeaderMeasure.control.height)
-        }
-        let titleEnd = (tasked.map { Double($0.minX) - gap } ?? taskEnd) - lockRoom
-        let named = min(Self.fitting(title).width, max(0, titleEnd - start))
-        let titled = box(named, endingAt: start + named, tall: Self.fitting(title).height)
-        let locked = box(lockRoom > 0 ? ThreadHeaderMeasure.lock : 0, endingAt: Double(titled.maxX) + lockRoom, tall: ThreadHeaderMeasure.lock)
-        return (titled, locked, tasked ?? .zero, stated, switched ?? .zero, fit, taskRoom)
-    }
-
-    /// The task's chip given `room` beyond the title's least: what the title whole leaves it, or at least a few letters, cut to
-    /// that; hidden where the room is under those.
-    private func fitTask(_ room: Double) {
-        guard let task else { return }
-        let least = ChannelHeaderMeasure.control.width(label: ThreadHeaderMeasure.titleLeast, mark: task.busyWord != nil, hint: ButtonSize.chevron)
-        let titleBeyond = max(0, Self.fitting(title).width - ThreadHeaderMeasure.titleLeast)
-        task.widest = min(room, max(least, room - titleBeyond))
-        task.isHidden = room < least
+        let first = width - ThreadHeaderMeasure.trailing - buttonsWidth
+        let buttons = (0 ..< buttons).map { box(side, at: first + Double($0) * (side + ThreadHeaderMeasure.controlGap), tall: side) }
+        let end = first - ThreadHeaderMeasure.gap, start = Self.titleStart
+        let named = Self.fitting(title), said = words.stringValue.isEmpty ? nil : Self.fitting(words)
+        let wordsRoom = said.map { ThreadHeaderMeasure.gap + $0.width } ?? 0
+        let whole = start + named.width + lockRoom + wordsRoom <= end
+        let titleWidth = min(named.width, max(0, end - start - lockRoom))
+        let titled = box(titleWidth, at: start, tall: named.height)
+        let locked = box(lockRoom > 0 ? ThreadHeaderMeasure.lock : 0, at: Double(titled.maxX) + ThreadHeaderMeasure.lockGap, tall: ThreadHeaderMeasure.lock)
+        let worded = said.map { whole ? box($0.width, at: Double(titled.maxX) + lockRoom + ThreadHeaderMeasure.gap, tall: $0.height) : .zero } ?? .zero
+        let glyph = box(ThreadHeaderMeasure.glyph, at: ThreadHeaderMeasure.leading, tall: ThreadHeaderMeasure.glyph)
+        return (glyph, titled, locked, worded, buttons)
     }
 
     /// The size that shows all of `label`'s words on its line, in whole points.
@@ -187,15 +229,15 @@ public final class ThreadHeader: NSView {
     override public func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        fitTask(arrangement.taskRoom)
         let laid = arrangement
+        glyph.frame = reading(laid.glyph)
         title.frame = reading(laid.title)
         lock?.frame = reading(laid.lock)
-        if let task, !task.isHidden { task.frame = task.frame(forAlignmentRect: reading(laid.task)) }
-        stateLabel.frame = reading(laid.state)
-        let hovered = laid.fit == .mark ? state.said : nil
-        if stateLabel.tip != hovered { stateLabel.tip = hovered }
-        if let parts { parts.frame = reading(laid.parts) }
+        words.isHidden = laid.words.isEmpty
+        if !words.isHidden { words.frame = reading(laid.words) }
+        for (button, box) in zip(openers.map(\.button) + [more], laid.buttons) {
+            button.frame = button.frame(forAlignmentRect: reading(box))
+        }
     }
 
     override public func draw(_: NSRect) {
@@ -204,9 +246,9 @@ public final class ThreadHeader: NSView {
     }
 }
 
-/// A thread's task as its header's chip says it: its stage and who claimed it, nil while the thread is off the board (the chip is
-/// then Add to Board); what the person may do with it (``TaskOffer``); and the word of a write of it under way.
-public struct TaskChip: Equatable, Sendable {
+/// A thread's task as its header says it: its stage and who claimed it, nil while the thread is off the board or its stage is one
+/// the app does not know; what the person may do with it (``TaskOffer``), on ⋯'s menu; and the word of a write of it under way.
+public struct ThreadTask: Equatable, Sendable {
     public let said: String?
     public let offers: [TaskOffer]
     public let busy: String?
@@ -215,5 +257,29 @@ public struct TaskChip: Equatable, Sendable {
         self.said = said
         self.offers = offers
         self.busy = busy
+    }
+}
+
+extension ThreadPart {
+    /// Its button's icon in a thread's header: the terminal's, and the folder for Files; none for the conversation, which always
+    /// shows.
+    package var icon: LineIcon? {
+        switch self {
+        case .conversation: nil
+        case .terminal: .terminal
+        case .files: .folder
+        }
+    }
+
+    /// The key that opens or closes it beside the conversation, View ▸ Show Terminal and Show Files: ⌥⌘T and ⌥⌘F; and how it is
+    /// said.
+    package var keys: (key: String, modifiers: NSEvent.ModifierFlags, said: String)? {
+        let key: String
+        switch self {
+        case .conversation: return nil
+        case .terminal: key = "t"
+        case .files: key = "f"
+        }
+        return (key, [.option, .command], Shortcut.said(key, option: true, command: true) ?? "")
     }
 }

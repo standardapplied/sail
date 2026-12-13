@@ -87,12 +87,12 @@ public enum TaskOffer: CaseIterable, Equatable, Sendable {
     }
 }
 
-/// The words of a channel's board and of a task's chip, each once.
+/// The words of a channel's board and of a thread's task in its header, each once.
 public enum BoardWords {
     /// The column of the tasks that wait on the person.
     public static let needsYou = "Needs you"
     /// The board with no task on it, and what to do about it.
-    public static let empty = "No tasks yet", emptyBody = "Open a thread and choose Add to Board in its header."
+    public static let empty = "No tasks yet", emptyBody = "Open a thread and choose Add to Board from More in its header."
     /// The board's first read failed; a later read failed while its cards are held.
     public static let failed = "Sail can’t read the board", readFailed = "The board could not be read."
     /// What a column says at its foot: that it holds or may hold more, which pressed or scrolled into sight it shows; that the
@@ -106,7 +106,7 @@ public enum BoardWords {
         count == 1 ? "Waits for 1 task" : "Waits for \(count) tasks"
     }
 
-    /// A task's stage, and who claimed it: its chip in its thread's header, and its card's foot under Needs you.
+    /// A task's stage, and who claimed it: its words in its thread's header, and its card's foot under Needs you.
     public static func staged(_ stage: TaskStage, claimant: String?) -> String {
         claimant.map { "\(stage.said) · \($0)" } ?? stage.said
     }

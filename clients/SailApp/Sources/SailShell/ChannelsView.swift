@@ -31,7 +31,7 @@ import SailSession
 /// members, asks who to add to the channel shown (``AddPeopleSheet``), which ends when another channel
 /// is chosen or its channel is no longer the person's.
 /// The rows' times, the threads' and the inbox's, are said again every ``Look/Timing/ages`` while the section is shown and in its
-/// window. Its three columns are laid by arithmetic (``columns(_:sidebar:)``), so the threads and
+/// window. Its three columns are laid by arithmetic (``columns(_:sidebar:beside:)``), so the threads and
 /// the thread keep their least widths at the window's least size.
 @MainActor
 public final class ChannelsView: NSView {
@@ -578,11 +578,16 @@ public final class ChannelsView: NSView {
     /// The three columns' widths in a card `width` wide: the sidebar as chosen, the threads their
     /// standard width, the thread the rest; narrower, the sidebar gives way first, down to its least
     /// at the section's least (``least``, which the window's own least keeps the card at), then the
-    /// threads down to theirs, so the threads and the thread keep their least widths.
-    static func columns(_ width: Double, sidebar chosen: Double) -> (sidebar: Double, threads: Double, rest: Double) {
+    /// threads down to theirs, so the threads and the thread keep their least widths. While the thread
+    /// holds a part `beside` its conversation, the threads give way down to their least before the thread
+    /// is too narrow for the two (``ThreadPane/besideLeast``), and take their width back where even that
+    /// leaves too little, the part then standing in the conversation's place. Whether it stands beside
+    /// follows from these widths alone: the thread asks nothing of the columns but whether a part is open.
+    package static func columns(_ width: Double, sidebar chosen: Double, beside: Bool = false) -> (sidebar: Double, threads: Double, rest: Double) {
         let sidebar = min(chosen, max(width - threadsWidth.least - ThreadPane.least, 0))
         let room = width - sidebar
-        let threads = min(room, max(threadsWidth.least, min(threadsWidth.standard, room - ThreadPane.least)))
+        var threads = min(room, max(threadsWidth.least, min(threadsWidth.standard, room - ThreadPane.least)))
+        if beside, room - threadsWidth.least >= ThreadPane.besideLeast { threads = min(threads, max(threadsWidth.least, room - ThreadPane.besideLeast)) }
         return (sidebar, threads, room - threads)
     }
 
@@ -594,7 +599,7 @@ public final class ChannelsView: NSView {
     override public func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let height = Double(bounds.height), widths = Self.columns(Double(bounds.width), sidebar: sidebar.chosenWidth)
+        let height = Double(bounds.height), widths = Self.columns(Double(bounds.width), sidebar: sidebar.chosenWidth, beside: pane.part != .conversation)
         let top = ChannelHeaderMeasure.height, under = max(height - top, 0)
         sidebar.frame = reading(NSRect(x: 0, y: 0, width: widths.sidebar, height: height))
         header?.frame = reading(NSRect(x: widths.sidebar, y: 0, width: widths.threads + widths.rest, height: top))

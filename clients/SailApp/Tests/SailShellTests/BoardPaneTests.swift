@@ -257,7 +257,7 @@ import Testing
     }
 
     /// A card clicked opens its thread in the threads, the board let go, where Board goes back to it; the thread's header says its
-    /// task on its chip.
+    /// task, its glyph the task's stage.
     @Test func aCardOpensItsThreadInTheThreads() async throws {
         let bench = try Bench()
         try await Self.onTheBoard(bench, [try Self.card(Wire.thread, "Launch checklist", "ready")])
@@ -266,7 +266,8 @@ import Testing
         try await bench.asked("GET /v1/threads/\(Wire.thread)").answer(try Wire.answer("thread", seq: 7) { $0["task"] = Self.task("ready") })
         try await bench.asked("GET /v1/threads/\(Wire.thread)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 7))
         await bench.until { bench.view.pane.header?.task != nil }
-        #expect(bench.view.pane.header?.chip == TaskChip(said: "Ready", offers: [.claim]))
+        #expect(bench.view.pane.header?.task == ThreadTask(said: "Ready", offers: [.claim]) && bench.view.pane.header?.words.stringValue == "Ready")
+        #expect(bench.view.pane.header?.status == ThreadStatus(.ready, said: "Ready"))
         #expect(bench.view.pick(.board))
         _ = try await bench.asked(Self.board)
     }
@@ -290,25 +291,29 @@ import Testing
         #expect(view.part == .threads && window.firstResponder === view.threads.list)
     }
 
-    /// Off the board, the thread's chip is Add to Board, which puts it there as ready and accountable to the person; its chip then
-    /// says it, a write of it in flight on the chip, and a refusal said under the header in the server's words.
-    @Test func theThreadsChipPutsItOnTheBoardAndSaysItsWrites() async throws {
+    /// Off the board, the thread's ⋯ offers Add to Board, which puts it there as ready and accountable to the person; its header then
+    /// says it in words and its glyph, a write of it in flight on ⋯, and a refusal said under the header in the server's words.
+    @Test func theThreadsMenuPutsItOnTheBoardAndSaysItsWrites() async throws {
         let bench = try Bench()
         try await ThreadPaneTests.launch(bench, as: Self.bob)
         try await ThreadPaneTests.open(bench)
         let header = try #require(bench.view.pane.header)
-        #expect(header.chip == TaskChip(said: nil, offers: [.addToBoard]))
-        try #require(header.task).performClick(nil)
+        #expect(header.task == ThreadTask(said: nil, offers: [.addToBoard]) && header.words.isHidden && header.status == nil)
+        let add = try #require(header.more.menu)
+        #expect(add.items.map(\.title) == ["Add to Board"])
+        add.performActionForItem(at: 0)
         let put = try await bench.asked("PUT /v1/threads/\(Wire.thread)/task")
         #expect((try JSONSerialization.jsonObject(with: put.request.body ?? Data()) as? [String: Any])?.isEmpty == true)
-        await bench.until { header.chip?.busy == TaskOffer.addToBoard.busy }
+        await bench.until { header.task?.busy == TaskOffer.addToBoard.busy }
+        #expect(header.more.busyWord == TaskOffer.addToBoard.busy && header.more.menu == nil)
         put.answer(try Self.thread("task-put", Wire.thread, "Launch checklist", task: Self.task("ready", accountable: Self.bob, waitsFor: [Self.shipBoard]), seq: 8))
-        await bench.until { header.chip?.said == "Ready" }
-        #expect(header.chip == TaskChip(said: "Ready", offers: [.claim, .moveToDone, .drop, .takeOff]), "what its own fields allow: whether what it waits for is done, the server says")
-        let menu = try #require(header.task?.menu)
+        await bench.until { header.task?.said == "Ready" }
+        #expect(header.task == ThreadTask(said: "Ready", offers: [.claim, .moveToDone, .drop, .takeOff]), "what its own fields allow: whether what it waits for is done, the server says")
+        #expect(header.status == ThreadStatus(.ready, said: "Ready"))
+        let menu = try #require(header.more.menu)
         menu.performActionForItem(at: try #require(menu.items.firstIndex { $0.title == "Move to Done" }))
-        await bench.until { header.chip?.busy != nil }
-        #expect(header.task?.menu == nil, "a write under way offers nothing more")
+        await bench.until { header.task?.busy != nil }
+        #expect(header.more.menu == nil, "a write under way offers nothing more")
         try await bench.asked("PUT /v1/threads/\(Wire.thread)/task").answer(try Wire.answer("refusal-read-only-credential", in: "http", seq: 9) { body in
             body["error"] = ["code": "read_only_credential", "field_errors": [], "message": "This credential is read-only."]
         })

@@ -30,14 +30,19 @@ import Testing
         #expect(ThreadWords.answered(by: "Ada", .unknown("later"), plan: false) == "Ada answered.")
     }
 
-    /// Only a thread's owner gets its terminal and its files; everyone else its conversation alone,
-    /// and so no switch.
+    /// Only a thread's owner gets its terminal and its files, beside the conversation; everyone else its conversation alone, and
+    /// so nothing to open beside it. Before the thread has a computer, the header says why each does nothing.
     @Test func onlyTheOwnerGetsTheTerminalAndTheFiles() {
         #expect(ThreadPart.offered(owner: true) == [.conversation, .terminal, .files])
         #expect(ThreadPart.offered(owner: false) == [.conversation])
         #expect(ThreadPart.allCases.map(\.said) == ["Conversation", "Terminal", "Files"])
-        #expect(ThreadHeaderFacts(title: "t", parts: ThreadPart.offered(owner: true)).switches)
-        #expect(!ThreadHeaderFacts(title: "t", parts: ThreadPart.offered(owner: false)).switches)
+        #expect(ThreadHeaderFacts(title: "t", parts: ThreadPart.offered(owner: true)).beside == [.terminal, .files])
+        #expect(ThreadHeaderFacts(title: "t", parts: ThreadPart.offered(owner: false)).beside.isEmpty)
+        #expect(ThreadWords.noComputer(.terminal) == "Terminal: no computer yet" && ThreadWords.noComputer(.files) == "Files: no computer yet")
+        #expect(ThreadPartsOff.noComputer.said(.files) == "Files: no computer yet")
+        #expect(ThreadPartsOff.notConnected(ChannelConnection.signedOut.said).said(.terminal) == "Terminal: signed out")
+        #expect(ThreadPartsOff.notConnected(ChannelConnection.needsUpdate.said).said(.files) == "Files: update Sail")
+        #expect(ThreadPartsOff.notConnected(nil).said(.terminal) == "Terminal: not connected")
     }
 
     /// A message under one of its author's stands a block's gap under it; every other row a row's
@@ -54,10 +59,12 @@ import Testing
         #expect(MessageFacts.Sending.failed("no").why == "no" && MessageFacts.Sending.pending.why == nil && MessageFacts.Sending.sent.why == nil)
     }
 
-    /// The header's measures are the channel's header's, and its lock a button's mark.
+    /// The header's measures are the channel's header's, its glyph the status glyph's side, its lock a button's mark and its
+    /// buttons small.
     @Test func theHeadersMeasuresAreTheChannelHeaders() {
         #expect(ThreadHeaderMeasure.height == Look.Size.bar && ThreadHeaderMeasure.leading == ChannelHeaderMeasure.leading && ThreadHeaderMeasure.trailing == ChannelHeaderMeasure.trailing)
-        #expect(ThreadHeaderMeasure.titleLeast == ChannelHeaderMeasure.nameLeast && ThreadHeaderMeasure.lock == ButtonSize.mark && ThreadHeaderMeasure.parts == ButtonSize.small.height)
+        #expect(ThreadHeaderMeasure.titleLeast == ChannelHeaderMeasure.nameLeast && ThreadHeaderMeasure.lock == ButtonSize.mark && ThreadHeaderMeasure.control == ButtonSize.small)
+        #expect(ThreadHeaderMeasure.glyph == StatusGlyph.side && ThreadHeaderMeasure.title == ChannelHeaderMeasure.title)
     }
 
     /// The lock's every straight line is on an odd number of sevenths of six units, so a 14 pt mark

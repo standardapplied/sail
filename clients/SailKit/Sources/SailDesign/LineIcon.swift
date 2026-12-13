@@ -9,6 +9,9 @@ public enum LineIcon: String, CaseIterable, Sendable {
     case out
     /// A folder's disclosure: shut (pointing along the line, mirrored right to left) and open.
     case right, down
+    /// Back to where one came from, a thread's conversation from the pane that took its place: the
+    /// shut disclosure turned to point against the line, mirrored right to left.
+    case back
     /// This Mac's: its group's head, its project's tile and a shell (New session's Shell tile too).
     case laptop, terminal
     /// The bar's Files button: a window with its panel at the trailing side (SF's `sidebar.right`,
@@ -56,7 +59,7 @@ public enum LineIcon: String, CaseIterable, Sendable {
 
     /// It points along the line or shows a side, so right to left it is drawn mirrored.
     public var mirrors: Bool {
-        self == .right || self == .panel
+        self == .right || self == .back || self == .panel
     }
 
     public struct Point: Equatable, Sendable {
@@ -125,6 +128,7 @@ public enum LineIcon: String, CaseIterable, Sendable {
         case .check: return [line((5, 12.5), (9.5, 17), (19, 7.5))]
         case .right: return [line((9, 6), (15, 12), (9, 18))]
         case .down: return [line((6, 9), (12, 15), (18, 9))]
+        case .back: return [line((15, 6), (9, 12), (15, 18))]
         case .more: return [.dot(Point(5.5, 12), radius: 1.2), .dot(Point(12, 12), radius: 1.2), .dot(Point(18.5, 12), radius: 1.2)]
         case .laptop: return Self.box(4.5, 5, 15, 10.5, corner: 1.5) + [line((2.5, 18.5), (21.5, 18.5))]
         case .terminal: return Self.box(3, 4.5, 18, 15, corner: 2.5) + [line((7.5, 9.5), (10.5, 12), (7.5, 14.5)), line((12.5, 15), (16.5, 15))]

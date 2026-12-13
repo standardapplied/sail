@@ -1154,8 +1154,28 @@ struct Step: Decodable {
     /// The members' list opened by a click, then let go of without one: `hidden`, the section hidden as another rail item hides it, or
     /// `removed`, its header taken out of its place; the list is closed, and the section as it was.
     var membersListLetGo: String?
-    /// The open thread's part chosen on its header's switch: `conversation`, `terminal` or `files`.
-    var threadPart: String?
+    /// The open thread's `terminal` or `files` button clicked in its header: the pane beside the conversation opens on it, or
+    /// closes where it is open.
+    var threadOpens: String?
+    /// The tab of the pane beside the conversation clicked: `terminal` or `files`.
+    var threadTab: String?
+    /// The pane beside the conversation closed by a click on its header's `close`, or `back` where it took the conversation's place.
+    var threadSideClose: String?
+    /// The pane beside the conversation is this within `seconds`: `closed`, or where it stands and what it holds (`beside
+    /// terminal`, `in place files`).
+    var threadSideIs: String?
+    /// The open thread's header's buttons say these, in order (``Driver/buttons(_:)``), within `seconds`.
+    var threadButtons: [String]?
+    /// The window made exactly as wide as the section needs for the thread to hold its Terminal and Files beside its conversation,
+    /// the threads at their least, at the screen's leading edge and past its trailing one where the screen is narrower (the VM's and
+    /// a hosted runner's are 1024 pt): AppKit holds a window to its screen only up and down, and the drive's clicks and keys are
+    /// the app's own events at points of the window, so none needs the screen under them. The step fails, with the widths the
+    /// columns take and the section's width it needs, where the thread is still too narrow.
+    var channelsWide: Bool?
+    /// View's items for the thread's parts in the live menu bar say these within `seconds` (``Driver/viewItems(_:)``).
+    var viewItems: [String]?
+    /// The live menu bar holds one item for each of ⌥⌘T and ⌥⌘F, the thread's parts', and no toolbar item AppKit may add.
+    var chordsOnce: Bool?
     /// The thread pane says this in place of its part (``ThreadPane/stated``), "" for nothing.
     var threadStated: String?
     /// The thread pane's composer says this on the line above it (``ThreadPane/composerLine``), "" for nothing.
@@ -1187,8 +1207,12 @@ struct Step: Decodable {
     /// The menu of the card of the first title opened as a person opens it, by the second (`ellipsis`: a click on its ⋯, the
     /// pointer over the card; `right-click`), and its item of the third chosen once AppKit tracks it.
     var cardMenu: [String]?
-    /// The open thread's header says this on its task's chip within `seconds`.
-    var threadChip: String?
+    /// The open thread's header says this of its task within `seconds`: its stage and claimant, "" off the board.
+    var threadTask: String?
+    /// The open thread's ⋯ offers these, in order, within `seconds`.
+    var threadOffers: [String]?
+    /// The open thread's ⋯ menu opened by a click on it, and its item of this title chosen once AppKit tracks it.
+    var threadMenu: String?
     /// The sidebar's Inbox says this count of open items within `seconds`; "" for none.
     var inboxRail: String?
     /// The sidebar's Inbox clicked.

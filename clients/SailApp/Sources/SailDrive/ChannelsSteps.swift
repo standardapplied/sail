@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SailAPI
 import SailControls
 import SailDesign
 import SailKitTestSupport
@@ -188,12 +189,39 @@ extension Driver {
         if let asked = step.cardMenu, asked.count == 3 {
             return await openCardMenu(on: asked[0], by: asked[1], choosing: asked[2], within: step.seconds ?? 10)
         }
-        if let words = step.threadChip {
-            let said = { view.pane.header?.task?.title ?? "" }
+        if let words = step.threadTask {
+            let said = { view.pane.header?.words.stringValue ?? "" }
             let says = await waitUntil(step.seconds ?? 10) { said() == words }
-            return (says, "the thread's chip says “\(said())”; “\(words)” wanted")
+            return (says, "the thread's header says “\(said())” of its task; “\(words)” wanted")
+        }
+        if let wanted = step.threadOffers {
+            let offered = { view.pane.header?.more.menu?.items.filter { !$0.isSeparatorItem }.map(\.title) ?? [] }
+            let same = await waitUntil(step.seconds ?? 10) { offered() == wanted }
+            return (same, "the thread's ⋯ offers \(offered()); \(wanted) wanted")
+        }
+        if let item = step.threadMenu {
+            return await openThreadMenu(choosing: item, within: step.seconds ?? 10)
         }
         return nil
+    }
+
+    /// The open thread's ⋯ menu opened by a real click on it, and its item `item` chosen once the menu itself says AppKit tracks it
+    /// (``MenuTracked``), every menu then ended (``MenuBalance/even``).
+    private func openThreadMenu(choosing item: String, within seconds: Double) async -> (Bool, String) {
+        let pane = shell.channels.pane
+        shell.channels.layoutSubtreeIfNeeded()
+        let more = { pane.header.flatMap { $0.more.isHidden || $0.more.menu?.items.contains(where: { $0.title == item }) != true ? nil : $0.more } }
+        guard await waitUntil(seconds, { more() != nil }), let button = more() else {
+            return (false, "the thread's ⋯ offers no \(item): \(pane.header?.more.menu?.items.map(\.title) ?? [])")
+        }
+        let tracked = MenuTracked(titled: item)
+        guard await click(button) else {
+            tracked.abandon()
+            return (false, "the thread's ⋯ could not be clicked")
+        }
+        guard await tracked.chosen(within: seconds, by: self) else { return (false, "the click on the thread's ⋯ opened no menu; \(MenuBalance.shared.said)") }
+        guard MenuBalance.shared.even else { return (false, "chose \(item) from the thread's ⋯, but a menu is left tracking: \(MenuBalance.shared.said)") }
+        return (true, "chose \(item) from the thread's ⋯")
     }
 
     /// The menu of the card titled `title` opened by a real click on its ⋯, the pointer put over the card first, or by a right-click
@@ -586,14 +614,108 @@ extension Step {
 }
 
 extension Driver {
-    /// The steps on the open thread's Terminal and Files: a part chosen, what the pane says in its place, and the terminal attached
-    /// to its session on the runner's door and what it shows.
+    /// The pane beside the open thread's conversation as a step says it: `closed`, or where it stands and what it holds, `beside
+    /// terminal`, `in place files`.
+    static func side(_ pane: ThreadPane) -> String {
+        guard pane.part != .conversation else { return "closed" }
+        return "\(pane.inPlace ? "in place" : "beside") \(pane.part)"
+    }
+
+    /// The open thread's header's buttons as a step says them, in order: each its words, `on` or `off`, `held` while its part is
+    /// open, and why it is off: "Terminal off: Terminal: no computer yet", "More on".
+    static func buttons(_ pane: ThreadPane) -> [String] {
+        guard let header = pane.header else { return [] }
+        return (header.openers.map(\.button) + [header.more]).filter { !$0.isHidden }.map { button in
+            "\(button.title) \(button.isEnabled ? "on" : "off")" + (button.held ? " held" : "") + (button.why.map { ": \($0)" } ?? "")
+        }
+    }
+
+    /// View's items for the thread's parts in the live menu bar, as the menu bar would show them now: each its title, `on` with
+    /// its key or `off` with none, and why it is off: "Show Terminal on ⌥⌘T", "Show Files off: Files: no computer yet".
+    static func viewItems(_ shell: ShellApp) -> [String] {
+        let view = NSApp.mainMenu?.items.first { $0.title == "View" }?.submenu
+        return (view?.items ?? []).filter { $0.title.hasSuffix(" Terminal") || $0.title.hasSuffix(" Files") }.map { (item: NSMenuItem) -> String in
+            let on = shell.validateMenuItem(item)
+            let key = item.keyEquivalent.isEmpty ? "" : " " + (Shortcut.said(item.keyEquivalent, option: true, command: true) ?? item.keyEquivalent)
+            return "\(item.title) \(on ? "on" : "off")" + key + (item.toolTip.map { ": \($0)" } ?? "")
+        }
+    }
+
+    /// The steps on the open thread's Terminal and Files: the pane beside the conversation opened by a click on the header's button,
+    /// switched by a click on its tab and closed by a click on its Close or Back, and what it is then; the header's buttons as they
+    /// stand; the window made as wide as its screen, for the pane to stand beside the conversation; what the pane says in its part's
+    /// place, and the terminal attached to its session on the runner's door and what it shows.
     func performThreadComputer(_ step: Step) async -> (Bool, String)? {
         let pane = shell.channels.pane
-        if let named = step.threadPart {
+        if let named = step.threadOpens {
             guard let part = ThreadPart.allCases.first(where: { "\($0)" == named }) else { return (false, "no part \(named)") }
-            let chosen = await waitUntil(step.seconds ?? 10) { pane.choose(part: part) }
-            return (chosen, "the thread shows its \(pane.part)")
+            shell.channels.layoutSubtreeIfNeeded()
+            let button = { pane.header?.openers.first { $0.part == part }?.button }
+            guard await waitUntil(step.seconds ?? 10, { button().map { !$0.isHiddenOrHasHiddenAncestor && $0.isEnabled } ?? false }), let target = button() else {
+                return (false, "the thread's header offers no \(part.said) to click: \(Self.buttons(pane))")
+            }
+            let was = pane.part
+            guard await click(target) else { return (false, "the thread's \(part.said) could not be clicked") }
+            let moved = await waitUntil(step.seconds ?? 5) { pane.part != was }
+            return (moved, "clicked \(part.said) in the thread's header; the pane beside the conversation is \(Self.side(pane))")
+        }
+        if let named = step.threadTab {
+            guard let part = ThreadPart.allCases.first(where: { "\($0)" == named }) else { return (false, "no part \(named)") }
+            shell.channels.layoutSubtreeIfNeeded()
+            guard let tabs = pane.sideHeader?.tabs, let index = tabs.choices.firstIndex(of: part), tabs.rects.indices.contains(index) else {
+                return (false, "the pane beside the conversation has no \(part.said) tab: it is \(Self.side(pane))")
+            }
+            let tab = tabs.rects[index]
+            guard await click(tabs, at: NSPoint(x: tab.midX, y: tab.midY)) else { return (false, "the \(part.said) tab could not be clicked") }
+            let shown = await waitUntil(step.seconds ?? 5) { pane.part == part }
+            return (shown, "clicked the \(part.said) tab; the pane beside the conversation is \(Self.side(pane))")
+        }
+        if let way = step.threadSideClose {
+            shell.channels.layoutSubtreeIfNeeded()
+            let button: SailButton? = switch way {
+            case "close": pane.sideHeader?.close
+            case "back": pane.sideHeader?.back
+            default: nil
+            }
+            guard let button, !button.isHiddenOrHasHiddenAncestor else { return (false, "the pane beside the conversation shows no \(way): it is \(Self.side(pane))") }
+            guard await click(button) else { return (false, "the pane's \(way) could not be clicked") }
+            let closed = await waitUntil(step.seconds ?? 5) { pane.part == .conversation }
+            return (closed, "clicked \(way); the pane beside the conversation is \(Self.side(pane))")
+        }
+        if let wanted = step.threadSideIs {
+            let says = await waitUntil(step.seconds ?? 5) { Self.side(pane) == wanted }
+            return (says, "the pane beside the conversation is \(Self.side(pane)); \(wanted) wanted")
+        }
+        if let wanted = step.threadButtons {
+            let says = await waitUntil(step.seconds ?? 10) { Self.buttons(pane) == wanted }
+            return (says, "the thread's header's buttons are \(Self.buttons(pane)); \(wanted) wanted")
+        }
+        if step.channelsWide == true {
+            let view = shell.channels, frame = shell.window.frame, sidebar = view.sidebar.chosenWidth
+            let needs = sidebar + ChannelsView.threadsWidth.least + ThreadPane.besideLeast, chrome = Double(frame.width) - Double(view.bounds.width)
+            let left = shell.window.screen?.visibleFrame.minX ?? frame.minX
+            shell.window.setFrame(NSRect(x: left, y: frame.minY, width: needs + chrome, height: frame.height), display: true)
+            view.layoutSubtreeIfNeeded()
+            let card = Double(view.bounds.width), laid = ChannelsView.columns(card, sidebar: sidebar, beside: true)
+            return (laid.rest >= ThreadPane.besideLeast, "the window is \(shell.window.frame.width) wide and the section \(card); with a part open the threads would be \(laid.threads) and the thread \(laid.rest), \(ThreadPane.besideLeast) wanted for it to stand beside the conversation, so the section needs \(needs) with the sidebar at \(sidebar); \(screenNow)")
+        }
+        if let wanted = step.viewItems {
+            let said = { Self.viewItems(self.shell) }
+            let says = await waitUntil(step.seconds ?? 5) { said() == wanted }
+            return (says, "View's items for the thread's parts are \(said()); \(wanted) wanted")
+        }
+        if step.chordsOnce == true {
+            func items(_ menu: NSMenu?) -> [NSMenuItem] {
+                (menu?.items ?? []).flatMap { [$0] + items($0.submenu) }
+            }
+            let all = items(NSApp.mainMenu)
+            let parts = all.filter { ["Show Terminal", "Hide Terminal", "Show Files", "Hide Files"].contains($0.title) }
+            let chords = all.filter { item in
+                !parts.contains(item) && item.keyEquivalentModifierMask.intersection([.command, .option, .control, .shift]) == [.command, .option] && ["t", "f"].contains(item.keyEquivalent.lowercased())
+            }
+            let toolbar = all.filter { $0.action == #selector(NSWindow.toggleToolbarShown(_:)) || $0.action == #selector(NSWindow.runToolbarCustomizationPalette(_:)) }
+            let once = parts.count == 2 && chords.isEmpty && toolbar.isEmpty
+            return (once, "the live menu bar holds \(parts.map(\.title)) for the thread's parts, \(chords.map(\.title)) more on ⌥⌘T or ⌥⌘F, and \(toolbar.map(\.title)) for the toolbar")
         }
         if let words = step.threadStated {
             let says = await waitUntil(step.seconds ?? 10) { (pane.stated ?? "") == words }
@@ -613,7 +735,9 @@ extension Driver {
             return (shown, "\(name) printed \(text.debugDescription); the terminal shows \(pane.terminalShown?.terminal.visibleText.suffix(80).debugDescription ?? "nothing")")
         }
         if let wanted = step.threadKeys {
-            guard let terminal = pane.terminalShown else { return (false, "the thread has no terminal, so \(wanted) would hold the keys by default") }
+            guard await waitUntil(step.seconds ?? 10, { pane.terminalShown != nil }), let terminal = pane.terminalShown else {
+                return (false, "the thread has no terminal, so \(wanted) would hold the keys by default")
+            }
             let holder = { () -> String in
                 if pane.composerHoldsKeys { return "composer" }
                 guard let view = KeyHolder.of(self.shell.window.firstResponder) as? NSView, view.isDescendant(of: terminal) else { return "neither" }

@@ -62,12 +62,23 @@ import Testing
     }
 
     /// Files' `i-side`: the window, its panel's edge and three ticks; drawn mirrored right to left,
-    /// as the shut disclosure is, and no other icon.
+    /// as the shut disclosure and Back are, and no other icon.
     @Test func filesIsTheDesignsSideAndMirrors() {
         #expect(LineIcon.panel.strokes.suffix(4) == [
             Self.line((14.5, 4.5), (14.5, 19.5)), Self.line((16.6, 8), (18.2, 8)), Self.line((16.6, 10.6), (18.2, 10.6)), Self.line((16.6, 13.2), (18.2, 13.2)),
         ])
-        #expect(LineIcon.allCases.filter(\.mirrors) == [.right, .panel])
+        #expect(LineIcon.allCases.filter(\.mirrors) == [.right, .back, .panel])
+    }
+
+    /// Back is the shut disclosure turned to point against the line: the same chevron, its point at the other side of the box's
+    /// middle.
+    @Test func backIsTheDisclosureTurnedBack() {
+        #expect(LineIcon.back.strokes == [Self.line((15, 6), (9, 12), (15, 18))])
+        guard case let .lines(back, _)? = LineIcon.back.strokes.first, case let .lines(right, _)? = LineIcon.right.strokes.first else {
+            Issue.record("a chevron is not one line")
+            return
+        }
+        #expect(zip(back, right).allSatisfy { $0.x == 24 - $1.x && $0.y == $1.y })
     }
 
     /// The cloud's outline (`M7 18.5h10.2a4.3 4.3 0 0 0 .7-8.5 6 6 0 0 0-11.5 1.3A3.6 3.6 0 0 0 7 18.5z`)

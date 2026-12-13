@@ -22,7 +22,7 @@ package class SidePanel: NSView {
 
     let heading: NSTextField
     /// Its width as chosen: the drag's, or the one remembered, between the least and the most.
-    private(set) var chosenWidth: Double
+    package private(set) var chosenWidth: Double
     private let remembered: String
 
     init(title: String, remembered: String, look: Look) {

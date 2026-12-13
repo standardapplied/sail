@@ -28,6 +28,21 @@ public enum ThreadWords {
     public static let unread = "Sail can’t read this thread"
     /// A thread's Terminal and Files before it has a computer.
     public static let noComputer = "No computer yet", noComputerBody = "Terminal and Files come with the thread’s computer."
+    /// Why the header's button for `part` does nothing before the thread has a computer, on hover: "Terminal: no computer yet".
+    public static func noComputer(_ part: ThreadPart) -> String {
+        "\(part.said): no computer yet"
+    }
+
+    /// Why the header's button for `part` does nothing while Sail no longer asks the server, on hover: the connection's word where
+    /// it has one ("Terminal: signed out", "Terminal: update Sail"), else that Sail is not connected.
+    public static func notConnected(_ part: ThreadPart, _ word: String?) -> String {
+        "\(part.said): " + (word.map { $0.prefix(1).lowercased() + $0.dropFirst() } ?? "not connected")
+    }
+
+    /// What the header's glyph is to VoiceOver; its state's word is its value.
+    public static let status = "Status"
+    /// The pane beside the conversation: its close, and its way back where it took the conversation's place.
+    public static let close = "Close", backToConversation = "Back to the conversation"
     /// A thread's Files while they open in Sessions alone.
     public static let filesInSessions = "Files are in Sessions", openInSessions = "Open in Sessions"
     public static let filesInSessionsBody = "Open this thread’s computer in Sessions: its Files are on the bar there."
@@ -66,7 +81,8 @@ public enum ThreadWords {
     }
 }
 
-/// A part of a thread its header switches between (MODEL, threads rule 5).
+/// A part of a thread (MODEL, threads rule 5): its conversation, always shown, and its owner's Terminal and Files, which open in a
+/// pane beside it.
 public enum ThreadPart: CaseIterable, Equatable, Sendable {
     case conversation, terminal, files
 
@@ -84,8 +100,23 @@ public enum ThreadPart: CaseIterable, Equatable, Sendable {
     }
 }
 
+/// Why a thread's Terminal and Files cannot be opened: the thread has no computer yet, or Sail no longer asks the server
+/// (signed out, an update needed, stopped), with the connection's word where it has one.
+public enum ThreadPartsOff: Equatable, Sendable {
+    case noComputer
+    case notConnected(String?)
+
+    /// Why `part`'s button is off, on hover.
+    public func said(_ part: ThreadPart) -> String {
+        switch self {
+        case .noComputer: ThreadWords.noComputer(part)
+        case let .notConnected(word): ThreadWords.notConnected(part, word)
+        }
+    }
+}
+
 /// What a thread's header says: its title, that only its participants read it, and the parts the
-/// person may switch between.
+/// person is offered.
 public struct ThreadHeaderFacts: Equatable, Sendable {
     public let title: String
     /// `thread.visibility` is `restricted`.
@@ -98,22 +129,27 @@ public struct ThreadHeaderFacts: Equatable, Sendable {
         self.parts = parts
     }
 
-    /// It offers a switch: only where there is more than one part.
-    public var switches: Bool {
-        parts.count > 1
+    /// The parts it opens beside the conversation, its owner's Terminal and Files; none for anyone else.
+    public var beside: [ThreadPart] {
+        parts.filter { $0 != .conversation }
     }
 }
 
-/// A thread's header bar's measures: a channel's header's bar, edges and title; the lock a mark
-/// before its label is, after the title; the state in the small style; the switch a small control
-/// a group's gap after the state; the title never under the least a channel's name keeps.
+/// A thread's header bar's measures: a channel's header's bar, edges and title; its state's glyph
+/// leading, a group's gap before the title; the lock a mark before its label is, after the title;
+/// the task's words in the label style, secondary, a group's gap after the title (or the lock);
+/// its buttons small and square, a cluster's gap apart, a group's gap after the words; the title
+/// never under the least a channel's name keeps. The pane beside the conversation has a bar of the
+/// same height, its tabs and its close small controls a group's gap in from its edges.
 public enum ThreadHeaderMeasure {
     public static let height = ChannelHeaderMeasure.height
     public static let leading = ChannelHeaderMeasure.leading, trailing = ChannelHeaderMeasure.trailing
-    public static let title = ChannelHeaderMeasure.title, state = TextStyle<TextFace.Sans>.small
+    public static let title = ChannelHeaderMeasure.title, task = TextStyle<TextFace.Sans>.label
+    public static let glyph = StatusGlyph.side, glyphGap = Look.Space.m
     public static let lock = ButtonSize.mark, lockGap = ButtonSize.markGap
-    public static let parts = ButtonSize.small.height, gap = Look.Space.m
+    public static let control = ButtonSize.small, controlGap = Look.Space.xs, gap = Look.Space.m
     public static let titleLeast = ChannelHeaderMeasure.nameLeast
+    public static let sideInset = Look.Space.m
 }
 
 /// One row of a thread's conversation as its row draws it.

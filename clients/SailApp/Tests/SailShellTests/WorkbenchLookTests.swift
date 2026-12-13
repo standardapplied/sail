@@ -533,7 +533,8 @@ import Testing
             ("Move Divider Down", arrow(NSDownArrowFunctionKey), [.command, .control]), ("Move Divider Left", arrow(NSLeftArrowFunctionKey), [.command, .control]),
             ("Move Divider Right", arrow(NSRightArrowFunctionKey), [.command, .control]), ("Show Previous Tab", "{", [.command, .shift]),
             ("Show Next Tab", "}", [.command, .shift]), ("Account", ",", command), ("Show Inbox", "I", [.command, .shift]),
-            ("Show Threads", "1", [.command, .option]), ("Show Board", "2", [.command, .option]),
+            ("Show Threads", "1", [.command, .option]), ("Show Board", "2", [.command, .option]), ("Show Terminal", "t", [.command, .option]),
+            ("Show Files", "f", [.command, .option]),
             ("New File", "n", [.option, .command]), ("New Folder", "N", [.command, .shift]), ("Rename", FilesPanel.renameKey, []), ("Delete", "\u{8}", command),
         ]
         for (title, key, modifiers) in table {

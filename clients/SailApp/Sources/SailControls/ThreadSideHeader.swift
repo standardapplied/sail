@@ -1,0 +1,121 @@
+import AppKit
+import SailLook
+
+/// The header of the pane beside a thread's conversation, as tall as the thread's: its parts as tabs (``Segments``, Terminal |
+/// Files), the one it holds chosen; at its end Close. Where the pane has taken the conversation's place (``inPlace``), Back to the
+/// conversation leads before the tabs in Close's stead, its chevron pointing against the line. Close and Back each close the pane
+/// (``onClose``); a tab chosen is the header's to pass on (``onChoose``), and stays chosen only once its holder tells it the part. Its controls stand a group's gap in from its edges,
+/// centred in the bar; a hairline runs along its foot. Placed by arithmetic, mirrored right to left.
+@MainActor
+public final class ThreadSideHeader: NSView {
+    public var look: Look {
+        didSet { repaint() }
+    }
+
+    /// The part the pane holds, chosen among the tabs.
+    public var part: ThreadPart {
+        didSet { tabs.chosen = part }
+    }
+
+    /// The pane stands in the conversation's place, not beside it: Back leads, and Close goes.
+    public var inPlace: Bool {
+        didSet {
+            guard inPlace != oldValue else { return }
+            back.isHidden = !inPlace
+            close.isHidden = inPlace
+            needsLayout = true
+        }
+    }
+
+    public var onChoose: @MainActor (ThreadPart) -> Void = { _ in }
+    public var onClose: @MainActor () -> Void = {}
+
+    package let tabs: Segments<ThreadPart>
+    package let close: SailButton
+    package let back: SailButton
+
+    public init(_ parts: [ThreadPart], part: ThreadPart, inPlace: Bool = false, look: Look) {
+        self.part = part
+        self.inPlace = inPlace
+        self.look = look
+        tabs = Segments(parts, chosen: part, height: ThreadHeaderMeasure.control.height, look: look, said: \.said)
+        close = SailButton(icon: .close, label: ThreadWords.close, kind: .quiet, size: ThreadHeaderMeasure.control, look: look, target: nil, action: nil)
+        back = SailButton(icon: .back, label: ThreadWords.backToConversation, kind: .quiet, size: ThreadHeaderMeasure.control, look: look, target: nil, action: nil)
+        super.init(frame: .zero)
+        tabs.onChoose = { [weak self] part in
+            guard let self else { return }
+            onChoose(part)
+            tabs.chosen = self.part
+        }
+        for button in [close, back] {
+            button.target = self
+            button.action = #selector(closed(_:))
+        }
+        back.isHidden = !inPlace
+        close.isHidden = inPlace
+        for view: NSView in [back, tabs, close] {
+            addSubview(view)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override public var isFlipped: Bool {
+        true
+    }
+
+    override public var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+        didSet {
+            for view in subviews {
+                view.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            }
+            needsLayout = true
+        }
+    }
+
+    private func repaint() {
+        tabs.look = look
+        close.look = look
+        back.look = look
+        needsDisplay = true
+    }
+
+    @objc private func closed(_: Any?) {
+        onClose()
+    }
+
+    /// Where its controls stand from the leading edge, centred in the bar: Back while in place, the tabs after it, and Close at
+    /// the end while beside; each button its box without the room round it.
+    package var arrangement: (back: NSRect, tabs: NSRect, close: NSRect) {
+        let width = Double(bounds.width), height = Double(bounds.height), side = ThreadHeaderMeasure.control.height, inset = ThreadHeaderMeasure.sideInset
+        func box(_ wide: Double, at x: Double) -> NSRect {
+            NSRect(x: x, y: ((height - side) / 2).rounded(.down), width: wide, height: side)
+        }
+        let back = inPlace ? box(side, at: inset) : .zero
+        let tabs = box(Double(tabs.fittingSize.width), at: inPlace ? inset + side + ThreadHeaderMeasure.controlGap : inset)
+        let close = inPlace ? .zero : box(side, at: width - inset - side)
+        return (back, tabs, close)
+    }
+
+    /// `rect`, measured from the leading edge, where it stands in the reading direction.
+    private func reading(_ rect: NSRect) -> NSRect {
+        guard userInterfaceLayoutDirection == .rightToLeft else { return rect }
+        return NSRect(x: Double(bounds.width) - Double(rect.maxX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
+    }
+
+    override public func layout() {
+        super.layout()
+        LayoutPasses.ran(in: self)
+        let laid = arrangement
+        tabs.frame = reading(laid.tabs)
+        if inPlace { back.frame = back.frame(forAlignmentRect: reading(laid.back)) } else { close.frame = close.frame(forAlignmentRect: reading(laid.close)) }
+    }
+
+    override public func draw(_: NSRect) {
+        NSColor(look.separator).setFill()
+        NSRect(x: 0, y: Double(bounds.height) - Look.hairline, width: Double(bounds.width), height: Look.hairline).fill()
+    }
+}

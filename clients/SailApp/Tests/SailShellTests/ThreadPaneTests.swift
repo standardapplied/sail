@@ -116,7 +116,7 @@ import Testing
             guard case let .message(facts) = line.facts else { continue }
             #expect(try Self.view(bench, line.key, as: MessageRow.self).facts == facts)
         }
-        #expect(pane.header?.facts == screen.head && pane.header?.parts == nil && pane.state == nil)
+        #expect(pane.header?.facts == screen.head && pane.header?.openers.isEmpty == true && pane.state == nil)
     }
 
     /// A reply shows at once in the pending strength, the composer emptied, and is the person's own message once the server has it.
@@ -267,7 +267,7 @@ import Testing
         try await Self.open(bench, Self.asking, thread: "thread-ask-open", messages: "thread-messages-ask", at: 23, Self.askOpen)
         let card = try Self.view(bench, .message(Self.theAsk), as: AskCard.self)
         #expect(card.facts.state == .open && card.buttons.isEmpty && card.facts.about == "Claude Code, for Ada Lovelace · wants to run a command")
-        #expect(bench.view.pane.header?.state == .waiting(on: "Ada Lovelace"))
+        #expect(bench.view.pane.header?.status == ThreadStatus(.waiting, said: "Waits on Ada Lovelace"))
     }
 
     /// The New divider stands before the first message unread when the thread was opened.
@@ -869,7 +869,7 @@ import Testing
             bench.view.layoutSubtreeIfNeeded()
             let pane = bench.view.pane, header = try #require(pane.header)
             #expect(Double(pane.frame.width) >= ThreadPane.least - 0.5 && Double(header.frame.width) >= header.least - 0.5, "\(width) pt: the thread is \(pane.frame.width) pt")
-            #expect(pane.bounds.contains(pane.composer.frame) && header.parts.map { header.bounds.contains($0.frame) } ?? false, "\(width) pt")
+            #expect(pane.bounds.contains(pane.composer.frame) && !header.more.isHidden && header.bounds.contains(header.more.frame), "\(width) pt")
             let threads = bench.view.threads.frame
             #expect(rightToLeft ? pane.frame.maxX <= threads.minX + 0.5 : pane.frame.minX >= threads.maxX - 0.5, "\(width) pt: the thread \(pane.frame), the threads \(threads)")
             let passes = LayoutPasses.ran

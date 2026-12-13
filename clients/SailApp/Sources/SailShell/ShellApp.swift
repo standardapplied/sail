@@ -1163,6 +1163,12 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let shows = item("Show \(part.said)", #selector(ShellApp.showChannelPart(_:)), "\(index + 1)", [.command, .option], target: self)
             shows.tag = index
             return shows
+        } + ThreadPart.allCases.enumerated().compactMap { index, part in
+            part.keys.map { keys in
+                let shows = item("Show \(part.said)", #selector(ShellApp.showThreadPart(_:)), keys.key, keys.modifiers, target: self)
+                shows.tag = index
+                return shows
+            }
         }
         func directed(_ title: String, _ action: Selector, _ direction: Direction, _ modifiers: NSEvent.ModifierFlags) -> NSMenuItem {
             let keys: [Direction: Int] = [.left: NSLeftArrowFunctionKey, .right: NSRightArrowFunctionKey, .up: NSUpArrowFunctionKey, .down: NSDownArrowFunctionKey]
@@ -1226,6 +1232,22 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         _ = channels.pick(part)
     }
 
+    /// Whether the window is one the person sees: its View items for a thread's parts are off while it is not. A test, which orders
+    /// no window in, says.
+    package var shown: @MainActor (NSWindow) -> Bool = { $0.isVisible }
+
+    /// ⌥⌘T and ⌥⌘F, View ▸ Show Terminal and Show Files: the open thread's part opened beside its conversation, or closed where it
+    /// is open, as its header's button does.
+    @objc func showThreadPart(_ sender: Any?) {
+        guard let part = Self.threadPart(of: sender as? NSMenuItem) else { return }
+        _ = channels.pane.toggle(part)
+    }
+
+    /// The thread's part a View item opens, by its place among them.
+    private static func threadPart(of item: NSMenuItem?) -> ThreadPart? {
+        item.flatMap { ThreadPart.allCases.indices.contains($0.tag) ? ThreadPart.allCases[$0.tag] : nil }
+    }
+
     /// ⇧⌘I, View ▸ Show Inbox: Channels shows the person's inbox, as its row in the sidebar does.
     @objc func showInbox(_: Any?) {
         channels.showInbox()
@@ -1263,6 +1285,11 @@ extension ShellApp: NSMenuItemValidation {
     /// View ▸ Show Threads and Show Board are on only while Channels shows a channel in the window shown and no sheet, the view
     /// shown ticked; View ▸ Show Inbox is on only while Channels shows in the window shown and its sidebar offers the Inbox (the
     /// person read), and no sheet, ticked while it shows;
+    /// View ▸ Show Terminal and Show Files are on only for the owner of the thread shown in the window shown, and no sheet, while its
+    /// computer is there to open them or the part is open to close, each saying Hide while its part is open, and why it is off where
+    /// the thread has no computer yet or Sail does not ask the server; off, each lets go of its key (⌥⌘T, ⌥⌘F), so the chord goes on
+    /// to whatever holds the keys, a terminal in Sessions among them: AppKit asks the menu bar for its items' state before it matches
+    /// a key, and an item that is off but keeps its key takes the chord and does nothing;
     /// File ▸ Add Workspace is off while Workspaces shows no workspace of this Mac's (signed out);
     /// Sail ▸ Check for Updates is off, with its reason, for a build that is no release or while
     /// no one is signed in; Sail ▸ Change Server and Sign Out are off where there is no session to
@@ -1282,6 +1309,15 @@ extension ShellApp: NSMenuItemValidation {
             let part = Self.channelPart(of: item)
             item.state = !channels.inboxChosen && channels.part == part ? .on : .off
             return rail.selected == .channels && window.isVisible && !channels.inboxChosen && channels.header?.parts != nil && window.attachedSheet == nil
+        }
+        if item.action == #selector(showThreadPart(_:)) {
+            guard let part = Self.threadPart(of: item), let keys = part.keys else { return false }
+            let offered = channels.pane.offers(part)
+            let on = offered.enabled && shown(window) && !channels.pane.isHiddenOrHasHiddenAncestor && window.attachedSheet == nil
+            item.title = "\(offered.open ? "Hide" : "Show") \(part.said)"
+            item.toolTip = offered.why
+            item.keyEquivalent = on ? keys.key : ""
+            return on
         }
         if item.action == #selector(showInbox(_:)) {
             item.state = channels.inboxChosen ? .on : .off

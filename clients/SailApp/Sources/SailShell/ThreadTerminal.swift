@@ -133,7 +133,7 @@ final class ThreadTerminal: NSView {
             addSubview(pane)
             self.pane = pane
             pane.begin()
-            focus()
+            arrived()
         } catch {
             say(error.description)
         }
@@ -166,10 +166,20 @@ final class ThreadTerminal: NSView {
         start()
     }
 
-    /// The terminal takes the keys, while it is shown: when the person chooses it, and when it is first made.
+    /// The person asked for the terminal, while it is shown: it takes the keys now; with no view yet (its ticket still asked), the
+    /// keys go to no view, kept for it until it comes (``arrived()``).
     func focus() {
-        guard let pane, !isHiddenOrHasHiddenAncestor else { return }
-        window?.makeFirstResponder(pane.terminal)
+        guard !isHiddenOrHasHiddenAncestor else { return }
+        window?.makeFirstResponder(pane?.terminal)
+    }
+
+    /// Its view made, as its ticket is answered: it takes the keys while it is shown and they are held by no view or in it, kept for
+    /// it since the person asked for it, never from a view the person gave them to meanwhile, the composer beside it among them.
+    private func arrived() {
+        guard let pane, let window, !isHiddenOrHasHiddenAncestor else { return }
+        let holder = KeyHolder.of(window.firstResponder) as? NSView
+        guard holder == nil || holder?.isDescendant(of: self) == true else { return }
+        window.makeFirstResponder(pane.terminal)
     }
 
     /// The Mac woke or reaches its network again: a session waiting to try again tries now.
