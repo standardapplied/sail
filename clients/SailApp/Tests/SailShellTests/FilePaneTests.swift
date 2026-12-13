@@ -1516,7 +1516,7 @@ import Testing
         view.stage.focusPane()
         bench.layoutSubtreeIfNeeded()
         #expect(!pane.isHidden && pane.covering, "Show Terminal is not offered where the pane covers the terminals")
-        pane.onShowTerminal()
+        pane.onShowBehind()
         bench.layoutSubtreeIfNeeded()
         #expect(pane.isHidden && bench.window?.firstResponder === terminal.terminal, "Show Terminal did not bring the terminal forward")
     }

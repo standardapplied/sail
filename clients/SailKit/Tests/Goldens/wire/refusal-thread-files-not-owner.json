@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000009/files:ticket"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "forbidden",
+        "field_errors": [],
+        "message": "Only this thread's owner opens its files. Ask them, or start a thread of your own."
+      },
+      "schema_version": 1
+    },
+    "status": 403
+  }
+}

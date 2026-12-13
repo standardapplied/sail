@@ -142,27 +142,31 @@ public final class ChannelsView: NSView {
         for view in [sidebar, threads, pane, board, inbox] as [NSView] {
             addSubview(view)
         }
-        board.onOpen = { [weak self] id in self?.openFromTheBoard(id) }
-        inbox.onOpen = { [weak self] channel, thread in self?.openFromTheInbox(channel: channel, thread: thread) }
+        board.onOpen = { [weak self] id in
+            guard let self else { return }
+            leaving(unless: store?.openThread == id) { [weak self] in self?.openFromTheBoard(id) }
+        }
+        inbox.onOpen = { [weak self] channel, thread in
+            guard let self else { return }
+            leaving(unless: store?.openThread == thread) { [weak self] in self?.openFromTheInbox(channel: channel, thread: thread) }
+        }
         sidebar.onInbox = { [weak self] in self?.showInbox(movingKeys: false) }
         sidebar.onChoose = { [weak self] id in
-            self?.made = nil
-            self?.choose(id)
+            guard let self else { return }
+            leaving(unless: id == chosen, { [weak self] in
+                self?.made = nil
+                self?.choose(id)
+            }, otherwise: { [weak self] in self?.drawSidebar() })
         }
         sidebar.onThisMac = { [weak self] in self?.onThisMac() }
         sidebar.onNewChannel = { [weak self] in self?.askNewChannel() }
         threads.onChoose = { [weak self] key in
             guard let self else { return }
-            switch key {
-            case let .thread(id):
-                pane.clear()
-                store?.open(thread: id)
-            case let .starting(sent):
-                guard let chosen, pane.starting?.sent != sent else { return }
-                pane.compose(in: chosen, sent: sent)
-                store?.closeThread()
+            let stays = if case let .thread(id) = key { id == store?.openThread && pane.starting == nil } else { false }
+            leaving(unless: stays, { [weak self] in self?.open(key) }, otherwise: { [weak self] in
+                guard let self else { return }
                 threads.choose(chosenRow)
-            }
+            })
         }
         threads.onOffer = { [weak self] sent, offer in
             guard let self, let store else { return }
@@ -289,6 +293,8 @@ public final class ChannelsView: NSView {
         if let reopen, let store, let person = store.me?.person.id {
             self.reopen = nil
             if person == reopen.person { store.open(thread: reopen.thread) }
+        } else if let store, store.me != nil, store.openThread == nil, let thread = pane.keptToReopen() {
+            store.open(thread: thread)
         }
         if !opened, !changed.isDisjoint(with: [.me, .threads, .connection]) { drawThreads() }
         if changed.contains(.thread) { threads.choose(chosenRow) }
@@ -307,6 +313,38 @@ public final class ChannelsView: NSView {
             if addPeople.channel == chosen { addPeople.show() } else { addPeople.withdraw() }
         }
     }
+
+    /// A row of the threads chosen: its thread opened in place of the one shown, or the new thread it holds written again.
+    private func open(_ key: ThreadRowFacts.Key) {
+        switch key {
+        case let .thread(id):
+            pane.clear()
+            store?.open(thread: id)
+        case let .starting(sent):
+            guard let chosen, pane.starting?.sent != sent else { return }
+            pane.compose(in: chosen, sent: sent)
+            store?.closeThread()
+            threads.choose(chosenRow)
+        }
+    }
+
+    /// `go`, which lets go of the thread shown, once its Files' unsaved file is saved or discarded, at once with none or `unless`
+    /// it keeps the thread; `otherwise`, the person kept the file, puts back what their click chose.
+    private func leaving(unless stays: Bool, _ go: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void = {}) {
+        guard !stays else { return go() }
+        guard !askingToLeave else { return otherwise() }
+        askingToLeave = true
+        pane.askToLeave(then: { [weak self] in
+            self?.askingToLeave = false
+            go()
+        }, otherwise: { [weak self] in
+            self?.askingToLeave = false
+            otherwise()
+        })
+    }
+
+    /// The thread's unsaved file is being asked about: another leaving meanwhile is the person's Cancel.
+    private(set) var askingToLeave = false
 
     /// The channel chosen this launch, else the first, opened while the section shows: whether it
     /// was opened now, which draws its threads.
@@ -475,10 +513,14 @@ public final class ChannelsView: NSView {
         asking.ask(on: window)
     }
 
-    /// The channel the person made chosen, while their channels hold it and it is not.
+    /// The channel the person made chosen, while their channels hold it and it is not: once the thread's unsaved file is saved or
+    /// discarded; kept, the channel is not chosen.
     private func openTheMade() {
         guard let made, chosen != made, store?.me?.channels.contains(where: { $0.id == made }) == true else { return }
-        choose(made)
+        leaving(unless: false, { [weak self] in
+            guard let self, self.made == made else { return }
+            choose(made)
+        }, otherwise: { [weak self] in self?.made = nil })
     }
 
     private func drawSidebar() {
@@ -544,6 +586,11 @@ public final class ChannelsView: NSView {
 
     /// New Thread: a new thread written in the thread's place, the threads shown.
     private func newThread() {
+        leaving(unless: false, { [weak self] in self?.writeNewThread() })
+    }
+
+    /// A new thread written in the thread's place, the threads shown.
+    private func writeNewThread() {
         guard let chosen else { return }
         choose(part: .threads)
         pane.compose(in: chosen)

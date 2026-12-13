@@ -154,7 +154,7 @@ final class MessagingViews {
     return at(answer, started.seq());
   }
 
-  static ApiResponse terminalTicket(ThreadComputers.Ticket ticket) {
+  static ApiResponse ticket(ThreadComputers.Ticket ticket) {
     return at(ApiResponse.created(ticket.toMap()), ticket.seq());
   }
 

@@ -35,7 +35,7 @@ extension Driver {
     }
 
     var filesShown: FilesShown? {
-        workbench.filesOnScreen
+        filesHere.filesOnScreen
     }
 
     /// Waits for a state of the files panel, or a figure's moment, for all of `seconds`, a failure
@@ -314,13 +314,13 @@ extension Driver {
     }
 
     private func performFile(_ step: Step) async -> (Bool, String)? {
-        let pane = { self.workbench.filePaneShown }
+        let pane = { self.filesHere.filePaneShown }
         if let write = step.fileWrite, write.count == 2, let door = GoldenDesk.door {
             door.setFile(Self.filesPath(write[0]), Array(write[1].utf8))
             return (true, "\(write[0]) now holds \(write[1].utf8.count) bytes")
         }
         if let name = step.fileOpen {
-            guard workbench.openFile(at: Self.filesPath(name)) else { return (false, "no file row \(name) to open") }
+            guard filesHere.openFile(at: Self.filesPath(name)) else { return (false, "no file row \(name) to open") }
             let opened = await waitForState(step.seconds ?? 10) { pane()?.sliding == false }
             return (opened, "the file pane: \(pane().map { "\($0.text.utf8.count) bytes" } ?? "none")")
         }
@@ -420,7 +420,7 @@ extension Driver {
             return (said, "the terminal's card says \(self.pane?.status.says ?? "nothing")")
         }
         if step.fileSave == true {
-            guard workbench.saveFile() else { return (false, "no file pane to save") }
+            guard filesHere.saveFile() else { return (false, "no file pane to save") }
             return (true, "⌘S")
         }
         if let offers = step.fileSheetUp {
@@ -481,7 +481,7 @@ extension Driver {
             return (said, "the file pane says \(pane()?.sentence ?? pane()?.facts ?? "nothing")")
         }
         if step.fileClose == true {
-            guard workbench.closeFile() else { return (false, "no file pane to close") }
+            guard filesHere.closeFile() else { return (false, "no file pane to close") }
             let gone = await waitForState(step.seconds ?? 5) { pane() == nil }
             return (gone, gone ? "the file pane closed" : "the file pane stayed: \(pane()?.clean == false ? "unsaved" : "clean")")
         }
@@ -492,7 +492,7 @@ extension Driver {
     /// save refuses in words, nothing goes on the wire and the workspace's file stays whole; once
     /// in, it is typed in, still as it was. The pane closed after, the root as it was.
     private func fileSaveWhileLoading(_ door: FakeRunnerDoor) async -> (Bool, String) {
-        let pane = { self.workbench.filePaneShown }, name = "slow.ts", path = Self.filesPath(name)
+        let pane = { self.filesHere.filePaneShown }, name = "slow.ts", path = Self.filesPath(name)
         let line = "export const tide = \"" + String(repeating: "~", count: 90) + "\";\n"
         let slow = Array(String(repeating: line, count: 4 * 1024 * 1024 / line.utf8.count).utf8)
         let found = door.folder(Self.filesRoot) ?? []
@@ -504,19 +504,19 @@ extension Driver {
         }
         guard await waitForState(10, { self.filesShown?.rows.contains { $0.name == name } == true }) else { return (false, "the root never listed \(name)") }
         let writes = { door.filesReceived.filter { if case .filesWrite = $0 { true } else { false } }.count }, before = writes()
-        guard workbench.openFile(at: path) else { return (false, "no row \(name) to open") }
+        guard filesHere.openFile(at: path) else { return (false, "no row \(name) to open") }
         guard await waitForState(10, { (pane()?.text.isEmpty == false) && pane()?.editable == false }) else {
             return (false, "\(name) was never seen loading: \(pane().map { "\($0.text.utf8.count) bytes, editable \($0.editable)" } ?? "no pane")")
         }
         let shownWhenSaved = pane()?.text.utf8.count ?? 0
-        guard workbench.saveFile() else { return (false, "no file pane to save") }
+        guard filesHere.saveFile() else { return (false, "no file pane to save") }
         let words = "\(name) is still loading. Nothing was saved."
         let refused = pane()?.note == words
         guard await waitForState(10, { pane()?.editable == true }) else { return (false, "\(name) was never whole") }
         let whole = pane()?.text.utf8.count ?? 0
         guard await waitForState(1, { writes() > before }) == false else { return (false, "⌘S while loading put a write on the wire") }
         let kept = door.file(path) == slow
-        guard workbench.closeFile(), await waitForState(5, { pane() == nil }) else { return (false, "\(name) did not close") }
+        guard filesHere.closeFile(), await waitForState(5, { pane() == nil }) else { return (false, "\(name) did not close") }
         let said = "⌘S with \(shownWhenSaved) of \(slow.count) bytes in the view: the line said \(refused ? words.debugDescription : "something else"); whole after: \(whole) bytes; the workspace's file \(kept ? "unchanged" : "changed")"
         return (refused && kept && whole == slow.count, said)
     }
@@ -553,9 +553,9 @@ extension Driver {
         door.setFile(Self.filesPath("big.ts"), big)
         door.setFile(Self.filesPath("hundred.ts"), hundred)
         guard await waitForState(10, { self.filesShown?.list.numberOfRows == 5 }) else { return (false, "the root never listed big.ts") }
-        let pane = { self.workbench.filePaneShown }
+        let pane = { self.filesHere.filePaneShown }
         func closed() async -> Bool {
-            if pane() != nil { _ = workbench.closeFile() }
+            if pane() != nil { _ = filesHere.closeFile() }
             return await waitForState(5) { pane() == nil }
         }
         let firstScreen = TimingGate(name: "a 5 MB file chosen to its first screen drawn p95", statistic: .p95, tries: 3, budget: 60, ceiling: 150)
@@ -584,7 +584,7 @@ extension Driver {
             mainThread.reset()
             PanePhases.resetPhases()
             let opened = CACurrentMediaTime()
-            guard workbench.openFile(at: Self.filesPath("big.ts")) else {
+            guard filesHere.openFile(at: Self.filesPath("big.ts")) else {
                 failure = "no row big.ts"
                 return nil
             }
@@ -617,7 +617,7 @@ extension Driver {
             ]
         }
         guard let loads else { return (false, failure) }
-        guard await closed(), workbench.openFile(at: Self.filesPath("hundred.ts")), await waitForState(10, { pane()?.editable == true }) else { return (false, "hundred.ts never opened") }
+        guard await closed(), filesHere.openFile(at: Self.filesPath("hundred.ts")), await waitForState(10, { pane()?.editable == true }) else { return (false, "hundred.ts never opened") }
         var index = 0
         let changes = await tried(change.tries) { () async -> [String: Taken]? in
             let changed = hundred + Array("// change \(index)\n".utf8)
@@ -643,7 +643,7 @@ extension Driver {
             editor.insertText("// saved \(index)\n", replacementRange: NSRange(location: 0, length: 0))
             index += 1
             let saved = CACurrentMediaTime()
-            _ = workbench.saveFile()
+            _ = filesHere.saveFile()
             guard await waitForState(10, { pane()?.clean == true }) else {
                 failure = "a save of hundred.ts never cleared the dot: \(pane()?.note ?? "")"
                 return nil
@@ -681,7 +681,7 @@ extension Driver {
     /// The steps of making, renaming, moving, deleting and revealing in the tree.
     private func performChange(_ step: Step) async -> (Bool, String)? {
         if let act = step.filesAct, act.count == 2 {
-            return (workbench.filesAct(act[1], on: act[0]), "\(act[1]) on \(act[0])")
+            return (filesHere.filesAct(act[1], on: act[0]), "\(act[1]) on \(act[0])")
         }
         if let act = step.filesMenuAct, act.count == 2 {
             return await filesMenuAct(act[1], on: act[0], within: step.seconds ?? 5)
@@ -765,7 +765,7 @@ extension Driver {
     /// `title` chosen from row `name`'s ⋯ menu as a person chooses it: a click on the row, a click on
     /// its ⋯, the item chosen while AppKit tracks the menu; then the name field holds the keys.
     private func filesMenuAct(_ title: String, on name: String, within seconds: Double) async -> (Bool, String) {
-        guard let (list, id) = workbench.filesRow(named: name), await clickRow(id, in: list) else { return (false, "no row \(name) to click") }
+        guard let (list, id) = filesHere.filesRow(named: name), await clickRow(id, in: list) else { return (false, "no row \(name) to click") }
         let more = { Self.more(id, holding: title, in: list) }
         guard more() != nil else { return (false, "\(name)'s ⋯ menu has no \(title)") }
         let tracked = MenuTracked(titled: title)

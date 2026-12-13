@@ -36,6 +36,8 @@ private let (computing, failing, bare, capped) = (
     "00000000-0000-7000-8000-000000000032", "00000000-0000-7000-8000-000000000034", "00000000-0000-7000-8000-000000000035", "00000000-0000-7000-8000-000000000036"
 )
 private let computers = "00000000-0000-7000-8000-000000000033"
+/// The recorded thread whose computer was stopped when its files were asked.
+private let stopped = "00000000-0000-7000-8000-000000000037"
 private let recordedSince = (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-27T09:00:00.000Z")) ?? .distantPast
 private let tomorrow = (try? Date.ISO8601FormatStyle().parse("2026-11-12T09:00:00Z")) ?? .distantPast
 
@@ -73,6 +75,7 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "thread-computer-start": { try wrote(try await $0.send(.startComputer(computing))) },
     "thread-computer-start-again": { try wrote(try await $0.send(.startComputer(computing))) },
     "thread-terminal-ticket": { try wrote(try await $0.send(try .threadTerminalTicket(turned))) },
+    "thread-files-ticket": { try wrote(try await $0.send(.threadFilesTicket(turned))) },
     "board": { try wrote(try await $0.send(.board(channel: board, limit: 1))) },
     "board-next-page": {
         try wrote(try await $0.send(.board(channel: board, before: "My4xNzk0Mzg3NjAwNjU2LjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDAyMA", limit: 1)))
@@ -104,6 +107,9 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
     "refusal-not-found": (.notFound, { _ = try await $0.send(.members(channel: channel)) }),
     "refusal-thread-computer-not-owner": (.forbidden, { _ = try await $0.send(.threadComputer(turned)) }),
     "refusal-computer-start-not-owner": (.forbidden, { _ = try await $0.send(.startComputer(computing)) }),
+    "refusal-thread-files-not-owner": (.forbidden, { _ = try await $0.send(.threadFilesTicket(turned)) }),
+    "refusal-thread-files-no-computer": (.conflict, { _ = try await $0.send(.threadFilesTicket(capped)) }),
+    "refusal-thread-files-stopped": (.workspaceStopped, { _ = try await $0.send(.threadFilesTicket(stopped)) }),
     "refusal-computer-start-no-environment": (.conflict, { _ = try await $0.send(.startComputer(bare)) }),
     "refusal-computer-start-over-cap": (.conflict, { _ = try await $0.send(.startComputer(capped)) }),
     "refusal-task-claimed": (.conflict, { _ = try await $0.send(try .claimTask(tasked, clientID: ClientID(rawValue: "claim-2"))) }),
@@ -310,6 +316,27 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         let (_, refusedClient) = served(try recorded("refusal-thread-computer-not-owner"))
         await #expect(throws: SailError.refused(Refusal(code: .known(.forbidden), message: "Only the thread's owner opens its Terminal and Files."))) {
             try await refusedClient.send(.threadComputer(turned))
+        }
+    }
+
+    /// Its owner asks the thread for a ticket to its files by the thread alone, with no body: the server says where its computer is;
+    /// anyone else, a thread with no computer and a stopped one are refused in words, a stopped one as the host refuses a stopped
+    /// workspace's files.
+    @Test func theOwnerAsksTheThreadForAFilesTicket() async throws {
+        let (server, client) = served(try recorded("thread-files-ticket"))
+        let (ticket, at) = try await client.read(.threadFilesTicket(turned))
+        #expect(ticket.place == ThreadPlace(project: "acme", workspace: "try") && ticket.terminal.ticket == "tkt-golden" && ticket.terminal.address == "127.0.0.1:7900")
+        #expect(at == Cursor(9))
+        let request = try #require(await server.requests.first)
+        #expect(request.body == nil && request.path == "/v1/threads/\(turned)/files:ticket")
+        let refused: [(String, String, ErrorCode, String)] = [
+            ("refusal-thread-files-not-owner", turned, .forbidden, "Only this thread's owner opens its files. Ask them, or start a thread of your own."),
+            ("refusal-thread-files-no-computer", capped, .conflict, "This thread has no computer yet: start it to open its files."),
+            ("refusal-thread-files-stopped", stopped, .workspaceStopped, "This thread's computer is stopped: start it to open its files."),
+        ]
+        for (name, thread, code, words) in refused {
+            let (_, refusedClient) = served(try recorded(name))
+            await #expect(throws: SailError.refused(Refusal(code: .known(code), message: words)), "\(name)") { try await refusedClient.send(.threadFilesTicket(thread)) }
         }
     }
 

@@ -54,6 +54,31 @@ protocol FilesStageHost: AnyObject {
     func drop(_ request: DropRequest, landedAs names: [FileName], in stage: FilesStage)
 }
 
+/// What the app gives every files stage's host alike, a workspace tab's and a thread's: how a
+/// connection waits between its attempts after a drop, how drops wait before a toast says one runs,
+/// where downloads land, whether a person sees a window, how Finder shows files of this Mac, where
+/// the Markdown mode is kept and the person's home. The workbench holds the app's (``standard``
+/// until a test or the drive sets its own) and hands them to a thread as they stand at each ask.
+struct FilesSupply {
+    var reconnectWait: @Sendable (Duration) async throws -> Void
+    var dropWait: @Sendable (Duration) async throws -> Void
+    var downloadsFolder: String
+    var windowSeen: @MainActor (NSWindow?) -> Bool
+    var showInFinder: @MainActor ([String]) -> Void
+    var defaults: UserDefaults
+    var home: String
+
+    /// The app's own: the wall clock, this Mac's Downloads folder, the window's occlusion, Finder, the standard defaults and home.
+    @MainActor static var standard: FilesSupply {
+        FilesSupply(
+            reconnectWait: { try await Task.sleep(for: $0) }, dropWait: { try await Task.sleep(for: $0) },
+            downloadsFolder: FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path ?? NSHomeDirectory() + "/Downloads",
+            windowSeen: { $0?.occlusionState.contains(.visible) == true },
+            showInFinder: { NSWorkspace.shared.activateFileViewerSelecting($0.map { URL(filePath: $0) }) }, defaults: .standard, home: NSHomeDirectory()
+        )
+    }
+}
+
 /// A workspace's files as one stage: its files panel (``FilesPanel``), once made for a place, the
 /// file pane (``FilePane``) open from it, the divider before the pane and the pane's slide, and the
 /// drops and downloads (``Drops``) taken into the workspace and out of it. It holds its views in the
@@ -101,11 +126,18 @@ final class FilesStage {
     private let defaults: UserDefaults
     /// The person's home, by which a workspace of this Mac's files are read.
     private let home: String
+    /// What a covering pane's button says.
+    private let behind: String
 
     /// `dividing` names what its divider stands between, as VoiceOver says it ("the terminals and
-    /// the file").
-    init(host: any FilesStageHost, look: Look, mono: LabelFont, titles: TitleFont, defaults: UserDefaults, home: String, dividing: String) {
+    /// the file"), and `behind` what a pane covering its host's own views says to bring them forward
+    /// (``FileHeader/showTerminal``).
+    init(
+        host: any FilesStageHost, look: Look, mono: LabelFont, titles: TitleFont, defaults: UserDefaults, home: String, dividing: String,
+        behind: String = FileHeader.showTerminal
+    ) {
         self.host = host
+        self.behind = behind
         divider = DividerLine(between: dividing)
         self.look = look
         self.mono = mono
@@ -182,6 +214,7 @@ final class FilesStage {
     /// gone, for a panel of another place to be made in its stead.
     func putAway() {
         if let pane {
+            pane.forgetUndo()
             pane.removeFromSuperview()
             self.pane = nil
             divider.isHidden = true
@@ -240,7 +273,7 @@ final class FilesStage {
                 self?.showFile(path, entry, line: line, sliding: false)
             })
         }
-        let pane = FilePane(path: path, entry: entry, workspace: panel.workspace, look: look, mono: mono, titles: titles)
+        let pane = FilePane(path: path, entry: entry, workspace: panel.workspace, look: look, mono: mono, titles: titles, behind: behind)
         pane.wantsLayer = true
         pane.mode = MarkdownMode.stored(in: defaults)
         pane.onMode = { [defaults] mode in mode.store(in: defaults) }
@@ -373,6 +406,37 @@ final class FilesStage {
     func endDrops() {
         drops?.end()
         drops = nil
+    }
+}
+
+/// What the drive reads and does of a stage's file, as a person would.
+extension FilesStage {
+    /// The file pane open.
+    var paneShown: FilePaneShown? {
+        guard let pane else { return nil }
+        return FilePaneShown(
+            view: pane, editor: pane.editor, text: pane.editor.string, clean: !pane.unsaved, editable: pane.editor.isEditable, note: pane.noteWords, sentence: pane.sentenceWords,
+            facts: pane.factsWords, image: pane.image, sliding: slide != nil, readTheirs: { [weak pane] in pane?.theirs?.text }
+        )
+    }
+
+    /// Opens `path` from the tree into the pane, as ⏎ on its row does.
+    func openFile(at path: String) -> Bool {
+        panel?.openFile(FileName(path)) ?? false
+    }
+
+    /// ⌘S in the pane.
+    func saveFile() -> Bool {
+        guard let pane else { return false }
+        pane.saveDocument(nil)
+        return true
+    }
+
+    /// The pane's ×, as pressed: an unsaved pane asks first.
+    func closeFile() -> Bool {
+        guard let pane else { return false }
+        pane.closePressed()
+        return true
     }
 }
 

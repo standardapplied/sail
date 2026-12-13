@@ -20,24 +20,34 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * A thread's computer to its owner, by the thread alone: which workspace it is, and a terminal
- * ticket in it. The server decides which workspace backs a thread (its computer) and which session
- * a thread's terminal attaches to, so a client names neither: the owner's own newest live shell
- * there with no client attached, never an agent's, else a new shell. The ticket itself is the
+ * A thread's computer to its owner, by the thread alone: which workspace it is, and a terminal or
+ * files ticket in it. The server decides which workspace backs a thread (its computer) and which
+ * session a thread's terminal attaches to, so a client names neither: the owner's own newest live
+ * shell there with no client attached, never an agent's, else a new shell. The ticket itself is the
  * terminal door's ({@link TerminalTickets#issue}), decided by the terminal host as every ticket is;
- * a stopped computer is started first, as its owner's {@code computer:start} starts it, once the
- * door is known to be offered and the credential may write.
+ * for a terminal a stopped computer is started first, as its owner's {@code computer:start} starts
+ * it, once the door is known to be offered and the credential may write. A files ticket starts
+ * nothing.
  */
 final class ThreadComputers {
 
-  /** What a thread's terminal starts as: attaching to its session, or opening it there. */
+  /**
+   * A ticket into the thread's computer, at {@code at}: a terminal's names the session it starts
+   * as, attaching to it or opening it there; a files ticket names none.
+   */
   record Ticket(
-      TicketResponse ticket, String session, boolean opens, ThreadStore.Computer at, long seq) {
+      TicketResponse ticket, Optional<Session> session, ThreadStore.Computer at, long seq) {
+
+    /** The session a terminal ticket starts as, and whether it opens it or attaches to it. */
+    record Session(String name, boolean opens) {}
 
     Map<String, Object> toMap() {
       var map = new LinkedHashMap<>(ticket.toMap());
-      map.put("session", session);
-      map.put("start", opens ? "open" : "attach");
+      session.ifPresent(
+          started -> {
+            map.put("session", started.name());
+            map.put("start", started.opens() ? "open" : "attach");
+          });
       var place = new LinkedHashMap<String, Object>();
       place.put("project", at.project());
       place.put("workspace", at.workspace());
@@ -46,7 +56,22 @@ final class ThreadComputers {
     }
   }
 
-  static final String NOT_OWNER = "Only the thread's owner opens its Terminal and Files.";
+  /** What a thread's computer is refused in, to anyone but its owner and while it has none. */
+  record Words(String notOwner, String none) {
+
+    static final Words TERMINAL =
+        new Words(
+            "Only the thread's owner opens its Terminal and Files.",
+            "This thread has no computer yet: Start Computer creates one.");
+
+    static final Words FILES =
+        new Words(
+            "Only this thread's owner opens its files. Ask them, or start a thread of your own.",
+            "This thread has no computer yet: start it to open its files.");
+  }
+
+  private static final String COULD_NOT_START =
+      "This thread's computer could not start: Start Computer tries again.";
 
   private final ComputerStore computers;
   private final FdeStore fdes;
@@ -69,7 +94,7 @@ final class ThreadComputers {
    * is, and, while it is failed, why.
    */
   Positioned<Map<String, Object>> computer(String personId, String threadId) {
-    var own = held(personId, threadId);
+    var own = held(personId, threadId, Words.TERMINAL);
     return new Positioned<>(
         MessagingObjects.ownComputerObject(own.value().computer(), own.value().reason()),
         own.seq());
@@ -79,13 +104,13 @@ final class ThreadComputers {
    * The thread's computer to its owner ({@link ComputerStore#owned}): in conflict while it has
    * none; and one running or stopped while it is still theirs now, so one gone, or whose name is
    * another person's since, is no computer, and no other person's workspace is ever named to them.
+   * Refused in {@code words}.
    */
-  private Positioned<ComputerStore.Owned> held(String personId, String threadId) {
-    var own = computers.owned(personId, threadId, NOT_OWNER);
+  private Positioned<ComputerStore.Owned> held(String personId, String threadId, Words words) {
+    var own = computers.owned(personId, threadId, words.notOwner());
     var computer = own.value().computer();
     if (computer == null || !computer.present()) {
-      throw new MessagingConflictException(
-          "This thread has no computer yet: Start Computer creates one.");
+      throw new MessagingConflictException(words.none());
     }
     var made =
         computer.state() == ComputerStore.State.RUNNING
@@ -109,14 +134,12 @@ final class ThreadComputers {
    */
   Ticket terminal(
       String personId, String credential, String threadId, String session, boolean open) {
-    var own = held(personId, threadId);
+    var own = held(personId, threadId, Words.TERMINAL);
     var computer = own.value().computer();
     var door = terminal.orElseThrow(TerminalTickets::notOffered);
     switch (computer.state()) {
       case STARTING -> throw new MessagingConflictException("This thread's computer is starting.");
-      case FAILED ->
-          throw new MessagingConflictException(
-              "This thread's computer could not start: Start Computer tries again.");
+      case FAILED -> throw new MessagingConflictException(COULD_NOT_START);
       case STOPPED -> {
         Gate.MEMBERSHIP_WRITES.admit(Actor.current());
         turns.startComputer(personId, threadId);
@@ -142,22 +165,47 @@ final class ThreadComputers {
       return opened(door, credential, computer, own.seq());
     }
     var ticket = door.issue(credential, Map.of("action", "attach", "session", chosen.name()));
-    return new Ticket(ticket, chosen.name(), false, computer, own.seq());
+    return new Ticket(
+        ticket, Optional.of(new Ticket.Session(chosen.name(), false)), computer, own.seq());
+  }
+
+  /**
+   * A files ticket to the thread's computer for its owner, holding {@code credential}, while it
+   * runs: the host decides it as every files ticket (its owner's alone, {@code USE_WORKSPACE},
+   * which a viewer is refused anyway). It saves, uploads and deletes, so a read-only credential is
+   * refused here; and it starts nothing, so a computer starting, failed or stopped is refused, a
+   * stopped one in the code the host gives a stopped workspace's files, so a client reads one.
+   */
+  Ticket files(String personId, String credential, String threadId) {
+    var own = held(personId, threadId, Words.FILES);
+    var computer = own.value().computer();
+    var door = terminal.orElseThrow(TerminalTickets::notOffered);
+    Gate.MEMBERSHIP_WRITES.admit(Actor.current());
+    switch (computer.state()) {
+      case STARTING ->
+          throw new MessagingConflictException(
+              "This thread's computer is starting: its files open once it runs.");
+      case FAILED -> throw new MessagingConflictException(COULD_NOT_START);
+      case STOPPED ->
+          throw new ApiException(
+              ErrorCode.WORKSPACE_STOPPED,
+              "This thread's computer is stopped: start it to open its files.");
+      default -> {}
+    }
+    var ticket = door.issue(credential, asked("files", computer));
+    return new Ticket(ticket, Optional.empty(), computer, own.seq());
   }
 
   private static Ticket opened(
       TerminalTickets door, String credential, ThreadStore.Computer computer, long seq) {
-    var ticket =
-        door.issue(
-            credential,
-            Map.of(
-                "action",
-                "open",
-                "project",
-                computer.project(),
-                "workspace",
-                computer.workspace()));
+    var ticket = door.issue(credential, asked("open", computer));
     var session = "app-" + Ids.newId().toString().replace("-", "").substring(24);
-    return new Ticket(ticket, session, true, computer, seq);
+    return new Ticket(ticket, Optional.of(new Ticket.Session(session, true)), computer, seq);
+  }
+
+  /** The door's request for {@code action} in the thread's computer, its workspace named. */
+  private static Map<String, Object> asked(String action, ThreadStore.Computer computer) {
+    return Map.of(
+        "action", action, "project", computer.project(), "workspace", computer.workspace());
   }
 }

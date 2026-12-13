@@ -8,17 +8,20 @@ package ai.singlr.sail.api;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.ThreadStore;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Records a thread's own computer's HTTP and stream golden examples for {@link WireGoldensTest}
  * (V5b): its owner's start, answered at once and again, read while it starts and once it failed,
  * the four states its event tells, and the refusals of a start: another person, a channel with no
- * Environment, the owner's running cap.
+ * Environment, the owner's running cap; and a files ticket's refusals while the thread has no
+ * computer and once it is stopped.
  */
 final class ComputerWireGoldens {
 
@@ -32,7 +35,7 @@ final class ComputerWireGoldens {
       throws Exception {
     Files.createDirectories(dir);
     try (var bench = new ThreadBench(dir);
-        var http = new ThreadHttp(bench)) {
+        var http = new ThreadHttp(bench, TurnWireGoldens.door())) {
       recorder.pinId(bench.samId, ownerPin);
       recorder.pinId(bench.tomId, otherPin);
       bench.computers.readiness = new ComputerMaker.Ready("v4");
@@ -97,16 +100,23 @@ final class ComputerWireGoldens {
           sam,
           null);
       bench.computers.projects.add("acme");
+      var running = new ArrayList<String>();
       for (var i = 0; i < ComputerRules.RUNNING_CAP; i++) {
-        http.send("POST", start(thread(bench, "th-computer-" + i)), sam, null);
+        running.add(thread(bench, "th-computer-" + i));
+        http.send("POST", start(running.getLast()), sam, null);
       }
+      var over = thread(bench, "th-computer-over");
       recorder.record(
-          http::send,
-          "refusal-computer-start-over-cap",
-          "POST",
-          start(thread(bench, "th-computer-over")),
-          sam,
-          null);
+          http::send, "refusal-computer-start-over-cap", "POST", start(over), sam, null);
+      recorder.record(
+          http::send, "refusal-thread-files-no-computer", "POST", files(over), sam, null);
+      bench.executor.quiesce();
+      bench
+          .stores
+          .computers()
+          .moved(running.getFirst(), ComputerStore.State.RUNNING, ComputerStore.State.STOPPED);
+      recorder.record(
+          http::send, "refusal-thread-files-stopped", "POST", files(running.getFirst()), sam, null);
     }
   }
 
@@ -135,6 +145,10 @@ final class ComputerWireGoldens {
 
   private static String start(String thread) {
     return "/v1/threads/" + thread + "/computer:start";
+  }
+
+  private static String files(String thread) {
+    return "/v1/threads/" + thread + "/files:ticket";
   }
 
   private static String computer(String thread) {

@@ -417,6 +417,32 @@ public struct ThreadTerminalTicket: Codable, Equatable, Sendable {
     }
 }
 
+/// A ticket to a thread's files (`POST /v1/threads/{t}/files:ticket`): the ticket and where the thread's computer is, which the
+/// files panel shows. It never starts a stopped computer: one stopped, starting or failed is refused in words.
+public struct ThreadFilesTicket: Codable, Equatable, Sendable {
+    public let ticket: String
+    public let address: String
+    public let expiresAt: Date
+    public let place: ThreadPlace
+
+    public init(ticket: String, address: String, expiresAt: Date, place: ThreadPlace) {
+        self.ticket = ticket
+        self.address = address
+        self.expiresAt = expiresAt
+        self.place = place
+    }
+
+    /// The ticket as a files connection's door presents it.
+    public var terminal: TerminalTicket {
+        TerminalTicket(ticket: ticket, address: address, expiresAt: expiresAt)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case ticket, address, place
+        case expiresAt = "expires_at"
+    }
+}
+
 private struct ThreadTicketAsked: Encodable {
     let session: String?
     let open: Bool?
@@ -441,5 +467,12 @@ extension Endpoint where Response == ThreadTerminalTicket {
     /// to the one the server chooses.
     public static func threadTerminalTicket(_ id: String, session: String? = nil, open: Bool = false) throws(SailError) -> Self {
         Self(.post, Route.thread(id) + ["terminal"], action: "ticket", body: try SailJSON.encode(ThreadTicketAsked(session: session, open: open ? true : nil)))
+    }
+}
+
+extension Endpoint where Response == ThreadFilesTicket {
+    /// A ticket to thread `id`'s files: its owner's to ask, by the thread alone, while its computer runs.
+    public static func threadFilesTicket(_ id: String) -> Self {
+        Self(.post, Route.thread(id) + ["files"], action: "ticket")
     }
 }

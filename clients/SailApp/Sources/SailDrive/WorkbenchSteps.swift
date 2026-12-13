@@ -21,6 +21,11 @@ extension Driver {
         shell.thisMac
     }
 
+    /// The files the section shown shows: the open thread's in Channels, else the selected workspace tab's.
+    var filesHere: any FilesShowing {
+        shell.rail.selected == .channels ? shell.channels.pane : workbench
+    }
+
     func performWorkbench(_ step: Step) async -> (Bool, String)? {
         if let expected = step.arrangement {
             let found = await waitUntil(step.seconds ?? 5) { self.arrangementMisses(expected).isEmpty }

@@ -2,8 +2,10 @@ import AppKit
 import SailAPI
 import SailChat
 import SailControls
+import SailFiles
 import SailLook
 import SailSession
+import SailTerminalWire
 
 /// The thread a channel's list opened, in the third column of the Channels section: its header (``ThreadHeader``), its
 /// conversation (``ThreadConversation``) and the chat's own composer at its foot, as the store's ``ThreadScreen`` says them. Each is
@@ -16,13 +18,18 @@ import SailSession
 /// its tabs switch between them. Where the thread is narrower than ``besideLeast`` the pane takes the conversation's place, and
 /// its header's Back closes it. Opening Terminal gives it the keys; closing the pane, or switching it to Files, gives them to the
 /// composer where they were held in the pane or by no view, and leaves them where they were elsewhere; nothing hidden holds them.
+/// Opening Files gives the keys to their tree, or the file in front of it (kept on no view until the first ticket is answered).
 /// Terminal is in the thread's computer (``ThreadTerminal``), asked of the thread
 /// alone, made the first time it is chosen and kept while the thread stays open, so choosing it again asks nothing; it ends when
-/// another thread or none is shown, the store is replaced or no longer asks, or the pane leaves its window. Files open
-/// the computer in Sessions, whose files panel asks before unsaved text is left. Terminal and Files say the computer in their place
-/// while it is not there to open (``ComputerSaid``): none yet, or failed, why, each offering Start Computer; being made or started;
-/// and stopped, offering Start Computer, in Files and in a Terminal made before it stopped, whose reconnects wait for it to run
-/// (``ComputerWatch``). So the header's buttons open them whatever the computer, and are off, saying why, only while Sail does not
+/// another thread or none is shown, the store is replaced or no longer asks, or the pane leaves its window. Files are the
+/// computer's files (``ThreadFiles``), asked of the thread alone the first time they show on a running computer and kept while the
+/// thread stays open, so choosing them again asks nothing: the tree, and a file opened from it over the tree, edited, saved and
+/// compared there; they end when another thread or none is shown, the store is replaced, the computer is gone, or the pane leaves its
+/// window, a file's unsaved text asking first wherever a person leaves it (``askToLeave(then:otherwise:)``) and kept where nothing
+/// can ask (``letGoFiles(gone:)``): shown only to its owner, over all of the pane, until saved or discarded. Terminal and Files say
+/// the computer in their place while it is not there to open (``ComputerSaid``): none yet, or failed, why, each offering Start
+/// Computer; being made or started; and stopped, offering Start Computer, in Files (a files ticket never starts it) and in a
+/// Terminal made before it stopped, whose reconnects wait for it to run, as Files' tickets do (``ComputerWatch``). So the header's buttons open them whatever the computer, and are off, saying why, only while Sail does not
 /// ask the server, when both say the connection's word in their place. A person's choice of Terminal on a stopped computer starts
 /// it, by its ticket where no terminal is made, else by a start, and a Terminal so opened stays through the start it begins; nothing
 /// else asks a ticket or a start of a stopped computer. The keys follow one rule: a person's gesture
@@ -76,8 +83,11 @@ package final class ThreadPane: NSView {
     var store: SessionStore? {
         didSet {
             guard store !== oldValue else { return }
+            closeKeptOfAnother()
             screen = nil
             endComputer()
+            letGoFiles()
+            showKept()
         }
     }
     /// What the owner's Terminal is made with; nil, none is.
@@ -86,9 +96,12 @@ package final class ThreadPane: NSView {
     private(set) var computer: (thread: String, terminal: ThreadTerminal?)?
     /// How the Terminal a person opened on a stopped computer starts it; nil, it starts nothing.
     private var startsComputer: Starting?
-    /// Why the computer could not be opened in Sessions, said in Files' place; and the ask under way.
-    private var filesRefused: String?
-    private(set) var filesAsking: Task<Void, Never>?
+    /// The thread's Files, once asked, in its computer.
+    var files: ThreadFiles?
+    /// The Files kept past their thread with unsaved text (``letGoFiles(gone:)``).
+    var kept: KeptFiles?
+    /// The folder each workspace's tree was rooted at, by its key, while the app runs.
+    var filesRoots: [String: FileName] = [:]
     var now: @MainActor () -> Date = { Date() }
     /// Whether `window` is one the person is looking at: its key one. A test, which orders none in, says.
     var seen: @MainActor (NSWindow?) -> Bool = { $0?.isKeyWindow == true }
@@ -127,9 +140,9 @@ package final class ThreadPane: NSView {
     private var noted: WriteOutcome?
     /// The composer was made in a look before the one shown, while it was hidden.
     private var composerStale = false
-    private var screen: ThreadScreen?
-    private let mono: LabelFont
-    private let titleFont: TitleFont
+    private(set) var screen: ThreadScreen?
+    let mono: LabelFont
+    let titleFont: TitleFont
 
     init(look: Look, mono: LabelFont, titleFont: TitleFont) {
         self.look = look
@@ -186,6 +199,7 @@ package final class ThreadPane: NSView {
             if writer != nil { drafts = [:] }
             writer = person
         }
+        closeKeptOfAnother()
         if case .composing = showing { return composed() }
         if changed == .spoken, let store, case let .thread(id) = showing, store.openThread == id { return conversation.speak(store.speakingLine()) }
         draws.screens += 1
@@ -204,6 +218,7 @@ package final class ThreadPane: NSView {
         if fresh || !changed.isDisjoint(with: [.thread, .messages, .connection]) { offer(screen) }
         self.screen = screen
         showComputer()
+        showFiles()
         say(screen.head == nil ? screen.failed.map { .failed($0) } : partSaid)
         warn(screen.head == nil || !conversationShows ? nil : screen.failed)
         settleKeys()
@@ -214,6 +229,7 @@ package final class ThreadPane: NSView {
     private func open(_ id: String) {
         showing = .thread(id)
         closeSide()
+        if files?.thread != id { letGoFiles() }
         header?.removeFromSuperview()
         header = nil
         composer.text = drafts[id] ?? ""
@@ -223,12 +239,15 @@ package final class ThreadPane: NSView {
     /// No thread: the pane says to choose one, or that the one open is gone.
     func clear(gone: Bool = false) {
         guard showing != .none || gone else { return }
+        let was = showing
         showing = gone ? .gone : .none
         closeSide()
         endComputer()
+        letGoFiles(gone: gone && was != .none)
         header?.removeFromSuperview()
         header = nil
         screen = nil
+        showKept()
         conversation.show([])
         warn(nil)
         note(nil)
@@ -324,10 +343,11 @@ package final class ThreadPane: NSView {
 
     /// `part` opened beside the conversation, or the pane beside it closed (the conversation). Terminal chosen on a stopped computer
     /// whose terminal is made starts it, as a ticket would for one not made (``showComputer(pressed:)``). Terminal, on a computer a
-    /// terminal comes from, keeps the keys for it (``keepKeysForTerminal()``); anything else gives them to the composer where they were held
-    /// in the pane beside the conversation or by no view, and leaves them where they were elsewhere. Only a part the header offers
-    /// opens, and only while Sail asks the server, from its button, the menu or the pane's tabs alike.
-    private func choose(_ part: ThreadPart) {
+    /// terminal comes from, keeps the keys for it, and Files on a running computer for them (``keepKeysForPart()``); anything else
+    /// gives them to the composer where they were held in the pane beside the conversation or by no view, and leaves them where they
+    /// were elsewhere. Only a part the header offers opens, and only while Sail asks the server, from its button, the menu or the
+    /// pane's tabs alike.
+    func choose(_ part: ThreadPart) {
         guard part != self.part, part == .conversation || header.map({ $0.facts.beside.contains(part) && $0.off == nil }) == true else { return }
         let keysInSide = keysInTheSide
         (keysOwed, keysKept) = (false, false)
@@ -337,33 +357,42 @@ package final class ThreadPane: NSView {
             store?.startComputer(thread: id)
             computer?.terminal?.openOnceRunning()
         }
+        showFiles()
         say(partSaid)
         switch part {
-        case .terminal: if screen?.computer.map({ Self.keepsTerminal($0.state) }) == true { keepKeysForTerminal() }
-        case .conversation, .files: if keysInSide { _ = focusComposer() }
+        case .terminal: if screen?.computer.map({ Self.keepsTerminal($0.state) }) == true { keepKeysForPart() }
+        case .files: if screen?.computer?.state == .running { keepKeysForPart() } else if keysInSide { _ = focusComposer() }
+        case .conversation: if keysInSide { _ = focusComposer() }
         }
         markRead()
     }
 
-    /// A person asked for the Terminal in this gesture, on a computer a terminal comes from: the keys go to it where it shows, else
-    /// to no view, kept for it until it comes into sight (``ThreadTerminal/arrived()``) unless the person gives them elsewhere.
-    private func keepKeysForTerminal() {
-        guard part == .terminal, !isHiddenOrHasHiddenAncestor, let window else { return }
-        if let terminal = computer?.terminal, !terminal.isHidden { terminal.focus() } else { window.makeFirstResponder(nil) }
+    /// A person asked for the Terminal or the Files in this gesture, on a computer they come from: the keys go to the part where it
+    /// shows (the Files' tree or the file in front of it), else to no view, kept for it until it comes into sight
+    /// (``ThreadTerminal/arrived()``, ``ThreadFiles/arrived()``) unless the person gives them elsewhere.
+    private func keepKeysForPart() {
+        guard part != .conversation, !isHiddenOrHasHiddenAncestor, let window else { return }
+        if part == .terminal, let terminal = computer?.terminal, !terminal.isHidden {
+            terminal.focus()
+        } else if part == .files, let files, !files.isHidden, files.front != nil {
+            files.focus()
+        } else {
+            window.makeFirstResponder(nil)
+        }
         keysKept = !(KeyHolder.of(window.firstResponder) is NSView)
     }
 
-    /// The keys were given to no view for a terminal a gesture asked for, which has not come yet.
+    /// The keys were given to no view for the part a gesture asked for, which has not come yet.
     private var keysKept = false
 
     /// The wait for a terminal the keys were kept for ended with none coming (a start of its computer refused or not known, the
     /// computer failed or gone), as a change of the store's is drawn: the keys go to the composer while no view holds them. A view
     /// holding them ends the wait as well (looked at before the change is drawn, which may hide it); a terminal still coming (shown,
     /// its computer starting, or a start of it on its way) keeps them waiting.
-    private func settleKeys() {
+    func settleKeys() {
         guard keysKept else { return }
         if KeyHolder.of(window?.firstResponder) is NSView { return keysKept = false }
-        guard !terminalComing, !isHiddenOrHasHiddenAncestor else { return }
+        guard !terminalComing, !filesComing, !isHiddenOrHasHiddenAncestor else { return }
         keysKept = false
         _ = focusComposer()
     }
@@ -372,6 +401,13 @@ package final class ThreadPane: NSView {
     private var terminalComing: Bool {
         guard part == .terminal, let held = screen?.computer else { return false }
         return saying == nil || held.state == .starting || held.start == .underWay
+    }
+
+    /// Files are open and their tree is still to come: their first ticket asked, or their computer starting or a start of it on its
+    /// way.
+    private var filesComing: Bool {
+        guard part == .files, let held = screen?.computer else { return false }
+        return files?.asking != nil || held.state == .starting || held.start == .underWay
     }
 
     /// `part` opened beside the conversation, or closed where it is open, as its header's button and View ▸ Show Terminal and Show
@@ -396,7 +432,7 @@ package final class ThreadPane: NSView {
     private var keysInTheSide: Bool {
         guard let window else { return false }
         guard let holder = KeyHolder.of(window.firstResponder) as? NSView else { return true }
-        return [computer?.terminal, sideHeader, saying?.isThePart == true ? state : nil].compactMap(\.self).contains { holder.isDescendant(of: $0) }
+        return [computer?.terminal, files, sideHeader, saying?.isThePart == true ? state : nil].compactMap(\.self).contains { holder.isDescendant(of: $0) }
     }
 
     /// The pane beside the conversation stands in its place, not beside it: the thread is narrower than ``besideLeast``.
@@ -459,19 +495,24 @@ package final class ThreadPane: NSView {
         placeSide()
         if inPlace, held {
             keysOwed = true
-            if part == .terminal { computer?.terminal?.focus() }
+            if part == .terminal { computer?.terminal?.focus() } else if part == .files { files?.focus() }
         } else if !inPlace, keysOwed {
             keysOwed = false
             let holder = window.flatMap { KeyHolder.of($0.firstResponder) as? NSView }
-            if holder == nil || given.map({ holder?.isDescendant(of: $0) == true }) == true { _ = focusComposer() }
+            if holder == nil || given.map({ holder?.isDescendant(of: $0) == true }) == true || files.map({ holder?.isDescendant(of: $0) == true }) == true { _ = focusComposer() }
         }
         markRead()
     }
 
-    /// What the part chosen says in its place: nothing for the conversation, or for Terminal in a computer running, starting once
-    /// Terminal was made in it, or stopped while the Terminal a person opened on it starts it; Files, that they open in Sessions
-    /// while it runs; else its computer, as its owner is told it; and that there is none, with nothing offered, where nothing can be
+    /// What the part chosen says in its place: nothing for the conversation, or for Terminal and Files in a computer running (which
+    /// say their own connecting or refusal), for Terminal starting once it was made in it, or stopped while the Terminal a person
+    /// opened on it starts it; else its computer, as its owner is told it; and that there is none, with nothing offered, where nothing can be
     /// asked of it; and the connection's word in place of any of that while Sail no longer asks the server.
+    /// Something is said in the part's place: what is open beside the conversation does not show.
+    var partIsSaid: Bool {
+        partSaid != nil
+    }
+
     private var partSaid: Said? {
         guard part != .conversation else { return nil }
         guard let store, store.asks else { return .notConnected(store.flatMap { ChannelConnection($0.connection).said }, in: part) }
@@ -479,7 +520,7 @@ package final class ThreadPane: NSView {
         switch held.state {
         case .none: return .computer(.none(start: held.start), in: part)
         case .starting: return part == .terminal && computer?.thread == screen?.id && computer?.terminal != nil ? nil : .computer(.starting, in: part)
-        case .running: return part == .files ? .filesInSessions(refused: filesRefused) : nil
+        case .running: return nil
         case .stopped: return part == .terminal && startsComputer != nil && computer?.terminal != nil ? nil : .computer(.stopped(start: held.start), in: part)
         case let .failed(reason): return .computer(.failed(reason: reason, start: held.start), in: part)
         }
@@ -543,14 +584,82 @@ package final class ThreadPane: NSView {
         }
     }
 
+    /// The thread's Files let go as their thread goes from sight (the store let go, the thread gone, its computer gone or in a state
+    /// not known): ended, unless their file holds unsaved text, which is never lost unasked. Then they are kept (``KeptFiles``):
+    /// whose (the person who opened them, by their sign-in), of which thread, why, and the computer as it stood, their connection
+    /// ended and their file saying in its line why it cannot be saved now. Kept, they are shown only to their owner, signed in now,
+    /// over all of the pane (``showKept()``), and closed unseen as soon as another person is signed in; a store let go for the same
+    /// person's sign-in has the owner's thread opened again once, and the file follows it only if its computer is the one it was
+    /// kept from; a thread or computer gone, or changed meanwhile, is never followed again. A close, a sign-out and a quit ask
+    /// first, Discard or Cancel, naming that it cannot be saved.
+    func letGoFiles(gone: Bool = false) {
+        guard let files, files.unsavedFile != nil, let owner = files.tickets?.handle else { return endFiles() }
+        let why: KeptFiles.Why = gone ? .gone : store == nil || store?.connection == .signedOut || store?.asks != true ? .signedOut : .notConnected
+        if var held = kept {
+            if why == .gone { held.why = .gone }
+            kept = held
+        } else {
+            kept = KeptFiles(owner: owner, thread: files.thread, why: why, since: store?.thread.flatMap { $0.id == files.thread ? $0.computer.since : nil })
+        }
+        files.keep(kept?.words ?? ThreadWords.keptGone)
+        showKept()
+    }
+
+    /// The kept Files closed with their text.
+    func closeKept() {
+        kept = nil
+        endFiles()
+    }
+
+    /// The kept Files closed unseen when another person than their owner is signed in now.
+    func closeKeptOfAnother() {
+        guard let kept, let now = machine?.signedIn()?.handle, now != kept.owner else { return }
+        closeKept()
+    }
+
+    /// The kept file over all of the pane, in front of the part and anything said (which ``shows(_:)`` hides), while its owner is
+    /// signed in now; hidden while no one is or the one signed in is not known to be its owner.
+    func showKept() {
+        shows(saying)
+    }
+
+    /// The kept file placed as ``showKept()`` says. Shown, it takes keys left in a view it hides.
+    private func placeKept() {
+        guard let files, kept != nil else { return }
+        let shown = keptShows
+        if files.isHidden == shown { files.isHidden = !shown }
+        if shown {
+            if subviews.last !== files { addSubview(files, positioned: .above, relativeTo: nil) }
+            let holder = window.flatMap { KeyHolder.of($0.firstResponder) as? NSView }
+            if holder == nil || holder?.isHiddenOrHasHiddenAncestor == true || holder?.isDescendant(of: files) == false && holder?.isDescendant(of: self) == true { files.focus() }
+        }
+        needsLayout = true
+    }
+
+    /// The kept file stands over all of the pane: kept, and its owner is the one signed in now.
+    var keptShows: Bool {
+        guard let kept, files != nil else { return false }
+        return machine?.signedIn()?.handle == kept.owner
+    }
+
+    /// The kept thread to open again, once, for its owner signed in again: only Files kept because the store was let go.
+    func keptToReopen() -> String? {
+        guard let held = kept, held.why == .signedOut, !held.reopened, keptShows else { return nil }
+        kept?.reopened = true
+        return held.thread
+    }
+
     /// The Mac woke or reaches its network again: the thread's terminal tries at once.
     func reached() {
         computer?.terminal?.reached()
+        files?.reached()
     }
 
     /// The person signed in again: the thread's terminal, ended for want of their sign-in, attaches
     /// again.
     func signedInAgain() {
+        closeKeptOfAnother()
+        showKept()
         computer?.terminal?.signedInAgain()
     }
 
@@ -565,38 +674,14 @@ package final class ThreadPane: NSView {
 
     /// Start Computer, and Try Again after a failure: the open thread's computer made or started; pressed in Terminal, a gesture for
     /// it, which keeps the keys for the terminal that comes.
-    @objc private func startComputer() {
+    @objc func startComputer() {
         guard case let .thread(id) = showing else { return }
-        keepKeysForTerminal()
+        keepKeysForPart()
         store?.startComputer(thread: id)
     }
 
-    /// Open in Sessions: the thread asked, as the person signed in now, which workspace its computer is, which Sessions opens;
-    /// once at a time, and nothing once another thread, part or person is in front.
-    @objc private func openInSessions() {
-        guard filesAsking == nil, let id = screen?.id, let machine, let reached = machine.signedIn() else { return }
-        filesAsking = Task { [weak self] in
-            let answer: Result<ThreadComputer, SailError>
-            do throws(SailError) {
-                answer = .success(try await reached.client.send(.threadComputer(id)))
-            } catch {
-                answer = .failure(error)
-            }
-            guard let self else { return }
-            filesAsking = nil
-            guard screen?.id == id, part == .files, store?.asks == true, machine.signedIn()?.handle == reached.handle else { return }
-            switch answer {
-            case let .success(computer):
-                filesRefused = nil
-                machine.openInSessions(computer.project, computer.workspace)
-            case let .failure(error): filesRefused = ChatWords.refusal(error) ?? error.description
-            }
-            say(partSaid)
-        }
-    }
-
     /// `view` laid where the conversation is, in the pane's direction.
-    private func place(_ view: NSView) {
+    func place(_ view: NSView) {
         view.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         view.frame = partFrame
         addSubview(view)
@@ -604,9 +689,6 @@ package final class ThreadPane: NSView {
 
     /// The thread's Terminal ended and let go: nothing it made is asked again.
     private func endComputer() {
-        filesAsking?.cancel()
-        filesAsking = nil
-        filesRefused = nil
         startsComputer = nil
         guard let made = computer else { return }
         computer = nil
@@ -616,7 +698,10 @@ package final class ThreadPane: NSView {
 
     override package func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { endComputer() }
+        if window == nil {
+            endComputer()
+            endFiles()
+        }
     }
 
     /// What the conversation says, line by line: a message's words, the person's own while it is sent or after it was not, the
@@ -681,6 +766,7 @@ package final class ThreadPane: NSView {
         if let sent { store?.attend(sent) }
         closeSide()
         endComputer()
+        endFiles()
         screen = nil
         warn(nil)
         note(nil)
@@ -750,13 +836,12 @@ package final class ThreadPane: NSView {
         case choose, gone, noComputer
         case notConnected(String?, in: ThreadPart)
         case computer(ComputerSaid, in: ThreadPart)
-        case filesInSessions(refused: String?)
         case failed(SailError)
 
         /// It is said by the part open beside the conversation, in the pane's place, not in the conversation's.
         var isThePart: Bool {
             switch self {
-            case .noComputer, .notConnected, .computer, .filesInSessions: true
+            case .noComputer, .notConnected, .computer: true
             case .choose, .gone, .failed: false
             }
         }
@@ -779,9 +864,6 @@ package final class ThreadPane: NSView {
         case .gone?: (.chat, ThreadWords.gone, "", nil)
         case .noComputer?: (.terminal, ThreadWords.noComputer, ThreadWords.noComputerBody, nil)
         case let .notConnected(word, part)?: (part == .files ? .folder : .terminal, ThreadWords.notConnected(part, word), "", nil)
-        case let .filesInSessions(refused)?:
-            (.folder, ThreadWords.filesInSessions, refused ?? ThreadWords.filesInSessionsBody,
-             SailButton(ThreadWords.openInSessions, kind: .secondary, look: look, target: self, action: #selector(openInSessions)))
         case let .failed(error)?:
             (.cloudOff, ThreadWords.unread, error.description, error.mayTryAgain ? SailButton("Try Again", kind: .secondary, look: look, target: self, action: #selector(tryAgain)) : nil)
         }
@@ -800,13 +882,16 @@ package final class ThreadPane: NSView {
     /// The conversation shown, unless the pane says something in its place or the pane beside it took its place; the composer with
     /// it while there is a thread to write in; the title while a new thread is written.
     private func shows(_ what: Said?) {
-        let thread = what?.isThePart ?? true
+        let thread = (what?.isThePart ?? true) && !keptShows
         conversation.isHidden = !thread || !conversationShows
+        state?.isHidden = keptShows
+        header?.isHidden = keptShows
         let hidden = !thread || showing == .none || showing == .gone || !conversationShows
         if !hidden, composerStale { remakeComposer() }
         composer.isHidden = hidden
-        title.isHidden = !isComposing
+        title.isHidden = !isComposing || keptShows
         needsLayout = true
+        placeKept()
     }
 
     /// The banner over the rows saying why the thread's read failed, made again only when that changes.
@@ -868,6 +953,7 @@ package final class ThreadPane: NSView {
     private func relook() {
         conversation.look = look
         computer?.terminal?.look = look
+        files?.look = look
         title.look = look
         header?.look = look
         sideHeader?.look = look
@@ -895,7 +981,7 @@ package final class ThreadPane: NSView {
 
     override package var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
         didSet {
-            for view: NSView in [conversation, composer, title, header, sideHeader, state, banner, taskNote, computer?.terminal].compactMap(\.self) {
+            for view: NSView in [conversation, composer, title, header, sideHeader, state, banner, taskNote, computer?.terminal, files].compactMap(\.self) {
                 view.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             }
             needsLayout = true
@@ -923,6 +1009,7 @@ package final class ThreadPane: NSView {
         }
         if conversation.frame != body { conversation.frame = body }
         if let terminal = computer?.terminal, terminal.frame != partFrame { terminal.frame = partFrame }
+        if let files, files.frame != (keptShows ? bounds : partFrame) { files.frame = keptShows ? bounds : partFrame }
         guard let state else { return }
         ChannelsView.centre(state, in: saying?.isThePart == true ? partFrame : NSRect(x: start, y: top, width: width, height: max(0, height - top - composerHeight)))
     }

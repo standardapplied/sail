@@ -299,6 +299,12 @@ actor GoldenDesk: Transport {
         if request.method == .post, request.path.hasSuffix("/terminal:ticket"), let door = Self.door {
             return HTTPResponse(status: 201, headers: [:], body: Self.encoded(Self.threadTicket(request, at: door)))
         }
+        if request.method == .post, request.path.hasSuffix("/files:ticket"), let door = Self.door {
+            let ticket = door.issue(for: .files(project: Self.threadPlace.project, workspace: Self.threadPlace.workspace))
+            return HTTPResponse(
+                status: 201, headers: [:], body: Self.encoded(ThreadFilesTicket(ticket: ticket.ticket, address: ticket.address, expiresAt: ticket.expiresAt, place: Self.threadPlace))
+            )
+        }
         guard let found = answers[request.route] ?? answers[Self.withoutSignIns(request.route)] ?? request.route.removingPercentEncoding.flatMap({ answers[$0] }) else {
             throw .unreachable("no golden answers \(request.route)")
         }

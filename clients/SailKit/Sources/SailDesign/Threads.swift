@@ -35,7 +35,7 @@ public enum ThreadWords {
     /// A thread's Terminal and Files while its computer is being made or started.
     public static let startingComputer = "Starting this thread’s computer", startingComputerBody = "Terminal and Files open once it runs."
     /// A thread's Files while its computer is stopped, and its Terminal made before it stopped: a Terminal a person opens starts it.
-    public static let computerStopped = "This thread’s computer is stopped", computerStoppedBody = "Start it to open its Files in Sessions."
+    public static let computerStopped = "This thread’s computer is stopped", computerStoppedBody = "Start it to open its Files."
     public static let computerStoppedTerminalBody = "Start it to reconnect its Terminal."
     /// A thread's Terminal and Files when its computer's last make or start failed, said over why, to its owner.
     public static let couldNotStart = "Couldn’t start"
@@ -51,9 +51,15 @@ public enum ThreadWords {
     public static let status = "Status"
     /// The pane beside the conversation: its close, and its way back where it took the conversation's place.
     public static let close = "Close", backToConversation = "Back to the conversation"
-    /// A thread's Files while they open in Sessions alone.
-    public static let filesInSessions = "Files are in Sessions", openInSessions = "Open in Sessions"
-    public static let filesInSessionsBody = "Open this thread’s computer in Sessions: its Files are on the bar there."
+    /// A thread's Files whose first ticket was refused or could not be asked, over why.
+    public static let filesRefused = "Sail can’t open this thread’s files"
+    /// Why a thread's file with unsaved text cannot be saved now, while it is kept past its thread, in its line.
+    public static let keptSignedOut = "Signed out. Your changes are kept here until you sign in again."
+    public static let keptNotConnected = "Not connected to this thread’s computer. Your changes are kept here."
+    public static let keptGone = "This thread or its computer is gone. Your changes are kept here: copy them before you close the file."
+    public static let keptChanged = "This thread’s computer changed while you were away. Your changes are kept here: copy them before you close the file."
+    /// What a file over a thread's tree offers, putting it behind the tree with its text kept.
+    public static let showFiles = "Show Files"
     /// A new thread's row in its channel's list while the server has not answered, or did not take it.
     public static let starting = "Starting", notStarted = "Not started"
     /// What such a row offers: to ask again for one that may be started, to let go of one that was not.

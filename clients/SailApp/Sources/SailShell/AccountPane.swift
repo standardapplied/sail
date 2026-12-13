@@ -57,6 +57,8 @@ public final class AccountPane: NSView {
     var onPreference: @MainActor (FormPreference) -> Void = { _ in }
     /// Told who signed out with Sign Out here, gone for good rather than their sign-in ending.
     var onSignedOut: @MainActor (SignedIn) -> Void = { _ in }
+    /// What runs before its Sign Out signs out, given the sign-out to go on with: the app's asks about unsaved text.
+    var beforeSignOut: @MainActor (_ signOut: @escaping @MainActor () -> Void) -> Void = { $0() }
     /// The rows whose removal is under way, by id: each takes no second Remove meanwhile.
     package private(set) var removing: Set<String> = []
     /// Makes a key just stored the one new sessions take where the server did not, and New Session
@@ -301,10 +303,10 @@ public final class AccountPane: NSView {
 
     // MARK: Acting
 
-    /// Signs out at once, asking nothing: what the sign-in opened on the runner lives on there,
-    /// for the same person's next sign-in.
+    /// Signs out once ``beforeSignOut`` lets it (an unsaved file asks first), asking nothing else:
+    /// what the sign-in opened on the runner lives on there, for the same person's next sign-in.
     @objc public func signOutHere(_: Any?) {
-        signOutRefusal()
+        beforeSignOut { [weak self] in _ = self?.signOutRefusal() }
     }
 
     /// Signs out as ``signOutHere(_:)`` does; the lines the refusal says when the vault would not

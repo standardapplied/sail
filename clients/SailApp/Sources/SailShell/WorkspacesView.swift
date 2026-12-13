@@ -17,7 +17,7 @@ import SailWorkbench
 /// on every refresh; choosing one of them shows its project's page with its row chosen.
 @MainActor
 public final class WorkspacesView: NSView {
-    static let narrow = 720.0, cardWidth = 440.0
+    package static let narrow = 720.0, cardWidth = 440.0
     /// Below the window's own size priority: a width the section would like never holds the window
     /// wider than the person made it (a 750 here held the card at 472 pt, not the least 416).
     static let yields = NSLayoutConstraint.Priority.defaultLow

@@ -667,6 +667,12 @@ final class FilesPanel: NSView {
         }
     }
 
+    /// Its workspace is told running again: a connection that ended as it stopped begins anew, and
+    /// one waiting to try again tries now.
+    func resume() {
+        if case .stopped = phase { session?.reconnectNow() } else { reconnect() }
+    }
+
     private func act(_ action: FilesLine.Action) {
         switch action {
         case .tryAgain:
@@ -1682,5 +1688,19 @@ extension Frame {
     /// A listing's last frame.
     var isWholeListing: Bool {
         if case let .filesListing(listing) = self { !listing.more } else { false }
+    }
+}
+
+/// A files panel the gallery draws, which it cannot make itself.
+@MainActor
+package enum ListedFiles {
+    /// A panel of `workspace` connected and listing `entries` at its root, as its connection would: the tree the gallery draws, which
+    /// asks nothing.
+    package static func panel(_ entries: [FileEntry], workspace: String, look: Look, mono: LabelFont, titleFont: TitleFont) -> NSView {
+        let panel = FilesPanel(project: "harbor", workspace: workspace, tickets: nil, look: look, mono: mono, titleFont: titleFont)
+        panel.heard(.phase(.connected))
+        panel.heard(.admitted)
+        panel.heard(.frame(.filesListing(FileListing(id: 1, version: "v1", entries: entries, more: false, truncated: false))))
+        return panel
     }
 }

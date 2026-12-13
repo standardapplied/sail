@@ -56,7 +56,7 @@ import Testing
         let shell = try WorkbenchLookTests.shell(.light)
         shell.shown = { _ in true }
         shell.channels.isHidden = false
-        let (bench, _, _, _) = try await ThreadComputerTests.opened(width: ThreadComputerTests.wide, view: shell.channels)
+        let (bench, _, _) = try await ThreadComputerTests.opened(width: ThreadComputerTests.wide, view: shell.channels)
         let pane = bench.view.pane, menu = shell.menu()
         let terminal = try Self.item("Show Terminal", in: menu), files = try Self.item("Show Files", in: menu)
         #expect(shell.validateMenuItem(terminal) && terminal.keyEquivalent == "t" && terminal.keyEquivalentModifierMask == [.command, .option])

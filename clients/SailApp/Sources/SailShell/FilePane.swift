@@ -33,9 +33,11 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     /// The conflict sheet: the workspace's bytes it shows beside the pane's text, nil for a deleted
     /// file; `again` when Keep Mine met a file newer than the one the last sheet showed.
     var onCompare: @MainActor (_ theirs: OpenFile.Theirs?, _ again: Bool) -> Void = { _, _ in }
-    /// Show Terminal, where the pane covers the terminals in a narrow tab: they come forward.
-    var onShowTerminal: @MainActor () -> Void = {}
-    /// Whether it covers the terminals (a tab too narrow for both): Show Terminal is in its title.
+    /// Show Terminal, where the pane covers the terminals in a narrow tab, or Show Files, where it covers a thread's tree: what it
+    /// covers comes forward.
+    var onShowBehind: @MainActor () -> Void = {}
+    /// Whether it covers what stands behind it (a tab too narrow for both, a thread's tree): the button that brings that forward is
+    /// in its title.
     var covering = false {
         didSet { if covering != oldValue { header.covering = covering } }
     }
@@ -115,13 +117,14 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     private var applying = false
     var clock: @MainActor () -> Double = { CACurrentMediaTime() }
 
-    init(path: FileName, entry: FileEntry, workspace: String, look: Look, mono: LabelFont, titles: TitleFont) {
+    /// `behind` is what the button of a covering pane says, bringing forward what it covers.
+    init(path: FileName, entry: FileEntry, workspace: String, look: Look, mono: LabelFont, titles: TitleFont, behind: String = FileHeader.showTerminal) {
         file = OpenFile(path: path, entry: entry)
         self.workspace = workspace
         self.look = look
         self.mono = mono
         editor = PaneTextView(usingTextLayoutManager: true)
-        header = FileHeader(look: look)
+        header = FileHeader(look: look, behind: behind)
         compare = SailButton("Compare", kind: .quiet, size: .small, look: look, target: nil, action: nil)
         discard = SailButton("Discard Mine", kind: .quiet, size: .small, look: look, target: nil, action: nil)
         copyPath = SailButton("Copy Path", kind: .secondary, size: .small, look: look, target: nil, action: nil)
@@ -155,8 +158,8 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     private func build() {
         editor.userInterfaceLayoutDirection = .leftToRight
         title()
-        header.showTerminal.target = self
-        header.showTerminal.action = #selector(showTerminalPressed)
+        header.showBehind.target = self
+        header.showBehind.action = #selector(showBehindPressed)
         header.close.target = self
         header.close.action = #selector(closePressed)
         header.mode.onChoose = { [weak self] mode in
@@ -281,6 +284,22 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
 
     func admitted() {
         act { $0.admitted() }
+    }
+
+    /// Its edits forgotten (they are its own undo's, not the window's), so nothing typed in it can be undone, redone or named in
+    /// Edit ▸ Undo once it is gone.
+    func forgetUndo() {
+        editor.undoManager?.removeAllActions()
+    }
+
+    /// Why its text cannot be saved now (signed out, its thread gone), said in its line and by the close question, which then
+    /// offers Discard or Cancel; nil, it can be again.
+    private(set) var unsaveable: String?
+
+    func cannotSave(_ why: String?) {
+        unsaveable = why
+        said = why.map { ($0, false) }
+        show()
     }
 
     /// The connection ended: the host lets go of an upload with it, and a close question's Save
@@ -436,6 +455,16 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     func askToLeave(then leave: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void = {}) {
         guard unsaved, let window else { return leave() }
         let alert = NSAlert()
+        if let unsaveable {
+            alert.messageText = "Discard the changes to \(file.name)?"
+            alert.informativeText = "They cannot be saved now. \(unsaveable)"
+            alert.addButton(withTitle: "Discard")
+            alert.addButton(withTitle: "Cancel")
+            alert.buttons[0].keyEquivalent = ""
+            return alert.beginSheetModal(for: window) { answer in
+                MainActor.assumeIsolated { answer == .alertFirstButtonReturn ? leave() : otherwise() }
+            }
+        }
         alert.messageText = "Save the changes to \(file.name)?"
         alert.informativeText = "If you don't, what you typed is lost."
         alert.addButton(withTitle: "Save")
@@ -474,13 +503,14 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     /// The file closed on the workspace and the pane told gone: `replaced` when another file takes
     /// its place at once.
     func finishClosing(replaced: Bool = false) {
+        forgetUndo()
         image.clear()
         send(frames(file.close().asks))
         onClose(replaced)
     }
 
-    @objc private func showTerminalPressed() {
-        onShowTerminal()
+    @objc private func showBehindPressed() {
+        onShowBehind()
     }
 
     @objc private func comparePressed() {
@@ -1024,7 +1054,7 @@ package final class FileHeader: NSView {
     let unsavedMark = StateMark()
     let status = NSTextField(labelWithString: "")
     let close: SailButton
-    let showTerminal: SailButton
+    let showBehind: SailButton
     package let mode: Segments<MarkdownMode>
 
     package var look: Look {
@@ -1054,9 +1084,9 @@ package final class FileHeader: NSView {
         set { if status.stringValue != newValue { status.stringValue = newValue } }
     }
 
-    var covering = false {
+    package var covering = false {
         didSet {
-            showTerminal.isHidden = !covering
+            showBehind.isHidden = !covering
             needsLayout = true
         }
     }
@@ -1070,10 +1100,13 @@ package final class FileHeader: NSView {
         }
     }
 
-    package init(look: Look) {
+    /// What the button of a covering pane says in a workspace's tab, bringing its terminals forward.
+    package static let showTerminal = "Show Terminal"
+
+    package init(look: Look, behind: String = FileHeader.showTerminal) {
         self.look = look
         close = SailButton(icon: .close, label: "Close", size: .small, look: look, target: nil, action: nil)
-        showTerminal = SailButton("Show Terminal", kind: .quiet, size: .small, look: look, target: nil, action: nil)
+        showBehind = SailButton(behind, kind: .quiet, size: .small, look: look, target: nil, action: nil)
         mode = Segments(MarkdownMode.allCases, chosen: .preview, height: ButtonSize.small.height, voice: "View", look: look, said: \.said)
         super.init(frame: .zero)
         wantsLayer = true
@@ -1082,9 +1115,9 @@ package final class FileHeader: NSView {
         unsavedMark.isHidden = true
         unsavedMark.setAccessibilityElement(true)
         unsavedMark.setAccessibilityLabel("Unsaved")
-        showTerminal.isHidden = true
+        showBehind.isHidden = true
         mode.isHidden = true
-        for view in [folder, name, unsavedMark, status, mode, showTerminal, close] as [NSView] { addSubview(view) }
+        for view in [folder, name, unsavedMark, status, mode, showBehind, close] as [NSView] { addSubview(view) }
         paint()
     }
 
@@ -1111,7 +1144,7 @@ package final class FileHeader: NSView {
         name.textColor = NSColor(look.text)
         status.textColor = NSColor(look.textTertiary)
         unsavedMark.paint = .unsaved(look)
-        for button in [close, showTerminal] { button.look = look }
+        for button in [close, showBehind] { button.look = look }
         mode.look = look
         for label in [folder, name, status] { label.font = .interface(.label) }
         needsLayout = true
@@ -1130,10 +1163,10 @@ package final class FileHeader: NSView {
         }
         close.frame = close.frame(forAlignmentRect: centred(close.intrinsicContentSize, at: width - Double(close.intrinsicContentSize.width)))
         var end = Double(close.alignmentRect(forFrame: close.frame).minX)
-        if !showTerminal.isHidden {
-            let size = showTerminal.intrinsicContentSize
-            showTerminal.frame = showTerminal.frame(forAlignmentRect: centred(size, at: end - Look.Space.s - Double(size.width)))
-            end = Double(showTerminal.alignmentRect(forFrame: showTerminal.frame).minX)
+        if !showBehind.isHidden {
+            let size = showBehind.intrinsicContentSize
+            showBehind.frame = showBehind.frame(forAlignmentRect: centred(size, at: end - Look.Space.s - Double(size.width)))
+            end = Double(showBehind.alignmentRect(forFrame: showBehind.frame).minX)
         }
         if !mode.isHidden {
             let size = mode.fittingSize
@@ -1287,6 +1320,12 @@ final class LineNumbers: NSRulerView {
 @MainActor
 final class PaneTextView: NSTextView {
     var onKeys: @MainActor () -> Void = {}
+    /// Its own undo, not the window's: a file's edits are undone only in its pane, and go with it.
+    private let ownUndo = UndoManager()
+
+    override var undoManager: UndoManager? {
+        ownUndo
+    }
 
     /// Its ground, and over it the band of the line a ⌘-click went to.
     override func drawBackground(in rect: NSRect) {

@@ -91,7 +91,7 @@ extension WorkbenchView {
             return
         }
         pane.covering = give == 0
-        pane.onShowTerminal = { [weak self, weak view] in
+        pane.onShowBehind = { [weak self, weak view] in
             guard let self, let view, let tab = self.model.selectedTab else { return }
             self.keysToTerminal(tab.focused, in: view)
         }
@@ -222,8 +222,7 @@ package struct FilePaneShown {
 
 extension WorkbenchView {
     package var filePaneShown: FilePaneShown? {
-        guard let stage = model.selectedTab.flatMap({ tabViews[$0.id]?.stage }), let pane = stage.pane else { return nil }
-        return FilePaneShown(view: pane, editor: pane.editor, text: pane.editor.string, clean: !pane.unsaved, editable: pane.editor.isEditable, note: pane.noteWords, sentence: pane.sentenceWords, facts: pane.factsWords, image: pane.image, sliding: stage.slide != nil, readTheirs: { [weak pane] in pane?.theirs?.text })
+        model.selectedTab.flatMap { tabViews[$0.id]?.stage.paneShown }
     }
 
     /// The line a ⌘-click took the selected tab's file pane to, and the line its caret is on: asked
@@ -235,22 +234,17 @@ extension WorkbenchView {
 
     /// Opens `path` from the selected tab's tree into its file pane, as ⏎ on its row does.
     package func openFile(at path: String) -> Bool {
-        guard let panel = model.selectedTab.flatMap({ tabViews[$0.id]?.stage.panel }) else { return false }
-        return panel.openFile(FileName(path))
+        model.selectedTab.flatMap { tabViews[$0.id]?.stage.openFile(at: path) } ?? false
     }
 
     /// The file pane's ×, as pressed: an unsaved pane asks first.
     package func closeFile() -> Bool {
-        guard let pane = model.selectedTab.flatMap({ tabViews[$0.id]?.stage.pane }) else { return false }
-        pane.closePressed()
-        return true
+        model.selectedTab.flatMap { tabViews[$0.id]?.stage.closeFile() } ?? false
     }
 
     /// ⌘S in the selected tab's file pane.
     package func saveFile() -> Bool {
-        guard let pane = model.selectedTab.flatMap({ tabViews[$0.id]?.stage.pane }) else { return false }
-        pane.saveDocument(nil)
-        return true
+        model.selectedTab.flatMap { tabViews[$0.id]?.stage.saveFile() } ?? false
     }
 
     /// The selected tab's terminal pane focused, and its file pane: what the look check watches.

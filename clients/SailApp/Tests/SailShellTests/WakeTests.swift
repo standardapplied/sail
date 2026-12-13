@@ -170,7 +170,7 @@ final class WakingVault: TokenVault, Sendable {
         let machine = try #require(shell.channels.pane.machine), watch = ComputerWatch(current: { false })
         try await Self.running(watch, on: desk)
         let tickets = ThreadTickets(
-            thread: Self.thread, handle: "uday", first: TerminalTicket(ticket: "tkt", address: "127.0.0.1:1", expiresAt: Date()), watch: watch,
+            thread: Self.thread, handle: "uday", first: TerminalTicket(ticket: "tkt", address: "127.0.0.1:1", expiresAt: Date()), files: false, watch: watch,
             current: machine.signedIn
         )
         _ = try await tickets.ticket(for: .attach(session: "s1"))

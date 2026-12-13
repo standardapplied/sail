@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000037/files:ticket"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "workspace_stopped",
+        "field_errors": [],
+        "message": "This thread's computer is stopped: start it to open its files."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

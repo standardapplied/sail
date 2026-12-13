@@ -6459,6 +6459,7 @@ whose thread carries `activity` (`channel-threads`, `thread-created`, `thread-pa
 | `GET /v1/threads/{t}` | one thread as the caller sees it, with their `last_read_seq`, its open `turn` (with `words` and `next_index` while this server holds them) and `Seq` header |
 | `POST /v1/threads/{t}/computer:start` | the owner's: `202 {thread_id, computer}` when the thread's computer is begun (made or started off the request, as the owner), `200` writing nothing when it is starting or running; refusals in `ComputerStarts` and `ComputerRefusal`'s words; no body or query |
 | `GET /v1/threads/{t}/computer` | the owner's: `{kind, state, template_version?, since?, project, workspace, reason?}`, `reason` only while `failed`; `409` while it has none or one running or stopped is no longer theirs |
+| `POST /v1/threads/{t}/files:ticket` | the owner's (`ThreadComputers.files`, gate `TERMINAL`): `201 {ticket, address, expires_at, place: {project, workspace}}` with `Seq`, the terminal door's files ticket for the thread's computer while it runs; refused, never starting it: `404` unseen, `403` anyone else (an admin too), `409` none or gone, `404 terminal_not_offered`, `403 read_only_credential`, `409` starting or failed, `409 workspace_stopped` stopped; no body or query |
 | `GET /v1/threads/{t}/messages?before_seq=&limit=` | a page, newest first, and the caller's `last_read_seq` of the thread: the value `GET /v1/threads/{t}` answers, the channel's read counted in, read in the page's snapshot with its `Seq` |
 | `POST /v1/threads/{t}/messages` `{client_id, text, when, mentions?}` | `201` the message, with `channel: {id, unread}`: the caller's channel once the post has read the thread for them; an agent mentioned by someone who may add it joins in the same transaction (anyone else's mention of an agent is stored and joins nothing); a newly created message with `when: "now"` from someone who may direct stops an open turn (from anyone else it stores normally and interrupts nothing); only a message of someone who directs the agent is ever handed to it |
 | `POST /v1/threads/{t}/messages/{m}:answer` `{client_id, decision, message?, answers?}` | `201` the `answer` message, with `channel: {id, unread}` as a post's answer (or `200` for a retried `client_id` with the same body); only the thread's owner may answer (`403`), and the reply goes through the chat engine's own parser and delivery path (`422` for bad shape or unsupported decision, `409` once answered, withdrawn or no longer waited for) |
@@ -6557,7 +6558,15 @@ in production), serialized per thread by a lock object in `TurnRunner.threadLock
 thread's computer, a workspace of the owner's, never another person's.
 A thread's terminal ticket (`ThreadComputers.terminal`) attaches only to a live shell its owner
 opened in the computer, chosen or named; an agent's pty session is never handed out; a stopped
-computer is started first, as the owner's `computer:start` starts it. `TurnRunner.ensureSession`
+computer is started first, as the owner's `computer:start` starts it. A thread's files ticket (`ThreadComputers.files`) is the
+door's FILES ticket for the same computer, decided at the host as every files ticket is (the workspace's sole owner), and
+starts nothing: a computer not running is refused in words. In the Mac app a thread's tickets are `ThreadTickets` (SailKit
+`SailTerminal`), asked by the thread alone and, after the first, only once `ComputerWatch` holds the computer running; the
+thread's Files (`ThreadFiles`) hold the same `FilesStage` a workspace tab holds, the thread's pane its host. A thread's file with
+unsaved text outlives the store's replacement and its thread's absence (`ThreadPane.letGoFiles`, `KeptFiles`): kept for the
+sign-in handle that opened it, shown only while that person is signed in, closed unseen when another signs in, and followed
+again only for that person and only from the same computer (its `since`). Quitting and signing out ask about every unsaved
+file pane through `ShellApp.askAboutUnsaved`. `TurnRunner.ensureSession`
 asks `TurnRunner.computerOf` for the computer the turn runs in: a thread bound before V5 shares its
 owner's workspace while `ThreadWorkspaces.holder` says it is still theirs (whole or being made, not a
 spec's; one that fails leaves an open conversation as it is and notes why); once it is gone it is

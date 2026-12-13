@@ -43,7 +43,7 @@ final class TurnWireGoldens {
    * A terminal door whose host lists the owner's one shell in the thread's computer and answers
    * every ticket with one ticket, as the API answers it at a fixed address.
    */
-  private static SailApiServer.PrivateNetwork door() {
+  static SailApiServer.PrivateNetwork door() {
     var host =
         new TerminalTickets.Host() {
           @Override
@@ -169,6 +169,20 @@ final class TurnWireGoldens {
             "/v1/threads/" + threadId + "/terminal:ticket",
             sam,
             Map.of());
+        recorder.record(
+            http::send,
+            "thread-files-ticket",
+            "POST",
+            "/v1/threads/" + threadId + "/files:ticket",
+            sam,
+            null);
+        recorder.record(
+            http::send,
+            "refusal-thread-files-not-owner",
+            "POST",
+            "/v1/threads/" + threadId + "/files:ticket",
+            tom,
+            null);
 
         recorder.record(
             http::send,

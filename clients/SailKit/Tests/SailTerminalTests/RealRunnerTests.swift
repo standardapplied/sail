@@ -48,6 +48,45 @@ struct RealRunnerTests {
         session.close()
     }
 
+    /// V5c: a channel named for the project, a thread of the token's person in it, its own computer started (`computer:start`, a
+    /// clone of the project's template, which the workspace made before proves is built) and read until it runs; then one
+    /// `files:ticket`, by the thread alone, opens a files connection through the thread's tickets that lists the workspace's folder,
+    /// and the other person, who is no member of the channel, is told the thread is not found.
+    @Test(.enabled(if: RealRunner.project != nil && RealRunner.workspace != nil))
+    func aThreadsFilesTicketListsItsOwnComputersWorkspace() async throws {
+        let runner = try RealRunner(), project = try #require(RealRunner.project), run = UUID().uuidString.prefix(8).lowercased()
+        let channel = try await runner.client.send(try .createChannel(project, clientID: ClientID(rawValue: "e2e-files-\(run)")))
+        let thread = try await runner.client.send(try .startThread(channel: channel.id, clientID: ClientID(rawValue: "e2e-files-\(run)"), text: "Files, please."))
+        _ = try await runner.client.send(.startComputer(thread.id))
+        var computer = try await runner.client.send(.thread(thread.id)).computer
+        for _ in 0 ..< 150 where computer.state != .known(.running) && computer.state != .known(.failed) {
+            try await Task.sleep(for: .seconds(1))
+            computer = try await runner.client.send(.thread(thread.id)).computer
+        }
+        try #require(computer.state == .known(.running), "the thread's computer is \(computer.state) after 150 reads")
+        let first = try await runner.client.send(.threadFilesTicket(thread.id))
+        let watch = await ComputerWatch(current: { true })
+        await watch.tell(computer)
+        let tickets = ThreadTickets(thread: thread.id, handle: "ada", first: first.terminal, files: true, watch: watch, current: { ("ada", runner.client) })
+        let session = FilesSession(project: first.place.project, workspace: first.place.workspace, door: .runner(tickets))
+        session.start()
+        var listed: FileListing?
+        for await event in session.events {
+            switch event {
+            case .admitted: session.send([.filesList(id: 1, path: FileName("/home/dev/workspace"))])
+            case let .frame(.filesListing(listing)) where listing.id == 1: listed = listing
+            case let .phase(phase) where ![.connecting, .connected].contains(phase): Issue.record("the files connection \(phase)")
+            default: break
+            }
+            if listed != nil || Task.isCancelled { break }
+        }
+        session.close()
+        #expect(listed != nil && first.place.project == project)
+        await #expect(throws: SailError.refused(Refusal(code: .known(.notFound), message: "Thread not found."))) {
+            try await runner.other.send(.threadFilesTicket(thread.id))
+        }
+    }
+
     /// Scenario 3: a ticket is spent by its first presentation; the second is not welcomed and
     /// leaves the session alone.
     @Test func aSpentTicketIsRefusedAndTouchesNoSession() async throws {

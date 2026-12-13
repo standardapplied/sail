@@ -51,7 +51,7 @@ public final class WorkbenchView: NSView {
     /// The folder each workspace's files panel was rooted at since the app started, by its key.
     var filesRoots: [String: FileName] = [:]
     /// Whether a person sees `window` now: a file pane slides only where one does.
-    var windowSeen: @MainActor (NSWindow?) -> Bool = { $0?.occlusionState.contains(.visible) == true }
+    var windowSeen = FilesSupply.standard.windowSeen
     /// Starts a workspace for its files panel's Start, answering nil once started or what refused it.
     var startWorkspace: @MainActor (_ project: String, _ name: String) async -> [String]? = { _, _ in ["No one is signed in."] }
 
@@ -93,11 +93,11 @@ public final class WorkbenchView: NSView {
     package var onReconnected: @MainActor () -> Void = {}
     /// How a tab's drops wait before a toast says one runs, and how its toasts wait while one
     /// says a result.
-    package var dropWait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) } {
+    package var dropWait = FilesSupply.standard.dropWait {
         didSet { toasts.clock = .waiting(dropWait) }
     }
     /// How a workspace's files connection waits between its attempts after a drop.
-    package var reconnectWait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    package var reconnectWait = FilesSupply.standard.reconnectWait
     /// How a terminal's session waits between its attempts after a drop.
     package var terminalReconnectWait = Door.wallClock
     /// The bar over the tabs (``showBar()``).
@@ -238,9 +238,9 @@ public final class WorkbenchView: NSView {
     /// Asked to open New session for workspace `place` from `anchor`, the strip's +.
     var onNewSession: @MainActor (_ place: Place, _ anchor: NSView) -> Void = { _, _ in }
     /// Shows files of this Mac, by path, chosen in Finder; a test's own.
-    package var showInFinder: @MainActor ([String]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0.map { URL(filePath: $0) }) }
+    package var showInFinder = FilesSupply.standard.showInFinder
     /// Where downloads land: this Mac's Downloads folder; a test's own.
-    package var downloadsFolder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path ?? NSHomeDirectory() + "/Downloads"
+    package var downloadsFolder = FilesSupply.standard.downloadsFolder
     /// Opens a sign-in's page in the person's browser; the drive's own.
     package var openSignInPage: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
 

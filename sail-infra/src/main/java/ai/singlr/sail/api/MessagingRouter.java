@@ -37,7 +37,7 @@ import java.util.Optional;
  * inbox and {@code GET /v1/me}. Mounted beside {@link ApiRouter} on {@code /v1/me}, {@code
  * /v1/channels}, {@code /v1/threads} and {@code /v1/inbox}; shares {@link ApiExchange}'s error
  * ladder and response writer and declares {@link Gate#MEMBERSHIP} on every route but a thread's
- * terminal ticket, which declares {@link Gate#TERMINAL}, the terminal door's own gate.
+ * terminal and files tickets, which declare {@link Gate#TERMINAL}, the terminal door's own gate.
  */
 public final class MessagingRouter implements HttpHandler, RouteTable {
 
@@ -202,6 +202,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
   }
 
   private final MessagingEndpoints endpoints;
+  private final ComputerEndpoints computerEndpoints;
   private final TaskEndpoints taskEndpoints;
   private final InboxEndpoints inboxEndpoints;
   private final ApiAuth auth;
@@ -219,7 +220,8 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       Optional<TerminalTickets> terminal,
       ApiAuth auth,
       RateLimitGate rateLimits) {
-    this.endpoints = new MessagingEndpoints(stores, turns, terminal);
+    this.endpoints = new MessagingEndpoints(stores, turns);
+    this.computerEndpoints = new ComputerEndpoints(stores, turns, terminal);
     this.taskEndpoints = new TaskEndpoints(stores.tasks(), stores.board());
     this.inboxEndpoints = new InboxEndpoints(stores.inbox());
     this.auth = Objects.requireNonNull(auth, "auth");
@@ -288,9 +290,10 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
         route(POST, THREAD + "/messages", writes, endpoints::postMessage),
         route(POST, THREAD + "/messages/{message}:answer", writes, endpoints::answerAsk),
         route(GET, THREAD + "/steps/{message}", membership, endpoints::steps),
-        route(GET, THREAD + "/computer", membership, endpoints::computer),
-        route(POST, THREAD + "/computer:start", writes, endpoints::startComputer),
-        route(POST, THREAD + "/terminal:ticket", Gate.TERMINAL, endpoints::terminalTicket),
+        route(GET, THREAD + "/computer", membership, computerEndpoints::computer),
+        route(POST, THREAD + "/computer:start", writes, computerEndpoints::startComputer),
+        route(POST, THREAD + "/terminal:ticket", Gate.TERMINAL, computerEndpoints::terminalTicket),
+        route(POST, THREAD + "/files:ticket", Gate.TERMINAL, computerEndpoints::filesTicket),
         route(GET, INBOX, membership, inboxEndpoints::page),
         route(POST, INBOX + "/{item}:snooze", writes, inboxEndpoints::snooze),
         route(POST, INBOX + "/{item}:done", writes, inboxEndpoints::done));

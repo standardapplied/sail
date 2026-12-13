@@ -98,7 +98,13 @@ extension WorkbenchView {
     /// The action of the toast of the selected tab's job `id`: Stop while it runs, Show in Finder
     /// once a download is here, Try Again once it failed.
     func dropActed(_ id: Int) {
-        guard let drops = model.selected.flatMap({ tabViews[$0]?.stage.drops }), let job = drops.jobs.first(where: { $0.id == id }) else { return }
+        Self.act(id, in: model.selected.flatMap { tabViews[$0]?.stage.drops }, showInFinder: showInFinder)
+    }
+
+    /// The action of job `id`'s toast among `drops`, a tab's or a thread's: Stop while it runs, Show in Finder (by
+    /// `showInFinder`) once a download is here, Try Again once it failed.
+    static func act(_ id: Int, in drops: Drops?, showInFinder: @MainActor ([String]) -> Void) {
+        guard let drops, let job = drops.jobs.first(where: { $0.id == id }) else { return }
         switch job.said.kind {
         case .copying: drops.stop(id)
         case let .downloaded(paths): showInFinder(paths)

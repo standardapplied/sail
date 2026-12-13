@@ -530,6 +530,10 @@ struct Step: Decodable {
     /// The button of this title shown in the window clicked with a real mouse-down and mouse-up
     /// ("Create", "Cancel", "Continue").
     var clickButton: String?
+    /// Who holds the keys among the open thread's parts, within `seconds`: "tree", "file", "composer", "terminal" or "neither".
+    var threadKeysIn: String?
+    /// The open thread's Files' toasts each say one of these words, within `seconds`.
+    var threadToasts: [String]?
     /// The create row is open (true) or gone (false), within `seconds` (5 by default).
     var createRowOpen: Bool?
     /// The name field holds the keys (true) or does not (false); with `fieldHolds`, it holds that name.

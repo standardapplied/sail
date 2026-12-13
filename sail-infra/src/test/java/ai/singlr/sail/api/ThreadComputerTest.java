@@ -353,9 +353,12 @@ class ThreadComputerTest {
             () -> computers.terminal(bench.tomId, "tok", thread.id(), null, false));
 
     assertEquals(
-        List.of("app-shell", "attach"), List.of(chosen.session(), chosen.toMap().get("start")));
-    assertEquals("app-held", held.session());
-    assertEquals(List.of(true, true), List.of(opened.opens(), fresh.opens()));
+        List.of("app-shell", "attach"),
+        List.of(chosen.session().orElseThrow().name(), chosen.toMap().get("start")));
+    assertEquals("app-held", held.session().orElseThrow().name());
+    assertEquals(
+        List.of(true, true),
+        List.of(opened.session().orElseThrow().opens(), fresh.session().orElseThrow().opens()));
     assertEquals(Map.of("project", "acme", "workspace", name), opened.toMap().get("place"));
     assertEquals(
         List.of("attach app-shell ", "attach app-held ", "open acme " + name, "open acme " + name),

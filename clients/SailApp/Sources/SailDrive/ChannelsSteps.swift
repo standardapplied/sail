@@ -763,6 +763,14 @@ extension Driver {
             let holds = await waitUntil(step.seconds ?? 5) { draft().hasSuffix(wanted) }
             return (holds, "the thread's draft is \(draft().debugDescription); one ending \(wanted.debugDescription) wanted")
         }
+        if let wanted = step.threadKeysIn {
+            let holds = await waitUntil(step.seconds ?? 5) { pane.keysHeldBy == wanted }
+            return (holds, "the keys are with the \(pane.keysHeldBy); the \(wanted) wanted, first responder \(String(describing: shell.window.firstResponder))")
+        }
+        if let wanted = step.threadToasts {
+            let says = await waitUntil(step.seconds ?? 10) { wanted.allSatisfy { word in pane.filesToastsSaid.contains { $0.contains(word) } } }
+            return (says, "the thread's Files' toasts say \(pane.filesToastsSaid); \(wanted) wanted among them")
+        }
         if let text = step.threadTerminalShows {
             let shown = await waitUntil(step.seconds ?? 10) { pane.terminalShown?.terminal.visibleText.contains(text) == true && pane.terminalShown?.attaches == 1 }
             return (shown, "the terminal attached \(pane.terminalShown?.attaches ?? 0) times and shows \(pane.terminalShown?.terminal.visibleText.suffix(80).debugDescription ?? "nothing")")

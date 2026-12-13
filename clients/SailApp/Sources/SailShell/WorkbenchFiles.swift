@@ -221,6 +221,14 @@ extension WorkbenchView: FilesStageHost {
         signedIn().map { SignedInTickets(for: $0.handle, current: signedIn) }
     }
 
+    /// What the workbench's stages are given, as it holds them now: a thread's stage is given the same.
+    var filesSupply: FilesSupply {
+        FilesSupply(
+            reconnectWait: reconnectWait, dropWait: dropWait, downloadsFolder: downloadsFolder, windowSeen: windowSeen, showInFinder: showInFinder, defaults: defaults,
+            home: locals.home
+        )
+    }
+
     /// The focused terminal of the stage's tab, while it has a connection to paste over.
     func pasteTarget(beside stage: FilesStage) -> (@MainActor (String) -> Void)? {
         guard let tab = tab(of: stage), let terminal = panes[tab.focused]?.terminal, terminal.link != nil else { return nil }
@@ -296,12 +304,7 @@ extension WorkbenchView {
     }
 
     package var filesOnScreen: FilesShown? {
-        guard let panel = model.selectedTab.flatMap({ tabViews[$0.id]?.stage.panel }), !panel.isHidden else { return nil }
-        return FilesShown(
-            edge: panel.edge, list: panel.list, scroll: panel.scroll, button: panel.line.button, words: panel.shownLine?.words, rows: panel.tree.rows, new: Set(panel.shownNew.map(\.key)),
-            listingHeard: panel.listingHeard, changeHeard: panel.changeHeard, openedAt: panel.openedAt, admittedAt: panel.admittedAt, lastDrawn: TreeRowCell.lastDrawn, newDrawn: TreeRowCell.newDrawn,
-            draws: TreeRowCell.draws, namesBuilt: TreeRowCell.namesBuilt, drawCPU: TreeRowCell.drawCPU
-        )
+        shownFiles?.shown
     }
 }
 
@@ -313,18 +316,12 @@ extension WorkbenchView {
         model.selectedTab.flatMap { tabViews[$0.id]?.stage.panel }.flatMap { $0.isHidden ? nil : $0 }
     }
 
-    /// The row whose path under the root is `name`, else the first row named so: a name moved out
-    /// of a folder is found where it is now, not where its folder's listing still has it.
     private func filesPath(named name: String) -> FileName? {
-        guard let tree = shownFiles?.tree else { return nil }
-        let rows = tree.rows.filter { $0.kind != .note }, exact = FileName(tree.root.shown + "/" + name)
-        return rows.first { $0.path == exact }?.path ?? rows.first { $0.name == name }?.path
+        shownFiles?.path(named: name)
     }
 
-    /// The tree's list and row `name`'s id in it, for a step that clicks the row as a person does.
     package func filesRow(named name: String) -> (list: SailList, id: String)? {
-        guard let panel = shownFiles, let path = filesPath(named: name) else { return nil }
-        return (panel.list, path.key)
+        shownFiles?.row(named: name)
     }
 
     /// Whether the open name field holds the keys; false with no field open.
@@ -340,11 +337,7 @@ extension WorkbenchView {
     /// Row `name`'s action `title`, run as its menu item runs it; false with no such row or action,
     /// or one that cannot be done now.
     package func filesAct(_ title: String, on name: String) -> Bool {
-        guard let panel = shownFiles, let path = filesPath(named: name), let action = panel.rowActions(path).first(where: { $0.title == title }), action.enabled() else {
-            return false
-        }
-        action.run()
-        return true
+        shownFiles?.act(title, on: name) ?? false
     }
 
     /// The rows of these names chosen together; false when one is not shown.
@@ -381,9 +374,7 @@ extension WorkbenchView {
     /// Files of this Mac at `paths` dropped on row `name` ("" past the rows), as a drag from Finder
     /// drops them.
     package func filesDrop(files paths: [String], on name: String) -> Bool {
-        guard let panel = shownFiles, let into = panel.landing(name.isEmpty ? nil : filesPath(named: name)?.key) else { return false }
-        panel.drop(files: paths, into: into)
-        return true
+        shownFiles?.drop(files: paths, on: name) ?? false
     }
 
     /// Row `name` drawn as the row a drag over it would drop into; "" draws none so.
@@ -432,6 +423,68 @@ extension WorkbenchView {
     package func filesAnswer(_ title: String) -> Bool {
         guard let question = shownFiles?.question, let button = [question.confirm, question.cancel].first(where: { $0.title == title }) else { return false }
         button.performClick(nil)
+        return true
+    }
+}
+
+/// What the drive reads and does of the files a section shows, as a person would: a workspace tab's (``WorkbenchView``) or the open
+/// thread's (``ThreadPane``), so one step of the drive's acts on either.
+@MainActor
+package protocol FilesShowing: AnyObject {
+    /// The tree shown.
+    var filesOnScreen: FilesShown? { get }
+    /// The file pane open.
+    var filePaneShown: FilePaneShown? { get }
+    /// Opens `path` from the tree into the file pane, as ⏎ on its row does.
+    func openFile(at path: String) -> Bool
+    /// ⌘S in the file pane.
+    func saveFile() -> Bool
+    /// The file pane's ×, as pressed: an unsaved pane asks first.
+    func closeFile() -> Bool
+    /// The tree's list and row `name`'s id in it, for a step that clicks the row as a person does.
+    func filesRow(named name: String) -> (list: SailList, id: String)?
+    /// Files of this Mac at `paths` dropped on row `name` ("" past the rows), as a drag from Finder drops them.
+    func filesDrop(files paths: [String], on name: String) -> Bool
+    /// Row `name`'s action `title`, run as its menu item runs it; false with no such row or action, or one that cannot be done now.
+    func filesAct(_ title: String, on name: String) -> Bool
+}
+
+extension WorkbenchView: FilesShowing {}
+
+extension FilesPanel {
+    /// What the drive reads of it.
+    var shown: FilesShown? {
+        guard !isHidden else { return nil }
+        return FilesShown(
+            edge: edge, list: list, scroll: scroll, button: line.button, words: shownLine?.words, rows: tree.rows, new: Set(shownNew.map(\.key)),
+            listingHeard: listingHeard, changeHeard: changeHeard, openedAt: openedAt, admittedAt: admittedAt, lastDrawn: TreeRowCell.lastDrawn, newDrawn: TreeRowCell.newDrawn,
+            draws: TreeRowCell.draws, namesBuilt: TreeRowCell.namesBuilt, drawCPU: TreeRowCell.drawCPU
+        )
+    }
+
+    /// The row whose path under the root is `name`, else the first row named so: a name moved out
+    /// of a folder is found where it is now, not where its folder's listing still has it.
+    func path(named name: String) -> FileName? {
+        let rows = tree.rows.filter { $0.kind != .note }, exact = FileName(tree.root.shown + "/" + name)
+        return rows.first { $0.path == exact }?.path ?? rows.first { $0.name == name }?.path
+    }
+
+    /// Row `name`'s action `title`, run as its menu item runs it; false with no such row or action, or one that cannot be done now.
+    func act(_ title: String, on name: String) -> Bool {
+        guard let path = path(named: name), let action = rowActions(path).first(where: { $0.title == title }), action.enabled() else { return false }
+        action.run()
+        return true
+    }
+
+    /// Its list and row `name`'s id in it.
+    func row(named name: String) -> (list: SailList, id: String)? {
+        path(named: name).map { (list, $0.key) }
+    }
+
+    /// Files of this Mac at `paths` dropped on row `name` ("" past the rows), as a drag from Finder drops them.
+    func drop(files paths: [String], on name: String) -> Bool {
+        guard let into = landing(name.isEmpty ? nil : path(named: name)?.key) else { return false }
+        drop(files: paths, into: into)
         return true
     }
 }

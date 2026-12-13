@@ -9,160 +9,16 @@ import SailTerminal
 import SailRenderer
 import SailTerminalView
 import SailWorkbench
-import Synchronization
 
-/// What a thread's Terminal is made with: whoever is signed in now and the API as them, this Mac's host and the terminal's fonts,
-/// what Sign In does, and how a workspace is opened in Sessions.
+/// What a thread's Terminal and Files are made with: whoever is signed in now and the API as them, this Mac's host and the
+/// terminal's fonts, what Sign In does, and what the app gives every files stage (the workbench's, as it holds them at each ask).
 struct ThreadMachine {
     let signedIn: @MainActor @Sendable () -> (handle: String, client: SailClient)?
     let host: LocalHost
     let fonts: TerminalFonts
     var onSignIn: @MainActor () -> Void = {}
-    var openInSessions: @MainActor (_ project: String, _ name: String) -> Void = { _, _ in }
+    var files: @MainActor () -> FilesSupply = { .standard }
     var reconnectWait: @Sendable (Duration) async throws -> Void = Door.wallClock
-}
-
-/// A thread's terminal tickets, asked by the thread alone as the person who opened it, never by a project or a workspace: the
-/// first, the one the terminal opened on; after it, a reconnect's to the session it holds, or a new one's when it opens again, each
-/// asked only once its computer runs (``ComputerWatch``), since a ticket starts a stopped computer and only a person's press may.
-final class ThreadTickets: TicketSource {
-    let thread: String
-    let handle: String
-    private let current: @MainActor @Sendable () -> (handle: String, client: SailClient)?
-    private let first: Mutex<TerminalTicket?>
-    private let watch: ComputerWatch
-
-    init(
-        thread: String, handle: String, first: TerminalTicket, watch: ComputerWatch,
-        current: @escaping @MainActor @Sendable () -> (handle: String, client: SailClient)?
-    ) {
-        self.thread = thread
-        self.handle = handle
-        self.first = Mutex(first)
-        self.watch = watch
-        self.current = current
-    }
-
-    func ticket(for request: TicketRequest) async throws(SailError) -> TerminalTicket {
-        if let first = first.withLock({ held in
-            defer { held = nil }
-            return held
-        }) { return first }
-        guard let signedIn = await current() else { throw .signIn(.signedOut) }
-        guard signedIn.handle == handle else { throw .signIn(.another(owner: handle, signedIn: signedIn.handle)) }
-        try await watch.runs(thread, client: signedIn.client)
-        switch request {
-        case let .attach(session): return try await signedIn.client.send(try .threadTerminalTicket(thread, session: session)).terminal
-        case .open: return try await signedIn.client.send(try .threadTerminalTicket(thread, open: true)).terminal
-        case .files: throw .unsendable("A thread's files open in Sessions.")
-        }
-    }
-}
-
-/// A thread's computer as the store last told it, which its terminal's reconnects wait on: a ticket starts a stopped computer, so
-/// one is asked only once the computer runs, never by itself on a stopped one (an idle stop, a wake after one) nor into a start
-/// under way, which the server refuses. What it asks is counted (WIRE.md section 4e, "a reconnect asks one more"): a reconnect
-/// while the computer is held running and the store's stream has been live with no gap (``SessionStore/liveWithoutGap``), and
-/// the Mac has not woken or reached its network again since the computer was last read, asks its ticket alone, the store's word
-/// being the server's as it stands; after a gap or a wake that word may be stale (a stop told while the Mac slept, not heard yet),
-/// so the thread is read first (`GET …/computer`, which starts nothing), and the reconnect asks two. A running told since a wait
-/// began is newer than what the wait saw and is taken as it is. A wait ends only on a computer told running since later than what
-/// was seen, so it never asks again for the same word: it waits on the stream, never on a clock.
-@MainActor
-final class ComputerWatch {
-    private var held: ChannelThread.Computer?
-    private var waiting: [Int: (after: Date?, resume: CheckedContinuation<Void, Never>)] = [:]
-    private var made = 0
-    /// Whether the store's stream is live now with no gap.
-    private let current: @MainActor () -> Bool
-    /// How many times the Mac woke or reached its network again, and how many of those a read of the computer begun after them
-    /// has answered: a wake while a read is in flight is not answered by it.
-    private var wakes = 0, readThrough = 0
-
-    init(current: @escaping @MainActor () -> Bool) {
-        self.current = current
-    }
-
-    /// Whether a reconnect waits for the computer to run.
-    var waits: Bool {
-        !waiting.isEmpty
-    }
-
-    /// The store tells the thread's computer as it holds it now; nil, it holds none. Answers whether it is newly running with no
-    /// reconnect waiting for it: one that waited asks its ticket now, so a ring of the session as well would only have a failure of
-    /// that ticket ask again at once, outside the session's waits.
-    @discardableResult
-    func tell(_ computer: ChannelThread.Computer?) -> Bool {
-        let was = held
-        held = computer
-        var resumed = false
-        for (id, wait) in waiting where Self.runs(computer, after: wait.after) {
-            waiting[id] = nil
-            wait.resume.resume()
-            resumed = true
-        }
-        return !resumed && computer?.state == .known(.running) && (was?.state != .known(.running) || was?.since != computer?.since)
-    }
-
-    /// The Mac woke or reaches its network again: the next reconnect reads the computer before it trusts the store's word.
-    func reached() {
-        wakes += 1
-    }
-
-    /// Whether the store last told it running.
-    var running: Bool {
-        held?.state == .known(.running)
-    }
-
-    /// Returns once thread `id`'s computer runs, as the store's live word, `client`'s read or the store's telling says; thrown, the
-    /// read's failure (the session tries again as its waits say) or that the wait was let go.
-    func runs(_ id: String, client: SailClient) async throws(SailError) {
-        var told = false
-        while true {
-            guard !Task.isCancelled else { throw .unsendable("The thread let go of its terminal.") }
-            let known = held
-            var after = known?.since
-            if known?.state == .known(.running) {
-                if told || wakes == readThrough && current() { return }
-                let seen = wakes
-                let read: ThreadComputer?
-                do throws(SailError) {
-                    read = try await client.send(.threadComputer(id))
-                } catch let .refused(refusal) where refusal.code == .known(.conflict) {
-                    read = nil
-                }
-                readThrough = max(readThrough, seen)
-                if read?.state == .known(.running) { return }
-                after = read?.since ?? known?.since
-            }
-            await wait(after: after)
-            told = true
-        }
-    }
-
-    /// Waits until the computer is told running since later than `after`; at once when it is so already.
-    private func wait(after: Date?) async {
-        guard !Self.runs(held, after: after) else { return }
-        made += 1
-        let id = made
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { resume in
-                if Task.isCancelled { resume.resume() } else { waiting[id] = (after, resume) }
-            }
-        } onCancel: {
-            Task { @MainActor [weak self] in self?.letGo(id) }
-        }
-    }
-
-    private func letGo(_ id: Int) {
-        waiting.removeValue(forKey: id)?.resume.resume()
-    }
-
-    private static func runs(_ computer: ChannelThread.Computer?, after: Date?) -> Bool {
-        guard let computer, computer.state == .known(.running) else { return false }
-        guard let after else { return true }
-        return computer.since.map { $0 > after } ?? false
-    }
 }
 
 /// A thread's one terminal, in its computer, asked of the thread alone: the server says which session it attaches to (the
@@ -242,7 +98,7 @@ final class ThreadTerminal: NSView {
 
     private func open(_ answer: ThreadTerminalTicket, as handle: String) {
         let place = Place.workspace(project: answer.place.project, name: answer.place.workspace)
-        let tickets = ThreadTickets(thread: thread, handle: handle, first: answer.terminal, watch: watch, current: machine.signedIn)
+        let tickets = ThreadTickets(thread: thread, handle: handle, first: answer.terminal, files: false, watch: watch, current: machine.signedIn)
         do throws(ShellError) {
             let pane = try TerminalPane(
                 Pane.alone(session: answer.session, in: place), start: answer.start == .open ? .open : .attach, host: machine.host,

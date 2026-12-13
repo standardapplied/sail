@@ -170,7 +170,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard let self, let reached = signedIn(), let api = client() else { return nil }
                 return (reached.handle, api)
             }, host: thisMac.host, fonts: mono, onSignIn: { [weak self] in self?.signInAgain() },
-            openInSessions: { [weak self] project, name in self?.thisMac.openWorkspace(project: project, name: name) }
+            files: { [weak self] in self?.thisMac.filesSupply ?? .standard }
         )
     }
 
@@ -275,28 +275,63 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var terminateAgain: @MainActor () -> Void = { NSApp.terminate(nil) }
 
     /// Quitting asks about each file pane's unsaved text first, Save, Discard or Cancel, one at a
-    /// time; a Cancel, a conflict, a refusal or no connection keeps the app open (M52). Then a chat's
-    /// sign-in up is ended, and the quit waits for its end. AppKit's deferred terminate is answered
-    /// on every path, or it keeps its run loop in the modal mode.
+    /// time, the tabs' and then the open thread's Files', each shown; a Cancel, a conflict, a refusal
+    /// or no connection keeps the app open (M52). Then a chat's sign-in up is ended, and the quit
+    /// waits for its end. AppKit's deferred terminate is answered on every path, or it keeps its run
+    /// loop in the modal mode.
     public func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
-        guard let (tab, pane) = thisMac.unsavedFilePanes.first else {
-            guard let ending = thisMac.endSignIn() else { return .terminateNow }
-            Task { [weak self] in
-                _ = await ending.value
-                self?.answerTerminate(true)
-            }
+        guard !asking else { return .terminateCancel }
+        guard thisMac.unsavedFilePanes.isEmpty, channels.pane.unsavedFile == nil else {
+            askAboutUnsaved(then: { [weak self] in
+                self?.answerTerminate(false)
+                self?.terminateAgain()
+            }, otherwise: { [weak self] in
+                self?.restarting = false
+                self?.answerTerminate(false)
+            })
             return .terminateLater
         }
-        thisMac.show(tab)
-        pane.askToLeave(then: { [weak self] in
-            pane.finishClosing()
-            self?.answerTerminate(false)
-            self?.terminateAgain()
-        }, otherwise: { [weak self] in
-            self?.restarting = false
-            self?.answerTerminate(false)
-        })
+        guard let ending = thisMac.endSignIn() else { return .terminateNow }
+        Task { [weak self] in
+            _ = await ending.value
+            self?.answerTerminate(true)
+        }
         return .terminateLater
+    }
+
+    /// A question about unsaved text is up (a quit's, a sign-out's, or a thread left in Channels): a second quit or sign-out asks
+    /// nothing over it.
+    private var asking: Bool {
+        askingAboutUnsaved || channels.askingToLeave
+    }
+
+    private var askingAboutUnsaved = false
+
+    /// Each file pane's unsaved text asked about in turn, Save, Discard or Cancel, the tabs' first, each shown, then the open
+    /// thread's Files' (one that cannot be saved now, Discard or Cancel, shown only to its owner); `then` once none is left,
+    /// `otherwise` at the first kept or not saved. What quitting and signing out both ask.
+    func askAboutUnsaved(then: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void) {
+        askingAboutUnsaved = true
+        ask(then: { [weak self] in
+            self?.askingAboutUnsaved = false
+            then()
+        }, otherwise: { [weak self] in
+            self?.askingAboutUnsaved = false
+            otherwise()
+        })
+    }
+
+    private func ask(then: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void) {
+        if let (tab, pane) = thisMac.unsavedFilePanes.first {
+            thisMac.show(tab)
+            return pane.askToLeave(then: { [weak self] in
+                pane.finishClosing()
+                self?.ask(then: then, otherwise: otherwise)
+            }, otherwise: otherwise)
+        }
+        guard channels.pane.unsavedFile != nil else { return then() }
+        if channels.pane.kept == nil || channels.pane.keptShows { select(.channels) }
+        channels.pane.askToLeave(then: then, otherwise: otherwise)
     }
 
     /// Quitting detaches every terminal, this Mac's and the runner's, and asks nothing: each
@@ -306,6 +341,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     public func applicationWillTerminate(_: Notification) {
         thisMac.detachAll()
         thisMac.endDrops()
+        channels.pane.endFiles()
         guard let updates else { return }
         _ = updates.apply()
         if restarting { relaunch(updates.installed) }
@@ -559,20 +595,32 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Sign In was pressed while the launch's check was out.
     private var signInOnceChecked = false
 
-    /// Sign Out, from the menu bar, the user menu or a card: the account forgets the session at once.
-    /// A refusal is seen: in the Account pane where someone still stands, else in a sheet, as the
-    /// check that lands would clear what the pane says.
+    /// Sign Out, from the menu bar, the user menu or a card: the open thread's unsaved file asks
+    /// first (``ThreadPane/askToLeave(then:otherwise:)``), then the account forgets the session at
+    /// once. A refusal is seen: in the Account pane where someone still stands, else in a sheet, as
+    /// the check that lands would clear what the pane says.
     @objc func signOut(_: Any?) {
-        let lines = account.signOutRefusal()
-        guard !lines.isEmpty else { return }
-        if flow.standing != nil { select(.account) } else { tell("Sail could not sign out", lines.joined(separator: " ")) }
+        signOut(then: {})
+    }
+
+    /// Signs out as Sign Out does, then `after` once the session is forgotten.
+    private func signOut(then after: @escaping @MainActor () -> Void) {
+        guard !asking else { return }
+        askAboutUnsaved(then: { [weak self] in
+            guard let self else { return }
+            let lines = account.signOutRefusal()
+            guard !lines.isEmpty else { return after() }
+            if flow.standing != nil { select(.account) } else { tell("Sail could not sign out", lines.joined(separator: " ")) }
+        }, otherwise: {})
     }
 
     /// Change Server: signed out as Sign Out does, then the welcome, where it shows, asks for the
     /// address again with this one in its field. A session that was not forgotten leaves no welcome.
     @objc func changeServer(_: Any?) {
-        signOut(nil)
-        if welcoming { welcome.change(nil) }
+        signOut(then: { [weak self] in
+            guard let self, welcoming else { return }
+            welcome.change(nil)
+        })
     }
 
     /// Who is signed in, as the flow learnt it: Workspaces and the runner's tickets are theirs, and
@@ -1077,6 +1125,11 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         workspaces.onSignOut = { [weak self] in self?.signOut(nil) }
         workspaces.onPreference = { [weak self] form in self.map { $0.known(form, for: $0.workspaces.person) } }
         account.onPreference = { [weak self] form in self.map { $0.known(form, for: $0.workspaces.person) } }
+        account.beforeSignOut = { [weak self] signOut in
+            guard let self else { return signOut() }
+            guard !asking else { return }
+            askAboutUnsaved(then: signOut, otherwise: {})
+        }
         account.onSignedOut = { [weak self] leaving in
             self?.defaults.removeObject(forKey: Self.chosenKey(WorkspacesModel.Person(leaving), Self.preferenceKind))
         }

@@ -134,7 +134,7 @@ extension Driver {
         }
         if let drop = step.filesDropFile, drop.count == 2 {
             guard let file = Self.dropFile(drop[0]) else { return (false, "\(drop[0]) could not be made on this Mac") }
-            return (workbench.filesDrop(files: [file], on: drop[1]), "\(drop[0]) dropped on \(drop[1].isEmpty ? "the empty area" : drop[1])")
+            return (filesHere.filesDrop(files: [file], on: drop[1]), "\(drop[0]) dropped on \(drop[1].isEmpty ? "the empty area" : drop[1])")
         }
         if let drag = step.filesDrag, drag.count >= 2 {
             return await filesDrag(drag[0], over: drag[1], taken: drag.count == 2, within: step.seconds ?? 10)
