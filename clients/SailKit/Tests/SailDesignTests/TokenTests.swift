@@ -82,6 +82,8 @@ import Testing
         #expect([ButtonSize.row, .small, .regular, .large].map(\.height) == [Look.Size.controlRow, Look.Size.controlSmall, Look.Size.controlRegular, Look.Size.controlLarge])
         #expect([FieldSize.row, .small, .regular, .large].map(\.height) == [Look.Size.controlRow, Look.Size.controlSmall, Look.Size.controlRegular, Look.Size.controlLarge])
         #expect([RowStyle.tree, .sidebar, .list, .touch].map(\.height) == [Look.Size.rowTree, Look.Size.rowSide, Look.Size.rowTwoLine, Look.Size.rowTwoLine])
+        #expect(RowStyle.line.height == Look.Size.controlRegular, "DESIGN.md: a one-line list row is a regular control's 32")
+        #expect(StatusGlyph.side == 16 && StatusGlyph.least == 14 && StatusGlyph.width * StatusGlyph.side / StatusGlyph.box == 1.5 && StatusGlyph.turn == 2.4 && Look.Timing.glyphTurn == StatusGlyph.turn, "DESIGN.md: the state glyphs")
         #expect([TilePaint.side, TilePaint.large] == [Look.Size.tileS, Look.Size.tileM])
     }
 

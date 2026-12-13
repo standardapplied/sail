@@ -143,8 +143,9 @@ import Testing
     }
 
     /// The rows in the inbox's order, open under Inbox and snoozed under Snoozed, each head counting its rows once every one is read:
-    /// each says what the item says, its channel and its kind, or until when it is snoozed; an item of a kind the app does not know
-    /// says its channel alone. Each row offers Mark Done and every snooze but the one it has; an agent's question or approval, which
+    /// each leads with its kind's glyph and says what the item says, its channel, how long ago it came and, while snoozed, until
+    /// when; its kind's word is its glyph's, said on hover and with the row to VoiceOver, snoozed or not; an item of a kind the app
+    /// does not know shows no glyph and says its channel alone. Each row offers Mark Done and every snooze but the one it has; an agent's question or approval, which
     /// is answered in its thread, offers its snoozes alone, and no answer is offered for an approval.
     @Test func eachRowSaysItsKindChannelAndSnooze() async throws {
         let bench = try Bench()
@@ -160,12 +161,17 @@ import Testing
             Self.item("s2", "review", "Ready for your review: The notes", ago: 800, state: "snoozed", until: tomorrow),
         ])
         let at = try #require(Self.instant(tomorrow)), now = ChannelsViewTests.now
-        let words = TwoLineRow.Snoozed(.instant(at), now: now, calendar: Self.calendar).said
+        let words = InboxLine.Snoozed(.instant(at), now: now, calendar: Self.calendar).said
         #expect(Self.said(bench) == [
             "Inbox 6", "Claude Code wants to run a command · # app · Approval", "Which region? · # app · Question", "Ready for your review: Ship it · # app · Review",
             "Ada: look here · # app · Mention", "Something new · # app", "Waits on you: Deploy · # app · Waiting on you", "Snoozed 2",
-            "Ada: the numbers · # app · Snoozed until the next reply", "Ready for your review: The notes · # app · \(words)",
+            "Ada: the numbers · # app · Mention · Snoozed until the next reply", "Ready for your review: The notes · # app · Review · \(words)",
         ])
+        let glyphs = try ["a1", "a2", "a3", "a4", "a5", "a6", "s1", "s2"].map { try #require(Self.row(bench, $0).content as? InboxRowCell).glyph.status?.glyph }
+        #expect(glyphs == [.approval, .question, .review, .mention, nil, .waitsOnYou, .mention, .review])
+        let first = try #require(Self.row(bench, "a1").content as? InboxRowCell), snoozed = try #require(Self.row(bench, "s1").content as? InboxRowCell)
+        #expect(first.line.time == "4 min" && first.line.place == "# app" && first.glyph.tip == "Approval" && first.glyph.accessibilityValue() as? String == "Approval")
+        #expect(snoozed.line.place == "# app · until the next reply" && snoozed.line.time == "11 min" && snoozed.glyph.tip == "Mention")
         let every = ["Mark Done", "Snooze for an Hour", "Snooze Until Tomorrow", "Snooze Until the Next Reply"]
         for done in ["a3", "a4", "a5", "a6", "s2"] {
             #expect(try Self.row(bench, done).actions.map(\.title) == every, "\(done)")
@@ -175,7 +181,7 @@ import Testing
             #expect(row.actions.map(\.title) == Array(every.dropFirst()) && !row.actions.contains(where: \.onRow), "\(answered)")
         }
         #expect(try Self.row(bench, "s1").actions.map(\.title) == Array(every.dropLast()))
-        #expect(try Self.row(bench, "a2").voice == "Which region? · # app · Question")
+        #expect(try Self.row(bench, "a2").voice == "Which region? · # app · Question, 5 min")
     }
 
     /// Each way to snooze asks the server until its own time: an hour on, 9:00 tomorrow where the person is, or the next reply. The
@@ -266,7 +272,7 @@ import Testing
             body["items"] = [Self.item(Self.mention, "mention", "Ada: look", ago: 300, state: "snoozed", until: "next_reply")]
             body["inbox_open"] = 1
         })
-        await bench.until { Self.said(bench) == ["Inbox 1", "Which region? · # app · Question", "Snoozed 1", "Ada: look · # app · Snoozed until the next reply"] }
+        await bench.until { Self.said(bench) == ["Inbox 1", "Which region? · # app · Question", "Snoozed 1", "Ada: look · # app · Mention · Snoozed until the next reply"] }
         #expect(bench.view.inbox.inbox.banner == nil)
     }
 
@@ -400,13 +406,13 @@ import Testing
         let london = try zoned("Europe/London"), newYork = try zoned("America/New_York")
         let now = try #require(Self.instant("2026-12-14T22:30:00Z"))
         func said(_ hours: Double, _ calendar: Calendar) -> String {
-            TwoLineRow.Snoozed(.instant(now.addingTimeInterval(hours * 3600)), now: now, calendar: calendar).said
+            InboxLine.Snoozed(.instant(now.addingTimeInterval(hours * 3600)), now: now, calendar: calendar).said
         }
         #expect(said(1, london) == "Snoozed until 23:30")
         #expect(said(10.5, london) == "Snoozed until tomorrow at 9:00")
         #expect(said(58.5, london) == "Snoozed until Thu 17 Dec at 9:00")
         #expect(said(1, newYork) == "Snoozed until 18:30", "17:30 in New York, an hour on")
-        #expect(TwoLineRow.Snoozed(.nextReply, now: now, calendar: london) == .nextReply)
+        #expect(InboxLine.Snoozed(.nextReply, now: now, calendar: london) == .nextReply)
         #expect(Snooze.tomorrow.until(now: now, calendar: london) == .instant(try #require(Self.instant("2026-12-15T09:00:00Z"))))
         #expect(Snooze.tomorrow.until(now: now, calendar: newYork) == .instant(try #require(Self.instant("2026-12-15T14:00:00Z"))), "9:00 in New York")
         let beforeTheClocksGoForward = try #require(Self.instant("2027-03-14T03:00:00Z"))

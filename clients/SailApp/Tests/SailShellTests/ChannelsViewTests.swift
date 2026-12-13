@@ -268,7 +268,7 @@ import Testing
             data["object"] = object
         })
         await bench.until { bench.view.sidebar.rows.first?.row.agentsPaused == true }
-        #expect(bench.view.sidebar.rows.first?.row == ChannelRow(name: "app", unread: false, agentsPaused: true) && bench.view.sidebar.rows.first?.row.note == "Agents paused")
+        #expect(bench.view.sidebar.rows.first?.row == ChannelRow(name: "app", unread: false, agentsPaused: true) && bench.view.sidebar.rows.first?.row.status == Status(.paused, said: "Agents paused"))
         #expect(bench.desk.gets == asked)
     }
 
@@ -567,10 +567,10 @@ import Testing
             guard case let .rows(rows, _, _)? = bench.view.threads.body else { return [] }
             return rows.map(\.row.time)
         }
-        #expect(times() == ["5 min ago"])
+        #expect(times() == ["5 min"])
         bench.view.now = { ChannelsViewTests.now.addingTimeInterval(60) }
         bench.view.drawThreads()
-        #expect(times() == ["6 min ago"])
+        #expect(times() == ["6 min"])
     }
 
     /// The columns: the threads and the thread keep their least widths at the least window's card,

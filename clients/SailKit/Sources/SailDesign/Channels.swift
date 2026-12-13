@@ -200,9 +200,9 @@ public struct AddPeopleFacts: Equatable, Sendable {
 /// A place the sidebar lists, on its row (`RowStyle.sidebar`): a channel, its `#` before its name,
 /// or This Mac, its laptop. While everything in it is read, its name is in the secondary ink;
 /// while something is unread, and while its row is chosen or under the pointer, it is semibold in
-/// full ink. A channel whose agents are paused says so in words at the row's end. A channel the
-/// person is creating is `pending`: dimmed, and it opens nothing until the server has made it; one
-/// whose outcome is not known says Not confirmed at its end.
+/// full ink. At the row's end a quiet glyph (``status``): paused, where its agents are. A channel
+/// the person is creating is `pending`: dimmed, and it opens nothing until the server has made it; one whose
+/// outcome is not known says Not confirmed at its end.
 public struct ChannelRow: Equatable, Sendable {
     public enum Place: Equatable, Sendable {
         case channel, thisMac
@@ -243,9 +243,19 @@ public struct ChannelRow: Equatable, Sendable {
         place == .thisMac ? .laptop : nil
     }
 
-    /// Its words at the row's end: its agents paused, its create not confirmed, or none.
+    /// Its words at the row's end: its create not confirmed, or none.
     public var note: String? {
-        agentsPaused ? ChannelWords.agentsPaused : unconfirmed ? ChannelWords.notConfirmed : nil
+        unconfirmed ? ChannelWords.notConfirmed : nil
+    }
+
+    /// Its glyph at the row's end and its word, said on hover and to VoiceOver: its agents paused; none while they are not.
+    public var status: Status? {
+        agentsPaused ? Status(.paused, said: ChannelWords.agentsPaused) : nil
+    }
+
+    /// Its words for VoiceOver: its name, and its glyph's word where it shows one.
+    public var said: String {
+        status.map { "\(name), \($0.said)" } ?? name
     }
 
     /// Its name's style: semibold while unread, or `strong` (chosen or under the pointer).

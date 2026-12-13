@@ -17,7 +17,9 @@ import Testing
         #expect(read.style(strong: false) == .label && read.ink(strong: false, look: look) == look.textSecondary, "\(name)")
         #expect(read.style(strong: true) == .labelStrong && read.ink(strong: true, look: look) == look.text, "\(name)")
         #expect(unread.style(strong: false) == .labelStrong && unread.ink(strong: false, look: look) == look.text, "\(name)")
-        #expect(read.note == nil && unread.note == "Agents paused")
+        #expect(read.note == nil && unread.note == nil && ChannelRow(name: "new", pending: true, unconfirmed: true).note == "Not confirmed")
+        #expect(read.status == nil && read.said == "app")
+        #expect(unread.status == Status(.paused, said: "Agents paused") && unread.said == "acme, Agents paused", "its agents paused are its glyph, said on hover")
         #expect(read.icon == nil && ChannelRow.sign == "#")
         #expect(ChannelRow.thisMac(unread: true) == ChannelRow(name: "This Mac", place: .thisMac, unread: true) && ChannelRow.thisMac().icon == .laptop)
     }

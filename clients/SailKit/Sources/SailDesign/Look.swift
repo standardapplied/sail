@@ -342,6 +342,8 @@ public struct Look: Equatable, Sendable {
         public static let slide = 0.18
         /// A spinner's turn.
         public static let turn = 0.7
+        /// A working state glyph's turn: slower than a spinner's, as it says a state, not a wait.
+        public static let glyphTurn = 2.4
         /// A pulse, there and back; `stagger` between one pulsing dot and the next.
         public static let pulse = 1.2, stagger = 0.2
         /// A row's progress line growing along its foot.

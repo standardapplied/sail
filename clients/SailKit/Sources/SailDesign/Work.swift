@@ -17,9 +17,8 @@ public struct CardButton: Equatable, Sendable {
     }
 }
 
-/// What a thread is waiting for, said by its row and its card on the board: the state mark beside
-/// its word, or nothing while nothing is under way. One state at a time, the one that asks most of
-/// the person first.
+/// What a thread is waiting for, said by its row and its card on the board as its glyph (``Status``), or nothing while nothing is
+/// under way. One state at a time, the one that asks most of the person first.
 public enum ThreadState: Equatable, Sendable {
     /// Nothing under way, nobody waited on.
     case quiet
@@ -83,9 +82,10 @@ public enum ThreadState: Equatable, Sendable {
         }
     }
 
-    /// Its mark: the working ink while a turn is open, which pulses as every wait; the accent with
-    /// its ring where it needs the person; a hollow tertiary square while it waits on someone else;
-    /// `warning` paused; `success` done; none while quiet.
+    /// Its mark where the conversation still says it beside its word (an agent speaking, ``ThreadStateLabel``; its rows, cards
+    /// and header say it as a glyph): the working ink while a turn is open, which pulses as every wait; the accent with its ring
+    /// where it needs the person; a hollow tertiary square while it waits on someone else; `warning` paused; `success` done; none
+    /// while quiet.
     public func mark(_ look: Look) -> StateMarkPaint? {
         switch self {
         case .quiet: nil
@@ -101,77 +101,120 @@ public enum ThreadState: Equatable, Sendable {
         self == .working
     }
 
-    /// Its word's ink: the words that call the person to act in ink, the accent being the mark's;
-    /// every other state in the tertiary ink.
+    /// Its word's ink beside its mark: the words that call the person to act in ink, the accent being the mark's; every other
+    /// state in the tertiary ink.
     public func ink(_ look: Look) -> Tint {
         self == .needsYou ? look.text : look.textTertiary
     }
 }
 
-/// What a two-line list row says (`RowStyle.list`): a title with a time at its end, a detail line
-/// under it with a state at its end, and before the title the mark of something new, in a slot it
-/// may keep empty so the titles of a list stand on one line.
+/// What a two-line list row says (`RowStyle.list`): a title with a time at its end, a detail line under it, and before the title
+/// the glyph of its state (``Status``), in a slot it may keep empty so the titles of a list stand on one line. A title someone
+/// else wrote under that the person has not read is at full weight.
 public struct TwoLineRow: Equatable, Sendable {
     public let title: String
     public let time: String
     public let detail: String
-    /// The `new` mark before the title: something someone else wrote that the person has not read.
+    /// Something someone else wrote that the person has not read: its title at full weight.
     public let new: Bool
-    /// The row keeps the new mark's slot while it shows none.
-    public let keepsMarkSlot: Bool
-    public let state: ThreadState
+    /// The glyph before the title and its word, said on hover and to VoiceOver; nil, none.
+    public let status: Status?
+    /// The row keeps the glyph's slot while it shows none.
+    public let keepsGlyphSlot: Bool
 
-    public init(title: String, time: String, detail: String, new: Bool = false, keepsMarkSlot: Bool = false, state: ThreadState = .quiet) {
+    public init(title: String, time: String, detail: String, new: Bool = false, status: Status? = nil, keepsGlyphSlot: Bool = false) {
         self.title = title
         self.time = time
         self.detail = detail
         self.new = new
-        self.keepsMarkSlot = keepsMarkSlot
-        self.state = state
+        self.status = status
+        self.keepsGlyphSlot = keepsGlyphSlot
     }
 
-    /// A channel's thread: its title, how long ago its newest message came, that message's author
-    /// and words on one line, new while unread, and its state.
+    /// A channel's thread: its title, how long ago its newest message came, that message's author and words on one line, new while
+    /// unread, and the one state it leads with (``Status/init(_:stage:)``), its slot kept while it has none.
     public static func thread(_ thread: ChannelThread, author: String, state: ThreadState, now: Date) -> Self {
-        Self(
-            title: thread.title, time: Ago.said(now.timeIntervalSince(thread.last.at)), detail: "\(author): \(oneLine(thread.last.text))", new: thread.isUnread,
-            keepsMarkSlot: true, state: state
+        let stage: TaskStage? = if case let .known(stage)? = thread.task?.stage { stage } else { nil }
+        return Self(
+            title: thread.title, time: Ago.short(now.timeIntervalSince(thread.last.at)), detail: "\(author): \(oneLine(thread.last.text))", new: thread.isUnread,
+            status: Status(state, stage: stage), keepsGlyphSlot: true
         )
     }
 
-    /// An inbox item: what it says, how long ago it came, its channel and what it asks, or until when
-    /// it is snoozed.
-    public static func inbox(_ kind: InboxKind, text: String, channel: String, ago: String, snoozed: Snoozed?) -> Self {
-        Self(title: oneLine(text), time: ago, detail: "# \(channel) · \(snoozed?.said ?? kind.said)")
+    /// Its words for VoiceOver: its title, and its state's word where it shows one.
+    public var said: String {
+        status.map { "\(title), \($0.said)" } ?? title
     }
 
-    /// Until when an inbox item is snoozed (`inbox_item.snoozed_until`): the next reply in its
-    /// thread, or a time, in words.
-    public enum Snoozed: Equatable, Sendable {
-        case nextReply
-        case until(String)
-
-        public var said: String {
-            switch self {
-            case .nextReply: "Snoozed until the next reply"
-            case let .until(time): "Snoozed until \(time)"
-            }
-        }
-    }
-
-    private static func oneLine(_ text: String) -> String {
+    static func oneLine(_ text: String) -> String {
         text.split(whereSeparator: \.isNewline).joined(separator: " ")
     }
 }
 
-/// A two-line row's own measures, inside its row's insets: the title's line over the detail's, the
-/// pair centred in the row under its hairline; the new mark's slot, the mark and a mark's gap to its
-/// word; a row's inner gap before the time and before the state, whose mark stands a mark's gap
-/// before its word.
+/// A two-line row's own measures, inside its row's insets: the title's line over the detail's, the pair centred in the row under
+/// its hairline; the glyph's slot, the glyph and a row's inner gap to the title, the glyph centred on the title's line; a row's
+/// inner gap before the time.
 public enum TwoLineRowMeasure {
     public static let title = TextStyle<TextFace.Sans>.label, time = TextStyle<TextFace.Sans>.micro, detail = TextStyle<TextFace.Sans>.small
-    public static let markSlot = StateMarkPaint.side + Look.Space.xs
-    public static let gap = RowStyle.gap, markGap = Look.Space.xs
+    public static let glyphSlot = StatusGlyph.side + RowStyle.gap
+    public static let gap = RowStyle.gap
+}
+
+/// What an inbox item's row says on one line (`RowStyle.line`, SHELL-LOOK-3): its kind's glyph (none for a kind this client does
+/// not know, its slot kept), what it says, its channel and, while it is snoozed, until when folded after it in quiet ink, and how
+/// long ago it came at the line's end. Snoozed, the whole row is quiet.
+public struct InboxLine: Equatable, Sendable {
+    public let status: Status?
+    public let text: String
+    public let channel: String
+    public let snoozed: Snoozed?
+    public let time: String
+
+    public init(kind: InboxKind?, text: String, channel: String, snoozed: Snoozed?, time: String) {
+        status = kind.map(Status.init)
+        self.text = TwoLineRow.oneLine(text)
+        self.channel = channel
+        self.snoozed = snoozed
+        self.time = time
+    }
+
+    /// What follows its words in quiet ink: its channel, and until when it is snoozed.
+    public var place: String {
+        ([ChannelRow.sign + " " + channel] + [snoozed?.until].compactMap(\.self)).joined(separator: " · ")
+    }
+
+    /// Its words for the drive and for VoiceOver: what it says, its channel, its kind's word and while snoozed until when, each
+    /// once; its time is said apart.
+    public var said: String {
+        ([text, ChannelRow.sign + " " + channel] + [status?.said, snoozed?.said].compactMap(\.self)).joined(separator: " · ")
+    }
+
+    /// Until when an inbox item is snoozed (`inbox_item.snoozed_until`): the next reply in its thread, or a time, in words.
+    public enum Snoozed: Equatable, Sendable {
+        case nextReply
+        case until(String)
+
+        /// As its row folds it after its channel, under the Snoozed head.
+        public var until: String {
+            switch self {
+            case .nextReply: "until the next reply"
+            case let .until(time): "until \(time)"
+            }
+        }
+
+        /// As it is said by itself.
+        public var said: String {
+            "Snoozed " + until
+        }
+    }
+}
+
+/// An inbox row's own measures, inside its row's insets: the kind's glyph in its slot, its words, its place a row's inner gap after
+/// them in the small style, its time at its end; where the line is short its words are cut first, down to half its room, then its
+/// place.
+public enum InboxLineMeasure {
+    public static let text = TextStyle<TextFace.Sans>.label, place = TextStyle<TextFace.Sans>.small, time = TwoLineRowMeasure.time
+    public static let glyphSlot = TwoLineRowMeasure.glyphSlot, gap = RowStyle.gap
 }
 
 extension InboxKind {
@@ -214,7 +257,7 @@ public enum Snooze: CaseIterable, Sendable {
     }
 }
 
-/// What a card on a board says: its thread's title, who has claimed its task, and its thread's state.
+/// What a card on a board says: its thread's title, who has claimed its task, and its thread's state, of which it shows its agent's.
 public struct BoardCardFacts: Equatable, Sendable {
     public let title: String
     /// Who claimed it, as a person is named or an agent for its person ("Claude, for Ada"); nil,
@@ -231,6 +274,11 @@ public struct BoardCardFacts: Equatable, Sendable {
     /// Its claim in words.
     public var claim: String {
         claimant ?? "Unclaimed"
+    }
+
+    /// The glyph at its trailing top: its agent's state alone, as its column says its stage; nil while its agent is at rest.
+    public var status: Status? {
+        Status(state, stage: nil)
     }
 }
 
@@ -270,10 +318,10 @@ public struct BoardCardPaint: Equatable, Sendable {
 }
 
 /// A card on a board's own measures: a card's padding inside its hairline, its title on at most
-/// `titleLines` lines over its foot, a row's inner gap between them; its claim at the foot's start
-/// and its state at the foot's end, its mark a mark's gap before its word.
+/// `titleLines` lines over its foot, a row's inner gap between them; its agent's glyph at its
+/// trailing top, a row's inner gap after its title's lines; its claim at the foot's start.
 public enum BoardCardMeasure {
-    public static let padding = Look.Space.m, between = Look.Space.s, radius = Look.Corner.panel
+    public static let padding = Look.Space.m, between = Look.Space.s, radius = Look.Corner.panel, glyphGap = RowStyle.gap
     public static let title = TextStyle<TextFace.Sans>.label, foot = TextStyle<TextFace.Sans>.small
     /// A title longer than two lines is cut at its end: a board shows many cards, and the thread
     /// says the rest.

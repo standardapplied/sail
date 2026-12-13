@@ -17,7 +17,7 @@ extension GalleryEntry {
         let titleFont = try? TitleFont(directory: Gallery.fonts)
         func board(_ label: String, _ shows: BoardShows, width: Double = boardWide, rightToLeft: Bool = false) -> Specimen? {
             guard let titleFont else { return nil }
-            let view = BoardView(look: look, mono: mono, titleFont: titleFont)
+            let view = BoardView(look: look, titleFont: titleFont)
             view.show(shows, chosen: "fix")
             return Specimen(label: label, view: view, size: NSSize(width: width, height: boardTall), rightToLeft: rightToLeft) { _ in
                 view.layoutSubtreeIfNeeded()
@@ -29,7 +29,7 @@ extension GalleryEntry {
         let error = SailError.unreachable("the server")
         return [
             board("whole: Needs you, then a column a stage; the open thread's card chosen; Done not all read, Show More", .columns(fullBoard, failed: nil)),
-            board("first read", .reading(TaskStage.board.map(\.said))),
+            board("first read", .reading(TaskStage.board.map(Status.init))),
             board("a first page that ends in Ready: Show More, Not loaded yet", .columns(firstPage, failed: nil)),
             board("empty", .empty),
             board("its read failed", .failed(error)),
@@ -55,23 +55,23 @@ extension GalleryEntry {
 
     static var fullBoard: [BoardColumnFacts] {
         [
-            BoardColumnFacts(id: "needs", title: BoardWords.needsYou, tiles: [
+            BoardColumnFacts(id: "needs", title: BoardWords.needsYou, glyph: .waitsOnYou, tiles: [
                 tile("docs", "Deploy the docs site", claim: BoardWords.staged(.inProgress, claimant: "Grace"), .needsYou, task(.inProgress, accountable: colleague, claimant: colleague, needs: me)),
             ]),
-            BoardColumnFacts(id: "ready", title: TaskStage.ready.said, tiles: [
+            BoardColumnFacts(id: "ready", title: TaskStage.ready.said, glyph: .ready, tiles: [
                 tile("onboarding", "Ship the onboarding checklist", claim: nil, .quiet, task(.ready)),
                 tile("bucket", "Rename the staging bucket", claim: BoardWords.waitsFor(2), .quiet, task(.ready, accountable: colleague), blocked: true),
                 tile("acme", "Quarterly numbers for Acme", claim: nil, .quiet, task(.ready, accountable: colleague), pending: true),
             ]),
-            BoardColumnFacts(id: "progress", title: TaskStage.inProgress.said, tiles: [
+            BoardColumnFacts(id: "progress", title: TaskStage.inProgress.said, glyph: .inProgress, tiles: [
                 tile("fix", "Fix the flaky sign-in test", claim: "Ada", state(.init(turn: true, agent: true)), task(.inProgress, accountable: colleague, claimant: me)),
                 tile("billing", "Migrate the billing service off the legacy queue and onto the new event stream", claim: "Grace", .quiet, task(.inProgress, claimant: colleague),
                      outcome: .refused("Grace holds this task.")),
             ]),
-            BoardColumnFacts(id: "review", title: TaskStage.inReview.said, tiles: [
+            BoardColumnFacts(id: "review", title: TaskStage.inReview.said, glyph: .inReview, tiles: [
                 tile("notes", "Write the release notes", claim: nil, .waiting(on: "Grace"), task(.inReview), outcome: .unconfirmed),
             ]),
-            BoardColumnFacts(id: "done", title: TaskStage.done.said, tiles: [
+            BoardColumnFacts(id: "done", title: TaskStage.done.said, glyph: .done, tiles: [
                 tile("nightly", "Nightly report", claim: nil, .done, task(.done, accountable: colleague)),
                 tile("bucket-old", "Rotate the signing keys", claim: nil, .done, task(.done)),
             ], more: true, asks: true),
@@ -80,8 +80,8 @@ extension GalleryEntry {
 
     /// A first page that ends in Ready: Ready says Show More, and the columns after it that they are not loaded yet.
     static var firstPage: [BoardColumnFacts] {
-        [BoardColumnFacts(id: "ready", title: TaskStage.ready.said, tiles: fullBoard[1].tiles, more: true, asks: true)]
-            + TaskStage.board.dropFirst().map { BoardColumnFacts(id: $0.rawValue, title: $0.said, tiles: [], more: true) }
+        [BoardColumnFacts(id: "ready", title: TaskStage.ready.said, glyph: .ready, tiles: fullBoard[1].tiles, more: true, asks: true)]
+            + TaskStage.board.dropFirst().map { BoardColumnFacts(id: $0.rawValue, title: $0.said, glyph: StatusGlyph($0), tiles: [], more: true) }
     }
 
     /// A card under the pointer, its ⋯ over its title's end; then for the person accountable in each stage, the claimant (alone and

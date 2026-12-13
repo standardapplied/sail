@@ -14,7 +14,10 @@ import Testing
         ExitWatch.install()
     }
 
-    static let row = TwoLineRow(title: "Quarterly numbers for Acme", time: "30 min ago", detail: "Grace: Can you check the revenue line?", new: true, keepsMarkSlot: true, state: .working)
+    static let row = TwoLineRow(
+        title: "Quarterly numbers for Acme", time: "30 min", detail: "Grace: Can you check the revenue line?", new: true, status: Status(.working, said: "Working"), keepsGlyphSlot: true
+    )
+    static let read = TwoLineRow(title: row.title, time: row.time, detail: row.detail, status: row.status, keepsGlyphSlot: true)
 
     /// A list of one two-line row, `width` wide, its actions over the row's end on the surface,
     /// read `direction`: the list made so, and its row's views turned too once made, as a whole
@@ -42,14 +45,21 @@ import Testing
         view.subviews + view.subviews.flatMap { views(in: $0) }
     }
 
-    /// Under the pointer or chosen, the title is semibold; at rest, regular.
-    @Test func aRowsTitleIsStrongUnderThePointerAndChosen() throws {
-        let (list, cell) = try Self.listed(Self.row, width: 440)
+    /// The weight of the first character of `words`.
+    static func weight(_ words: NSAttributedString) -> NSFont.Weight? {
+        (words.attribute(.font, at: 0, effectiveRange: nil) as? NSFont).flatMap { ($0.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any])?[.weight] as? CGFloat }.map { NSFont.Weight($0) }
+    }
+
+    /// Under the pointer or chosen, the title is semibold; at rest, regular; new, semibold at rest, as the new mark it replaces
+    /// said.
+    @Test func aRowsTitleIsStrongUnderThePointerChosenAndNew() throws {
+        let (list, cell) = try Self.listed(Self.read, width: 440)
         let view = try #require(list.rowView(atRow: 0, makeIfNecessary: false))
         func weight() -> NSFont.Weight? {
-            (cell.fittedTitle.attribute(.font, at: 0, effectiveRange: nil) as? NSFont).flatMap { ($0.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any])?[.weight] as? CGFloat }.map { NSFont.Weight($0) }
+            Self.weight(cell.fittedTitle)
         }
         #expect(weight() == .regular)
+        #expect(Self.weight(try Self.listed(Self.row, width: 440).1.fittedTitle) == .semibold, "new at rest")
         Hover.put(over: view, true)
         #expect(weight() == .semibold, "under the pointer")
         Hover.put(over: view, false)
@@ -59,39 +69,49 @@ import Testing
     }
 
     /// Wide, every word is whole and nothing is said on hover; narrow, the title and the detail are
-    /// cut at their ends, the title said whole on hover, the time kept whole and the state at most
-    /// half the line; the pair of lines centred in the row.
+    /// cut at their ends, the title said whole on hover, the time and the glyph kept whole; the
+    /// detail runs to the row's end, as the state's word is the glyph's, however long, said on hover;
+    /// the pair of lines centred in the row.
     @Test func aNarrowRowCutsItsTitleAndDetailAndKeepsItsTime() throws {
         let (_, wide) = try Self.listed(Self.row, width: 440)
         #expect(wide.fittedTitle.string == Self.row.title && wide.fittedDetail.string == Self.row.detail && wide.tip == nil)
-        #expect(near(wide.stateLabel.frame.width, wide.stateLabel.fittingWidth))
+        #expect(wide.glyph.frame.size == NSSize(width: StatusGlyph.side, height: StatusGlyph.side))
         let (_, narrow) = try Self.listed(Self.row, width: 240)
         #expect(narrow.fittedTitle.string.hasSuffix("\u{2026}") && narrow.fittedDetail.string.hasSuffix("\u{2026}"), "\(narrow.fittedTitle.string) / \(narrow.fittedDetail.string)")
-        #expect(narrow.tip == Self.row.title)
-        let long = TwoLineRow(title: "t", time: "now", detail: "d", state: .waiting(on: String(repeating: "Maximiliana ", count: 20)))
+        #expect(narrow.tip == Self.row.title && narrow.glyph.frame.size == NSSize(width: StatusGlyph.side, height: StatusGlyph.side))
+        let name = String(repeating: "Maximiliana ", count: 20)
+        let long = TwoLineRow(title: "t", time: "now", detail: "d", status: Status(.waiting, said: "Waits on \(name)"))
         let (_, waits) = try Self.listed(long, width: 440)
-        #expect(near(waits.stateLabel.frame.width, waits.bounds.width / 2) && waits.stateLabel.fittedWords?.string.hasSuffix("\u{2026}") == true)
+        #expect(near(waits.detailEnd, waits.bounds.width) && waits.fittedDetail.string == "d" && waits.glyph.tip == "Waits on \(name)")
         let top = ((Double(wide.bounds.height) - TwoLineRowMeasure.title.lineHeight - TwoLineRowMeasure.detail.lineHeight) / 2).rounded(.down)
         #expect(wide.lineTops == (top, top + TwoLineRowMeasure.title.lineHeight) && top > 0, "\(wide.bounds.height): \(wide.lineTops)")
     }
 
-    /// The new mark stands in its slot at the leading edge, in `info`, and the state at the trailing
-    /// end; right to left, both mirrored.
+    /// The glyph leads, in its slot at the leading edge, on the title's line, the title a slot after it; its word said on hover, to
+    /// VoiceOver as its value and with the row's title as the row's; drawn there in its ink (needs you in the accent). A row with
+    /// no state shows no glyph and keeps its slot where it is asked to, so the titles of a list stand on one line; one not asked
+    /// keeps none. Right to left, mirrored.
     @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
-    func theNewMarkAndTheStateStandAtTheirEnds(_ direction: NSUserInterfaceLayoutDirection) throws {
-        let cell = TwoLineRowCell(Self.row, look: .light)
+    func theGlyphLeadsOnTheTitlesLine(_ direction: NSUserInterfaceLayoutDirection) throws {
+        let needs = TwoLineRow(title: "Deploy the docs site", time: "30 s", detail: "Grace: Claude wants to run a command.", status: Status(.needsYou, said: "Needs you"), keepsGlyphSlot: true)
+        let cell = TwoLineRowCell(needs, look: .light, motion: Motion(reduced: true))
         cell.userInterfaceLayoutDirection = direction
-        cell.stateLabel.userInterfaceLayoutDirection = direction
         cell.frame = NSRect(x: 0, y: 0, width: 400, height: Look.Size.rowTwoLine - Look.hairline)
         cell.layoutSubtreeIfNeeded()
-        let rightToLeft = direction == .rightToLeft
-        #expect(near(rightToLeft ? cell.stateLabel.frame.minX : cell.stateLabel.frame.maxX, rightToLeft ? 0 : 400), "the state at \(cell.stateLabel.frame)")
-        let canvas = NSColor(Tint(Look.light.surface)), y = cell.lineTops.title + ((TwoLineRowMeasure.title.lineHeight - StateMarkPaint.side) / 2).rounded(.down) + StateMarkPaint.side / 2
-        let edge = ControlsTests.colour(cell, on: canvas, at: NSPoint(x: rightToLeft ? 399.75 : 0.25, y: y), scale: 2)
-        let info = ControlsTests.swatch(canvas, [NSColor(Tint(Look.light.info))], scale: 2)
-        #expect(ControlsTests.tells(edge, info, from: ControlsTests.swatch(canvas, [], scale: 2)), "the new mark's edge is \(edge)")
-        #expect(cell.stateLabel.mark.pulses && !cell.stateLabel.isHidden)
-        #expect(TwoLineRowCell(TwoLineRow(title: "t", time: "now", detail: "d"), look: .light).stateLabel.isHidden, "a quiet row says no state")
+        let rightToLeft = direction == .rightToLeft, side = StatusGlyph.side
+        let top = cell.lineTops.title + ((TwoLineRowMeasure.title.lineHeight - side) / 2).rounded(.down)
+        #expect(cell.glyph.frame == NSRect(x: rightToLeft ? 400 - side : 0, y: top, width: side, height: side), "\(direction): the glyph at \(cell.glyph.frame)")
+        #expect(cell.start == TwoLineRowMeasure.glyphSlot && TwoLineRowMeasure.glyphSlot == side + RowStyle.gap)
+        #expect(!cell.glyph.isHidden && cell.glyph.tip == "Needs you" && cell.glyph.accessibilityValue() as? String == "Needs you")
+        #expect(TwoLineRowCell.item(id: "row", needs, look: .light).voice == "Deploy the docs site, Needs you")
+        let canvas = NSColor(Tint(Look.light.surface)), middle = top + side / 2
+        let left = ControlsTests.colour(cell, on: canvas, at: NSPoint(x: rightToLeft ? 400 - side / 2 - 3.5 : side / 2 - 3.5, y: middle), scale: 2)
+        let accent = ControlsTests.swatch(canvas, [NSColor(Tint(Look.light.accent))], scale: 2)
+        #expect(ControlsTests.tells(left, accent, from: ControlsTests.swatch(canvas, [], scale: 2)), "\(direction): the glyph's disc is \(left)")
+        let quiet = TwoLineRowCell(TwoLineRow(title: "t", time: "now", detail: "d", keepsGlyphSlot: true), look: .light)
+        #expect(quiet.glyph.isHidden && quiet.start == TwoLineRowMeasure.glyphSlot, "a quiet row shows no glyph and keeps its place")
+        #expect(TwoLineRowCell.item(id: "row", quiet.row, look: .light).voice == "t")
+        #expect(TwoLineRowCell(TwoLineRow(title: "t", time: "now", detail: "d"), look: .light).start == 0, "a row not asked keeps no slot")
     }
 
     /// An inbox row offers its ask's first answer on the row and the rest in its menu, or Mark Done
@@ -118,7 +138,7 @@ import Testing
     }
 
     static let overflowing = TwoLineRow(
-        title: "Codex, for Maximiliana Featherstonehaugh-Okonkwo, wants to merge the billing migration to main tonight", time: "4 min ago",
+        title: "Codex, for Maximiliana Featherstonehaugh-Okonkwo, wants to merge the billing migration to main tonight", time: "4 min",
         detail: "# billing-and-invoicing-platform-team · Approval waiting on the release owner"
     )
 
@@ -206,7 +226,7 @@ import Testing
     /// A title whole at rest but cut before its row's actions under the pointer is said whole on
     /// hover then, as any cut title is, and not once the pointer leaves.
     @Test func aTitleCutByItsRowsActionsIsSaidOnHover() throws {
-        let shows = TwoLineRow(title: "Claude, for Ada, wants to run npm run deploy in docs", time: "4 min ago", detail: "# app · Question")
+        let shows = TwoLineRow(title: "Claude, for Ada, wants to run npm run deploy in docs", time: "4 min", detail: "# app · Question")
         let (list, words) = try Self.listed(shows, width: 440, actions: Self.answered)
         let row = try #require(list.rowView(atRow: 0, makeIfNecessary: false))
         try #require(words.tip == nil && words.fittedTitle.string == shows.title, "the title is cut at rest: \(words.fittedTitle.string)")
@@ -218,18 +238,20 @@ import Testing
         #expect(words.tip == nil && words.fittedTitle.string == shows.title, "the pointer gone: \(words.fittedTitle.string)")
     }
 
-    /// Under the pointer, a row's actions' backing covers its trailing column whole, never cutting
-    /// the time or the state mid-word: it starts at or before the wider of the two, the gap before
-    /// it, for a row with a time alone (its ⋯ far narrower) and for one with a long state, and a
-    /// row's inner gap before a cluster wider than that column (Allow and ⋯ on an inbox row).
+    /// Under the pointer, a row's actions' backing covers its trailing column, its time, whole, never
+    /// cutting it mid-word: it starts at or before it, the gap before it, for a row with a time alone
+    /// (its ⋯ far narrower) and for one with a glyph whose word is long (said on hover, so it takes
+    /// no column), and a row's inner gap before a cluster wider than that column (Allow and ⋯).
     /// Right to left, mirrored.
     @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
     func aRowsActionsCoverItsTrailingColumnWhole(_ direction: NSUserInterfaceLayoutDirection) throws {
         let menu = [SailList.Action("Copy Link", onRow: false) {}, SailList.Action("Mark as Unread", onRow: false) {}]
-        let timeOnly = TwoLineRow(title: String(repeating: "Ship the onboarding checklist ", count: 3), time: "4 min ago", detail: "Grace: Pushed the copy changes.")
-        let stated = TwoLineRow(title: "Deploy the docs site", time: "30 s ago", detail: "Grace: Claude wants to run a command.", state: .waiting(on: "Maximiliana Featherstonehaugh-Okonkwo"))
+        let timeOnly = TwoLineRow(title: String(repeating: "Ship the onboarding checklist ", count: 3), time: "59 min", detail: "Grace: Pushed the copy changes.")
+        let stated = TwoLineRow(
+            title: "Deploy the docs site", time: "45 min", detail: "Grace: Claude wants to run a command.", status: Status(.waiting, said: "Waits on Maximiliana Featherstonehaugh-Okonkwo")
+        )
         let rightToLeft = direction == .rightToLeft
-        for (name, shows, actions, clusterWider) in [("a time alone", timeOnly, menu, false), ("a long state", stated, menu, false), ("a wider cluster", Self.overflowing, Self.answered, true)] {
+        for (name, shows, actions, clusterWider) in [("a time alone", timeOnly, menu, false), ("a glyph with a long word", stated, menu, false), ("a wider cluster", Self.overflowing, Self.answered, true)] {
             let (list, content) = try Self.listed(shows, width: 440, actions: actions, direction: direction)
             let row = try #require(list.rowView(atRow: 0, makeIfNecessary: false))
             let cell = try #require(content.superview as? RowCell)
@@ -237,7 +259,8 @@ import Testing
             list.layoutSubtreeIfNeeded()
             let words = content.convert(content.bounds, to: list), backing = cell.actions.convert(cell.actions.bounds, to: list)
             let time = Double(NSAttributedString(string: shows.time, attributes: [.font: NSFont.interface(TwoLineRowMeasure.time)]).size().width)
-            let column = max(time, Double(content.stateLabel.frame.width)) + TwoLineRowMeasure.gap
+            let column = time + TwoLineRowMeasure.gap
+            #expect(near(content.trailingColumn, column), "\(direction), \(name): the column is \(content.trailingColumn)")
             let cluster = cell.actions.fittingWidth + RowActions.backingRoom
             let reach = rightToLeft ? Double(backing.maxX - words.minX) : Double(words.maxX - backing.minX)
             #expect(!cell.actions.isHidden && reach >= column - 0.5, "\(direction), \(name): the backing reaches \(reach) pt in, the column is \(column) pt")
@@ -270,6 +293,94 @@ import Testing
                 )
             }
         }
+    }
+
+    /// A working row in a list in a window turns its glyph's arc while it shows; a row made over for another thread lets the row
+    /// it was go out of the window, which stops it, and the new row's glyph says its own state, still; a working row scrolled
+    /// out of the list's rows, the list let go, turns no more.
+    @Test func aListsWorkingRowTurnsOnlyWhileItIsThere() throws {
+        let working = TwoLineRow(title: "Fix the flaky upload test", time: "1 min", detail: "Ada: on it", status: Status(.working, said: "Working"), keepsGlyphSlot: true)
+        let (list, cell) = try Self.listed(working, width: 440)
+        let window = TestWindow(contentRect: list.frame, styleMask: [.borderless], backing: .buffered, defer: true)
+        window.contentView = Backdrop(NSColor(Tint(Look.light.surface)), holding: list)
+        cell.glyph.windowShows = { _ in true }
+        #expect(cell.glyph.isTurning && cell.glyph.window === window)
+        let quiet = TwoLineRow(title: "Write the release notes", time: "2 d", detail: "Grace: Merged.", status: Status(.done, said: "Done"), keepsGlyphSlot: true)
+        list.apply([.item(TwoLineRowCell.item(id: "row", quiet, look: .light))], changed: ["row"])
+        list.layoutSubtreeIfNeeded()
+        let view = try #require(list.rowView(atRow: 0, makeIfNecessary: true))
+        view.layoutSubtreeIfNeeded()
+        let now = try #require(Self.views(in: view).compactMap { $0 as? TwoLineRowCell }.first)
+        #expect(now !== cell && now.glyph.status == Status(.done, said: "Done") && !now.glyph.isTurning)
+        #expect(cell.window == nil && !cell.glyph.isTurning, "the row it was turns on out of sight")
+        list.apply([], changed: [])
+        list.layoutSubtreeIfNeeded()
+        #expect(now.window == nil)
+    }
+
+    static let line = InboxLine(kind: .ask, text: "Claude, for Ada, wants to run npm run deploy", channel: "app", snoozed: nil, time: "4 min")
+
+    /// A list of one inbox row, `width` wide, read `direction`, as ``listed(_:width:look:actions:direction:)`` makes a thread's.
+    static func listedInbox(_ line: InboxLine, width: Double, actions: [SailList.Action] = [], direction: NSUserInterfaceLayoutDirection = .leftToRight) throws -> (SailList, InboxRowCell) {
+        let list = SailList(rowStyle: .line, look: .light, mono: try ControlsTests.mono())
+        list.actionsOver = \.surface
+        list.userInterfaceLayoutDirection = direction
+        list.entries = [.item(SailList.Item(id: "row", name: line.text, voice: line.said, content: InboxRowCell(line, look: .light, motion: Motion(reduced: true)), actions: actions))]
+        list.frame = NSRect(x: 0, y: 0, width: width, height: Double(list.rect(ofRow: 0).maxY))
+        list.layoutSubtreeIfNeeded()
+        let view = try #require(list.rowView(atRow: 0, makeIfNecessary: true))
+        for each in Self.views(in: view) {
+            each.userInterfaceLayoutDirection = direction
+            each.needsLayout = true
+        }
+        view.layoutSubtreeIfNeeded()
+        return (list, try #require(Self.views(in: view).compactMap { $0 as? InboxRowCell }.first))
+    }
+
+    /// An inbox row is one line a control tall: its kind's glyph in its slot at the leading edge, centred in the row, saying its
+    /// kind's word on hover, no element of its own as the row speaks the word; its words after the slot, medium, semibold under the pointer;
+    /// its place a row's gap after them in the small style and the tertiary ink; its time whole at the line's end; all on one
+    /// baseline. Right to left, mirrored.
+    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
+    func anInboxRowIsOneLineLedByItsKind(_ direction: NSUserInterfaceLayoutDirection) throws {
+        let (list, cell) = try Self.listedInbox(Self.line, width: 600, direction: direction)
+        let width = Double(cell.bounds.width), side = StatusGlyph.side, rightToLeft = direction == .rightToLeft
+        #expect(RowStyle.line.height == Look.Size.controlRegular && !RowStyle.line.hairline && RowStyle.line.margin + RowStyle.line.leading == RowStyle.list.leading)
+        #expect(near(cell.bounds.height, RowStyle.line.height), "the row is \(cell.bounds.height) tall")
+        #expect(cell.glyph.frame == NSRect(x: rightToLeft ? width - side : 0, y: ((Double(cell.bounds.height) - side) / 2).rounded(.down), width: side, height: side), "\(direction): \(cell.glyph.frame)")
+        #expect(!cell.glyph.isAccessibilityElement() && cell.glyph.accessibilityValue() as? String == "Question" && cell.glyph.tip == "Question", "the row speaks its kind")
+        let fitted = cell.fitted
+        #expect(fitted.text.string == Self.line.text && fitted.place.string == "# app" && cell.tip == nil)
+        #expect(near(fitted.placeStart, InboxLineMeasure.glyphSlot + Double(fitted.text.size().width) + InboxLineMeasure.gap))
+        #expect(Self.weight(fitted.text) == .medium && (fitted.place.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor) == NSColor(Look.light.textTertiary))
+        let view = try #require(list.rowView(atRow: 0, makeIfNecessary: false))
+        Hover.put(over: view, true)
+        #expect(Self.weight(cell.fitted.text) == .semibold, "under the pointer")
+        let snoozed = InboxRowCell(InboxLine(kind: .mention, text: "Ada: look", channel: "acme", snoozed: .nextReply, time: "1 d"), look: .light)
+        snoozed.frame = NSRect(x: 0, y: 0, width: 400, height: RowStyle.line.height)
+        #expect((snoozed.fitted.text.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor) == NSColor(Look.light.textTertiary), "snoozed, its words are quiet")
+        let unknown = InboxRowCell(InboxLine(kind: nil, text: "Something new", channel: "app", snoozed: nil, time: "1 d"), look: .light)
+        unknown.frame = NSRect(x: 0, y: 0, width: 400, height: RowStyle.line.height)
+        #expect(unknown.glyph.isHidden && near(unknown.fitted.placeStart, InboxLineMeasure.glyphSlot + Double(unknown.fitted.text.size().width) + InboxLineMeasure.gap), "its glyph's place kept")
+    }
+
+    /// Where the line is short its words give way first, cut at their end, down to half the room, then its place, cut at its end;
+    /// the time stays whole; its words said whole on hover while they are cut. While its actions show over its end, its words and
+    /// place end a row's gap before them, its time under them.
+    @Test func anInboxRowsWordsGiveWayBeforeItsPlace() throws {
+        let long = InboxLine(kind: .approval, text: String(repeating: "Codex, for Maximiliana, wants to merge the migration ", count: 2), channel: "billing", snoozed: .until("tomorrow at 9:00"), time: "12 min")
+        let (_, cell) = try Self.listedInbox(long, width: 600)
+        var fitted = cell.fitted
+        #expect(fitted.text.string.hasSuffix("\u{2026}") && fitted.place.string == long.place && cell.tip == long.text, "the words give way first: \(fitted)")
+        let placeEnd = fitted.placeStart + Double(fitted.place.size().width)
+        #expect(placeEnd <= cell.wordsEnd + 0.5 && placeEnd > cell.wordsEnd - InboxLineMeasure.gap, "the place runs to the words' end: \(placeEnd), \(cell.wordsEnd)")
+        let (_, narrow) = try Self.listedInbox(long, width: 260)
+        fitted = narrow.fitted
+        let room = narrow.wordsEnd - InboxLineMeasure.glyphSlot
+        #expect(fitted.place.string.hasSuffix("\u{2026}") && Double(fitted.text.size().width) > room / 2 - InboxLineMeasure.gap - 12, "narrow, both cut, the words keep about half: \(fitted)")
+        #expect(near(narrow.trailingColumn, Double(NSAttributedString(string: "12 min", attributes: [.font: NSFont.interface(InboxLineMeasure.time)]).size().width) + InboxLineMeasure.gap))
+        narrow.covered = 120
+        #expect(near(narrow.wordsEnd, Double(narrow.bounds.width) - 120) && narrow.fitted.text.string.hasSuffix("\u{2026}"))
     }
 
     final class Presses: NSObject {
@@ -308,7 +419,7 @@ import Testing
         card.chosen = false
         card.isEnabled = false
         Hover.put(over: card, true)
-        #expect(card.drawnState.pending && fill().near(bare) && card.stateLabel.alphaValue == CGFloat(Look.dim), "\(name): disabled")
+        #expect(card.drawnState.pending && fill().near(bare) && card.glyph.alphaValue == CGFloat(Look.dim), "\(name): disabled")
         card.performClick(nil)
         #expect(presses.count == 1, "a disabled card was pressed")
     }
@@ -324,6 +435,32 @@ import Testing
         short.frame = NSRect(x: 0, y: 0, width: 260, height: short.height(at: 260))
         #expect(long.titleCut && long.tip == long.facts.title && !short.titleCut && short.tip == nil)
         #expect(long.fittedClaim.string == "Unclaimed")
+    }
+
+    /// A card carries its agent's glyph at its trailing top, centred on its title's first line, its word on hover and as the card's
+    /// value to VoiceOver, its title's lines ending a row's gap before it; a card whose agent is at rest carries none and its title
+    /// runs to its padding; its claim runs to its padding either way. Right to left, mirrored.
+    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
+    func aBoardCardCarriesItsAgentsGlyphAtItsTrailingTop(_ direction: NSUserInterfaceLayoutDirection) {
+        let inset = BoardCardMeasure.padding + Look.hairline, side = StatusGlyph.side, rightToLeft = direction == .rightToLeft
+        let needs = BoardCardFacts(title: "Deploy the docs site", claimant: "In progress · Grace", state: .needsYou)
+        let card = BoardCard(needs, look: .light, motion: Motion(reduced: true), target: nil, action: nil)
+        card.userInterfaceLayoutDirection = direction
+        card.frame = NSRect(x: 0, y: 0, width: 260, height: card.height(at: 260))
+        card.layoutSubtreeIfNeeded()
+        let top = inset + ((BoardCardMeasure.title.lineHeight - side) / 2).rounded(.down)
+        #expect(card.glyph.frame == NSRect(x: rightToLeft ? inset : 260 - inset - side, y: top, width: side, height: side), "\(direction): the glyph at \(card.glyph.frame)")
+        #expect(!card.glyph.isHidden && card.glyph.status == Status(.needsYou, said: "Needs you") && card.glyph.tip == "Needs you")
+        #expect(card.accessibilityValue() as? String == "Needs you")
+        #expect(card.titleWidth(260) == 260 - 2 * inset - side - BoardCardMeasure.glyphGap && BoardCardMeasure.glyphGap == RowStyle.gap)
+        let states: [ThreadState] = [.working, .needsYou, .waiting(on: "Grace"), .paused, .quiet, .done]
+        #expect(states.map { BoardCard(BoardCardFacts(title: "t", claimant: nil, state: $0), look: .light, target: nil, action: nil).glyph.status?.glyph } == [.working, .needsYou, .waiting, .paused, nil, nil])
+        let quiet = BoardCard(BoardCardFacts(title: "Ship the onboarding checklist", claimant: nil, state: .done), look: .light, target: nil, action: nil)
+        quiet.frame = NSRect(x: 0, y: 0, width: 260, height: quiet.height(at: 260))
+        #expect(quiet.glyph.isHidden && quiet.titleWidth(260) == 260 - 2 * inset && quiet.accessibilityValue() == nil, "its column says done; its card says nothing more")
+        let claimed = BoardCard(BoardCardFacts(title: "t", claimant: String(repeating: "Codex, for Maximiliana ", count: 4), state: .working), look: .light, target: nil, action: nil)
+        claimed.frame = NSRect(x: 0, y: 0, width: 260, height: claimed.height(at: 260))
+        #expect(claimed.fittedClaim.string.hasSuffix("\u{2026}") && Double(claimed.fittedClaim.size().width) <= 260 - 2 * inset + 0.5 && Double(claimed.fittedClaim.size().width) > 260 / 2)
     }
 
     static let ask = AskFacts(about: "Claude, for Ada · wants to run a command", body: .words("Run npm run deploy in docs?"), buttons: [

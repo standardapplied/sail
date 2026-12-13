@@ -58,16 +58,23 @@ import Testing
 
     /// A channel is led by its `#` and This Mac by its laptop, each a bare tile at the row's own
     /// start (a place keeps no disclosure slot), the name a row's gap after it; a channel's paused
-    /// agents are said at the row's end and nothing is said of one whose are not.
+    /// agents are its quiet paused glyph at the row's end, "Agents paused" its word on hover, to
+    /// VoiceOver as its value and with the row's name as the row's, and nothing is said of one whose
+    /// are not.
     @Test func aPlaceIsLedByItsSignAndSaysItsAgentsPaused() throws {
         let (_, _, _, channel) = try Self.listed(ChannelRow(name: "finance", agentsPaused: true))
         let tile = try #require(channel.tile)
         #expect(tile.bare && tile.icon == nil && near(tile.frame.minX, 0), "the sign at \(tile.frame)")
         #expect(near(Self.box(channel.label).minX, Double(tile.frame.maxX) + RowStyle.gap), "the name at \(Self.box(channel.label))")
-        let note = try #require(channel.note)
-        #expect(!note.isHidden && note.stringValue == "Agents paused" && near(Self.box(note).maxX, channel.bounds.width), "the note at \(Self.box(note))")
+        let glyph = try #require(channel.glyph)
+        #expect(channel.note == nil && !glyph.isHidden && glyph.status == Status(.paused, said: "Agents paused") && glyph.tip == "Agents paused")
+        #expect(glyph.accessibilityValue() as? String == "Agents paused" && near(glyph.frame.maxX, channel.bounds.width), "the glyph at \(glyph.frame)")
+        #expect(glyph.frame.size == NSSize(width: StatusGlyph.side, height: StatusGlyph.side) && near(glyph.frame.midY, channel.bounds.midY))
+        #expect(SidebarRowCell.item(id: "row", ChannelRow(name: "finance", agentsPaused: true), look: .light, mono: try ControlsTests.mono()).voice == "finance, Agents paused")
         let (_, _, _, quiet) = try Self.listed(ChannelRow(name: "app"))
-        #expect(quiet.note == nil)
+        #expect(quiet.note == nil && quiet.glyph == nil)
+        let (_, _, _, unconfirmed) = try Self.listed(ChannelRow(name: "design", pending: true, unconfirmed: true))
+        #expect(unconfirmed.note?.stringValue == "Not confirmed" && unconfirmed.glyph == nil)
         let (_, _, _, mac) = try Self.listed(.thisMac())
         #expect(mac.tile?.bare == true && mac.tile?.icon == .laptop && mac.label.stringValue == "This Mac")
     }
@@ -121,13 +128,16 @@ import Testing
         #expect(field.error == "Channel name 'app' is already taken." && field.tip == nil && sheet.window.frame.height == rested)
     }
 
-    /// A name too long for its row is cut at its end and said whole on hover; the note stays whole.
+    /// A name too long for its row is cut at its end and said whole on hover; the glyph at its end stays whole.
     @Test func aLongNameIsCutAndSaidOnHover() throws {
         let long = String(repeating: "billing-and-invoicing-", count: 4)
         let (_, _, _, cell) = try Self.listed(ChannelRow(name: long, agentsPaused: true), width: 200)
         #expect(cell.label.tip == long && Double(cell.label.frame.width) < Double(cell.label.intrinsicContentSize.width))
-        let note = try #require(cell.note)
-        #expect(near(Self.box(note).width, note.intrinsicContentSize.width) && Self.box(note).minX >= Self.box(cell.label).maxX, "the note at \(Self.box(note)), \(note.intrinsicContentSize)")
+        let glyph = try #require(cell.glyph)
+        #expect(near(glyph.frame.width, StatusGlyph.side) && glyph.frame.minX >= Self.box(cell.label).maxX, "the glyph at \(glyph.frame), the name at \(Self.box(cell.label))")
+        let (_, _, _, unconfirmed) = try Self.listed(ChannelRow(name: long, pending: true, unconfirmed: true), width: 200)
+        let note = try #require(unconfirmed.note)
+        #expect(unconfirmed.label.tip == long && near(Self.box(note).width, note.intrinsicContentSize.width) && Self.box(note).minX >= Self.box(unconfirmed.label).maxX, "the note at \(Self.box(note)), \(note.intrinsicContentSize)")
     }
 
     static let members = ChannelMembers(people: [.init(name: "Ada", you: true), .init(name: "Grace")], agents: ["Claude, for Ada"])

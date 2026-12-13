@@ -3,7 +3,7 @@ import SailAPI
 import SailLook
 
 /// A thread's header bar over its conversation (``ThreadHeaderFacts``, ``ThreadHeaderMeasure``): one calm row. It leads with the one
-/// state the thread is in (``ThreadStatus``) as its glyph, its word on hover; the glyph's place is kept where there is none, so the
+/// state the thread is in (``Status``) as its glyph, its word on hover; the glyph's place is kept where there is none, so the
 /// title stands where it always does. Then the title, cut at its end and said whole on hover while it is; after it a restricted
 /// thread's lock, which says on hover who reads the thread; then, while the thread is on the board, its task as quiet words, its
 /// stage and who claimed it (``ThreadTask``), the words of a write of it in their place while one is under way. At its end the
@@ -21,7 +21,7 @@ public final class ThreadHeader: NSView {
     }
 
     /// The state its glyph says; nil, none.
-    public var status: ThreadStatus? {
+    public var status: Status? {
         get { glyph.status }
         set { glyph.status = newValue }
     }
@@ -58,7 +58,7 @@ public final class ThreadHeader: NSView {
     /// ⋯, the task's menu.
     package let more: SailButton
 
-    public init(_ facts: ThreadHeaderFacts, status: ThreadStatus? = nil, look: Look, mono: LabelFont) {
+    public init(_ facts: ThreadHeaderFacts, status: Status? = nil, look: Look, mono: LabelFont) {
         self.facts = facts
         self.look = look
         glyph = StatusGlyphView(status, look: look)

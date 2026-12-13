@@ -140,7 +140,7 @@ extension SessionStore {
             let title = if case let .channel(_, title?) = post.into { title } else { post.text }
             let detail = post.failed == nil ? ThreadWords.starting : post.mayBeTaken ? ChannelWords.notConfirmed : ThreadWords.notStarted
             let offer: ThreadRowFacts.Offer? = post.failed == nil ? nil : post.mayBeTaken ? .askAgain : .discard
-            return ThreadRowFacts(key: .starting(post.clientID), row: TwoLineRow(title: title, time: "", detail: detail), offer: offer)
+            return ThreadRowFacts(key: .starting(post.clientID), row: TwoLineRow(title: title, time: "", detail: detail, keepsGlyphSlot: true), offer: offer)
         }
         let rows = threads[id].map { threads in
             starting + threads.map { thread in

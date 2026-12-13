@@ -7,7 +7,8 @@ import SailLook
 /// bars where their words will be, a grid line between them. A workspaces list's rows are wide
 /// rows under a head: a name, instance, state and owner in the wide row's columns. A channel's
 /// threads are two-line rows: a title with its time at the line's end, a detail under it, past the
-/// new mark's slot; the inbox's are the same from the row's inset, as its rows keep no such slot.
+/// glyph's slot. The inbox's are one-line rows (`RowStyle.line`), no grid line between them: its
+/// words and its place past the glyph's slot, its time at the line's end.
 @MainActor
 final class SkeletonRows: NSView {
     enum Kind {
@@ -46,9 +47,13 @@ final class SkeletonRows: NSView {
             bars = [[Skeleton(width: 46, height: 8, look: look)]] + Self.words.map { words in
                 [Skeleton(width: words.name, look: look), Skeleton(width: words.place, height: 8, look: look), Skeleton(width: 74, height: 18, look: look), Skeleton(width: 60, look: look)]
             }
-        case .threads, .inbox:
+        case .threads:
             bars = Self.threadWords.map { words in
                 [Skeleton(width: words.title, look: look), Skeleton(width: Self.timeWidth, height: 8, look: look), Skeleton(width: words.detail, height: 8, look: look)]
+            }
+        case .inbox:
+            bars = Self.words.map { words in
+                [Skeleton(width: words.place + words.name, look: look), Skeleton(width: Self.timeWidth, height: 8, look: look), Skeleton(width: words.name / 2, height: 8, look: look)]
             }
         }
         super.init(frame: .zero)
@@ -71,7 +76,8 @@ final class SkeletonRows: NSView {
         LayoutPasses.ran(in: self)
         switch kind {
         case .workspaces: layOutWorkspaces()
-        case .threads, .inbox: layOutTwoLines()
+        case .threads: layOutTwoLines()
+        case .inbox: layOutOneLine()
         }
     }
 
@@ -93,10 +99,10 @@ final class SkeletonRows: NSView {
         }
     }
 
-    /// Each row's title and detail from the row's words' start, past the new mark's slot where its
-    /// rows keep one, its time at the row's end on the title's line; mirrored right to left.
+    /// Each row's title and detail from the row's words' start, past the glyph's slot, its time at
+    /// the row's end on the title's line; mirrored right to left.
     private func layOutTwoLines() {
-        let start = RowStyle.list.leading + (kind == .threads ? TwoLineRowMeasure.markSlot : 0), end = Double(bounds.width) - RowStyle.list.trailing
+        let start = RowStyle.list.leading + TwoLineRowMeasure.glyphSlot, end = Double(bounds.width) - RowStyle.list.trailing
         for (index, row) in bars.enumerated() {
             let top = Double(index) * RowStyle.list.height
             let heights = row.map { Double($0.intrinsicContentSize.height) }
@@ -110,7 +116,23 @@ final class SkeletonRows: NSView {
         }
     }
 
+    /// Each row's words and place past the glyph's slot, its time at the row's end, each centred in
+    /// the row, the place ending before the time where the row is narrow; mirrored right to left.
+    private func layOutOneLine() {
+        let style = RowStyle.line, start = style.margin + style.leading + InboxLineMeasure.glyphSlot, end = Double(bounds.width) - style.margin - style.trailing
+        for (index, row) in bars.enumerated() {
+            let top = Double(index) * style.height, sizes = row.map(\.intrinsicContentSize)
+            let timeStart = end - Self.timeWidth, placeStart = start + Double(sizes[0].width) + InboxLineMeasure.gap
+            let widths = [Double(sizes[0].width), Self.timeWidth, min(Double(sizes[2].width), max(timeStart - InboxLineMeasure.gap - placeStart, 0))]
+            for ((bar, size), (x, wide)) in zip(zip(row, sizes), zip([start, timeStart, placeStart], widths)) {
+                let mirrored = userInterfaceLayoutDirection == .rightToLeft ? Double(bounds.width) - x - wide : x
+                bar.frame = NSRect(x: mirrored, y: top + ((style.height - Double(size.height)) / 2).rounded(.down), width: wide, height: Double(size.height))
+            }
+        }
+    }
+
     override func draw(_: NSRect) {
+        guard kind != .inbox else { return }
         NSColor(look.gridLine).setFill()
         for index in (kind == .workspaces ? 0 : 1) ..< Self.words.count {
             NSRect(x: 0, y: kind.top + Double(index) * RowStyle.list.height, width: Double(bounds.width), height: 1).fill()

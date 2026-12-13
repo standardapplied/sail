@@ -133,7 +133,7 @@ public final class ChannelsView: NSView {
         sidebar = ChannelsSidebar(look: look, mono: mono)
         threads = ThreadsPane(look: look, mono: mono, titleFont: titleFont)
         pane = ThreadPane(look: look, mono: mono, titleFont: titleFont)
-        board = BoardPane(look: look, mono: mono, titleFont: titleFont)
+        board = BoardPane(look: look, titleFont: titleFont)
         inbox = InboxPane(look: look, mono: mono, titleFont: titleFont)
         super.init(frame: .zero)
         pane.clipsToBounds = true

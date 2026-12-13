@@ -30,9 +30,9 @@ package final class BoardPane: NSView {
 
     package let board: BoardView
 
-    init(look: Look, mono: LabelFont, titleFont: TitleFont) {
+    init(look: Look, titleFont: TitleFont) {
         self.look = look
-        board = BoardView(look: look, mono: mono, titleFont: titleFont)
+        board = BoardView(look: look, titleFont: titleFont)
         super.init(frame: .zero)
         addSubview(board)
         board.onOpen = { [weak self] id in self?.onOpen(id) }
@@ -73,7 +73,7 @@ package final class BoardPane: NSView {
 
     /// What the board shows of the store now.
     package var shows: BoardShows {
-        let titles = BoardColumns.order.map(\.said)
+        let titles = BoardColumns.order.map(Status.init)
         guard let store, let channel, let held = store.board, held.channel == channel, let columns = store.boardColumns(), let me = store.me?.person.id else {
             return .reading(titles)
         }
@@ -85,12 +85,12 @@ package final class BoardPane: NSView {
         let last = cards.compactMap { card in BoardColumns.order.firstIndex { card.thread.task?.stage == .known($0) } }.max() ?? 0
         var shown = columns.stages.enumerated().map { index, column in
             BoardColumnFacts(
-                id: column.stage.rawValue, title: column.stage.said, tiles: column.cards.map { said.tile($0, needsYou: false) }, more: held.more && index >= last,
+                id: column.stage.rawValue, title: column.stage.said, glyph: StatusGlyph(column.stage), tiles: column.cards.map { said.tile($0, needsYou: false) }, more: held.more && index >= last,
                 asks: held.more && index == last
             )
         }
         if !columns.needsYou.isEmpty {
-            shown.insert(BoardColumnFacts(id: BoardWords.needsYou, title: BoardWords.needsYou, tiles: columns.needsYou.map { said.tile($0, needsYou: true) }, more: held.more), at: 0)
+            shown.insert(BoardColumnFacts(id: BoardWords.needsYou, title: BoardWords.needsYou, glyph: .waitsOnYou, tiles: columns.needsYou.map { said.tile($0, needsYou: true) }, more: held.more), at: 0)
         }
         return .columns(shown, failed: failed)
     }

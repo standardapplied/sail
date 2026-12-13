@@ -26,10 +26,13 @@ import Testing
         #expect(Self.state(.init(needs: "maxi")) == .waiting(on: "maxi"))
     }
 
+    /// Each state says its word, which its glyph's tooltip and VoiceOver say (``Status``), and its mark where the conversation
+    /// still says it beside its word.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func eachStateSaysItsWordBesideItsMark(_ name: String, _ look: Look) {
         let states: [ThreadState] = [.quiet, .working, .needsYou, .waiting(on: "Grace"), .paused, .done]
         #expect(states.map(\.said) == [nil, "Working", "Needs you", "Waits on Grace", "Paused", "Done"])
+        #expect(states.map { Status($0, stage: nil)?.glyph } == [nil, .working, .needsYou, .waiting, .paused, nil], "a card's glyph is its agent's alone")
         #expect(states.map { $0.mark(look) } == [
             nil, StateMarkPaint(ink: Tint(look.accent)), .needsYou(look), StateMarkPaint(ink: look.textTertiary, hollow: true), StateMarkPaint(ink: Tint(look.warning)),
             StateMarkPaint(ink: Tint(look.success)),
@@ -38,30 +41,43 @@ import Testing
         #expect(states.map { $0.ink(look) } == [look.textTertiary, look.textTertiary, look.text, look.textTertiary, look.textTertiary, look.textTertiary], "\(name)")
     }
 
-    /// A thread's row: how long ago its newest message came, its author's name and words on one
-    /// line, new while unread, its mark's slot kept.
+    /// A thread's row: how long ago its newest message came, without "ago", its author's name and words on one line, new while
+    /// unread, the one state it leads with as its glyph, its glyph's slot kept; its words for VoiceOver its title and that state's.
     @Test func aThreadsRowSaysItsNewestMessage() {
         let now = Date(timeIntervalSince1970: 1_000_000)
-        func thread(read: Int) -> ChannelThread {
+        func thread(read: Int, stage: TaskStage? = nil) -> ChannelThread {
             ChannelThread(
                 id: "t", channelID: "app", title: "Ship it", visibility: .known(.channel), owner: "ada", participants: ["ada"],
                 last: .init(seq: 4, author: "grace", text: "Pushed.\nReady\r\nfor a look.", at: now.addingTimeInterval(-240)), lastReadSeq: read,
-                computer: .init(kind: .known(.none), state: .known(.none)), createdAt: now
+                computer: .init(kind: .known(.none), state: .known(.none)), createdAt: now,
+                task: stage.map { ChannelThread.BoardTask(stage: .known($0), stageAt: now, accountable: "ada") }
             )
         }
         let unread = TwoLineRow.thread(thread(read: 3), author: "Grace", state: .working, now: now)
-        #expect(unread == TwoLineRow(title: "Ship it", time: "4 min ago", detail: "Grace: Pushed. Ready for a look.", new: true, keepsMarkSlot: true, state: .working))
-        #expect(!TwoLineRow.thread(thread(read: 4), author: "Grace", state: .quiet, now: now).new)
+        #expect(unread == TwoLineRow(title: "Ship it", time: "4 min", detail: "Grace: Pushed. Ready for a look.", new: true, status: Status(.working, said: "Working"), keepsGlyphSlot: true))
+        #expect(unread.said == "Ship it, Working")
+        let quiet = TwoLineRow.thread(thread(read: 4), author: "Grace", state: .quiet, now: now)
+        #expect(!quiet.new && quiet.status == nil && quiet.keepsGlyphSlot && quiet.said == "Ship it")
+        let staged = thread(read: 4, stage: .inReview)
+        #expect(TwoLineRow.thread(staged, author: "Grace", state: .quiet, now: now).status == Status(.inReview, said: "In review"), "at rest it says its stage")
+        #expect(TwoLineRow.thread(staged, author: "Grace", state: .needsYou, now: now).status == Status(.needsYou, said: "Needs you"), "the agent over the stage")
+        #expect(Ago.short(0.4) == "now" && Ago.short(-5) == "now" && Ago.short(30) == "30 s" && Ago.short(61) == "1 min" && Ago.short(2 * 86400) == "2 d")
     }
 
-    /// An inbox item's row: what it says on one line, its channel and what it asks, or until when
-    /// it is snoozed; no mark and no slot.
-    @Test func anInboxItemsRowSaysItsChannelAndWhatItAsks() {
+    /// An inbox item's row: its kind's glyph, what it says on one line, its channel and until when it is snoozed folded after it,
+    /// its time; its words for VoiceOver its kind's word too, snoozed or not; a kind this client does not know shows no glyph.
+    @Test func anInboxItemsRowSaysItsKindChannelAndSnooze() {
         #expect(InboxKind.allCases.map(\.said) == ["Question", "Approval", "Limit reached", "Review", "Waiting on you", "Mention"])
-        #expect(TwoLineRow.inbox(.ask, text: "Claude wants\nto run", channel: "app", ago: "4 min ago", snoozed: nil)
-            == TwoLineRow(title: "Claude wants to run", time: "4 min ago", detail: "# app · Question"))
-        #expect(TwoLineRow.inbox(.mention, text: "Hi", channel: "acme", ago: "1 d ago", snoozed: .nextReply).detail == "# acme · Snoozed until the next reply")
-        #expect(TwoLineRow.inbox(.review, text: "Hi", channel: "app", ago: "1 d ago", snoozed: .until("tomorrow at 9:00")).detail == "# app · Snoozed until tomorrow at 9:00")
+        let ask = InboxLine(kind: .ask, text: "Claude wants\nto run", channel: "app", snoozed: nil, time: "4 min")
+        #expect(ask.status == Status(.question, said: "Question") && ask.text == "Claude wants to run" && ask.time == "4 min")
+        #expect(ask.place == "# app" && ask.said == "Claude wants to run · # app · Question")
+        let mention = InboxLine(kind: .mention, text: "Hi", channel: "acme", snoozed: .nextReply, time: "1 d")
+        #expect(mention.place == "# acme · until the next reply" && mention.said == "Hi · # acme · Mention · Snoozed until the next reply")
+        let review = InboxLine(kind: .review, text: "Hi", channel: "app", snoozed: .until("tomorrow at 9:00"), time: "1 d")
+        #expect(review.place == "# app · until tomorrow at 9:00" && review.said == "Hi · # app · Review · Snoozed until tomorrow at 9:00")
+        let unknown = InboxLine(kind: nil, text: "Hi", channel: "app", snoozed: nil, time: "1 d")
+        #expect(unknown.status == nil && unknown.said == "Hi · # app")
+        #expect(InboxLine.Snoozed.nextReply.said == "Snoozed until the next reply" && InboxLine.Snoozed.until("9:00").said == "Snoozed until 9:00")
         #expect(Snooze.allCases.map(\.title) == ["Snooze for an Hour", "Snooze Until Tomorrow", "Snooze Until the Next Reply"])
         #expect(TaskStage.allCases.map(\.said) == ["Ready", "In progress", "In review", "Done", "Dropped"])
         #expect(TaskStage.allCases.map(\.rawValue) == ["ready", "in_progress", "in_review", "done", "dropped"])
@@ -70,8 +86,10 @@ import Testing
     /// The two-line row's measures are the system's steps and styles.
     @Test func aTwoLineRowsMeasuresAreSteps() {
         #expect(TwoLineRowMeasure.title == .label && TwoLineRowMeasure.time == .micro && TwoLineRowMeasure.detail == .small)
-        #expect(TwoLineRowMeasure.markSlot == 12 && TwoLineRowMeasure.gap == 8 && TwoLineRowMeasure.markGap == 4)
+        #expect(TwoLineRowMeasure.glyphSlot == 24 && TwoLineRowMeasure.gap == 8)
         #expect(TwoLineRowMeasure.title.lineHeight + TwoLineRowMeasure.detail.lineHeight < Look.Size.rowTwoLine - Look.hairline)
+        #expect(InboxLineMeasure.text == .label && InboxLineMeasure.place == .small && InboxLineMeasure.time == .micro && InboxLineMeasure.glyphSlot == 24)
+        #expect(InboxLineMeasure.text.lineHeight <= RowStyle.line.height && StatusGlyph.side <= RowStyle.line.height)
     }
 
     /// A card on the board is filled as a row is and never at rest, pressed over chosen over hover;

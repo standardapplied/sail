@@ -126,8 +126,9 @@ import Testing
 
     /// One state mark (clients/DESIGN.md): its shape is drawn in `StateMark` and nowhere else. No
     /// other source names its corner or its hairline, and a round shape is drawn only by the files
-    /// named here, none of which says a state with it: a spinner's ring, an avatar's disc, a build
-    /// step still to come, a radio.
+    /// named here, none of which says a state with it but the state glyphs' one view: a spinner's
+    /// ring, an avatar's disc, a build step still to come, a radio. The state glyphs draw theirs from
+    /// the kit's parts through `Draw.status` alone (StatusGlyphView.swift), which `theStateGlyphsAreDrawnInOnePlace` keeps so.
     @Test func noViewOutsideTheKitDrawsAStateMark() throws {
         let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "Sources")
@@ -142,7 +143,7 @@ import Testing
                     #expect(!text.contains(word), "\(file) draws a state mark by hand (\(word)); use StateMark")
                 }
                 for word in ["ovalIn:", "ellipseIn:"] where !round.contains(file) {
-                    #expect(!text.contains(word), "\(file) draws a disc (\(word)); a state is said by StateMark")
+                    #expect(!text.contains(word), "\(file) draws a disc (\(word)); a state is said by StatusGlyphView or StateMark")
                 }
             }
         }

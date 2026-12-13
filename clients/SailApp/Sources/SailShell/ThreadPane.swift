@@ -254,7 +254,7 @@ package final class ThreadPane: NSView {
         }
         let thread = store?.thread.flatMap { $0.id == screen.id ? $0 : nil }
         let stage = thread?.task.flatMap { if case let .known(stage) = $0.stage { stage } else { nil } }
-        header?.status = ThreadStatus(screen.state, stage: stage)
+        header?.status = Status(screen.state, stage: stage)
         header?.off = store?.asks != true ? .notConnected(store.flatMap { ChannelConnection($0.connection).said }) : nil
         header?.task = task(screen.id)
         if part != .conversation, header?.facts.beside.contains(part) != true { choose(.conversation) }

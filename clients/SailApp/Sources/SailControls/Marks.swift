@@ -1,8 +1,8 @@
 import AppKit
 import SailLook
 
-/// The one state mark (`StateMarkPaint`, clients/DESIGN.md): whatever says a state with a shape,
-/// anywhere in the app, is this 8 pt square, filled or a hairline inside the same box, a soft ring
+/// The one state mark (`StateMarkPaint`, clients/DESIGN.md): wherever no state glyph says it yet
+/// (``StatusGlyphView``: a tab, a workspace, an agent speaking), a state said with a shape is this 8 pt square, filled or a hairline inside the same box, a soft ring
 /// round it where it needs the person. It stands in the middle of its bounds, which a ringed one
 /// needs ``StateMarkPaint/room`` wide; pulsing every 1.2 s while in a window for a state under
 /// way, held still while motion is reduced.

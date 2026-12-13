@@ -78,8 +78,8 @@ public final class Tile: NSView {
 /// whole, a place's as ``ChannelRow`` says, cut at its end with its tooltip whole, each semibold
 /// while chosen or under the pointer; quiet words in 12 pt tertiary ink; and at
 /// the trailing edge a workspace's state or the template's in words when not ready, or its +, one
-/// at a time; a note it was given (Not found, Removing, Agents paused) stays whole, the name cut
-/// first, 7 pt before the +. The + is the row's
+/// at a time; a note it was given (Not found, Removing, Not confirmed) or a place's quiet glyph
+/// (its agents paused) stays whole, the name cut first, 7 pt before the +. The + is the row's
 /// under the pointer, else the chosen row's, and drawn pressed, shown whatever the pointer does,
 /// while what it opened is open (``held``).
 @MainActor
@@ -121,6 +121,8 @@ public final class SidebarRowCell: NSView {
     /// given, a workspace of this Mac's that is not found or being removed, before its +, which is
     /// then in flight.
     package let note: NSTextField?
+    /// A place's quiet glyph at its end (``ChannelRow/status``), its word on hover and to VoiceOver.
+    package let glyph: StatusGlyphView?
     /// The row's +, shown while the row is under the pointer, never for being chosen.
     package let plus: SailButton?
     /// The + opened what is open now: drawn pressed, and shown.
@@ -150,10 +152,10 @@ public final class SidebarRowCell: NSView {
     /// A row of `name`, `lead` before it; `disclosure` its chevron, open or shut, nil for none, which
     /// `onDisclose` presses (nil: a press there chooses the row); `plus` the label of its + (nil for
     /// none), which runs `onPlus`; `note` quiet words at its end, before the +, where a workspace's
-    /// state says its own, and `template`'s state there in words.
+    /// state says its own, and `template`'s state there in words; `status` a quiet glyph at its end.
     public init(
-        _ name: String, lead: Lead = .tile(nil), indent: Double = 0, disclosure open: Bool? = nil, template: RunState? = nil, note: String? = nil, plus: String? = nil,
-        look: Look, mono: LabelFont, onDisclose: (@MainActor () -> Void)? = nil, onPlus: @escaping @MainActor () -> Void = {}
+        _ name: String, lead: Lead = .tile(nil), indent: Double = 0, disclosure open: Bool? = nil, template: RunState? = nil, note: String? = nil, status: Status? = nil,
+        plus: String? = nil, look: Look, mono: LabelFont, onDisclose: (@MainActor () -> Void)? = nil, onPlus: @escaping @MainActor () -> Void = {}
     ) {
         self.name = name
         words = note
@@ -179,6 +181,7 @@ public final class SidebarRowCell: NSView {
             square = nil
         }
         disclosure = open.map { Disclosure(open: $0, look: look, onPress: onDisclose) }
+        glyph = status.map { StatusGlyphView($0, named: nil, look: look) }
         self.plus = plus.map { SailButton(icon: .plus, label: $0, size: .row, look: look, target: nil, action: nil) }
         super.init(frame: .zero)
         self.plus?.target = self
@@ -189,7 +192,7 @@ public final class SidebarRowCell: NSView {
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         if lead.saysWhenCut { label.tipWhenCut(name) }
         let leading: NSView? = tile.map { $0 as NSView } ?? square
-        let ends: [NSView] = [self.note, self.plus].compactMap { $0 }
+        let ends: [NSView] = [self.note, glyph, self.plus].compactMap { $0 }
         let views: [NSView] = [disclosure, leading, label].compactMap { $0 } + ends
         for view in views {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -213,7 +216,10 @@ public final class SidebarRowCell: NSView {
         } else {
             constraints.append(label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: start))
         }
-        if words != nil, let first = ends.first, let last = ends.last {
+        if let glyph {
+            constraints += [glyph.widthAnchor.constraint(equalToConstant: StatusGlyph.side), glyph.heightAnchor.constraint(equalToConstant: StatusGlyph.side)]
+        }
+        if words != nil || glyph != nil, let first = ends.first, let last = ends.last {
             constraints += [first.leadingAnchor.constraint(greaterThanOrEqualTo: label.trailingAnchor, constant: RowStyle.gap), last.trailingAnchor.constraint(equalTo: trailingAnchor)]
             constraints += zip(ends, ends.dropFirst()).map { $1.leadingAnchor.constraint(equalTo: $0.trailingAnchor, constant: RowStyle.gap) }
             constraints += ends.map { $0.centerYAnchor.constraint(equalTo: centerYAnchor) }
@@ -284,6 +290,7 @@ public final class SidebarRowCell: NSView {
         note?.attributedStringValue = said ?? NSAttributedString()
         showPlus()
         tile?.look = look
+        glyph?.look = look
         plus?.look = look
         disclosure?.look = look
         if case let .state(state) = lead { square?.paint(state, look: look) }
@@ -314,17 +321,18 @@ extension SidebarRowCell.Lead {
 }
 
 extension SidebarRowCell {
-    /// A place's row (``ChannelRow``): its sign or icon, its name, and its agents paused said at
-    /// its end; dimmed while pending.
+    /// A place's row (``ChannelRow``): its sign or icon, its name, and at its end its quiet glyph
+    /// (its agents paused) or Not confirmed; dimmed while pending.
     public static func channel(_ row: ChannelRow, look: Look, mono: LabelFont) -> SidebarRowCell {
-        let cell = SidebarRowCell(row.name, lead: .channel(row), note: row.note, look: look, mono: mono)
+        let cell = SidebarRowCell(row.name, lead: .channel(row), note: row.note, status: row.status, look: look, mono: mono)
         cell.alphaValue = row.pending ? Look.dim : 1
         return cell
     }
 
-    /// The sidebar's item for a place, as `id`; a pending one cannot be chosen.
+    /// The sidebar's item for a place, as `id`, VoiceOver hearing its name and its glyph's word; a
+    /// pending one cannot be chosen.
     public static func item(id: String, _ row: ChannelRow, look: Look, mono: LabelFont) -> SailList.Item {
-        SailList.Item(id: id, name: row.name, voice: row.name, content: channel(row, look: look, mono: mono), inert: row.pending)
+        SailList.Item(id: id, name: row.name, voice: row.said, content: channel(row, look: look, mono: mono), inert: row.pending)
     }
 
     /// The person's inbox's row, as `id`: its icon and name as a place's, in full ink while `open`
@@ -343,10 +351,10 @@ extension SidebarRowCell: RenewedRow {
     /// square and words, or this Mac's workspace's glyph while it is the same, its + in flight as `new`'s and
     /// pressed into `new`'s action; whether it is ``held`` its owner tells the row shown. Any other
     /// row, which holds no control a press stays on, or one drawn otherwise in what it does not take
-    /// over (a note, a chevron, a template's words, the stale ink), gives way to `new`.
+    /// over (a note, a glyph, a chevron, a template's words, the stale ink), gives way to `new`.
     package func renew(as new: NSView) -> Bool {
         guard let plus, let new = new as? SidebarRowCell, new.plus?.title == plus.title, new.name == name, new.indent == indent,
-              new.words == words, new.disclosure == nil, disclosure == nil, new.template == nil, template == nil, new.stale == stale,
+              new.words == words, new.glyph?.status == glyph?.status, new.disclosure == nil, disclosure == nil, new.template == nil, template == nil, new.stale == stale,
               Self.drawnInPlace(from: lead, to: new.lead)
         else { return false }
         lead = new.lead

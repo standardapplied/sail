@@ -19,7 +19,7 @@ import Testing
     static let ada = ThreadTask(said: "In progress · Ada", offers: [.moveToReview, .moveToDone, .release])
 
     static func header(
-        _ facts: ThreadHeaderFacts = owner, status: ThreadStatus? = nil, task: ThreadTask? = nil, width: Double = 640, direction: NSUserInterfaceLayoutDirection = .leftToRight
+        _ facts: ThreadHeaderFacts = owner, status: Status? = nil, task: ThreadTask? = nil, width: Double = 640, direction: NSUserInterfaceLayoutDirection = .leftToRight
     ) throws -> ThreadHeader {
         let header = ThreadHeader(facts, status: status, look: .light, mono: try ControlsTests.mono())
         header.task = task
@@ -54,7 +54,7 @@ import Testing
     /// The glyph leads, saying its state's word on hover and to VoiceOver as the value of an image named Status; with no state it
     /// shows nothing, and its place is kept, so the title stands where it always does; a new state is said in place.
     @Test func theGlyphSaysTheStateAndKeepsItsPlace() throws {
-        let working = try Self.header(status: ThreadStatus(.working, stage: .inProgress), task: Self.ada)
+        let working = try Self.header(status: Status(.working, stage: .inProgress), task: Self.ada)
         let glyph = working.glyph
         #expect(!glyph.isHidden && glyph.status?.glyph == .working && glyph.tip == "Working")
         #expect(glyph.accessibilityRole() == .image && glyph.accessibilityLabel() == "Status" && glyph.accessibilityValue() as? String == "Working")
@@ -62,11 +62,11 @@ import Testing
         let off = try Self.header(task: ThreadTask(said: nil, offers: [.addToBoard]))
         #expect(off.glyph.isHidden && off.glyph.tip == nil && off.glyph.accessibilityValue() == nil)
         #expect(near(off.title.frame.minX, working.title.frame.minX) && near(working.title.frame.minX, ThreadHeaderMeasure.leading + ThreadHeaderMeasure.glyph + ThreadHeaderMeasure.glyphGap))
-        working.status = ThreadStatus(.waiting(on: "Grace"), stage: .inReview)
+        working.status = Status(.waiting(on: "Grace"), stage: .inReview)
         #expect(glyph.status?.glyph == .waiting && glyph.tip == "Waits on Grace" && glyph.accessibilityValue() as? String == "Waits on Grace")
-        working.status = ThreadStatus(.quiet, stage: .inReview)
-        #expect(glyph.status == ThreadStatus(.inReview, said: "In review") && glyph.tip == "In review")
-        working.status = ThreadStatus(.paused, stage: .inProgress)
+        working.status = Status(.quiet, stage: .inReview)
+        #expect(glyph.status == Status(.inReview, said: "In review") && glyph.tip == "In review")
+        working.status = Status(.paused, stage: .inProgress)
         #expect(glyph.status?.glyph == .paused && glyph.tip == "Paused" && glyph.accessibilityValue() as? String == "Paused")
         working.status = nil
         #expect(glyph.isHidden)
@@ -77,7 +77,7 @@ import Testing
     @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
     func theTasksWordsGiveWayBeforeTheTitleIsCut(_ direction: NSUserInterfaceLayoutDirection) throws {
         let facts = ThreadHeaderFacts(title: "Fix the flaky upload test", parts: ThreadPart.offered(owner: true))
-        let wide = try Self.header(facts, status: ThreadStatus(.working, stage: .inProgress), task: Self.ada, direction: direction)
+        let wide = try Self.header(facts, status: Status(.working, stage: .inProgress), task: Self.ada, direction: direction)
         let rightToLeft = direction == .rightToLeft
         #expect(!wide.words.isHidden && wide.words.stringValue == "In progress · Ada")
         #expect(wide.words.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(Look.light.textSecondary))
@@ -86,7 +86,7 @@ import Testing
         let whole = Double(wide.title.cell?.cellSize.width ?? 0).rounded(.up)
         var sawWordsGo = false, sawTitleCut = false
         for width in stride(from: wide.least.rounded(.up), through: 640, by: 2) {
-            let header = try Self.header(facts, status: ThreadStatus(.working, stage: .inProgress), task: Self.ada, width: width, direction: direction)
+            let header = try Self.header(facts, status: Status(.working, stage: .inProgress), task: Self.ada, width: width, direction: direction)
             let cut = Double(header.title.frame.width) < whole - 0.5
             if cut { #expect(header.words.isHidden, "\(width) pt: the title is cut while the words show") }
             if header.words.isHidden { sawWordsGo = true }
@@ -168,7 +168,7 @@ import Testing
             for width in stride(from: least.rounded(.up), through: 700, by: 7) {
                 for state in states {
                     for task in tasks {
-                        let header = try Self.header(facts, status: ThreadStatus(state, stage: .inProgress), task: task, width: width, direction: direction)
+                        let header = try Self.header(facts, status: Status(state, stage: .inProgress), task: task, width: width, direction: direction)
                         try Self.holdsTogether(header, said: "\(width) pt \(direction) \(state) \(facts.beside) \(task?.said ?? "no task")")
                     }
                 }
@@ -210,7 +210,7 @@ import Testing
     @Test func theGlyphIsDrawnInItsInksWithItsCutsOpen() throws {
         let base = NSColor.white, look = Look.light, middle = StatusGlyph.side / 2
         func colour(_ glyph: StatusGlyph, at point: NSPoint) -> [Double] {
-            let view = StatusGlyphView(ThreadStatus(glyph, said: "x"), look: look, motion: Motion(reduced: true))
+            let view = StatusGlyphView(Status(glyph, said: "x"), look: look, motion: Motion(reduced: true))
             view.frame = NSRect(x: 0, y: 0, width: StatusGlyph.side, height: StatusGlyph.side)
             return ControlsTests.colour(view, on: base, at: point, scale: 2)
         }
@@ -222,21 +222,108 @@ import Testing
         #expect(colour(.inProgress, at: NSPoint(x: middle - 1.5, y: middle + 0.5)).near(white), "in progress is filled on its left")
     }
 
-    /// Working turns its arc on a layer of its own while it is in a window and motion is not reduced, else holds it still, drawn
-    /// with the rest; no other glyph turns.
-    @Test func workingTurnsOnlyWhileMotionIsNotReduced() throws {
+    /// Working turns its arc on a layer of its own only while it can be seen: in a window on screen, neither it nor what holds it
+    /// hidden, and motion not reduced; else it holds it still, drawn with the rest, its layer gone. No other glyph turns.
+    @Test func workingTurnsOnlyWhileItCanBeSeen() throws {
         let moving = Motion(reduced: false), window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 40, height: 40), styleMask: [.borderless], backing: .buffered, defer: true)
-        let view = StatusGlyphView(ThreadStatus(.working, said: "Working"), look: .light, motion: moving)
+        let holder = NSView(frame: NSRect(x: 0, y: 0, width: 40, height: 40))
+        let view = StatusGlyphView(Status(.working, said: "Working"), look: .light, motion: moving)
+        var shows = true
+        view.windowShows = { _ in shows }
         view.frame = NSRect(x: 0, y: 0, width: 20, height: 20)
-        #expect(!view.isTurning && !view.turning, "it turns in no window")
-        window.contentView?.addSubview(view)
-        #expect(view.isTurning && !view.arc.isHidden && view.arc.frame == view.face)
+        holder.addSubview(view)
+        #expect(!view.isTurning && !view.turning && !view.wantsLayer, "it turns in no window")
+        window.contentView?.addSubview(holder)
+        #expect(view.isTurning && view.wantsLayer && view.arc.superlayer === view.layer && view.arc.frame == view.face)
         moving.reduced = true
-        #expect(!view.isTurning && view.arc.isHidden)
+        #expect(!view.isTurning && view.arc.superlayer == nil && !view.wantsLayer, "motion reduced")
         moving.reduced = false
         #expect(view.isTurning)
-        view.status = ThreadStatus(.ready, said: "Ready")
-        #expect(!view.isTurning && view.arc.isHidden)
+        holder.isHidden = true
+        #expect(!view.isTurning, "what holds it hidden, as a tab is")
+        holder.isHidden = false
+        #expect(view.isTurning)
+        shows = false
+        NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        #expect(!view.isTurning, "its window out of sight")
+        shows = true
+        NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        #expect(view.isTurning)
+        holder.removeFromSuperview()
+        #expect(!view.isTurning, "out of its window, as a row scrolled away is")
+        window.contentView?.addSubview(holder)
+        #expect(view.isTurning)
+        view.status = Status(.ready, said: "Ready")
+        #expect(!view.isTurning && view.arc.superlayer == nil, "made over for another state")
+        view.status = Status(.working, said: "Working")
+        #expect(view.isTurning)
+        view.status = nil
+        #expect(!view.isTurning && view.isHidden)
+    }
+
+    /// The state glyphs are drawn through `Draw.status` alone, which only the glyph's view, a board column's head and the gallery
+    /// call: no other source draws one by hand. A glyph inside a row or a card is no accessibility element of its own, as its host
+    /// speaks its word; the header's is, named Status.
+    @Test func theStateGlyphsAreDrawnInOnePlace() throws {
+        let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Sources")
+        let callers = ["SailControls/StatusGlyphView.swift", "SailControls/BoardView.swift", "SailGallery/Entries/StatusGlyphsEntry.swift"]
+        var found: [String] = []
+        for target in ["SailControls", "SailShell", "SailGallery", "SailGallery/Entries", "Sail", "SailDrive"] {
+            let directory = sources.appending(path: target)
+            for name in try FileManager.default.contentsOfDirectory(atPath: directory.path) where name.hasSuffix(".swift") {
+                let text = try String(contentsOf: directory.appending(path: name), encoding: .utf8)
+                if text.contains("Draw.status(") { found.append("\(target)/\(name)") }
+                if "\(target)/\(name)" != "SailControls/StatusGlyphView.swift" {
+                    #expect(!text.contains("glyph.parts"), "\(target)/\(name) draws a glyph's parts by hand")
+                }
+            }
+        }
+        #expect(found.sorted() == callers.sorted(), "Draw.status is called from \(found)")
+        #expect(StatusGlyphView(Status(.working, said: "Working"), look: .light).isAccessibilityElement())
+        #expect(!StatusGlyphView(Status(.working, said: "Working"), named: nil, look: .light).isAccessibilityElement())
+        let row = TwoLineRowCell(TwoLineRow(title: "t", time: "now", detail: "d", status: Status(.working, said: "Working")), look: .light)
+        let card = BoardCard(BoardCardFacts(title: "t", claimant: nil, state: .working), look: .light, target: nil, action: nil)
+        let place = SidebarRowCell.channel(ChannelRow(name: "finance", agentsPaused: true), look: .light, mono: try ControlsTests.mono())
+        #expect(!row.glyph.isAccessibilityElement() && !card.glyph.isAccessibilityElement() && place.glyph?.isAccessibilityElement() == false)
+    }
+
+    /// A window's own occlusion is what says whether it shows: a window never ordered in is not on screen, so nothing in it turns.
+    @Test func aWindowNeverOrderedInTurnsNothing() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 40, height: 40), styleMask: [.borderless], backing: .buffered, defer: true)
+        let view = StatusGlyphView(Status(.working, said: "Working"), look: .light, motion: Motion(reduced: false))
+        window.contentView?.addSubview(view)
+        #expect(!window.occlusionState.contains(.visible) && !view.isTurning && !view.wantsLayer)
+    }
+
+    /// Every arc turns in step: one started at any time begins where the one clock's turn is, so a list of working rows turns as one.
+    @Test func everyArcTurnsInStep() {
+        let turn = StatusGlyph.turn
+        #expect(StatusGlyphView.phase(at: 0) == 0 && abs(StatusGlyphView.phase(at: turn * 3 + 0.5) - 0.5) < 1e-9)
+        #expect(abs(StatusGlyphView.phase(at: 1000.25) - 1000.25.truncatingRemainder(dividingBy: turn)) < 1e-9)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 40, height: 40), styleMask: [.borderless], backing: .buffered, defer: true)
+        let view = StatusGlyphView(Status(.working, said: "Working"), look: .light, motion: Motion(reduced: false))
+        view.windowShows = { _ in true }
+        window.contentView?.addSubview(view)
+        let animation = view.arc.animation(forKey: StatusGlyphView.turnKey) as? CABasicAnimation
+        #expect(animation?.duration == turn && animation?.repeatCount == .infinity && (animation?.timeOffset ?? -1) >= 0 && (animation?.timeOffset ?? turn) < turn)
+    }
+
+    /// Its parts drawn in their inks: failed's ring and cross in the error's ink; a wait on the person's dot in the accent inside a
+    /// dashed ring; running's dot in the line's ink, its middle filled where a ring's is bare.
+    @Test func theNewGlyphsAreDrawnInTheirInks() {
+        let base = NSColor.white, look = Look.light, middle = StatusGlyph.side / 2
+        func colour(_ glyph: StatusGlyph, at point: NSPoint) -> [Double] {
+            let view = StatusGlyphView(Status(glyph, said: "x"), look: look, motion: Motion(reduced: true))
+            view.frame = NSRect(x: 0, y: 0, width: StatusGlyph.side, height: StatusGlyph.side)
+            return ControlsTests.colour(view, on: base, at: point, scale: 2)
+        }
+        let white = [255.0, 255, 255], error = ControlsTests.swatch(base, [NSColor(Tint(look.error))], scale: 2)
+        let accent = ControlsTests.swatch(base, [NSColor(Tint(look.accent))], scale: 2), ink = ControlsTests.swatch(base, [NSColor(look.textSecondary)], scale: 2)
+        #expect(ControlsTests.tells(colour(.failed, at: NSPoint(x: middle, y: middle)), error, from: white), "the cross is not the error's")
+        #expect(ControlsTests.tells(colour(.failed, at: NSPoint(x: middle, y: 1.25)), error, from: white), "the ring is not the error's")
+        #expect(ControlsTests.tells(colour(.waitsOnYou, at: NSPoint(x: middle, y: middle)), accent, from: white), "the dot is not the accent")
+        #expect(ControlsTests.tells(colour(.running, at: NSPoint(x: middle, y: middle)), ink, from: white), "running's dot")
+        #expect(colour(.stopped, at: NSPoint(x: middle, y: middle - 3.5)).near(white) && ControlsTests.tells(colour(.stopped, at: NSPoint(x: middle, y: middle)), ink, from: white))
     }
 
     /// The pane beside the conversation's header: Terminal | Files as tabs, the one it holds chosen, a tab chosen the header's to

@@ -60,10 +60,10 @@ private let threads = "POST /v1/channels/\(channelID)/threads"
         let first = try await bench.asked(threads)
         first.reply(.failure(.unreachable("gone")))
         await bench.until { bench.store.starting(in: channelID).first?.failed != nil }
-        let unconfirmed = ThreadRowFacts(key: .starting(id), row: TwoLineRow(title: "Launch", time: "", detail: "Not confirmed"), offer: .askAgain)
+        let unconfirmed = ThreadRowFacts(key: .starting(id), row: TwoLineRow(title: "Launch", time: "", detail: "Not confirmed", keepsGlyphSlot: true), offer: .askAgain)
         #expect(top(bench) == unconfirmed)
         bench.store.retry(id)
-        #expect(top(bench) == ThreadRowFacts(key: .starting(id), row: TwoLineRow(title: "Launch", time: "", detail: "Starting")))
+        #expect(top(bench) == ThreadRowFacts(key: .starting(id), row: TwoLineRow(title: "Launch", time: "", detail: "Starting", keepsGlyphSlot: true)))
         let again = try await bench.asked(threads)
         #expect(again.request.body == first.request.body)
         again.answer(try slowDown())
@@ -72,7 +72,7 @@ private let threads = "POST /v1/channels/\(channelID)/threads"
         let other = try #require(bench.store.startThread(in: channelID, text: "Plan the offsite."))
         try await bench.asked(threads).answer(try slowDown())
         await bench.until { bench.store.starting(in: channelID).last?.failed != nil }
-        let refused = ThreadRowFacts(key: .starting(other), row: TwoLineRow(title: "Plan the offsite.", time: "", detail: "Not started"), offer: .discard)
+        let refused = ThreadRowFacts(key: .starting(other), row: TwoLineRow(title: "Plan the offsite.", time: "", detail: "Not started", keepsGlyphSlot: true), offer: .discard)
         #expect(bench.store.channelScreen(channelID, now: .now)?.rows?.prefix(2) == [unconfirmed, refused])
         bench.store.discard(other)
         #expect(bench.store.pending.map(\.clientID) == [id] && bench.desk.asked.count == 0)
@@ -100,7 +100,7 @@ private let threads = "POST /v1/channels/\(channelID)/threads"
             again.reply(.failure(.unreachable("gone")))
         }
         await bench.until { bench.store.starting(in: channelID).first?.failed != nil }
-        #expect(top(bench)?.row == TwoLineRow(title: "Ready to ship.", time: "", detail: "Not confirmed"))
+        #expect(top(bench)?.row == TwoLineRow(title: "Ready to ship.", time: "", detail: "Not confirmed", keepsGlyphSlot: true))
         stream.writer.finish()
         await bench.until { bench.store.connection == .reconnecting }
         bench.store.reconnectNow()
@@ -223,7 +223,7 @@ private let threads = "POST /v1/channels/\(channelID)/threads"
         bench.store.discard(id)
         first.answer(try slowDown())
         await bench.until { bench.store.starting(in: channelID).first?.failed != nil && bench.store.running == 1 }
-        #expect(top(bench) == ThreadRowFacts(key: .starting(id), row: TwoLineRow(title: "Launch", time: "", detail: "Not started"), offer: .discard))
+        #expect(top(bench) == ThreadRowFacts(key: .starting(id), row: TwoLineRow(title: "Launch", time: "", detail: "Not started", keepsGlyphSlot: true), offer: .discard))
         #expect(bench.store.starting(in: channelID).map(\.text) == ["Ready to ship."] && bench.desk.asked.count == 0)
     }
 

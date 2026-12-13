@@ -34,7 +34,7 @@ The rules every screen of the Sail Mac app is built from. A screen is assembled 
 | Means | Where |
 |---|---|
 | Your input goes here | a focused field's 1 pt edge; the caret; selected text on `text-selection`; the row or the terminal a drag of files would land in, by the same 1 pt edge |
-| This is the action to take | the primary button; Send; a card or a state mark that needs you |
+| This is the action to take | the primary button; Send; a card, a state glyph or a state mark that needs you or waits on you |
 | Something is working | spinner, progress line and bar, a state square while it changes |
 | This leads somewhere | a link's 1 pt underline (the words stay ink) |
 
@@ -42,7 +42,9 @@ Never use the accent for a selected row, tab, rail item, option or menu item, fo
 
 **Status.** `error` is wrong, refused or destroys. `warning` is paused or incomplete. `success` is done. `info` is new. A status colours a mark or a word, never a row or a box.
 
-**The state mark.** One shape says a state, everywhere: an 8 pt square in `corner-state-mark`, drawn by the kit's `StateMark` and by nothing else. Filled, or hollow: a 1 pt line of its colour inside the same box. Where it needs you it is `accent`, filled, with a soft 3 pt ring of `text-selection` where there is room for one. Something new that someone else wrote is `info`, hollow. No disc and no other square says a state.
+**The state glyphs.** A thread's, a task's, a channel's and an inbox item's state is said by one line-drawn glyph, the ring set (SHELL-LOOK-3), defined by the kit's `StatusGlyph` and drawn by the app's one `Draw.status` (in `StatusGlyphView`, and a board column's head) and nothing else: 16 pt in a line, a 1.5 pt line on a 24-unit grid, never drawn under 14 pt. Each state is its own shape, so its colour is never all it says: ready an open ring; in progress half filled; in review three quarters; done filled with a check cut out; dropped struck through; working a quarter arc on a faint ring; needs you a disc with a bar cut out; waits on someone a dashed ring; paused two upright bars; stopped a bar across; failed a cross; running a dot; and an inbox item's question mark, arrow, eye, at sign, and for a task that waits on you a dashed ring round a dot. One ink, `text-secondary`; `accent` only where something needs you or waits on you; `error` only for failed; a straight bar is 2 pt wide on whole pixels. Where a glyph stands alone (a thread's row, an inbox row, a board card, a sidebar row) its word is its tooltip and is spoken with the row, and the glyph is no accessibility element of its own; whom a thread waits on is then said on hover alone; a thread's header and a board column's head say the word beside it. A row with nothing to say keeps the glyph's place, so titles align. Working turns, slowly, only while it can be seen, and holds still under reduced motion.
+
+**The state mark.** Where no glyph says it yet (a tab, a workspace's row, an agent speaking in the conversation, a file not saved), a state is an 8 pt square in `corner-state-mark`, drawn by the kit's `StateMark` and by nothing else. Filled, or hollow: a 1 pt line of its colour inside the same box. Where it needs you it is `accent`, filled, with a soft 3 pt ring of `text-selection` where there is room for one. Something new that someone else wrote is `info`, hollow, or, in a thread's row, its title at full weight. No other disc and no other square says a state.
 
 **Dimmed** is one strength, `dim` 0.45: disabled, stale, pending, dragged.
 
@@ -67,7 +69,7 @@ Rows chosen together are one block: the first rounds its top corners, the last i
 
 Layout spacing is the 4-point scale and nothing else: `space-xs` 4, `space-s` 8, `space-m` 12, `space-l` 16, `space-xl` 20, `space-xxl` 24, `space-x3l` 32. Each token's note says what it is for.
 
-Heights belong to components: controls 20 / 28 / 32 / 36, rows 24 / 28 / 52, a header bar 44, tiles 20 / 28. A screen sets widths of its own columns and nothing else.
+Heights belong to components: controls 20 / 28 / 32 / 36, rows 24 / 28 / 52 and a one-line list row a regular control's 32, a header bar 44, tiles 20 / 28. A screen sets widths of its own columns and nothing else.
 
 ## Type
 
@@ -81,7 +83,7 @@ Three levels. Flat: a hairline. `shadow-raised`: the chat box, a tooltip, a card
 
 ## Motion
 
-Hover and press repaint at once. A fade is 0.12 s; a slide is 0.18 s; a spinner turns in 0.7 s; a pulse is 1.2 s; a tooltip waits 0.4 s; a skeleton waits 0.15 s; "Copied" holds 1.5 s. Durations come from `Look.Timing`. Reduced motion stills everything that moves by itself.
+Hover and press repaint at once. A fade is 0.12 s; a slide is 0.18 s; a spinner turns in 0.7 s; a working glyph in 2.4 s, only while it can be seen; a pulse is 1.2 s; a tooltip waits 0.4 s; a skeleton waits 0.15 s; "Copied" holds 1.5 s. Durations come from `Look.Timing`. Reduced motion stills everything that moves by itself.
 
 ## Focus
 
@@ -93,7 +95,7 @@ Buttons and menu items are plain verbs in title case with no ellipsis: "Create W
 
 ## Icons
 
-The app's own line icons: 24 grid, 1.75 stroke, round caps, in the ink of the text beside them. SF Symbols appear only in the menu bar and system menus.
+The app's own line icons: 24 grid, 1.75 stroke, round caps, in the ink of the text beside them. The state glyphs are a set of their own (above): 24 grid, a 2.25 line, 16 pt. SF Symbols appear only in the menu bar and system menus.
 
 ## Which to use where
 
@@ -110,7 +112,7 @@ The app's own line icons: 24 grid, 1.75 stroke, round caps, in the ink of the te
 | Choose one value from a list | a pop-up Button that opens a Picker: never more than ten whole rows of choices under the eyebrows and dividers over them, ending on a row's edge and scrolling past that | a system pop-up menu; a custom list; a height of a screen's own |
 | Tick several, or answer a question | option rows with Checks | a row with an accent edge |
 | Run a command on a thing | its ⋯ or a right-click: a system menu from the one builder | a custom-drawn menu |
-| Show a list of things to pick | Rows: tree 24, side 28, two-line 52 | a row height of your own |
+| Show a list of things to pick | Rows: tree 24, side 28, one line 32, two-line 52 | a row height of your own |
 | Show what is chosen | `fill-chosen` + semibold, by the row | a bar, a tint, an accent check |
 | Float something over the page | Popover | a panel with its own corner and shadow |
 | Ask a question, or take a short form | Sheet | a system alert; a window of your own |
@@ -120,7 +122,7 @@ The app's own line icons: 24 grid, 1.75 stroke, round caps, in the ink of the te
 | Say there is nothing here | EmptyState | a lone label |
 | Name an icon-only control | Tooltip | the system's tooltip |
 | Show a key | Keycap alone; a key hint after a label | a box drawn by hand |
-| Show a state | the state mark beside its word | a coloured row |
+| Show a state | its glyph (`StatusGlyphView`), its word on hover where it stands alone and beside it in a header; the state mark where no glyph says it yet | a coloured row; a coloured square and a word |
 | Show work under way | Spinner, progress line; Skeleton while loading | a second progress recipe |
 | Separate two things | Divider | a 1 pt rect drawn in `draw` |
 | Label a section or a field | the `eyebrow` style | uppercasing and tracking by hand |

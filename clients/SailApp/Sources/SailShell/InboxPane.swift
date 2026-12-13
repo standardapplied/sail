@@ -95,17 +95,14 @@ package final class InboxPane: NSView {
 
     /// `item`'s row in `channel`, its times said as of `now`.
     private func row(_ item: InboxItem, channel: String, now: Date, store: SessionStore) -> InboxRowFacts {
-        let snoozed = item.snoozedUntil.map { TwoLineRow.Snoozed($0, now: now, calendar: calendar) }, ago = Ago.said(now.timeIntervalSince(item.at))
-        let row: TwoLineRow = if case let .known(kind) = item.kind {
-            .inbox(kind, text: item.text, channel: channel, ago: ago, snoozed: snoozed)
-        } else {
-            TwoLineRow(title: item.text.split(whereSeparator: \.isNewline).joined(separator: " "), time: ago, detail: ([ChannelRow.sign + " " + channel] + [snoozed?.said].compactMap(\.self)).joined(separator: " · "))
-        }
+        let snoozed = item.snoozedUntil.map { InboxLine.Snoozed($0, now: now, calendar: calendar) }
+        let kind: InboxKind? = if case let .known(kind) = item.kind { kind } else { nil }
+        let line = InboxLine(kind: kind, text: item.text, channel: channel, snoozed: snoozed, time: Ago.short(now.timeIntervalSince(item.at)))
         let outcome = store.outcome(ofItem: item.id)
         let snoozes = Snooze.allCases.filter { $0 != .nextReply || item.snoozedUntil != .nextReply }
-        let marksDone = if case let .known(kind) = item.kind { kind.canBeMarkedDone } else { true }
+        let marksDone = kind?.canBeMarkedDone ?? true
         return InboxRowFacts(
-            id: item.id, row: row, snoozed: item.state == .known(.snoozed), snoozes: snoozes, marksDone: marksDone, pending: outcome == .underWay,
+            id: item.id, line: line, snoozed: item.state == .known(.snoozed), snoozes: snoozes, marksDone: marksDone, pending: outcome == .underWay,
             outcome: outcome.flatMap(WriteOutcome.init)
         )
     }
@@ -136,7 +133,7 @@ extension Snooze {
     }
 }
 
-extension TwoLineRow.Snoozed {
+extension InboxLine.Snoozed {
     /// Until when an item is snoozed, as its row says it at `now` in `calendar`: the next reply; or a time, by itself today, after
     /// "tomorrow at" tomorrow, and after its day at a later one.
     init(_ until: InboxItem.Until, now: Date, calendar: Calendar) {

@@ -26,7 +26,7 @@ extension GalleryEntry {
         let long = ThreadHeaderFacts(title: longThread, restricted: true, parts: ThreadPart.offered(owner: true))
         let ada = BoardWords.staged(.inProgress, claimant: "Ada"), offered: [TaskOffer] = [.moveToReview, .moveToDone, .release]
         func header(_ facts: ThreadHeaderFacts, _ state: ThreadState, stage: TaskStage?, task: ThreadTask?, off: ThreadPartsOff?, open: ThreadPart?) -> ThreadHeader {
-            let made = ThreadHeader(facts, status: ThreadStatus(state, stage: stage), look: look, mono: mono)
+            let made = ThreadHeader(facts, status: Status(state, stage: stage), look: look, mono: mono)
             made.task = task
             made.off = off
             made.open = open

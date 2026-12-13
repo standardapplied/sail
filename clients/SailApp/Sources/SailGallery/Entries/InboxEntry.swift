@@ -54,33 +54,33 @@ extension GalleryEntry {
 
     /// An item of `kind` saying `text` in `channel`, snoozed until `snoozed` where it is.
     static func inboxItem(
-        _ id: String, _ kind: InboxKind, _ text: String, channel: String = "app", ago: String = "4 min ago", snoozed: TwoLineRow.Snoozed? = nil, pending: Bool = false,
+        _ id: String, _ kind: InboxKind, _ text: String, channel: String = "app", ago: String = "4 min", snoozed: InboxLine.Snoozed? = nil, pending: Bool = false,
         outcome: WriteOutcome? = nil
     ) -> InboxRowFacts {
         let snoozes = Snooze.allCases.filter { $0 != .nextReply || snoozed != .nextReply }
         return InboxRowFacts(
-            id: id, row: .inbox(kind, text: text, channel: channel, ago: ago, snoozed: snoozed), snoozed: snoozed != nil, snoozes: snoozes,
+            id: id, line: InboxLine(kind: kind, text: text, channel: channel, snoozed: snoozed, time: ago), snoozed: snoozed != nil, snoozes: snoozes,
             marksDone: kind.canBeMarkedDone, pending: pending, outcome: outcome
         )
     }
 
     static var inboxItems: [InboxRowFacts] {
         [
-            inboxItem("deploy", .approval, "Claude Code, for Ada, wants to run npm run deploy in the docs workspace", ago: "just now"),
-            inboxItem("question", .ask, "Which region should the staging bucket move to?", channel: "infra", ago: "4 min ago"),
-            inboxItem("waits", .waits, "Waits on you: Rename the staging bucket", channel: "infra", ago: "12 min ago"),
-            inboxItem("review", .review, "Ready for your review: Ship the onboarding checklist", ago: "1 h ago"),
-            inboxItem("mention", .mention, "Grace: @Ada can you look at the numbers before Friday’s call with Acme?", channel: "acme", ago: "2 h ago"),
-            inboxItem("numbers", .mention, "Grace: the Q3 numbers are in the sheet", channel: "finance", ago: "1 d ago", snoozed: .nextReply),
-            inboxItem("notes", .review, "Ready for your review: Write the release notes", ago: "2 d ago", snoozed: .until("tomorrow at 9:00")),
+            inboxItem("deploy", .approval, "Claude Code, for Ada, wants to run npm run deploy in the docs workspace", ago: "now"),
+            inboxItem("question", .ask, "Which region should the staging bucket move to?", channel: "infra", ago: "4 min"),
+            inboxItem("waits", .waits, "Waits on you: Rename the staging bucket", channel: "infra", ago: "12 min"),
+            inboxItem("review", .review, "Ready for your review: Ship the onboarding checklist", ago: "1 h"),
+            inboxItem("mention", .mention, "Grace: @Ada can you look at the numbers before Friday’s call with Acme?", channel: "acme", ago: "2 h"),
+            inboxItem("numbers", .mention, "Grace: the Q3 numbers are in the sheet", channel: "finance", ago: "1 d", snoozed: .nextReply),
+            inboxItem("notes", .review, "Ready for your review: Write the release notes", ago: "2 d", snoozed: .until("tomorrow at 9:00")),
         ]
     }
 
     static var inboxWrites: [InboxRowFacts] {
         [
             inboxItem("question", .ask, "Which region should the staging bucket move to?", channel: "infra", outcome: .refused("This credential is read-only.")),
-            inboxItem("review", .review, "Ready for your review: Ship the onboarding checklist", ago: "1 h ago", outcome: .unconfirmed),
-            inboxItem("numbers", .mention, "Grace: the Q3 numbers are in the sheet", channel: "finance", ago: "1 d ago", snoozed: .until("16:00"), pending: true),
+            inboxItem("review", .review, "Ready for your review: Ship the onboarding checklist", ago: "1 h", outcome: .unconfirmed),
+            inboxItem("numbers", .mention, "Grace: the Q3 numbers are in the sheet", channel: "finance", ago: "1 d", snoozed: .until("16:00"), pending: true),
         ]
     }
 
@@ -93,20 +93,20 @@ extension GalleryEntry {
             titleFont.map { titleFont in
                 let view = InboxView(look: look, mono: mono, titleFont: titleFont)
                 view.show(.items([facts], more: false, failed: nil))
-                return Specimen(label: label, view: view, size: NSSize(width: MenuSpecimen.width * 2, height: RowStyle.list.head + RowStyle.list.height)) { _ in
+                return Specimen(label: label, view: view, size: NSSize(width: MenuSpecimen.width * 2, height: RowStyle.line.head + RowStyle.line.height)) { _ in
                     view.layoutSubtreeIfNeeded()
                     view.list.point(at: facts.id)
                 }
             }
         }
         func menu(_ label: String, _ facts: InboxRowFacts) -> Specimen {
-            let list = SailList(rowStyle: .list, look: look, mono: mono)
+            let list = SailList(rowStyle: .line, look: look, mono: mono)
             list.actionsOver = \.surface
             let done: @MainActor () -> Void = {}
             let actions = facts.pending ? [] : InboxRow.actions(answers: [], snoozes: facts.snoozes, answer: { _ in }, snooze: { _ in }, done: facts.marksDone ? done : nil)
-            list.entries = [.item(SailList.Item(id: facts.id, name: facts.row.title, voice: facts.said, content: TwoLineRowCell(facts.row, look: look), actions: actions))]
-            list.frame = NSRect(x: 0, y: 0, width: MenuSpecimen.width, height: RowStyle.list.height)
-            let view = MenuSpecimen(list, height: RowStyle.list.height, actions: actions, look: look)
+            list.entries = [.item(SailList.Item(id: facts.id, name: facts.line.text, voice: facts.voice, content: InboxRowCell(facts.line, look: look), actions: actions))]
+            list.frame = NSRect(x: 0, y: 0, width: MenuSpecimen.width, height: RowStyle.line.height)
+            let view = MenuSpecimen(list, height: RowStyle.line.height, actions: actions, look: look)
             return Specimen(label: label, view: view, size: view.size)
         }
         return [

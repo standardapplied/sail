@@ -267,7 +267,7 @@ import Testing
         try await Self.open(bench, Self.asking, thread: "thread-ask-open", messages: "thread-messages-ask", at: 23, Self.askOpen)
         let card = try Self.view(bench, .message(Self.theAsk), as: AskCard.self)
         #expect(card.facts.state == .open && card.buttons.isEmpty && card.facts.about == "Claude Code, for Ada Lovelace · wants to run a command")
-        #expect(bench.view.pane.header?.status == ThreadStatus(.waiting, said: "Waits on Ada Lovelace"))
+        #expect(bench.view.pane.header?.status == Status(.waiting, said: "Waits on Ada Lovelace"))
     }
 
     /// The New divider stands before the first message unread when the thread was opened.

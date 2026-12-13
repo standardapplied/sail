@@ -433,7 +433,7 @@
   {"name": "i-read-once", "channelsAsked": {"GET /v1/inbox?limit=50": 1}},
   {"name": "i-the-snooze-taken", "wireAnswers": {"route": "POST /v1/inbox/00000000-0000-7000-8000-000000000030:snooze", "name": "inbox-snoozed-next-reply", "texts": {"channel_id": "00000000-0000-7000-8000-000000000001", "thread_id": "00000000-0000-7000-8000-000000000004"}, "fields": {"inbox_open": 1}, "seq": 112}},
   {"name": "i-snooze-until-the-next-reply", "inboxMenu": ["Waits on you: Review the copy", "ellipsis", "Snooze Until the Next Reply"]},
-  {"name": "i-snoozed", "inboxSays": ["Inbox 1", "Ada, the launch list needs you. · # app · Mention", "Snoozed 1", "Waits on you: Review the copy · # app · Snoozed until the next reply"]},
+  {"name": "i-snoozed", "inboxSays": ["Inbox 1", "Ada, the launch list needs you. · # app · Mention", "Snoozed 1", "Waits on you: Review the copy · # app · Waiting on you · Snoozed until the next reply"]},
   {"name": "i-the-sidebar-counts-one", "inboxRail": "1"},
   {"name": "i-snoozed-shown", "shot": "inbox-snoozed"},
   {"name": "i-a-reply-wakes-it", "streamFrames": [{"name": "inbox-changed-replied", "id": 113, "object": {"channel_id": "00000000-0000-7000-8000-000000000001", "thread_id": "00000000-0000-7000-8000-000000000004"}, "numbers": {"inbox_open": 2}}]},

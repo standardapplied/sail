@@ -19,6 +19,13 @@ public struct RowStyle: Equatable, Sendable {
 
     public static let sidebar = RowStyle(height: Look.Size.rowSide, head: Look.Size.rowSide, margin: 6, leading: 6, trailing: 6, radius: Look.Corner.control, hairline: false)
     public static let list = RowStyle(height: Look.Size.rowTwoLine, head: 34, margin: 0, leading: Look.Space.xl, trailing: Look.Space.m, radius: 0, hairline: true)
+    /// The main list's one line (SHELL-LOOK-3), its inbox's: a control's height, no hairline between rows, its tile a row's inner
+    /// gap in from the list's sides and rounded as a control is, its content on the two-line list's line; its group heads as the
+    /// two-line list's.
+    public static let line = RowStyle(
+        height: Look.Size.controlRegular, head: list.head, margin: Look.Space.s, leading: list.leading - Look.Space.s, trailing: list.trailing - Look.Space.s,
+        radius: Look.Corner.control, hairline: false
+    )
     public static let tree = RowStyle(height: Look.Size.rowTree, head: Look.Size.rowTree, margin: 6, leading: Look.Space.xs, trailing: Look.Space.m + (ButtonSize.small.height - ButtonSize.row.height) / 2 - 6, radius: Look.Corner.control, hairline: false)
     /// A row under a finger: the main list's two lines, 16 pt in from both sides of its list's frame;
     /// with one line it is as tall as the least a finger needs, and so is a group's head.

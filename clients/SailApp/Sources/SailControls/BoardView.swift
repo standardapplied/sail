@@ -2,28 +2,30 @@ import AppKit
 import SailAPI
 import SailLook
 
-/// What a channel's board shows: its columns' heads over skeleton cards while it is first read; its columns, and why a later read
-/// of it failed while they are held; that nothing is on it; or why its first read failed.
+/// What a channel's board shows: its columns' heads, each its glyph and name, over skeleton cards while it is first read; its
+/// columns, and why a later read of it failed while they are held; that nothing is on it; or why its first read failed.
 public enum BoardShows: Equatable {
-    case reading([String])
+    case reading([Status])
     case columns([BoardColumnFacts], failed: SailError?)
     case empty
     case failed(SailError)
 }
 
-/// A column of the board as its view draws it: its name, its cards in the board's order, whether cards may follow on pages not
-/// read yet, when its count is not said, and whether it asks for the next page (the column the pages read end in; never Needs you,
-/// which any page may add to).
+/// A column of the board as its view draws it: its name and the glyph before it in its head (its stage's; Needs you's a wait on
+/// the person), its cards in the board's order, whether cards may follow on pages not read yet, when its count is not said, and
+/// whether it asks for the next page (the column the pages read end in; never Needs you, which any page may add to).
 public struct BoardColumnFacts: Equatable {
     public let id: String
     public let title: String
+    public let glyph: StatusGlyph?
     public let tiles: [BoardTileFacts]
     public let more: Bool
     public let asks: Bool
 
-    public init(id: String, title: String, tiles: [BoardTileFacts], more: Bool = false, asks: Bool = false) {
+    public init(id: String, title: String, glyph: StatusGlyph? = nil, tiles: [BoardTileFacts], more: Bool = false, asks: Bool = false) {
         self.id = id
         self.title = title
+        self.glyph = glyph
         self.tiles = tiles
         self.more = more
         self.asks = asks
@@ -59,6 +61,11 @@ extension BoardTileFacts {
         }
         return card.title + " · " + card.claim + after
     }
+
+    /// What VoiceOver hears of the card: what it says, and its agent's state where its glyph shows one.
+    package var voice: String {
+        card.status.map { said + ", " + $0.said } ?? said
+    }
 }
 
 /// What became of a write that failed, of a task or an inbox item: refused, in the server's words, and nothing made; or not known,
@@ -73,8 +80,10 @@ public enum WriteOutcome: Equatable, Sendable {
 public enum BoardMeasure {
     public static let columnLeast = 240.0, columnMost = 320.0
     public static let inset = Look.Space.l, columnGap = Look.Space.m, cardGap = Look.Space.s
-    /// A column's head: a list's group head, its words where a card's words start.
+    /// A column's head (``BoardHead``): a list's group head's height, its glyph where a card's words start, its name in sentence
+    /// case at full weight and its count in the label's style.
     public static let head = RowStyle.list.head, headLeading = BoardCardMeasure.padding + Look.hairline
+    public static let headName = TextStyle<TextFace.Sans>.labelStrong, headCount = TextStyle<TextFace.Sans>.label
     /// A card of one title line, the room a skeleton card stands in.
     public static let oneLine = 2 * headLeading + BoardCardMeasure.title.lineHeight + BoardCardMeasure.between + BoardCardMeasure.foot.lineHeight
     /// The skeleton cards a column shows while the board is first read: the widths of the bars where a title and a claim will be.
@@ -130,12 +139,10 @@ public final class BoardView: NSView {
     /// direction, or columns that come to scroll sideways where they fitted, scroll them there again; a person's scroll is kept
     /// otherwise, as a column comes or goes or the window is resized.
     private var started: (direction: NSUserInterfaceLayoutDirection, sideways: Bool)?
-    private let mono: LabelFont
     private let titleFont: TitleFont
 
-    public init(look: Look, mono: LabelFont, titleFont: TitleFont) {
+    public init(look: Look, titleFont: TitleFont) {
         self.look = look
-        self.mono = mono
         self.titleFont = titleFont
         scroll = QuietScrollView(look: look, bothWays: true)
         super.init(frame: .zero)
@@ -156,8 +163,8 @@ public final class BoardView: NSView {
     public func show(_ shows: BoardShows, chosen: String?) {
         if shows != self.shows {
             switch shows {
-            case let .reading(titles):
-                lay(titles.map { BoardColumnFacts(id: $0, title: $0, tiles: []) }, reading: true)
+            case let .reading(heads):
+                lay(heads.map { BoardColumnFacts(id: $0.said, title: $0.said, glyph: $0.glyph, tiles: []) }, reading: true)
                 say(nil)
                 warn(nil)
             case let .columns(facts, failed):
@@ -224,7 +231,7 @@ public final class BoardView: NSView {
     }
 
     private func made() -> BoardColumn {
-        let column = BoardColumn(board: self, look: look, mono: mono)
+        let column = BoardColumn(board: self, look: look)
         column.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         holder.addSubview(column)
         return column
@@ -359,7 +366,7 @@ package final class BoardColumn: NSView {
     }
 
     package private(set) var facts = BoardColumnFacts(id: "", title: "", tiles: [])
-    package private(set) var head: HeadCell?
+    package private(set) var head: BoardHead?
     package let scroll: QuietScrollView
     /// The cards drawn: the first ``drawn`` it holds.
     package private(set) var tiles: [BoardTile] = []
@@ -372,15 +379,13 @@ package final class BoardColumn: NSView {
     package private(set) var drawn = BoardMeasure.drawn
     private var reading = false
     private let stack = Stack()
-    private let mono: LabelFont
     private weak var board: BoardView?
     /// Where the list stood when last told: a scroll moves it, a resize does not.
     private var scrolledTo = 0.0
 
-    init(board: BoardView, look: Look, mono: LabelFont) {
+    init(board: BoardView, look: Look) {
         self.board = board
         self.look = look
-        self.mono = mono
         scroll = QuietScrollView(look: look)
         more = SailButton(BoardWords.showMore, kind: .quiet, size: .small, look: look, target: nil, action: nil)
         notLoaded = NSTextField(labelWithAttributedString: Self.notLoadedWords(look))
@@ -415,9 +420,11 @@ package final class BoardColumn: NSView {
     func show(_ facts: BoardColumnFacts, reading: Bool) {
         guard facts != self.facts || reading != self.reading || head == nil else { return }
         let count = facts.more || reading ? nil : facts.tiles.count
-        if head == nil || facts.title != self.facts.title || facts.more != self.facts.more || facts.tiles.count != self.facts.tiles.count || reading != self.reading {
+        if head == nil || facts.title != self.facts.title || facts.glyph != self.facts.glyph || facts.more != self.facts.more || facts.tiles.count != self.facts.tiles.count
+            || reading != self.reading
+        {
             head?.removeFromSuperview()
-            let made = HeadCell(facts.title, count: count, icon: nil, at: (BoardMeasure.headLeading, nil), look: look, mono: mono, hairline: false)
+            let made = BoardHead(facts.title, glyph: facts.glyph, count: count, look: look)
             made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             addSubview(made)
             head = made
@@ -545,8 +552,87 @@ package final class BoardColumn: NSView {
     }
 }
 
+/// A column's head (SHELL-LOOK-3): its glyph, then its name in sentence case at full weight and, once every card of it is read, its
+/// count in the tertiary ink a head's count gap after it, its words where a card's words start; the name cut at its end and said
+/// whole on hover where the column is narrow. The glyph says what the name says, so VoiceOver hears the name and the count, as a
+/// list's head says them. Mirrored right to left.
+@MainActor
+package final class BoardHead: NSView {
+    var look: Look {
+        didSet { needsDisplay = true }
+    }
+
+    package let title: String
+    package let glyph: StatusGlyph?
+    package let count: Int?
+
+    package init(_ title: String, glyph: StatusGlyph?, count: Int?, look: Look) {
+        self.title = title
+        self.glyph = glyph
+        self.count = count
+        self.look = look
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+        setAccessibilityLabel(count.map { "\(title), \($0)" } ?? title)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override package var isFlipped: Bool {
+        true
+    }
+
+    private var nameWords: NSAttributedString {
+        Draw.text(title, .interface(BoardMeasure.headName), look.text)
+    }
+
+    private var countWords: NSAttributedString? {
+        count.map { Draw.text("\($0)", .interface(BoardMeasure.headCount), look.textTertiary) }
+    }
+
+    /// Where its name starts: past its glyph and a row's inner gap where it has one.
+    private var nameStart: Double {
+        BoardMeasure.headLeading + (glyph == nil ? 0 : StatusGlyph.side + RowStyle.gap)
+    }
+
+    /// Its name as drawn: whole, or cut at its end before its count and the column's end.
+    package var fittedName: NSAttributedString {
+        let counted = countWords.map { Double($0.size().width) + HeadCell.countGap } ?? 0
+        return nameWords.cut(to: Double(bounds.width) - nameStart - counted - BoardMeasure.headLeading, .byTruncatingTail)
+    }
+
+    /// Where its glyph is drawn: on whole points, centred in its height, mirrored right to left.
+    package var glyphFrame: NSRect? {
+        glyph.map { _ in reading(NSRect(x: BoardMeasure.headLeading, y: ((Double(bounds.height) - StatusGlyph.side) / 2).rounded(.down), width: StatusGlyph.side, height: StatusGlyph.side)) }
+    }
+
+    private func reading(_ rect: NSRect) -> NSRect {
+        guard userInterfaceLayoutDirection == .rightToLeft else { return rect }
+        return NSRect(x: Double(bounds.width) - Double(rect.maxX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
+    }
+
+    override package func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        tip = fittedName.length < nameWords.length ? title : nil
+    }
+
+    override package func draw(_: NSRect) {
+        if let glyph, let box = glyphFrame { Draw.status(glyph, in: box, look: look) }
+        let name = fittedName, height = Double(bounds.height), style = BoardMeasure.headName
+        let baseline = TwoLineRowCell.baseline(top: ((height - style.lineHeight) / 2).rounded(.down), style)
+        Draw.line(name, x: Double(reading(NSRect(x: nameStart, y: 0, width: Double(name.size().width), height: 0)).minX), baseline: baseline)
+        guard let count = countWords else { return }
+        let start = nameStart + Double(name.size().width) + HeadCell.countGap
+        Draw.line(count, x: Double(reading(NSRect(x: start, y: 0, width: Double(count.size().width), height: 0)).minX), baseline: baseline)
+    }
+}
+
 /// A card of the board with what it does: the approved ``BoardCard``, which opens the thread; its menu (``TaskOffer``), on ⋯ over
-/// the end of its title's first line while the pointer is over it, backed in the card's own fill as a row's actions are, and on a
+/// the end of its title's first line, before its glyph where it has one, which stays in sight while the pointer is over it, backed in the card's own fill as a row's actions are, and on a
 /// right-click; dimmed and offering nothing while a write of it is under way; and under it, a write that failed, as a new thread's
 /// row says one: refused, in the server's words with Discard; or not known, with Ask Again.
 @MainActor
@@ -566,6 +652,10 @@ package final class BoardTile: NSView {
     package private(set) var note: Banner?
     weak var board: BoardView?
     private let actions = RowActions()
+    /// Where its ⋯ stands, shown or not.
+    package var menuFrame: NSRect {
+        actions.frame
+    }
     private var hover: Hover?
 
     package init(_ facts: BoardTileFacts, look: Look) {
@@ -639,7 +729,7 @@ package final class BoardTile: NSView {
         let menu = offered.isEmpty ? nil : RowMenu(offered, look: look)
         card.menu = menu
         more.menu = menu
-        card.setAccessibilityLabel(facts.said)
+        card.setAccessibilityLabel(facts.voice)
         card.setAccessibilityCustomActions(offered.map { action in
             let run = Run(action)
             return NSAccessibilityCustomAction(name: action.title) {
@@ -692,7 +782,8 @@ package final class BoardTile: NSView {
         card.frame = NSRect(x: 0, y: 0, width: width, height: tall)
         if let note { note.frame = NSRect(x: 0, y: tall + BoardMeasure.cardGap, width: width, height: note.height(width: width)) }
         let inset = BoardMeasure.headLeading, wide = actions.fittingWidth + RowActions.backingRoom, line = BoardCardMeasure.title.lineHeight
-        let high = max(actions.fittingHeight, line), place = NSRect(x: width - inset - wide, y: inset + (line - high) / 2, width: wide, height: high)
+        let end = width - inset - card.glyphRoom
+        let high = max(actions.fittingHeight, line), place = NSRect(x: end - wide, y: inset + (line - high) / 2, width: wide, height: high)
         actions.frame = userInterfaceLayoutDirection == .rightToLeft ? NSRect(x: width - Double(place.maxX), y: Double(place.minY), width: wide, height: high) : place
     }
 }

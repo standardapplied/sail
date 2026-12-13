@@ -97,6 +97,7 @@ import Testing
         #expect(view.part == .threads && view.header?.parts?.chosen == .threads && view.board.isHidden && bench.store.board == nil)
         #expect(view.pick(.board))
         #expect(view.header?.parts?.chosen == .board && view.threads.isHidden && view.pane.isHidden && !view.board.isHidden && Self.said(bench) == ["reading"])
+        #expect(view.board.shows == .reading([Status(.ready), Status(.inProgress), Status(.inReview), Status(.done)]), "the heads read lead with their stages' glyphs")
         view.layoutSubtreeIfNeeded()
         #expect(view.board.frame.minX == view.threads.frame.minX && view.board.frame.maxX == view.pane.frame.maxX && view.board.frame.minY == ChannelHeaderMeasure.height)
         try await bench.asked(Self.board).answer(try Wire.answer("board", seq: 5) { body in
@@ -113,6 +114,7 @@ import Testing
             body["next"] = nil
         })
         await bench.until { Self.said(bench) == ["Ready 1: Wire tests · Unclaimed", "In progress 0", "In review 0", "Done 0"] }
+        #expect(bench.view.board.board.columns.map { $0.head?.glyph } == [.ready, .inProgress, .inReview, .done], "each column's head leads with its stage's glyph")
     }
 
     /// Each channel shows the view chosen for it last this launch, its threads at first: the board of one is let go as another's
@@ -248,6 +250,8 @@ import Testing
         let bench = try Bench()
         try await Self.onTheBoard(bench, [try Self.card(Self.wireTests, "Wire tests", "ready", needs: Self.bob)], next: "MjU")
         #expect(Self.said(bench) == ["Needs you: Wire tests · Ready", "Ready: Show More", "In progress: Not loaded yet", "In review: Not loaded yet", "Done: Not loaded yet"])
+        #expect(bench.view.board.board.columns.first?.head?.glyph == .waitsOnYou, "Needs you's head leads with a wait on the person")
+        #expect(bench.view.board.board.tile(Self.wireTests)?.card.glyph.status == Status(.needsYou, said: "Needs you"), "its card carries its agent's needs you")
         try #require(bench.view.board.board.columns.dropFirst().first).more.performClick(nil)
         try await bench.asked("GET /v1/channels/\(Wire.channel)/board?before=MjU&limit=50").reply(.failure(.unreachable("The server could not be reached.")))
         await bench.until { bench.view.board.board.banner != nil }
@@ -267,7 +271,7 @@ import Testing
         try await bench.asked("GET /v1/threads/\(Wire.thread)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 7))
         await bench.until { bench.view.pane.header?.task != nil }
         #expect(bench.view.pane.header?.task == ThreadTask(said: "Ready", offers: [.claim]) && bench.view.pane.header?.words.stringValue == "Ready")
-        #expect(bench.view.pane.header?.status == ThreadStatus(.ready, said: "Ready"))
+        #expect(bench.view.pane.header?.status == Status(.ready, said: "Ready"))
         #expect(bench.view.pick(.board))
         _ = try await bench.asked(Self.board)
     }
@@ -309,7 +313,7 @@ import Testing
         put.answer(try Self.thread("task-put", Wire.thread, "Launch checklist", task: Self.task("ready", accountable: Self.bob, waitsFor: [Self.shipBoard]), seq: 8))
         await bench.until { header.task?.said == "Ready" }
         #expect(header.task == ThreadTask(said: "Ready", offers: [.claim, .moveToDone, .drop, .takeOff]), "what its own fields allow: whether what it waits for is done, the server says")
-        #expect(header.status == ThreadStatus(.ready, said: "Ready"))
+        #expect(header.status == Status(.ready, said: "Ready"))
         let menu = try #require(header.more.menu)
         menu.performActionForItem(at: try #require(menu.items.firstIndex { $0.title == "Move to Done" }))
         await bench.until { header.task?.busy != nil }

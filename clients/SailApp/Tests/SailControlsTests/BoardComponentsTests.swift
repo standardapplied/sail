@@ -110,7 +110,7 @@ import Testing
     }
 
     static func board(_ shows: BoardShows, width: Double = 1200, direction: NSUserInterfaceLayoutDirection = .leftToRight) throws -> BoardView {
-        let view = BoardView(look: .light, mono: try ControlsTests.mono(), titleFont: try TitleFont(directory: ControlsTests.fonts))
+        let view = BoardView(look: .light, titleFont: try TitleFont(directory: ControlsTests.fonts))
         view.userInterfaceLayoutDirection = direction
         view.frame = NSRect(x: 0, y: 0, width: width, height: 600)
         view.show(shows, chosen: nil)
@@ -206,11 +206,51 @@ import Testing
         #expect(laid == 1, "\(LayoutPasses.said(since: passes) ?? "nothing")")
     }
 
+    /// A column's head leads with its glyph where a card's words start, its name in sentence case at full weight a row's gap after
+    /// it, its count in the label's style and the tertiary ink a head's count gap after the name; VoiceOver hears the name and the
+    /// count; narrow, the name is cut at its end and said whole on hover; right to left, mirrored. A head with no glyph starts its
+    /// name where the glyph would stand.
+    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
+    func aColumnsHeadLeadsWithItsGlyph(_ direction: NSUserInterfaceLayoutDirection) throws {
+        var facts = Self.columns()
+        facts[0] = BoardColumnFacts(id: "needs", title: BoardWords.needsYou, glyph: .waitsOnYou, tiles: [Self.tile("a", "Ship it")])
+        let view = try Self.board(.columns(facts, failed: nil), direction: direction)
+        let head = try #require(view.columns.first?.head), width = Double(head.bounds.width), side = StatusGlyph.side, rightToLeft = direction == .rightToLeft
+        let glyph = try #require(head.glyphFrame)
+        #expect(glyph == NSRect(x: rightToLeft ? width - BoardMeasure.headLeading - side : BoardMeasure.headLeading, y: ((BoardMeasure.head - side) / 2).rounded(.down), width: side, height: side), "\(direction): \(glyph)")
+        #expect(head.title == "Needs you" && head.glyph == .waitsOnYou && head.count == 1 && head.accessibilityLabel() == "Needs you, 1" && head.tip == nil)
+        #expect(head.fittedName.string == "Needs you" && WorkComponentsTests.weight(head.fittedName) == .semibold)
+        #expect(BoardMeasure.headName == .labelStrong && BoardMeasure.headCount == .label)
+        #expect(view.columns[1].head?.glyphFrame == nil, "a column given no glyph draws none")
+        let narrow = BoardHead(String(repeating: "In progress ", count: 6), glyph: .inProgress, count: 2, look: .light)
+        narrow.frame = NSRect(x: 0, y: 0, width: 160, height: BoardMeasure.head)
+        #expect(narrow.fittedName.string.hasSuffix("\u{2026}") && narrow.tip == narrow.title)
+    }
+
+    /// A card's ⋯ stands over its title's end before its glyph, never over it, so its state stays in sight under the pointer; a card
+    /// with no glyph has its ⋯ at its padding. VoiceOver hears the card's words and its agent's state. Right to left, mirrored.
+    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
+    func aCardsMenuStandsBeforeItsGlyph(_ direction: NSUserInterfaceLayoutDirection) throws {
+        let needs = BoardTileFacts(id: "a", card: BoardCardFacts(title: "Deploy the docs site", claimant: "Grace", state: .needsYou), offers: [.claim])
+        let view = try Self.board(.columns([BoardColumnFacts(id: "c", title: "Needs you", glyph: .waitsOnYou, tiles: [needs, Self.tile("b", "Ship it")])], failed: nil), direction: direction)
+        let column = try #require(view.columns.first), stated = try #require(column.tiles.first), quiet = try #require(column.tiles.last)
+        for tile in [stated, quiet] {
+            tile.layoutSubtreeIfNeeded()
+        }
+        let width = Double(stated.bounds.width), inset = BoardMeasure.headLeading, rightToLeft = direction == .rightToLeft
+        #expect(!stated.menuFrame.intersects(stated.card.glyph.frame), "\(direction): the ⋯ at \(stated.menuFrame) covers the glyph at \(stated.card.glyph.frame)")
+        #expect(near(rightToLeft ? Double(stated.menuFrame.minX) : width - Double(stated.menuFrame.maxX), inset + StatusGlyph.side + BoardCardMeasure.glyphGap), "\(direction): \(stated.menuFrame)")
+        #expect(near(rightToLeft ? Double(quiet.menuFrame.minX) : width - Double(quiet.menuFrame.maxX), inset) && quiet.card.glyphRoom == 0)
+        #expect(stated.card.accessibilityLabel() == "Deploy the docs site · Grace, Needs you" && quiet.card.accessibilityLabel() == "Ship it · Unclaimed")
+        #expect(stated.facts.said == "Deploy the docs site · Grace", "what the board says, read by the drive, is unchanged")
+    }
+
     /// First read, each column's head stands over skeleton bars where a card's title and claim will be; empty, the board says what
     /// to do; failed, why, with Try Again where asking again may mend it; a later read failed over columns held, in a banner.
     @Test func readingEmptyAndFailed() throws {
-        let reading = try Self.board(.reading(["Ready", "In progress"]))
+        let reading = try Self.board(.reading([Status(.ready), Status(.inProgress)]))
         #expect(reading.said == ["reading"] && reading.columns.count == 2 && reading.columns.allSatisfy { $0.skeletons.count == 2 * BoardMeasure.skeletonWords.count && $0.tiles.isEmpty })
+        #expect(reading.columns.map { $0.head?.title } == ["Ready", "In progress"] && reading.columns.map { $0.head?.glyph } == [.ready, .inProgress] && reading.columns.allSatisfy { $0.head?.count == nil })
         let empty = try Self.board(.empty)
         #expect(empty.columns.isEmpty && empty.state?.title.stringValue == BoardWords.empty && empty.state?.body.stringValue == BoardWords.emptyBody && empty.state?.actions.isEmpty == true)
         var tried = 0

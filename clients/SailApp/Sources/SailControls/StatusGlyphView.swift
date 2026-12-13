@@ -2,38 +2,50 @@ import AppKit
 import SailLook
 
 /// A state's glyph (``StatusGlyph``) at its 16 pt in the middle of its bounds, in the look's inks: the secondary for its lines, the
-/// separator for a turn's track, the accent where it needs the person, and its cut-outs letting what it stands on show through.
-/// Nothing while it is given no state. Working, its arc turns once every ``StatusGlyph/turn``, clockwise about its middle, on a layer
-/// of its own while it is in a window; held still, drawn with the rest, while motion is reduced (``Motion``) or it is in none.
-/// VoiceOver hears an image named ``ThreadWords/status`` whose value is the state's word, which its tooltip says too.
+/// separator for a turn's track, the accent where it needs the person, the error's where it failed, and its cut-outs letting what it
+/// stands on show through. Nothing while it is given no state. Drawn into whatever layer holds it, as a row's words are: a list's
+/// row is one layer, and a still glyph adds none.
+///
+/// Working, its arc turns once every ``StatusGlyph/turn``, clockwise about its middle, on a layer of its own, only while it can be
+/// seen: in a window that is on screen and not covered whole, neither it nor a view holding it hidden, and motion not reduced
+/// (``Motion``, followed as the person changes it). It stops as it leaves its window (a row scrolled away, a list let go), is hidden
+/// with its tab, or its window goes out of sight, and starts again as it comes back; its layer goes with its turn. Every turning arc
+/// turns in step, on the one clock, so a list of working rows turns as one. Held still it is drawn with the rest.
+///
+/// VoiceOver hears an image named `named` (``ThreadWords/status`` unless given) whose value is the state's word, which its tooltip
+/// says too; named nil, it is no element of its own, as in a row or a card that speaks its word with its own.
 @MainActor
 public final class StatusGlyphView: NSView {
     public var look: Look {
         didSet { repaint() }
     }
 
-    public var status: ThreadStatus? {
+    public var status: Status? {
         didSet { if status != oldValue { say() } }
     }
 
     /// The turning arc, while it turns.
     package let arc = CAShapeLayer()
     private let motion: Motion
+    /// Whether `window` shows on screen now; what a view under test is told in place of a window's occlusion, as ``Motion`` is.
+    package var windowShows: @MainActor (NSWindow) -> Bool = { $0.occlusionState.contains(.visible) } {
+        didSet { repaint() }
+    }
 
-    public init(_ status: ThreadStatus? = nil, look: Look, motion: Motion = .shared) {
+    /// The window whose going out of sight and back it follows.
+    private weak var watched: NSWindow?
+
+    public init(_ status: Status? = nil, named: String? = ThreadWords.status, look: Look, motion: Motion = .shared) {
         self.status = status
         self.look = look
         self.motion = motion
         super.init(frame: .zero)
-        wantsLayer = true
         arc.fillColor = nil
         arc.lineCap = .round
-        arc.isHidden = true
-        layer?.addSublayer(arc)
-        setAccessibilityElement(true)
+        setAccessibilityElement(named != nil)
         setAccessibilityRole(.image)
-        setAccessibilityLabel(ThreadWords.status)
-        NotificationCenter.default.addObserver(self, selector: #selector(motionChanged), name: Motion.changed, object: motion)
+        setAccessibilityLabel(named)
+        NotificationCenter.default.addObserver(self, selector: #selector(seenChanged), name: Motion.changed, object: motion)
         say()
     }
 
@@ -50,9 +62,10 @@ public final class StatusGlyphView: NSView {
         NSSize(width: StatusGlyph.side, height: StatusGlyph.side)
     }
 
-    /// Whether its arc turns now: working, in a window, and motion not reduced.
+    /// Whether its arc turns now: working, where it can be seen, and motion not reduced.
     package var turning: Bool {
-        status?.glyph.turns == true && window != nil && !motion.reduced
+        guard status?.glyph.turns == true, !motion.reduced, !isHiddenOrHasHiddenAncestor, let window else { return false }
+        return windowShows(window)
     }
 
     /// Where it is drawn: its side, in the middle of its bounds on whole points.
@@ -74,16 +87,19 @@ public final class StatusGlyphView: NSView {
         needsDisplay = true
     }
 
-    /// The arc put on its own layer and turned while it turns, else taken away: it is then drawn with the rest.
+    /// The arc put on a layer of its own and turned while it turns, else taken away with that layer: it is then drawn with the rest.
     private func turn() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         guard turning, let status, let part = status.glyph.parts.first(where: { if case .arc = $0.shape { true } else { false } }), case let .arc(radius, from, to) = part.shape else {
             arc.removeAnimation(forKey: Self.turnKey)
-            arc.isHidden = true
+            arc.removeFromSuperlayer()
+            layered(false)
             return
         }
+        layered(true)
+        if arc.superlayer !== layer { layer?.addSublayer(arc) }
         let face = face, scale = face.width / StatusGlyph.box
         arc.frame = face
         arc.isGeometryFlipped = false
@@ -93,25 +109,54 @@ public final class StatusGlyphView: NSView {
         arc.path = path
         arc.lineWidth = StatusGlyph.width * scale
         arc.strokeColor = NSColor(Draw.ink(part.ink, look)).cgColor
-        arc.isHidden = false
         guard arc.animation(forKey: Self.turnKey) == nil else { return }
         let turn = CABasicAnimation(keyPath: "transform.rotation.z")
         turn.fromValue = 0
         turn.toValue = -2 * Double.pi
         turn.duration = StatusGlyph.turn
         turn.repeatCount = .infinity
+        turn.timeOffset = Self.phase(at: CACurrentMediaTime())
         arc.add(turn, forKey: Self.turnKey)
     }
 
     package static let turnKey = "turn"
 
+    /// A layer of its own while it turns, else none, drawn into the layer that holds it (a list's row is one): what that layer
+    /// drew of it before is drawn again, so a still arc never stays under a turning one, nor a turning one's place left bare.
+    private func layered(_ own: Bool) {
+        guard wantsLayer != own else { return }
+        wantsLayer = own
+        superview?.setNeedsDisplay(frame)
+        needsDisplay = true
+    }
+
+    /// How far into a turn every arc is at `time`: a turn started now begins there, so all turn in step.
+    package static func phase(at time: CFTimeInterval) -> CFTimeInterval {
+        time.truncatingRemainder(dividingBy: StatusGlyph.turn)
+    }
+
     package var isTurning: Bool {
-        arc.animation(forKey: Self.turnKey) != nil
+        arc.superlayer != nil && arc.animation(forKey: Self.turnKey) != nil
     }
 
     override public func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if watched !== window {
+            if let watched { NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: watched) }
+            watched = window
+            if let window { NotificationCenter.default.addObserver(self, selector: #selector(seenChanged), name: NSWindow.didChangeOcclusionStateNotification, object: window) }
+        }
         repaint()
+    }
+
+    override public func viewDidHide() {
+        super.viewDidHide()
+        turn()
+    }
+
+    override public func viewDidUnhide() {
+        super.viewDidUnhide()
+        turn()
     }
 
     override public func layout() {
@@ -120,13 +165,13 @@ public final class StatusGlyphView: NSView {
         if turning { turn() }
     }
 
-    @objc private func motionChanged() {
+    @objc private func seenChanged() {
         repaint()
     }
 
     override public func draw(_: NSRect) {
         guard let status else { return }
-        Draw.status(status.glyph, in: face, look: look, turning: turning)
+        Draw.status(status.glyph, in: face, look: look, turning: isTurning)
     }
 }
 
@@ -137,6 +182,7 @@ extension Draw {
         case .line: look.textSecondary
         case .track: look.separator
         case .accent: Tint(look.accent)
+        case .error: Tint(look.error)
         case .cut: Tint(look.surface, alpha: 0)
         }
     }
@@ -186,6 +232,17 @@ extension Draw {
             case let .lines(points, width):
                 context.setLineWidth(width * scale)
                 context.addLines(between: points.map(at))
+                context.strokePath()
+            case let .path(steps, width):
+                context.setLineWidth(width * scale)
+                for step in steps {
+                    switch step {
+                    case let .to(point):
+                        if context.isPathEmpty { context.move(to: at(point)) } else { context.addLine(to: at(point)) }
+                    case let .arc(centre, radius, from, to):
+                        context.addArc(center: at(centre), radius: radius * scale, startAngle: angle(from), endAngle: angle(to), clockwise: (to > from) != down)
+                    }
+                }
                 context.strokePath()
             case let .dot(centre, radius):
                 let point = at(centre)

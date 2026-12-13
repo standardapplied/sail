@@ -309,6 +309,12 @@ public enum Ago {
         seconds.rounded(.down) < 1 ? "just now" : span(seconds) + " ago"
     }
 
+    /// As a list's row says it at its line's end, where "ago" goes without saying: "30 s", "1 min", "2 d"; "now" under a second,
+    /// and for a time a clock put ahead.
+    public static func short(_ seconds: Double) -> String {
+        seconds.rounded(.down) < 1 ? "now" : span(seconds)
+    }
+
     /// A length of time in those units, whole and rounded down: "39 s", "6 min", "1 h", "2 d"; none
     /// under nought.
     public static func span(_ seconds: Double) -> String {

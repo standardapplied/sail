@@ -12,21 +12,21 @@ package enum InboxShows: Equatable {
     case failed(SailError)
 }
 
-/// An item of the inbox as its row draws it: what the row says, whether the item is snoozed, the ways it may be snoozed now, whether
+/// An item of the inbox as its row draws it: what its line says, whether the item is snoozed, the ways it may be snoozed now, whether
 /// it may be marked done (an agent's question or approval may not: ``InboxKind/canBeMarkedDone``), whether a write of it is under
 /// way, and what became of one that failed.
 package struct InboxRowFacts: Equatable {
     package let id: String
-    package let row: TwoLineRow
+    package let line: InboxLine
     package let snoozed: Bool
     package let snoozes: [Snooze]
     package let marksDone: Bool
     package let pending: Bool
     package let outcome: WriteOutcome?
 
-    package init(id: String, row: TwoLineRow, snoozed: Bool, snoozes: [Snooze], marksDone: Bool, pending: Bool = false, outcome: WriteOutcome? = nil) {
+    package init(id: String, line: InboxLine, snoozed: Bool, snoozes: [Snooze], marksDone: Bool, pending: Bool = false, outcome: WriteOutcome? = nil) {
         self.id = id
-        self.row = row
+        self.line = line
         self.snoozed = snoozed
         self.snoozes = snoozes
         self.marksDone = marksDone
@@ -34,20 +34,25 @@ package struct InboxRowFacts: Equatable {
         self.outcome = outcome
     }
 
-    /// What the row says: its words and its detail, then ", pending" while a write of it is under way, ", says" and the server's
-    /// words after one was refused, or ", not confirmed".
+    /// What the row says (``InboxLine/said``: its words, its channel, its kind's word, until when it is snoozed), then ", pending"
+    /// while a write of it is under way, ", says" and the server's words after one was refused, or ", not confirmed".
     package var said: String {
         let after = switch outcome {
         case let .refused(words)?: ", says " + words
         case .unconfirmed?: ", not confirmed"
         case nil: pending ? ", pending" : ""
         }
-        return row.title + " · " + row.detail + after
+        return line.said + after
+    }
+
+    /// What VoiceOver hears of its row: what it says, and how long ago it came.
+    package var voice: String {
+        said + ", " + line.time
     }
 }
 
-/// The person's inbox (``InboxShows``), across the channel's columns, as a list of two-line rows (``InboxRow``) in the inbox's
-/// order: under the Inbox head the items open, under Snoozed those snoozed, each head counting its rows once the pages read hold
+/// The person's inbox (``InboxShows``), across the channel's columns, as a list of one-line rows (``InboxRowCell``, `RowStyle.line`)
+/// in the inbox's order: under the Inbox head the items open, under Snoozed those snoozed, each head counting its rows once the pages read hold
 /// every one. Clicking a row opens its item's thread; its actions float over its end, Mark Done on it, and in its menu (⋯ under the
 /// pointer, a right-click, and VoiceOver's actions) Mark Done and each way to snooze it the row is given; an agent's question or
 /// approval is answered in its thread, so its row offers no Mark Done, on it or in its menu. A row whose write is under way is
@@ -107,7 +112,7 @@ package final class InboxView: NSView {
         self.look = look
         self.mono = mono
         self.titleFont = titleFont
-        list = SailList(rowStyle: .list, look: look, mono: mono)
+        list = SailList(rowStyle: .line, look: look, mono: mono)
         scroll = QuietScrollView(look: look)
         skeleton = SkeletonRows(look: look, kind: .inbox)
         super.init(frame: .zero)
@@ -214,11 +219,11 @@ package final class InboxView: NSView {
         let actions = facts.pending ? [] : InboxRow.actions(
             answers: [], snoozes: facts.snoozes, answer: { _ in }, snooze: { [weak self] way in self?.onSnooze(id, way) }, done: facts.marksDone ? done : nil
         )
-        return SailList.Item(id: id, name: facts.row.title, voice: facts.said, content: Self.cell(facts, look: look), actions: actions, inert: facts.pending)
+        return SailList.Item(id: id, name: facts.line.text, voice: facts.voice, content: Self.cell(facts, look: look), actions: actions, inert: facts.pending)
     }
 
-    private static func cell(_ facts: InboxRowFacts, look: Look) -> TwoLineRowCell {
-        let cell = TwoLineRowCell(facts.row, look: look)
+    private static func cell(_ facts: InboxRowFacts, look: Look) -> InboxRowCell {
+        let cell = InboxRowCell(facts.line, look: look)
         cell.alphaValue = facts.pending ? Look.dim : 1
         return cell
     }
@@ -360,7 +365,7 @@ package final class InboxView: NSView {
         }
         let rows = list.numberOfRows > 0 ? Double(list.rect(ofRow: list.numberOfRows - 1).maxY) : 0
         list.frame = NSRect(x: 0, y: 0, width: listWidth, height: rows)
-        skeleton.frame = NSRect(x: 0, y: top + RowStyle.list.head, width: width, height: Double(SkeletonRows.threadWords.count) * RowStyle.list.height)
+        skeleton.frame = NSRect(x: 0, y: top + RowStyle.list.head, width: width, height: Double(SkeletonRows.words.count) * RowStyle.line.height)
         if let state { ChannelsView.centre(state, in: bounds) }
     }
 

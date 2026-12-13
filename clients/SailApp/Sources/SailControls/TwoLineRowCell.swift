@@ -1,33 +1,33 @@
 import AppKit
 import SailLook
 
-/// A two-line list row's content (`TwoLineRow`, `TwoLineRowMeasure`): the title, semibold while
-/// its row is chosen or under the pointer, with its time at the end of its line; under it the detail
-/// in the secondary ink, with its state (``ThreadStateLabel``) at the end of that line; before the
-/// title the new mark (`StateMarkPaint.new`) in its slot. The time stays whole; the state takes at
-/// most half the line, cut at its end beyond it; the title and the detail are cut at their ends to
-/// what is left, and while its row's actions show over its end, before them (``CoveredRow``); the
-/// title said whole on hover while it is cut. Placed by arithmetic and drawn,
-/// mirrored right to left.
+/// A two-line list row's content (`TwoLineRow`, `TwoLineRowMeasure`): leading it, the glyph of its
+/// state (``StatusGlyphView``) on the title's line in its slot, which the row may keep empty so a
+/// list's titles stand on one line, its word said on hover and with the row's to VoiceOver; the
+/// title, semibold while the row is new, chosen or under the pointer, with its time at the end of
+/// its line; under it the detail in the secondary ink. The time stays whole; the title and the
+/// detail are cut at their ends to what is left, and while its row's actions show over its end,
+/// before them (``CoveredRow``); the title said whole on hover while it is cut. Placed by arithmetic
+/// and drawn, mirrored right to left.
 @MainActor
 public final class TwoLineRowCell: NSView {
     public var look: Look {
         didSet {
-            stateLabel.look = look
+            glyph.look = look
             needsDisplay = true
         }
     }
 
     package let row: TwoLineRow
-    package let stateLabel: ThreadStateLabel
+    package let glyph: StatusGlyphView
     private var strong = false
 
-    public init(_ row: TwoLineRow, look: Look) {
+    public init(_ row: TwoLineRow, look: Look, motion: Motion = .shared) {
         self.row = row
         self.look = look
-        stateLabel = ThreadStateLabel(row.state, style: TwoLineRowMeasure.detail, look: look)
+        glyph = StatusGlyphView(row.status, named: nil, look: look, motion: motion)
         super.init(frame: .zero)
-        addSubview(stateLabel)
+        addSubview(glyph)
     }
 
     @available(*, unavailable)
@@ -36,9 +36,10 @@ public final class TwoLineRowCell: NSView {
     }
 
     /// The list's item showing `row`, as `id`, doing `actions`, which its list lays over the row's
-    /// end (``SailList/actionsOver``), the row's words running to its trailing inset.
+    /// end (``SailList/actionsOver``), the row's words running to its trailing inset; VoiceOver
+    /// hears its title and its state's word.
     public static func item(id: String, _ row: TwoLineRow, look: Look, actions: [SailList.Action] = []) -> SailList.Item {
-        SailList.Item(id: id, name: row.title, voice: row.title, content: TwoLineRowCell(row, look: look), actions: actions)
+        SailList.Item(id: id, name: row.title, voice: row.said, content: TwoLineRowCell(row, look: look), actions: actions)
     }
 
     override public var isFlipped: Bool {
@@ -55,9 +56,9 @@ public final class TwoLineRowCell: NSView {
         return NSRect(x: Double(bounds.width) - Double(rect.maxX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
     }
 
-    /// Where the words start: past the new mark's slot where the row has or keeps one.
-    private var start: Double {
-        row.new || row.keepsMarkSlot ? TwoLineRowMeasure.markSlot : 0
+    /// Where the words start: past the glyph's slot where the row has or keeps one.
+    package var start: Double {
+        row.status != nil || row.keepsGlyphSlot ? TwoLineRowMeasure.glyphSlot : 0
     }
 
     /// The tops of the title's and the detail's lines: the pair centred in the row.
@@ -68,20 +69,15 @@ public final class TwoLineRowCell: NSView {
     }
 
     private var titleWords: NSAttributedString {
-        Draw.text(row.title, .interface(strong ? TwoLineRowMeasure.title.weighted(.semibold) : TwoLineRowMeasure.title), look.text)
+        Draw.text(row.title, .interface(strong || row.new ? TwoLineRowMeasure.title.weighted(.semibold) : TwoLineRowMeasure.title), look.text)
     }
 
     private var timeWords: NSAttributedString {
         Draw.text(row.time, .interface(TwoLineRowMeasure.time), look.textTertiary)
     }
 
-    /// The state's width: whole, or half the line where it would take more.
-    package var stateWidth: Double {
-        min(stateLabel.fittingWidth, (Double(bounds.width) - start) / 2)
-    }
-
     /// How far in from its trailing edge its row's actions cover it while they show (``CoveredRow``):
-    /// its title and detail end there, cut, the time and the state under them; 0 at rest.
+    /// its title and detail end there, cut, the time under them; 0 at rest.
     package var covered = 0.0 {
         didSet {
             guard covered != oldValue else { return }
@@ -96,10 +92,10 @@ public final class TwoLineRowCell: NSView {
         Double(bounds.width) - max(Double(timeWords.size().width) + TwoLineRowMeasure.gap, covered)
     }
 
-    /// Where the detail's line ends, from the leading edge: before the state, or before what its
+    /// Where the detail's line ends, from the leading edge: at the row's end, or before what its
     /// row's actions cover while they show.
     package var detailEnd: Double {
-        Double(bounds.width) - max(stateWidth > 0 ? stateWidth + TwoLineRowMeasure.gap : 0, covered)
+        Double(bounds.width) - covered
     }
 
     /// The title as drawn: whole, or cut at its end where its line ends.
@@ -125,16 +121,12 @@ public final class TwoLineRowCell: NSView {
     override public func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let width = stateWidth
-        stateLabel.frame = reading(NSRect(x: Double(bounds.width) - width, y: lineTops.detail, width: width, height: TwoLineRowMeasure.detail.lineHeight))
+        let side = StatusGlyph.side, top = lineTops.title + ((TwoLineRowMeasure.title.lineHeight - side) / 2).rounded(.down)
+        glyph.frame = reading(NSRect(x: 0, y: top, width: side, height: side))
     }
 
     override public func draw(_: NSRect) {
         let tops = lineTops
-        if row.new {
-            let side = StateMarkPaint.side, box = reading(NSRect(x: 0, y: tops.title + ((TwoLineRowMeasure.title.lineHeight - side) / 2).rounded(.down), width: side, height: side))
-            StateMark.draw(.new(look), at: box.origin)
-        }
         line(fittedTitle, from: start, top: tops.title, style: TwoLineRowMeasure.title)
         let time = timeWords
         line(time, from: Double(bounds.width) - Double(time.size().width), top: tops.title, style: TwoLineRowMeasure.title)
@@ -167,9 +159,9 @@ extension TwoLineRowCell: MarkedRow {
 extension TwoLineRowCell: LookedRow {}
 
 extension TwoLineRowCell: CoveredRow {
-    /// The time's or the state's width, the wider, with the gap before it: what its row's actions
-    /// cover whole where they lie over the row's end.
+    /// The time's width with the gap before it: what its row's actions cover whole where they lie
+    /// over the row's end.
     package var trailingColumn: Double {
-        max(Double(timeWords.size().width), stateWidth) + TwoLineRowMeasure.gap
+        Double(timeWords.size().width) + TwoLineRowMeasure.gap
     }
 }

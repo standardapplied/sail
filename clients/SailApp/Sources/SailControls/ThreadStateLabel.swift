@@ -1,7 +1,8 @@
 import AppKit
 import SailLook
 
-/// A thread's state where its row or its card says it (`ThreadState`): the state mark, then a
+/// A thread's state where the conversation says it, beside an agent speaking (`ThreadState`; its
+/// rows, its cards and its header say it as a glyph, ``StatusGlyphView``): the state mark, then a
 /// mark's gap, then its word in `style`, cut at its end to the room it is given; nothing while
 /// quiet. Its mark is a ``StateMark`` of its own, so it pulses while working. It is one line of
 /// `style` tall; mirrored right to left.
@@ -17,6 +18,8 @@ package final class ThreadStateLabel: NSView {
 
     package let style: NSFont.InterfaceStyle
     package let mark = StateMark()
+    /// Between its mark and its word: inside a cluster.
+    package static let markGap = Look.Space.xs
 
     package init(_ state: ThreadState, style: NSFont.InterfaceStyle, look: Look) {
         self.state = state
@@ -54,12 +57,12 @@ package final class ThreadStateLabel: NSView {
 
     /// Its width with its word whole; 0 while quiet.
     package var fittingWidth: Double {
-        words.map { markRoom + TwoLineRowMeasure.markGap + Double($0.size().width) } ?? 0
+        words.map { markRoom + Self.markGap + Double($0.size().width) } ?? 0
     }
 
     /// Its word as drawn: whole, or cut at its end to its width.
     package var fittedWords: NSAttributedString? {
-        words?.cut(to: Double(bounds.width) - markRoom - TwoLineRowMeasure.markGap, .byTruncatingTail)
+        words?.cut(to: Double(bounds.width) - markRoom - Self.markGap, .byTruncatingTail)
     }
 
     private var rightToLeft: Bool {
@@ -75,7 +78,7 @@ package final class ThreadStateLabel: NSView {
 
     override package func draw(_: NSRect) {
         guard let said = fittedWords else { return }
-        let start = markRoom + TwoLineRowMeasure.markGap, width = Double(said.size().width)
+        let start = markRoom + Self.markGap, width = Double(said.size().width)
         Draw.line(said, x: rightToLeft ? Double(bounds.width) - start - width : start, baseline: TwoLineRowCell.baseline(top: 0, style))
     }
 }

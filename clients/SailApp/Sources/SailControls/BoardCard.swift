@@ -3,9 +3,10 @@ import SailLook
 
 /// A thread as a task on its channel's board (`BoardCardFacts`, drawn as `BoardCardPaint` and
 /// `BoardCardMeasure` say): its title on up to two lines, cut at the end of the second and said
-/// whole on hover while it is; at its foot who claimed it, and its thread's state
-/// (``ThreadStateLabel``), which takes at most half the foot, the claim cut at its end to what is
-/// left. It answers the
+/// whole on hover while it is, and at its trailing top, where its agent has a state, that state's
+/// glyph (``StatusGlyphView``: working, needs you, waits, paused; its column says its stage), its
+/// word on hover and to VoiceOver, the title's lines ending before it; at its foot who claimed it,
+/// cut at its end. It answers the
 /// pointer as a pointer button: the hover fill under it, the pressed fill while a click holds it,
 /// and its action on release; chosen, it stands on the chosen tile. Disabled, its move waits for
 /// the server: dimmed, answering neither. Mirrored right to left.
@@ -21,19 +22,20 @@ public final class BoardCard: PointerButton {
     }
 
     public let facts: BoardCardFacts
-    package let stateLabel: ThreadStateLabel
+    package let glyph: StatusGlyphView
 
-    public init(_ facts: BoardCardFacts, look: Look, target: AnyObject?, action: Selector?) {
+    public init(_ facts: BoardCardFacts, look: Look, motion: Motion = .shared, target: AnyObject?, action: Selector?) {
         self.facts = facts
         self.look = look
-        stateLabel = ThreadStateLabel(facts.state, style: BoardCardMeasure.foot, look: look)
+        glyph = StatusGlyphView(facts.status, named: nil, look: look, motion: motion)
         super.init(frame: .zero)
         self.target = target
         self.action = action
         isBordered = false
         title = ""
         focusRingType = .none
-        addSubview(stateLabel)
+        setAccessibilityValue(facts.status?.said)
+        addSubview(glyph)
         repaint()
     }
 
@@ -54,12 +56,12 @@ public final class BoardCard: PointerButton {
     }
 
     override public func pointerChanged() {
-        stateLabel.alphaValue = paint.opacity
+        glyph.alphaValue = paint.opacity
         needsDisplay = true
     }
 
     private func repaint() {
-        stateLabel.look = look
+        glyph.look = look
         pointerChanged()
     }
 
@@ -67,7 +69,17 @@ public final class BoardCard: PointerButton {
     /// and its foot's line.
     public func height(at width: Double) -> Double {
         let inner = Self.inset
-        return 2 * inner + Double(titleLines(width: width - 2 * inner)) * BoardCardMeasure.title.lineHeight + BoardCardMeasure.between + BoardCardMeasure.foot.lineHeight
+        return 2 * inner + Double(titleLines(width: titleWidth(width))) * BoardCardMeasure.title.lineHeight + BoardCardMeasure.between + BoardCardMeasure.foot.lineHeight
+    }
+
+    /// The width its title's lines take in a card `width` wide: inside its padding, and before its glyph where it shows one.
+    package func titleWidth(_ width: Double) -> Double {
+        width - 2 * Self.inset - glyphRoom
+    }
+
+    /// What its glyph takes at its trailing top with the gap before it; 0 where it shows none. Its ⋯ stands before it.
+    package var glyphRoom: Double {
+        facts.status == nil ? 0 : StatusGlyph.side + BoardCardMeasure.glyphGap
     }
 
     /// How far inside its box its words stand: the padding inside its hairline.
@@ -92,7 +104,7 @@ public final class BoardCard: PointerButton {
 
     /// Its title is longer than its lines hold.
     package var titleCut: Bool {
-        wrappedLines(width: Double(bounds.width) - 2 * Self.inset) > BoardCardMeasure.titleLines
+        wrappedLines(width: titleWidth(Double(bounds.width))) > BoardCardMeasure.titleLines
     }
 
     private func wrappedLines(width: Double) -> Int {
@@ -113,16 +125,10 @@ public final class BoardCard: PointerButton {
         Double(bounds.height) - Self.inset - BoardCardMeasure.foot.lineHeight
     }
 
-    /// The state's width at the foot's end: whole, or half the foot where it would take more.
-    package var stateWidth: Double {
-        min(stateLabel.fittingWidth, (Double(bounds.width) - 2 * Self.inset) / 2)
-    }
-
-    /// Its claim as drawn: whole, or cut at its end before its state.
+    /// Its claim as drawn: whole, or cut at its end at its padding.
     package var fittedClaim: NSAttributedString {
         let ink = facts.claimant == nil ? look.textTertiary : look.textSecondary
-        let room = Double(bounds.width) - 2 * Self.inset - (stateWidth > 0 ? stateWidth + TwoLineRowMeasure.gap : 0)
-        return Draw.text(facts.claim, .interface(BoardCardMeasure.foot), ink).cut(to: room, .byTruncatingTail)
+        return Draw.text(facts.claim, .interface(BoardCardMeasure.foot), ink).cut(to: Double(bounds.width) - 2 * Self.inset, .byTruncatingTail)
     }
 
     override public func setFrameSize(_ newSize: NSSize) {
@@ -133,8 +139,8 @@ public final class BoardCard: PointerButton {
     override public func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let width = stateWidth
-        stateLabel.frame = reading(NSRect(x: Double(bounds.width) - Self.inset - width, y: footTop, width: width, height: BoardCardMeasure.foot.lineHeight))
+        let side = StatusGlyph.side, top = Self.inset + ((BoardCardMeasure.title.lineHeight - side) / 2).rounded(.down)
+        glyph.frame = reading(NSRect(x: Double(bounds.width) - Self.inset - side, y: top, width: side, height: side))
     }
 
     override public func draw(_: NSRect) {
@@ -143,7 +149,7 @@ public final class BoardCard: PointerButton {
         context?.setAlpha(paint.opacity)
         context?.beginTransparencyLayer(auxiliaryInfo: nil)
         Draw.box(bounds, radius: BoardCardMeasure.radius, fill: paint.fill, edge: paint.edge)
-        let inner = Double(bounds.width) - 2 * Self.inset, lines = titleLines(width: inner)
+        let inner = titleWidth(Double(bounds.width)), lines = titleLines(width: inner)
         let box = reading(NSRect(x: Self.inset, y: Self.inset - titleSetting.drop, width: inner, height: Double(lines) * BoardCardMeasure.title.lineHeight))
         titleWords.draw(with: box, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         let claim = fittedClaim, baseline = TwoLineRowCell.baseline(top: footTop, BoardCardMeasure.foot)

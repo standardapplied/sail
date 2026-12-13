@@ -80,7 +80,7 @@ import Testing
         #expect(screen.rows?.map(\.id) == ["t-new", "t-mid", "t-old"])
         #expect(screen.rows?.map(\.row.detail) == ["Ada Lovelace: Tests are green.", "Bob: Tests are green.", "Someone: Tests are green."])
         #expect(screen.rows?.map(\.row.new) == [true, false, false])
-        #expect(screen.rows?.first?.row == TwoLineRow(title: "Launch checklist", time: "5 min ago", detail: "Ada Lovelace: Tests are green.", new: true, keepsMarkSlot: true))
+        #expect(screen.rows?.first?.row == TwoLineRow(title: "Launch checklist", time: "5 min", detail: "Ada Lovelace: Tests are green.", new: true, keepsGlyphSlot: true))
         #expect(screen.people == 1)
     }
 
@@ -105,7 +105,14 @@ import Testing
         bench.store.open(channel: channelID)
         try await bench.answerChannel { [thread] page in page["threads"] = [thread] }
         await bench.until { bench.store.threads[channelID] != nil }
-        #expect(bench.store.channelScreen(channelID, now: Self.now)?.rows?.first?.row.state == state)
+        let held = try #require(bench.store.threads[channelID]?.first)
+        #expect(bench.store.state(of: held, named: Self.named(bench, channelID)) == state)
+        #expect(bench.store.channelScreen(channelID, now: Self.now)?.rows?.first?.row.status == Status(state, stage: nil))
+    }
+
+    /// Whom the store names a person by in `channel`, as its screen does.
+    static func named(_ bench: Bench, _ channel: String) -> (String) -> String {
+        { bench.store.name(of: $0, in: channel) ?? SessionStore.someone }
     }
 
     /// Whom a thread waits on, from its own object: an open ask to the person needs them and one to someone else waits on them by
@@ -137,7 +144,9 @@ import Testing
         try await bench.answerChannel { [thread] page in page["threads"] = [thread] }
         await bench.until { bench.store.threads[channelID] != nil && bench.store.members[channelID] != nil }
         let row = try #require(bench.store.channelScreen(channelID, now: Self.now)?.rows?.first?.row)
-        #expect(row.state == state)
+        let held = try #require(bench.store.threads[channelID]?.first)
+        #expect(bench.store.state(of: held, named: Self.named(bench, channelID)) == state)
+        #expect(row.status == Status(state, stage: stage.flatMap(TaskStage.init(rawValue:))))
     }
 
     /// A shared `thread.changed` tells the list an ask opened, was answered or was withdrawn: the row says so with nothing read.
@@ -150,8 +159,9 @@ import Testing
         })
         try await bench.asked("GET /v1/channels/\(elsewhere)/members").answer(try Wire.answer("channel-members", seq: 0))
         await bench.until { bench.store.threads[elsewhere] != nil && bench.store.members[elsewhere] != nil }
-        let state = { bench.store.channelScreen(elsewhere, now: Self.now)?.rows?.first { $0.id == askThread }?.row.state }
-        #expect(state() == .working)
+        let state = { bench.store.threads[elsewhere]?.first { $0.id == askThread }.map { bench.store.state(of: $0, named: Self.named(bench, elsewhere)) } }
+        let status = { bench.store.channelScreen(elsewhere, now: Self.now)?.rows?.first { $0.id == askThread }?.row.status }
+        #expect(state() == .working && status() == Status(.working, said: "Working"))
         let asked = bench.gets
         for (frame, id, said) in [
             ("ask-opened", 23, ThreadState.waiting(on: "Ada Lovelace")), ("ask-answered", 26, .working), ("ask-opened", 30, .waiting(on: "Ada Lovelace")),
@@ -159,7 +169,7 @@ import Testing
         ] {
             stream.write(try Wire.frame("thread-changed-\(frame)", id: id))
             await bench.until { bench.store.cursor == Cursor(id) }
-            #expect(state() == said, "\(frame) at \(id)")
+            #expect(state() == said && status() == Status(said, stage: nil), "\(frame) at \(id)")
         }
         #expect(bench.gets == asked)
     }
