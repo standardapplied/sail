@@ -5,7 +5,6 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.RoleRule;
 import ai.singlr.sail.store.AuthSessionStore;
@@ -15,8 +14,8 @@ import ai.singlr.sail.store.TokenStore;
 import java.util.function.Supplier;
 
 /**
- * The API's production authentication over a test database, on a box with no sync handle unless a
- * test names the box's sync configuration.
+ * The API's production authentication over a test database, on a box with no operator handle unless
+ * a test names one.
  */
 public final class TestAuth {
 
@@ -24,12 +23,12 @@ public final class TestAuth {
 
   /** The role rule over {@code db}'s roster, on a box that operates as no FDE. */
   public static RoleRule roles(Sqlite db) {
-    return roles(db, SyncConfig.unset());
+    return roles(db, (String) null);
   }
 
-  /** The role rule over {@code db}'s roster, on the box {@code box} configures. */
-  public static RoleRule roles(Sqlite db, SyncConfig box) {
-    return new RoleRule(() -> box, new FdeStore(db));
+  /** The role rule over {@code db}'s roster, on a box whose operator handle is {@code handle}. */
+  public static RoleRule roles(Sqlite db, String handle) {
+    return new RoleRule(() -> handle, new FdeStore(db));
   }
 
   /** Bearer-token authentication over {@code db}. */
@@ -39,17 +38,19 @@ public final class TestAuth {
 
   /** Session-then-token authentication over {@code db}, as {@code sail server start} wires it. */
   public static SessionAwareAuth sessions(Sqlite db) {
-    return sessions(db, SyncConfig.unset());
+    return sessions(db, (String) null);
   }
 
-  /** Session-then-token authentication over {@code db} on the box {@code box} configures. */
-  public static SessionAwareAuth sessions(Sqlite db, SyncConfig box) {
-    return sessions(db, () -> box);
+  /**
+   * Session-then-token authentication over {@code db} on a box whose operator is {@code handle}.
+   */
+  public static SessionAwareAuth sessions(Sqlite db, String handle) {
+    return sessions(db, () -> handle);
   }
 
-  /** Session-then-token authentication over {@code db} on a box whose configuration may change. */
-  public static SessionAwareAuth sessions(Sqlite db, Supplier<SyncConfig> box) {
-    var roles = new RoleRule(box, new FdeStore(db));
+  /** Session-then-token authentication over {@code db} on a box whose handle may change. */
+  public static SessionAwareAuth sessions(Sqlite db, Supplier<String> handle) {
+    var roles = new RoleRule(handle, new FdeStore(db));
     return new SessionAwareAuth(
         new AuthSessionStore(db), roles, new TokenAuth(new TokenStore(db), roles));
   }

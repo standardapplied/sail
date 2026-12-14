@@ -90,15 +90,6 @@ class ProjectStoreTest {
         List.of("app"), repaired.definition().repos().stream().map(r -> r.path()).toList());
     assertTrue(store.delete("acme"));
     assertTrue(store.findByName("acme").isEmpty());
-
-    var pushed = new LinkedHashMap<String, Object>();
-    pushed.put("name", "beta");
-    pushed.put(
-        "repos",
-        "[{\"url\": \"https://github.com/acme/app.git\", \"path\": \"app\"},"
-            + " {\"url\": \"https://github.com/acme/web.git\", \"path\": \"app/\"}]");
-    store.applyRevision("beta", pushed, "r-1");
-    assertEquals(2, store.findByName("beta").orElseThrow().definition().repos().size());
   }
 
   @Test
@@ -124,21 +115,15 @@ class ProjectStoreTest {
   }
 
   @Test
-  void renameTombstonesTheOldIdentityAndCreatesTheNew() {
+  void renameMovesTheRowToTheNewName() {
     store.upsert(TestDefinitions.yaml("name: old\nimage: ubuntu/24.04\n"));
-    var oldRev = store.latestRev("old");
 
     store.rename("old", "renamed", TestDefinitions.yaml("name: renamed\nimage: ubuntu/24.04\n"));
 
     assertTrue(store.findByName("old").isEmpty(), "the old name is gone from the catalog");
-    assertTrue(
-        Snapshots.isDeletionMark(store.currentForSync("old")),
-        "the old identity keeps a resurrection-blocking tombstone so a stale peer cannot revive it");
     var row = store.findByName("renamed").orElseThrow();
     assertEquals("renamed", row.definition().name());
     assertEquals("ubuntu/24.04", row.definition().image());
-    assertNotEquals(
-        oldRev, store.latestRev("renamed"), "the new identity is a fresh revision, not a re-key");
   }
 
   @Test
@@ -161,21 +146,6 @@ class ProjectStoreTest {
         () -> store.rename("old", "taken", TestDefinitions.named("taken")));
 
     assertTrue(store.findByName("old").isPresent(), "the failed rename left the old name intact");
-    assertFalse(
-        Snapshots.isDeletionMark(store.currentForSync("old")),
-        "a rejected rename records no tombstone");
-  }
-
-  @Test
-  void plainDeleteDoesNotBlockResurrection() {
-    store.upsert(TestDefinitions.named("p"));
-
-    store.delete("p");
-
-    assertTrue(store.findByName("p").isEmpty(), "the plain delete removed the catalog row");
-    assertFalse(
-        Snapshots.isDeletionMark(store.currentForSync("p")),
-        "only a rename tombstone is authoritative over a stale create; a plain delete is not");
   }
 
   @Test
@@ -274,22 +244,8 @@ class ProjectStoreTest {
   }
 
   @Test
-  void eachSectionIsAFieldOfItsOwnInTheComparison() {
+  void aSectionWriteUpdatesOnlyTheTargetedSection() {
     store.upsert(TestDefinitions.yaml(RESOURCED));
-
-    var snapshot = store.comparableSnapshot("acme");
-
-    assertEquals(
-        "{\"cpu\": 2, \"memory\": \"8GB\", \"disk\": \"50GB\"}", snapshot.get("resources"));
-    assertEquals("acme", snapshot.get("name"), "a live project's name is a work field");
-    assertFalse(snapshot.containsKey("image"), "an unset section has no field");
-    assertFalse(snapshot.containsKey("definition"), "no field holds the definition whole");
-  }
-
-  @Test
-  void aSectionWriteIsOneRevisionOverTheSectionItsWriterRead() {
-    store.upsert(TestDefinitions.yaml(RESOURCED));
-    var before = store.latestRev("acme");
     var read =
         ProjectStore.tagOf(
             ProjectDefinitionJson.section(
@@ -299,7 +255,6 @@ class ProjectStoreTest {
 
     assertEquals("ubuntu/24.04", written.definition().image());
     assertEquals(2, written.definition().resources().cpu(), "the other sections are kept");
-    assertNotEquals(before, store.latestRev("acme"));
     var stale =
         assertThrows(
             ProjectStore.StaleSection.class,
@@ -322,7 +277,6 @@ class ProjectStoreTest {
   void aSectionWrittenAsItAlreadyIsRecordsNothing() {
     store.upsert(TestDefinitions.yaml(RESOURCED));
     var held = store.findByName("acme").orElseThrow();
-    var rev = store.latestRev("acme");
 
     var written =
         store.writeSection(
@@ -333,11 +287,10 @@ class ProjectStoreTest {
                 ProjectDefinitionJson.section(held.definition(), Section.RESOURCES)));
 
     assertEquals(held, written);
-    assertEquals(rev, store.latestRev("acme"));
   }
 
   @Test
-  void aWriteOfSeveralSectionsIsOneRevisionOrNone() {
+  void aWriteOfSeveralSectionsIsAtomic() {
     store.upsert(TestDefinitions.yaml(RESOURCED));
     var held = store.findByName("acme").orElseThrow().definition();
     var values = new LinkedHashMap<Section, String>();
@@ -346,10 +299,8 @@ class ProjectStoreTest {
     var tags = new LinkedHashMap<Section, String>();
     tags.put(Section.IMAGE, ProjectStore.tagOf(ProjectDefinitionJson.section(held, Section.IMAGE)));
     tags.put(Section.DESCRIPTION, "stale");
-    var before = store.latestRev("acme");
 
     assertThrows(ProjectStore.StaleSection.class, () -> store.writeSections("acme", values, tags));
-    assertEquals(before, store.latestRev("acme"), "a refused write records nothing");
     assertNull(store.findByName("acme").orElseThrow().definition().image());
 
     tags.remove(Section.DESCRIPTION);

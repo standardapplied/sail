@@ -531,9 +531,8 @@ public final class ProjectFilesCommand implements Runnable {
     }
   }
 
-  /** A leading-space propagation hint, or empty on a standalone box where sync does not apply. */
+  /** Empty on a single-box deployment. */
   static String propagationSuffix(OperatorCommand operator) {
-    var hint = HostSync.propagationHint(HostSync.config(), operator);
-    return hint.isEmpty() ? "" : " " + hint;
+    return "";
   }
 }

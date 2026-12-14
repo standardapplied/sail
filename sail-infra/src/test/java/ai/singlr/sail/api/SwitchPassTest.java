@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.DateTimeUtils;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.ContainerManager;
@@ -91,7 +90,7 @@ class SwitchPassTest {
     new SchemaManager(db).migrate();
     fdes = new FdeStore(db);
     threads = new ThreadStore(db, new StreamLog(db, StreamLog.Listener.NONE));
-    roles = new RoleRule(SyncConfig::unset, fdes);
+    roles = new RoleRule(() -> null, fdes);
     box = new FakeBox();
     ada = fdes.add("ada", "Ada", "ada@example.com", "admin").id();
     bob = fdes.add("bob", "Bob", "bob@example.com", "member").id();

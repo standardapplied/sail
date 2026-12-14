@@ -84,7 +84,7 @@ public final class ProjectRemoveRuntimeCommand implements Runnable {
                 + runtimeName
                 + "' from "
                 + name
-                + ". The template is rebuilt at the next build, or bring its container to it with: "
-                + operator.sail("project apply " + name)));
+                + ". Rebuild its template with: "
+                + operator.sail("project template build " + name)));
   }
 }

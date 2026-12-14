@@ -73,7 +73,6 @@ public final class Sqlite implements AutoCloseable {
   private long statements;
   private Path path;
   final BlobRetention contentRetention = new BlobRetention(null);
-  final ChangeLog.Watchers appended = new ChangeLog.Watchers();
   private final Set<Runnable> afterCommit = new LinkedHashSet<>();
   private volatile StreamLog.Listener streamListener = StreamLog.Listener.NONE;
 
@@ -83,24 +82,10 @@ public final class Sqlite implements AutoCloseable {
     this.lib = lib;
   }
 
-  /**
-   * Opens the database file at {@code path}. A command whose process announces its commits to the
-   * box's API server binds {@link #ANNOUNCING} around its work, and every database it opens then
-   * runs that announcer after each commit that appended to the change log; the server binds none.
-   */
+  /** Opens the database file at {@code path}. */
   public static Sqlite open(Path path) {
-    var sqlite = open(path, path.toAbsolutePath().toString());
-    if (ANNOUNCING.isBound()) {
-      sqlite.appended.add(ANNOUNCING.get());
-    }
-    return sqlite;
+    return open(path, path.toAbsolutePath().toString());
   }
-
-  /**
-   * The announcer the command running on this thread has its databases run after each commit that
-   * appended to the change log ({@link #open}).
-   */
-  public static final ScopedValue<Runnable> ANNOUNCING = ScopedValue.newInstance();
 
   public static Sqlite openMemory() {
     return open(Path.of(":memory:"), ":memory:");

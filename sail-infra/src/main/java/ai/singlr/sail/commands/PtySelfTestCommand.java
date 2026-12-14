@@ -6,7 +6,6 @@
 package ai.singlr.sail.commands;
 
 import ai.singlr.sail.SailVersion;
-import ai.singlr.sail.api.DispatchOperations;
 import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.engine.WorkspaceTemplate;
 import ai.singlr.sail.engine.Workspaces;
@@ -84,21 +83,7 @@ public final class PtySelfTestCommand implements Callable<Integer> {
   static final Duration PROBE_STEP = Duration.ofSeconds(10);
 
   static final List<String> JSON_KEYS =
-      List.of(
-          "host_boot_id",
-          "instance_id",
-          "event_drops",
-          "spec_title",
-          "dry_run",
-          "would_create_branch",
-          "would_reuse_workspace",
-          "reused",
-          "dispatched",
-          "clone_ms",
-          "change",
-          "created_at",
-          "owner",
-          "degraded");
+      List.of("host_boot_id", "instance_id", "clone_ms", "change", "created_at", "owner");
 
   @Parameters(
       index = "0",
@@ -510,33 +495,7 @@ public final class PtySelfTestCommand implements Callable<Integer> {
   static List<Object> jsonProbeValues() {
     var info =
         new PtyMessage.SessionInfo("probe", "instance", true, 0, "fde", "", List.of("bash", "-l"));
-    var listing = new SessionCommand.Ls.Listing(1, "boot", List.of(info), PtyEventDrops.Drops.NONE);
-    var made =
-        new DispatchOperations.WorkspaceUse(
-            "box-spec",
-            "spec",
-            false,
-            new Workspaces.Timings(1L, 2, 3, 6, Map.of("bus", 1L)),
-            true,
-            "Pool tank is DEGRADED");
-    var preview =
-        new DispatchCommand.DispatchPreview(
-            false, "box", "spec", "title", "foreground", "task", made);
-    var dry =
-        new DispatchCommand.DryDispatch(
-            true,
-            "box",
-            "spec",
-            "title",
-            "background",
-            "claude-code",
-            "b",
-            true,
-            false,
-            "box-spec",
-            true,
-            "task");
-    var idle = new DispatchCommand.NoDispatch("box", false, "no_pending_specs");
+    var listing = new SessionCommand.Ls.Listing(1, "boot", List.of(info));
     var template = new WorkspaceTemplate.Template("p", "p--tmpl", "v1", "i", "tank", true);
     var created =
         new Workspaces.Created(
@@ -548,6 +507,6 @@ public final class PtySelfTestCommand implements Callable<Integer> {
             List.of(
                 new Workspaces.Row(
                     "w", "p-w", "running", "v1", "2026-11-12", null, "spec", "eng", null)));
-    return List.of(listing, preview, dry, idle, created, changed, rows);
+    return List.of(listing, created, changed, rows);
   }
 }

@@ -50,8 +50,7 @@ class ProjectConfigGetCommandTest {
         new CommandRun(
             1,
             "",
-            "  ✗ Project 'ghost' is not in the catalog.\n  Create it with 'sail project create ghost',"
-                + " or sync it from main with 'sail sync'.\n"),
+            "  ✗ Project 'ghost' is not in the catalog.\n  Create it with 'sail project create ghost'.\n"),
         get("ghost", "resources"));
     assertEquals(1, get("acme", "git").exit());
   }
@@ -65,8 +64,7 @@ class ProjectConfigGetCommandTest {
         new CommandRun(
             1,
             "",
-            "  ✗ Project 'acme' is not in the catalog.\n  Create it with 'sail project create acme',"
-                + " or sync it from main with 'sail sync'.\n"),
+            "  ✗ Project 'acme' is not in the catalog.\n  Create it with 'sail project create acme'.\n"),
         CommandRun.as(scoped, new ProjectConfigGetCommand(mutations), "acme", "resources"));
   }
 

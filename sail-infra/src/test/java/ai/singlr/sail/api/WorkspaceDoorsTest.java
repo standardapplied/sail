@@ -13,14 +13,12 @@ import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.config.ProjectDefinition;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.engine.FileMutex;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.TestOwners;
 import ai.singlr.sail.engine.WorkspaceOwner;
 import ai.singlr.sail.engine.Workspaces;
-import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.Actors;
 import ai.singlr.sail.identity.ProjectScope;
@@ -28,7 +26,6 @@ import ai.singlr.sail.identity.Role;
 import ai.singlr.sail.identity.RoleRule;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.FdeStore;
-import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
 import java.io.ByteArrayOutputStream;
@@ -70,7 +67,6 @@ class WorkspaceDoorsTest {
           List.of(new ProjectDefinition.Repo("https://github.com/acme/app.git", "app", null)),
           null,
           null,
-          null,
           null);
   private static final Remedy FORCED = Remedy.of("delete it with force");
   private static final String EXEC_IN_IT =
@@ -81,14 +77,6 @@ class WorkspaceDoorsTest {
   private final List<String> ended = new ArrayList<>();
   private final SessionYield sessions =
       new SessionYield() {
-        @Override
-        public Hold lock(String project) {
-          return NO_HOLD;
-        }
-
-        @Override
-        public void end(List<String> names, Ending ending) {}
-
         @Override
         public void endIn(String project, String workspace, Ending ending) {
           ended.add(project + "/" + workspace + ": " + ending.line() + " | " + ending.record());
@@ -510,6 +498,23 @@ class WorkspaceDoorsTest {
 
     assertEquals(ErrorCode.PROJECT_NOT_IN_CATALOG, unheld.failure().errorCode());
     assertEquals(ErrorCode.FORBIDDEN_NOT_ASSIGNEE, refused.failure().errorCode());
+
+    var keeperViewer = new Actor("ada", Role.VIEWER, Actor.Lane.API);
+    assertEquals(
+        ErrorCode.READ_ONLY_CREDENTIAL,
+        assertThrows(
+                ApiException.class,
+                () -> WorkspaceDoors.requireEnter(keeperViewer, "acme", "try", "ada", "ada"))
+            .failure()
+            .errorCode());
+    var guestOnNode =
+        assertThrows(
+            ApiException.class,
+            () ->
+                WorkspaceDoors.requireEnter(
+                    Actors.VIEWER, "acme", "try", Actors.VIEWER.handle(), "bob"));
+    assertEquals(ErrorCode.READ_ONLY_CREDENTIAL, guestOnNode.failure().errorCode());
+    assertTrue(guestOnNode.getMessage().contains("bob's node"), guestOnNode.getMessage());
   }
 
   /** The API says each failure of a door with its own code: a busy runner is not a conflict. */
@@ -646,40 +651,23 @@ class WorkspaceDoorsTest {
    * there, as an admin does on main, and on main the same member is refused it.
    */
   @Test
-  void onANodeOthersAreSentToMainAndItsOwnPersonKeepsWhatNobodyOwns() throws Exception {
+  void onABoxItsOwnPersonKeepsWhatNobodyOwns() throws Exception {
     try (var db = Sqlite.open(tempDir.resolve("roster.db"))) {
       new SchemaManager(db).migrate();
       var fdes = new FdeStore(db);
       fdes.add("client", null, "client@x", "member");
-      fdes.add("eng", null, "eng@x", "member");
-      var node =
-          new RoleRule(() -> new SyncConfig("node", "sail@main", "client", "client-box"), fdes);
-      var eng = node.principal(RoleRule.Credential.token("eng", "member")).orElseThrow();
-      var client = node.principal(RoleRule.Credential.token("client", "member")).orElseThrow();
-      var onNode = box(workspace("Stopped", ""));
-      var onMain = box(workspace("Stopped", ""));
+      var box = new RoleRule(() -> "client", fdes);
+      var client = box.principal(RoleRule.Credential.token("client", "member")).orElseThrow();
+      var onBox = box(workspace("Stopped", ""));
+      var onOther = box(workspace("Stopped", ""));
 
-      var capped =
-          refused(
-              eng,
-              () ->
-                  doors(onNode, TestOwners::of, "client")
-                      .create(ACME, "new", tempDir, p -> false, List.of()));
-      Actor.call(client, () -> doors(onNode, TestOwners::of, "client").start(ACME, "try"));
-      var mainRefuses = refused(client, () -> doors(onMain).start(ACME, "try"));
+      Actor.call(client, () -> doors(onBox, TestOwners::of, "client").start(ACME, "try"));
+      var otherRefuses = refused(client, () -> doors(onOther).start(ACME, "try"));
 
-      assertEquals(Role.VIEWER, eng.role());
-      assertEquals(ErrorCode.READ_ONLY_CREDENTIAL, capped.failure().errorCode());
+      assertEquals(List.of("start"), changes(onBox));
       assertEquals(
-          "This box is client's node, where only client creates or enters a workspace; another"
-              + " person's workspaces live on main.",
-          capped.getMessage());
-      assertEquals(
-          "Workspaces are created on main: create yours there.", capped.failure().remedy().plain());
-      assertEquals(List.of("start"), changes(onNode));
-      assertEquals(
-          "Workspace 'try' has no owner, so only an admin may enter it.", mainRefuses.getMessage());
-      assertEquals(Optional.of("client"), node.nodeFde());
+          "Workspace 'try' has no owner, so only an admin may enter it.",
+          otherRefuses.getMessage());
     }
   }
 
@@ -844,85 +832,6 @@ class WorkspaceDoorsTest {
   }
 
   /**
-   * A template is built by an admin; on a node, by its own person alone, and every other person is
-   * told the templates of their workspaces are built on main.
-   */
-  @Test
-  void onANodeOnlyItsOwnPersonBuildsATemplateAndOnMainOnlyAnAdmin() throws Exception {
-    try (var db = Sqlite.open(tempDir.resolve("roster.db"))) {
-      new SchemaManager(db).migrate();
-      var fdes = new FdeStore(db);
-      fdes.add("client", null, "client@x", "admin");
-      fdes.add("eng", null, "eng@x", "admin");
-      fdes.add("ana", null, "ana@x", "member");
-      var catalog = new ProjectStore(db);
-      Acting.system(() -> catalog.upsert(ACME));
-      var node =
-          new RoleRule(() -> new SyncConfig("node", "sail@main", "client", "client-box"), fdes);
-      var main = new RoleRule(() -> new SyncConfig("main", null, "client", "main"), fdes);
-      var engOnNode = node.principal(RoleRule.Credential.token("eng", "admin")).orElseThrow();
-      var clientOnNode = node.principal(RoleRule.Credential.token("client", "admin")).orElseThrow();
-      var anaOnMain = main.principal(RoleRule.Credential.token("ana", "member")).orElseThrow();
-
-      Door onTheNode =
-          () -> {
-            WorkspaceDoors.requireBuild(catalog, "acme", "client");
-            return null;
-          };
-      Door onMain =
-          () -> {
-            WorkspaceDoors.requireBuild(catalog, "acme", null);
-            return null;
-          };
-
-      var capped = refused(engOnNode, onTheNode);
-      Actor.call(clientOnNode, onTheNode::run);
-      var member = refused(anaOnMain, onMain);
-
-      assertEquals(ErrorCode.READ_ONLY_CREDENTIAL, capped.failure().errorCode());
-      assertEquals(
-          "This box is client's node, where only client builds a template; acme's template for"
-              + " your workspaces is built on main.",
-          capped.getMessage());
-      assertEquals(
-          "Templates are built on main, where your workspaces are created.",
-          capped.failure().remedy().plain());
-      assertEquals(ErrorCode.FORBIDDEN_ADMIN_ONLY, member.failure().errorCode());
-      assertEquals("Only an admin builds acme's template.", member.getMessage());
-      assertEquals("Ask an admin to build it.", member.failure().remedy().plain());
-    }
-  }
-
-  /**
-   * Access's table says who builds a template: an admin. A node's own person who is a member is
-   * refused on their own node as on main, in the same sentence, not sent to main.
-   */
-  @Test
-  void aNodesOwnPersonWhoIsAMemberIsRefusedAsAMemberIsOnMain() throws Exception {
-    try (var db = Sqlite.open(tempDir.resolve("keeper.db"))) {
-      new SchemaManager(db).migrate();
-      var fdes = new FdeStore(db);
-      fdes.add("client", null, "client@x", "member");
-      var catalog = new ProjectStore(db);
-      Acting.system(() -> catalog.upsert(ACME));
-      var node =
-          new RoleRule(() -> new SyncConfig("node", "sail@main", "client", "client-box"), fdes);
-      var keeper = node.principal(RoleRule.Credential.token("client", "member")).orElseThrow();
-
-      var refused =
-          refused(
-              keeper,
-              () -> {
-                WorkspaceDoors.requireBuild(catalog, "acme", "client");
-                return null;
-              });
-
-      assertEquals(ErrorCode.FORBIDDEN_ADMIN_ONLY, refused.failure().errorCode());
-      assertEquals("Only an admin builds acme's template.", refused.getMessage());
-    }
-  }
-
-  /**
    * Ruling 6 at the CLI: a shell enters its own workspace through the same locked entry, starting a
    * stopped one, and answers where it opens; another member's is refused, and an admin's too, a
    * workspace's shell being its owner's alone (Use a workspace), nothing started for either.
@@ -1028,14 +937,6 @@ class WorkspaceDoorsTest {
     var box = box(trying("Running", "ada"));
     var untold =
         new SessionYield() {
-          @Override
-          public Hold lock(String project) {
-            return NO_HOLD;
-          }
-
-          @Override
-          public void end(List<String> names, Ending ending) {}
-
           @Override
           public void endIn(String project, String workspace, Ending ending) throws IOException {
             throw new IOException("the session host did not answer");

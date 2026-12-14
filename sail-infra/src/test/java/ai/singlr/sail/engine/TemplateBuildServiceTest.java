@@ -66,7 +66,6 @@ class TemplateBuildServiceTest {
         List.of(new ProjectDefinition.Repo("https://github.com/acme/app.git", "app", null)),
         null,
         null,
-        null,
         null);
   }
 

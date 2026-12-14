@@ -11,49 +11,13 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.api.EventBus;
-import ai.singlr.sail.api.LocalApiSocket;
-import ai.singlr.sail.api.ProjectReader;
 import ai.singlr.sail.api.ProjectSkills;
-import ai.singlr.sail.api.RunLauncher;
-import ai.singlr.sail.api.RunReports;
-import ai.singlr.sail.api.SailOperations;
-import ai.singlr.sail.api.SessionYield;
-import ai.singlr.sail.api.SpecWorkspaces;
-import ai.singlr.sail.api.SyncScheduler;
-import ai.singlr.sail.api.TestControlPlane;
-import ai.singlr.sail.commands.DownCommand;
-import ai.singlr.sail.commands.ExecCommand;
 import ai.singlr.sail.commands.ProjectDestroyCommand;
-import ai.singlr.sail.commands.RestoreCommand;
-import ai.singlr.sail.commands.ScopedNode;
-import ai.singlr.sail.commands.ShellCommand;
-import ai.singlr.sail.commands.SnapCommand;
-import ai.singlr.sail.commands.SnapDeleteCommand;
-import ai.singlr.sail.commands.SnapsPruneCommand;
-import ai.singlr.sail.commands.UpCommand;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.HostYaml;
 import ai.singlr.sail.config.ProjectDefinition;
-import ai.singlr.sail.config.SpecStatus;
-import ai.singlr.sail.config.SyncConfig;
-import ai.singlr.sail.config.YamlUtil;
-import ai.singlr.sail.harness.RunReport;
-import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.Role;
-import ai.singlr.sail.store.BoxCredentialStore;
-import ai.singlr.sail.store.ChangeLog;
-import ai.singlr.sail.store.FdeStore;
-import ai.singlr.sail.store.HeldProjects;
-import ai.singlr.sail.store.MessageStore;
-import ai.singlr.sail.store.ProjectStore;
-import ai.singlr.sail.store.RoomStore;
-import ai.singlr.sail.store.RunStore;
-import ai.singlr.sail.store.SchemaManager;
-import ai.singlr.sail.store.SpecStore;
-import ai.singlr.sail.store.Sqlite;
-import ai.singlr.sail.store.TestRuns;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -73,11 +37,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.AfterEach;
@@ -156,7 +116,6 @@ class WorkspaceIT extends AbstractIncusIT {
         null,
         null,
         List.of(new ProjectDefinition.Repo("https://example.invalid/app.git", "app", null)),
-        null,
         null,
         null,
         null);
@@ -593,7 +552,6 @@ class WorkspaceIT extends AbstractIncusIT {
             List.of(new ProjectDefinition.Repo(url, "app", null)),
             null,
             null,
-            null,
             null);
     var owner =
         new WorkspaceOwner(
@@ -651,7 +609,6 @@ class WorkspaceIT extends AbstractIncusIT {
         null,
         null,
         List.of(new ProjectDefinition.Repo("https://example.invalid/app.git", "app", null)),
-        null,
         null,
         null,
         null);
@@ -920,7 +877,6 @@ class WorkspaceIT extends AbstractIncusIT {
             List.of(new ProjectDefinition.Repo(url, "private", null)),
             null,
             null,
-            null,
             null);
     var progress = dir.resolve("template-provision-state.yaml");
     var earlier =
@@ -1161,145 +1117,6 @@ class WorkspaceIT extends AbstractIncusIT {
     assertHoldsNoOnesCredentials(running.instance());
     containers.start(stopped.instance());
     assertHoldsNoOnesCredentials(stopped.instance());
-  }
-
-  /**
-   * Ruling 4 of {@code sail-a-workspace-is-its-creators} on a real Incus: a spec's workspace its
-   * previous owner worked in, kept for what it holds and made nobody's when that owner left, is
-   * entered by the box's person's run. It holds the previous work, and none of the previous owner's
-   * token, gh login, git identity or keys: only the new owner's. The work keeps its own history (a
-   * reflog entry the previous owner's checkout wrote names them, as a commit of theirs would); the
-   * identity a new commit takes is the new owner's alone.
-   */
-  @Test
-  void aDisownedKeptWorkspaceEnteredByTheNextRunHoldsTheWorkAndOnlyItsNewOwnersCredentials()
-      throws Exception {
-    var place = (RunPlace.SpecWorkspace) RunPlace.of(PROJECT, KEPT);
-    var inputs = ProjectProvisioner.inputs(definition(), Optional.empty());
-    var instance =
-        workspaces
-            .enterSpec(
-                workspaces.checkSpec(place, inputs, name -> false),
-                definition(),
-                "tmp",
-                h -> leaving(),
-                null,
-                whole -> {})
-            .instance();
-    plantLeftovers(instance);
-    var worked =
-        shell.exec(
-            ContainerExec.asDevUser(
-                instance,
-                List.of(
-                    "bash",
-                    "-c",
-                    "cd /home/dev/workspace/app && echo by-tmp >> README && echo mine > notes")));
-    assertTrue(worked.ok(), worked.stderr());
-    containers.stop(instance);
-    var kept =
-        shell.exec(
-            List.of("incus", "config", "set", instance, BoxInstances.KEPT_KEY + "=app holds work"));
-    assertTrue(kept.ok(), kept.reason());
-    assertEquals(
-        List.of(),
-        workspaces.disown(
-            (handle, id) -> !"fde_old_tmp".equals(id), name -> true, name -> Instant.EPOCH));
-    var ana =
-        new WorkspaceOwner(
-            "ana",
-            "Ana",
-            "ana@sail.invalid",
-            Map.of("example.invalid", "tok-ana-0123456789abcdef"),
-            List.of("ssh-ed25519 AAAAana ana@laptop"),
-            "fde_ana",
-            Map.of());
-
-    workspaces.enterSpec(
-        workspaces.checkSpec(place, inputs, name -> false),
-        definition(),
-        "ana",
-        h -> ana,
-        null,
-        whole -> {});
-
-    var entered = new BoxInstances(shell).named(instance).orElseThrow();
-    assertEquals(Optional.of("ana"), entered.key(BoxInstances.OWNER_KEY));
-    assertEquals(Optional.of("fde_ana"), entered.key(BoxInstances.OWNER_ID_KEY));
-    assertEquals(Optional.empty(), entered.key(BoxInstances.KEPT_KEY).filter(k -> !k.isBlank()));
-    assertEquals("seed\nby-tmp\n", pulled(instance, "/home/dev/workspace/app/README"));
-    assertEquals("mine\n", pulled(instance, "/home/dev/workspace/app/notes"));
-    var held =
-        exec(
-            instance,
-            List.of(
-                "bash",
-                "-c",
-                "grep -r -l -F -e "
-                    + STRIPPED_TOKEN
-                    + " -e AAAAtmp /home/dev /root;"
-                    + " runuser -u dev -- env HOME=/home/dev git config --global --get user.email;"
-                    + " cat /home/dev/.ssh/authorized_keys; grep -c tok-ana /home/dev/.git-credentials"));
-    assertEquals(
-        "ana@sail.invalid\nssh-ed25519 AAAAana ana@laptop\n1\n",
-        held.stdout(),
-        "only ana's credentials: " + held.stderr());
-  }
-
-  /**
-   * M1 of #488's review on a real Incus: a spec's workspace entered by another person's run, with
-   * no disown between, holds nothing its previous person signed in to a harness with (Claude Code's
-   * sign-in and its state, holding an approved key's last 20 characters; Codex's store), and no
-   * agent session's login file: the re-own strips before it gives.
-   */
-  @Test
-  void aWorkspaceEnteredForAnotherPersonHoldsNothingThePreviousSignedInToAHarnessWith()
-      throws Exception {
-    var place = (RunPlace.SpecWorkspace) RunPlace.of(PROJECT, KEPT);
-    var inputs = ProjectProvisioner.inputs(definition(), Optional.empty());
-    var instance =
-        workspaces
-            .enterSpec(
-                workspaces.checkSpec(place, inputs, name -> false),
-                definition(),
-                "tmp",
-                h -> leaving(),
-                null,
-                whole -> {})
-            .instance();
-    plantLeftovers(instance);
-    var ana =
-        new WorkspaceOwner(
-            "ana",
-            "Ana",
-            "ana@sail.invalid",
-            Map.of("example.invalid", "tok-ana-0123456789abcdef"),
-            List.of("ssh-ed25519 AAAAana ana@laptop"),
-            "fde_ana",
-            Map.of());
-
-    workspaces.enterSpec(
-        workspaces.checkSpec(place, inputs, name -> false),
-        definition(),
-        "ana",
-        h -> ana,
-        null,
-        whole -> {});
-
-    var left =
-        exec(
-            instance,
-            List.of(
-                "bash",
-                "-c",
-                "for f in "
-                    + String.join(" ", WorkspaceCredentials.HARNESS_LOGINS)
-                    + " "
-                    + WorkspaceCredentials.SESSIONS
-                    + "; do [ -e \"$f\" ] && echo \"$f\"; done; grep -r -l -F "
-                    + STRIPPED_TOKEN
-                    + " /home/dev; true"));
-    assertEquals("", left.stdout(), "the previous person's sign-ins are gone: " + left.stderr());
   }
 
   /**
@@ -1601,21 +1418,11 @@ class WorkspaceIT extends AbstractIncusIT {
   }
 
   @Test
-  void everyProjectVerbIsRefusedOnARealWorkspaceAndTemplateAndChangesNeither() throws Exception {
+  void projectDestroyIsRefusedOnARealWorkspaceAndTemplateAndChangesNeither() throws Exception {
     var fix = workspaces.create(definition(), FIX, source(), null, "eng", TestOwners::of);
     var ws = fix.instance();
     var verbs =
         List.<Map.Entry<Object, List<String>>>of(
-            Map.entry(new ShellCommand(), List.of(ws)),
-            Map.entry(new ExecCommand(), List.of(ws, "true")),
-            Map.entry(new ExecCommand(), List.of(TEMPLATE, "true")),
-            Map.entry(new UpCommand(), List.of(TEMPLATE)),
-            Map.entry(new DownCommand(), List.of(ws)),
-            Map.entry(new SnapCommand(), List.of(TEMPLATE)),
-            Map.entry(new SnapCommand(), List.of(ws)),
-            Map.entry(new SnapDeleteCommand(), List.of(TEMPLATE, "v1")),
-            Map.entry(new RestoreCommand(), List.of(TEMPLATE, "v1")),
-            Map.entry(new SnapsPruneCommand(), List.of(TEMPLATE, "--keep", "0")),
             Map.entry(new ProjectDestroyCommand(), List.of(ws, "--dry-run")));
 
     for (var verb : verbs) {
@@ -1649,75 +1456,6 @@ class WorkspaceIT extends AbstractIncusIT {
         List.of(),
         new SnapshotManager(shell)
             .list(ws).stream().map(SnapshotManager.SnapshotInfo::name).toList());
-  }
-
-  /**
-   * Round 3's blocker on a real Incus: a workspace made and stopped on a node while the node's
-   * rounds run is still there afterwards, whole and with its keys. Each round lists the box through
-   * {@link #unrendering}, so it finds the workspace as Incus lists an instance it cannot render
-   * mid-stop, the listing that made a node take a workspace for a project of its own name, out of
-   * its scope, and delete it; every other call, the round's re-read and delete among them, reaches
-   * this host's Incus, and its locks are this box's.
-   */
-  @Test
-  void aWorkspaceMadeAndStoppedOnANodeWhileItsRoundsRunIsStillThereWithItsKeys(@TempDir Path dir)
-      throws Exception {
-    var instance = PROJECT + "-" + FIX;
-    var stopped = new AtomicBoolean();
-    var rounds = new AtomicInteger();
-    var runner = Executors.newSingleThreadExecutor();
-    try (var node = new ScopedNode(dir, PROJECT, unrendering(instance))) {
-      var running =
-          runner.submit(
-              () -> {
-                while (!stopped.get()) {
-                  node.round();
-                  rounds.incrementAndGet();
-                }
-                return null;
-              });
-      workspaces.create(definition(), FIX, source(), null, "eng", TestOwners::of);
-      workspaces.stop(PROJECT, FIX, NO_RUN);
-      stopped.set(true);
-      running.get(5, TimeUnit.MINUTES);
-      node.round();
-    } finally {
-      runner.shutdownNow();
-    }
-
-    assertTrue(rounds.get() > 0, "a round ran while the workspace was made and stopped");
-    var found = new BoxInstances(shell).named(instance).orElseThrow();
-    assertEquals(new ContainerState.Stopped(), found.state());
-    assertEquals(new BoxInstances.Workspace(PROJECT, FIX, true), found.kind());
-    assertEquals(Optional.of("eng"), found.key(BoxInstances.OWNER_KEY));
-    assertEquals(Optional.of(TestOwners.of("eng").id()), found.key(BoxInstances.OWNER_ID_KEY));
-  }
-
-  /**
-   * The gap the template build's design found, on a real Incus: a node's round that takes a project
-   * main no longer grants it off the box holds the template's build lock, as its build does, never
-   * the workspace lock of its name. A round while the build holds it leaves the template whole; the
-   * first round after deletes it.
-   */
-  @Test
-  void aNodesRoundLeavesATemplateItsBuildHoldsAndTheRoundAfterDeletesIt(@TempDir Path dir)
-      throws Exception {
-    try (var node = new ScopedNode(dir, "sail-it-elsewhere", shell)) {
-      HeldLocks.whileHeld(
-          ContainerConfig.lockOf(SailPaths.locksDir(), TEMPLATE),
-          () -> {
-            node.round();
-            return null;
-          });
-
-      var kept = new BoxInstances(shell).named(TEMPLATE);
-      assertTrue(kept.isPresent(), "a round never deletes a template its build holds");
-      assertEquals(Optional.of("v1"), kept.get().key(WorkspaceTemplate.CURRENT_KEY));
-
-      node.round();
-    }
-
-    assertEquals(Optional.empty(), new BoxInstances(shell).named(TEMPLATE));
   }
 
   /**
@@ -1779,54 +1517,6 @@ class WorkspaceIT extends AbstractIncusIT {
     assertFalse(left.contains(second.instance()), String.valueOf(left));
     assertFalse(left.contains(TEMPLATE), String.valueOf(left));
     assertEquals(before, bystander(), "the project's own container is untouched");
-  }
-
-  /**
-   * This host's Incus, except that a listing of every instance shows {@code instance} as Incus
-   * shows one it cannot render: its name, an Error status and no config.
-   */
-  private ShellExec unrendering(String instance) {
-    return new ShellExec() {
-      @Override
-      public Result exec(List<String> command)
-          throws IOException, InterruptedException, TimeoutException {
-        return rendered(command, shell.exec(command));
-      }
-
-      @Override
-      public Result exec(List<String> command, Path workDir, Duration timeout)
-          throws IOException, InterruptedException, TimeoutException {
-        return rendered(command, shell.exec(command, workDir, timeout));
-      }
-
-      @Override
-      public boolean isDryRun() {
-        return false;
-      }
-
-      private Result rendered(List<String> command, Result listed) {
-        if (!command.equals(List.of("incus", "list", "--format", "json")) || !listed.ok()) {
-          return listed;
-        }
-        var entries =
-            YamlUtil.parseList(listed.stdout()).stream()
-                .map(
-                    entry ->
-                        instance.equals(entry.get("name"))
-                            ? Map.<String, Object>of(
-                                "name",
-                                instance,
-                                "status",
-                                "Error",
-                                "status_code",
-                                400,
-                                "type",
-                                "container")
-                            : entry)
-                .toList();
-        return new Result(0, YamlUtil.dumpJsonValue(entries), listed.stderr());
-      }
-    };
   }
 
   /**
@@ -1957,428 +1647,6 @@ class WorkspaceIT extends AbstractIncusIT {
             .toList());
     assertEquals(
         Workspaces.Change.STARTED, workspaces.start(definition(), FIX, TestOwners::of).change());
-  }
-
-  @Test
-  void theInContainerSpecBoardOfAWorkspaceReadsItsProjectsSpecs() throws Exception {
-    onTheSocket(
-        new SyncConfig("node", "sail@main", "it"),
-        "it",
-        fix -> {
-          var board =
-              shell.exec(
-                  ContainerExec.asDevUser(
-                      fix.instance(), List.of(SpecCliHelper.SCRIPT_PATH, "board")));
-
-          assertTrue(board.ok(), "spec board failed: " + board.stderr() + board.stdout());
-          assertTrue(
-              board.stdout().contains(SPEC_ID),
-              "the board lists the project's spec: " + board.stdout());
-        });
-  }
-
-  /**
-   * On main, a second person's workspace is given the socket and nothing else under its mount, so
-   * nothing in it can present main's person: its spec CLI has no credential to send.
-   */
-  @Test
-  void aSecondPersonsWorkspaceOnMainIsGivenTheSocketAloneAndActsAsNoOne() throws Exception {
-    onTheSocket(
-        new SyncConfig("main", null, "it"),
-        "eng",
-        fix -> {
-          var mounted =
-              shell.exec(
-                  ContainerExec.asDevUser(
-                      fix.instance(), List.of("ls", "-A", CONTAINER_DIR.toString())));
-          assertTrue(mounted.ok(), mounted.stderr());
-          assertEquals("api.sock", mounted.stdout().strip());
-
-          var board =
-              shell.exec(
-                  ContainerExec.asDevUser(
-                      fix.instance(), List.of(SpecCliHelper.SCRIPT_PATH, "board")));
-          assertFalse(board.ok(), board.stdout());
-          assertTrue(board.stderr().contains("spec: no credential"), board.stderr());
-        });
-  }
-
-  /** What {@link #onTheSocket} runs against the workspace it made. */
-  private interface InWorkspace {
-    void run(Workspaces.Created fix) throws Exception;
-  }
-
-  /**
-   * Runs {@code check} against workspace {@link #FIX}, made for {@code owner} on a box whose
-   * identity is {@code box}, its socket's mount attached and served, the box credential reconciled
-   * as a start reconciles it.
-   */
-  private void onTheSocket(SyncConfig box, String owner, InWorkspace check) throws Exception {
-    var socketDir = Files.createTempDirectory("sail-it-ws-socket");
-    Files.setPosixFilePermissions(socketDir, PosixFilePermissions.fromString("rwxr-xr-x"));
-    var dbPath = Files.createTempDirectory("sail-it-ws-db").resolve("sail.db");
-    try (var db = Sqlite.open(dbPath)) {
-      new SchemaManager(db).migrate();
-      HeldProjects.hold(db, PROJECT);
-      var specs = new SpecStore(db);
-      Acting.as("it", () -> specs.create(probe()));
-      var fdes = new FdeStore(db);
-      fdes.add("it", "IT", "it@example.dev", "admin");
-      fdes.add("eng", "Eng", "eng@example.dev", "member");
-      var boxes = new BoxCredentialStore(db);
-      BoxCredentialFile.reconcile(boxes, box, socketDir);
-      var operations =
-          new SailOperations(
-                  new ShellExecutor(false),
-                  ProjectReader.ofCatalog(new ProjectStore(db)),
-                  new EventBus(),
-                  specs,
-                  null,
-                  new RunStore(db),
-                  null,
-                  SyncScheduler.disabled(),
-                  fdes,
-                  SessionYield.NONE)
-              .useMessages(new MessageStore(db))
-              .useBoxCredentials(boxes)
-              .useRooms(new RoomStore(db));
-      TestControlPlane.on(operations, db, socketDir, box);
-      try (var server = new LocalApiSocket(operations, socketDir.resolve("api.sock"))) {
-        server.start();
-        var fix = workspaces.create(definition(), FIX, source(), null, owner, TestOwners::of);
-        new IncusDeviceManager(shell).ensureEventSocket(fix.instance(), socketDir, CONTAINER_DIR);
-
-        check.run(fix);
-      }
-    }
-  }
-
-  /**
-   * Scenario 5 on a real ZFS pool: a done spec's workspace whose only unpushed commit is on its
-   * runs' branch has that branch pushed, and is then deleted, its dataset with it.
-   */
-  @Test
-  void aDoneSpecsWorkspaceIsPushedThenDeletedAndItsDatasetGoes() throws Exception {
-    try (var db = Sqlite.open(Files.createTempDirectory("sail-it-idle").resolve("sail.db"))) {
-      var said = new ArrayList<String>();
-      var clock = new AtomicReference<>(Instant.now());
-      var sweeper = sweeper(db, said, clock);
-      var instance =
-          doneSpecsWorkspace(
-              db,
-              GONE,
-              SpecStatus.DONE,
-              "git switch -q -c agent/gone && git commit -q --allow-empty -m work");
-      clock.set(Instant.now().plus(SpecWorkspaces.IDLE).plusSeconds(1));
-
-      sweeper.sweep();
-
-      assertEquals(Optional.empty(), new BoxInstances(shell).named(instance));
-      assertFalse(
-          shell
-              .exec(
-                  List.of(
-                      "sudo",
-                      "-n",
-                      "zfs",
-                      "list",
-                      "-H",
-                      "-o",
-                      "name",
-                      POOL + "/containers/" + instance))
-              .ok(),
-          "the workspace's dataset is gone");
-      assertEquals(List.of(), said);
-    }
-  }
-
-  /**
-   * Scenario 6 and rule A on a real ZFS pool: a done spec's workspace holding a commit on a branch
-   * that is not checked out, a stash and an untracked file is kept, stopped, its dataset kept, and
-   * said once naming all three; a person who starts it has it stopped again once idle, never
-   * deleted by the sweep.
-   */
-  @Test
-  void aDoneSpecsWorkspaceHoldingWhatNoRemoteHasIsKeptStoppedWithItsDataset() throws Exception {
-    try (var db = Sqlite.open(Files.createTempDirectory("sail-it-idle").resolve("sail.db"))) {
-      var said = new ArrayList<String>();
-      var clock = new AtomicReference<>(Instant.now());
-      var sweeper = sweeper(db, said, clock);
-      var instance =
-          doneSpecsWorkspace(
-              db,
-              KEPT,
-              SpecStatus.DONE,
-              "git switch -q -c by-hand && git commit -q --allow-empty -m work"
-                  + " && git checkout -q --detach HEAD^ && echo x > f && git add f"
-                  + " && git stash -q && echo y > untracked && echo z >> README");
-      clock.set(Instant.now().plus(SpecWorkspaces.IDLE).plusSeconds(1));
-
-      sweeper.sweep();
-      sweeper.sweep();
-
-      var kept = new BoxInstances(shell).named(instance).orElseThrow();
-      var why =
-          "app holds uncommitted changes and untracked files and a stash and commits origin lacks";
-      assertEquals(new ContainerState.Stopped(), kept.state());
-      assertEquals(Optional.of(why), kept.key(BoxInstances.KEPT_KEY));
-      assertEquals(
-          POOL + "/containers/" + instance,
-          zfs("list", "-H", "-o", "name", POOL + "/containers/" + instance));
-      assertEquals(
-          List.of(
-              "Workspace kept of sail-it-ws is kept, stopped, though spec kept is done: "
-                  + why
-                  + ". Sail will not delete it. Take what it holds by hand (sail project workspace"
-                  + " start sail-it-ws kept, then sail project workspace shell sail-it-ws kept),"
-                  + " then drop it with sail project workspace delete sail-it-ws kept."),
-          said);
-
-      workspaces.start(definition(), KEPT, TestOwners::of);
-      var started = new BoxInstances(shell).named(instance).orElseThrow().lastStarted();
-      clock.set(started.plus(SpecWorkspaces.IDLE).minusSeconds(30));
-      sweeper.sweep();
-      assertTrue(
-          new BoxInstances(shell).named(instance).orElseThrow().state()
-              instanceof ContainerState.Running,
-          "started by hand at " + started + ", it has ten minutes from Incus's start");
-      clock.set(Instant.now().plus(SpecWorkspaces.IDLE).plusSeconds(1));
-      sweeper.sweep();
-      assertEquals(
-          new ContainerState.Stopped(),
-          new BoxInstances(shell).named(instance).orElseThrow().state(),
-          "a kept workspace a person started stops again once idle");
-      assertEquals(1, said.size(), String.join("\n", said));
-    }
-  }
-
-  /**
-   * The proof's {@code kh2} on a real Incus: a commit pushed to a second remote inside the
-   * workspace, its local branch then deleted, is held by that remote's ref alone, which origin
-   * lacks, so the done spec's workspace is kept, not deleted.
-   */
-  @Test
-  void aCommitOnlyAnotherRemotesRefHoldsKeepsTheDoneSpecsWorkspace() throws Exception {
-    try (var db = Sqlite.open(Files.createTempDirectory("sail-it-idle").resolve("sail.db"))) {
-      var said = new ArrayList<String>();
-      var clock = new AtomicReference<>(Instant.now());
-      var sweeper = sweeper(db, said, clock);
-      var instance =
-          doneSpecsWorkspace(
-              db,
-              BACKED,
-              SpecStatus.DONE,
-              "git init -q --bare /home/dev/backup.git && git remote add backup"
-                  + " /home/dev/backup.git && git switch -q -c side && git commit -q"
-                  + " --allow-empty -m 'backed up work' && git push -q backup side"
-                  + " && git checkout -q --detach HEAD^ && git branch -q -D side");
-      clock.set(Instant.now().plus(SpecWorkspaces.IDLE).plusSeconds(1));
-
-      sweeper.sweep();
-
-      var kept = new BoxInstances(shell).named(instance).orElseThrow();
-      assertEquals(new ContainerState.Stopped(), kept.state());
-      assertEquals(Optional.of("app holds commits origin lacks"), kept.key(BoxInstances.KEPT_KEY));
-      assertEquals(1, said.size(), String.join("\n", said));
-    }
-  }
-
-  /**
-   * S-B1 of the second look on a real Incus: edits in a linked worktree under a directory the repo
-   * ignores, where a harness puts its worktrees, are read where git names the worktree, and keep
-   * the done spec's workspace, though the repo's own worktree is clean.
-   */
-  @Test
-  void editsInALinkedWorktreeTheRepoIgnoresKeepTheDoneSpecsWorkspace() throws Exception {
-    try (var db = Sqlite.open(Files.createTempDirectory("sail-it-idle").resolve("sail.db"))) {
-      var said = new ArrayList<String>();
-      var clock = new AtomicReference<>(Instant.now());
-      var sweeper = sweeper(db, said, clock);
-      var instance =
-          doneSpecsWorkspace(
-              db,
-              TREE,
-              SpecStatus.DONE,
-              "echo .claude/ >> .git/info/exclude && git worktree add -q -b wt"
-                  + " .claude/worktrees/w && cd .claude/worktrees/w && echo x > f && git add f"
-                  + " && echo y > new.java");
-      clock.set(Instant.now().plus(SpecWorkspaces.IDLE).plusSeconds(1));
-
-      sweeper.sweep();
-
-      var kept = new BoxInstances(shell).named(instance).orElseThrow();
-      assertEquals(new ContainerState.Stopped(), kept.state());
-      assertEquals(
-          Optional.of("app/.claude/worktrees/w holds uncommitted changes and untracked files"),
-          kept.key(BoxInstances.KEPT_KEY));
-      assertEquals(1, said.size(), String.join("\n", said));
-    }
-  }
-
-  /**
-   * Ruling 1 of round 2 on a real Incus: an {@code incus exec} held open in a spec's workspace, as
-   * a person's shell holds one, keeps it running across a pass past its idle period; once the
-   * command ends, and with it the exec, it stops ten minutes after the pass that last found it.
-   */
-  @Test
-  void anExecHeldOpenKeepsTheWorkspaceRunningAcrossAPassAndItStopsOnceTheExecEnds()
-      throws Exception {
-    try (var db = Sqlite.open(Files.createTempDirectory("sail-it-idle").resolve("sail.db"))) {
-      var said = new ArrayList<String>();
-      var clock = new AtomicReference<>(Instant.now());
-      var sweeper = sweeper(db, said, clock);
-      var instance = doneSpecsWorkspace(db, HELD, SpecStatus.AWAITING_MERGE, "true");
-      var box = new BoxInstances(shell);
-      var held =
-          new ProcessBuilder("incus", "exec", instance, "--", "sleep", "600")
-              .redirectInput(Child.NO_INPUT)
-              .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-              .redirectError(ProcessBuilder.Redirect.DISCARD)
-              .start();
-      try {
-        assertTrue(until(() -> box.inUse().contains(instance)), "the exec shows as running");
-        clock.set(Instant.now().plus(SpecWorkspaces.IDLE).plusSeconds(1));
-
-        sweeper.sweep();
-
-        assertTrue(
-            box.named(instance).orElseThrow().state() instanceof ContainerState.Running,
-            "an exec is running on it");
-      } finally {
-        shell.exec(List.of("incus", "exec", instance, "--", "pkill", "-x", "sleep"));
-        if (!held.waitFor(30, TimeUnit.SECONDS)) {
-          held.destroyForcibly();
-        }
-      }
-      assertTrue(until(() -> !box.inUse().contains(instance)), "the exec is gone");
-      var seen = clock.get();
-      clock.set(seen.plus(SpecWorkspaces.IDLE).minusSeconds(1));
-      sweeper.sweep();
-      assertTrue(
-          box.named(instance).orElseThrow().state() instanceof ContainerState.Running,
-          "ten minutes from the pass that found the exec, at " + seen + ", have not passed");
-      clock.set(seen.plus(SpecWorkspaces.IDLE).plusSeconds(1));
-
-      sweeper.sweep();
-
-      assertEquals(new ContainerState.Stopped(), box.named(instance).orElseThrow().state());
-      assertEquals(List.of(), said);
-    }
-  }
-
-  /** Whether {@code condition} holds within 30 s, asked again and again until then. */
-  private static boolean until(Callable<Boolean> condition) throws Exception {
-    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-    while (System.nanoTime() < deadline) {
-      if (condition.call()) {
-        return true;
-      }
-      Thread.onSpinWait();
-    }
-    return false;
-  }
-
-  /**
-   * Spec {@code specId}, at {@code status}, with one ended run on this box whose usage is read, and
-   * its workspace made as a dispatch makes it, after which {@code work} ran in its repo as the dev
-   * user.
-   */
-  private String doneSpecsWorkspace(Sqlite db, String specId, SpecStatus status, String work)
-      throws Exception {
-    new SchemaManager(db).migrate();
-    HeldProjects.hold(db, PROJECT);
-    var specs = new SpecStore(db);
-    Acting.as("it", () -> specs.create(spec(specId, status)));
-    var runs = new RunStore(db);
-    var run = DateTimeUtils.newId().toString();
-    Acting.system(
-        () -> {
-          runs.create(
-              run,
-              PROJECT,
-              specId,
-              "eng",
-              "build",
-              "claude-code",
-              "agent/" + specId,
-              "task",
-              1,
-              null,
-              "/home/dev/.sail/runs/" + run + "/agent.log",
-              "sail-agent-" + run);
-          TestRuns.complete(runs, run, "completed", null);
-          runs.recordRead(run, RunReport.NONE);
-        });
-    var place = (RunPlace.SpecWorkspace) RunPlace.of(PROJECT, specId);
-    var check =
-        workspaces.checkSpec(
-            place, ProjectProvisioner.inputs(definition(), Optional.empty()), name -> false);
-    var entered =
-        workspaces.enterSpec(check, definition(), "eng", TestOwners::of, null, whole -> {});
-    var committed =
-        shell.exec(
-            ContainerExec.asDevUser(
-                entered.instance(),
-                List.of("bash", "-c", "cd /home/dev/workspace/app && " + work)));
-    assertTrue(committed.ok(), committed.stderr());
-    return entered.instance();
-  }
-
-  /** The box's sweep over {@code db}, on {@code clock}, which a test moves past the idle period. */
-  private SpecWorkspaces sweeper(Sqlite db, List<String> said, AtomicReference<Instant> clock) {
-    return new SpecWorkspaces(
-        workspaces,
-        shell,
-        SailPaths.locksDir(),
-        new SpecStore(db),
-        new RunStore(db),
-        new ChangeLog(db),
-        project -> Optional.of(definition()),
-        (specId, body) -> said.add(body),
-        RunReports.reading(shell, RunLauncher.Room.NONE, event -> {}),
-        TestOwners::of,
-        () -> "eng",
-        clock::get);
-  }
-
-  private static SpecStore.SpecRow spec(String id, SpecStatus status) {
-    return new SpecStore.SpecRow(
-        id,
-        PROJECT,
-        "Spec " + id,
-        status,
-        "eng",
-        "claude-code",
-        null,
-        null,
-        "agent/" + id,
-        0,
-        "it",
-        null,
-        null,
-        "it",
-        List.of(),
-        List.of("app"));
-  }
-
-  private static SpecStore.SpecRow probe() {
-    return new SpecStore.SpecRow(
-        SPEC_ID,
-        PROJECT,
-        "Workspace board probe",
-        SpecStatus.PENDING,
-        null,
-        null,
-        null,
-        null,
-        null,
-        0,
-        "it",
-        null,
-        null,
-        "it",
-        List.of(),
-        List.of());
   }
 
   /**
@@ -2519,7 +1787,6 @@ class WorkspaceIT extends AbstractIncusIT {
             null,
             null,
             null,
-            null,
             null);
     var hostYaml =
         new HostYaml(
@@ -2577,7 +1844,6 @@ class WorkspaceIT extends AbstractIncusIT {
             null,
             null,
             new ProjectDefinition.Runtimes(Map.of("marker", runtime)),
-            null,
             null,
             null,
             null,

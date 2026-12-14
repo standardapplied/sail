@@ -233,7 +233,7 @@ class StageSkillTest {
 
   @Test
   void aBodyIsBoundedInCodePointsNotChars() {
-    var atTheLimit = "😀".repeat(PromptConversation.MAX_CODE_POINTS);
+    var atTheLimit = "😀".repeat(StageSkill.MAX_BODY_CODE_POINTS);
 
     assertEquals(atTheLimit, new StageSkill("mine", atTheLimit, List.of(MANIFEST)).body());
     assertEquals(

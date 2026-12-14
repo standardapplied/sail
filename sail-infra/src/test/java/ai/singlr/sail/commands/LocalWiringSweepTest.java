@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.common.ModuleClasses;
 import ai.singlr.sail.pty.Account;
 import ai.singlr.sail.pty.PtySessionHost;
-import ai.singlr.sail.store.SpecStore;
+import ai.singlr.sail.store.ProjectStore;
 import java.io.IOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
@@ -102,15 +102,6 @@ class LocalWiringSweepTest {
           Set.of("java/net/SocketAddress"),
           COMMANDS + "LocalPtyAccess#<init>",
           Set.of("ai/singlr/sail/store/FdeStore"),
-          ROLE_RULE + "#<init>",
-          Set.of("ai/singlr/sail/store/FdeStore", "ai/singlr/sail/store/SpecStore"),
-          ROLE_RULE + "#principal",
-          Set.of("ai/singlr/sail/store/RunStore$RunRow"),
-          ROLE_RULE + "#workOf",
-          Set.of(
-              "ai/singlr/sail/store/RunStore$RunRow",
-              "ai/singlr/sail/store/SpecStore",
-              "ai/singlr/sail/store/SpecStore$SpecRow"),
           ROLE_RULE + "#roleOf",
           Set.of("ai/singlr/sail/store/FdeStore", "ai/singlr/sail/store/FdeStore$Fde"),
           ROLE_RULE + "#scopeOf",
@@ -162,9 +153,9 @@ class LocalWiringSweepTest {
 
     assertEquals(
         Map.of(
-            helper + "#open", Set.of("ai/singlr/sail/store/SpecStore"),
+            helper + "#open", Set.of("ai/singlr/sail/store/ProjectStore"),
             dials + "#dial", Set.of("java/net/Socket"),
-            hidden + "#run", Set.of("ai/singlr/sail/store/SpecStore")),
+            hidden + "#run", Set.of("ai/singlr/sail/store/ProjectStore")),
         sweep.named());
   }
 
@@ -177,7 +168,7 @@ class LocalWiringSweepTest {
 
   private static final class Helper {
     static Class<?> open() {
-      return SpecStore.class;
+      return ProjectStore.class;
     }
   }
 
@@ -192,7 +183,7 @@ class LocalWiringSweepTest {
   private static final class Hidden implements Runnable {
     @Override
     public void run() {
-      var unused = SpecStore.class;
+      var unused = ProjectStore.class;
     }
   }
 

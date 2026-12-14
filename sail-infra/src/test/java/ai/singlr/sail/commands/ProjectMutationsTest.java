@@ -10,8 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.access.AccessRefused;
 import ai.singlr.sail.access.Refusal;
-import ai.singlr.sail.authority.WriteRefused;
 import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.config.ProjectDefinition.Section;
 import ai.singlr.sail.config.ProjectDefinitionJson;
@@ -75,8 +75,7 @@ class ProjectMutationsTest {
         new Actor("vic", Role.MEMBER, Actor.Lane.CLI).withScope(ProjectScope.of(List.of("beta")));
 
     assertEquals(
-        "No project 'acme' in the catalog. Create it with 'sail project create acme', or sync it"
-            + " from main with 'sail sync'.",
+        "No project 'acme' in the catalog. Create it with 'sail project create acme'.",
         assertThrows(
                 IllegalStateException.class,
                 () -> Actor.call(scoped, () -> mutations.current("acme", OperatorCommand.PLAIN)))
@@ -117,8 +116,7 @@ class ProjectMutationsTest {
                         mutations.writer("acme")))
             .getMessage());
     assertEquals(
-        "No project 'ghost' in the catalog. Create it with 'sail project create ghost', or sync"
-            + " it from main with 'sail sync'.",
+        "No project 'ghost' in the catalog. Create it with 'sail project create ghost'.",
         assertThrows(
                 IllegalStateException.class,
                 () -> mutations.current("ghost", OperatorCommand.PLAIN))
@@ -135,7 +133,7 @@ class ProjectMutationsTest {
             new ProjectCatalog(dir.resolve("sail.db")),
             () -> new Actor("vic", Role.VIEWER, Actor.Lane.CLI));
 
-    var refused = assertThrows(WriteRefused.class, () -> viewer.writer("acme"));
+    var refused = assertThrows(AccessRefused.class, () -> viewer.writer("acme"));
 
     assertEquals(Refusal.Kind.READ_ONLY, refused.refusal().kind());
   }
@@ -163,10 +161,9 @@ class ProjectMutationsTest {
   }
 
   @Test
-  void notFoundNamesBothRemedies() {
+  void notFoundNamesRemedy() {
     assertEquals(
-        "No project 'acme' in the catalog. Create it with 'sail project create acme', or sync it"
-            + " from main with 'sail sync'.",
+        "No project 'acme' in the catalog. Create it with 'sail project create acme'.",
         ProjectMutations.notFound("acme", OperatorCommand.PLAIN).getMessage());
   }
 }

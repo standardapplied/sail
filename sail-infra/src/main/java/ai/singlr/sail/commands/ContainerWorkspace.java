@@ -34,8 +34,8 @@ final class ContainerWorkspace {
             Banner.errorLine(
                 "Project '"
                     + project
-                    + "' is not running. Run '"
-                    + operator.sail("project switch " + project)
+                    + "' is not running. Build its template with '"
+                    + operator.sail("project template build " + project)
                     + "'.",
                 Ansi.AUTO));
         return Optional.empty();

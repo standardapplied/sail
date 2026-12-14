@@ -14,7 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.identity.ActingAs;
 import ai.singlr.sail.store.FileStore;
-import ai.singlr.sail.sync.SyncBox;
+import ai.singlr.sail.store.SchemaManager;
+import ai.singlr.sail.store.Sqlite;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -137,9 +138,9 @@ class ContainerFileSourceTest {
     assertEquals(List.of(link), FilePicker.selectedFiles(source, picked.state()));
     assertEquals(Files.size(target), source.size(link), "the size is the target's, not the link's");
 
-    try (var main = new SyncBox(tempDir, "main");
-        var node = new SyncBox(tempDir, "node")) {
-      var files = new FileStore(main.db);
+    try (var db = Sqlite.open(tempDir.resolve("sail.db"))) {
+      new SchemaManager(db).migrate();
+      var files = new FileStore(db);
       var shared =
           new SharedProjectFiles(
               files,
@@ -150,16 +151,13 @@ class ContainerFileSourceTest {
       try (var input = source.open(link)) {
         shared.put(path, input, source.size(link), source.mode(link));
       }
-      SyncBox.round(main.db, node.db, "file");
-      var synced = new FileStore(node.db);
       var projects = tempDir.resolve("node-projects");
-      var report = new FileMaterializer(synced, projects).materialize("acme");
+      var report = new FileMaterializer(files, projects).materialize("acme");
       var copy = projects.resolve("acme/files").resolve(path);
 
       assertAll(
           () -> assertEquals(mode, source.mode(link)),
           () -> assertEquals(mode, files.find("acme", path).orElseThrow().mode()),
-          () -> assertEquals(mode, synced.find("acme", path).orElseThrow().mode()),
           () -> assertEquals(mode, WorkspaceFiles.mode(copy)),
           () -> assertEquals("private", Files.readString(copy)),
           () -> assertEquals(1, report.written()),

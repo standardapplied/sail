@@ -46,7 +46,7 @@ class CurrentProjectTest {
   @Test
   void requireFailsWithGuidanceNamingBothOptionsWhenNothingIsAvailable() {
     var e = assertThrows(IllegalStateException.class, () -> CurrentProject.require(null, state()));
-    assertTrue(e.getMessage().contains("sail project switch"), e.getMessage());
+    assertTrue(e.getMessage().contains("No project given"), e.getMessage());
     assertTrue(e.getMessage().contains("--project"), e.getMessage());
   }
 
@@ -77,6 +77,6 @@ class CurrentProjectTest {
     var e =
         assertThrows(IllegalStateException.class, () -> CurrentProject.scope(null, false, state()));
     assertTrue(e.getMessage().contains("--all-projects"), e.getMessage());
-    assertTrue(e.getMessage().contains("sail project switch"), e.getMessage());
+    assertTrue(e.getMessage().contains("-p/--project"), e.getMessage());
   }
 }

@@ -155,7 +155,7 @@ public final class ProjectRenameCommand implements Runnable {
               "  @|yellow ⚠|@ "
                   + warning
                   + " — run '"
-                  + operator.sail("project apply " + result.to())
+                  + operator.sail("project template build " + result.to())
                   + "'"));
     }
     System.out.println();

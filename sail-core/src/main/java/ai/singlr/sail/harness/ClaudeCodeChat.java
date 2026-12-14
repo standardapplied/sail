@@ -66,7 +66,7 @@ final class ClaudeCodeChat implements HarnessChat {
   @Override
   public List<String> argv(Launch launch) {
     var command = new ArrayList<>(ClaudeCode.STREAMING);
-    command.addAll(List.of("--settings", ClaudeCode.LIVE_SETTINGS_PATH, "--forward-subagent-text"));
+    command.addAll(List.of("--settings", ClaudeCode.chatSettingsJson(), "--forward-subagent-text"));
     if (launch.model() != null) {
       command.addAll(List.of("--model", launch.model()));
     }

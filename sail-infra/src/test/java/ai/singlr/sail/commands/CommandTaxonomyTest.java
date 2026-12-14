@@ -7,7 +7,6 @@ package ai.singlr.sail.commands;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.Sail;
@@ -55,29 +54,13 @@ class CommandTaxonomyTest {
             .collect(java.util.stream.Collectors.toSet());
     assertEquals(
         Set.of(
-            "init",
-            "client",
-            "host",
-            "git",
-            "project",
-            "server",
-            "fde",
-            "login",
-            "enroll",
-            "spec",
-            "session",
-            "agent",
-            "events",
-            "migrate",
-            "upgrade",
-            "sync",
-            "conflicts",
-            "join"),
+            "init", "client", "host", "git", "project", "server", "fde", "login", "enroll",
+            "session", "agent", "migrate", "upgrade"),
         userFacing);
   }
 
   @Test
-  void projectCommandsOwnProjectLifecycleAndContainerOperations() {
+  void projectCommandsOwnCatalogTemplatesWorkspacesAndFiles() {
     var project = new CommandLine(new ProjectCommand());
 
     assertTrue(
@@ -87,97 +70,22 @@ class CommandTaxonomyTest {
             .containsAll(
                 Set.of(
                     "create",
-                    "apply",
-                    "start",
-                    "stop",
-                    "restart",
                     "list",
-                    "containers",
                     "config",
-                    "logs",
-                    "exec",
-                    "shell",
-                    "connect",
-                    "snapshot",
-                    "resources")));
+                    "resources",
+                    "rename",
+                    "destroy",
+                    "files",
+                    "skills",
+                    "template",
+                    "workspace")));
   }
 
   @Test
-  void applyIsTheOneConvergenceVerb() {
-    var project = new CommandLine(new ProjectCommand());
-
-    for (var deleted : Set.of("init", "reconfigure", "sync")) {
-      assertFalse(
-          project.getSubcommands().containsKey(deleted),
-          deleted + " must no longer parse: create writes the catalog, apply converges");
-    }
-  }
-
-  @Test
-  void projectSnapshotCommandsAreNestedUnderSnapshot() {
-    var snapshot = new CommandLine(new ProjectSnapshotCommand());
-
-    assertEquals(
-        Set.of("create", "list", "restore", "delete", "rm", "prune"),
-        snapshot.getSubcommands().keySet());
-  }
-
-  @Test
-  void specCommandsIncludeDispatch() {
-    var spec = new CommandLine(new SpecCommand());
-
-    assertEquals(
-        Set.of(
-            "list",
-            "show",
-            "create",
-            "update",
-            "edit",
-            "content",
-            "delete",
-            "board",
-            "history",
-            "restore",
-            "prune",
-            "engage",
-            "disengage",
-            "comment",
-            "comments",
-            "dispatch"),
-        spec.getSubcommands().keySet());
-  }
-
-  @Test
-  void specUpdateKeepsEditAsAlias() {
-    var spec = new CommandLine(new SpecCommand());
-
-    assertSame(spec.getSubcommands().get("update"), spec.getSubcommands().get("edit"));
-  }
-
-  @Test
-  void agentCommandsExposeClearLifecycle() {
+  void agentCommandsExposeLogin() {
     var agent = new CommandLine(new AgentCommand());
 
-    assertTrue(
-        agent
-            .getSubcommands()
-            .keySet()
-            .containsAll(
-                Set.of("run", "status", "stop", "logs", "report", "review", "sweep", "watch")));
-  }
-
-  @Test
-  void projectContainersKeepsShortExpertAlias() {
-    var project = new CommandLine(new ProjectCommand());
-
-    assertSame(project.getSubcommands().get("containers"), project.getSubcommands().get("ps"));
-  }
-
-  @Test
-  void agentLogsKeepsExpertAlias() {
-    var agent = new CommandLine(new AgentCommand());
-
-    assertSame(agent.getSubcommands().get("logs"), agent.getSubcommands().get("log"));
+    assertTrue(agent.getSubcommands().keySet().contains("login"));
   }
 
   @Test
@@ -199,7 +107,12 @@ class CommandTaxonomyTest {
             "shell",
             "connect",
             "dispatch",
-            "run")) {
+            "run",
+            "spec",
+            "events",
+            "sync",
+            "conflicts",
+            "join")) {
       assertFalse(command.getSubcommands().containsKey(oldRoot), oldRoot);
     }
   }

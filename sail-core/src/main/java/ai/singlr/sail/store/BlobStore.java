@@ -6,8 +6,6 @@ package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.YamlUtil;
-import ai.singlr.sail.sync.SyncWire;
-import ai.singlr.sail.sync.SyncedEntities;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -22,7 +20,6 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HexFormat;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -229,8 +226,10 @@ public final class BlobStore {
         .orElseThrow(() -> new NotHeld(hash));
   }
 
+  private static final int MAX_MANIFEST_BYTES = 1024 * 1024;
+
   private static List<String> chunkHashes(String json) {
-    var map = YamlUtil.parseJsonLine("{\"chunks\":" + json + "}", SyncWire.MAX_FRAME);
+    var map = YamlUtil.parseJsonLine("{\"chunks\":" + json + "}", MAX_MANIFEST_BYTES);
     return ((List<?>) map.get("chunks")).stream().map(Object::toString).toList();
   }
 
@@ -286,48 +285,13 @@ public final class BlobStore {
                 DateTimeUtils.now()));
   }
 
-  /** Which entities' history a collection first compacts: none, every one, or ids of one type. */
-  public record Compaction(String type, Collection<String> ids, boolean all) {
-    public static final Compaction NONE = new Compaction(null, List.of(), false);
-    public static final Compaction ALL = new Compaction(null, List.of(), true);
-
-    public Compaction {
-      ids = List.copyOf(ids);
-      if (all ? type != null || !ids.isEmpty() : type == null && !ids.isEmpty()) {
-        throw new IllegalArgumentException(
-            "A compaction names every entity, or ids of one type, or nothing");
-      }
-    }
-
-    public static Compaction of(String type, Collection<String> ids) {
-      return new Compaction(Objects.requireNonNull(type, "type"), ids, false);
-    }
-  }
-
-  /** What one collection did: history entries compacted away, and chunk bytes freed. */
-  public record Collected(long compacted, long freed) {
-    public static final Collected NONE = new Collected(0, 0);
-  }
-
   /**
-   * The one collection: compacts the history {@code compaction} names ({@link ChangeLog#compact}),
-   * then — when that dropped anything, or {@code collect} asks — frees every blob and chunk nothing
-   * on this box still references. Holds the exclusive retention lease for both, so neither races a
-   * transfer, and takes it only when there is work. Refused inside a transaction scope, like every
-   * other taker of retention.
+   * Frees every blob and chunk nothing in {@code project_files} references; returns bytes freed.
    */
-  public Collected gc(Compaction compaction, boolean collect) {
+  public long collectUnreferenced() {
     requireRetentionBeforeConnection(false);
-    var overflowing = overflowing(compaction);
-    if (overflowing.isEmpty() && !collect) return Collected.NONE;
     try (var scope = retention.acquireExclusive()) {
-      var compacted = 0L;
-      for (var type : overflowing.entrySet()) {
-        var store = SyncedEntities.require(type.getKey()).store(db);
-        compacted += new ChangeLog(db).compact(type.getKey(), type.getValue(), store::baseRevOf);
-      }
-      var freed = collect || compacted > 0 ? collect() : 0L;
-      return new Collected(compacted, freed);
+      return collect();
     }
   }
 
@@ -342,21 +306,6 @@ public final class BlobStore {
           }
           return bytes;
         });
-  }
-
-  private Map<String, Set<String>> overflowing(Compaction compaction) {
-    var changes = new ChangeLog(db);
-    var overflowing = new LinkedHashMap<String, Set<String>>();
-    if (compaction.all()) {
-      for (var entity : SyncedEntities.all()) {
-        var ids = changes.overflowing(entity.type(), null);
-        if (!ids.isEmpty()) overflowing.put(entity.type(), ids);
-      }
-    } else if (compaction.type() != null) {
-      var ids = changes.overflowing(compaction.type(), compaction.ids());
-      if (!ids.isEmpty()) overflowing.put(compaction.type(), ids);
-    }
-    return overflowing;
   }
 
   private long collect() {
@@ -390,62 +339,9 @@ public final class BlobStore {
     return db.query("SELECT hash, size FROM chunks", r -> new ChunkSize(r.text(0), r.integer(1)));
   }
 
-  /**
-   * Every hash something on this box still needs: each synced store's live rows, every history row
-   * still on disk, and all three sides of every open conflict. The store knows no table by name — a
-   * store that carries content declares it through {@link SyncedStore#contentFields} and {@link
-   * SyncedStore#liveContentHashes}, and a new kind of content joins by implementing both.
-   */
+  /** Every blob hash still referenced by {@code project_files}. */
   public Set<String> references() {
-    var references = new LinkedHashSet<String>();
-    for (var entity : SyncedEntities.all()) {
-      var store = entity.store(db);
-      var fields = store.contentFields();
-      if (fields.isEmpty()) continue;
-      references.addAll(store.liveContentHashes());
-      var after = 0L;
-      while (true) {
-        var entries =
-            db.query(
-                "SELECT seq, snapshot FROM change_log WHERE entity_type = ? AND seq > ? ORDER BY seq LIMIT 100",
-                row -> new History(row.integer(0), row.text(1)),
-                entity.type(),
-                after);
-        if (entries.isEmpty()) break;
-        for (var entry : entries)
-          addReferences(references, YamlUtil.parseMap(entry.snapshot()), fields);
-        after = entries.getLast().seq();
-      }
-      for (var snapshot :
-          db.query(
-              "SELECT base_snapshot, local_snapshot, remote_snapshot FROM sync_conflicts WHERE entity_type = ? AND status = 'pending'",
-              row -> Arrays.asList(row.text(0), row.text(1), row.text(2)),
-              entity.type())) {
-        for (var side : snapshot) addReferences(references, YamlUtil.parseMap(side), fields);
-      }
-    }
-    return references;
-  }
-
-  private record History(long seq, String snapshot) {}
-
-  public static Set<String> referenced(
-      Collection<Map<String, Object>> snapshots, Set<String> fields) {
-    var hashes = new LinkedHashSet<String>();
-    for (var snapshot : snapshots) addReferences(hashes, snapshot, fields);
-    return hashes;
-  }
-
-  private static void addReferences(
-      Set<String> hashes, Map<String, Object> snapshot, Set<String> fields) {
-    if (snapshot == null) return;
-    for (var field : fields) {
-      var hash = snapshot.get(field);
-      if (hash != null) {
-        requireHash(hash.toString());
-        hashes.add(hash.toString());
-      }
-    }
+    return new FileStore(db).liveContentHashes();
   }
 
   private record ChunkSize(String hash, long size) {}

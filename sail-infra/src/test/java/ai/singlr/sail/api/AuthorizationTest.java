@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.SchemaManager;
-import ai.singlr.sail.store.SpecStore;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.TokenStore;
 import java.net.URI;
@@ -44,7 +43,7 @@ class AuthorizationTest {
     new SchemaManager(db).migrate();
     tokenStore = new TokenStore(db);
     server =
-        new SailApiServer("127.0.0.1", 0, ops, TestAuth.tokens(db), new EventBus(), null, null);
+        new SailApiServer("127.0.0.1", 0, new TestOperations(), TestAuth.tokens(db), null, null);
     server.start();
   }
 
@@ -57,53 +56,38 @@ class AuthorizationTest {
   @Test
   void viewerCanRead() throws Exception {
     var viewer = tokenStore.create("v", "viewer").token();
-    assertEquals(200, send("GET", "/v1/specs/board", viewer, null).statusCode());
+    assertEquals(200, send("GET", "/v1/projects", viewer, null).statusCode());
   }
 
   @Test
   void theRouteAdmitsAViewersWriteToTheOperationWhoseRuleDecidesIt() throws Exception {
     var viewer = tokenStore.create("v", "viewer").token();
-    assertNotEquals(403, send("POST", "/v1/specs", viewer, "{}").statusCode());
-    assertNotEquals(403, send("POST", "/v1/projects/acme/dispatch", viewer, "{}").statusCode());
+    assertNotEquals(403, send("POST", "/v1/projects", viewer, "{\"name\":\"acme\"}").statusCode());
   }
 
   @Test
   void memberCanWrite() throws Exception {
     var member = tokenStore.create("m", "member").token();
-    assertNotEquals(403, send("POST", "/v1/specs", member, "{}").statusCode());
+    assertNotEquals(403, send("POST", "/v1/projects", member, "{\"name\":\"acme\"}").statusCode());
   }
 
   @Test
-  void memberCanReadTheProjectListAndConnectTarget() throws Exception {
+  void memberCanReadTheProjectList() throws Exception {
     var member = tokenStore.create("m", "member").token();
     assertEquals(200, send("GET", "/v1/projects", member, null).statusCode());
-    assertEquals(200, send("GET", "/v1/projects/acme/connect", member, null).statusCode());
   }
 
   @Test
   void adminCanWrite() throws Exception {
     var admin = tokenStore.create("a", "admin").token();
-    assertNotEquals(403, send("POST", "/v1/specs", admin, "{}").statusCode());
-  }
-
-  @Test
-  void memberCanReachDispatch() throws Exception {
-    var member = tokenStore.create("m", "member").token();
-    var response = send("POST", "/v1/projects/acme/dispatch", member, "{}");
-    assertNotEquals(403, response.statusCode(), response.body());
-  }
-
-  @Test
-  void adminCanDispatch() throws Exception {
-    var admin = tokenStore.create("a", "admin").token();
-    assertNotEquals(403, send("POST", "/v1/projects/acme/dispatch", admin, "{}").statusCode());
+    assertNotEquals(403, send("POST", "/v1/projects", admin, "{\"name\":\"acme\"}").statusCode());
   }
 
   @Test
   void fdeOwnedTokenCanWrite() throws Exception {
     var fde = new FdeStore(db).add("uday", null, null);
     var token = tokenStore.create("uday-laptop", "admin", fde.id(), null).token();
-    assertNotEquals(403, send("POST", "/v1/specs", token, "{}").statusCode());
+    assertNotEquals(403, send("POST", "/v1/projects", token, "{\"name\":\"acme\"}").statusCode());
   }
 
   private HttpResponse<String> send(String method, String path, String token, String body)
@@ -117,39 +101,5 @@ class AuthorizationTest {
     builder.method(method, publisher);
     if (body != null) builder.header("Content-Type", "application/json");
     return CLIENT.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-  }
-
-  @Test
-  void assigneeMeResolvesToFdeHandle() throws Exception {
-    var fde = new FdeStore(db).add("uday", null, null);
-    var token = tokenStore.create("uday-laptop", "member", fde.id(), null).token();
-    send("GET", "/v1/specs?assignee=me", token, null);
-    assertEquals("uday", ops.lastAssignee);
-  }
-
-  @Test
-  void assigneeMeFallsBackToTokenNameWithoutFde() throws Exception {
-    var token = tokenStore.create("ci-bot", "member").token();
-    send("GET", "/v1/specs?assignee=me", token, null);
-    assertEquals("ci-bot", ops.lastAssignee);
-  }
-
-  @Test
-  void explicitAssigneePassesThrough() throws Exception {
-    var token = tokenStore.create("m", "member").token();
-    send("GET", "/v1/specs?assignee=alice", token, null);
-    assertEquals("alice", ops.lastAssignee);
-  }
-
-  private final RecordingOps ops = new RecordingOps();
-
-  private static final class RecordingOps extends TestOperations {
-    volatile String lastAssignee;
-
-    @Override
-    public Result<GlobalSpecsListResponse> globalSpecs(SpecStore.SpecFilter filter) {
-      lastAssignee = filter.assignee();
-      return super.globalSpecs(filter);
-    }
   }
 }

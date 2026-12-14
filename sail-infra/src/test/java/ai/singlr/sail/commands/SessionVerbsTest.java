@@ -126,7 +126,7 @@ class SessionVerbsTest {
   }
 
   @Test
-  void lsJsonNamesTheSessionsAndSurfacesTheDropMeter() throws Exception {
+  void lsJsonNamesTheSessions() throws Exception {
     try (var host =
         PtyHostCommand.startHost(
             dir.resolve("h.sock"),
@@ -136,8 +136,6 @@ class SessionVerbsTest {
             PtyEvents.NONE)) {
       var socket = dir.resolve("h.sock").toString();
       assertEquals(0, run("new", "--socket", socket, "t1", "--command", "sh", "-c", "read a"));
-      PtyEventDrops.record(
-          PtyEventDrops.fileOf(dir.resolve("h.sock")), "pty_session_started", "db locked");
 
       var stdout = new java.io.ByteArrayOutputStream();
       var original = System.out;
@@ -151,9 +149,6 @@ class SessionVerbsTest {
       var json = stdout.toString(java.nio.charset.StandardCharsets.UTF_8);
       assertTrue(json.contains("\"schema_version\": 1"), json);
       assertTrue(json.contains("\"name\": \"t1\""), json);
-      assertTrue(json.contains("\"event_drops\": {\"count\": 1"), json);
-      assertTrue(json.contains("\"last_type\": \"pty_session_started\""), json);
-      assertTrue(json.contains("\"last_cause\": \"db locked\""), json);
       assertTrue(host.sessionCount() == 1);
     }
   }

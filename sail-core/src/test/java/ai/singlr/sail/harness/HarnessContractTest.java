@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.Remedy;
-import ai.singlr.sail.harness.Harness.Launch;
 import java.util.List;
 import java.util.OptionalInt;
 import java.util.concurrent.TimeUnit;
@@ -20,52 +19,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** What every harness sail knows must answer, run over {@link Harnesses#all}. */
 class HarnessContractTest {
 
-  private static final String TASK = "/home/dev/.sail/agent-task.txt";
-  private static final String MALFORMED_ID =
-      "Malformed session id; refusing to build a resume command from replicated data.";
-
   static Stream<Harness> harnesses() {
     return Harnesses.all().stream();
-  }
-
-  /** The harnesses Sail starts runs on: the ones that run its hooks. */
-  static Stream<Harness> running() {
-    return harnesses().filter(harness -> harness.hooks().isPresent());
-  }
-
-  static Stream<Harness> startedByAPersonOnly() {
-    return harnesses().filter(harness -> harness.hooks().isEmpty());
-  }
-
-  @ParameterizedTest
-  @MethodSource("startedByAPersonOnly")
-  void aHarnessThatRunsNoHooksRefusesARunNamingItself(Harness harness) {
-    var refused =
-        assertThrows(
-            IllegalStateException.class,
-            () -> harness.headless(new Launch(TASK, true, null, null, null, true, null)));
-
-    assertEquals(harness.runRefusal().orElseThrow(), refused.getMessage());
-    assertTrue(refused.getMessage().startsWith(harness.displayName()), refused.getMessage());
-    assertTrue(harness.readOnlyRefusal().isPresent(), harness.yamlName());
-    assertTrue(harness.live(new Harness.LiveLaunch(true, null, null)).isEmpty());
-  }
-
-  @ParameterizedTest
-  @MethodSource("running")
-  void aHarnessThatRunsHooksRefusesNoRun(Harness harness) {
-    assertTrue(harness.runRefusal().isEmpty(), harness.yamlName());
-  }
-
-  @Test
-  void antigravityIsTheOneHarnessSailStartsNoRunOn() {
-    assertEquals(List.of("antigravity"), startedByAPersonOnly().map(Harness::yamlName).toList());
   }
 
   /** I6: a harness's forms are read from its chat form alone, never from which harness it is. */
@@ -113,47 +73,6 @@ class HarnessContractTest {
     assertEquals(harness, Harnesses.of(harness.yamlName()));
   }
 
-  @ParameterizedTest
-  @MethodSource("running")
-  void theHookFileNamesEveryRequiredHook(Harness harness) {
-    var hooks = harness.hooks().orElseThrow();
-    var declared = hooks.groups().stream().flatMap(group -> group.hooks().stream()).toList();
-
-    for (var required : SailHook.required()) {
-      assertTrue(declared.contains(required), harness.yamlName() + " runs " + required);
-    }
-    assertTrue(hooks.path().startsWith("/home/dev/"), hooks.path());
-  }
-
-  @ParameterizedTest
-  @MethodSource("running")
-  void headlessWithAMalformedSessionIdThrows(Harness harness) {
-    var ex =
-        assertThrows(
-            IllegalArgumentException.class,
-            () -> harness.headless(new Launch(TASK, true, null, null, "a; rm -rf /", true, null)));
-
-    assertEquals(MALFORMED_ID, ex.getMessage());
-  }
-
-  @ParameterizedTest
-  @MethodSource("harnesses")
-  void readOnlyWithAMalformedSessionIdThrowsItOrTheRefusal(Harness harness) {
-    var launch = new Launch(TASK, false, null, null, "a; rm -rf /", true, null);
-
-    if (harness.readOnlyRefusal().isPresent()) {
-      var ex = assertThrows(IllegalStateException.class, () -> harness.readOnly(launch));
-      assertEquals(
-          harness.displayName()
-              + " has no harness-enforced read-only session inside a sail container; the room"
-              + " lane refuses to launch it.",
-          ex.getMessage());
-      return;
-    }
-    var ex = assertThrows(IllegalArgumentException.class, () -> harness.readOnly(launch));
-    assertEquals(MALFORMED_ID, ex.getMessage());
-  }
-
   @Test
   void ordinarySessionIdShapesAreSafe() {
     assertTrue(Harness.isSafeSessionId("0198f00d-1234-7000-8000-abcdefabcdef"));
@@ -194,28 +113,10 @@ class HarnessContractTest {
 
   @ParameterizedTest
   @MethodSource("harnesses")
-  void attachRefusesAMalformedSessionIdAndStartsAFreshConversationForNone(Harness harness) {
-    var ex = assertThrows(IllegalArgumentException.class, () -> harness.attach("a; rm -rf /"));
-
-    assertEquals(MALFORMED_ID, ex.getMessage());
-    assertEquals(harness.binaryName(), harness.attach(null));
-  }
-
-  @ParameterizedTest
-  @MethodSource("harnesses")
   void everyPathAHarnessNamesUnderTheHomeDirectoryIsRelativeToIt(Harness harness) {
     assertFalse(harness.skillsDir().startsWith("/"), harness.skillsDir());
     assertTrue(harness.skillsDir().endsWith("/"), "a skill lives at <skillsDir><name>/SKILL.md");
     assertEquals(harness.skillsDir() + "mine", harness.skillFolder("mine"));
-  }
-
-  @ParameterizedTest
-  @NullSource
-  @ValueSource(strings = {"", "  "})
-  void aLaunchNamesTheTaskFileItReads(String taskFile) {
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new Launch(taskFile, true, null, null, null, true, null));
   }
 
   @ParameterizedTest

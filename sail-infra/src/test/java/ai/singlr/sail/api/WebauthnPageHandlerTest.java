@@ -44,14 +44,7 @@ class WebauthnPageHandlerTest {
     var passkeyHandler = new WebauthnAuthHandler(null, null, TestAuth.sessions(db), null);
     server =
         new SailApiServer(
-            "127.0.0.1",
-            0,
-            new TestOperations(),
-            TestAuth.sessions(db),
-            new EventBus(),
-            null,
-            null,
-            passkeyHandler);
+            "127.0.0.1", 0, new TestOperations(), TestAuth.sessions(db), null, passkeyHandler);
     server.start();
   }
 

@@ -66,7 +66,7 @@ class FileLimitsTest {
                     Map.of("limits", Map.of("file_max", 8L * 1024 * 1024 * 1024 + 1))));
     assertTrue(error.getMessage().contains("manifest"));
     var host = HostYaml.fromMap(Map.of("limits", Map.of("file_max", 12345)));
-    assertEquals(12345, host.withSync(SyncConfig.unset()).limits().fileMax());
+    assertEquals(12345, host.withHandle("uday").limits().fileMax());
     assertEquals(host.limits(), HostYaml.fromMap(host.toMap()).limits());
     assertEquals(FileLimits.DEFAULT_MAX, HostYaml.fromMap(Map.of()).limits().fileMax());
   }

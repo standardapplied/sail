@@ -251,7 +251,7 @@ class CliEntryPointTest {
     assertEquals(0, exitCode);
     var output = capturedOut.toString(StandardCharsets.UTF_8);
     assertTrue(output.contains("project"), "Project usage should be printed");
-    assertTrue(output.contains("apply"), "Should list 'apply' subcommand");
+    assertTrue(output.contains("create"), "Should list 'create' subcommand");
     assertTrue(output.contains("resources"), "Should list 'resources' subcommand");
   }
 
@@ -269,19 +269,18 @@ class CliEntryPointTest {
   }
 
   @Test
-  void projectApplyHelpShowsOptions() {
+  void projectTemplateHelpShowsSubcommands() {
     var cmd = new CommandLine(new Sail());
     var sw = new StringWriter();
     cmd.setOut(new PrintWriter(sw));
 
-    var exitCode = cmd.execute("project", "apply", "--help");
+    var exitCode = cmd.execute("project", "template", "--help");
 
     assertEquals(0, exitCode);
     var output = sw.toString();
-    assertTrue(output.contains("--dry-run"));
-    assertTrue(output.contains("--json"));
-    assertFalse(output.contains("--file"));
-    assertTrue(output.contains("--yes"));
+    assertTrue(output.contains("build"));
+    assertTrue(output.contains("edit"));
+    assertTrue(output.contains("status"));
   }
 
   @Test
@@ -316,11 +315,11 @@ class CliEntryPointTest {
   }
 
   @Test
-  void projectApplyInvalidNameFails() {
+  void projectCreateInvalidNameFails() {
     var cmd = new CommandLine(new Sail());
     cmd.setExecutionExceptionHandler((ex, cl, pr) -> 1);
 
-    var exitCode = cmd.execute("project", "apply", "INVALID NAME!", "--dry-run");
+    var exitCode = cmd.execute("project", "create", "INVALID NAME!", "--dry-run");
 
     assertNotEquals(0, exitCode);
     var errOutput = capturedErr.toString(StandardCharsets.UTF_8);

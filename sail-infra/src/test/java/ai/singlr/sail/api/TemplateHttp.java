@@ -5,7 +5,6 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.identity.Acting;
@@ -114,7 +113,7 @@ final class TemplateHttp implements AutoCloseable {
                         """)));
     channel = channelOf("app");
     fixture.link(channel, "app");
-    var roles = new RoleRule(SyncConfig::unset, fixture.stores().fdes());
+    var roles = new RoleRule(() -> null, fixture.stores().fdes());
     box.acting = handle -> roles.principal(RoleRule.Credential.person(handle, Actor.Lane.API));
     box.hold(fixture.stores().environments().definition("app").orElseThrow(), version);
     made.getFirst().pass();

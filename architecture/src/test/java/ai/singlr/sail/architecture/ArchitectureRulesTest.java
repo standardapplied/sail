@@ -21,10 +21,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import ai.singlr.sail.Main;
 import ai.singlr.sail.common.Ids;
-import ai.singlr.sail.engine.GuardrailChecker;
 import ai.singlr.sail.engine.LiveChat;
 import ai.singlr.sail.engine.LiveReply;
 import ai.singlr.sail.engine.LiveStream;
+import ai.singlr.sail.engine.SessionLogin;
 import ai.singlr.sail.harness.Harnesses;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
@@ -72,18 +72,10 @@ class ArchitectureRulesTest {
 
   private static final DescribedPredicate<JavaClass> IN_SAIL_CORE = inModuleOf(Ids.class);
   private static final DescribedPredicate<JavaClass> IN_SAIL_HARNESS =
-      inModuleOf(GuardrailChecker.class);
+      inModuleOf(SessionLogin.class);
   private static final DescribedPredicate<JavaClass> IN_SAIL_INFRA = inModuleOf(Main.class);
 
-  /** The room's live members, the one part of sail-infra that speaks Claude Code's own stream. */
-  private static final DescribedPredicate<JavaClass> THE_ROOMS_LIVE_MEMBERS =
-      describe(
-          "are the room's live members",
-          type ->
-              type.getName().equals(SAIL + ".api.LiveMembers")
-                  || type.getName().startsWith(SAIL + ".api.LiveMembers$"));
-
-  /** Claude Code's own classes: its harness and the stream its chat and live members speak. */
+  /** Claude Code's own classes: its harness and the stream its chat speaks. */
   private static final DescribedPredicate<JavaClass> CLAUDE_CODES =
       describe(
           "are Claude Code's",
@@ -183,13 +175,13 @@ class ArchitectureRulesTest {
   @Test
   void aChatsHostSpeaksAHarnessOnlyThroughItsWire() throws IOException {
     noClasses()
-        .that(IN_SAIL_INFRA.and(not(THE_ROOMS_LIVE_MEMBERS)).and(not(CLAUDE_CODES)))
+        .that(IN_SAIL_INFRA.and(not(CLAUDE_CODES)))
         .should()
         .dependOnClassesThat(CLAUDE_CODES)
         .because(
-            "a chat's host, and every other class of sail-infra but the room's live members,"
-                + " speaks a harness only through the per-process wire its HarnessChat makes, so a"
-                + " second harness is its own adapter and wire, never a branch of the host")
+            "a chat's host, and every other class of sail-infra, speaks a harness only through"
+                + " the per-process wire its HarnessChat makes, so a second harness is its own"
+                + " adapter and wire, never a branch of the host")
         .check(MAIN);
     var api = Reactor.path("sail.root").resolve("sail-infra/src/main/java/ai/singlr/sail/api");
     var named = new ArrayList<String>();
@@ -217,8 +209,7 @@ class ArchitectureRulesTest {
 
   @Test
   void eachModuleIsToldByWhereItsClassesWereLoadedFrom() {
-    var anchors =
-        List.of(MAIN.get(Ids.class), MAIN.get(GuardrailChecker.class), MAIN.get(Main.class));
+    var anchors = List.of(MAIN.get(Ids.class), MAIN.get(SessionLogin.class), MAIN.get(Main.class));
     var modules = List.of(IN_SAIL_CORE, IN_SAIL_HARNESS, IN_SAIL_INFRA);
 
     var seen = modules.stream().map(module -> anchors.stream().map(module::test).toList()).toList();

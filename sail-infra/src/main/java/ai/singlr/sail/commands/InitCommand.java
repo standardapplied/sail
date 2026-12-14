@@ -17,8 +17,7 @@ import ai.singlr.sail.engine.ShellExecutor;
 import ai.singlr.sail.engine.SystemdServiceInstaller;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -29,43 +28,26 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
 
 /**
- * One command to bring a box fully online and connect it to the org. It converges from whatever
- * state the box is in — fresh, or already partly set up — doing only what is missing, so it is safe
- * to re-run. Every box is a full working dev box: it provisions the container host, installs and
- * starts {@code sail-api} (so the engineer can dispatch agents locally), and then takes on its
- * identity — {@code --as-main} makes it the org's source of truth, {@code --main <target>} joins it
- * to an existing one.
+ * One command to bring a box fully online. It converges from whatever state the box is in — fresh,
+ * or already partly set up — doing only what is missing, so it is safe to re-run. It provisions the
+ * container host, installs and starts {@code sail-api}, sets up SSH identity, writes the operator's
+ * handle to {@code host.yaml}, and enrols the operator as an admin FDE.
  *
- * <p>It orchestrates the granular commands ({@code host init}, {@code host service install}, {@code
- * host ssh-identity}, {@code host sync}, {@code join}), which remain available on their own. The
- * step sequence is decided by {@link InitPlan}; this class only runs each step. The box it sets up
- * is root's: sail-api is always the system service, whoever invoked {@code sudo}, and no step runs
- * as another account.
+ * <p>The step sequence is decided by {@link InitPlan}; this class only runs each step. The box it
+ * sets up is root's: sail-api is always the system service, whoever invoked {@code sudo}, and no
+ * step runs as another account.
  */
 @Command(
     name = "init",
-    description = "Set up this box and connect it to the org in one step.",
+    description = "Set up this box in one step.",
     mixinStandardHelpOptions = true)
 public final class InitCommand implements Runnable {
 
   @Spec private CommandSpec spec;
 
   @Option(
-      names = "--as-main",
-      description = "Make this box the org's main devbox (the source of truth).")
-  private boolean asMain;
-
-  @Option(
-      names = "--main",
-      paramLabel = "TARGET",
-      description = "Join an existing main, e.g. maindevbox or sail@maindevbox.")
-  private String main;
-
-  @Option(
       names = "--handle",
-      description =
-          "Your FDE handle: main's operator, added there as admin, or the one a node's main"
-              + " authorises (else prompted).")
+      description = "Your FDE handle: this box's operator, added as admin (else prompted).")
   private String handle;
 
   @Option(
@@ -82,18 +64,6 @@ public final class InitCommand implements Runnable {
               + " (else prompted).")
   private String email;
 
-  @Option(
-      names = "--another-main",
-      description =
-          "Follow a different main from now on, forgetting the one this box follows (without it,"
-              + " --main gives this box's main a new address).")
-  private boolean anotherMain;
-
-  @Option(
-      names = "--yes",
-      description = "With --another-main, follow the different main without asking.")
-  private boolean yes;
-
   private final Supplier<Box> box;
 
   public InitCommand() {
@@ -105,17 +75,14 @@ public final class InitCommand implements Runnable {
   }
 
   /**
-   * What init reads from this box and how it runs a step: whether it runs as root, the account that
-   * invoked {@code sudo}, the host config, where an account's home is, the git identity a project
-   * applied here takes on, how it asks the operator a question, how it names a command to type as
-   * the box stands when it is asked (init's own steps install the system service that decides it),
-   * and the granular command each step runs. A test scripts the steps and puts the homes under a
-   * temporary directory.
+   * What init reads from this box and how it runs a step. A test scripts the steps and puts the
+   * homes under a temporary directory.
    */
   record Box(
       boolean root,
       String sudoUser,
-      Path hostConfig,
+      Supplier<Path> hostConfig,
+      Supplier<Path> database,
       Function<String, Path> homeOf,
       LocalIdentity identity,
       Prompt prompt,
@@ -127,7 +94,8 @@ public final class InitCommand implements Runnable {
       return new Box(
           SailPaths.isRoot(),
           System.getenv("SUDO_USER"),
-          SailPaths.hostConfigPath(),
+          SailPaths::hostConfigPath,
+          SailPaths::controlPlaneDb,
           SailPaths::accountHome,
           LocalIdentity.detect(),
           InitCommand::ask,
@@ -154,22 +122,21 @@ public final class InitCommand implements Runnable {
   }
 
   private void execute() throws Exception {
-    var intent = InitIntent.resolve(asMain, main);
     var box = this.box.get();
     requireRoot(box.root());
     requireNoUserService(box.sudoUser(), box.homeOf());
-    var provisioned = Files.exists(box.hostConfig());
-    var fde = operatorHandle(intent, box, provisioned);
+    var provisioned = Files.exists(box.hostConfig().get());
+    var fde = operatorHandle(box, provisioned);
     var name = gitChoice(box, LocalIdentity.GitField.NAME, fullName, "Your full name", "--name");
     var mail = gitChoice(box, LocalIdentity.GitField.EMAIL, email, "Your email", "--email");
-    var roster = roster(intent, box.identity(), name, mail);
+    var roster = roster(box.identity(), name, mail);
 
     System.out.println(Ansi.AUTO.string("  @|bold Setting up this box...|@"));
     if (provisioned) {
       System.out.println(Ansi.AUTO.string("  @|faint Host already provisioned — skipping.|@"));
     }
-    for (var step : InitPlan.plan(intent, provisioned)) {
-      if (!runStep(step, box.steps(), fde, roster.name(), roster.email())) {
+    for (var step : InitPlan.plan(provisioned)) {
+      if (!runStep(step, box, fde, roster.name(), roster.email())) {
         throw new IllegalStateException(
             "Setup stopped at the step marked ✗ above. Fix the cause above and re-run: "
                 + box.operator().sail(RootRequired.typed(spec).line()));
@@ -177,42 +144,33 @@ public final class InitCommand implements Runnable {
     }
     name.adopt(box.identity());
     mail.adopt(box.identity());
-    if (intent instanceof InitIntent.Main) {
-      printMainNextSteps(box.operator());
-    }
+    printNextSteps(box.operator());
   }
 
-  /**
-   * The FDE this box acts as: {@code --handle}, else the handle the box already acts as; for main,
-   * whose operator is the FDE dispatch picks this box's specs for, else asked for, and a node's
-   * first join asks on its own. Settled before the first step, so a box acting as another FDE is
-   * refused untouched ({@link HostSyncCommand#requireHandle}) and a re-join keeps its handle.
-   */
-  private String operatorHandle(InitIntent intent, Box box, boolean provisioned) throws Exception {
+  private String operatorHandle(Box box, boolean provisioned) throws Exception {
     var held =
-        provisioned ? HostYaml.fromMap(YamlUtil.parseFile(box.hostConfig())).sync().handle() : null;
+        provisioned ? HostYaml.fromMap(YamlUtil.parseFile(box.hostConfig().get())).handle() : null;
     var given = Strings.isNotBlank(handle) ? handle : held;
-    if (intent instanceof InitIntent.Node && Strings.isBlank(given)) {
-      return null;
-    }
     var chosen = Strings.isNotBlank(given) ? given : box.prompt().ask("Your FDE handle");
     if (Strings.isBlank(chosen)) {
       throw new IllegalStateException(
-          "Main's operator is an FDE, the one dispatch picks this box's specs for. Re-run with"
-              + " --handle <handle>.");
+          "This box's operator needs an FDE handle. Re-run with --handle <handle>.");
     }
     var fde = chosen.strip();
     NameValidator.requireValidFdeHandle(fde);
-    HostSyncCommand.requireHandle(held, fde, box.operator());
+    if (Strings.isNotBlank(held) && !held.equals(fde)) {
+      throw new IllegalStateException(
+          "This box is already configured for FDE '"
+              + held
+              + "', not '"
+              + fde
+              + "'. Change it with '"
+              + box.operator().sail("host config set handle " + fde)
+              + "'.");
+    }
     return fde;
   }
 
-  /**
-   * The operator's {@code field}: {@code flag}, or else asked for when this box's git identity
-   * holds none. Asked before the first step, so a long setup waits on no question, and adopted
-   * after the last, once the box is provisioned. A box left with no value is refused before any
-   * step: every project applied here by name would be refused for it.
-   */
   private static GitChoice gitChoice(
       Box box, LocalIdentity.GitField field, String flag, String label, String option) {
     if (box.identity().gitValue(field).isPresent()) {
@@ -230,11 +188,6 @@ public final class InitCommand implements Runnable {
     return new GitChoice(field, chosen.strip(), true);
   }
 
-  /**
-   * A git identity value init carries: {@code value} is what a node's join is given, and {@code
-   * unset} says the box's git identity has none, so init gives it this one; an identity the box
-   * already holds is never overwritten.
-   */
   private record GitChoice(LocalIdentity.GitField field, String value, boolean unset) {
     void adopt(LocalIdentity identity) throws Exception {
       if (unset) {
@@ -242,25 +195,14 @@ public final class InitCommand implements Runnable {
       }
     }
 
-    /** {@code value}, stripped, or what {@code identity} holds when none was given. */
     String orHeld(LocalIdentity identity) {
       return Strings.isNotBlank(value) ? value.strip() : identity.gitValue(field).orElse(null);
     }
   }
 
-  /** What the operator's roster entry is given. */
   private record Roster(String name, String email) {}
 
-  /**
-   * Main's roster entry takes the flags, else the git identity the box has, refused before any step
-   * when {@code host sync} would refuse them; a node passes its join what was given or asked, as
-   * before.
-   */
-  private static Roster roster(
-      InitIntent intent, LocalIdentity identity, GitChoice name, GitChoice mail) {
-    if (!(intent instanceof InitIntent.Main)) {
-      return new Roster(name.value(), mail.value());
-    }
+  private static Roster roster(LocalIdentity identity, GitChoice name, GitChoice mail) {
     var rosterName = name.orHeld(identity);
     var rosterMail = mail.orHeld(identity);
     requireValid(rosterName, NameValidator::requireValidDisplayName, "--name");
@@ -268,10 +210,6 @@ public final class InitCommand implements Runnable {
     return new Roster(rosterName, rosterMail);
   }
 
-  /**
-   * Refuses, before any step, a roster value main's {@code host sync} would refuse ({@code rule}),
-   * naming {@code option}.
-   */
   private static void requireValid(String value, Consumer<String> rule, String option) {
     try {
       rule.accept(value);
@@ -289,14 +227,25 @@ public final class InitCommand implements Runnable {
     return ConsoleHelper.readLine();
   }
 
-  private boolean runStep(InitPlan.Step step, Steps steps, String fde, String name, String mail) {
+  private boolean runStep(InitPlan.Step step, Box box, String fde, String name, String mail)
+      throws Exception {
     return switch (step) {
-      case PROVISION -> steps.run(HostInitCommand.initStep(), "--yes");
-      case INSTALL_API_SYSTEM -> steps.run(new HostServiceInstallCommand());
-      case SSH_IDENTITY -> steps.run(new HostSshIdentityCommand());
-      case SYNC_AS_MAIN -> steps.run(new HostSyncCommand(), withFde("--as-main", fde, name, mail));
-      case JOIN_MAIN -> steps.run(new JoinCommand(), joinArgs(withFde(main, fde, name, mail)));
+      case PROVISION -> box.steps().run(HostInitCommand.initStep(), "--yes");
+      case INSTALL_API_SYSTEM -> box.steps().run(new HostServiceInstallCommand());
+      case SSH_IDENTITY -> box.steps().run(new HostSshIdentityCommand());
+      case ENROL_OPERATOR -> enrolOperator(box, fde, name, mail);
     };
+  }
+
+  private static boolean enrolOperator(Box box, String fde, String name, String mail)
+      throws Exception {
+    var config = box.hostConfig().get();
+    var db = box.database().get();
+    if (Files.exists(config)) {
+      HostYaml.rewrite(config, db, existing -> Optional.of(existing.withHandle(fde)));
+    }
+    System.out.println(Ansi.AUTO.string(FdeCommand.enrol(db, fde, name, mail, box.operator())));
+    return true;
   }
 
   private void requireRoot(boolean root) {
@@ -336,49 +285,16 @@ public final class InitCommand implements Runnable {
     }
   }
 
-  private String[] joinArgs(String[] args) {
-    var joined = new ArrayList<>(List.of(args));
-    if (anotherMain) {
-      joined.add("--another-main");
-    }
-    if (yes) {
-      joined.add("--yes");
-    }
-    return joined.toArray(String[]::new);
-  }
-
-  private static String[] withFde(String first, String fde, String name, String mail) {
-    var args = new ArrayList<String>();
-    args.add(first);
-    if (Strings.isNotBlank(fde)) {
-      args.add("--handle");
-      args.add(fde);
-    }
-    if (Strings.isNotBlank(name)) {
-      args.add("--name");
-      args.add(name);
-    }
-    if (Strings.isNotBlank(mail)) {
-      args.add("--email");
-      args.add(mail);
-    }
-    return args.toArray(String[]::new);
-  }
-
-  private static void printMainNextSteps(OperatorCommand operator) {
+  private static void printNextSteps(OperatorCommand operator) {
     var out = System.out;
     out.println();
+    out.println(Ansi.AUTO.string("  @|bold,green ✓|@ This box is ready."));
     out.println(
-        Ansi.AUTO.string("  @|bold,green ✓|@ This box is the org's @|bold main|@ and ready."));
-    out.println(
-        "  Add each engineer once they send you the line their '"
-            + OperatorCommand.SUDO.sail("init --main")
-            + "' printed, e.g.:");
-    out.println(
-        Ansi.AUTO.string(
-            "    @|cyan "
-                + operator.sail("fde add mady --role member --key '…' --main-host-key SHA256:…")
-                + "|@"));
+        "  Add engineers with '"
+            + operator.sail("fde add <handle> --role member")
+            + "' and enroll them with '"
+            + operator.sail("fde enroll <handle>")
+            + "'.");
   }
 
   /**

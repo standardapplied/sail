@@ -5,9 +5,9 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.access.AccessRefused;
 import ai.singlr.sail.access.Decision;
 import ai.singlr.sail.access.Refusal;
-import ai.singlr.sail.authority.WriteRefused;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -50,37 +50,7 @@ public final class Refusals {
    * maps to, and anything else is itself.
    */
   public static Exception translated(Exception failure) {
-    return failure instanceof WriteRefused refused ? exception(refused.refusal()) : failure;
-  }
-
-  /** The answer for a room the caller may not see: the same as for one that is not there. */
-  static ApiException roomNotFound(String roomId) {
-    return new ApiException(ErrorCode.ROOM_NOT_FOUND, roomMissing(roomId));
-  }
-
-  /** What {@link #roomNotFound} says, for a door whose answer is not the API envelope. */
-  public static String roomMissing(String roomId) {
-    return "Room '" + roomId + "' was not found.";
-  }
-
-  /** The answer for a run the caller may not see: the same as for one that is not there. */
-  static ApiException runNotFound(String runId) {
-    return ApiException.of((Result.Failure<?>) noRun(runId));
-  }
-
-  /** {@link #runNotFound} as the failed result a door returns instead of throwing. */
-  static <T> Result<T> noRun(String runId) {
-    return Result.failure(ErrorCode.RUN_NOT_FOUND, "No run '" + runId + "'.");
-  }
-
-  /** The answer for a spec the caller may not see: the same as for one that is not there. */
-  static ApiException specNotFound(String specId) {
-    return new ApiException(ErrorCode.SPEC_NOT_FOUND, specMissing(specId));
-  }
-
-  /** What {@link #specNotFound} says. */
-  static String specMissing(String specId) {
-    return "Spec '" + specId + "' was not found.";
+    return failure instanceof AccessRefused refused ? exception(refused.refusal()) : failure;
   }
 
   /**

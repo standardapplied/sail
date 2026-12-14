@@ -286,7 +286,7 @@ class ChatStoreTest {
     chats.append("c1", "message", "{}", AT);
 
     chats.eraseWorkspace("acme", "try");
-    new Erasure(db).erase(List.of(new Erasure.Target(Erasure.PROJECT, "beta")), "local");
+    chats.eraseProject("beta");
 
     assertEquals(
         List.of(false, true, false, true),

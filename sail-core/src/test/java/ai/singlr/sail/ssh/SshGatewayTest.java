@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.identity.RoleRule;
 import ai.singlr.sail.store.AuthSessionStore;
@@ -50,20 +49,12 @@ class SshGatewayTest {
 
   private SshGateway.Decision authorize(String command, String handle) {
     return SshGateway.authorize(
-        command,
-        handle,
-        fdes,
-        new RoleRule(() -> new SyncConfig("main", null, "main-op", "box"), fdes),
-        sessions);
+        command, handle, fdes, new RoleRule(() -> "main-op", fdes), sessions);
   }
 
   private SshGateway.Decision authorizeById(String command, String fdeId) {
     return SshGateway.authorizeById(
-        command,
-        fdeId,
-        fdes,
-        new RoleRule(() -> new SyncConfig("main", null, "main-op", "box"), fdes),
-        sessions);
+        command, fdeId, fdes, new RoleRule(() -> "main-op", fdes), sessions);
   }
 
   /**
@@ -79,7 +70,8 @@ class SshGatewayTest {
     db.execute("UPDATE fdes SET status = 'disabled' WHERE id = ?", off);
 
     var authorized =
-        assertInstanceOf(SshGateway.Authorized.class, authorizeById("sail spec list", uday));
+        assertInstanceOf(
+            SshGateway.Authorized.class, authorizeById("sail agent login claude-code", uday));
 
     assertEquals(uday, sessions.validate(authorized.sessionToken()).orElseThrow().fdeId());
     for (var id : List.of(gone, off, "fde_never")) {
@@ -92,36 +84,28 @@ class SshGatewayTest {
 
   @Test
   void permitsAllowedCommandAndMintsUsableSession() {
-    var decision = authorize("sail spec list", "uday");
+    var decision = authorize("sail agent login claude-code", "uday");
     var authorized = assertInstanceOf(SshGateway.Authorized.class, decision);
-    assertEquals(List.of("spec", "list"), authorized.args());
+    assertEquals(List.of("agent", "login", "claude-code"), authorized.args());
     assertTrue(authorized.sessionToken().startsWith("sess_"));
     assertTrue(sessions.validate(authorized.sessionToken()).isPresent());
   }
 
   @Test
-  void anAgentVerbThatReadsTheControlPlaneDirectlyIsRefusedAndOneThatAsksTheApiRuns() {
-    for (var verb :
-        List.of("stop", "logs", "status", "attach", "report", "sweep", "run", "watch")) {
+  void onlyAgentLoginRunsOverSshGateway() {
+    for (var verb : List.of("stop", "logs", "status", "attach", "stream", "sessions", "review")) {
       var refused =
           assertInstanceOf(
               SshGateway.Rejected.class,
               authorize("sail agent " + verb + " beta --dry-run", "uday"));
-      assertEquals(
-          "'agent "
-              + verb
-              + "' reads this box's control plane directly, as the box's own person, so it is not"
-              + " available over an SSH-key session. Follow the work with 'sail spec' and the"
-              + " board, or SSH to the host directly to run it.",
-          refused.reason());
+      assertTrue(
+          refused.reason().contains("not available over an SSH-key session"), refused.reason());
     }
-    for (var verb : List.of("stream", "sessions", "review", "login")) {
-      assertEquals(
-          List.of("agent", verb, "r1"),
-          assertInstanceOf(
-                  SshGateway.Authorized.class, authorize("sail agent " + verb + " r1", "uday"))
-              .args());
-    }
+    assertEquals(
+        List.of("agent", "login", "claude-code"),
+        assertInstanceOf(
+                SshGateway.Authorized.class, authorize("sail agent login claude-code", "uday"))
+            .args());
     assertInstanceOf(SshGateway.Rejected.class, authorize("sail agent", "uday"));
   }
 
@@ -137,8 +121,9 @@ class SshGatewayTest {
 
   @Test
   void stripsLeadingSailToken() {
-    var authorized = assertInstanceOf(SshGateway.Authorized.class, authorize("spec list", "uday"));
-    assertEquals(List.of("spec", "list"), authorized.args());
+    var authorized =
+        assertInstanceOf(SshGateway.Authorized.class, authorize("git login github.com", "uday"));
+    assertEquals(List.of("git", "login", "github.com"), authorized.args());
   }
 
   @Test
@@ -163,7 +148,7 @@ class SshGatewayTest {
   }
 
   @Test
-  void mainsOperatorActsAsAnAdminWhateverItsRosterRole() {
+  void operatorsActAsAdminWhateverTheirRosterRole() {
     fdes.add("main-op", null, null, "member");
 
     assertInstanceOf(SshGateway.Authorized.class, authorize("sail fde list", "main-op"));
@@ -280,7 +265,7 @@ class SshGatewayTest {
   void rejectsHostPrivilegedCommandsEvenForAdmins() {
     fdes.add("ada", null, null, "admin");
     for (var handle : List.of("uday", "ada")) {
-      for (var command : List.of("host status", "migrate", "server start", "project up")) {
+      for (var command : List.of("host status", "migrate", "server start", "project list")) {
         var rejected =
             assertInstanceOf(SshGateway.Rejected.class, authorize("sail " + command, handle));
         assertTrue(rejected.reason().contains("host privileges"));
@@ -297,41 +282,27 @@ class SshGatewayTest {
 
   @Test
   void rejectsUnterminatedQuote() {
-    assertInstanceOf(SshGateway.Rejected.class, authorize("sail spec create \"oops", "uday"));
+    assertInstanceOf(SshGateway.Rejected.class, authorize("sail git login \"oops", "uday"));
   }
 
   @Test
   void rejectsUnknownFde() {
-    assertInstanceOf(SshGateway.Rejected.class, authorize("sail spec list", "ghost"));
+    assertInstanceOf(SshGateway.Rejected.class, authorize("sail git login github.com", "ghost"));
   }
 
   @Test
   void rejectsDisabledFde() {
     db.execute("UPDATE fdes SET status = 'disabled' WHERE handle = ?", "uday");
-    assertInstanceOf(SshGateway.Rejected.class, authorize("sail spec list", "uday"));
+    assertInstanceOf(SshGateway.Rejected.class, authorize("sail git login github.com", "uday"));
   }
 
   @Test
   void noSessionIsMintedWhenRejected() {
     authorize("sail fde list", "uday");
-    authorize("sail project up acme", "uday");
+    authorize("sail host status", "uday");
     db.execute("UPDATE fdes SET status = 'disabled' WHERE handle = ?", "uday");
-    authorize("sail spec list", "uday");
+    authorize("sail git login github.com", "uday");
     assertEquals(
         0L, db.queryOne("SELECT COUNT(*) FROM sessions", row -> row.integer(0)).orElse(0L));
-  }
-
-  @Test
-  void admitsSyncForAnyActiveFdeIncludingViewer() {
-    db.execute("UPDATE fdes SET role = 'viewer' WHERE handle = ?", "uday");
-    var authorized = assertInstanceOf(SshGateway.Authorized.class, authorize("sail _sync", "uday"));
-    assertEquals(List.of("_sync"), authorized.args());
-    assertTrue(sessions.validate(authorized.sessionToken()).isPresent());
-  }
-
-  @Test
-  void rejectsSyncForDisabledFde() {
-    db.execute("UPDATE fdes SET status = 'disabled' WHERE handle = ?", "uday");
-    assertInstanceOf(SshGateway.Rejected.class, authorize("sail _sync", "uday"));
   }
 }

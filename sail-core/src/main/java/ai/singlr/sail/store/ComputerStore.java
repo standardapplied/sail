@@ -6,6 +6,7 @@
 package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.Strings;
+import ai.singlr.sail.identity.Actor;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.Arrays;
@@ -465,7 +466,7 @@ public final class ComputerStore {
           if (db.changes() == 0) {
             return false;
           }
-          messages.note(threadId, MessageStore.SAIL_AUTHOR, note);
+          messages.note(threadId, Actor.SYSTEM_HANDLE, note);
           return true;
         });
   }
@@ -532,7 +533,7 @@ public final class ComputerStore {
             return false;
           }
           if (note != null) {
-            messages.note(threadId, MessageStore.SAIL_AUTHOR, note);
+            messages.note(threadId, Actor.SYSTEM_HANDLE, note);
           }
           var computer =
               db.queryOne(ROW_SQL, row -> ThreadStore.Computer.map(row, 0), threadId).orElseThrow();

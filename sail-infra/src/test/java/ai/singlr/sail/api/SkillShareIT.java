@@ -122,7 +122,7 @@ class SkillShareIT extends AbstractIncusIT {
             skillsDir);
       }
       assertEquals(
-          List.of("java SHARED", "sail-portal SAIL", "spec-board SAIL"),
+          List.of("java SHARED"),
           skills.rows(CONTAINER).rows().stream()
               .map(row -> row.name() + " " + row.kind())
               .toList());

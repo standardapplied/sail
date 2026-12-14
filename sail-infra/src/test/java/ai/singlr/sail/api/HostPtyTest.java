@@ -13,7 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.access.Action;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
@@ -53,8 +52,7 @@ class HostPtyTest {
     pty =
         new HostLanes.Pty(
             db,
-            TestAuth.roles(db, new SyncConfig("main", null, "root", "box")),
-            null,
+            TestAuth.roles(db, "root"),
             new BoxInstances(incus),
             TestWorkspaces.over(incus),
             project -> Optional.of(TestDefinitions.named(project)),
@@ -69,9 +67,7 @@ class HostPtyTest {
 
   @Test
   void aTerminalOpensOnlyInAProjectItsPersonHoldsOnThisBoxWhateverTheirRole() throws IOException {
-    var absent =
-        "Project 'beta' is not in the catalog. Create it with 'sail project create beta', or sync"
-            + " it from main with 'sail sync'.";
+    var absent = "Project 'beta' is not in the catalog. Create it with 'sail project create beta'.";
     var held =
         new Actor("ada", Role.MEMBER, Actor.Lane.API).withScope(ProjectScope.of(List.of("acme")));
     var viewer =
@@ -88,15 +84,13 @@ class HostPtyTest {
                 Remedied.Io.class, () -> pty.admitProject("beta", new PtyIdentity.Person(held)))
             .getMessage());
     assertEquals(
-        "Project 'acme' is not in the catalog. Create it with 'sail project create acme', or sync"
-            + " it from main with 'sail sync'.",
+        "Project 'acme' is not in the catalog. Create it with 'sail project create acme'.",
         assertThrows(
                 Remedied.Io.class,
                 () -> pty.admitProject("acme", new PtyIdentity.Person(elsewhere)))
             .getMessage());
     assertEquals(
-        "Project 'gone' is not in the catalog. Create it with 'sail project create gone', or sync"
-            + " it from main with 'sail sync'.",
+        "Project 'gone' is not in the catalog. Create it with 'sail project create gone'.",
         assertThrows(
                 Remedied.Io.class,
                 () ->
@@ -185,8 +179,7 @@ class HostPtyTest {
     var lane =
         new HostLanes.Pty(
             db,
-            TestAuth.roles(db, new SyncConfig("main", null, "root", "box")),
-            null,
+            TestAuth.roles(db, "root"),
             new BoxInstances(box),
             TestWorkspaces.over(box),
             project -> Optional.of(TestDefinitions.named(project)),
@@ -258,8 +251,7 @@ class HostPtyTest {
     var lane =
         new HostLanes.Pty(
             db,
-            TestAuth.roles(db, new SyncConfig("main", null, "root", "box")),
-            null,
+            TestAuth.roles(db, "root"),
             new BoxInstances(box),
             TestWorkspaces.over(box),
             project -> Optional.of(TestDefinitions.named(project)),
@@ -292,99 +284,16 @@ class HostPtyTest {
         .formatted(name, name, label);
   }
 
-  /**
-   * N1: on a node, its own person opens a terminal in, or starts, a workspace labelled for them by
-   * id or for no one, never one labelled for anyone else: a person gone from the node, or another
-   * person of their handle. Each is refused before anything starts or is stripped, with its code.
-   */
-  @Test
-  void onANodeItsPersonEntersOnlyAWorkspaceLabelledForThemByIdOrForNoOne() throws IOException {
-    var old = acme("old", ", \"user.sail.owner\": \"ada\", \"user.sail.owner_id\": \"fde_old\"");
-    var gone = acme("gone", ", \"user.sail.owner\": \"zed\", \"user.sail.owner_id\": \"fde_zed\"");
-    var loose = acme("loose", "");
-    var box =
-        new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
-            .onOk("incus storage list --format json", TestWorkspaces.POOL)
-            .onOk("incus list ^acme-old$", "[" + old + "]")
-            .onOk("incus list ^acme-gone$", "[" + gone + "]")
-            .onOk("incus list ^acme-loose$", "[" + loose + "]")
-            .onOk("incus list --format json", "[" + old + "," + gone + "," + loose + "]");
-    var lane =
-        new HostLanes.Pty(
-            db,
-            TestAuth.roles(db, new SyncConfig(SyncConfig.ROLE_NODE, "sail@main", "ada", "ada-box")),
-            null,
-            new BoxInstances(box),
-            TestWorkspaces.over(box),
-            project -> Optional.of(TestDefinitions.named(project)),
-            handle -> {
-              if (handle.equals("zed")) {
-                throw new IllegalStateException("zed is not on this box's roster.");
-              }
-              return TestOwners.of(handle);
-            },
-            box);
-    var ada = new PtyIdentity.Person(new Actor("ada", Role.MEMBER, Actor.Lane.API));
-
-    var notTheirs =
-        assertThrows(
-            Remedied.Io.class,
-            () -> lane.admitWorkspace("acme", "old", Action.ENTER_WORKSPACE, ada));
-    var goneOwner =
-        assertThrows(
-            Remedied.Io.class,
-            () -> lane.admitWorkspace("acme", "gone", Action.ENTER_WORKSPACE, ada));
-    var notStarted =
-        assertThrows(
-            Remedied.Io.class,
-            () -> lane.enterWorkspace("acme", "old", ada, WorkspaceDoors.TERMINAL));
-    lane.admitWorkspace("acme", "loose", Action.ENTER_WORKSPACE, ada);
-    var bob = new PtyIdentity.Person(new Actor("bob", Role.MEMBER, Actor.Lane.API));
-    var bobsOld =
-        assertThrows(
-            Remedied.Io.class,
-            () -> lane.admitWorkspace("acme", "old", Action.ENTER_WORKSPACE, bob));
-    var bobsLoose =
-        assertThrows(
-            Remedied.Io.class,
-            () -> lane.admitWorkspace("acme", "loose", Action.ENTER_WORKSPACE, bob));
-
-    assertEquals(
-        List.of(
-            "not_your_workspace",
-            "old is labelled for a person this box does not know as ada, so no terminal opens in"
-                + " it until the box's pass leaves it nobody's."),
-        List.of(notTheirs.code(), notTheirs.reason()));
-    assertEquals(
-        List.of(notTheirs.code(), notTheirs.reason()),
-        List.of(bobsOld.code(), bobsOld.reason()),
-        "another member is told what it is, never that it is ada's");
-    assertEquals("Workspace 'loose' belongs to 'ada', not you.", bobsLoose.reason());
-    assertEquals(
-        List.of(
-            "owner_gone",
-            "gone is zed's workspace, and zed is no longer active here, so no terminal opens in"
-                + " it until the box's pass leaves it nobody's."),
-        List.of(goneOwner.code(), goneOwner.reason()));
-    assertEquals(Remedy.NONE, goneOwner.remedy(), "on a node no one deletes it but the pass");
-    assertEquals("not_your_workspace", notStarted.code());
-    assertTrue(
-        box.invocations().stream()
-            .noneMatch(c -> c.startsWith("incus start") || c.contains("sail-strip")),
-        box.invocations().toString());
-  }
-
   /** Workspace {@code name} of acme as Incus lists it, {@code status}, labelled {@code label}. */
   private static String acme(String name, String status, String label) {
     return acme(name, label).replace("\"Stopped\"", "\"" + status + "\"");
   }
 
-  /** A box's pty lane over {@code box}, as {@code role} with {@code handle} its person. */
-  private HostLanes.Pty lane(ScriptedShellExecutor box, SyncConfig config) {
+  /** A box's pty lane over {@code box}, with {@code boxHandle} its operator. */
+  private HostLanes.Pty lane(ScriptedShellExecutor box, String boxHandle) {
     return new HostLanes.Pty(
         db,
-        TestAuth.roles(db, config),
-        null,
+        TestAuth.roles(db, boxHandle),
         new BoxInstances(box),
         TestWorkspaces.over(box),
         project -> Optional.of(TestDefinitions.named(project)),
@@ -414,7 +323,7 @@ class HostPtyTest {
             .onOk("incus query /1.0/instances/acme-try", running)
             .onOk("incus query /1.0/instances/acme-idle", idle)
             .onFail("incus query /1.0/instances/acme-gone", "Error: Instance not found");
-    var lane = lane(box, new SyncConfig("main", null, "root", "box"));
+    var lane = lane(box, "root");
     var ada = new PtyIdentity.Person(new Actor("ada", Role.MEMBER, Actor.Lane.API));
     var bob = new PtyIdentity.Person(new Actor("bob", Role.MEMBER, Actor.Lane.API));
     var root = new PtyIdentity.Person(new Actor("root", Role.ADMIN, Actor.Lane.API));
@@ -480,7 +389,7 @@ class HostPtyTest {
           new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
               .onOk("incus storage list --format json", TestWorkspaces.POOL)
               .onOk("incus query /1.0/instances/acme-try", acme("try", "Running", label));
-      var lane = lane(box, new SyncConfig("main", null, "root", "box"));
+      var lane = lane(box, "root");
       try {
         lane.admitFiles("acme", "try", ada);
         refusals.add("read");
@@ -496,57 +405,6 @@ class HostPtyTest {
             "Workspace 'try' belongs to 'bob', not you.",
             "Workspace 'try' has no owner, so no one may enter it."),
         refusals);
-  }
-
-  /**
-   * N1 for files: on a node, its own person reads the files of a workspace labelled for them by id
-   * or for no one, never of one labelled for another person of their handle or for a person gone
-   * from the node, each refused with its code in a files ticket's own words.
-   */
-  @Test
-  void onANodeAWorkspacesFilesAreReadOnlyWhereItsPersonMayEnter() throws IOException {
-    var old =
-        acme(
-            "old",
-            "Running",
-            ", \"user.sail.owner\": \"ada\", \"user.sail.owner_id\": \"fde_old\"");
-    var gone =
-        acme(
-            "gone",
-            "Running",
-            ", \"user.sail.owner\": \"zed\", \"user.sail.owner_id\": \"fde_zed\"");
-    var loose = acme("loose", "Running", "");
-    var box =
-        new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
-            .onOk("incus storage list --format json", TestWorkspaces.POOL)
-            .onOk("incus query /1.0/instances/acme-old", old)
-            .onOk("incus query /1.0/instances/acme-gone", gone)
-            .onOk("incus query /1.0/instances/acme-loose", loose);
-    var lane = lane(box, new SyncConfig(SyncConfig.ROLE_NODE, "sail@main", "ada", "ada-box"));
-    var ada = new PtyIdentity.Person(new Actor("ada", Role.MEMBER, Actor.Lane.API));
-    var bob = new PtyIdentity.Person(new Actor("bob", Role.MEMBER, Actor.Lane.API));
-
-    var reused = assertThrows(Remedied.Io.class, () -> lane.admitFiles("acme", "old", ada));
-    var goneOwner = assertThrows(Remedied.Io.class, () -> lane.admitFiles("acme", "gone", ada));
-    lane.admitFiles("acme", "loose", ada);
-    var bobsOld = assertThrows(Remedied.Io.class, () -> lane.admitFiles("acme", "old", bob));
-
-    assertEquals(
-        List.of(
-            "not_your_workspace",
-            "old is labelled for a person this box does not know as ada, so its files are not"
-                + " read or changed until the box's pass leaves it nobody's."),
-        List.of(reused.code(), reused.reason()));
-    assertEquals(
-        List.of(reused.code(), reused.reason()),
-        List.of(bobsOld.code(), bobsOld.reason()),
-        "another member is told what it is, never that it is ada's");
-    assertEquals(
-        List.of(
-            "owner_gone",
-            "gone is zed's workspace, and zed is no longer active here, so its files are not read"
-                + " or changed until the box's pass leaves it nobody's."),
-        List.of(goneOwner.code(), goneOwner.reason()));
   }
 
   /** A workspace Incus does not answer for, or whose start fails, opens nothing, saying why. */
@@ -590,8 +448,7 @@ class HostPtyTest {
     var lane =
         new HostLanes.Pty(
             db,
-            TestAuth.roles(db, new SyncConfig("main", null, "root", "box")),
-            null,
+            TestAuth.roles(db, "root"),
             new BoxInstances(interrupting),
             TestWorkspaces.over(interrupting),
             project -> Optional.of(TestDefinitions.named(project)),
@@ -645,8 +502,7 @@ class HostPtyTest {
     var lane =
         new HostLanes.Pty(
             db,
-            TestAuth.roles(db, new SyncConfig("main", null, "root", "box")),
-            null,
+            TestAuth.roles(db, "root"),
             new BoxInstances(box),
             TestWorkspaces.over(box),
             project -> Optional.of(TestDefinitions.named(project)),

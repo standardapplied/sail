@@ -289,7 +289,7 @@ class ThreadTurnsTest {
 
       var mid = http.send("GET", "/v1/threads/" + thread.id(), http.tokenFor("sam"), null);
       assertEquals(200, mid.statusCode(), mid.body());
-      assertTrue(mid.headers().firstValue(ChangeFeed.SEQ_HEADER).isPresent());
+      assertTrue(mid.headers().firstValue(MessagingViews.SEQ_HEADER).isPresent());
       var midBody = YamlUtil.parseMap(mid.body());
       var midTurn = (Map<String, Object>) midBody.get("turn");
       assertNotNull(midTurn);
@@ -301,7 +301,7 @@ class ThreadTurnsTest {
       var nextIndex = ((Number) midTurn.get("next_index")).intValue();
       assertEquals(1, nextIndex);
 
-      bench.chat.clock.advance(LiveMembers.DELTA_WINDOW);
+      bench.chat.clock.advance(Gathering.DELTA_WINDOW);
       bench.chat.says(TEXT_STARTS, TEXT, ENDS);
       bench.executor.quiesce();
 
@@ -827,7 +827,7 @@ class ThreadTurnsTest {
               http.tokenFor("sam"),
               null);
       assertEquals(200, res.statusCode(), res.body());
-      assertEquals(Optional.of(expectedSeq), res.headers().firstValue(ChangeFeed.SEQ_HEADER));
+      assertEquals(Optional.of(expectedSeq), res.headers().firstValue(MessagingViews.SEQ_HEADER));
       var body = YamlUtil.parseMap(res.body());
       var items = (List<Map<String, Object>>) body.get("items");
       assertEquals(

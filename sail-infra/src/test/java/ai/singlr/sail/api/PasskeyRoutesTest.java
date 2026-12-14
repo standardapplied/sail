@@ -14,7 +14,6 @@ import ai.singlr.sail.auth.PasskeyException;
 import ai.singlr.sail.auth.PasskeyService;
 import ai.singlr.sail.auth.Passkeys;
 import ai.singlr.sail.common.DateTimeUtils;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.identity.Acting;
@@ -128,18 +127,12 @@ class PasskeyRoutesTest {
             new PendingChallengeStore(db),
             Duration.ofDays(30));
     var operations =
-        TestControlPlane.on(
-            OperationsFactory.create(
-                db, NO_CONTAINERS, null, SyncScheduler.disabled(), SessionYield.NONE),
-            db,
-            tempDir,
-            new SyncConfig(null, null, null, "box"));
+        TestControlPlane.standalone(
+            OperationsFactory.create(db, NO_CONTAINERS, SessionYield.NONE), db, tempDir);
     var auth = TestAuth.sessions(db);
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext(
-        "/",
-        new ApiRouter(
-            operations, auth, new RateLimitGate(), new AgentLogStreamer(auth), Optional.empty()));
+        "/", new ApiRouter(operations, auth, new RateLimitGate(), Optional.empty()));
     server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
     server.start();
   }
@@ -659,6 +652,14 @@ class PasskeyRoutesTest {
     }
     shown.put("current", current);
     return shown;
+  }
+
+  @Test
+  void agentLaneIsRefusedKeepPasskeys() {
+    var ops = new PasskeyOperations(db);
+    var agent = new Actor("ada-agent", Role.MEMBER, Actor.Lane.AGENT);
+    var refused = assertThrows(ApiException.class, () -> Acting.by(agent, () -> ops.list(null)));
+    assertEquals(ErrorCode.AGENT_LANE_FORBIDDEN, refused.failure().errorCode());
   }
 
   private static Map<String, Object> refusal(

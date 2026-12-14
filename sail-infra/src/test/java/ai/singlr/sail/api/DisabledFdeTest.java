@@ -10,22 +10,14 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.common.DateTimeUtils;
-import ai.singlr.sail.config.SpecStatus;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.engine.CliOperator;
 import ai.singlr.sail.engine.HostAccess;
 import ai.singlr.sail.engine.ShellExec;
-import ai.singlr.sail.engine.SyncOperations;
-import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.ssh.SshGateway;
 import ai.singlr.sail.store.AuthSessionStore;
-import ai.singlr.sail.store.BoxCredentialStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.HeldProjects;
-import ai.singlr.sail.store.RunStore;
 import ai.singlr.sail.store.SchemaManager;
-import ai.singlr.sail.store.SpecStore;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.TokenStore;
 import java.io.IOException;
@@ -43,25 +35,25 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * A disabled FDE's credential is refused through every door: an API token, a passkey session, the
- * box credential on the socket of their node (main gives none), the host CLI, the SSH gateway and
- * the terminal. The sync session is {@code SyncServerCommandTest}'s.
+ * host CLI, the SSH gateway and the terminal.
  */
 class DisabledFdeTest {
 
-  private static final SyncConfig MAIN = new SyncConfig("main", null, "mady", "main-box");
-
-  private static final SyncConfig NODE = new SyncConfig("node", "sail@main", "mady", "node-box");
+  private static final String HANDLE = "mady";
 
   private static final ShellExec SHELL =
       new ShellExec() {
+        @Override
         public Result exec(List<String> command) {
           return new Result(0, "[]", "");
         }
 
+        @Override
         public Result exec(List<String> command, Path workDir, Duration timeout) {
           return exec(command);
         }
 
+        @Override
         public boolean isDryRun() {
           return false;
         }
@@ -70,12 +62,9 @@ class DisabledFdeTest {
   @TempDir Path tempDir;
   private Sqlite db;
   private SailOperations operations;
-  private SailOperations node;
   private SailApiServer server;
   private String token;
   private String session;
-  private String boxCredential;
-  private String runCredential;
 
   @BeforeEach
   void setUp() throws IOException {
@@ -85,43 +74,17 @@ class DisabledFdeTest {
     var mady = new FdeStore(db).add("mady", null, null, "admin");
     token = new TokenStore(db).create("mady", "admin", mady.id(), null).token();
     session = new AuthSessionStore(db).create(mady.id(), Duration.ofHours(1)).token();
-    boxCredential = new BoxCredentialStore(db).replace("mady");
-    runCredential = reserveRun("mady", "acme", "seed");
-    operations = box(MAIN);
-    node = box(NODE);
+    operations =
+        OperationsFactory.create(db, SHELL, SessionYield.NONE).useControlPlane(db, tempDir);
     server =
-        new SailApiServer(
-            "127.0.0.1",
-            0,
-            operations,
-            TestAuth.sessions(db, MAIN),
-            new EventBus(),
-            null,
-            null,
-            null);
+        new SailApiServer("127.0.0.1", 0, operations, TestAuth.sessions(db, HANDLE), null, null);
     server.start();
-  }
-
-  private SailOperations box(SyncConfig config) {
-    return OperationsFactory.create(db, SHELL, null, SyncScheduler.disabled(), SessionYield.NONE)
-        .useControlPlane(
-            db,
-            tempDir,
-            new SyncOperations(
-                db,
-                config.boxId(),
-                tempDir,
-                () -> config,
-                target -> {
-                  throw new IOException("main unavailable");
-                }));
   }
 
   @AfterEach
   void tearDown() {
     server.close();
     operations.close();
-    node.close();
     db.close();
   }
 
@@ -129,15 +92,9 @@ class DisabledFdeTest {
   void everyDoorAdmitsTheFdeWhileItIsActive() throws Exception {
     assertEquals(200, get(token).statusCode());
     assertEquals(200, get(session).statusCode());
-    assertEquals(200, socket().status());
-    assertEquals(
-        401,
-        socket("GET", "/v1/specs", boxCredential, "").status(),
-        "main's box credential acts for no one");
-    assertEquals(200, socket(runCredential).status());
-    assertEquals("mady", CliOperator.of(MAIN, new FdeStore(db)).handle());
+    assertEquals("mady", CliOperator.of(HANDLE, new FdeStore(db)).handle());
     assertInstanceOf(SshGateway.Authorized.class, gateway());
-    assertEquals("mady", new HostAccess(db, TestAuth.roles(db, MAIN)).identity(session).fde());
+    assertEquals("mady", new HostAccess(db, TestAuth.roles(db, HANDLE)).identity(session).fde());
   }
 
   @Test
@@ -146,66 +103,19 @@ class DisabledFdeTest {
 
     assertEquals(403, get(token).statusCode(), "an API token");
     assertEquals(403, get(session).statusCode(), "a passkey session");
-    assertEquals(401, socket().status(), "the box credential on the socket");
-    var run = socket(runCredential);
-    assertEquals(403, run.status(), "a run acting for the FDE");
-    assertTrue(run.body().toString().contains("'mady'"), run.body().toString());
-    var ownerless = socket(reserveRun(null, "gamma", "other"));
-    assertEquals(403, ownerless.status(), "a run acting for no FDE acts for the box's");
-    assertTrue(ownerless.body().toString().contains("this box's FDE"), ownerless.body().toString());
-    var cli = assertThrows(ApiException.class, () -> CliOperator.of(MAIN, new FdeStore(db)));
+    var cli = assertThrows(ApiException.class, () -> CliOperator.of(HANDLE, new FdeStore(db)));
     assertEquals(ErrorCode.CONFLICT, cli.failure().errorCode(), "the host CLI");
     assertInstanceOf(SshGateway.Rejected.class, gateway(), "the SSH gateway");
     var terminal =
         assertThrows(
             IOException.class,
-            () -> new HostAccess(db, TestAuth.roles(db, MAIN)).identity(session));
+            () -> new HostAccess(db, TestAuth.roles(db, HANDLE)).identity(session));
     assertTrue(terminal.getMessage().contains("disabled"), "the terminal");
-  }
-
-  @Test
-  void aRunActsWithTheRoleItsFdeHoldsNowCappedByItsLane() throws Exception {
-    new FdeStore(db).add("raj", null, null, "admin");
-    var credential = reserveRun("raj", "acme", "auth");
-    Acting.as(
-        "raj",
-        () ->
-            new SpecStore(db)
-                .create(
-                    new SpecStore.SpecRow(
-                        "auth",
-                        "acme",
-                        "Auth",
-                        SpecStatus.PENDING,
-                        "raj",
-                        null,
-                        null,
-                        null,
-                        null,
-                        0,
-                        "raj",
-                        null,
-                        null,
-                        "raj",
-                        List.of(),
-                        List.of())));
-
-    assertEquals(
-        200,
-        socket("PUT", "/v1/specs/auth", credential, "priority=3").status(),
-        "an admin's agent writes as a member");
-    new FdeStore(db).update("raj", null, null, "viewer");
-
-    assertEquals(200, socket(credential).status(), "a demoted FDE's agent still reads");
-    assertEquals(
-        403,
-        socket("PUT", "/v1/specs/auth", credential, "priority=4").status(),
-        "and writes no longer");
   }
 
   private HttpResponse<String> get(String credential) throws Exception {
     var request =
-        HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/v1/specs"))
+        HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/v1/projects"))
             .header("Authorization", "Bearer " + credential)
             .GET()
             .build();
@@ -214,45 +124,12 @@ class DisabledFdeTest {
     }
   }
 
-  private ApiResponse socket() {
-    return new SocketDoor(node).ask("GET", "/v1/specs", boxCredential, "");
-  }
-
-  private ApiResponse socket(String credential) {
-    return socket("GET", "/v1/specs", credential, "");
-  }
-
-  private ApiResponse socket(String method, String path, String credential, String form) {
-    return new SocketDoor(operations).ask(method, path, credential, form);
-  }
-
-  private String reserveRun(String owner, String project, String specId) {
-    var id = DateTimeUtils.newId().toString();
-    var reservation =
-        Acting.system(
-            () ->
-                new RunStore(db)
-                    .reserveDispatch(
-                        id,
-                        project,
-                        specId,
-                        owner,
-                        "build",
-                        List.of(),
-                        "claude-code",
-                        "feat/x",
-                        "do it",
-                        "/tmp/" + id + ".log",
-                        "sail-agent-" + id));
-    return ((RunStore.Reservation.Reserved) reservation).credential();
-  }
-
   private SshGateway.Decision gateway() {
     return SshGateway.authorize(
-        "sail spec list",
+        "sail git status",
         "mady",
         new FdeStore(db),
-        TestAuth.roles(db, MAIN),
+        TestAuth.roles(db, HANDLE),
         new AuthSessionStore(db));
   }
 }

@@ -49,7 +49,6 @@ class RuntimeCatalogTest {
               null,
               null,
               null,
-              null,
               null);
       var written = ProjectDefinitionJson.write(ProjectDefinitionJson.validated(def));
       assertEquals(def, ProjectDefinitionJson.read(written), name);

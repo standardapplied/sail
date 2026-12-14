@@ -74,7 +74,7 @@ class TurnWordsTest {
   void constructorValidatesIdsAndStaticFactoryWorks() {
     var threadId = Ids.newId().toString();
     var clock = new ManualClock(Instant.parse("2026-12-08T10:00:00Z"), Duration.ofMinutes(1));
-    RoomWakeReactor.Delay hold = d -> {};
+    Gathering.Delay hold = d -> {};
     assertThrows(
         IllegalArgumentException.class,
         () -> new TurnWords(log, hub, clock::instant, hold, "not-uuid", "claude-code", "t1"));
@@ -135,9 +135,9 @@ class TurnWordsTest {
 
     words.say("Hel");
     assertTrue(entered.await(5, TimeUnit.SECONDS));
-    clock.advance(LiveMembers.DELTA_WINDOW.minusMillis(10));
+    clock.advance(Gathering.DELTA_WINDOW.minusMillis(10));
     words.say("lo");
-    clock.advance(LiveMembers.DELTA_WINDOW);
+    clock.advance(Gathering.DELTA_WINDOW);
     words.say(" world");
     words.flush();
     release.countDown();

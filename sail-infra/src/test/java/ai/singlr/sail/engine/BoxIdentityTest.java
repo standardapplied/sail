@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.config.SyncConfig;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
@@ -19,34 +18,22 @@ import org.junit.jupiter.api.io.TempDir;
 class BoxIdentityTest {
 
   @Test
-  void aPersistedIdWinsAndAnUnpersistedRoleFallsBackToTheHostname(@TempDir Path dir)
-      throws Exception {
+  void aPersistedHandleIsReadAndAMissingHostConfigReturnsNull(@TempDir Path dir) throws Exception {
     var persisted = dir.resolve("persisted.yaml");
-    Files.writeString(persisted, "sync:\n  role: main\n  box_id: box-7\n");
-    assertEquals("box-7", BoxIdentity.config(persisted, "devbox").boxId());
+    Files.writeString(persisted, "handle: ada\n");
+    assertEquals("ada", BoxIdentity.handle(persisted));
 
-    var unpersisted = dir.resolve("unpersisted.yaml");
-    Files.writeString(unpersisted, "sync:\n  role: node\n  main: sail@maindevbox\n");
-    var config = BoxIdentity.config(unpersisted, "devbox");
-    assertEquals("devbox", config.boxId());
-    assertEquals("sail@maindevbox", config.main());
+    var legacy = dir.resolve("legacy.yaml");
+    Files.writeString(legacy, "sync:\n  handle: bob\n");
+    assertEquals("bob", BoxIdentity.handle(legacy));
+
+    assertNull(BoxIdentity.handle(dir.resolve("absent.yaml")));
   }
 
   @Test
-  void aMissingHostConfigIsAnUndeclaredBoxKnownByItsHostname(@TempDir Path dir) {
-    var config = BoxIdentity.config(dir.resolve("absent.yaml"), "devbox");
-    assertNull(config.role());
-    assertEquals("devbox", config.boxId());
-    assertEquals(SyncConfig.unset().withBoxId("devbox"), config);
-  }
-
-  @Test
-  void aHostConfigThatExistsButCannotBeReadFailsLoudInsteadOfFlippingIdentity(@TempDir Path dir)
-      throws Exception {
+  void aHostConfigThatExistsButCannotBeReadFailsLoud(@TempDir Path dir) throws Exception {
     var unreadable = Files.createDirectory(dir.resolve("host.yaml"));
-    var failure =
-        assertThrows(IllegalStateException.class, () -> BoxIdentity.config(unreadable, "devbox"));
+    var failure = assertThrows(IllegalStateException.class, () -> BoxIdentity.handle(unreadable));
     assertTrue(failure.getMessage().contains(unreadable.toString()), failure.getMessage());
-    assertTrue(failure.getMessage().contains("one id"), failure.getMessage());
   }
 }

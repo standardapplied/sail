@@ -20,7 +20,6 @@ import ai.singlr.sail.pty.PtyIdentity;
 import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.HeldProjects;
-import ai.singlr.sail.store.RoomStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
 import java.io.IOException;
@@ -50,42 +49,9 @@ class PtyHostAccessAdmissionTest {
             fdes.add("mallory", "Mallory", null, "member");
             fdes.add("root", "Root", null, "admin");
             fdes.add("peek", "Peek", null, "viewer");
-            new RoomStore(db)
-                .create(
-                    new RoomStore.RoomRow(
-                        "adas-room",
-                        "acme",
-                        "Ada's room",
-                        "ada",
-                        "on",
-                        null,
-                        "ada",
-                        null,
-                        null,
-                        "ada"));
-            Acting.as(
-                "ada",
-                () ->
-                    new RoomStore(db)
-                        .create(
-                            new RoomStore.RoomRow(
-                                "open-room",
-                                "acme",
-                                "Unassigned",
-                                null,
-                                "on",
-                                null,
-                                null,
-                                null,
-                                null,
-                                null)));
           }
           admission = new PtyHostAccess(() -> OperationsFactory.open(path));
         });
-  }
-
-  private String refusal(String room, String project, PtyIdentity.Person who) {
-    return assertThrows(IOException.class, () -> admission.room(room, project, who)).getMessage();
   }
 
   private static final String CHAT = "0192f0c0-0000-7000-8000-000000000001";
@@ -162,41 +128,6 @@ class PtyHostAccessAdmissionTest {
   }
 
   @Test
-  void theRoomsAssigneeAndAnAdminMayPinASessionThere() {
-    assertDoesNotThrow(
-        () ->
-            admission.room(
-                "adas-room",
-                "acme",
-                new PtyIdentity.Person(new Actor("ada", Role.MEMBER, Actor.Lane.API))));
-    assertDoesNotThrow(
-        () ->
-            admission.room(
-                "adas-room",
-                "acme",
-                new PtyIdentity.Person(new Actor("root", Role.ADMIN, Actor.Lane.API))));
-  }
-
-  @Test
-  void anotherMemberPinsButAViewerIsRefusedByTheRoomsPostRight() {
-    assertDoesNotThrow(
-        () ->
-            admission.room(
-                "adas-room",
-                "acme",
-                new PtyIdentity.Person(new Actor("mallory", Role.MEMBER, Actor.Lane.API))),
-        "every writer of the project may speak in its rooms");
-    assertEquals(
-        "Your credential is read-only and cannot post in rooms. Ask an admin for a member or admin"
-            + " credential.",
-        refusal(
-            "adas-room",
-            "acme",
-            new PtyIdentity.Person(new Actor("peek", Role.VIEWER, Actor.Lane.API))),
-        "the role the host resolved for the person decides");
-  }
-
-  @Test
   void aTerminalOpensInAProjectItsPersonHoldsOnThisBoxAndNoOther() {
     assertDoesNotThrow(
         () ->
@@ -204,8 +135,7 @@ class PtyHostAccessAdmissionTest {
                 "acme", new PtyIdentity.Person(new Actor("peek", Role.VIEWER, Actor.Lane.API))),
         "a viewer's terminal stays allowed");
     assertEquals(
-        "Project 'acme' is not in the catalog. Create it with 'sail project create acme', or sync"
-            + " it from main with 'sail sync'.",
+        "Project 'acme' is not in the catalog. Create it with 'sail project create acme'.",
         assertThrows(
                 IOException.class,
                 () ->
@@ -237,41 +167,5 @@ class PtyHostAccessAdmissionTest {
             + " channel's Environment, or ask its editor.",
         assertThrows(IOException.class, () -> admission.typing("acme", "-tmpl", root)).getMessage(),
         "and so does each sweep of one that runs");
-  }
-
-  @Test
-  void anUnassignedRoomIsPinnedByEveryWriterOfItsProject() {
-    assertDoesNotThrow(
-        () ->
-            admission.room(
-                "open-room",
-                "acme",
-                new PtyIdentity.Person(new Actor("ada", Role.MEMBER, Actor.Lane.API))));
-    assertDoesNotThrow(
-        () ->
-            admission.room(
-                "open-room",
-                "acme",
-                new PtyIdentity.Person(new Actor("mallory", Role.MEMBER, Actor.Lane.API))));
-  }
-
-  @Test
-  void aMissingRoomOrTheWrongProjectIsRefusedBeforeAnyRightIsConsulted() {
-    assertTrue(
-        refusal(
-                "ghost",
-                "acme",
-                new PtyIdentity.Person(new Actor("root", Role.ADMIN, Actor.Lane.API)))
-            .contains("not found"));
-    var elsewhere =
-        refusal(
-            "adas-room",
-            "beta",
-            new PtyIdentity.Person(new Actor("root", Role.ADMIN, Actor.Lane.API)));
-    assertTrue(elsewhere.contains("--project acme"), elsewhere);
-    var unprojected =
-        refusal(
-            "adas-room", "", new PtyIdentity.Person(new Actor("root", Role.ADMIN, Actor.Lane.API)));
-    assertTrue(unprojected.contains("--project acme"), unprojected);
   }
 }

@@ -166,7 +166,10 @@ final class MessagingViews {
     return at(result.created() ? ApiResponse.created(body) : ApiResponse.ok(body), result.seq());
   }
 
+  /** The stream sequence header stamped on messaging responses. */
+  static final String SEQ_HEADER = "Seq";
+
   static ApiResponse at(ApiResponse response, long seq) {
-    return response.withHeader(ChangeFeed.SEQ_HEADER, Long.toString(seq));
+    return response.withHeader(SEQ_HEADER, Long.toString(seq));
   }
 }

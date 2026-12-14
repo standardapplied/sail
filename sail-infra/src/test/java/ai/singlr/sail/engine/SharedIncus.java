@@ -89,6 +89,13 @@ final class SharedIncus implements ShellExec {
     if (joined.contains("cmp -s --")) {
       return new Result(stamped.contains(command.get(2)) ? 0 : 1, "", "");
     }
+    if (joined.contains(SshdKeepalive.DROP_IN.path())) {
+      writes.add("sshd " + command.get(2));
+      if (removes.getAndIncrement() == 0) {
+        afterFirstRemove.run();
+      }
+      return rest.exec(command, workDir, timeout);
+    }
     if (joined.contains(ContainerSailSetup.STAMP_PATH)) {
       stamped.add(command.get(2));
       stampWrites.incrementAndGet();

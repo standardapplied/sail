@@ -8,12 +8,10 @@ package ai.singlr.sail.store;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
-import ai.singlr.sail.sync.SyncTransportException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -51,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1022;
+  public static final int CURRENT_VERSION = 1023;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -621,16 +619,12 @@ public final class SchemaManager {
               last_attempt_at INTEGER,
               last_success_at INTEGER,
               consecutive_failures INTEGER NOT NULL DEFAULT 0 CHECK (consecutive_failures >= 0),
-              last_error_kind TEXT CHECK (last_error_kind IN (%s)),
+              last_error_kind TEXT CHECK (last_error_kind IN ('unreachable', 'refused', 'removed', 'protocol', 'store')),
               last_error TEXT,
               last_report TEXT,
               state TEXT NOT NULL CHECK (state IN ('in_sync', 'syncing', 'stale')),
               stale_since INTEGER
-          )"""
-              .formatted(
-                  SyncTransportException.KINDS.stream()
-                      .map(kind -> "'" + kind + "'")
-                      .collect(Collectors.joining(", "))),
+          )""",
           """
           CREATE TABLE change_heads (
               entity_type TEXT NOT NULL,
@@ -1070,7 +1064,49 @@ public final class SchemaManager {
                       id INTEGER PRIMARY KEY CHECK (id = 1),
                       project TEXT NOT NULL,
                       template_current TEXT
-                  ) WITHOUT ROWID""")));
+                  ) WITHOUT ROWID""")),
+          new Migration(
+              1023,
+              List.of(
+                  "DROP TRIGGER IF EXISTS specs_born",
+                  "DROP TRIGGER IF EXISTS specs_moved",
+                  "DROP TRIGGER IF EXISTS runs_counted",
+                  "DROP TRIGGER IF EXISTS runs_recounted_from",
+                  "DROP TRIGGER IF EXISTS runs_recounted_into",
+                  "DROP TABLE IF EXISTS run_delivered_messages",
+                  "DROP TABLE IF EXISTS room_guard",
+                  "DROP TABLE IF EXISTS run_principals",
+                  "DROP TABLE IF EXISTS run_credentials",
+                  "DROP TABLE IF EXISTS runs",
+                  "DROP TABLE IF EXISTS review_findings",
+                  "DROP TABLE IF EXISTS review_stages",
+                  "DROP TABLE IF EXISTS reviews",
+                  "DROP TABLE IF EXISTS room_messages",
+                  "DROP TABLE IF EXISTS rooms",
+                  "DROP TABLE IF EXISTS spec_dependencies",
+                  "DROP TABLE IF EXISTS spec_repos",
+                  "DROP TABLE IF EXISTS spec_content",
+                  "DROP TABLE IF EXISTS slack_threads",
+                  "DROP TABLE IF EXISTS specs",
+                  "DROP TABLE IF EXISTS container_leases",
+                  "DROP TABLE IF EXISTS session_usage",
+                  "DROP TABLE IF EXISTS uncounted_runs",
+                  "DROP TABLE IF EXISTS attention",
+                  "DROP TABLE IF EXISTS events",
+                  "DROP TABLE IF EXISTS change_log",
+                  "DROP TABLE IF EXISTS change_heads",
+                  "DROP TABLE IF EXISTS sync_conflicts",
+                  "DROP TABLE IF EXISTS sync_health",
+                  "DROP TABLE IF EXISTS sync_state",
+                  "DROP TABLE IF EXISTS sync_offers",
+                  "DROP TABLE IF EXISTS sync_scope",
+                  "DROP TABLE IF EXISTS compacted_entries",
+                  "DROP TABLE IF EXISTS erase_requests",
+                  "DROP TABLE IF EXISTS fde_boxes",
+                  "DROP TABLE IF EXISTS main_limits",
+                  "DROP TABLE IF EXISTS fde_pairings",
+                  "DROP TABLE IF EXISTS box_credential",
+                  "DELETE FROM chat_sessions WHERE thread_id IS NULL")));
 
   private final Sqlite db;
 
@@ -1079,29 +1115,18 @@ public final class SchemaManager {
   }
 
   /**
-   * The indexes the change feed reads through, created at every start when missing, so a database
-   * made before them gains them with no change of schema version: a scoped reader's heads, one
-   * project's range at a time in seq order ({@link ChangeLog#changesAfter}).
-   */
-  static final List<String> FEED_INDEXES =
-      List.of(
-          "CREATE INDEX IF NOT EXISTS idx_change_heads_project"
-              + " ON change_heads(entity_type, project, seq)");
-
-  /**
    * Creates the schema on a fresh database and stamps it, atomically; walks a database a release
-   * since the baseline made to this one, atomically ({@link #MIGRATIONS}); on one this release
-   * made, adds only the feed's indexes it lacks ({@link #FEED_INDEXES}). Any other database is
-   * refused naming what to do: an older one was made by a release before v1 and is replaced, as is
-   * one holding tables but no version, and a newer one needs a newer binary. Before a database file
-   * is walked, a copy of it is taken beside it ({@link DatabaseCopy}), and a walk whose copy cannot
-   * be taken is refused: answers that copy, none when nothing was walked.
+   * since the floor made to this one, atomically ({@link #MIGRATIONS}). Any other database is
+   * refused naming what to do: an older one was made by a release before the floor, as is one
+   * holding tables but no version, and a newer one needs a newer binary. Before a database file is
+   * walked, a copy of it is taken beside it ({@link DatabaseCopy}), and before migration {@code
+   * 1023} drops the retired tables any rows they hold are archived ({@link LegacyArchive}); a walk
+   * whose copy or archive fails is refused. Answers the backup copy, none when nothing was walked.
    */
   public Optional<Path> migrate() {
     db.execute(SCHEMA_VERSION_TABLE);
     var before = currentVersion();
     if (before == CURRENT_VERSION) {
-      FEED_INDEXES.forEach(db::execute);
       return Optional.empty();
     }
     if (before != 0 && before < FLOOR_VERSION) {
@@ -1111,6 +1136,9 @@ public final class SchemaManager {
         db.path() != null && before >= FLOOR_VERSION && before < CURRENT_VERSION
             ? Optional.of(DatabaseCopy.take(db, before))
             : Optional.<Path>empty();
+    if (db.path() != null && before >= FLOOR_VERSION && before < 1023) {
+      LegacyArchive.archive(db);
+    }
     db.transaction(
         () -> {
           var current = currentVersion();
@@ -1130,7 +1158,6 @@ public final class SchemaManager {
   private void createBaseline() {
     db.execute(SCHEMA_VERSION_TABLE);
     BASELINE.forEach(db::execute);
-    FEED_INDEXES.forEach(db::execute);
     MIGRATIONS.forEach(migration -> migration.statements().forEach(db::execute));
     stamp(CURRENT_VERSION);
   }
@@ -1140,7 +1167,6 @@ public final class SchemaManager {
    * a release before made ends as a fresh one of this release is made.
    */
   private void walkFrom(int version) {
-    FEED_INDEXES.forEach(db::execute);
     for (var migration : MIGRATIONS) {
       if (migration.version() > version) {
         migration.statements().forEach(db::execute);

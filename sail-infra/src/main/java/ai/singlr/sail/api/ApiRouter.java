@@ -9,36 +9,30 @@ import ai.singlr.sail.SailVersion;
 import ai.singlr.sail.access.Action;
 import ai.singlr.sail.access.Whoami;
 import ai.singlr.sail.api.RouteTable.Served;
-import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.engine.FilePicker;
 import ai.singlr.sail.engine.NameValidator;
 import ai.singlr.sail.engine.TemplateBuildService;
 import ai.singlr.sail.engine.Workspaces;
 import ai.singlr.sail.identity.Actor;
-import ai.singlr.sail.store.SpecStore;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import java.io.IOException;
 import java.net.URI;
-import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
  * The web API's routes, each declaring its {@link Gate} (A3), dispatched as every router dispatches
  * ({@link RouteTable#serve}): the first route whose pattern matches a request's path answers it, by
  * the route of that pattern that serves the request's method, or {@code 405} when none does; a path
- * no pattern matches is {@code 404}. A path is matched with its blank segments dropped, and a run's
- * log stream as sent. A route served before any credential is asked ({@link Gate.Unauthenticated})
- * answers first; every other request is authenticated and rate-limited, its path's project, spec or
- * room name checked, and then answered as its caller, the actor {@link ApiAuth} stamped, once the
- * router has applied the route's gate.
+ * no pattern matches is {@code 404}. A route served before any credential is asked ({@link
+ * Gate.Unauthenticated}) answers first; every other request is authenticated and rate-limited, its
+ * path's project name checked, and then answered as its caller, the actor {@link ApiAuth} stamped,
+ * once the router has applied the route's gate.
  */
 public final class ApiRouter implements HttpHandler, RouteTable {
 
@@ -52,44 +46,25 @@ public final class ApiRouter implements HttpHandler, RouteTable {
   private static final String PREFERENCES = "/v1/me/preferences";
   private static final String COMMIT_EMAIL = PROJECT + "/commit-email";
 
-  private static final String SPEC = "spec";
-  private static final String ROOM = "room";
-  private static final String SINCE = "since";
-  private static final String LIMIT = "limit";
-  private static final String TAIL = "tail";
-  private static final String CONFLICTS = "/v1/conflicts/";
-  private static final String RESOLVE = "/resolve";
-  private static final int DEFAULT_MESSAGES = 50;
-  private static final int MAX_MESSAGES = 100;
-  private static final int DEFAULT_TAIL = 200;
-  private static final int MIN_TAIL = 1;
-  private static final int MAX_TAIL = 5000;
-  private static final int DEFAULT_RECENT = 100;
-  private static final int MAX_SPEC_EVENTS = 1000;
-
   private final Operations operations;
   private final ApiAuth auth;
   private final RateLimitGate rateLimits;
-  private final AgentLogStreamer agentStreamer;
   private final Optional<TerminalTickets> terminal;
   private final List<Route<Handler>> routes;
 
   /**
-   * A router answering as the box {@code operations} stands for ({@link Operations#boxFde}): the
-   * box the box gate decides on, and the box dispatch, the room seats and a run's provenance are
-   * local to. {@code terminal} issues terminal tickets; with none, the ticket route answers as a
-   * path no route serves.
+   * A router answering as the box {@code operations} stands for ({@link Operations#boxFde}). {@code
+   * terminal} issues terminal tickets; with none, the ticket route answers as a path no route
+   * serves.
    */
   public ApiRouter(
       Operations operations,
       ApiAuth auth,
       RateLimitGate rateLimits,
-      AgentLogStreamer agentStreamer,
       Optional<TerminalTickets> terminal) {
     this.operations = operations;
     this.auth = auth;
     this.rateLimits = rateLimits;
-    this.agentStreamer = Objects.requireNonNull(agentStreamer, "agentStreamer");
     this.terminal = Objects.requireNonNull(terminal, "terminal");
     this.routes = table();
   }
@@ -111,7 +86,7 @@ public final class ApiRouter implements HttpHandler, RouteTable {
     }
 
     Map<String, String> query() {
-      return QueryParameters.from(uri).values();
+      return ApiExchange.query(uri);
     }
 
     Map<String, Object> body() throws IOException {
@@ -147,67 +122,6 @@ public final class ApiRouter implements HttpHandler, RouteTable {
         route(Route.ANY, "/v1/fdes", unserved, ApiRouter::absent),
         route(GET, "/v1/agents", reads, call -> ApiResponse.from(operations.agents())),
         route(Route.ANY, "/v1/agents", unserved, ApiRouter::absent),
-        route(GET, "/v1/sync", box, this::syncStatus),
-        route(POST, "/v1/sync", box, this::sync),
-        route(GET, "/v1/conflicts", reads, this::conflicts),
-        route(GET, "/v1/conflicts/{id...}", reads, this::conflict),
-        route(POST, "/v1/conflicts/{id...}", Gate.decides(Action.CHANGE), this::resolveConflict),
-        route(GET, "/v1/events", reads, this::specEvents),
-        route(
-            POST,
-            "/v1/events",
-            journal,
-            call -> ApiResponse.from(operations.publishEvent(JsonBody.readEvent(call.exchange())))),
-        route(GET, "/v1/changes", reads, this::changes),
-        route(POST, "/v1/changes:wake", Gate.WAKES, this::wakeChanges),
-        route(GET, "/v1/events/stats", box, this::eventBusStats),
-        route(POST, "/v1/specs:prune", Gate.decides(Action.PRUNE), this::prune),
-        route(GET, "/v1/specs:measures", reads, this::listMeasures),
-        route(GET, "/v1/specs", reads, this::globalSpecs),
-        route(POST, "/v1/specs", journal, this::createGlobalSpec),
-        route(GET, "/v1/specs/board", reads, this::globalBoard),
-        route(GET, "/v1/specs/{spec}", reads, call -> positioned(() -> globalSpec(call))),
-        route(PUT, "/v1/specs/{spec}", journal, this::updateGlobalSpec),
-        route(DELETE, "/v1/specs/{spec}", journal, this::deleteGlobalSpec),
-        route(GET, "/v1/specs/{spec}/content", reads, this::globalSpecContent),
-        route(PUT, "/v1/specs/{spec}/content", journal, this::setGlobalSpecContent),
-        route(GET, "/v1/specs/{spec}/reviews", reads, this::reviewsForSpec),
-        route(GET, "/v1/specs/{spec}/history", reads, this::globalSpecHistory),
-        route(
-            GET,
-            "/v1/specs/{spec}/measures",
-            Gate.decides(Action.READ_MEASURES),
-            call -> ApiResponse.from(operations.specMeasures(call.param(SPEC)))),
-        route(POST, "/v1/specs/{spec}/restore", journal, this::restoreGlobalSpec),
-        route(POST, "/v1/specs/{spec}/followup", journal, this::createFollowupSpec),
-        route(Route.ANY, "/v1/specs/{spec}/{sub}", unserved, ApiRouter::absent),
-        route(GET, "/v1/rooms", reads, this::rooms),
-        route(POST, "/v1/rooms", journal, this::createRoom),
-        route(
-            GET,
-            "/v1/rooms/{room}",
-            reads,
-            call -> positioned(() -> ApiResponse.from(operations.room(call.param(ROOM))))),
-        route(
-            DELETE,
-            "/v1/rooms/{room}",
-            journal,
-            call -> ApiResponse.from(operations.deleteRoom(call.param(ROOM)))),
-        route(
-            GET,
-            "/v1/rooms/{room}/members",
-            reads,
-            call -> ApiResponse.from(operations.roomMembers(call.param(ROOM)))),
-        route(POST, "/v1/rooms/{room}/members", Gate.decides(Action.DISPATCH), this::addRoomMember),
-        route(
-            DELETE,
-            "/v1/rooms/{room}/members",
-            Gate.decides(Action.DISPATCH),
-            this::removeRoomMember),
-        route(Route.ANY, "/v1/rooms/{room}/invite", unserved, ApiRouter::retiredInvite),
-        route(GET, "/v1/rooms/{room}/messages", reads, this::roomMessages),
-        route(POST, "/v1/rooms/{room}/messages", journal, this::postRoomMessage),
-        route(Route.ANY, "/v1/rooms/{room}/{sub}", unserved, ApiRouter::absent),
         route(GET, "/v1/logins", keepLogins, this::logins),
         route(POST, "/v1/logins/{harness}/{name}:use", keepLogins, this::useLogin),
         route(PUT, "/v1/logins/{harness}/{name}", keepLogins, this::storeLogin),
@@ -242,11 +156,6 @@ public final class ApiRouter implements HttpHandler, RouteTable {
             call -> ApiResponse.ok(operations.preferences().keep(call.body()))),
         route(Route.ANY, PREFERENCES, unserved, ApiRouter::absent),
         route(Route.ANY, "/v1/me/{rest...}", unserved, ApiRouter::absent),
-        route(POST, "/v1/attention", Gate.ATTENDS, this::attend),
-        route(Route.ANY, "/v1/attention", unserved, ApiRouter::absent),
-        route(GET, "/v1/reviews/{review}", reads, this::reviewDetail),
-        route(POST, "/v1/reviews/{review}/approve", journal, this::approveReview),
-        route(POST, "/v1/reviews/{review}/dismiss/{finding}", journal, this::dismissFinding),
         route(POST, "/v1/terminal/tickets", Gate.TERMINAL, this::terminalTicket),
         route(Route.ANY, "/v1/terminal/tickets", unserved, ApiRouter::absent),
         route(GET, SESSION + "/chat", useWorkspace, this::readChat),
@@ -257,41 +166,9 @@ public final class ApiRouter implements HttpHandler, RouteTable {
         route(PUT, SESSION + "/chat/mode", useWorkspace, this::setChatMode),
         route(PUT, SESSION + "/chat/model", useWorkspace, this::setChatModel),
         route(Route.ANY, "/v1/sessions/{rest...}", unserved, ApiRouter::absent),
-        route(GET, "/v1/runs", reads, this::runs),
-        route(
-            GET,
-            "/v1/runs/{run}",
-            reads,
-            call -> ApiResponse.from(operations.run(call.param("run")))),
-        route(GET, "/v1/runs/{run}/log", Gate.decides(Action.OPERATE_RUN), this::runLog),
-        route(POST, "/v1/runs/{run}/stop", Gate.decides(Action.OPERATE_RUN), this::stopRun),
-        route(GET, "/v1/runs/{run}/stream", Gate.decides(Action.OPERATE_RUN), this::streamRunLog),
-        route(Route.ANY, "/v1/runs/{run}/stream", unserved, ApiRouter::refuseStreamMethod),
         route(GET, "/v1/projects", reads, call -> ApiResponse.from(operations.projects())),
         route(POST, "/v1/projects", journal, this::createProject),
         route(GET, PROJECT, reads, call -> ApiResponse.from(operations.project(call.project()))),
-        route(
-            GET,
-            PROJECT + "/specs",
-            reads,
-            call -> positioned(() -> ApiResponse.from(operations.specs(call.project())))),
-        route(GET, PROJECT + "/specs/{id}", reads, this::projectSpec),
-        route(Route.ANY, PROJECT + "/specs/{id}/{rest...}", unserved, ApiRouter::malformed),
-        route(POST, PROJECT + "/dispatch", Gate.decides(Action.DISPATCH), this::dispatch),
-        route(Route.ANY, PROJECT + "/dispatch/{rest...}", unserved, ApiRouter::malformed),
-        route(GET, PROJECT + "/agent", reads, this::agentStatus),
-        route(POST, PROJECT + "/agent/report", reads, this::agentReport),
-        route(Route.ANY, PROJECT + "/agent/{sub}/{rest...}", unserved, ApiRouter::malformed),
-        route(
-            GET,
-            PROJECT + "/connect",
-            reads,
-            call -> ApiResponse.from(operations.connect(call.project()))),
-        route(
-            GET,
-            PROJECT + "/snapshots",
-            reads,
-            call -> ApiResponse.from(operations.snapshots(call.project()))),
         route(
             GET,
             PROJECT + "/workspaces",
@@ -360,16 +237,6 @@ public final class ApiRouter implements HttpHandler, RouteTable {
                         call.project(),
                         call.param("workspace"),
                         "true".equals(call.query().get("force"))))),
-        route(
-            DELETE,
-            PROJECT + "/snapshots/{label}",
-            Gate.decides(Action.RESTORE),
-            this::deleteSnapshot),
-        route(
-            POST,
-            PROJECT + "/snapshots/{label}/restore",
-            Gate.decides(Action.RESTORE),
-            this::restoreSnapshot),
         route(GET, PROJECT + "/files", reads, this::listFiles),
         route(GET, PROJECT + "/files/{path...}", reads, this::readFile),
         route(PUT, PROJECT + "/files/{path...}", journal, this::putFile),
@@ -378,17 +245,6 @@ public final class ApiRouter implements HttpHandler, RouteTable {
         route(Route.ANY, PROJECT + "/files/{path...}", unserved, this::unservedFile),
         route(POST, PROJECT + "/skills", box, this::shareSkill),
         route(DELETE, PROJECT + "/skills/{name}", Gate.decides(Action.SHARE), this::unshareSkill),
-        route(POST, PROJECT + "/serve", Gate.decides(Action.SERVE), this::serve),
-        route(
-            DELETE,
-            PROJECT + "/serve",
-            Gate.decides(Action.SERVE),
-            call -> ApiResponse.ok(operations.stack().stop(call.project()))),
-        route(
-            GET,
-            PROJECT + "/ports",
-            reads,
-            call -> ApiResponse.ok(operations.stack().ports(call.project()))),
         route(
             GET,
             PROJECT + "/definition",
@@ -421,11 +277,7 @@ public final class ApiRouter implements HttpHandler, RouteTable {
 
   @Override
   public void handle(HttpExchange exchange) throws IOException {
-    ApiExchange.handle(
-        exchange,
-        () ->
-            ScopedValue.where(SyncControl.NO_SYNC, noSyncRequested(exchange))
-                .call(() -> route(exchange)));
+    ApiExchange.handle(exchange, () -> route(exchange));
   }
 
   /**
@@ -463,84 +315,23 @@ public final class ApiRouter implements HttpHandler, RouteTable {
   }
 
   /**
-   * Refuses a project, spec or room name the path addresses that is not one, before anything is
-   * asked of it: its method, or what lies below it.
+   * Refuses a project name the path addresses that is not one, before anything is asked of it: its
+   * method, or what lies below it.
    */
   private static void requireValidNames(Map<String, String> params) {
     Optional.ofNullable(params.get("project")).ifPresent(NameValidator::requireValidProjectName);
-    Optional.ofNullable(params.get(SPEC)).ifPresent(NameValidator::requireValidSpecId);
-    Optional.ofNullable(params.get(ROOM)).ifPresent(NameValidator::requireValidSpecId);
   }
 
-  /**
-   * {@code uri}'s path as the table matches it: with no blank segment and no trailing slash, except
-   * that a run's log stream is matched as sent, whatever its run segment holds, and a path only its
-   * blank segments make a stream is matched as sent too, which no route serves.
-   */
+  /** {@code uri}'s path as the table matches it: with no blank segment and no trailing slash. */
   static String canonical(URI uri) {
     var path = Objects.requireNonNullElse(uri.getPath(), "");
-    if (AgentLogStreamer.isStreamPath(path)) {
-      return path.replaceAll("/+$", "");
-    }
-    var collapsed =
-        Arrays.stream(path.split("/"))
-            .filter(segment -> !segment.isBlank())
-            .collect(Collectors.joining("/", "/", ""));
-    return AgentLogStreamer.isStreamPath(collapsed) ? path : collapsed;
+    return Arrays.stream(path.split("/"))
+        .filter(segment -> !segment.isBlank())
+        .collect(Collectors.joining("/", "/", ""));
   }
 
   private ApiResponse health(Call call) {
     return ApiResponse.from(operations.health());
-  }
-
-  private ApiResponse syncStatus(Call call) {
-    return ApiResponse.ok(SyncViews.status(operations.syncStatus()));
-  }
-
-  private ApiResponse sync(Call call) throws Exception {
-    var main = text(call.body(), "main");
-    return ApiResponse.ok(SyncViews.round(operations.sync(new SyncRequest(main))));
-  }
-
-  private ApiResponse conflicts(Call call) {
-    return ApiResponse.ok(SyncViews.conflicts(operations.conflicts()));
-  }
-
-  /**
-   * A parked conflict, by the id its URL names as sent: a file conflict's id is the file's path,
-   * whitespace segments and all.
-   */
-  private ApiResponse conflict(Call call) {
-    var query = call.query();
-    var type = query.get("type");
-    var id = call.uri().getPath().substring(CONFLICTS.length());
-    if (Boolean.parseBoolean(query.get("template"))) {
-      return ApiResponse.ok(Map.of("template", operations.conflictMergeTemplate(type, id)));
-    }
-    var conflict = operations.conflict(type, id);
-    if (conflict == null) {
-      throw notFound();
-    }
-    return ApiResponse.ok(SyncViews.conflict(conflict));
-  }
-
-  /** {@code POST /v1/conflicts/{id}/resolve}; a POST to a conflict that names no resolve is 405. */
-  private ApiResponse resolveConflict(Call call) throws IOException {
-    var path = call.uri().getPath();
-    if (!path.endsWith(RESOLVE) || !call.param("id").contains("/")) {
-      throw methodNotAllowed();
-    }
-    var id = path.substring(CONFLICTS.length(), path.length() - RESOLVE.length());
-    var body = call.body();
-    var strategy = text(body, "strategy");
-    if (strategy == null) {
-      throw new IllegalArgumentException("resolution strategy is required");
-    }
-    var resolution =
-        new Resolution(
-            Resolution.Strategy.valueOf(strategy.toUpperCase(Locale.ROOT)), text(body, "merged"));
-    return ApiResponse.ok(
-        SyncViews.conflict(operations.resolveConflict(call.query().get("type"), id, resolution)));
   }
 
   private ApiResponse listFiles(Call call) {
@@ -645,21 +436,6 @@ public final class ApiRouter implements HttpHandler, RouteTable {
   }
 
   /**
-   * {@code DELETE /v1/projects/{p}/snapshots/{label}} and {@code POST
-   * .../snapshots/{label}/restore} are accepted asynchronously (202); their completion arrives as
-   * {@code snapshot_deleted} / {@code snapshot_restored} events on the stream, so no client ever
-   * holds a request open for a mutation that can outlive its timeout.
-   */
-  private ApiResponse deleteSnapshot(Call call) {
-    return ApiResponse.fromAccepted(operations.deleteSnapshot(call.project(), call.param("label")));
-  }
-
-  private ApiResponse restoreSnapshot(Call call) {
-    return ApiResponse.fromAccepted(
-        operations.restoreSnapshot(call.project(), call.param("label"), operations.boxFde()));
-  }
-
-  /**
    * {@code PUT /v1/projects/{p}/definition/{section}} with {@code {"value": ...}} writes one
    * section, only over the one its {@code If-Match} tag names when it names one.
    */
@@ -680,10 +456,7 @@ public final class ApiRouter implements HttpHandler, RouteTable {
 
   /**
    * Shares the folder {@code folder}, a path inside the project's container, as skill {@code name}
-   * (the folder's own name when absent): the door a person outside the container shares one by. It
-   * reads a container on this box, so it is operating the box (its own person or an admin, the
-   * route's gate) as well as sharing in the project, which the operation decides; both before the
-   * folder is read. Removing a skill reads no container, and is Share alone.
+   * (the folder's own name when absent).
    */
   private ApiResponse shareSkill(Call call) throws Exception {
     var body = call.body();
@@ -701,58 +474,6 @@ public final class ApiRouter implements HttpHandler, RouteTable {
     var name = call.param("name");
     return ApiResponse.ok(
         Map.of("name", name, "files", operations.skills().remove(call.project(), name)));
-  }
-
-  /**
-   * {@code POST} brings the project's stack up and answers when every declared port listens or its
-   * process exits, or {@code timeout} seconds (default 60) have passed.
-   */
-  private ApiResponse serve(Call call) throws Exception {
-    var project = call.project();
-    var timeout = call.query().getOrDefault("timeout", "60");
-    return ApiResponse.ok(operations.stack().serve(project, Duration.ofSeconds(seconds(timeout))));
-  }
-
-  /** {@code value} as whole seconds, refused with the field named when it is not one. */
-  static long seconds(String value) {
-    try {
-      return Long.parseLong(value.strip());
-    } catch (NumberFormatException notSeconds) {
-      throw new IllegalArgumentException("timeout must be whole seconds, got: " + value);
-    }
-  }
-
-  private ApiResponse projectSpec(Call call) {
-    var id = call.param("id");
-    NameValidator.requireValidSpecId(id);
-    return positioned(() -> ApiResponse.from(operations.spec(call.project(), id)));
-  }
-
-  /**
-   * What {@code read} answers, with the {@link ChangeFeed#SEQ_HEADER} it was read at: reading the
-   * feed from it then misses nothing the answer does not hold.
-   */
-  private ApiResponse positioned(Supplier<ApiResponse> read) {
-    var positioned = operations.changes().at(read);
-    return positioned.value().withHeader(ChangeFeed.SEQ_HEADER, positioned.position());
-  }
-
-  private ApiResponse changes(Call call) {
-    return ChangeFeed.answer(operations.changes(), call.query());
-  }
-
-  /**
-   * Wakes every stream waiting on the change feed: how a process that wrote the box's database
-   * tells the server, whose streams see only its own commits. It carries nothing back.
-   */
-  private ApiResponse wakeChanges(Call call) {
-    operations.changes().wake();
-    return ApiResponse.ok(Map.of("woken", true));
-  }
-
-  /** A path below a resource that has none, which names no method that could serve it. */
-  private static ApiResponse malformed(Call call) {
-    throw methodNotAllowed();
   }
 
   /** A path the web API has never served, whatever its method. */
@@ -803,17 +524,7 @@ public final class ApiRouter implements HttpHandler, RouteTable {
     return ApiResponse.created(offered().issue(ApiAuth.credentialOf(call.exchange()), call.body()));
   }
 
-  /**
-   * The caller's sessions in a workspace, which an app reattaches to: the terminals the terminal
-   * host would let the caller's own credential attach to, so a member lists nothing of another
-   * person's, and the caller's own chats, an admin's too, in one list. The workspace is looked up
-   * first as its list reads it, so a project the caller may not read, or a workspace this runner
-   * does not hold, is not found; and a terminal made before the workspace's own instance was, in an
-   * earlier one of its name, is not listed. On a box that offers no terminal over the network the
-   * listing is the caller's chats alone; with a terminal door, its host's refusal, an unreachable
-   * host's too, refuses the whole answer, since a list without its live terminals would say they
-   * are gone.
-   */
+  /** The caller's sessions in a workspace, which an app reattaches to. */
   private ApiResponse sessions(Call call) {
     var project = call.project();
     var name = call.param("workspace");
@@ -840,9 +551,7 @@ public final class ApiRouter implements HttpHandler, RouteTable {
 
   /**
    * {@code POST …/workspaces/{w}/chats} with {@code {"harness", "mode", "inside"}} and, where the
-   * person chose one for the harness before, {@code "model"}: a chat of the caller's in their
-   * workspace, started as a pty agent is; a harness with no chat is sent to a terminal only where
-   * this runner has its door.
+   * person chose one for the harness before, {@code "model"}.
    */
   private ApiResponse openChat(Call call) throws IOException {
     var body = call.body();
@@ -874,9 +583,7 @@ public final class ApiRouter implements HttpHandler, RouteTable {
   }
 
   /**
-   * {@code POST /v1/sessions/{id}/chat/messages} with {@code {"text", "client_id", "attachments"}}:
-   * the id the client made for the message, optional, a send again under it answered as the first;
-   * and the paths of what it uploaded to the chat's drops folder, optional.
+   * {@code POST /v1/sessions/{id}/chat/messages} with {@code {"text", "client_id", "attachments"}}.
    */
   private ApiResponse sendChat(Call call) throws IOException {
     var body = call.body();
@@ -928,74 +635,8 @@ public final class ApiRouter implements HttpHandler, RouteTable {
     return terminal.orElseThrow(TerminalTickets::notOffered);
   }
 
-  private ApiResponse dispatch(Call call) throws IOException {
-    var project = call.project();
-    return ApiResponse.from(
-        operations.dispatch(
-            project, JsonBody.readDispatchRequest(call.exchange()), operations.boxFde()));
-  }
-
   private ApiResponse createProject(Call call) throws IOException {
     return ApiResponse.fromCreated(operations.createProject(call.body()));
-  }
-
-  private ApiResponse agentStatus(Call call) {
-    return ApiResponse.from(operations.agentStatus(call.project(), operations.boxFde()));
-  }
-
-  private ApiResponse agentReport(Call call) {
-    return ApiResponse.from(operations.agentReport(call.project(), operations.boxFde()));
-  }
-
-  private ApiResponse rooms(Call call) {
-    return positioned(() -> ApiResponse.from(operations.rooms(call.query().get("project"))));
-  }
-
-  private ApiResponse createRoom(Call call) throws IOException {
-    return ApiResponse.fromCreated(
-        operations.createRoom(RoomCreateRequest.fromMap(call.body()), operations.boxFde()));
-  }
-
-  private ApiResponse addRoomMember(Call call) throws IOException {
-    var roomId = call.param(ROOM);
-    return ApiResponse.from(
-        operations.addRoomMember(roomId, EngageRequest.fromMap(call.body()), operations.boxFde()));
-  }
-
-  private ApiResponse removeRoomMember(Call call) {
-    return ApiResponse.from(operations.removeRoomMember(call.param(ROOM), operations.boxFde()));
-  }
-
-  /**
-   * The retired one-shot invite door answers with a pointed 404, so an old client learns where the
-   * verb went.
-   */
-  private static ApiResponse retiredInvite(Call call) {
-    throw new ApiException(
-        ErrorCode.NOT_FOUND,
-        "Room invites are retired: each room verb maps to one primitive.",
-        "Add a member (POST /v1/rooms/{id}/members) to converse, or dispatch a spec to"
-            + " delegate work.");
-  }
-
-  private ApiResponse roomMessages(Call call) {
-    var roomId = call.param(ROOM);
-    var params = call.query();
-    var limit = clampedLimit(params.get(LIMIT), DEFAULT_MESSAGES, MAX_MESSAGES);
-    return positioned(
-        () ->
-            ApiResponse.from(
-                operations.roomMessages(roomId, params.get("before"), params.get("after"), limit)));
-  }
-
-  /** A post is the caller's: the message rule decides it as the journal records it. */
-  private ApiResponse postRoomMessage(Call call) throws IOException {
-    var roomId = call.param(ROOM);
-    return ApiResponse.fromCreated(
-        operations.postRoomMessage(
-            roomId,
-            SpecMessageRequest.fromMap(JsonBody.readMessageMap(call.exchange())),
-            ApiAuth.actorOf(call.exchange()).handle()));
   }
 
   private ApiResponse logins(Call call) {
@@ -1028,206 +669,8 @@ public final class ApiRouter implements HttpHandler, RouteTable {
   }
 
   /**
-   * A focus heartbeat: the body names the conversation, and only that; a person or a time it names
-   * is not read, since the server stamps both (M6).
-   */
-  private ApiResponse attend(Call call) throws IOException {
-    var conversation = JsonBody.readMap(call.exchange()).get("conversation");
-    if (!(conversation instanceof String named) || named.isBlank()) {
-      throw new ApiException(
-          ErrorCode.BAD_REQUEST,
-          "Name the conversation the view is focused on.",
-          "Send {\"conversation\": \"<room or spec id>\"}.");
-    }
-    return ApiResponse.from(operations.attend(named));
-  }
-
-  private ApiResponse globalSpecs(Call call) {
-    return positioned(() -> ApiResponse.from(operations.globalSpecs(specFilter(call))));
-  }
-
-  private ApiResponse listMeasures(Call call) {
-    var params = call.query();
-    return ApiResponse.from(
-        operations.listMeasures(
-            specFilter(call), params.get("done_since"), params.get("done_until")));
-  }
-
-  /** The specs a list request names, as {@code GET /v1/specs} and its measures read them. */
-  private SpecStore.SpecFilter specFilter(Call call) {
-    var params = call.query();
-    return new SpecStore.SpecFilter(
-        params.get("project"),
-        params.get("status"),
-        resolveAssignee(params.get("assignee"), caller(call.exchange())),
-        params.get("repo"),
-        params.get("q"));
-  }
-
-  private ApiResponse createGlobalSpec(Call call) throws IOException {
-    return ApiResponse.fromCreated(
-        operations.createGlobalSpec(SpecCreateRequest.fromMap(call.body())));
-  }
-
-  private ApiResponse globalBoard(Call call) {
-    return positioned(() -> ApiResponse.from(operations.globalBoard(call.query().get("project"))));
-  }
-
-  private ApiResponse updateGlobalSpec(Call call) throws IOException {
-    var specId = call.param(SPEC);
-    checkIfMatch(call.exchange(), specId);
-    return ApiResponse.from(
-        operations.updateGlobalSpec(specId, SpecUpdateRequest.fromMap(call.body())));
-  }
-
-  private ApiResponse deleteGlobalSpec(Call call) {
-    var specId = call.param(SPEC);
-    checkIfMatch(call.exchange(), specId);
-    return ApiResponse.from(operations.deleteGlobalSpec(specId));
-  }
-
-  private ApiResponse globalSpecContent(Call call) {
-    return ApiResponse.from(operations.globalSpecContent(call.param(SPEC)));
-  }
-
-  private ApiResponse setGlobalSpecContent(Call call) throws IOException {
-    var specId = call.param(SPEC);
-    checkIfMatch(call.exchange(), specId);
-    return ApiResponse.from(
-        operations.setGlobalSpecContent(specId, SpecContentRequest.fromMap(call.body())));
-  }
-
-  private ApiResponse reviewsForSpec(Call call) {
-    return ApiResponse.from(operations.reviewsForSpec(call.param(SPEC)));
-  }
-
-  private ApiResponse globalSpecHistory(Call call) {
-    return ApiResponse.from(operations.globalSpecHistory(call.param(SPEC)));
-  }
-
-  private ApiResponse restoreGlobalSpec(Call call) throws IOException {
-    var specId = call.param(SPEC);
-    return ApiResponse.from(
-        operations.restoreGlobalSpec(specId, SpecRestoreRequest.fromMap(call.body())));
-  }
-
-  private ApiResponse createFollowupSpec(Call call) throws IOException {
-    var specId = call.param(SPEC);
-    return ApiResponse.fromCreated(
-        operations.createFollowupSpec(specId, FollowupCreateRequest.fromMap(call.body())));
-  }
-
-  private ApiResponse prune(Call call) throws IOException {
-    return ApiResponse.from(operations.pruneSpecs(PruneRequest.fromMap(call.body())));
-  }
-
-  private ApiResponse reviewDetail(Call call) {
-    return ApiResponse.from(operations.reviewDetail(call.param("review")));
-  }
-
-  private ApiResponse approveReview(Call call) {
-    return ApiResponse.from(operations.approveReview(call.param("review")));
-  }
-
-  private ApiResponse dismissFinding(Call call) {
-    return ApiResponse.from(operations.dismissFinding(call.param("review"), call.param("finding")));
-  }
-
-  /**
-   * {@code GET /v1/events?spec=<id>[&since=<eventId>][&limit=]} is the spec-scoped history read:
-   * {@code spec} is required for this route shape (what changed box-wide is {@code /v1/changes}),
-   * {@code since} is the exclusive monotonic event-id cursor for gap-fill after an SSE reconnect,
-   * and {@code limit} is clamped rather than rejected.
-   */
-  private ApiResponse specEvents(Call call) {
-    var params = call.query();
-    var specId = params.get(SPEC);
-    if (Strings.isBlank(specId)) {
-      throw new ApiException(
-          ErrorCode.INVALID_REQUEST,
-          "spec query parameter is required.",
-          "Use GET /v1/events?spec=<id> for a spec's history, or GET /v1/changes?since=<seq>"
-              + " for what changed.");
-    }
-    NameValidator.requireValidSpecId(specId);
-    return ApiResponse.from(
-        operations.specEvents(
-            specId,
-            sinceOf(params.get(SINCE)),
-            clampedLimit(params.get(LIMIT), DEFAULT_RECENT, MAX_SPEC_EVENTS)));
-  }
-
-  private ApiResponse eventBusStats(Call call) {
-    return ApiResponse.from(operations.eventBusStats());
-  }
-
-  private static Long sinceOf(String value) {
-    if (Strings.isBlank(value)) {
-      return null;
-    }
-    try {
-      var since = Long.parseLong(value);
-      if (since < 0) {
-        throw new NumberFormatException();
-      }
-      return since;
-    } catch (NumberFormatException e) {
-      throw new ApiException(ErrorCode.INVALID_REQUEST, "since must be a non-negative integer.");
-    }
-  }
-
-  private ApiResponse runs(Call call) {
-    var params = call.query();
-    return ApiResponse.from(operations.runs(params.get("project"), params.get(SPEC)));
-  }
-
-  /**
-   * A run's log and its stop pass this box's handle so the operation's provenance guard can refuse
-   * a run that executed elsewhere.
-   */
-  private ApiResponse runLog(Call call) {
-    return ApiResponse.from(
-        operations.runLog(
-            call.param("run"), QueryParameters.from(call.uri()).tail(), operations.boxFde()));
-  }
-
-  private ApiResponse stopRun(Call call) {
-    return ApiResponse.from(operations.stopRun(call.param("run"), operations.boxFde()));
-  }
-
-  /** The run's log as a stream, which {@link AgentLogStreamer} answers and closes itself. */
-  private ApiResponse streamRunLog(Call call) throws IOException {
-    agentStreamer.stream(call.exchange(), call.param("run"));
-    return null;
-  }
-
-  private static ApiResponse refuseStreamMethod(Call call) throws IOException {
-    AgentLogStreamer.refuseMethod(call.exchange());
-    return null;
-  }
-
-  /** Whether the caller sent the {@code --no-sync} opt-out header for this request. */
-  private static boolean noSyncRequested(HttpExchange exchange) {
-    return "true"
-        .equalsIgnoreCase(exchange.getRequestHeaders().getFirst(SyncControl.NO_SYNC_HEADER));
-  }
-
-  /**
-   * Resolves the {@code assignee} filter value, expanding the sentinel {@code "me"} to the acting
-   * principal so {@code spec list --assignee me} returns the caller's own specs. Left unchanged
-   * when the actor is unknown, or for any other value.
-   */
-  static String resolveAssignee(String assignee, String actor) {
-    return "me".equals(assignee) && actor != null ? actor : assignee;
-  }
-
-  /**
-   * Reflects the authenticated caller back: {@code fde} is present only for a credential that acts
-   * as an FDE, {@code name} is the credential's name, and {@code display_name} and {@code email}
-   * are present only on a passkey session (the {@link SessionAwareAuth} path resolves the FDE
-   * record). Its role and capabilities are {@link Whoami}'s view of the caller, so clients gate UI
-   * on a capability rather than a hardcoded role→power map. Marked {@code Cache-Control: no-store}
-   * because the response is per-credential session state.
+   * Reflects the authenticated caller back. Marked {@code Cache-Control: no-store} because the
+   * response is per-credential session state.
    */
   private ApiResponse whoami(Call call) {
     var exchange = call.exchange();
@@ -1245,30 +688,6 @@ public final class ApiRouter implements HttpHandler, RouteTable {
     return ApiResponse.ok(response).withHeader("Cache-Control", "no-store");
   }
 
-  /**
-   * Who {@code me} names in a list filter: the caller's FDE when it acts as one, otherwise the
-   * token's name (a machine credential).
-   */
-  private static String caller(HttpExchange exchange) {
-    var fde = ApiAuth.actorOf(exchange).handle();
-    if (fde != null) {
-      return fde;
-    }
-    var name = exchange.getAttribute("token.name");
-    return name == null ? null : name.toString();
-  }
-
-  private static int clampedLimit(String value, int fallback, int maximum) {
-    if (Strings.isBlank(value)) {
-      return fallback;
-    }
-    try {
-      return Math.clamp(Integer.parseInt(value), 1, maximum);
-    } catch (NumberFormatException e) {
-      throw new ApiException(ErrorCode.BAD_REQUEST, "limit must be an integer");
-    }
-  }
-
   static ApiException methodNotAllowed() {
     return new ApiException(
         ErrorCode.METHOD_NOT_ALLOWED, "HTTP method is not allowed for this endpoint.");
@@ -1276,90 +695,5 @@ public final class ApiRouter implements HttpHandler, RouteTable {
 
   static ApiException notFound() {
     return new ApiException(ErrorCode.NOT_FOUND, "API endpoint was not found.");
-  }
-
-  /**
-   * Loads a spec and returns the response with an {@code ETag} header set to its {@code updated_at}
-   * timestamp. Clients echo that value back via {@code If-Match} on subsequent {@code PUT}/{@code
-   * DELETE} to get optimistic-concurrency protection — the server rejects the write with {@code 412
-   * Precondition Failed} if anyone modified the row in the meantime.
-   */
-  /**
-   * A spec's detail, with its measures when asked; a measured detail carries no ETag, since its
-   * measures change with rows the spec's {@code updated_at} does not follow.
-   */
-  private ApiResponse globalSpec(Call call) {
-    var specId = call.param(SPEC);
-    return SpecMeasures.asked(call.query().get("measures"))
-        ? ApiResponse.from(operations.measuredSpec(specId))
-        : withEtag(operations.globalSpec(specId));
-  }
-
-  private static ApiResponse withEtag(Result<GlobalSpecDetailResponse> result) {
-    var response = ApiResponse.from(result);
-    if (result instanceof Result.Success<?> success
-        && success.value() instanceof GlobalSpecDetailResponse detail) {
-      var etag = etagOf(detail.spec().updatedAt());
-      if (etag != null) {
-        return response.withHeader("ETag", etag);
-      }
-    }
-    return response;
-  }
-
-  /**
-   * Enforces optimistic-concurrency when the caller sent {@code If-Match}. Absent header = no
-   * check, last-write-wins (preserves CLI ergonomics). Present header must equal the current spec's
-   * {@code updated_at}, otherwise the write is rejected with {@code 412}.
-   */
-  private void checkIfMatch(HttpExchange exchange, String specId) {
-    var ifMatchHeaders = exchange.getRequestHeaders().get("If-Match");
-    if (ifMatchHeaders == null || ifMatchHeaders.isEmpty()) {
-      return;
-    }
-    var ifMatch = ifMatchHeaders.getFirst();
-    if (Strings.isBlank(ifMatch) || "*".equals(ifMatch.trim())) {
-      return;
-    }
-    var detail = operations.globalSpec(specId);
-    if (detail instanceof Result.Failure<?> failure) {
-      throw ApiException.of(failure);
-    }
-    var current = ((Result.Success<GlobalSpecDetailResponse>) detail).value();
-    var currentEtag = etagOf(current.spec().updatedAt());
-    if (!ifMatch.trim().equals(currentEtag)) {
-      throw new ApiException(
-          ErrorCode.PRECONDITION_FAILED,
-          "Spec '" + specId + "' was modified by another writer.",
-          "Re-GET the spec, replay your changes against the fresh ETag, then retry.");
-    }
-  }
-
-  private static String etagOf(String updatedAt) {
-    if (Strings.isBlank(updatedAt)) {
-      return null;
-    }
-    return "\"" + updatedAt + "\"";
-  }
-
-  private record QueryParameters(Map<String, String> values) {
-    static QueryParameters from(URI uri) {
-      return new QueryParameters(ApiExchange.query(uri));
-    }
-
-    int tail() {
-      var value = values.get(TAIL);
-      if (value == null) {
-        return DEFAULT_TAIL;
-      }
-      try {
-        var tail = Integer.parseInt(value);
-        if (tail >= MIN_TAIL && tail <= MAX_TAIL) {
-          return tail;
-        }
-      } catch (NumberFormatException ignored) {
-      }
-      throw new ApiException(ErrorCode.INVALID_TAIL, "tail must be between 1 and 5000.");
-    }
   }
 }

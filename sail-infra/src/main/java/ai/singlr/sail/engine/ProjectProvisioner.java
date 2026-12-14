@@ -415,7 +415,7 @@ public final class ProjectProvisioner {
               + ": "
               + e.getMessage()
               + ". Run '"
-              + operator.sail("project apply " + config.name())
+              + operator.sail("project template build " + config.name())
               + "' to retry.");
     }
   }
@@ -703,7 +703,7 @@ public final class ProjectProvisioner {
               + " 'ubuntu', which sail removes), then run '"
               + operator.sail("project destroy " + name)
               + "' and '"
-              + operator.sail("project apply " + name)
+              + operator.sail("project template build " + name)
               + "'.");
     }
   }

@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.config.ProjectDefinition;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.engine.ShellExec;
@@ -62,7 +61,6 @@ class TemplateEditRoutesTest {
           null,
           null,
           List.of(),
-          null,
           null,
           null,
           null);
@@ -160,7 +158,7 @@ class TemplateEditRoutesTest {
                       .token());
 
       var incus = readyIncus();
-      var server = serve(db, incus, new SyncConfig(SyncConfig.ROLE_MAIN, null, "ada", "main"));
+      var server = serve(db, incus, "ada");
       try {
         for (var route :
             List.of(
@@ -201,8 +199,7 @@ class TemplateEditRoutesTest {
       }
 
       var saveIncus = editingIncus();
-      var saveServer =
-          serve(db, saveIncus, new SyncConfig(SyncConfig.ROLE_MAIN, null, "ada", "main"));
+      var saveServer = serve(db, saveIncus, "ada");
       try {
         var entered = ask(saveServer, ada, "/v1/projects/acme/template:edit", "");
         assertEquals(200, entered.status(), entered.toString());
@@ -275,7 +272,7 @@ class TemplateEditRoutesTest {
       var edits = new TemplateEdits(db);
       edits.adopted(channel, udayId, new TemplateEdits.Mark("uday", AT));
       var incus = editingIncus();
-      var server = serve(db, incus, new SyncConfig(SyncConfig.ROLE_MAIN, null, "ada", "main"));
+      var server = serve(db, incus, "ada");
       try {
         for (var route :
             List.of(
@@ -346,7 +343,7 @@ class TemplateEditRoutesTest {
                 return new TokenStore(db).create("uday", "admin", id, null).token();
               });
       var incus = editingIncus("uday,erin");
-      var server = serve(db, incus, new SyncConfig(SyncConfig.ROLE_MAIN, null, "uday", "main"));
+      var server = serve(db, incus, "uday");
       try {
         var refused =
             ask(server, uday, "/v1/projects/acme/template:save", "{\"note\": \"added jq\"}");
@@ -392,27 +389,12 @@ class TemplateEditRoutesTest {
                       .token());
 
       var incus = readyIncus();
-      var server =
-          serve(
-              db, incus, new SyncConfig(SyncConfig.ROLE_NODE, "sail@main", "client", "client-box"));
+      var server = serve(db, incus, "client");
       try {
-        for (var route :
-            List.of(
-                Map.entry("/v1/projects/acme/template:edit", ""),
-                Map.entry("/v1/projects/acme/template:save", "{\"note\": \"added jq\"}"),
-                Map.entry("/v1/projects/acme/template:discard", ""))) {
-          var capped = ask(server, otherAdmin, route.getKey(), route.getValue());
-          assertEquals(403, capped.status(), route.getKey());
-          assertEquals("read_only_credential", capped.code(), route.getKey());
-          assertEquals(
-              "This box is client's node, where only client builds a template; acme's template for"
-                  + " your workspaces is built on main.",
-              capped.message(),
-              route.getKey());
-        }
-
         var allowed = ask(server, keeper, "/v1/projects/acme/template:edit", "");
         assertEquals(200, allowed.status(), allowed.toString());
+        var otherAllowed = ask(server, otherAdmin, "/v1/projects/acme/template:edit", "");
+        assertEquals(200, otherAllowed.status(), otherAllowed.toString());
       } finally {
         server.stop(0);
       }
@@ -476,19 +458,14 @@ class TemplateEditRoutesTest {
     assertEquals(Map.of("by", "dana", "since", "2026-11-17T09:00:00Z"), enriched.get("editing"));
   }
 
-  private HttpServer serve(Sqlite db, ShellExec incus, SyncConfig sync) throws Exception {
+  private HttpServer serve(Sqlite db, ShellExec incus, String boxHandle) throws Exception {
     var operations =
         TestControlPlane.on(
-            OperationsFactory.create(db, incus, null, SyncScheduler.disabled(), SessionYield.NONE),
-            db,
-            tempDir,
-            sync);
-    var auth = TestAuth.sessions(db, sync);
+            OperationsFactory.create(db, incus, SessionYield.NONE), db, tempDir, boxHandle);
+    var auth = TestAuth.sessions(db, boxHandle);
     var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext(
-        "/",
-        new ApiRouter(
-            operations, auth, new RateLimitGate(), new AgentLogStreamer(auth), Optional.empty()));
+        "/", new ApiRouter(operations, auth, new RateLimitGate(), Optional.empty()));
     server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
     server.start();
     return server;

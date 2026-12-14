@@ -61,8 +61,7 @@ class ProjectEditCommandTest {
                     "acme", ACME, Section.AGENT, "{\"type\": \"codex\", \"build_skill\": \"x\"}"));
     assertEquals(
         "The edited definition is not valid: agent.build_skill is not a key of agent. Its keys"
-            + " are: type, auto_branch, branch_prefix, install, config, guardrails,"
-            + " notifications, member, budget.",
+            + " are: type, auto_branch, branch_prefix, install, config.",
         unknown.getMessage());
     var malformed =
         assertThrows(
@@ -81,7 +80,7 @@ class ProjectEditCommandTest {
         "{\n  \"name\": \"acme\",\n  \"image\": \"ubuntu/24.04\"\n}\n",
         ProjectEditCommand.seed(ACME, null));
     assertEquals("\"ubuntu/24.04\"\n", ProjectEditCommand.seed(ACME, Section.IMAGE));
-    assertEquals("null\n", ProjectEditCommand.seed(ACME, Section.PIPELINE));
+    assertEquals("null\n", ProjectEditCommand.seed(ACME, Section.DESCRIPTION));
   }
 
   @Test

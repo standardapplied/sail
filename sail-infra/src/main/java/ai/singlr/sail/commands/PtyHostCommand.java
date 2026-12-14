@@ -87,7 +87,7 @@ public final class PtyHostCommand implements Callable<Integer> {
             SailPaths.sessionsDir(),
             PtyHostAccess.here(),
             PtyHostAccess.here(),
-            new PtyHostEvents(),
+            PtyEvents.NONE,
             handoff,
             network);
     return () -> {

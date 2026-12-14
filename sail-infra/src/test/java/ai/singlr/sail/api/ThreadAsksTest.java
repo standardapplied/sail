@@ -274,7 +274,7 @@ class ThreadAsksTest {
       assertEquals(201, res.statusCode());
       assertEquals(
           Long.toString(bench.stores.streamLog().position()),
-          res.headers().firstValue(ChangeFeed.SEQ_HEADER).orElseThrow());
+          res.headers().firstValue(MessagingViews.SEQ_HEADER).orElseThrow());
       assertEquals(List.of(Recorded.parsed("02b-relay-stdio", 17)), controlResponses(fakeAllow));
 
       var s1Added = samDev1.nextFrame(WAIT);

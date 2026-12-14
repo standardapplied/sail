@@ -5,7 +5,6 @@
 
 package ai.singlr.sail.identity;
 
-import ai.singlr.sail.store.RunStore;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -49,20 +48,6 @@ public final class Actors {
       new Actor("root", Role.ADMIN, Actor.Lane.CONTAINER);
   public static final Actor MAIN = Actor.main(OTHER);
   public static final Actor SYSTEM = Actor.system();
-
-  /**
-   * The actor {@code run}'s credential stands for before the role rule weighs its owner: its
-   * principal, on the room lane for a read-only lane and the agent lane otherwise, working its spec
-   * in the spec's own room, or the room it was launched in.
-   */
-  public static Actor principalOf(RunStore.RunRow run) {
-    return (run.readOnlyLane()
-            ? Actor.roomPrincipal(run.principal(), run.owner())
-            : Actor.agentPrincipal(run.principal(), run.owner()))
-        .withWork(
-            Actor.Work.of(
-                run.project(), run.specId(), run.specId() == null ? run.roomId() : run.specId()));
-  }
 
   private Actors() {}
 

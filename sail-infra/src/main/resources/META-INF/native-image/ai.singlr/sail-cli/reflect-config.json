@@ -15,31 +15,6 @@
     "allRecordComponents": true
   },
   {
-    "name": "ai.singlr.sail.commands.PtyEventDrops$Drops",
-    "allDeclaredMethods": true,
-    "allRecordComponents": true
-  },
-  {
-    "name": "ai.singlr.sail.commands.DispatchCommand$DispatchPreview",
-    "allDeclaredMethods": true,
-    "allRecordComponents": true
-  },
-  {
-    "name": "ai.singlr.sail.commands.DispatchCommand$DryDispatch",
-    "allDeclaredMethods": true,
-    "allRecordComponents": true
-  },
-  {
-    "name": "ai.singlr.sail.api.DispatchOperations$WorkspaceUse",
-    "allDeclaredMethods": true,
-    "allRecordComponents": true
-  },
-  {
-    "name": "ai.singlr.sail.commands.DispatchCommand$NoDispatch",
-    "allDeclaredMethods": true,
-    "allRecordComponents": true
-  },
-  {
     "name": "ai.singlr.sail.engine.WorkspaceTemplate$Template",
     "allDeclaredMethods": true,
     "allRecordComponents": true

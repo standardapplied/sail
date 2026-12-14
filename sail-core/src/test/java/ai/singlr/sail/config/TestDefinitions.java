@@ -22,18 +22,12 @@ public final class TestDefinitions {
    * definitions that differ in one section.
    */
   public static ProjectDefinition described(String name, String version) {
-    return new ProjectDefinition(
-        name, version, null, null, null, null, null, null, null, null, null);
+    return new ProjectDefinition(name, version, null, null, null, null, null, null, null, null);
   }
 
   /** The definition {@code map}, a parsed document, holds, checked whole. */
   public static ProjectDefinition map(Map<String, Object> map) {
     return ProjectDefinition.fromMap(map);
-  }
-
-  /** The pipeline section {@code map} holds. */
-  public static ReviewPipelineConfig pipeline(Map<String, Object> map) {
-    return ReviewPipelineConfig.fromMap(map);
   }
 
   /** The definition {@code yaml}, a document in YAML, holds, checked whole. */

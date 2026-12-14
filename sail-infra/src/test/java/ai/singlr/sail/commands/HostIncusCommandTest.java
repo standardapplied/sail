@@ -13,7 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-import ai.singlr.sail.config.RunStatus;
 import ai.singlr.sail.engine.Apt;
 import ai.singlr.sail.engine.OperatorCommand;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
@@ -25,7 +24,6 @@ import ai.singlr.sail.pty.PtyEvents;
 import ai.singlr.sail.pty.PtyIdentity;
 import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.pty.PtySessionHost;
-import ai.singlr.sail.store.RunStore;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -65,14 +63,12 @@ class HostIncusCommandTest {
 
   private static final HostIncusCommand.LiveWork BUSY =
       new HostIncusCommand.LiveWork(
-          List.of(session("design", "claude"), session("ops", "bash")),
-          null,
-          List.of(run("01a1", "acme", "spec-x", "build")));
+          List.of(session("design", "claude"), session("ops", "bash")), null);
 
   private static final Duration DEADLINE = Duration.ofSeconds(5);
 
   private static final HostIncusCommand.LiveWork QUIET =
-      new HostIncusCommand.LiveWork(List.of(), null, List.of());
+      new HostIncusCommand.LiveWork(List.of(), null);
 
   private final ByteArrayOutputStream terminal = new ByteArrayOutputStream();
   private final PrintStream originalOut = System.out;
@@ -114,15 +110,13 @@ class HostIncusCommandTest {
 
     assertEquals("Aborted.", refused.getMessage());
     assertEquals(
-        "  Upgrade Incus 6.17 to 6.18? incusd restarts and ends the 2 sessions and 1 agent run"
-            + " above. [y/N] ",
+        "  Upgrade Incus 6.17 to 6.18? incusd restarts and ends the 2 sessions above. [y/N] ",
         printed());
     assertEquals(
         """
           Live on this box:
             session    design  claude
             session    ops  bash
-            agent run  01a1  acme spec-x (build)
         """,
         listed.toString());
     assertEquals(List.of(), installs(shell));
@@ -163,11 +157,7 @@ class HostIncusCommandTest {
     var shell = box(MOVABLE);
     var sail = dir.resolve(".sail");
 
-    var out =
-        upgrade(
-            shell,
-            HostIncusCommand.Upgrade.live(dir.resolve("pty.sock"), sail.resolve("sail.db")),
-            true);
+    var out = upgrade(shell, HostIncusCommand.Upgrade.live(dir.resolve("pty.sock")), true);
 
     assertEquals(2, installs(shell).size());
     assertTrue(out.endsWith("  ✓ Incus upgraded from 6.17 to 6.18.\n"), out);
@@ -182,13 +172,9 @@ class HostIncusCommandTest {
 
     var out =
         upgrade(
-            shell,
-            HostIncusCommand.Upgrade.live(
-                dir.resolve(".sail").resolve("pty.sock"), dir.resolve(".sail").resolve("sail.db")),
-            false);
+            shell, HostIncusCommand.Upgrade.live(dir.resolve(".sail").resolve("pty.sock")), false);
 
-    assertEquals(
-        "  Upgrade Incus 6.17 to 6.18? No session or agent run is live to end. [Y/n] ", printed());
+    assertEquals("  Upgrade Incus 6.17 to 6.18? No session is live to end. [Y/n] ", printed());
     assertFalse(out.contains("Could not list terminal sessions"), out);
     assertEquals(2, installs(shell).size());
     assertTrue(out.endsWith("  ✓ Incus upgraded from 6.17 to 6.18.\n"), out);
@@ -201,8 +187,7 @@ class HostIncusCommandTest {
 
     var out = upgrade(shell, () -> QUIET, false);
 
-    assertEquals(
-        "  Upgrade Incus 6.17 to 6.18? No session or agent run is live to end. [Y/n] ", printed());
+    assertEquals("  Upgrade Incus 6.17 to 6.18? No session is live to end. [Y/n] ", printed());
     assertEquals(2, installs(shell).size());
     assertTrue(out.endsWith("  ✓ Incus upgraded from 6.17 to 6.18.\n"), out);
   }
@@ -212,8 +197,7 @@ class HostIncusCommandTest {
       throws IOException {
     var shell = box(MOVABLE);
     var socket = Files.createFile(dir.resolve("uncredentialed.sock"));
-    var live =
-        HostIncusCommand.LiveWork.of(socket, List.of(run("01a2", "acme", null, "room")), DEADLINE);
+    var live = HostIncusCommand.LiveWork.of(socket, DEADLINE);
     assertNotNull(live.sessionsUnread());
     ConsoleStub.answering("\n", true);
 
@@ -225,15 +209,10 @@ class HostIncusCommandTest {
 
     assertEquals("Aborted.", refused.getMessage());
     assertEquals(
-        "  ⚠ Could not list terminal sessions ("
-            + live.sessionsUnread()
-            + ").\n"
-            + "  Live on this box:\n"
-            + "    agent run  01a2  acme (room)\n",
+        "  ⚠ Could not list terminal sessions (" + live.sessionsUnread() + ").\n",
         listed.toString());
     assertEquals(
-        "  Upgrade Incus 6.17 to 6.18? incusd restarts and ends every terminal session and 1"
-            + " agent run. [y/N] ",
+        "  Upgrade Incus 6.17 to 6.18? incusd restarts and ends every terminal session. [y/N] ",
         printed());
     assertEquals(List.of(), installs(shell));
   }
@@ -346,7 +325,7 @@ class HostIncusCommandTest {
       alice.create("alice-live", List.of("sh", "-c", "read a"), "/tmp", "", "", 80, 24);
       bob.create("bob-live", List.of("sh", "-c", "read a"), "/tmp", "", "", 80, 24);
 
-      var live = HostIncusCommand.LiveWork.of(socket, List.of(), DEADLINE);
+      var live = HostIncusCommand.LiveWork.of(socket, DEADLINE);
 
       assertNull(live.sessionsUnread());
       assertEquals(
@@ -363,13 +342,10 @@ class HostIncusCommandTest {
     try (var silent = ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {
       silent.bind(UnixDomainSocketAddress.of(socket));
 
-      var live =
-          HostIncusCommand.LiveWork.of(
-              socket, List.of(run("01a3", "acme", null, "room")), Duration.ofSeconds(1));
+      var live = HostIncusCommand.LiveWork.of(socket, Duration.ofSeconds(1));
 
       assertEquals("the session host did not answer within 1s", live.sessionsUnread());
       assertEquals(List.of(), live.sessions());
-      assertEquals(1, live.runs().size());
     }
   }
 
@@ -471,29 +447,5 @@ class HostIncusCommandTest {
 
   private static PtyMessage.SessionInfo session(String name, String command) {
     return new PtyMessage.SessionInfo(name, "i-" + name, true, 1, "uday", "", List.of(command));
-  }
-
-  private static RunStore.RunRow run(String id, String project, String specId, String role) {
-    return new RunStore.RunRow(
-        id,
-        project,
-        specId,
-        "uday",
-        role,
-        "claude-code",
-        null,
-        null,
-        null,
-        null,
-        RunStatus.RUNNING.wire(),
-        null,
-        null,
-        null,
-        null,
-        null,
-        List.of(),
-        null,
-        null,
-        null);
   }
 }

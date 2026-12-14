@@ -12,7 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.ContainerExec;
@@ -115,15 +114,14 @@ class HostPtyAgentTest {
             .onOk("incus list ^acme-gone$", "[" + workspace("acme", "gone", "zed", "fde_zed") + "]")
             .onOk("incus list ^harbor-pier$", "[" + workspace("harbor", "pier", "ada", adaId) + "]")
             .onOk("incus exec acme-dock", "");
-    lane = lane(new SyncConfig("main", null, "root", "box"));
+    lane = lane("root");
   }
 
-  /** The lane on a box {@code config} makes main or a node. */
-  private HostLanes.Pty lane(SyncConfig config) {
+  /** The lane on this box. */
+  private HostLanes.Pty lane(String handle) {
     return new HostLanes.Pty(
         db,
-        TestAuth.roles(db, config),
-        null,
+        TestAuth.roles(db, handle),
         new BoxInstances(box),
         TestWorkspaces.over(box),
         project ->
@@ -134,7 +132,7 @@ class HostPtyAgentTest {
                         + "\nagent:\n  type: claude-code\n  install: "
                         + (project.equals("acme") ? "[claude-code, codex]" : "[claude-code]")
                         + "\n")),
-        handle -> WorkspaceOwner.onThisBox(fdes, handle, "root"),
+        handleArg -> WorkspaceOwner.onThisBox(fdes, handleArg, "root"),
         box);
   }
 
@@ -161,31 +159,6 @@ class HostPtyAgentTest {
                   List.of("acme", "gone", "--force"))),
           refused.remedy().commands());
     }
-  }
-
-  /**
-   * On a node, its own person keeps only a workspace no one is labelled for: one labelled for a
-   * person gone from it, or for another person of their handle, is never theirs to start an agent
-   * in.
-   */
-  @Test
-  void onANodeItsPersonStartsAnAgentOnlyInAWorkspaceNoOneElseIsLabelledFor() throws IOException {
-    var node = lane(new SyncConfig(SyncConfig.ROLE_NODE, "sail@main", "ada", "ada-box"));
-
-    var gone = assertThrows(Remedied.Io.class, () -> node.admitAgent("acme", "gone", CLAUDE, ada));
-    var old = assertThrows(Remedied.Io.class, () -> node.admitAgent("acme", "old", CLAUDE, ada));
-    var loose = node.admitAgent("acme", "loose", CLAUDE, ada).orElseThrow();
-
-    assertEquals(List.of("owner_gone", GONE), List.of(gone.code(), gone.reason()));
-    assertEquals(
-        List.of(
-            "not_your_workspace",
-            "old is labelled for a person this box does not know as ada, so no agent starts in"
-                + " it until the box's pass leaves it nobody's."),
-        List.of(old.code(), old.reason()));
-    assertEquals(
-        fdes.logins().defaultFor(adaId, Harnesses.of("claude-code")).orElseThrow().row(),
-        loose.row());
   }
 
   @AfterEach
@@ -398,8 +371,7 @@ class HostPtyAgentTest {
   private HostLanes.Pty laneOver(ai.singlr.sail.engine.ShellExec shell) {
     return new HostLanes.Pty(
         db,
-        TestAuth.roles(db, new SyncConfig("main", null, "root", "box")),
-        null,
+        TestAuth.roles(db, "root"),
         new BoxInstances(box),
         TestWorkspaces.over(box),
         project -> Optional.of(TestDefinitions.named(project)),

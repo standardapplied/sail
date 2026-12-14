@@ -19,12 +19,8 @@ import ai.singlr.sail.config.ComputerConfig;
 import ai.singlr.sail.config.FileLimits;
 import ai.singlr.sail.config.HostYaml;
 import ai.singlr.sail.config.ListenConfig;
-import ai.singlr.sail.config.RetentionConfig;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.WebauthnConfig;
 import ai.singlr.sail.config.YamlUtil;
-import ai.singlr.sail.store.SchemaManager;
-import ai.singlr.sail.store.Sqlite;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -34,7 +30,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -753,14 +748,12 @@ class HostProvisionerTest {
   }
 
   @Test
-  void reInitializingANodeKeepsItsSyncIdentityAndPasskeysAndRefreshesProvisioning()
+  void reInitializingKeepsBoxHandlePasskeysLimitsAndComputersAndRefreshesProvisioning()
       throws Exception {
     var path = tempDir.resolve("host.yaml");
-    var node = new SyncConfig(SyncConfig.ROLE_NODE, "sail@main", "ada", "box-7");
     var passkeys =
         new WebauthnConfig("sail.example.dev", "Sail", List.of("https://sail.example.dev"));
     var limits = new FileLimits(2048);
-    var retention = RetentionConfig.fromMap(Map.of("messages", "30d"));
     var before =
         new HostYaml(
             "zfs",
@@ -773,9 +766,8 @@ class HostProvisionerTest {
             "10.0.0.1",
             "2026-01-01T00:00:00Z",
             passkeys,
-            node,
+            "ada",
             limits,
-            retention,
             ListenConfig.none(),
             new ComputerConfig(6));
     YamlUtil.dumpToFile(before.toMap(), path);
@@ -783,11 +775,9 @@ class HostProvisionerTest {
     var after = reProvision(path);
 
     assertEquals(after, HostYaml.fromMap(YamlUtil.parseFile(path)));
-    assertEquals(node, after.sync());
-    assertEquals("box-7", BoxIdentity.resolved(after.sync()).boxId());
+    assertEquals("ada", after.handle());
     assertEquals(passkeys, after.webauthn());
     assertEquals(limits, after.limits());
-    assertEquals(retention, after.retention());
     assertEquals(new ComputerConfig(6), after.computers(), "the computers block is kept");
     assertEquals(
         List.of("dir", "devpool", "incusbr0", "singlr-base", "ubuntu/24.04", "6.3", "192.0.2.4"),
@@ -801,26 +791,6 @@ class HostProvisionerTest {
             after.serverIp()));
     assertEquals("/var/lib/incus/storage-pools/devpool", after.poolSource());
     assertNotEquals(before.initializedAt(), after.initializedAt());
-  }
-
-  @Test
-  void reInitializingMainKeepsItsRoleAndHandle() throws Exception {
-    var path = tempDir.resolve("host.yaml");
-    var main = new SyncConfig(SyncConfig.ROLE_MAIN, null, "ada", "main-box");
-    YamlUtil.dumpToFile(
-        HostYaml.fromMap(Map.of("storage_backend", "dir")).withSync(main).toMap(), path);
-
-    assertEquals(main, reProvision(path).sync());
-    assertEquals(main, HostYaml.fromMap(YamlUtil.parseFile(path)).sync());
-  }
-
-  @Test
-  void reInitializingAStandaloneBoxLeavesSyncUnset() throws Exception {
-    var path = tempDir.resolve("host.yaml");
-    YamlUtil.dumpToFile(HostYaml.fromMap(Map.of("storage_backend", "dir")).toMap(), path);
-
-    assertEquals(SyncConfig.unset(), reProvision(path).sync());
-    assertFalse(Files.readString(path).contains("sync"), Files.readString(path));
   }
 
   @Test
@@ -844,58 +814,9 @@ class HostProvisionerTest {
                         path,
                         path.resolveSibling("sail.db")));
 
-    assertEquals(
-        "Cannot read "
-            + path
-            + " to keep this box's sync identity and settings: limits.file_max must be between 1"
-            + " byte and 8 GiB: a blob manifest must fit one sync frame. Fix the file, or move it"
-            + " aside to provision this box as new, then rerun.",
-        refused.getMessage());
+    assertTrue(refused.getMessage().contains(path.toString()), refused.getMessage());
     assertEquals(List.of(), steps);
     assertEquals("limits:\n  file_max: -1\n", Files.readString(path));
-  }
-
-  @Test
-  void aPromotionThatFinishesWhileProvisioningIsKept() throws Exception {
-    var path = tempDir.resolve("host.yaml");
-    var dbPath = tempDir.resolve("sail.db");
-    try (var db = Sqlite.open(dbPath)) {
-      new SchemaManager(db).migrate();
-    }
-    var node =
-        HostYaml.fromMap(Map.of("storage_backend", "dir"))
-            .withSync(new SyncConfig(SyncConfig.ROLE_NODE, "sail@main", "ada", "box-7"));
-    var main = node.withSync(new SyncConfig(SyncConfig.ROLE_MAIN, null, "ada", "box-7"));
-    YamlUtil.dumpToFile(node.toMap(), path);
-    var promote =
-        new ProvisionListener() {
-          @Override
-          public void onStep(int step, int total, String description) {
-            if (step == 1) {
-              try {
-                HandleChange.write(
-                    path,
-                    dbPath,
-                    node,
-                    main,
-                    target -> {
-                      throw new IOException("main is not asked on a promotion");
-                    },
-                    OperatorCommand.PLAIN);
-              } catch (Exception e) {
-                throw new IllegalStateException(e);
-              }
-            }
-          }
-
-          @Override
-          public void onStepDone(int step, int total, String detail) {}
-        };
-
-    var after = reProvision(path, promote);
-
-    assertEquals(main.sync(), after.sync());
-    assertEquals(main.sync(), HostYaml.fromMap(YamlUtil.parseFile(path)).sync());
   }
 
   private static HostYaml reProvision(Path path) throws Exception {

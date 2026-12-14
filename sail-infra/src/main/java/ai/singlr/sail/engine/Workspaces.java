@@ -11,12 +11,12 @@ import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.ProjectDefinition;
-import ai.singlr.sail.store.RunStore;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -667,15 +667,7 @@ public final class Workspaces {
                               + place.project()
                               + " on this runner (a done spec's is deleted), and an attach creates"
                               + " none: a run of the spec creates it.",
-                          Remedy.of(
-                              "Dispatch one, which reopens a done spec, with: ",
-                              Remedy.sail(
-                                  "spec dispatch",
-                                  "-p",
-                                  place.project(),
-                                  "--spec",
-                                  place.specId(),
-                                  "--restart"))));
+                          Remedy.of("Create a workspace for it first.")));
       enter.decide(found);
       startGiving(found, config, owners);
     }
@@ -1724,10 +1716,7 @@ public final class Workspaces {
               + " holds a live run of spec "
               + spec.get()
               + ", which would die with it.",
-          Remedy.of(
-              "Stop the run first: ",
-              Remedy.sail("agent stop", RunStore.RunRow.addressed(project, null, spec.get())),
-              "."));
+          Remedy.of("Stop the run first for ", project + "/" + spec.get(), "."));
     }
   }
 
@@ -1818,8 +1807,13 @@ public final class Workspaces {
     }
     var steps = steps(prepared.stdout());
     var at = nanos.getAsLong();
-    new ProjectApplier(observer, shell, DISCARD)
-        .applyWorkspaceFiles(instance, files, ProjectDefinition.USER);
+    if (files != null && Files.isDirectory(files)) {
+      var entries = WorkspaceFiles.listFiles(files);
+      if (!entries.isEmpty()) {
+        ContainerFilePush.pushWorkspaceFiles(
+            shell, instance, "/home/" + ProjectDefinition.USER + "/workspace/", entries);
+      }
+    }
     at = took(steps, "files", at);
     ContainerSetupSweep.reconcile(shell, instance, locks);
     at = took(steps, "machinery", at);
@@ -1911,10 +1905,7 @@ public final class Workspaces {
               + "' is "
               + project
               + "'s default workspace, its own container, so no new workspace takes that name.",
-          Remedy.of(
-              "Name the workspace for its line of work, e.g. ",
-              Remedy.sail("project workspace create", project, "fix-login"),
-              "."));
+          Remedy.of("Name the workspace for its line of work, e.g. fix-login."));
     }
     if (name.endsWith("-")) {
       throw new IllegalArgumentException(
@@ -2108,10 +2099,7 @@ public final class Workspaces {
               + "' of "
               + project
               + " was never finished: its create did not complete.",
-          Remedy.of(
-              "Create it again, which replaces it: ",
-              Remedy.sail("project workspace create", project, name),
-              "."));
+          Remedy.of("Create workspace '" + name + "' of " + project + " again to replace it."));
     }
     return found;
   }

@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.engine.HostToken;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.ProjectScope;
@@ -25,7 +24,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -54,9 +52,7 @@ class TokenAuthTest {
     new SchemaManager(db).migrate();
     tokenStore = new TokenStore(db);
     validToken = tokenStore.create("test-admin", "admin").token();
-    server =
-        new SailApiServer(
-            "127.0.0.1", 0, new FakeOps(), TestAuth.tokens(db), new EventBus(), null, null);
+    server = new SailApiServer("127.0.0.1", 0, new FakeOps(), TestAuth.tokens(db), null, null);
     server.start();
   }
 
@@ -68,20 +64,20 @@ class TokenAuthTest {
 
   @Test
   void validTokenSucceeds() throws Exception {
-    var response = get("/v1/specs/board", validToken);
+    var response = get("/v1/projects", validToken);
     assertEquals(200, response.statusCode());
   }
 
   @Test
   void invalidTokenReturns403() throws Exception {
-    var response = get("/v1/specs/board", "sail_bogus_token_value_here");
+    var response = get("/v1/projects", "sail_bogus_token_value_here");
     assertEquals(403, response.statusCode());
     assertTrue(response.body().contains("invalid_bearer_token"));
   }
 
   @Test
   void missingTokenReturns401() throws Exception {
-    var response = get("/v1/specs/board", null);
+    var response = get("/v1/projects", null);
     assertEquals(401, response.statusCode());
     assertTrue(response.body().contains("missing_bearer_token"));
   }
@@ -89,7 +85,7 @@ class TokenAuthTest {
   @Test
   void revokedTokenReturns403() throws Exception {
     tokenStore.revoke("test-admin");
-    var response = get("/v1/specs/board", validToken);
+    var response = get("/v1/projects", validToken);
     assertEquals(403, response.statusCode());
   }
 
@@ -102,7 +98,7 @@ class TokenAuthTest {
   @Test
   void duplicateAuthorizationHeadersAreRejected() throws Exception {
     var request =
-        HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/v1/specs/board"));
+        HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/v1/projects"));
     request.header("Authorization", "Bearer " + validToken);
     request.header("Authorization", "Bearer " + validToken);
     var response = CLIENT.send(request.GET().build(), HttpResponse.BodyHandlers.ofString());
@@ -113,56 +109,45 @@ class TokenAuthTest {
   @Test
   void multipleTokensWorkIndependently() throws Exception {
     var secondToken = tokenStore.create("second", "member").token();
-    assertEquals(200, get("/v1/specs/board", validToken).statusCode());
-    assertEquals(200, get("/v1/specs/board", secondToken).statusCode());
+    assertEquals(200, get("/v1/projects", validToken).statusCode());
+    assertEquals(200, get("/v1/projects", secondToken).statusCode());
 
     tokenStore.revoke("test-admin");
-    assertEquals(403, get("/v1/specs/board", validToken).statusCode());
-    assertEquals(200, get("/v1/specs/board", secondToken).statusCode());
+    assertEquals(403, get("/v1/projects", validToken).statusCode());
+    assertEquals(200, get("/v1/projects", secondToken).statusCode());
   }
 
   @Test
   void tokenOwnedByFdeAuthenticates() throws Exception {
     var fde = new FdeStore(db).add("uday", null, null);
     var token = tokenStore.create("uday-laptop", "admin", fde.id(), null).token();
-    assertEquals(200, get("/v1/specs/board", token).statusCode());
+    assertEquals(200, get("/v1/projects", token).statusCode());
   }
 
   @Test
-  void aMachineTokenSeesOnlyTheProjectsOfTheBoxsPerson() throws Exception {
+  void aMachineTokenActsWithTheBoxsPersonRole() throws Exception {
     var roster = new FdeStore(db);
     roster.add("client", null, null, "member");
-    roster.restrict("client");
-    roster.grant("client", "acme");
-    var node = new SyncConfig("node", "main", "client", "client-box");
     var machine = tokenStore.create("ci-bot", "member").token();
 
-    var actor = resolved(new TokenAuth(tokenStore, TestAuth.roles(db, node)), machine);
+    var actor = resolved(new TokenAuth(tokenStore, TestAuth.roles(db, "client")), machine);
 
     assertEquals(new Actor(null, Role.MEMBER, Actor.Lane.API), actor.withScope(ProjectScope.all()));
-    assertEquals(
-        List.of(true, false), List.of(actor.scope().admits("acme"), actor.scope().admits("beta")));
   }
 
   @Test
   void theHostTokenActsAsTheBoxsPersonAndAnFdeTokenAsItsFdeCappedByItsMint() throws Exception {
     var roster = new FdeStore(db);
     var client = roster.add("client", null, null, "member");
-    roster.restrict("client");
-    roster.grant("client", "acme");
     var mady = roster.add("mady", null, null, "admin");
-    var auth =
-        new TokenAuth(
-            tokenStore, TestAuth.roles(db, new SyncConfig("node", "main", "client", "client-box")));
+    var auth = new TokenAuth(tokenStore, TestAuth.roles(db, "client"));
     var host = tokenStore.create(HostToken.NAME, "admin").token();
     var capped = tokenStore.create("mady-dashboard", "viewer", mady.id(), null).token();
 
     var box = resolved(auth, host);
 
     assertEquals(
-        new Actor("client", Role.MEMBER, Actor.Lane.API), box.withScope(ProjectScope.all()));
-    assertEquals(
-        List.of(true, false), List.of(box.scope().admits("acme"), box.scope().admits("beta")));
+        new Actor("client", Role.ADMIN, Actor.Lane.API), box.withScope(ProjectScope.all()));
     assertEquals(
         new Actor("mady", Role.VIEWER, Actor.Lane.API),
         resolved(new TokenAuth(tokenStore, TestAuth.roles(db)), capped));
@@ -203,6 +188,39 @@ class TokenAuthTest {
 
     assertEquals("No credential was resolved for this request.", before.get());
     assertEquals(token, after.get());
+  }
+
+  @Test
+  void aHostTokenIsRefusedWhenBoxOwnerIsDisabled() throws Exception {
+    var fdes = new FdeStore(db);
+    fdes.add("ghost", "Ghost", null, "admin");
+    db.execute("UPDATE fdes SET status = 'disabled' WHERE handle = 'ghost'");
+    var host = tokenStore.create(HostToken.NAME, "admin").token();
+    var auth = new TokenAuth(tokenStore, TestAuth.roles(db, "ghost"));
+    var http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    http.createContext(
+        "/",
+        exchange -> {
+          try {
+            auth.require(exchange);
+            exchange.sendResponseHeaders(204, -1);
+          } catch (ApiException refused) {
+            exchange.sendResponseHeaders(403, -1);
+          } finally {
+            exchange.close();
+          }
+        });
+    http.start();
+    try (var client = HttpClient.newHttpClient()) {
+      var request =
+          HttpRequest.newBuilder(
+                  URI.create("http://127.0.0.1:" + http.getAddress().getPort() + "/"))
+              .header("Authorization", "Bearer " + host)
+              .build();
+      assertEquals(403, client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode());
+    } finally {
+      http.stop(0);
+    }
   }
 
   /** The principal {@code auth} stamps for a request bearing {@code token}. */

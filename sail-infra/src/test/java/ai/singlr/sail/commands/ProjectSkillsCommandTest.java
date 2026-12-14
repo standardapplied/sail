@@ -12,12 +12,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.api.HostOperations;
 import ai.singlr.sail.api.OperationsFactory;
 import ai.singlr.sail.api.SessionYield;
-import ai.singlr.sail.api.SyncScheduler;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.engine.WorkspaceFiles;
-import ai.singlr.sail.gen.SpecSkillGenerator;
 import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.store.FileStore;
 import ai.singlr.sail.store.ProjectStore;
@@ -73,7 +71,7 @@ class ProjectSkillsCommandTest {
   private ScriptedShellExecutor shell = new ScriptedShellExecutor();
 
   private HostOperations operations() {
-    return OperationsFactory.create(db, shell, null, SyncScheduler.disabled(), SessionYield.NONE);
+    return OperationsFactory.create(db, shell, SessionYield.NONE);
   }
 
   private static final String UNLISTED =
@@ -164,16 +162,14 @@ class ProjectSkillsCommandTest {
   }
 
   @Test
-  void aProjectWithNoSkillsOfItsOwnShowsSailsAndSaysHowToShareOne() {
+  void aProjectWithNoSkillsOfItsOwnSaysHowToShareOne() {
     var ran = ls("-p", "acme");
 
     assertEquals(0, ran.exit(), ran.err());
     assertEquals(
         """
           Skills: acme
-          SKILL        FROM  AGENTS       STATUS
-          sail-portal  sail  Claude Code  ok
-          spec-board   sail  Claude Code  ok
+          SKILL  FROM  AGENTS  STATUS
         """
             + UNLISTED
             + "  Share one with 'sail project skills add <folder>'.\n",
@@ -181,7 +177,7 @@ class ProjectSkillsCommandTest {
   }
 
   @Test
-  void lsShowsEverySkillAnAgentSeesSharedSailsAndMadeByHand() {
+  void lsShowsEverySkillAnAgentSeesSharedAndMadeByHand() {
     share(".sail/skills/e2e/SKILL.md", E2E);
     share(".sail/skills/e2e/scripts/run.sh", "#!/bin/sh\n");
     share(".sail/skills/broken/notes.md", "no manifest");
@@ -193,12 +189,10 @@ class ProjectSkillsCommandTest {
     assertEquals(
         """
           Skills: acme
-          SKILL        FROM    AGENTS       STATUS
-          broken       shared               invalid: .sail/skills/broken/SKILL.md is missing or is not a text file.
-          e2e          shared  Claude Code  ok
-          sail-portal  sail    Claude Code  ok
-          spec-board   sail    Claude Code  ok
-          java         local   Claude Code  not synced: share it with 'sail project skills add --container /home/dev/.claude/skills/java -p acme'
+          SKILL   FROM    AGENTS       STATUS
+          broken  shared               invalid: .sail/skills/broken/SKILL.md is missing or is not a text file.
+          e2e     shared  Claude Code  ok
+          java    local   Claude Code  not synced: share it with 'sail project skills add --container /home/dev/.claude/skills/java -p acme'
         """,
         CommandLine.Help.Ansi.OFF.string(ran.out()));
   }
@@ -215,8 +209,6 @@ class ProjectSkillsCommandTest {
     assertEquals(
         List.of(
             row("e2e", "shared", 1, "ok", null),
-            row("sail-portal", "sail", 2, "ok", null),
-            row("spec-board", "sail", 2, "ok", null),
             row(
                 "java",
                 "local",
@@ -318,17 +310,15 @@ class ProjectSkillsCommandTest {
   @Test
   void addRefusesAReservedNameBeforeSharingAnything() throws Exception {
     var sailX = localSkill("sail-x", Map.of("SKILL.md", E2E));
-    var specBoard = localSkill("spec-board", Map.of("SKILL.md", E2E));
     var named = localSkill("mine", Map.of("SKILL.md", E2E));
 
     for (var ran :
         List.of(
             add("-p", "acme", sailX.toString()),
-            add("-p", "acme", specBoard.toString()),
             add("-p", "acme", named.toString(), "--name", "sail-mine"))) {
       assertEquals(1, ran.exit());
       assertTrue(
-          ran.escaped().getMessage().contains("is sail's own: spec-board and names starting sail-"),
+          ran.escaped().getMessage().contains("is sail's own: names starting sail- are reserved"),
           ran.escaped().getMessage());
     }
     assertEquals(List.of(), shared());
@@ -391,14 +381,6 @@ class ProjectSkillsCommandTest {
 
     assertEquals(0, ran.exit(), ran.err());
     assertEquals(E2E, ran.out());
-  }
-
-  @Test
-  void showPrintsSailsOwnSkillMdWithoutNeedingAProject() {
-    var ran = show(SpecSkillGenerator.NAME);
-
-    assertEquals(0, ran.exit(), ran.err());
-    assertEquals(SpecSkillGenerator.skillMd(), ran.out());
   }
 
   @Test

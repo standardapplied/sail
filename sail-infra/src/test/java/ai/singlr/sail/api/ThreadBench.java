@@ -83,7 +83,7 @@ final class ThreadBench implements AutoCloseable {
         });
   }
 
-  ThreadBench(Path dir, RoomWakeReactor.Delay wordsDelay) {
+  ThreadBench(Path dir, Gathering.Delay wordsDelay) {
     this.chat = new ChatBench(dir);
     this.savedClock = DateTimeUtils.clock;
     DateTimeUtils.clock = chat.clock.withZone(ZoneOffset.UTC);

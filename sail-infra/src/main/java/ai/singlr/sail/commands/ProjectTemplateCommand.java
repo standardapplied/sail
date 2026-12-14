@@ -234,7 +234,7 @@ public final class ProjectTemplateCommand implements Runnable {
       System.out.println(
           Ansi.AUTO.string("  @|bold,green ✓|@ ") + enteredLine(project, who, opened));
       if (!dryRun) {
-        ShellCommand.runShell(WorkspaceTemplate.nameOf(project));
+        ProjectWorkspaceCommand.Shell.runShell(WorkspaceTemplate.nameOf(project));
         System.out.println();
       }
       nextLines(project, operator).forEach(System.out::println);

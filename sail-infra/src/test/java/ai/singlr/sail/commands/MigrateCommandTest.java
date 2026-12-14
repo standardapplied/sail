@@ -26,7 +26,6 @@ import ai.singlr.sail.engine.SshdKeepalive;
 import ai.singlr.sail.engine.SystemdServiceInstaller;
 import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.SchemaManager;
-import ai.singlr.sail.store.SpecStore;
 import ai.singlr.sail.store.Sqlite;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -146,7 +145,7 @@ class MigrateCommandTest {
     assertEquals("only the copy\n", err);
     try (var migrated = Sqlite.open(copy)) {
       assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(migrated).currentVersion());
-      assertDoesNotThrow(() -> new SpecStore(migrated).findById("none"));
+      assertDoesNotThrow(() -> new ProjectStore(migrated).findByName("none"));
     }
   }
 

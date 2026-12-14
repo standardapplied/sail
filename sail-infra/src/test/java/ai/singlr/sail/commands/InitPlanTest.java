@@ -14,38 +14,23 @@ import org.junit.jupiter.api.Test;
 class InitPlanTest {
 
   @Test
-  void freshMainProvisionsInstallsSystemApiThenTakesIdentity() {
+  void freshBoxProvisionsInstallsSystemApiThenSetsSshIdentity() {
     assertEquals(
-        List.of(Step.PROVISION, Step.INSTALL_API_SYSTEM, Step.SSH_IDENTITY, Step.SYNC_AS_MAIN),
-        InitPlan.plan(new InitIntent.Main(), false));
-  }
-
-  @Test
-  void freshNodeProvisionsInstallsSystemApiThenJoins() {
-    assertEquals(
-        List.of(Step.PROVISION, Step.INSTALL_API_SYSTEM, Step.JOIN_MAIN),
-        InitPlan.plan(new InitIntent.Node("sail@main"), false));
+        List.of(Step.PROVISION, Step.INSTALL_API_SYSTEM, Step.SSH_IDENTITY, Step.ENROL_OPERATOR),
+        InitPlan.plan(false));
   }
 
   @Test
   void anAlreadyProvisionedBoxSkipsProvisioning() {
     assertEquals(
-        List.of(Step.INSTALL_API_SYSTEM, Step.SSH_IDENTITY, Step.SYNC_AS_MAIN),
-        InitPlan.plan(new InitIntent.Main(), true));
-    assertEquals(
-        List.of(Step.INSTALL_API_SYSTEM, Step.JOIN_MAIN),
-        InitPlan.plan(new InitIntent.Node("sail@main"), true));
+        List.of(Step.INSTALL_API_SYSTEM, Step.SSH_IDENTITY, Step.ENROL_OPERATOR),
+        InitPlan.plan(true));
   }
 
   @Test
   void theApiIsOnlyEverTheSystemService() {
     assertEquals(
-        List.of(
-            Step.PROVISION,
-            Step.INSTALL_API_SYSTEM,
-            Step.SSH_IDENTITY,
-            Step.SYNC_AS_MAIN,
-            Step.JOIN_MAIN),
+        List.of(Step.PROVISION, Step.INSTALL_API_SYSTEM, Step.SSH_IDENTITY, Step.ENROL_OPERATOR),
         List.of(Step.values()));
   }
 }

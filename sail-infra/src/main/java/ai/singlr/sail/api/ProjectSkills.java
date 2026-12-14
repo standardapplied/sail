@@ -5,10 +5,8 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.engine.SailSkills;
 import ai.singlr.sail.engine.SkillFolders;
 import ai.singlr.sail.engine.StageSkill;
-import ai.singlr.sail.gen.SpecSkillGenerator;
 import ai.singlr.sail.store.BlobStore;
 import ai.singlr.sail.store.FileStore;
 import java.io.ByteArrayInputStream;
@@ -52,7 +50,7 @@ public final class ProjectSkills {
 
   /** The name sail's own skill takes, which no project skill may. */
   public static boolean isReserved(String name) {
-    return name.equals(SpecSkillGenerator.NAME) || name.startsWith(StageSkill.RESERVED);
+    return name.startsWith(StageSkill.RESERVED);
   }
 
   /** Refuses a name a project skill may not take, saying which names are sail's. */
@@ -62,9 +60,7 @@ public final class ProjectSkills {
       throw new IllegalArgumentException(
           "Skill name '"
               + name
-              + "' is sail's own: "
-              + SpecSkillGenerator.NAME
-              + " and names starting "
+              + "' is sail's own: names starting "
               + StageSkill.RESERVED
               + " are reserved. Give the skill another name.");
     }
@@ -164,9 +160,6 @@ public final class ProjectSkills {
    * whose content this box does not hold, naming the file.
    */
   public InputStream open(String project, StageSkill skill, StageSkill.File file) {
-    if (SailSkills.named(skill.name()).isPresent()) {
-      return SailSkills.content(skill, file);
-    }
     var shared = files.apply(project);
     var path = StageSkill.projectFolder(skill.name()) + file.path();
     var row =
@@ -268,14 +261,8 @@ public final class ProjectSkills {
     return paths.size();
   }
 
-  /**
-   * The {@code SKILL.md} of {@code project}'s skill {@code name}, or of sail's {@code spec-board}.
-   */
+  /** The {@code SKILL.md} of {@code project}'s skill {@code name}. */
   public String manifest(String project, String name) throws IOException {
-    var sails = SailSkills.manifest(name);
-    if (sails.isPresent()) {
-      return sails.get();
-    }
     StageSkill.requireName(name);
     var path = StageSkill.projectFolder(name) + StageSkill.MANIFEST;
     var manifest =

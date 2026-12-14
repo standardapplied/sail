@@ -11,11 +11,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.Sail;
-import ai.singlr.sail.api.EventBus;
 import ai.singlr.sail.api.OperationsFactory;
 import ai.singlr.sail.api.SailApiServer;
 import ai.singlr.sail.api.SessionYield;
-import ai.singlr.sail.api.SyncScheduler;
 import ai.singlr.sail.api.TestAuth;
 import ai.singlr.sail.api.TestControlPlane;
 import ai.singlr.sail.common.Remedied;
@@ -66,14 +64,10 @@ class GitCommandTest {
             OperationsFactory.create(
                 db,
                 new ScriptedShellExecutor(new ShellExec.Result(0, "[]", "")),
-                new EventBus(),
-                SyncScheduler.disabled(),
                 SessionYield.NONE),
             db,
             tempDir);
-    server =
-        new SailApiServer(
-            "127.0.0.1", 0, operations, TestAuth.tokens(db), new EventBus(), null, null, null);
+    server = new SailApiServer("127.0.0.1", 0, operations, TestAuth.tokens(db), null, null);
     server.start();
   }
 
@@ -190,7 +184,6 @@ class GitCommandTest {
             List.of(new ProjectDefinition.Repo("https://github.com/acme/api.git", "api", null)),
             null,
             null,
-            null,
             null);
     var noEmail = new WorkspaceOwner("ana", "Ana", "", Map.of(), List.of(), "fde_ana", Map.of());
     var noToken =
@@ -232,7 +225,6 @@ class GitCommandTest {
             List.of(
                 new ProjectDefinition.Repo(
                     "https://git.example.com:8443/acme/api.git", "api", null)),
-            null,
             null,
             null,
             null);

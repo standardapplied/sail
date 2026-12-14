@@ -5,7 +5,7 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.authority.WriteRefused;
+import ai.singlr.sail.access.AccessRefused;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.common.Strings;
@@ -39,7 +39,7 @@ final class ApiExchange {
       }
     } catch (ApiException e) {
       write(exchange, ApiResponse.error(e.failure()));
-    } catch (WriteRefused e) {
+    } catch (AccessRefused e) {
       write(exchange, ApiResponse.error(Refusals.exception(e.refusal()).failure()));
     } catch (IllegalArgumentException e) {
       write(exchange, ApiResponse.error(ApiException.of(ErrorCode.INVALID_REQUEST, e).failure()));

@@ -7,6 +7,7 @@ package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.identity.Actor;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -607,7 +608,7 @@ public final class ThreadStore {
             null,
             computer,
             null,
-            new LastMessage(1L, MessageStore.SAIL_AUTHOR, preview, now),
+            new LastMessage(1L, Actor.SYSTEM_HANDLE, preview, now),
             0L,
             0L,
             now);
@@ -624,7 +625,7 @@ public final class ThreadStore {
             Ids.newId().toString(),
             threadId,
             1L,
-            MessageStore.SAIL_AUTHOR,
+            Actor.SYSTEM_HANDLE,
             now,
             ThreadMessages.MessageKind.NOTE,
             note,
@@ -649,7 +650,7 @@ public final class ThreadStore {
         Visibility.RESTRICTED.wire(),
         ownerId,
         null,
-        MessageStore.SAIL_AUTHOR,
+        Actor.SYSTEM_HANDLE,
         preview,
         now,
         activity,
@@ -661,7 +662,7 @@ public final class ThreadStore {
         ThreadMessages.INSERT_MESSAGE_SQL,
         threadId,
         1L,
-        MessageStore.SAIL_AUTHOR,
+        Actor.SYSTEM_HANDLE,
         ThreadMessages.MessageKind.NOTE.wire(),
         note,
         first.clientId(),

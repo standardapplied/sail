@@ -102,59 +102,15 @@ class BlobStoreTest {
   void gcKeepsSharedChunksAndDeletesOnlyUnreferencedContent() {
     try (var db = Sqlite.openMemory()) {
       new SchemaManager(db).migrate();
+      var files = new FileStore(db);
+      files.put("project", "kept", new ByteArrayInputStream(new byte[] {1, 2}), 0644);
+      var kept = files.find("project", "kept").orElseThrow().contentHash();
       var store = new BlobStore(db);
-      var kept = store.put(new ByteArrayInputStream(new byte[] {1, 2}));
       var removed = store.put(new ByteArrayInputStream(new byte[] {3, 4, 5}));
-      db.execute(
-          "INSERT INTO specs (id, title, created_at, updated_at, body_hash, plan_hash)"
-              + " VALUES ('kept', 'Kept', 'now', 'now', ?, ?)",
-          kept,
-          kept);
-      assertEquals(3, store.gc(BlobStore.Compaction.NONE, true).freed());
+      assertEquals(3, store.collectUnreferenced());
       assertTrue(store.has(kept));
       assertFalse(store.has(removed));
-      assertEquals(0, store.gc(BlobStore.Compaction.NONE, true).freed());
-    }
-  }
-
-  @Test
-  void gcKeepsLiveRowsEvenBeforeTheyHaveBeenJournaled() {
-    try (var db = Sqlite.openMemory()) {
-      new SchemaManager(db).migrate();
-      var specs = new SpecStore(db);
-      specs.create(ai.singlr.sail.sync.SyncBox.spec("live", "Live", "pending"));
-      specs.setContent("live", "body", "plan");
-      var files = new FileStore(db);
-      files.put("project", "file", new ByteArrayInputStream(new byte[] {1, 2, 3}), 0644);
-      db.execute("DELETE FROM change_log");
-      var blobs = new BlobStore(db);
-      assertEquals(0, blobs.gc(BlobStore.Compaction.NONE, true).freed());
-      assertEquals(
-          "body", blobs.text(specs.comparableSnapshot("live").get("body_hash").toString()));
-      assertTrue(blobs.has(files.find("project", "file").orElseThrow().contentHash()));
-    }
-  }
-
-  @Test
-  void gcKeepsEverySideOfAnOpenConflict() {
-    try (var db = Sqlite.openMemory()) {
-      new SchemaManager(db).migrate();
-      var blobs = new BlobStore(db);
-      var sides = List.of(blobs.putText("base"), blobs.putText("mine"), blobs.putText("theirs"));
-      var orphan = blobs.putText("orphan");
-      new SyncConflicts(db)
-          .record(
-              "spec",
-              "conflicted",
-              ai.singlr.sail.config.YamlUtil.dumpJson(java.util.Map.of("body_hash", sides.get(0))),
-              ai.singlr.sail.config.YamlUtil.dumpJson(java.util.Map.of("body_hash", sides.get(1))),
-              ai.singlr.sail.config.YamlUtil.dumpJson(java.util.Map.of("body_hash", sides.get(2))),
-              null,
-              null,
-              List.of("body_hash"));
-      assertEquals(6, blobs.gc(BlobStore.Compaction.NONE, true).freed());
-      sides.forEach(hash -> assertTrue(blobs.has(hash)));
-      assertFalse(blobs.has(orphan));
+      assertEquals(0, store.collectUnreferenced());
     }
   }
 
@@ -174,8 +130,7 @@ class BlobStoreTest {
           assertEquals("retained", executor.submit(output::readLine).get(10, TimeUnit.SECONDS));
           assertEquals("local", blobs.text(blobs.putText("local")));
         }
-        var collecting =
-            executor.submit(() -> new BlobStore(gcDb).gc(BlobStore.Compaction.NONE, true).freed());
+        var collecting = executor.submit(() -> new BlobStore(gcDb).collectUnreferenced());
         assertThrows(TimeoutException.class, () -> collecting.get(100, TimeUnit.MILLISECONDS));
         child.getOutputStream().write(1);
         child.getOutputStream().flush();
@@ -247,7 +202,7 @@ class BlobStoreTest {
         var blobs = new BlobStore(db);
         if (args[1].equals("gc")) {
           System.out.println("collecting");
-          System.out.println(blobs.gc(BlobStore.Compaction.NONE, true).freed());
+          System.out.println(blobs.collectUnreferenced());
         } else {
           try (var scope = blobs.retain()) {
             System.out.println("retained");
@@ -271,9 +226,7 @@ class BlobStoreTest {
       try (var round = blobs.retain()) {
         var bytes = new byte[] {1, 2, 3};
         blobs.putChunk(BlobStore.hash(bytes), bytes);
-        collecting =
-            executor.submit(
-                () -> new BlobStore(second).gc(BlobStore.Compaction.NONE, true).freed());
+        collecting = executor.submit(() -> new BlobStore(second).collectUnreferenced());
         assertThrows(
             java.util.concurrent.TimeoutException.class,
             () -> collecting.get(100, java.util.concurrent.TimeUnit.MILLISECONDS));
@@ -305,8 +258,7 @@ class BlobStoreTest {
         collecting =
             db.read(
                 () -> {
-                  var collector =
-                      executor.submit(() -> store.gc(BlobStore.Compaction.NONE, true).freed());
+                  var collector = executor.submit(() -> store.collectUnreferenced());
                   assertThrows(
                       TimeoutException.class, () -> collector.get(100, TimeUnit.MILLISECONDS));
                   assertEquals(2, leasesWhilePutting(db, store));
@@ -341,7 +293,7 @@ class BlobStoreTest {
                             IllegalStateException.class, () -> store.putText("data"));
                       }));
       assertTrue(reading.await(5, TimeUnit.SECONDS));
-      var collecting = executor.submit(() -> store.gc(BlobStore.Compaction.NONE, true).freed());
+      var collecting = executor.submit(() -> store.collectUnreferenced());
       collectorStarted.countDown();
       assertEquals(
           "Take blob retention before opening a transaction, not inside one",
@@ -357,13 +309,10 @@ class BlobStoreTest {
     try (var db = Sqlite.openMemory()) {
       new SchemaManager(db).migrate();
       var store = new BlobStore(db);
+      assertThrows(IllegalStateException.class, () -> db.read(() -> store.collectUnreferenced()));
       assertThrows(
-          IllegalStateException.class,
-          () -> db.read(() -> store.gc(BlobStore.Compaction.NONE, true).freed()));
-      assertThrows(
-          IllegalStateException.class,
-          () -> db.transaction(() -> store.gc(BlobStore.Compaction.NONE, true).freed()));
-      assertEquals(0, store.gc(BlobStore.Compaction.NONE, true).freed());
+          IllegalStateException.class, () -> db.transaction(() -> store.collectUnreferenced()));
+      assertEquals(0, store.collectUnreferenced());
     }
   }
 

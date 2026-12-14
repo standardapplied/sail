@@ -23,11 +23,11 @@ public final class ContainerStateGuard {
       case ContainerState.Stopped ignored ->
           throw Remedied.state(
               "Project '" + name + "' is stopped.",
-              Remedy.of("Start it with: ", Remedy.sail("project start", name)));
+              Remedy.of("Start the container before retrying."));
       case ContainerState.Frozen ignored ->
           throw Remedied.state(
               "Project '" + name + "' is frozen.",
-              Remedy.of("Resume it with: ", Remedy.sail("project start", name)));
+              Remedy.of("Resume the container before retrying."));
       default -> requireCreated(state, name);
     }
   }
@@ -69,6 +69,6 @@ public final class ContainerStateGuard {
   public static IllegalStateException notCreated(String name) {
     return Remedied.state(
         "Project '" + name + "' has no container on this box.",
-        Remedy.of("Create it: ", Remedy.sail("project apply", name)));
+        Remedy.of("Build its template: ", Remedy.sail("project template build", name)));
   }
 }

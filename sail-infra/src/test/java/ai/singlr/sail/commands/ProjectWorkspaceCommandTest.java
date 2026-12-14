@@ -127,19 +127,11 @@ class ProjectWorkspaceCommandTest {
   }
 
   @Test
-  void aCreateRefusesJsonWithADryRunBeforeItReadsAnything() {
-    var ran = SailCli.run("project", "workspace", "create", "acme", "w", "--json", "--dry-run");
-
-    assertEquals(1, ran.exit());
-    assertTrue(ran.out().contains("--json and --dry-run cannot be combined"), ran.out());
-  }
-
-  @Test
   void theVerbsAreProjectCommands() {
     var project = new CommandLine(new Sail()).getSubcommands().get("project");
 
     assertEquals(
-        List.of("create", "list", "shell", "start", "stop", "delete"),
+        List.of("list", "shell", "start", "stop", "delete"),
         List.copyOf(project.getSubcommands().get("workspace").getSubcommands().keySet()));
     assertEquals(
         List.of("build", "edit", "save", "discard", "status"),

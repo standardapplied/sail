@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.config.ProjectDefinition;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.engine.ShellExec;
@@ -61,7 +60,6 @@ class WorkspaceRoutesTest {
           null,
           null,
           List.of(new ProjectDefinition.Repo("https://github.com/acme/app.git", "app", null)),
-          null,
           null,
           null,
           null);
@@ -127,16 +125,11 @@ class WorkspaceRoutesTest {
             .onOk("sail-left", "changes app\0");
     var operations =
         TestControlPlane.on(
-            OperationsFactory.create(db, incus, null, SyncScheduler.disabled(), SessionYield.NONE),
-            db,
-            tempDir,
-            new SyncConfig(null, null, null, "box"));
+            OperationsFactory.create(db, incus, SessionYield.NONE), db, tempDir, null);
     var auth = TestAuth.tokens(db);
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext(
-        "/",
-        new ApiRouter(
-            operations, auth, new RateLimitGate(), new AgentLogStreamer(auth), Optional.empty()));
+        "/", new ApiRouter(operations, auth, new RateLimitGate(), Optional.empty()));
     server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
     server.start();
   }

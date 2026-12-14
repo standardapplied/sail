@@ -46,8 +46,8 @@ class ProjectConfigSetCommandTest {
 
     assertEquals(0, run.exit(), run.err());
     assertEquals(
-        "  ✓ Wrote the resources section of acme. Bring its container to it with: "
-            + OperatorCommand.here().sail("project apply acme")
+        "  ✓ Wrote the resources section of acme. Rebuild its template with: "
+            + OperatorCommand.here().sail("project template build acme")
             + "\n",
         run.out());
     assertEquals(new ProjectDefinition.Resources(4, "16GB", "80GB"), acme().resources());
@@ -92,8 +92,7 @@ class ProjectConfigSetCommandTest {
     assertEquals(1, run.exit());
     assertEquals(
         "  ✗ 'ssh' is not a section of a project definition. The sections are: description,"
-            + " image, resources, runtimes, repos, services, processes, packages, agent,"
-            + " pipeline.\n",
+            + " image, resources, runtimes, repos, services, processes, packages, agent.\n",
         run.err());
   }
 
@@ -126,8 +125,7 @@ class ProjectConfigSetCommandTest {
 
     assertEquals(1, run.exit());
     assertEquals(
-        "  ✗ No project 'ghost' in the catalog. Create it with 'sail project create ghost', or"
-            + " sync it from main with 'sail sync'.\n",
+        "  ✗ No project 'ghost' in the catalog. Create it with 'sail project create ghost'.\n",
         run.err());
   }
 

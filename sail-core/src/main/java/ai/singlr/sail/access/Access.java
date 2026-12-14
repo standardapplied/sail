@@ -160,16 +160,6 @@ public final class Access {
   }
 
   /**
-   * Why {@code actor} may not take {@code action} at all, as {@link #atAll(Actor, Action,
-   * Resource.Kind)} asks it of {@code named}'s kind, its refusal naming {@code named} where its
-   * words name what is refused: the role and the lane alone are asked, never whose {@code named}
-   * is.
-   */
-  public static Optional<Refusal> atAll(Actor actor, Action action, Resource named) {
-    return actor.isSail() ? Optional.empty() : steps(actor, action, named.kind(), null, named);
-  }
-
-  /**
    * The role, lane and ownership steps, of {@code resource}, or of some resource of {@code kind}
    * when it is null: a question of a kind has no work to be the actor's own and no owners to ask. A
    * lane's grant on its own work decides alone, before the role; a lane narrowed to its own work

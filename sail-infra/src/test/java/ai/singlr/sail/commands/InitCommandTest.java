@@ -6,16 +6,20 @@
 package ai.singlr.sail.commands;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.Main;
+import ai.singlr.sail.config.HostYaml;
+import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.LocalIdentity;
 import ai.singlr.sail.engine.OperatorCommand;
 import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.ShellExecutor;
+import ai.singlr.sail.store.FdeStore;
+import ai.singlr.sail.store.SchemaManager;
+import ai.singlr.sail.store.Sqlite;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -49,10 +53,12 @@ class InitCommandTest {
   private String sudoUser = "dev";
   private OperatorCommand operator = OperatorCommand.PLAIN;
   private Path hostConfig;
+  private Path database;
 
   @BeforeEach
   void freshBox() {
     hostConfig = tempDir.resolve("host.yaml");
+    database = tempDir.resolve("sail.db");
     gitConfig.put("user.name", "Root Person");
     gitConfig.put("user.email", "root@box");
   }
@@ -70,7 +76,8 @@ class InitCommandTest {
                     new InitCommand.Box(
                         root,
                         sudoUser,
-                        hostConfig,
+                        () -> hostConfig,
+                        () -> database,
                         this::homeOf,
                         identity,
                         answers::get,
@@ -108,9 +115,6 @@ class InitCommandTest {
     if (command instanceof HostServiceInstallCommand) {
       writeFile(systemUnit(), "[Unit]\n");
     }
-    if (command instanceof HostSyncCommand) {
-      writeHostConfig("storage_backend: dir\nsync:\n  role: main\n  handle: " + args[2] + "\n");
-    }
     return true;
   }
 
@@ -140,41 +144,36 @@ class InitCommandTest {
     Files.createSymbolicLink(link, unit);
   }
 
-  @Test
-  void rejectsBothAsMainAndMain() {
-    var code = new CommandLine(new InitCommand()).execute("--as-main", "--main", "sail@host");
-    assertNotEquals(0, code, "asking to be both main and a node is invalid");
+  private FdeStore.Fde enrolled(String handle) {
+    try (var db = Sqlite.open(database)) {
+      new SchemaManager(db).migrate();
+      return new FdeStore(db).byHandle(handle).orElseThrow();
+    }
   }
 
   @Test
-  void rejectsNeitherAsMainNorMain() {
-    var code = new CommandLine(new InitCommand()).execute();
-    assertNotEquals(0, code, "the box must be told whether it is main or a node");
-  }
-
-  @Test
-  void aSudoUsersMainIsTheSystemServiceAndNoStepRunsAsAnotherAccount() {
-    assertEquals(0, init("--as-main", "--handle", "ada"));
+  void aSudoUsersBoxInstallsSystemServicesAndEnrolsOperatorAsAdmin() throws Exception {
+    assertEquals(0, init("--handle", "ada"));
 
     assertEquals(
-        List.of(
-            "HostInitCommand --yes",
-            "HostServiceInstallCommand",
-            "HostSshIdentityCommand",
-            "HostSyncCommand --as-main --handle ada --name Root Person --email root@box"),
+        List.of("HostInitCommand --yes", "HostServiceInstallCommand", "HostSshIdentityCommand"),
         ran);
+    assertEquals("ada", HostYaml.fromMap(YamlUtil.parseFile(hostConfig)).handle());
+    var fde = enrolled("ada");
+    assertEquals("admin", fde.role());
+    assertEquals("Root Person", fde.displayName());
+    assertEquals("root@box", fde.email());
   }
 
   @ParameterizedTest
   @CsvSource({"false, sail", "true, sudo sail"})
-  void mainsNextStepsTellAnotherBoxTheReadmesFormAndThisBoxItsCallersOwn(
-      boolean sudo, String here) {
+  void nextStepsNameTheCallersCommand(boolean sudo, String here) {
     operator = sudo ? OperatorCommand.SUDO : OperatorCommand.PLAIN;
     var printed = new ByteArrayOutputStream();
     var originalOut = System.out;
     System.setOut(new PrintStream(printed, true, StandardCharsets.UTF_8));
     try {
-      assertEquals(0, init("--as-main", "--handle", "ada"));
+      assertEquals(0, init("--handle", "ada"));
     } finally {
       System.setOut(originalOut);
     }
@@ -185,97 +184,50 @@ class InitCommandTest {
             .toString(StandardCharsets.UTF_8)
             .endsWith(
                 nl
-                    + "  ✓ This box is the org's main and ready."
+                    + "  ✓ This box is ready."
                     + nl
-                    + "  Add each engineer once they send you the line their 'sudo sail init"
-                    + " --main' printed, e.g.:"
-                    + nl
-                    + "    "
+                    + "  Add engineers with '"
                     + here
-                    + " fde add mady --role member --key '…' --main-host-key SHA256:…"
+                    + " fde add <handle> --role member' and enroll them with '"
+                    + here
+                    + " fde enroll <handle>'."
                     + nl),
         printed.toString(StandardCharsets.UTF_8));
   }
 
   @Test
-  void aFreshSudoMainNamesTheCallersCommandWithSudo() {
-    operator = OperatorCommand.of(root, sudoUser);
-    var printed = new ByteArrayOutputStream();
-    var originalOut = System.out;
-    System.setOut(new PrintStream(printed, true, StandardCharsets.UTF_8));
-    try {
-      assertEquals(0, init("--as-main", "--handle", "ada"));
-    } finally {
-      System.setOut(originalOut);
-    }
+  void operatorIsAddedWithTheNameAndEmailGiven() {
+    assertEquals(0, init("--handle", "ada", "--name", "Ada L", "--email", "ada@example.com"));
 
-    assertTrue(
-        printed
-            .toString(StandardCharsets.UTF_8)
-            .endsWith(
-                "    sudo sail fde add mady --role member --key '…' --main-host-key SHA256:…"
-                    + System.lineSeparator()),
-        printed.toString(StandardCharsets.UTF_8));
+    var fde = enrolled("ada");
+    assertEquals("Ada L", fde.displayName());
+    assertEquals("ada@example.com", fde.email());
   }
 
   @Test
-  void aSudoUsersNodeInstallsTheSystemServiceThenJoins() {
-    assertEquals(
-        0, init("--main", "maindevbox", "--handle", "dev", "--name", "Dev", "--email", "d@x.dev"));
-
-    assertEquals(
-        List.of(
-            "HostInitCommand --yes",
-            "HostServiceInstallCommand",
-            "JoinCommand maindevbox --handle dev --name Dev --email d@x.dev"),
-        ran);
-  }
-
-  @Test
-  void aMainsOperatorIsAddedAsItsFdeWithTheNameAndEmailItWasGiven() {
-    assertEquals(
-        0, init("--as-main", "--handle", "ada", "--name", "Ada L", "--email", "ada@example.com"));
-
-    assertEquals(
-        "HostSyncCommand --as-main --handle ada --name Ada L --email ada@example.com",
-        ran.getLast());
-  }
-
-  @Test
-  void aMainsOperatorIsAskedForWhenNotGiven() {
+  void operatorIsAskedForWhenNotGiven() {
     answers.put("Your FDE handle", " ada ");
 
-    assertEquals(0, init("--as-main"));
+    assertEquals(0, init());
 
-    assertEquals(
-        "HostSyncCommand --as-main --handle ada --name Root Person --email root@box",
-        ran.getLast());
+    assertEquals("ada", enrolled("ada").handle());
   }
 
   @Test
-  void aMainsOperatorIsAddedWithTheNameAndEmailTheBoxCommitsAs() {
+  void operatorIsAddedWithTheNameAndEmailTheBoxCommitsAs() {
     gitConfig.put("user.name", "Ada L");
     gitConfig.put("user.email", "ada@example.com");
 
-    assertEquals(0, init("--as-main", "--handle", "ada"));
+    assertEquals(0, init("--handle", "ada"));
 
-    assertEquals(
-        "HostSyncCommand --as-main --handle ada --name Ada L --email ada@example.com",
-        ran.getLast());
-  }
-
-  @Test
-  void aNodesJoinAsksForItsOwnRosterValuesSoNoneIsPassedOrRefusedHere() {
-    gitConfig.put("user.email", "dev");
-
-    assertEquals(0, init("--main", "m", "--handle", "ada"));
-
-    assertEquals("JoinCommand m --handle ada", ran.getLast());
+    var fde = enrolled("ada");
+    assertEquals("Ada L", fde.displayName());
+    assertEquals("ada@example.com", fde.email());
   }
 
   @Test
   void anInvalidRosterEmailIsRefusedBeforeAnyStep() {
-    assertEquals(1, init("--as-main", "--handle", "ada", "--email", "ada"));
+    assertEquals(1, init("--handle", "ada", "--email", "ada"));
 
     assertEquals(
         "Invalid email: 'ada'. Must be one address, like ada@example.com. Re-run with --email"
@@ -285,10 +237,10 @@ class InitCommandTest {
   }
 
   @Test
-  void aGitNameMainCannotTakeIsRefusedBeforeAnyStepNamingTheFlag() {
+  void aGitNameInitCannotTakeIsRefusedBeforeAnyStepNamingTheFlag() {
     gitConfig.put("user.name", "Ada\tL");
 
-    assertEquals(1, init("--as-main", "--handle", "ada"));
+    assertEquals(1, init("--handle", "ada"));
 
     assertEquals(
         "Invalid name: must be 1 to 128 characters on one line, with no control characters."
@@ -298,19 +250,17 @@ class InitCommandTest {
   }
 
   @Test
-  void aMainWithNoOperatorIsRefusedBeforeAnyStep() {
-    assertEquals(1, init("--as-main"));
+  void initWithNoOperatorIsRefusedBeforeAnyStep() {
+    assertEquals(1, init());
 
     assertEquals(
-        "Main's operator is an FDE, the one dispatch picks this box's specs for. Re-run with"
-            + " --handle <handle>.",
-        refusal);
+        "This box's operator needs an FDE handle. Re-run with --handle <handle>.", refusal);
     assertEquals(List.of(), ran);
   }
 
   @Test
-  void aMainsOperatorWithAnInvalidHandleIsRefusedBeforeAnyStep() {
-    assertEquals(1, init("--as-main", "--handle", "ada lovelace"));
+  void operatorWithAnInvalidHandleIsRefusedBeforeAnyStep() {
+    assertEquals(1, init("--handle", "ada lovelace"));
 
     assertEquals(
         "Invalid FDE handle: 'ada lovelace'. Must match [A-Za-z0-9][A-Za-z0-9._-]*, max 63"
@@ -320,74 +270,33 @@ class InitCommandTest {
   }
 
   @Test
-  void aMainAlreadyActingAsAnotherFdeIsRefusedNamingBothBeforeAnyStep() {
-    writeHostConfig("storage_backend: dir\nsync:\n  role: main\n  handle: grace\n");
+  void aBoxAlreadyActingAsAnotherFdeIsRefusedNamingBothBeforeAnyStep() {
+    writeHostConfig("storage_backend: dir\nhandle: grace\n");
 
-    assertEquals(1, init("--as-main", "--handle", "ada"));
-
-    assertEquals(
-        "This box already acts as 'grace', not 'ada'. Re-run with --handle grace, or change its"
-            + " handle first: sail host config set sync-handle ada",
-        refusal);
-    assertEquals(List.of(), ran);
-  }
-
-  @Test
-  void aNodeReJoiningUnderAnotherHandleIsRefusedNamingBothBeforeAnyStep() {
-    writeHostConfig("storage_backend: dir\nsync:\n  role: node\n  handle: grace\n");
-
-    assertEquals(1, init("--main", "m", "--handle", "ada"));
+    assertEquals(1, init("--handle", "ada"));
 
     assertEquals(
-        "This box already acts as 'grace', not 'ada'. Re-run with --handle grace, or change its"
-            + " handle first: sail host config set sync-handle ada",
+        "This box is already configured for FDE 'grace', not 'ada'. Change it with 'sail host"
+            + " config set handle ada'.",
         refusal);
     assertEquals(List.of(), ran);
-  }
-
-  @Test
-  void aNodeReJoiningWithoutAHandleJoinsAsTheOneItActsAsWithoutAsking() {
-    writeHostConfig("storage_backend: dir\nsync:\n  role: node\n  handle: rnode\n");
-    answers.put("Your FDE handle", "dev");
-
-    assertEquals(0, init("--main", "10.128.0.22"));
-
-    assertEquals("JoinCommand 10.128.0.22 --handle rnode", ran.getLast());
-  }
-
-  @Test
-  void aNodesFirstJoinLeavesItsHandleToTheJoin() {
-    answers.put("Your FDE handle", "dev");
-
-    assertEquals(0, init("--main", "m"));
-
-    assertEquals("JoinCommand m", ran.getLast());
   }
 
   @Test
   void withoutRootInitRefusesBeforeAnyStepEvenWithSudoUserSet() {
     root = false;
 
-    assertEquals(1, init("--as-main"));
+    assertEquals(1, init("--handle", "ada"));
 
-    assertEquals("Root privileges required. Run with: sudo sail init --as-main", refusal);
+    assertEquals("Root privileges required. Run with: sudo sail init --handle ada", refusal);
     assertEquals(List.of(), ran);
-  }
-
-  @Test
-  void aNodeWithoutRootIsToldToJoinWithSudo() {
-    root = false;
-
-    assertEquals(1, init("--main", "maindevbox"));
-
-    assertEquals("Root privileges required. Run with: sudo sail init --main maindevbox", refusal);
   }
 
   @Test
   void aSudoUserWhoAlreadyRunsAUserServiceIsRefusedBeforeAnythingIsWritten() throws Exception {
     installUserService("dev");
 
-    assertEquals(1, init("--as-main"));
+    assertEquals(1, init("--handle", "ada"));
 
     assertEquals(
         "dev already runs sail-api as a user service ("
@@ -403,7 +312,7 @@ class InitCommandTest {
   void anotherAccountsUserServiceIsNotTheSudoUsers() throws Exception {
     installUserService("mady");
 
-    assertEquals(0, init("--as-main", "--handle", "ada"));
+    assertEquals(0, init("--handle", "ada"));
   }
 
   @Test
@@ -411,24 +320,19 @@ class InitCommandTest {
     sudoUser = "root";
     installUserService("root");
 
-    assertEquals(0, init("--as-main", "--handle", "ada"));
+    assertEquals(0, init("--handle", "ada"));
     sudoUser = null;
-    assertEquals(0, init("--as-main"));
+    assertEquals(0, init());
   }
 
   @Test
-  void reRunningOnAConvergedMainRunsOnlyItsIdempotentStepsAsTheOperatorItHas() {
-    assertEquals(0, init("--as-main", "--handle", "ada"));
+  void reRunningOnAConvergedBoxRunsOnlyItsIdempotentStepsAsTheOperatorItHas() {
+    assertEquals(0, init("--handle", "ada"));
     ran.clear();
 
-    assertEquals(0, init("--as-main"));
+    assertEquals(0, init());
 
-    assertEquals(
-        List.of(
-            "HostServiceInstallCommand",
-            "HostSshIdentityCommand",
-            "HostSyncCommand --as-main --handle ada --name Root Person --email root@box"),
-        ran);
+    assertEquals(List.of("HostServiceInstallCommand", "HostSshIdentityCommand"), ran);
   }
 
   @ParameterizedTest
@@ -437,12 +341,12 @@ class InitCommandTest {
     operator = reader.equals("PLAIN") ? OperatorCommand.PLAIN : OperatorCommand.SUDO;
     failing = "HostInitCommand --yes";
 
-    assertEquals(1, init("--main", "m", "--handle", "h"));
+    assertEquals(1, init("--handle", "h"));
 
     assertEquals(
         "Setup stopped at the step marked ✗ above. Fix the cause above and re-run: "
             + sail
-            + " init --main m --handle h",
+            + " init --handle h",
         refusal);
     assertEquals(List.of("HostInitCommand --yes"), ran);
   }
@@ -451,28 +355,12 @@ class InitCommandTest {
   void aStoppedSetupNamesEveryWordTypedQuoted() {
     failing = "HostServiceInstallCommand";
 
-    assertEquals(1, init("--as-main", "--handle", "ada", "--name", "Ada L", "--email", "a@b"));
+    assertEquals(1, init("--handle", "ada", "--name", "Ada L", "--email", "a@b"));
 
     assertEquals(
-        "Setup stopped at the step marked ✗ above. Fix the cause above and re-run: sail init --as-main --handle ada"
-            + " --name 'Ada L' --email a@b",
+        "Setup stopped at the step marked ✗ above. Fix the cause above and re-run: sail init"
+            + " --handle ada --name 'Ada L' --email a@b",
         refusal);
-  }
-
-  @Test
-  void reRunningAfterAFailedJoinResumesAndFinishes() {
-    failing = "JoinCommand maindevbox";
-
-    assertEquals(1, init("--main", "maindevbox"));
-    assertEquals(
-        "Setup stopped at the step marked ✗ above. Fix the cause above and re-run: sail init --main maindevbox",
-        refusal);
-    failing = null;
-    ran.clear();
-
-    assertEquals(0, init("--main", "maindevbox"));
-
-    assertEquals(List.of("HostServiceInstallCommand", "JoinCommand maindevbox"), ran);
   }
 
   /** {@code git config --global} of one account: {@code --get} reads it, a key and value set it. */
@@ -500,37 +388,19 @@ class InitCommandTest {
   }
 
   @Test
-  void aNodesNameAndEmailBecomeRootsGitIdentitySoEveryContainerCommitsAsThem() {
-    gitConfig.clear();
-    assertEquals(0, init("--main", "m", "--name", "A B", "--email", "a@b"));
-
-    assertEquals(Map.of("user.name", "A B", "user.email", "a@b"), gitConfig);
-    assertEquals(
-        List.of(
-            "HostInitCommand --yes",
-            "HostServiceInstallCommand",
-            "JoinCommand m --name A B --email a@b"),
-        ran);
-    var git = identity.git();
-    assertEquals("A B", git.name());
-    assertEquals("a@b", git.email());
-  }
-
-  @Test
   void aBoxThatAlreadyHasAGitIdentityKeepsIt() {
     gitConfig.put("user.name", "Root Person");
     gitConfig.put("user.email", "root@box");
 
-    assertEquals(0, init("--main", "m", "--name", "A B", "--email", "a@b"));
+    assertEquals(0, init("--handle", "ada", "--name", "A B", "--email", "a@b"));
 
     assertEquals(Map.of("user.name", "Root Person", "user.email", "root@box"), gitConfig);
-    assertEquals("JoinCommand m --name A B --email a@b", ran.getLast());
   }
 
   @Test
-  void aMainTakesItsGitIdentityFromInitSoItsContainersCommitAsIt() {
+  void aBoxTakesItsGitIdentityFromInitSoItsContainersCommitAsIt() {
     gitConfig.clear();
-    assertEquals(0, init("--as-main", "--handle", "ada", "--name", "A B", "--email", "a@b"));
+    assertEquals(0, init("--handle", "ada", "--name", "A B", "--email", "a@b"));
 
     assertEquals(Map.of("user.name", "A B", "user.email", "a@b"), gitConfig);
     var git = identity.git();
@@ -539,29 +409,15 @@ class InitCommandTest {
   }
 
   @Test
-  void aMainsPaddedRosterFlagsAreStrippedAndABlankOneFallsBackToTheGitIdentity() {
-    assertEquals(
-        0,
-        init("--as-main", "--handle", "ada", "--name", " Ada L ", "--email", " ada@example.com "));
-    assertEquals(
-        "HostSyncCommand --as-main --handle ada --name Ada L --email ada@example.com",
-        ran.getLast());
+  void paddedRosterFlagsAreStrippedAndABlankOneFallsBackToTheGitIdentity() throws Exception {
+    assertEquals(0, init("--handle", "ada", "--name", " Ada L ", "--email", " ada@example.com "));
+    var fde = enrolled("ada");
+    assertEquals("Ada L", fde.displayName());
+    assertEquals("ada@example.com", fde.email());
 
-    assertEquals(0, init("--as-main", "--handle", "ada", "--name", ""));
-    assertEquals(
-        "HostSyncCommand --as-main --handle ada --name Root Person --email root@box",
-        ran.getLast());
-  }
-
-  @Test
-  void aNodeWithNoGitIdentityPassesWhatItAskedForToItsJoin() {
-    gitConfig.clear();
-    answers.put("Your full name", " A B ");
-    answers.put("Your email", "a@b");
-
-    assertEquals(0, init("--main", "m", "--handle", "ada"));
-
-    assertEquals("JoinCommand m --handle ada --name A B --email a@b", ran.getLast());
+    Files.deleteIfExists(hostConfig);
+    assertEquals(0, init("--handle", "grace", "--name", ""));
+    assertEquals("Root Person", enrolled("grace").displayName());
   }
 
   @Test
@@ -570,7 +426,7 @@ class InitCommandTest {
     answers.put("Your full name", " A B ");
     answers.put("Your email", "a@b");
 
-    assertEquals(0, init("--as-main", "--handle", "ada"));
+    assertEquals(0, init("--handle", "ada"));
 
     assertEquals(Map.of("user.name", "A B", "user.email", "a@b"), gitConfig);
   }
@@ -581,12 +437,12 @@ class InitCommandTest {
     answers.put("Your full name", "A B");
     failing = "HostServiceInstallCommand";
 
-    assertEquals(1, init("--as-main", "--handle", "ada", "--email", "a@b"));
+    assertEquals(1, init("--handle", "ada", "--email", "a@b"));
 
     assertEquals(Map.of(), gitConfig);
     failing = null;
     answers.clear();
-    assertEquals(0, init("--as-main", "--handle", "ada", "--name", "A B", "--email", "a@b"));
+    assertEquals(0, init("--handle", "ada", "--name", "A B", "--email", "a@b"));
     assertEquals(Map.of("user.name", "A B", "user.email", "a@b"), gitConfig);
   }
 
@@ -594,7 +450,7 @@ class InitCommandTest {
   void aBoxLeftWithNoGitIdentityIsRefusedBeforeAnyStep() {
     gitConfig.clear();
 
-    assertEquals(1, init("--main", "m"));
+    assertEquals(1, init("--handle", "ada"));
 
     assertEquals(
         "This box has no git user.name set, so a project here can't take on your identity."
@@ -609,7 +465,7 @@ class InitCommandTest {
     gitConfig.remove("user.email");
     answers.put("Your email", "  ");
 
-    assertEquals(1, init("--as-main", "--handle", "ada"));
+    assertEquals(1, init("--handle", "ada"));
 
     assertEquals(
         "This box has no git user.email set, so a project here can't take on your identity."
@@ -637,7 +493,7 @@ class InitCommandTest {
     public void run() {
       CliCommand.run(
           () -> {
-            throw new IllegalStateException("main's SSH host key changed.");
+            throw new IllegalStateException("host setup refused.");
           });
     }
   }
@@ -664,7 +520,8 @@ class InitCommandTest {
                       new InitCommand.Box(
                           root,
                           sudoUser,
-                          hostConfig,
+                          () -> hostConfig,
+                          () -> database,
                           this::homeOf,
                           identity,
                           answers::get,
@@ -672,7 +529,7 @@ class InitCommandTest {
                           (command, args) -> InitCommand.runCommand(new Hanging(), diagnosis))));
       init.setExecutionExceptionHandler((failure, line, parsed) -> Main.report(failure, line));
 
-      assertEquals(1, init.execute("--main", "m"));
+      assertEquals(1, init.execute("--handle", "ada", "--name", "Ada", "--email", "ada@x.dev"));
     } finally {
       System.setErr(originalErr);
     }
@@ -696,7 +553,7 @@ class InitCommandTest {
         lines.get(1));
     assertEquals(
         "  ✗ Setup stopped at the step marked ✗ above. Fix the cause above and re-run: sail init"
-            + " --main m",
+            + " --handle ada --name Ada --email ada@x.dev",
         lines.get(2));
     var written = Files.readString(log);
     assertTrue(written.contains("Command timed out after 1s: sh -c sleep 30; true"), written);
@@ -716,7 +573,8 @@ class InitCommandTest {
                       new InitCommand.Box(
                           root,
                           sudoUser,
-                          hostConfig,
+                          () -> hostConfig,
+                          () -> database,
                           this::homeOf,
                           identity,
                           answers::get,
@@ -724,14 +582,14 @@ class InitCommandTest {
                           (command, args) -> InitCommand.runCommand(new Refusing()))));
       init.setExecutionExceptionHandler((failure, line, parsed) -> Main.report(failure, line));
 
-      assertEquals(1, init.execute("--main", "m"));
+      assertEquals(1, init.execute("--handle", "ada", "--name", "Ada", "--email", "ada@x.dev"));
     } finally {
       System.setErr(originalErr);
     }
 
     assertEquals(
-        "  ✗ main's SSH host key changed.\n  ✗ Setup stopped at the step marked ✗ above. Fix the cause above and"
-            + " re-run: sail init --main m\n",
+        "  ✗ host setup refused.\n  ✗ Setup stopped at the step marked ✗ above. Fix the cause"
+            + " above and re-run: sail init --handle ada --name Ada --email ada@x.dev\n",
         err.toString(StandardCharsets.UTF_8));
   }
 }

@@ -5,7 +5,6 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.engine.HostToken;
 import ai.singlr.sail.engine.WorkspaceOwner;
 import ai.singlr.sail.identity.Actor;
@@ -36,8 +35,8 @@ public interface HostIdentity {
    */
   void mintHostToken(Path configPath) throws IOException;
 
-  /** The box's sync configuration, which names the FDE its host CLI acts as. */
-  SyncConfig box();
+  /** The handle of this box's operator from {@code host.yaml}, or {@code null} when unset. */
+  String boxHandle();
 
   boolean revokeToken(String name);
 

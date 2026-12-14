@@ -48,7 +48,7 @@ public final class ServerTokenCommand implements Runnable {
     private final Function<OperatorCommand, HostOperations> operations;
 
     Create() {
-      this(operator -> OperationsFactory.open(operator::warn));
+      this(operator -> OperationsFactory.open());
     }
 
     Create(Function<OperatorCommand, HostOperations> operations) {
@@ -146,7 +146,7 @@ public final class ServerTokenCommand implements Runnable {
     private final Function<OperatorCommand, HostOperations> operations;
 
     ListTokens() {
-      this(operator -> OperationsFactory.open(operator::warn));
+      this(operator -> OperationsFactory.open());
     }
 
     ListTokens(Function<OperatorCommand, HostOperations> operations) {
@@ -185,7 +185,7 @@ public final class ServerTokenCommand implements Runnable {
     private final Function<OperatorCommand, HostOperations> operations;
 
     Revoke() {
-      this(operator -> OperationsFactory.open(operator::warn));
+      this(operator -> OperationsFactory.open());
     }
 
     Revoke(Function<OperatorCommand, HostOperations> operations) {

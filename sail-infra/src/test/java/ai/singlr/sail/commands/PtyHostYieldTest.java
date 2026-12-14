@@ -7,10 +7,7 @@ package ai.singlr.sail.commands;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.api.ComputerMaker;
 import ai.singlr.sail.api.SessionYield;
@@ -29,7 +26,6 @@ import java.io.IOException;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
 import java.nio.channels.SocketChannel;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -56,48 +52,10 @@ class PtyHostYieldTest {
 
   @TempDir Path dir;
 
-  @Test
-  void endsOnlyTheNamedLiveSessionsAndAMissingHostHasNothingToEnd() throws Exception {
-    assertDoesNotThrow(
-        () ->
-            new PtyHostYield(dir.resolve("absent.sock"))
-                .end(List.of("resume-1"), new SessionYield.Ending("r", "")),
-        "no socket means no host and no sessions");
-
-    try (var host =
-        PtyHostCommand.startHost(
-            dir.resolve("h.sock"),
-            dir.resolve("s"),
-            RESOLVER,
-            PtyAdmissions.NONE,
-            PtyEvents.NONE)) {
-      try (var client = SessionClient.connect(dir.resolve("h.sock"), "")) {
-        client.create("resume-1", List.of("sh", "-c", "read a"), "/tmp", "", "", 80, 24);
-        client.create("shell", List.of("sh", "-c", "read a"), "/tmp", "", "", 80, 24);
-      }
-
-      new PtyHostYield(dir.resolve("h.sock"))
-          .end(
-              List.of("resume-1", "resume-ghost"),
-              new SessionYield.Ending(
-                  "yielded to dispatch 2", "Run 2 took over its conversation."));
-
-      try (var client = SessionClient.connect(dir.resolve("h.sock"), "")) {
-        assertEquals(
-            List.of("resume-1 Run 2 took over its conversation.", "shell live"),
-            client.list().stream()
-                .map(info -> info.name() + " " + (info.live() ? "live" : info.endedReason()))
-                .toList(),
-            "the named live session ended, the unnamed one lives, the absent one is skipped");
-      }
-      assertEquals(2, host.sessionCount(), "the ended one is kept until its retention passes");
-    }
-  }
-
   /**
-   * Who is at the sessions of each place, as the host counts them for its dispatch authority: a
-   * session nobody is attached to is live and unattended, an ended one is none, a place with no
-   * live session is not listed, and a host that is not there has no session at all.
+   * Who is at the sessions of each place: a session nobody is attached to is live and unattended,
+   * an ended one is none, a place with no live session is not listed, and a host that is not there
+   * has no session at all.
    */
   @Test
   void theSessionsOfAPlaceAreCountedLiveAndAttachedWhoeverOpenedThem() throws Exception {
@@ -117,112 +75,19 @@ class PtyHostYieldTest {
       try (var mady = SessionClient.connect(dir.resolve("h.sock"), "tok-mady")) {
         mady.create("left", List.of("sh", "-c", "read a"), "/tmp", "", "", 80, 24);
         mady.create("also", List.of("sh", "-c", "read a"), "/tmp", "", "", 80, 24);
-        mady.create("gone", List.of("sh", "-c", "read a"), "/tmp", "", "", 80, 24);
       }
-      yield.end(List.of("gone"), new SessionYield.Ending("r", ""));
 
       assertEquals(
           Map.of(new ComputerMaker.Place("", ""), new SessionYield.Attendance(2, 0)),
           yield.attendance(),
-          "two live with no client at them, in no workspace, counted together; the ended one is"
-              + " none");
+          "two live with no client at them, in no workspace, counted together");
     }
   }
 
   /**
-   * A resume session opened through the gateway belongs to the FDE who attached, not to the box
-   * owner the API would be. The seam speaks as the host's dispatch authority, so the claim ends
-   * every displaced session whoever opened it — the box owner's, another FDE's, all in one pass.
-   */
-  @Test
-  void theDispatchAuthorityEndsSessionsWhoeverOpenedThem() throws Exception {
-    try (var host =
-        PtyHostCommand.startHost(
-            dir.resolve("h.sock"),
-            dir.resolve("s"),
-            RESOLVER,
-            PtyAdmissions.NONE,
-            PtyEvents.NONE)) {
-      try (var mady = SessionClient.connect(dir.resolve("h.sock"), "tok-mady")) {
-        mady.create("resume-1", List.of("sh", "-c", "read a"), "/tmp", "", "", 80, 24);
-      }
-      try (var box = SessionClient.connect(dir.resolve("h.sock"), "")) {
-        box.create("resume-2", List.of("sh", "-c", "read a"), "/tmp", "", "", 80, 24);
-        assertThrows(
-            IOException.class,
-            () -> box.yieldSession("resume-1", "r"),
-            "an FDE, even the box owner, holds no yield authority");
-      }
-
-      var yield = new PtyHostYield(dir.resolve("h.sock"));
-      yield.end(List.of("resume-1", "resume-2"), new SessionYield.Ending("r", ""));
-
-      assertEquals(
-          List.of(false, false),
-          List.of(yield.live("resume-1"), yield.live("resume-2")),
-          "both ended, mady's included");
-    }
-  }
-
-  /**
-   * A live member asks whether a terminal holds the conversation it would resume. The answer covers
-   * every FDE's sessions, since the terminal may be anyone's, and a box with no host holds none.
-   */
-  @Test
-  void aSessionIsLiveWhoeverOpenedItAndNoHostMeansNoSession() throws Exception {
-    assertFalse(new PtyHostYield(dir.resolve("absent.sock")).live("resume-1"));
-
-    try (var host =
-        PtyHostCommand.startHost(
-            dir.resolve("h.sock"),
-            dir.resolve("s"),
-            RESOLVER,
-            PtyAdmissions.NONE,
-            PtyEvents.NONE)) {
-      try (var mady = SessionClient.connect(dir.resolve("h.sock"), "tok-mady")) {
-        mady.create("resume-1", List.of("sh", "-c", "read a"), "/tmp", "", "", 80, 24);
-      }
-      var yield = new PtyHostYield(dir.resolve("h.sock"));
-
-      assertTrue(yield.live("resume-1"), "another FDE's terminal still holds the conversation");
-      assertFalse(yield.live("resume-2"));
-
-      yield.end(List.of("resume-1"), new SessionYield.Ending("r", ""));
-
-      assertFalse(yield.live("resume-1"), "a session that ended holds nothing");
-    }
-  }
-
-  @Test
-  void aHostThatMintedNoCredentialIsAnErrorNotASilentSkip() throws Exception {
-    try (var host =
-        PtyHostCommand.startHost(
-            dir.resolve("h.sock"),
-            dir.resolve("s"),
-            RESOLVER,
-            PtyAdmissions.NONE,
-            PtyEvents.NONE)) {
-      try (var mady = SessionClient.connect(dir.resolve("h.sock"), "tok-mady")) {
-        mady.create("resume-1", List.of("sh", "-c", "read a"), "/tmp", "", "", 80, 24);
-      }
-      Files.delete(PtySessionHost.dispatchCredentialOf(dir.resolve("h.sock")));
-
-      var failed =
-          assertThrows(
-              IOException.class,
-              () ->
-                  new PtyHostYield(dir.resolve("h.sock"))
-                      .end(List.of("resume-1"), new SessionYield.Ending("r", "")));
-      assertTrue(failed.getMessage().contains("dispatch credential"), failed.getMessage());
-      assertEquals(1, host.sessionCount(), "the session it could not end is reported, not hidden");
-    }
-  }
-
-  /**
-   * Review 1's final F-M2, in one frame: what a stop or a forced delete of workspace {@code try} of
-   * acme ends is the live sessions in that workspace alone: not one in acme's own container, in
-   * acme's other workspace, or in another project's workspace of the same name. A missing host has
-   * nothing to end.
+   * What a stop or a forced delete of workspace {@code try} of acme ends is the live sessions in
+   * that workspace alone: not one in acme's own container, in acme's other workspace, or in another
+   * project's workspace of the same name. A missing host has nothing to end.
    */
   @Test
   void aWorkspacesEndIsTheLiveSessionsInThatWorkspaceAlone() throws Exception {

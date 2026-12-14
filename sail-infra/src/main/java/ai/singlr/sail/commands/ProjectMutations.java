@@ -116,8 +116,6 @@ final class ProjectMutations {
             + name
             + "' in the catalog. Create it with '"
             + operator.sail("project create " + name)
-            + "', or sync it from main with '"
-            + operator.sail("sync")
             + "'.");
   }
 }

@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
@@ -203,15 +202,15 @@ class ProjectScopeTest {
     fdes.add("bob", null, null, "member");
     fdes.restrict("bob");
     fdes.grant("bob", "alpha");
-    var box = new SyncConfig("main", null, "ada", "main-box");
+    var handle = "ada";
 
     assertEquals(
         Optional.of(ProjectScope.of(List.of("alpha"))),
-        scopeOf(new RoleRule(() -> box, fdes), "bob"));
-    assertEquals(Optional.of(ProjectScope.all()), scopeOf(new RoleRule(() -> box, fdes), "ada"));
+        scopeOf(new RoleRule(() -> handle, fdes), "bob"));
+    assertEquals(Optional.of(ProjectScope.all()), scopeOf(new RoleRule(() -> handle, fdes), "ada"));
     assertEquals(
         Optional.of(ProjectScope.all()),
-        new RoleRule(() -> box, null)
+        new RoleRule(() -> handle, null)
             .principal(new RoleRule.Credential.Machine(Role.ADMIN))
             .map(Actor::scope));
   }

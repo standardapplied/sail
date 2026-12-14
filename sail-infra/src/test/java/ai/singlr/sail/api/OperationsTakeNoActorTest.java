@@ -35,8 +35,8 @@ class OperationsTakeNoActorTest {
   @Test
   void noOperationSurfaceTakesAnActor() throws IOException {
     var surfaces = surfaces();
-    assertTrue(surfaces.contains(HostDispatching.class), surfaces.toString());
-    assertTrue(surfaces.contains(LocalLaneOperations.class), surfaces.toString());
+    assertTrue(surfaces.contains(HostCatalog.class), surfaces.toString());
+    assertTrue(surfaces.contains(HostIdentity.class), surfaces.toString());
     var violations = new ArrayList<String>();
     for (var type : surfaces) {
       violations.addAll(violations(type));

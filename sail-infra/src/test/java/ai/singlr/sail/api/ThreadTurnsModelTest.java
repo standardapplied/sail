@@ -611,7 +611,7 @@ class ThreadTurnsModelTest {
       }
       var track = oracle.track(fake);
       ops.add("harness text (" + track.agent + ") on " + oracle.thName(tid));
-      chat.clock.advance(LiveMembers.DELTA_WINDOW);
+      chat.clock.advance(Gathering.DELTA_WINDOW);
       if ("codex".equals(track.agent)) {
         fake.says(codex.textLine(++opCounter));
       } else if (!track.initSent) {

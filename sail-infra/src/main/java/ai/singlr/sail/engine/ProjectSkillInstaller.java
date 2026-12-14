@@ -7,7 +7,6 @@ package ai.singlr.sail.engine;
 
 import ai.singlr.sail.api.ProjectSkills;
 import ai.singlr.sail.common.DateTimeUtils;
-import ai.singlr.sail.gen.SpecSkillGenerator;
 import ai.singlr.sail.harness.Harness;
 import java.io.IOException;
 import java.io.InputStream;
@@ -127,7 +126,6 @@ public final class ProjectSkillInstaller {
             skipped.add("skill folder '" + invalid.name() + "' skipped: " + invalid.why());
       }
     }
-    held.addAll(SailSkills.all());
     installAll(
         shell,
         container,
@@ -295,10 +293,6 @@ public final class ProjectSkillInstaller {
         skill.files().stream()
             .map(file -> file.path() + "=" + file.contentHash())
             .collect(Collectors.toCollection(TreeSet::new));
-    if (skill.name().equals(SpecSkillGenerator.NAME)) {
-      SpecSkillGenerator.UNSTAMPED_HASHES.forEach(
-          (path, hashes) -> hashes.forEach(hash -> files.add(path + "=" + hash)));
-    }
     return "\n" + String.join("\n", files) + "\n";
   }
 

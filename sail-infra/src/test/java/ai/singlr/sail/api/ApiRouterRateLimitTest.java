@@ -29,7 +29,7 @@ class ApiRouterRateLimitTest {
   void aRequestWithinBudgetIsServed() throws Exception {
     var router = router();
 
-    var response = router.route(exchange("GET", "/v1/specs/board"));
+    var response = router.route(exchange("GET", "/v1/projects"));
 
     assertEquals(200, response.status());
   }
@@ -37,10 +37,9 @@ class ApiRouterRateLimitTest {
   @Test
   void exceedingTheBudgetIsRejectedWith429() throws Exception {
     var router = router();
-    router.route(exchange("GET", "/v1/specs/board"));
+    router.route(exchange("GET", "/v1/projects"));
 
-    var e =
-        assertThrows(ApiException.class, () -> router.route(exchange("GET", "/v1/specs/board")));
+    var e = assertThrows(ApiException.class, () -> router.route(exchange("GET", "/v1/projects")));
 
     assertEquals(ErrorCode.RATE_LIMITED, e.failure().errorCode());
     assertEquals(429, e.failure().errorCode().httpCode());
@@ -49,11 +48,7 @@ class ApiRouterRateLimitTest {
   private ApiRouter router() {
     var auth = new FixedTokenTestAuth("token");
     return new ApiRouter(
-        ops,
-        auth,
-        new RateLimitGate(new RateLimiter(1, 0d, () -> 0L)),
-        new AgentLogStreamer(auth),
-        Optional.empty());
+        ops, auth, new RateLimitGate(new RateLimiter(1, 0d, () -> 0L)), Optional.empty());
   }
 
   private static HttpExchange exchange(String method, String path) {

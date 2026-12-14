@@ -117,9 +117,8 @@ public final class HostProvisioner {
               serverIp,
               DateTimeUtils.format(DateTimeUtils.now()),
               kept.webauthn(),
-              kept.sync(),
+              kept.handle(),
               kept.limits(),
-              kept.retention(),
               kept.listen(),
               kept.computers());
       writeHostYaml(hostYaml, hostYamlPath);

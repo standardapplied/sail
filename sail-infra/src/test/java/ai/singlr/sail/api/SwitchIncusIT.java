@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.DateTimeUtils;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.engine.AbstractIncusIT;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.identity.Actor;
@@ -93,7 +92,7 @@ class SwitchIncusIT extends AbstractIncusIT {
 
   /** The switch of this test's database, over this box's Incus. */
   private SwitchPass pass(FdeStore fdes) {
-    var roles = new RoleRule(SyncConfig::unset, fdes);
+    var roles = new RoleRule(() -> null, fdes);
     return new SwitchPass(
         new SwitchStore(db, new StreamLog(db, StreamLog.Listener.NONE), InstantSource.system()),
         new ProjectStore(db),

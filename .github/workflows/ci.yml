@@ -389,7 +389,7 @@ jobs:
       - name: A box with a project, and the runner's door through tickets
         run: |
           sudo install -m 755 "$RUNNER_TEMP/native/sail" /usr/local/bin/sail
-          sudo -H sail init --as-main --handle ada --name 'Ada E2E' --email ada@e2e.example
+          sudo -H sail init --handle ada --name 'Ada E2E' --email ada@e2e.example
           sudo -H sail host init --storage zfs --pool-file-size 10GiB --pool tank --yes
           printf '{"name":"term","image":"%s","resources":{"cpu":2,"memory":"2GB","disk":"10GB"}}' "$(../../ci/images prepared-image alias)" \
             | sudo -H sail project create term --definition -
@@ -420,8 +420,12 @@ jobs:
           export SAIL_API=http://127.0.0.1:7071 SAIL_TOKEN=$token SAIL_OTHER_TOKEN=$other SAIL_PROJECT=term
           swift test --filter RealRunnerTests/aTicketOlderThanThirtySecondsIsRefused > "$RUNNER_TEMP/expiry.log" 2>&1 &
           expiry=$!
-          sudo -H sail project apply term --yes
-          sudo -H sail project workspace create term try
+          sudo -H sail project template build term
+          sudo incus copy term--tmpl/v1 term
+          sudo incus config unset term user.sail.template.of
+          sudo incus start term
+          curl -sf -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+            -d '{"name":"try"}' http://127.0.0.1:7071/v1/projects/term/workspaces > /dev/null
           export SAIL_WORKSPACE=try
           sudo -H sail host status
           expired=0
@@ -469,69 +473,6 @@ jobs:
           name: terminal-e2e-reports
           if-no-files-found: ignore
           path: ${{ runner.temp }}/reports
-
-  # Each fleet test opens a fleet of its own, so the suite splits by test into three parts.
-  native-fleet:
-    name: Native fleet sync tests (part ${{ matrix.part }} of 3)
-    needs: [changes, native]
-    if: needs.changes.outputs.ci == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-
-      - uses: graalvm/setup-graalvm@bef4b0e916c7dd079bf60fb95d49139f67e32c5f # v1
-        with:
-          java-version: '25'
-          distribution: 'graalvm'
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: ./.github/actions/maven-cache
-        with:
-          kind: native-fleet
-
-      - name: Take this commit's native binaries
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: native-binaries
-          path: ${{ runner.temp }}/native
-
-      - name: The fleet's image
-        uses: ./.github/actions/fleet-image
-
-      # Sync end to end on the native binaries: Podman boxes, a real sshd and the gateway's forced
-      # command. Only this suite runs here; requireNative turns a missing binary or an unreachable
-      # Podman into a failure instead of a skip.
-      - name: Native fleet sync tests
-        run: |
-          chmod +x "$RUNNER_TEMP/native/sail" "$RUNNER_TEMP/native/sail-linux-amd64"
-          tests=$(ci/check methods NativeFleetIT ${{ matrix.part }} 3)
-          mvn -B -Pintegration verify \
-            -Dit.test="$tests" \
-            -Dtest=NoUnitTests \
-            -Dsurefire.failIfNoSpecifiedTests=false \
-            -Dfailsafe.failIfNoSpecifiedTests=false \
-            -Djacoco.skip=true \
-            -Dspotless.check.skip=true \
-            -Dpmd.skip=true \
-            -Dcpd.skip=true \
-            -Dsail.it.requireIncus=false \
-            -Dsail.it.requireSystemd=false \
-            -Dsail.it.requireNative=true \
-            -Dsail.it.nativeBinary="$RUNNER_TEMP/native/sail" \
-            -Dsail.it.releasedBinary="$RUNNER_TEMP/native/sail-linux-amd64" \
-            2>&1 | tee "$RUNNER_TEMP/maven.log"
-
-      - name: Leave the test evidence
-        if: always()
-        uses: ./.github/actions/test-evidence
-        with:
-          job-status: ${{ job.status }}
-          label: part-${{ matrix.part }}
 
   fleet-integration:
     name: Multi-node control-plane integration tests
@@ -610,7 +551,7 @@ jobs:
 
       - name: Run incus integration tests
         run: >
-          ci/check its ${{ matrix.shard }} ${{ strategy.job-total }} NativeFleetIT UpgradeE2EIT SwitchUpgradeIT -- -Dsail.it.requireNative=true
+          ci/check its ${{ matrix.shard }} ${{ strategy.job-total }} UpgradeE2EIT SwitchUpgradeIT -- -Dsail.it.requireNative=true
           2>&1 | tee "$RUNNER_TEMP/maven.log"
 
       # Every shard is on the path to CI's verdict, so one that outgrows its share says so in a
@@ -715,7 +656,7 @@ jobs:
     name: CI passed
     if: always()
     needs:
-      [changes, unit, coverage, dependency-scan, native, native-fleet, native-upgrade, fleet-integration, incus-integration, terminal-e2e]
+      [changes, unit, coverage, dependency-scan, native, native-upgrade, fleet-integration, incus-integration, terminal-e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -724,7 +665,7 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           CI_LANES: ${{ needs.changes.outputs.ci }}
           CI_RESULTS: >-
-            ${{ needs.unit.result }} ${{ needs.coverage.result }} ${{ needs.native-fleet.result }}
+            ${{ needs.unit.result }} ${{ needs.coverage.result }}
             ${{ needs.native-upgrade.result }} ${{ needs.fleet-integration.result }} ${{ needs.incus-integration.result }}
           SCAN_EXPECTED: ${{ needs.changes.outputs.ci == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
           SCAN_RESULT: ${{ needs.dependency-scan.result }}

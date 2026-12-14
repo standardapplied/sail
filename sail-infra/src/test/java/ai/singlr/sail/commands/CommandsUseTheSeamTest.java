@@ -8,7 +8,7 @@ package ai.singlr.sail.commands;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.store.SpecStore;
+import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.Sqlite;
 import java.io.IOException;
 import java.lang.classfile.ClassFile;
@@ -22,18 +22,12 @@ import org.junit.jupiter.api.Test;
 
 class CommandsUseTheSeamTest {
   private static final Set<String> ALLOWED =
-      Set.of(
-          "MigrateCommand",
-          "JoinCommand",
-          "ServerStartCommand",
-          "SyncServerCommand",
-          "FdeCommand",
-          "PairingRevocation");
+      Set.of("MigrateCommand", "ServerStartCommand", "FdeCommand");
 
   @Test
   void commandsUseOperationsInsteadOfOpeningStores() throws Exception {
     var root =
-        Path.of(SyncCommand.class.getProtectionDomain().getCodeSource().getLocation().toURI())
+        Path.of(InitCommand.class.getProtectionDomain().getCodeSource().getLocation().toURI())
             .resolve("ai/singlr/sail/commands");
     var violations = new ArrayList<String>();
     try (var classes = Files.walk(root)) {
@@ -54,7 +48,7 @@ class CommandsUseTheSeamTest {
       var violations = violations(bytes.readAllBytes());
       assertEquals(2, violations.size());
       assertTrue(violations.stream().anyMatch(v -> v.endsWith("Sqlite.open")));
-      assertTrue(violations.stream().anyMatch(v -> v.endsWith("SpecStore.<init>")));
+      assertTrue(violations.stream().anyMatch(v -> v.endsWith("ProjectStore.<init>")));
     }
   }
 
@@ -75,8 +69,8 @@ class CommandsUseTheSeamTest {
   }
 
   private static final class BypassCommand {
-    SpecStore open(Path path) {
-      return new SpecStore(Sqlite.open(path));
+    ProjectStore open(Path path) {
+      return new ProjectStore(Sqlite.open(path));
     }
   }
 }

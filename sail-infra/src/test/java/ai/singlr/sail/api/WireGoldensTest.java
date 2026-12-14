@@ -610,7 +610,7 @@ class WireGoldensTest {
       answer.put("status", response.statusCode());
       response
           .headers()
-          .firstValue(ChangeFeed.SEQ_HEADER)
+          .firstValue(MessagingViews.SEQ_HEADER)
           .ifPresent(seq -> answer.put("headers", Map.of("seq", seq)));
       if (!response.body().isEmpty()) {
         answer.put("body", parsed);

@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import ai.singlr.sail.api.OperationsFactory;
 import ai.singlr.sail.api.SessionYield;
-import ai.singlr.sail.api.SyncScheduler;
 import ai.singlr.sail.api.TestWorkspaces;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.identity.Actor;
@@ -115,13 +114,7 @@ class ProjectListCommandTest {
 
       var catalog =
           ProjectListCommand.catalog(
-              () ->
-                  OperationsFactory.create(
-                      db,
-                      new ScriptedShellExecutor(),
-                      null,
-                      SyncScheduler.disabled(),
-                      SessionYield.NONE));
+              () -> OperationsFactory.create(db, new ScriptedShellExecutor(), SessionYield.NONE));
 
       assertEquals(List.of("acme", "beta"), catalog.projects());
       assertEquals(Map.of("acme", "acme"), catalog.channels());

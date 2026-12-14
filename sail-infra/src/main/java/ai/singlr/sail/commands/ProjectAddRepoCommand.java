@@ -10,16 +10,10 @@ import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.config.ProjectDefinition.Section;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.Banner;
-import ai.singlr.sail.engine.ContainerManager;
-import ai.singlr.sail.engine.ContainerStateGuard;
 import ai.singlr.sail.engine.NameValidator;
 import ai.singlr.sail.engine.OperatorCommand;
-import ai.singlr.sail.engine.ProjectApplier;
-import ai.singlr.sail.engine.ShellExecutor;
-import java.io.IOException;
 import java.io.PrintStream;
 import java.util.LinkedHashMap;
-import java.util.concurrent.TimeoutException;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Help.Ansi;
 import picocli.CommandLine.Option;
@@ -27,7 +21,7 @@ import picocli.CommandLine.Parameters;
 
 @Command(
     name = "add",
-    description = "Add a git repository to a running project.",
+    description = "Add a git repository to a project definition.",
     mixinStandardHelpOptions = true)
 public final class ProjectAddRepoCommand implements Runnable {
 
@@ -63,14 +57,8 @@ public final class ProjectAddRepoCommand implements Runnable {
     var mutations = ProjectMutations.here();
     var actor = mutations.writer(name);
     var config = mutations.current(name, operator);
-    var shell = new ShellExecutor(dryRun);
-    var mgr = new ContainerManager(shell);
-    var state = mgr.queryState(name);
-
-    ContainerStateGuard.requireRunning(state, name);
 
     ProjectDefinition.Repo repo;
-
     if (url != null) {
       var path = repoPath != null ? repoPath : ProjectDefinition.Repo.pathOf(url);
       repo = new ProjectDefinition.Repo(url, path, branch);
@@ -85,7 +73,6 @@ public final class ProjectAddRepoCommand implements Runnable {
     }
 
     var edited = ProjectMutations.checked(DefinitionEdits.addRepo(config, repo));
-    var result = cloned(new ProjectApplier(shell, out), name, edited, WorkspaceVerbs.Keeper.here());
     mutations.write(
         Section.REPOS,
         config,
@@ -101,7 +88,6 @@ public final class ProjectAddRepoCommand implements Runnable {
       map.put("action", "add-repo");
       map.put("url", repo.url());
       map.put("path", repo.path());
-      map.put("added", result.added());
       out.println(YamlUtil.dumpJson(map));
       return;
     }
@@ -113,18 +99,7 @@ public final class ProjectAddRepoCommand implements Runnable {
                 + repo.path()
                 + "' added to "
                 + name
-                + " and its definition"));
-  }
-
-  /**
-   * Clones what {@code edited} adds into {@code name}'s container, with the store an apply writes:
-   * {@code keeper}'s tokens for every host {@code edited}'s repos name ({@link
-   * WorkspaceVerbs.Keeper#check}), not the added repo's host alone, so no earlier repo loses its.
-   */
-  static ProjectApplier.ApplyResult cloned(
-      ProjectApplier applier, String name, ProjectDefinition edited, WorkspaceVerbs.Keeper keeper)
-      throws IOException, InterruptedException, TimeoutException {
-    return applier.applyRepos(name, edited.repos(), ProjectDefinition.USER, keeper.check(edited));
+                + "'s definition"));
   }
 
   private ProjectDefinition.Repo collectRepoInteractively(PrintStream out, Ansi ansi) {

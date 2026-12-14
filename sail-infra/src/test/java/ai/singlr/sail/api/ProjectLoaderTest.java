@@ -92,7 +92,7 @@ class ProjectLoaderTest {
             () -> loader.load("acme-fix"),
             () -> loader.loadRunning("acme-fix"),
             () -> loader.loadCreated("acme-fix"),
-            () -> loader.requireExists("acme-fix"))) {
+            () -> loader.loadCreated("acme-fix"))) {
       var refused = assertThrows(ApiException.class, load);
       assertEquals(ErrorCode.CONFLICT, refused.failure().errorCode());
       assertEquals(
@@ -119,9 +119,8 @@ class ProjectLoaderTest {
 
     assertEquals(ErrorCode.PROJECT_STOPPED, refused.failure().errorCode());
     assertEquals("Project 'gamma' is stopped.", refused.getMessage());
-    assertEquals(
-        Remedy.of("Start it with ", Remedy.sail("project start", "gamma"), "."), refused.remedy());
-    assertEquals("Start it with project start gamma.", refused.error().action());
+    assertEquals(Remedy.of("Start the container before retrying."), refused.remedy());
+    assertEquals("Start the container before retrying.", refused.error().action());
   }
 
   @Test
@@ -134,9 +133,33 @@ class ProjectLoaderTest {
 
     assertEquals(ErrorCode.PROJECT_STOPPED, refused.failure().errorCode());
     assertEquals("Project 'gamma' is frozen.", refused.getMessage());
-    assertEquals(
-        Remedy.of("Resume it with ", Remedy.sail("project start", "gamma"), "."), refused.remedy());
+    assertEquals(Remedy.of("Resume the container before retrying."), refused.remedy());
     assertEquals(new ContainerState.Frozen(), loader.loadCreated("gamma").state());
+  }
+
+  @Test
+  void notCreatedAndErroredProjectsAreRefusedInLoadRunningAndLoadCreated() {
+    var notCreated = new ProjectLoader(listing("[]"), p -> Optional.of(ACME));
+    assertEquals(
+        ErrorCode.PROJECT_NOT_CREATED,
+        assertThrows(ApiException.class, () -> notCreated.loadRunning("gamma"))
+            .failure()
+            .errorCode());
+    assertEquals(
+        ErrorCode.PROJECT_NOT_CREATED,
+        assertThrows(ApiException.class, () -> notCreated.loadCreated("gamma"))
+            .failure()
+            .errorCode());
+
+    var errored =
+        new ProjectLoader(
+            listing("[{\"name\":\"gamma\",\"status\":\"Error\"}]"), p -> Optional.of(ACME));
+    assertEquals(
+        ErrorCode.CONTAINER_ERROR,
+        assertThrows(ApiException.class, () -> errored.loadRunning("gamma")).failure().errorCode());
+    assertEquals(
+        ErrorCode.CONTAINER_ERROR,
+        assertThrows(ApiException.class, () -> errored.loadCreated("gamma")).failure().errorCode());
   }
 
   @Test

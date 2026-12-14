@@ -52,22 +52,13 @@ public final class SshGateway {
    * Commands the loopback API authorizes per request, as the session's FDE; under {@code agent},
    * only {@link #AGENT_API_VERBS}.
    */
-  public static final Set<String> API_COMMANDS = Set.of("spec", "agent", "events", "git");
+  public static final Set<String> API_COMMANDS = Set.of("agent", "git");
 
   /** The {@code agent} verbs that talk to the loopback API, as the session's FDE. */
-  private static final Set<String> AGENT_API_VERBS =
-      Set.of("stream", "sessions", "review", "login");
+  private static final Set<String> AGENT_API_VERBS = Set.of("login");
 
   /** Database-direct administration commands; the gateway admits those who may manage people. */
   public static final Set<String> ADMIN_COMMANDS = Set.of("fde");
-
-  /**
-   * Database-direct sync RPC. The gateway admits any active FDE — a {@code viewer} may open a
-   * session and pull — and the {@code _sync} server itself refuses pushes from read-only roles, so
-   * the write gate lives next to the write rather than here. Not a user-typed command; the node's
-   * {@code sail sync} opens it.
-   */
-  public static final Set<String> SYNC_COMMANDS = Set.of("_sync");
 
   private SshGateway() {}
 
@@ -138,18 +129,12 @@ public final class SshGateway {
     if (subcommand.equals("agent")
         && !(tokens.size() > 1 && AGENT_API_VERBS.contains(tokens.get(1)))) {
       return new Rejected(
-          Remedy.of(
-                  "'"
-                      + String.join(" ", tokens.subList(0, Math.min(2, tokens.size())))
-                      + "' reads this box's control plane directly, as the box's own person, so it"
-                      + " is not available over an SSH-key session. Follow the work with '",
-                  Remedy.client("spec"),
-                  "' and the board, or SSH to the host directly to run it.")
-              .plain());
+          "'"
+              + String.join(" ", tokens.subList(0, Math.min(2, tokens.size())))
+              + "' reads this box's control plane directly, as the box's own person, so it is not"
+              + " available over an SSH-key session. SSH to the host directly to run it.");
     }
-    if (!API_COMMANDS.contains(subcommand)
-        && !ADMIN_COMMANDS.contains(subcommand)
-        && !SYNC_COMMANDS.contains(subcommand)) {
+    if (!API_COMMANDS.contains(subcommand) && !ADMIN_COMMANDS.contains(subcommand)) {
       return new Rejected(
           "'"
               + subcommand

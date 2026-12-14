@@ -15,7 +15,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.harness.Harness;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.store.ProjectStore;
@@ -73,7 +72,7 @@ class ChatRpcTest {
                 ProjectReader.ofCatalog(new ProjectStore(bench.db)),
                 bench.processes,
                 bench.processes.container(),
-                TestAuth.roles(bench.db, new SyncConfig("main", null, "ada", "box")),
+                TestAuth.roles(bench.db, "ada"),
                 name -> rpc));
   }
 

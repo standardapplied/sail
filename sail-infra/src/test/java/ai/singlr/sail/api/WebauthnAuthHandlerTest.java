@@ -96,8 +96,6 @@ class WebauthnAuthHandlerTest {
             0,
             new TestOperations(),
             TestAuth.sessions(db),
-            new EventBus(),
-            null,
             null,
             new WebauthnAuthHandler(ceremonies, enrollment, TestAuth.sessions(db), origins));
     server.start();

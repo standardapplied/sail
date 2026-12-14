@@ -10,7 +10,6 @@ import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.engine.NameValidator;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -39,8 +38,7 @@ public record ProjectDefinition(
     List<Repo> repos,
     Map<String, Service> services,
     Map<String, Process> processes,
-    Agent agent,
-    ReviewPipelineConfig pipeline) {
+    Agent agent) {
 
   /** The account every agent, shell and hook in a project's container runs as (uid 1000). */
   public static final String USER = "dev";
@@ -49,7 +47,11 @@ public record ProjectDefinition(
   static final List<String> KEYS =
       Stream.concat(Stream.of("name"), Arrays.stream(Section.values()).map(Section::key)).toList();
 
-  /** A definition's sections, each written, compared and merged on its own. */
+  private static final List<String> RETIRED_KEYS = List.of("pipeline");
+  private static final List<String> RETIRED_AGENT_KEYS =
+      List.of("guardrails", "notifications", "member", "budget");
+
+  /** A definition's sections, each written and compared on its own. */
   public enum Section {
     DESCRIPTION("description"),
     IMAGE("image"),
@@ -59,8 +61,7 @@ public record ProjectDefinition(
     SERVICES("services"),
     PROCESSES("processes"),
     PACKAGES("packages"),
-    AGENT("agent"),
-    PIPELINE("pipeline");
+    AGENT("agent");
 
     private final String key;
 
@@ -89,9 +90,10 @@ public record ProjectDefinition(
     }
   }
 
-  @SuppressWarnings("unchecked")
   static ProjectDefinition fromMap(Map<String, Object> map) {
-    Fields.only(map, "", KEYS);
+    var ignored = new ArrayList<String>();
+    var active = stripRetired(map, RETIRED_KEYS, "", ignored);
+    Fields.only(active, "", KEYS);
     var name = FieldsRefused.naming("name", () -> name(map));
     var resourcesRaw = Fields.map(map, "resources", "resources");
     var runtimesRaw = Fields.map(map, "runtimes", "runtimes");
@@ -99,21 +101,43 @@ public record ProjectDefinition(
     var servicesRaw = Fields.map(map, "services", "services");
     var processesRaw = Fields.map(map, "processes", "processes");
     var agentRaw = Fields.map(map, "agent", "agent");
-    var pipelineRaw = Fields.map(map, "pipeline", "pipeline");
-    var config =
-        new ProjectDefinition(
-            name,
-            Fields.text(map, "description", "description"),
-            resourcesRaw != null ? Resources.fromMap(resourcesRaw) : null,
-            Fields.text(map, "image", "image"),
-            Fields.textList(map, "packages", "packages"),
-            runtimesRaw != null ? Runtimes.fromMap(runtimesRaw) : null,
-            reposRaw != null ? repos(reposRaw) : null,
-            servicesRaw != null ? services(servicesRaw) : null,
-            processesRaw != null ? processes(processesRaw) : null,
-            agentRaw != null ? Agent.fromMap(agentRaw) : null,
-            pipelineRaw != null ? ReviewPipelineConfig.fromMap(pipelineRaw) : null);
-    return config;
+    var agent = agentRaw != null ? Agent.fromMap(agentRaw, ignored) : null;
+    if (!ignored.isEmpty()) {
+      System.err.println(
+          "Project '"
+              + name
+              + "': ignoring retired definition keys ("
+              + String.join(", ", ignored)
+              + ").");
+    }
+    return new ProjectDefinition(
+        name,
+        Fields.text(map, "description", "description"),
+        resourcesRaw != null ? Resources.fromMap(resourcesRaw) : null,
+        Fields.text(map, "image", "image"),
+        Fields.textList(map, "packages", "packages"),
+        runtimesRaw != null ? Runtimes.fromMap(runtimesRaw) : null,
+        reposRaw != null ? repos(reposRaw) : null,
+        servicesRaw != null ? services(servicesRaw) : null,
+        processesRaw != null ? processes(processesRaw) : null,
+        agent);
+  }
+
+  private static Map<String, Object> stripRetired(
+      Map<String, Object> map, List<String> retired, String prefix, List<String> ignored) {
+    var found = false;
+    for (var key : retired) {
+      if (map.containsKey(key)) {
+        ignored.add(prefix + key);
+        found = true;
+      }
+    }
+    if (!found) {
+      return map;
+    }
+    var copy = new LinkedHashMap<>(map);
+    retired.forEach(copy::remove);
+    return copy;
   }
 
   private static String name(Map<String, Object> map) {
@@ -297,7 +321,6 @@ public record ProjectDefinition(
       map.put("processes", procs);
     }
     if (agent != null) map.put("agent", agent.toMap());
-    if (pipeline != null) map.put("pipeline", pipeline.toMap());
     return map;
   }
 
@@ -788,44 +811,13 @@ public record ProjectDefinition(
     }
   }
 
-  /**
-   * How the project's agents work: the harness, its branches, what it installs, the limits a run is
-   * held to and where its events are sent.
-   */
+  /** How the project's agents work: the harness, its branches and what it installs. */
   public record Agent(
       String type,
       boolean autoBranch,
       String branchPrefix,
       List<String> install,
-      Map<String, String> config,
-      Guardrails guardrails,
-      Notifications notifications,
-      Member member,
-      Budget budget) {
-
-    public Agent(
-        String type,
-        boolean autoBranch,
-        String branchPrefix,
-        List<String> install,
-        Map<String, String> config,
-        Guardrails guardrails,
-        Notifications notifications,
-        Member member) {
-      this(
-          type, autoBranch, branchPrefix, install, config, guardrails, notifications, member, null);
-    }
-
-    public Agent(
-        String type,
-        boolean autoBranch,
-        String branchPrefix,
-        List<String> install,
-        Map<String, String> config,
-        Guardrails guardrails,
-        Notifications notifications) {
-      this(type, autoBranch, branchPrefix, install, config, guardrails, notifications, null);
-    }
+      Map<String, String> config) {
 
     /**
      * The branch prefix a definition means when it names none: what {@code project create} writes.
@@ -840,39 +832,20 @@ public record ProjectDefinition(
      * {@code branch_prefix} also means.
      */
     public static Agent created(String type, List<String> install) {
-      return new Agent(type, DEFAULT_AUTO_BRANCH, DEFAULT_BRANCH_PREFIX, install, null, null, null);
+      return new Agent(type, DEFAULT_AUTO_BRANCH, DEFAULT_BRANCH_PREFIX, install, null);
     }
 
-    static Agent fromMap(Map<String, Object> map) {
+    static Agent fromMap(Map<String, Object> map, List<String> ignored) {
+      var active = stripRetired(map, RETIRED_AGENT_KEYS, "agent.", ignored);
       Fields.only(
-          map,
-          "agent",
-          List.of(
-              "type",
-              "auto_branch",
-              "branch_prefix",
-              "install",
-              "config",
-              "guardrails",
-              "notifications",
-              "member",
-              "budget"));
-      var notificationsRaw = Fields.map(map, "notifications", "agent.notifications");
-      var memberRaw = Fields.map(map, "member", "agent.member");
-      var agent =
-          new Agent(
-              Fields.text(map, "type", "agent.type"),
-              Fields.bool(map, "auto_branch", "agent.auto_branch", DEFAULT_AUTO_BRANCH),
-              Objects.requireNonNullElse(
-                  Fields.text(map, "branch_prefix", "agent.branch_prefix"), DEFAULT_BRANCH_PREFIX),
-              Fields.textList(map, "install", "agent.install"),
-              Fields.textMap(map, "config", "agent.config"),
-              Guardrails.fromBlock(map.get("guardrails"), Guardrails.BUILD_BLOCK).orElse(null),
-              notificationsRaw != null ? Notifications.fromMap(notificationsRaw) : null,
-              memberRaw != null ? Member.fromMap(memberRaw) : null,
-              Budget.fromMap(Fields.map(map, "budget", "agent.budget")));
-      agent.requireSeatableMember();
-      return agent;
+          active, "agent", List.of("type", "auto_branch", "branch_prefix", "install", "config"));
+      return new Agent(
+          Fields.text(map, "type", "agent.type"),
+          Fields.bool(map, "auto_branch", "agent.auto_branch", DEFAULT_AUTO_BRANCH),
+          Objects.requireNonNullElse(
+              Fields.text(map, "branch_prefix", "agent.branch_prefix"), DEFAULT_BRANCH_PREFIX),
+          Fields.textList(map, "install", "agent.install"),
+          Fields.textMap(map, "config", "agent.config"));
     }
 
     /** The harnesses the project installs: {@code install}, else {@code type}. */
@@ -883,75 +856,6 @@ public record ProjectDefinition(
       return type != null ? List.of(type) : List.of();
     }
 
-    /**
-     * The member a home room opens with: {@code member} with its blanks filled, the agent from
-     * {@code type}, the agent's own default model, {@code full} access. Null when neither names an
-     * agent.
-     */
-    public Member projectMember() {
-      var declared = declaredMember();
-      var agent = memberAgent();
-      if (Strings.isBlank(agent)) {
-        return null;
-      }
-      return new Member(
-          agent,
-          Strings.isBlank(declared.model()) ? null : declared.model(),
-          Strings.isBlank(declared.mode())
-              ? EngagementMode.FULL.wire()
-              : EngagementMode.of(declared.mode()).wire());
-    }
-
-    private Member declaredMember() {
-      return member != null ? member : new Member(null, null, null);
-    }
-
-    private String memberAgent() {
-      var declared = declaredMember().agent();
-      return Strings.isBlank(declared) ? type : declared;
-    }
-
-    /**
-     * Refuses a member that could never be seated, declared or the default {@code type} makes: a
-     * harness the project does not install, a mode no engagement knows, or a model that is not one
-     * shell-safe token. A definition naming no agent at all has no member to refuse.
-     */
-    private void requireSeatableMember() {
-      var declared = declaredMember();
-      var agent = memberAgent();
-      if (Strings.isBlank(agent)) {
-        if (member == null) {
-          return;
-        }
-        throw new IllegalArgumentException(
-            "agent.member.agent is unset and agent.type names no agent. Set one of them.");
-      }
-      if (!installs().contains(agent)) {
-        throw new IllegalArgumentException(
-            "agent.member.agent '"
-                + agent
-                + "' is not a harness the project installs ("
-                + String.join(", ", installs())
-                + "). Add it to agent.install, or name one of those.");
-      }
-      try {
-        if (Strings.isNotBlank(declared.mode())) {
-          EngagementMode.of(declared.mode());
-        }
-      } catch (IllegalArgumentException e) {
-        throw new IllegalArgumentException("agent.member.mode: " + e.getMessage(), e);
-      }
-      try {
-        Spec.validatedModel(declared.model());
-      } catch (IllegalArgumentException e) {
-        throw new IllegalArgumentException(
-            "agent.member.model '"
-                + declared.model()
-                + "' is not a model id. Use one without spaces or shell syntax.",
-            e);
-      }
-    }
-
     public Map<String, Object> toMap() {
       var map = new LinkedHashMap<String, Object>();
       map.put("type", type);
@@ -959,181 +863,38 @@ public record ProjectDefinition(
       if (branchPrefix != null) map.put("branch_prefix", branchPrefix);
       if (install != null) map.put("install", new ArrayList<>(install));
       if (config != null) map.put("config", new LinkedHashMap<>(config));
-      if (guardrails != null) map.put("guardrails", guardrails.toMap());
-      if (notifications != null) map.put("notifications", notifications.toMap());
-      if (member != null) map.put("member", member.toMap());
-      if (budget != null) map.put("budget", budget.toMap());
       return map;
     }
-  }
-
-  /**
-   * What a change of this project is meant to cost at most, in tokens and in dollars, each
-   * optional: shown beside what its runs reported, never enforced.
-   */
-  public record Budget(Long tokens, Double usd) {
-
-    static Budget fromMap(Map<String, Object> map) {
-      if (map == null) {
-        return null;
-      }
-      Fields.only(map, "agent.budget", List.of("tokens", "usd"));
-      return new Budget(
-          map.get("tokens") == null ? null : positiveTokens(map.get("tokens")),
-          map.get("usd") == null ? null : positiveDollars(map.get("usd")));
-    }
-
-    private static long positiveTokens(Object value) {
-      if ((value instanceof Integer || value instanceof Long) && ((Number) value).longValue() > 0) {
-        return ((Number) value).longValue();
-      }
-      throw new IllegalArgumentException(
-          "agent.budget.tokens must be a whole number of tokens above 0, such as 2000000.");
-    }
-
-    private static double positiveDollars(Object value) {
-      if (value instanceof Number number
-          && Double.isFinite(number.doubleValue())
-          && number.doubleValue() > 0) {
-        return number.doubleValue();
-      }
-      throw new IllegalArgumentException(
-          "agent.budget.usd must be a number of dollars above 0, such as 5 or 12.50.");
-    }
-
-    public Map<String, Object> toMap() {
-      var map = new LinkedHashMap<String, Object>();
-      if (tokens != null) map.put("tokens", tokens);
-      if (usd != null) map.put("usd", usd);
-      return map;
-    }
-  }
-
-  /**
-   * The engagement {@code agent.member} names for a project's home room: each field blank for its
-   * default, which {@link Agent#projectMember} fills.
-   */
-  public record Member(String agent, String model, String mode) {
-    static Member fromMap(Map<String, Object> map) {
-      Fields.only(map, "agent.member", List.of("agent", "model", "mode"));
-      return new Member(
-          Fields.text(map, "agent", "agent.member.agent"),
-          Fields.text(map, "model", "agent.member.model"),
-          Fields.text(map, "mode", "agent.member.mode"));
-    }
-
-    public Map<String, Object> toMap() {
-      var map = new LinkedHashMap<String, Object>();
-      if (agent != null) map.put("agent", agent);
-      if (model != null) map.put("model", model);
-      if (mode != null) map.put("mode", mode);
-      return map;
-    }
-  }
-
-  /**
-   * The limits a run in {@code lane} is held to: {@code pipeline.guardrails} for a reviewer, {@code
-   * guardrails} for every other lane, a fix run included, since it runs the project's verification
-   * and waits on CI exactly as a build does; each lane's own defaults when its block is absent. The
-   * one place a lane is mapped to its limits.
-   */
-  public Guardrails guardrailsFor(Lane lane) {
-    if (lane == Lane.REVIEW) {
-      return pipeline != null ? pipeline.guardrails() : Guardrails.reviewDefaults();
-    }
-    return agent != null && agent.guardrails() != null ? agent.guardrails() : Guardrails.defaults();
-  }
-
-  /**
-   * The hard lifetime the project sets for a run in {@code lane}, which bounds that run's
-   * credential, or null when none does. A reviewer has its lane's — its default when the project
-   * writes no block — and every other lane, a fix run included, one only from an {@code
-   * agent.guardrails} block the project wrote; a block that names no {@code max_duration} sets
-   * none. A run nothing bounds must not lose its credential to a clock mid-work.
-   */
-  public Duration lifetimeFor(Lane lane) {
-    var bounded = agent != null && agent.guardrails() != null || lane == Lane.REVIEW;
-    return bounded ? Guardrails.parseDuration(guardrailsFor(lane).maxDuration()) : null;
   }
 
   /** This definition with {@code runtimes} as its runtimes section. */
   public ProjectDefinition withRuntimes(Runtimes runtimes) {
     return new ProjectDefinition(
-        name,
-        description,
-        resources,
-        image,
-        packages,
-        runtimes,
-        repos,
-        services,
-        processes,
-        agent,
-        pipeline);
+        name, description, resources, image, packages, runtimes, repos, services, processes, agent);
   }
 
   /** This definition with {@code services} as its services section. */
   public ProjectDefinition withServices(Map<String, Service> services) {
     return new ProjectDefinition(
-        name,
-        description,
-        resources,
-        image,
-        packages,
-        runtimes,
-        repos,
-        services,
-        processes,
-        agent,
-        pipeline);
+        name, description, resources, image, packages, runtimes, repos, services, processes, agent);
   }
 
   /** This definition with {@code repos} as its repos section. */
   public ProjectDefinition withRepos(List<Repo> repos) {
     return new ProjectDefinition(
-        name,
-        description,
-        resources,
-        image,
-        packages,
-        runtimes,
-        repos,
-        services,
-        processes,
-        agent,
-        pipeline);
+        name, description, resources, image, packages, runtimes, repos, services, processes, agent);
   }
 
   /** This definition under the name {@code name}, every section as it is. */
   public ProjectDefinition withName(String name) {
     return new ProjectDefinition(
-        name,
-        description,
-        resources,
-        image,
-        packages,
-        runtimes,
-        repos,
-        services,
-        processes,
-        agent,
-        pipeline);
+        name, description, resources, image, packages, runtimes, repos, services, processes, agent);
   }
 
   /** This definition with {@code resources} as its resources section. */
   public ProjectDefinition withResources(Resources resources) {
     return new ProjectDefinition(
-        name,
-        description,
-        resources,
-        image,
-        packages,
-        runtimes,
-        repos,
-        services,
-        processes,
-        agent,
-        pipeline);
+        name, description, resources, image, packages, runtimes, repos, services, processes, agent);
   }
 
   /** Returns absolute repo paths inside the container for the configured repos. */

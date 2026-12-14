@@ -50,11 +50,7 @@ public final class ProjectDestroyCommand implements Runnable {
 
   @Option(
       names = "--purge",
-      description =
-          "Also erase the project everywhere: its catalog entry, specs, rooms, runs, files and"
-              + " their history, on every box. Irreversible. On a node, main erases it and this"
-              + " box follows on its next sync — by default destroy only tears down this box's"
-              + " container.")
+      description = "Also erase the project from the catalog and its shared files. Irreversible.")
   private boolean purge;
 
   @Option(names = "--json", description = "Output in JSON format.")
@@ -113,10 +109,6 @@ public final class ProjectDestroyCommand implements Runnable {
       System.out.println();
       Banner.printContainerStatus(name, state, System.out, Ansi.AUTO);
     }
-    var erases = purge ? rehearsePurge(operator) : null;
-    if (erases != null && !json) {
-      System.out.println(Ansi.AUTO.string("  @|bold Purging erases everywhere:|@ " + erases));
-    }
 
     if (containerPresent || !others.isEmpty() || purge) {
       confirm(yes, dryRun, json, name, purge, others.stream().map(Other::said).toList());
@@ -141,7 +133,7 @@ public final class ProjectDestroyCommand implements Runnable {
               new ProjectTeardown(shell, SailPaths.projectsDir()).tearDown(name, deleted);
             });
     forgetChats();
-    var destroyed = purge ? purgeFromCatalog(erases, operator) : null;
+    var destroyed = purge ? purgeFromCatalog() : null;
 
     emitResult(containerPresent, dirPresent, destroyed);
   }
@@ -180,8 +172,7 @@ public final class ProjectDestroyCommand implements Runnable {
       return "Destroy project "
           + name
           + with
-          + " and erase it everywhere — its specs, rooms, runs, files and history, on every box?"
-          + " This cannot be undone.";
+          + " and erase its catalog entry and shared files? This cannot be undone.";
     }
     return "Destroy project " + name + with + "? This cannot be undone.";
   }
@@ -207,18 +198,11 @@ public final class ProjectDestroyCommand implements Runnable {
     return others;
   }
 
-  /** What the purge will erase, rehearsed through the one prune method before anything goes. */
-  private String rehearsePurge(OperatorCommand operator) {
-    try (var operations = OperationsFactory.open()) {
-      return operations.catalog().purgeSummary(name);
-    }
-  }
-
-  /** Prunes the project everywhere, through the one prune method. Idempotent once erased. */
-  private HostCatalog.Destroyed purgeFromCatalog(String erases, OperatorCommand operator) {
+  /** Removes the project from the catalog. Idempotent once erased. */
+  private HostCatalog.Destroyed purgeFromCatalog() {
     if (dryRun) {
-      System.out.println("[dry-run] erase '" + name + "' everywhere: " + erases);
-      return new HostCatalog.Destroyed(name, false, false);
+      System.out.println("[dry-run] erase '" + name + "' from catalog");
+      return new HostCatalog.Destroyed(name, false);
     }
     try (var operations = OperationsFactory.open()) {
       return operations.catalog().destroy(name, true);
@@ -247,7 +231,6 @@ public final class ProjectDestroyCommand implements Runnable {
       }
       if (destroyed != null) {
         map.put("purged", destroyed.purged());
-        map.put("requested", destroyed.requested());
       }
       System.out.println(YamlUtil.dumpJson(map));
       return;
@@ -260,20 +243,8 @@ public final class ProjectDestroyCommand implements Runnable {
           Ansi.AUTO.string(
               "  @|faint Container '" + name + "' already absent — cleaned up stale state.|@"));
     }
-    if (destroyed != null && destroyed.requested()) {
-      System.out.println(
-          Ansi.AUTO.string(
-              "  @|green ✓|@ Asked main to erase '"
-                  + name
-                  + "' with its specs, rooms, runs, files and history — it goes on this box's"
-                  + " next sync."));
-    } else if (destroyed != null && destroyed.purged()) {
-      System.out.println(
-          Ansi.AUTO.string(
-              "  @|green ✓|@ Erased '"
-                  + name
-                  + "' with its specs, rooms, runs, files and history — other boxes follow on"
-                  + " their next sync."));
+    if (destroyed != null && destroyed.purged()) {
+      System.out.println(Ansi.AUTO.string("  @|green ✓|@ Erased '" + name + "' from the catalog."));
     }
   }
 }

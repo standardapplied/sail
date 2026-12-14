@@ -32,10 +32,7 @@ class RootRequiredTest {
 
   private static final Map<String, List<String>> EVERY_OPTION =
       Map.ofEntries(
-          Map.entry(
-              "init",
-              List.of(
-                  "--main", "sail@m", "--handle", "ada", "--name", "Ada L", "--email", "a@b.io")),
+          Map.entry("init", List.of("--handle", "ada", "--name", "Ada L", "--email", "a@b.io")),
           Map.entry(
               "host init",
               List.of(
@@ -55,18 +52,7 @@ class RootRequiredTest {
           Map.entry("host keys sync", List.of()),
           Map.entry("host ssh-identity", List.of()),
           Map.entry("host status", List.of("--json")),
-          Map.entry("host config set", List.of("sync-handle", "ada", "--json")),
-          Map.entry(
-              "host sync",
-              List.of(
-                  "--as-main",
-                  "--handle",
-                  "ada",
-                  "--name",
-                  "Ada L",
-                  "--email",
-                  "a@b.io",
-                  "--json")),
+          Map.entry("host config set", List.of("handle", "ada", "--json")),
           Map.entry("project destroy", List.of("gamma", "--purge", "--yes", "--json")),
           Map.entry("project rename", List.of("gamma", "delta", "--yes", "--json")),
           Map.entry(
@@ -76,7 +62,6 @@ class RootRequiredTest {
           Map.entry("project template discard", List.of("gamma", "--json")),
           Map.entry("project template edit", List.of("gamma", "--json")),
           Map.entry("project template save", List.of("gamma", "--note", "added jq", "--json")),
-          Map.entry("project workspace create", List.of("gamma", "w", "--json")),
           Map.entry("project workspace delete", List.of("gamma", "w", "--yes", "--json")));
 
   @BeforeEach
@@ -99,14 +84,6 @@ class RootRequiredTest {
   }
 
   @Test
-  void aRefusedHostSyncKeepsTheFdeItNamesWithTheNameQuoted() {
-    assertEquals(
-        "Root privileges required. Run with: sudo sail host sync --as-main --handle ada --name"
-            + " 'Ada L'",
-        refusal("host", "sync", "--as-main", "--handle", "ada", "--name", "Ada L"));
-  }
-
-  @Test
   void aRefusedIncusUpgradeIsToldToRunItWithSudo() {
     assertEquals(
         "Root privileges required. Run with: sudo sail host incus upgrade",
@@ -114,18 +91,18 @@ class RootRequiredTest {
   }
 
   @Test
-  void aRefusedInitKeepsItsMainAndHandle() {
+  void aRefusedInitKeepsItsHandleAndQuotedName() {
     assertEquals(
-        "Root privileges required. Run with: sudo sail init --main sail@m --handle ada",
-        refusal("init", "--main", "sail@m", "--handle", "ada"));
+        "Root privileges required. Run with: sudo sail init --handle ada --name 'Ada L'",
+        refusal("init", "--handle", "ada", "--name", "Ada L"));
   }
 
   @ParameterizedTest
   @CsvSource(
       delimiter = '|',
       value = {
-        "agent stream acme --token=s3cret --run r1|agent stream acme --token=<token> --run r1",
-        "agent stream acme --token s3cret --run r1|agent stream acme --token <token> --run r1"
+        "agent login list --token=s3cret|agent login list --token=<token>",
+        "agent login list --token s3cret|agent login list --token <token>"
       })
   void aCommandAsTypedNeverEchoesAToken(String argv, String typed) {
     var parsed = new CommandLine(new Sail()).parseArgs(argv.split(" "));
@@ -161,10 +138,7 @@ class RootRequiredTest {
 
   @Test
   void everyRootOnlyVerbIsCovered() {
-    var verbs = new TreeSet<>(OperatorCommand.ROOT_ONLY);
-    verbs.remove("project apply");
-
-    assertEquals(verbs, new TreeSet<>(EVERY_OPTION.keySet()));
+    assertEquals(new TreeSet<>(OperatorCommand.ROOT_ONLY), new TreeSet<>(EVERY_OPTION.keySet()));
   }
 
   @Test

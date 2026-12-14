@@ -85,14 +85,6 @@ class ApiJsonMappableGuardTest {
 
   @Test
   void leafMappablesEncodeWithExpectedFieldNames() {
-    var sub = ApiJson.encode(new SubscriberStatsView("audit", 64, 3, 7L));
-    assertTrue(sub instanceof java.util.Map<?, ?>);
-    var subMap = (java.util.Map<?, ?>) sub;
-    assertEquals("audit", subMap.get("name"));
-    assertEquals(64, subMap.get("capacity"));
-    assertEquals(3, subMap.get("depth"));
-    assertEquals(7L, subMap.get("dropped"));
-
     var fe = ApiJson.encode(FieldError.of("project", "is required"));
     assertTrue(fe instanceof java.util.Map<?, ?>);
     var feMap = (java.util.Map<?, ?>) fe;

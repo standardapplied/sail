@@ -617,7 +617,7 @@ public final class UpgradeCommand implements Runnable {
                     "    @|green ✓|@ API token created and saved to "
                         + configPath
                         + "; "
-                        + HostToken.describe(operations.identity().box())));
+                        + HostToken.describe(operations.identity().boxHandle())));
           }
         }
       }

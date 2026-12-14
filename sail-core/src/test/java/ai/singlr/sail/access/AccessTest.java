@@ -214,8 +214,7 @@ class AccessTest {
                       + " (currently 'bob').",
                   "Ask an admin to reassign it. You may grab a spec only while it is unassigned."),
               null,
-              "Do it from outside the container: 'sail spec update auth --assignee <fde>' on the"
-                  + " host, or Mast."),
+              "Do it from outside the container: with sail on the host, or in Mast."),
           new Expected(
               Action.APPROVE,
               REVIEW_ADA,
@@ -972,8 +971,7 @@ class AccessTest {
             new Refusal(
                 Refusal.Kind.ADMIN_ONLY,
                 "Pruning by policy or a whole project is admin-only.",
-                Remedy.of(
-                    "Name the specs you own by id: ", Remedy.sail("spec prune", "<id...>"), "."))),
+                "Ask an admin to do it.")),
         Access.atAll(Actors.OWNER_API, Action.PURGE, Resource.Kind.PROJECT));
     assertEquals(
         refusedAtAll(
@@ -995,16 +993,14 @@ class AccessTest {
         refused(
             Refusal.Kind.LANE_FORBIDDEN,
             "The credential in a project container cannot approve specs.",
-            "Do it from outside the container: 'sail spec update auth --status <status>'"
-                + " on the host, or Mast."),
+            "Do it from outside the container: with sail on the host, or in Mast."),
         Access.decide(Actors.OWNER_IN_CONTAINER, Action.APPROVE, SPEC_ADA));
     assertEquals(
         Optional.of(
             new Refusal(
                 Refusal.Kind.LANE_FORBIDDEN,
                 "The credential in a project container cannot approve specs.",
-                "Do it from outside the container: 'sail spec update <id> --status <status>'"
-                    + " on the host, or Mast.")),
+                "Do it from outside the container: with sail on the host, or in Mast.")),
         Access.atAll(Actors.ADMIN_IN_CONTAINER, Action.APPROVE, Resource.Kind.SPEC));
     assertEquals(
         refused(
@@ -1492,6 +1488,44 @@ class AccessTest {
                   "Agent principals cannot " + row.act() + ".",
                   row.action() == Action.KEEP_PASSKEYS ? PASSKEYS_LANE_FIX : LANE_FIX);
     };
+  }
+
+  @Test
+  void attendeeReturnsOnlyHumanOperatorLanesWithNonBlankHandles() {
+    assertEquals(Optional.of(Actors.OWNER), Access.attendee(Actors.OWNER_API));
+    assertEquals(
+        Optional.of(Actors.OWNER),
+        Access.attendee(new Actor(Actors.OWNER, Role.MEMBER, Actor.Lane.CLI)));
+    assertEquals(Optional.empty(), Access.attendee(new Actor("   ", Role.MEMBER, Actor.Lane.API)));
+    assertEquals(Optional.empty(), Access.attendee(Actors.AGENT));
+    assertEquals(Optional.empty(), Access.attendee(Actors.OWNER_IN_CONTAINER));
+    assertEquals(Optional.empty(), Access.attendee(Actor.system()));
+  }
+
+  @Test
+  void accessRefusedExposesReasonAndRemedyFromItsRefusal() {
+    var r = refusal(Refusal.Kind.ADMIN_ONLY, "Only an admin.", "Ask an admin.");
+    var ex = new AccessRefused(r);
+    assertEquals(r, ex.refusal());
+    assertEquals("Only an admin.", ex.reason());
+    assertEquals(Remedy.of("Ask an admin."), ex.remedy());
+  }
+
+  @Test
+  void agentApproveSpecAndOrphanReviewRefusalsCarryExpectedWording() {
+    assertEquals(
+        refused(
+            Refusal.Kind.LANE_FORBIDDEN,
+            "An agent creates only drafts and never sets a status.",
+            "Omit --status; its person promotes it on the board."),
+        Access.decide(Actors.AGENT, Action.APPROVE, SPEC_ADA));
+    assertEquals(
+        refused(
+            Refusal.Kind.NOT_OWNER,
+            "Review rev-orphan names no spec, so it has no owner.",
+            "Only an admin may approve or dismiss it."),
+        Access.decide(
+            Actors.OTHER_API, Action.APPROVE, Resources.review("rev-orphan", "acme", null, null)));
   }
 
   private static Refusal refusal(Refusal.Kind kind, String message, String fix) {

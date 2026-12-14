@@ -76,15 +76,12 @@ class FdeStoreTest {
             ai.singlr.sail.ssh.SshPublicKey.parse(
                 ai.singlr.sail.ssh.TestSshKeys.ed25519("seed", "g@m")));
 
-    new FdePairingStore(db).put(fde.id(), "ssh-ed25519 AAAA sail-mast:ghost", "ghost-token");
-
     store.remove(fde.id());
 
     assertTrue(store.byHandle("ghost").isEmpty());
     assertEquals(0L, count("api_tokens", fde.id()));
     assertEquals(0L, count("sessions", fde.id()));
     assertEquals(0L, count("fde_ssh_keys", fde.id()));
-    assertEquals(0L, count("fde_pairings", fde.id()));
   }
 
   @Test
@@ -117,18 +114,6 @@ class FdeStoreTest {
 
     assertEquals(1, logins.list(admin.id()).size());
     assertEquals(List.of(), logins.list(member.id()));
-  }
-
-  @Test
-  void removingAnFdeReleasesTheBoxItSyncedFrom() {
-    var fde = store.add("ghost", null, null, "member");
-    var boxes = new FdeBoxes(db);
-    boxes.claim("ghost", "old-box");
-
-    store.remove(fde.id());
-    store.add("ghost", null, null, "member");
-
-    assertTrue(boxes.boxOf("ghost").isEmpty(), "a new FDE under the handle is tied to no box");
   }
 
   @Test

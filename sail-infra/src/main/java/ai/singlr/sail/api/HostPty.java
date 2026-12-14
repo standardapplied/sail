@@ -8,7 +8,6 @@ package ai.singlr.sail.api;
 import ai.singlr.sail.access.Action;
 import ai.singlr.sail.pty.PtyIdentity;
 import ai.singlr.sail.pty.PtyMessage;
-import ai.singlr.sail.store.EventStore;
 import ai.singlr.sail.store.LoginStore;
 import java.io.IOException;
 import java.util.List;
@@ -91,11 +90,4 @@ public interface HostPty {
 
   /** {@link PtyAdmission#chats}. */
   List<String> chats(String instance);
-
-  void admitRoom(String room, String project, PtyIdentity.Person who) throws IOException;
-
-  void recordEvent(EventStore.EventRow event);
-
-  /** Records that {@code person} typed in a terminal of {@code room} this minute. */
-  void recordTyping(String person, String room);
 }

@@ -90,7 +90,7 @@ public final class ProjectAddRuntimeCommand implements Runnable {
                 + chosen.runtime().version()
                 + ") to "
                 + name
-                + ". The template is rebuilt at the next build, or bring its container to it with: "
-                + operator.sail("project apply " + name)));
+                + ". Rebuild its template with: "
+                + operator.sail("project template build " + name)));
   }
 }

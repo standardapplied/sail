@@ -7,9 +7,12 @@ package ai.singlr.sail.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.engine.Child;
+import ai.singlr.sail.engine.ShellExec;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -552,6 +555,77 @@ class WorkspaceGitTest {
         java.util.Arrays.stream(found.output().split("\0")).sorted().toList());
     Files.writeString(workspace.resolve("draft"), "x\n");
     assertEquals("untracked .\n", left(BRANCH, List.of(".")));
+  }
+
+  @Test
+  void heldReportsUnpushedIoFailureAndUnrecognizedLines() {
+    ShellExec unpushed =
+        new ShellExec() {
+          @Override
+          public Result exec(List<String> command) {
+            return new Result(3, "", "push failed");
+          }
+
+          @Override
+          public Result exec(List<String> command, Path workDir, Duration timeout) {
+            return exec(command);
+          }
+
+          @Override
+          public boolean isDryRun() {
+            return false;
+          }
+        };
+    assertThrows(
+        WorkspaceGit.Unpushed.class,
+        () -> new WorkspaceGit(unpushed).held("inst", "/home/dev", List.of("app"), "main"));
+
+    ShellExec broken =
+        new ShellExec() {
+          @Override
+          public Result exec(List<String> command) throws IOException {
+            throw new IOException("socket closed");
+          }
+
+          @Override
+          public Result exec(List<String> command, Path workDir, Duration timeout)
+              throws IOException {
+            return exec(command);
+          }
+
+          @Override
+          public boolean isDryRun() {
+            return false;
+          }
+        };
+    var io =
+        assertThrows(
+            IOException.class,
+            () -> new WorkspaceGit(broken).held("inst", "/home/dev", List.of("app"), "main"));
+    assertTrue(io.getMessage().contains("Incus did not answer"));
+
+    ShellExec weird =
+        new ShellExec() {
+          @Override
+          public Result exec(List<String> command) {
+            return new Result(0, "unknown-kind app\n", "");
+          }
+
+          @Override
+          public Result exec(List<String> command, Path workDir, Duration timeout) {
+            return exec(command);
+          }
+
+          @Override
+          public boolean isDryRun() {
+            return false;
+          }
+        };
+    var bad =
+        assertThrows(
+            IOException.class,
+            () -> new WorkspaceGit(weird).held("inst", "/home/dev", List.of("app"), "main"));
+    assertTrue(bad.getMessage().contains("git said what Sail cannot read"));
   }
 
   private record Ran(int exit, String output) {}

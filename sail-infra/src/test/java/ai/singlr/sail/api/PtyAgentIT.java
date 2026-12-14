@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.engine.AbstractIncusIT;
 import ai.singlr.sail.engine.BoxInstances;
@@ -83,8 +82,7 @@ class PtyAgentIT extends AbstractIncusIT {
     fdes = new FdeStore(db);
     return new HostLanes.Pty(
         db,
-        TestAuth.roles(db, new SyncConfig("main", null, "root", "box")),
-        null,
+        TestAuth.roles(db, "root"),
         new BoxInstances(shell),
         Workspaces.onThisBox(shell),
         project ->

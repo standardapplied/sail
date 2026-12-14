@@ -8,7 +8,6 @@ package ai.singlr.sail.engine;
 import ai.singlr.sail.api.HostOperations;
 import ai.singlr.sail.api.OperationsFactory;
 import ai.singlr.sail.api.SessionYield;
-import ai.singlr.sail.api.SyncScheduler;
 import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.Sqlite;
 import java.io.IOException;
@@ -57,10 +56,7 @@ public final class ProjectRenamer {
   private final Path projectsDir;
 
   public ProjectRenamer(Sqlite db, ShellExec shell, Path projectsDir) {
-    this(
-        OperationsFactory.create(db, shell, null, SyncScheduler.disabled(), SessionYield.NONE),
-        shell,
-        projectsDir);
+    this(OperationsFactory.create(db, shell, SessionYield.NONE), shell, projectsDir);
   }
 
   public ProjectRenamer(HostOperations operations, ShellExec shell, Path projectsDir) {
@@ -89,7 +85,6 @@ public final class ProjectRenamer {
     if (operations.catalog().project(renamed).isPresent()) {
       throw new ProjectStore.NameTaken(renamed);
     }
-    operations.catalog().requireRenamable(old);
     if (!(containers.queryState(renamed) instanceof ContainerState.NotCreated)) {
       throw new IllegalStateException("A container named '" + renamed + "' already exists.");
     }

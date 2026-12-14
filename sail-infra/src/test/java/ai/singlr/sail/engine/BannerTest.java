@@ -12,8 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.HostYaml;
 import ai.singlr.sail.config.ProjectDefinition;
-import ai.singlr.sail.config.Spec;
-import ai.singlr.sail.config.SpecStatus;
 import ai.singlr.sail.identity.ProjectScope;
 import ai.singlr.sail.store.FdeSshKeyStore;
 import ai.singlr.sail.store.FdeStore;
@@ -430,7 +428,6 @@ class BannerTest {
             null,
             null,
             null,
-            null,
             null);
     var out = new ByteArrayOutputStream();
     Banner.printProjectSummary(config, new PrintStream(out), Ansi.OFF);
@@ -459,7 +456,6 @@ class BannerTest {
             null,
             null,
             null,
-            null,
             null);
     var out = new ByteArrayOutputStream();
     Banner.printProjectSummary(config, new PrintStream(out), Ansi.OFF);
@@ -481,19 +477,17 @@ class BannerTest {
   }
 
   @Test
-  void aCreatedProjectNamesItsConnectAndShellCommandsAsTheOperatorTypesThem() {
+  void aCreatedProjectNamesItsTemplateCommandAsTheOperatorTypesIt() {
     assertEquals(
         """
           \u2713 Project acme-health created.
-            \u2192 Connect: sudo sail project connect acme-health
-            \u2192 Shell:   sudo sail project shell acme-health
+            \u2192 Template: sudo sail project template build acme-health
         """,
         created(OperatorCommand.SUDO));
     assertEquals(
         """
           \u2713 Project acme-health created.
-            \u2192 Connect: sail project connect acme-health
-            \u2192 Shell:   sail project shell acme-health
+            \u2192 Template: sail project template build acme-health
         """,
         created(OperatorCommand.PLAIN));
   }
@@ -530,7 +524,7 @@ class BannerTest {
                 IdentityFile ~/.ssh/id_ed25519
 
             \u2192 SSH:     ssh acme
-            \u2192 Shell:   sudo sail project shell acme
+            \u2192 Template: sudo sail project template build acme
         """,
         out.toString(StandardCharsets.UTF_8));
   }
@@ -567,7 +561,7 @@ class BannerTest {
                 IdentityFile ~/.ssh/id_ed25519
 
             \u2192 SSH:     ssh gamma.project
-            \u2192 Shell:   sail project shell gamma
+            \u2192 Template: sail project template build gamma
         """,
         out.toString(StandardCharsets.UTF_8));
   }
@@ -601,89 +595,6 @@ class BannerTest {
 
     assertTrue(output.contains("NETWORK_READY"));
     assertFalse(output.contains("Prior failure"));
-  }
-
-  @Test
-  void snapshotTableShowsLabelAndTimestamp() {
-    var snapshots =
-        List.of(
-            new SnapshotManager.SnapshotInfo(
-                "snap-20260219-100000", "2026-02-19T10:00:00.123456789Z"),
-            new SnapshotManager.SnapshotInfo("pre-agent", "2026-02-19T14:30:22.987654321Z"));
-    var out = new ByteArrayOutputStream();
-    Banner.printSnapshotTable("acme-health", snapshots, new PrintStream(out), Ansi.OFF);
-    var output = out.toString(StandardCharsets.UTF_8);
-
-    assertTrue(output.contains("Snapshots: acme-health"));
-    assertTrue(output.contains("snap-20260219-100000"));
-    assertTrue(output.contains("pre-agent"));
-    assertTrue(output.contains("2026-02-19 10:00:00"));
-    assertTrue(output.contains("2026-02-19 14:30:22"));
-  }
-
-  @Test
-  void snapshotTableBordersAlign() {
-    var snapshots =
-        List.of(
-            new SnapshotManager.SnapshotInfo("snap-20260219-100000", "2026-02-19T10:00:00Z"),
-            new SnapshotManager.SnapshotInfo("short", "2026-01-01T00:00:00Z"));
-    var out = new ByteArrayOutputStream();
-    Banner.printSnapshotTable("test", snapshots, new PrintStream(out), Ansi.OFF);
-    var output = out.toString(StandardCharsets.UTF_8);
-
-    for (var line : output.split("\n")) {
-      var pipeCount = line.chars().filter(c -> c == '\u2502').count();
-      if (pipeCount > 0) {
-        assertEquals(2, pipeCount, "Misaligned borders in: " + line);
-      }
-    }
-  }
-
-  @Test
-  void snapshotCreatedShowsCheckmarkAndLabel() {
-    var out = new ByteArrayOutputStream();
-    Banner.printSnapshotCreated(
-        "acme-health", "snap-20260219-100000", new PrintStream(out), Ansi.OFF);
-    var output = out.toString(StandardCharsets.UTF_8);
-
-    assertTrue(output.contains("\u2713"));
-    assertTrue(output.contains("Snapshot created"));
-    assertTrue(output.contains("snap-20260219-100000"));
-  }
-
-  @Test
-  void snapshotRestoredShowsContainerAndLabel() {
-    var out = new ByteArrayOutputStream();
-    Banner.printSnapshotRestored("acme-health", "pre-agent", new PrintStream(out), Ansi.OFF);
-    var output = out.toString(StandardCharsets.UTF_8);
-
-    assertTrue(output.contains("\u2713"));
-    assertTrue(output.contains("Restored"));
-    assertTrue(output.contains("acme-health"));
-    assertTrue(output.contains("pre-agent"));
-  }
-
-  @Test
-  void snapshotTableHandlesNullTimestamp() {
-    var snapshots = List.of(new SnapshotManager.SnapshotInfo("test-snap", null));
-    var out = new ByteArrayOutputStream();
-    Banner.printSnapshotTable("proj", snapshots, new PrintStream(out), Ansi.OFF);
-    var output = out.toString(StandardCharsets.UTF_8);
-
-    assertTrue(output.contains("test-snap"));
-    assertTrue(output.contains("-")); // null timestamp → "-"
-  }
-
-  @Test
-  void snapshotTableWithLongContainerName() {
-    var snapshots = List.of(new SnapshotManager.SnapshotInfo("snap-1", "2026-02-19T10:00:00Z"));
-    var out = new ByteArrayOutputStream();
-    Banner.printSnapshotTable(
-        "very-long-project-name-that-might-push-limits", snapshots, new PrintStream(out), Ansi.OFF);
-    var output = out.toString(StandardCharsets.UTF_8);
-
-    assertTrue(output.contains("very-long-project-name"));
-    assertTrue(output.contains("snap-1"));
   }
 
   private static final HostYaml SAMPLE_HOST_YAML =
@@ -735,8 +646,7 @@ class BannerTest {
   @Test
   void aTitleLongerThanItsBoxIsCutInsideTheBorder() {
     var config =
-        new ProjectDefinition(
-            "p".repeat(63), null, null, null, null, null, null, null, null, null, null);
+        new ProjectDefinition("p".repeat(63), null, null, null, null, null, null, null, null, null);
 
     var lines =
         printedAt(
@@ -752,7 +662,7 @@ class BannerTest {
   void aWideCharacterTakesTwoOfTheColumnsARowFits() {
     var config =
         new ProjectDefinition(
-            "acme", "界".repeat(100), null, null, null, null, null, null, null, null, null);
+            "acme", "界".repeat(100), null, null, null, null, null, null, null, null);
 
     var lines =
         printedAt(
@@ -770,17 +680,7 @@ class BannerTest {
   void anEmojiTakesTwoOfTheColumnsARowFits() {
     var config =
         new ProjectDefinition(
-            "acme",
-            "\uD83D\uDE80".repeat(100),
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null);
+            "acme", "\uD83D\uDE80".repeat(100), null, null, null, null, null, null, null, null);
 
     var lines =
         printedAt(
@@ -798,17 +698,7 @@ class BannerTest {
   void anEmojiPresentedByASelectorTakesTwoOfTheColumnsARowFits() {
     var config =
         new ProjectDefinition(
-            "acme",
-            "\u263A\uFE0F".repeat(100),
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null);
+            "acme", "\u263A\uFE0F".repeat(100), null, null, null, null, null, null, null, null);
 
     var lines =
         printedAt(
@@ -826,7 +716,7 @@ class BannerTest {
   void aTabOrLineBreakInAValueIsASpaceTheRowFits() {
     var config =
         new ProjectDefinition(
-            "acme", "a\tb\nc\r".repeat(30), null, null, null, null, null, null, null, null, null);
+            "acme", "a\tb\nc\r".repeat(30), null, null, null, null, null, null, null, null);
 
     var lines =
         printedAt(
@@ -843,8 +733,7 @@ class BannerTest {
   @Test
   void aCursorMoveInAValueIsTextTheRowFits() {
     var config =
-        new ProjectDefinition(
-            "acme", "\033[99CXX", null, null, null, null, null, null, null, null, null);
+        new ProjectDefinition("acme", "\033[99CXX", null, null, null, null, null, null, null, null);
 
     var lines =
         printedAt(
@@ -896,41 +785,6 @@ class BannerTest {
     assertEquals(List.of(3), widths(lines), String.join("\n", lines));
     assertTrue(
         lines.stream().allMatch(line -> line.endsWith("…\033[0m")), String.join("\n", lines));
-  }
-
-  @Test
-  void aLaunchLineLongerThanTheTerminalIsPrintedWholeSoItsBranchAndCommandsCopy() {
-    var branch = "agent/" + "b".repeat(100);
-    var project = "p".repeat(60);
-
-    var lines =
-        printedAt(
-            32,
-            out ->
-                Banner.printAgentLaunched(
-                    project, null, branch, OperatorCommand.SUDO, out, Ansi.ON));
-
-    assertEquals(
-        List.of(
-            "  ✓ Agent launched in background",
-            "    Branch:  " + branch,
-            "    Log:     sudo sail agent log " + project + " --follow",
-            "    Stop:    sudo sail agent stop " + project),
-        lines.stream().map(line -> line.replaceAll("\033\\[[0-9;]*m", "")).toList());
-  }
-
-  @Test
-  void aLineOutsideABoxPrintsAControlInAValueAsASpace() {
-    var lines =
-        printedAt(
-            100,
-            out ->
-                Banner.printAgentLaunched(
-                    "acme", "fix\033[2Jthe\tbuild", null, OperatorCommand.SUDO, out, Ansi.OFF));
-
-    assertEquals(
-        List.of("    Task:    fix [2Jthe build"),
-        lines.stream().filter(line -> line.contains("Task:")).toList());
   }
 
   @Test
@@ -1260,8 +1114,7 @@ class BannerTest {
             null,
             services,
             null,
-            new ProjectDefinition.Agent("claude-code", true, "sail/", null, null, null, null),
-            null);
+            new ProjectDefinition.Agent("claude-code", true, "sail/", null, null));
     var state = new ContainerState.Running("10.0.0.42");
     var out = new ByteArrayOutputStream();
     Banner.printProjectConfig(config, state, new PrintStream(out), Ansi.OFF);
@@ -1296,7 +1149,6 @@ class BannerTest {
             null,
             null,
             null,
-            null,
             null);
     var state = new ContainerState.Stopped();
     var out = new ByteArrayOutputStream();
@@ -1323,7 +1175,6 @@ class BannerTest {
             null,
             null,
             null,
-            null,
             null),
         frozen,
         new PrintStream(config),
@@ -1341,7 +1192,6 @@ class BannerTest {
             "minimal",
             null,
             new ProjectDefinition.Resources(2, "4GB", "50GB"),
-            null,
             null,
             null,
             null,
@@ -1376,8 +1226,7 @@ class BannerTest {
             null,
             null,
             null,
-            new ProjectDefinition.Agent("claude-code", false, null, null, null, null, null),
-            null);
+            new ProjectDefinition.Agent("claude-code", false, null, null, null));
     var state = new ContainerState.Running("10.0.0.1");
     var out = new ByteArrayOutputStream();
     Banner.printProjectConfig(config, state, new PrintStream(out), Ansi.OFF);
@@ -1398,7 +1247,6 @@ class BannerTest {
             "acme",
             null,
             new ProjectDefinition.Resources(2, "4GB", "50GB"),
-            null,
             null,
             null,
             null,
@@ -1427,60 +1275,14 @@ class BannerTest {
           operator,
           new PrintStream(overcommit),
           Ansi.OFF);
-      var status = new ByteArrayOutputStream();
-      Banner.printAgentStatus(
-          "gamma",
-          "",
-          new AgentSession.SessionInfo(true, 42, "auth", "2026-03-02T01:00:00Z", "sail/x", "/l"),
-          0,
-          0,
-          Map.of(),
-          operator,
-          new PrintStream(status),
-          Ansi.OFF);
-      var report = new ByteArrayOutputStream();
-      Banner.printAgentReport(
-          "gamma",
-          "",
-          new AgentReporter.Report(
-              "gamma",
-              "Completed",
-              "2026-03-02T01:00:00Z",
-              "2026-03-02T04:42:00Z",
-              "3h 42m",
-              "sail/x",
-              List.of(
-                  new Spec(
-                      "docs",
-                      "gamma",
-                      "Update docs",
-                      SpecStatus.PENDING,
-                      null,
-                      List.of(),
-                      List.of(),
-                      null,
-                      null,
-                      null,
-                      null)),
-              1,
-              5,
-              false,
-              null,
-              null,
-              false,
-              null,
-              0),
-          operator,
-          new PrintStream(report),
-          Ansi.OFF);
 
       assertEquals(
           List.of(
-              "    Use '" + sail + "project stop <project>' to stop projects and free resources.",
-              "    Tail output: " + sail + "agent log gamma --follow",
-              "    " + sail + "agent log gamma --tail 50    # see agent output",
-              "    " + sail + "spec dispatch --project gamma   # continue 1 remaining specs"),
-          commandLines(overcommit, status, report),
+              "    Use '"
+                  + sail
+                  + "project workspace stop <project> <workspace>' to stop workspaces and free"
+                  + " resources."),
+          commandLines(overcommit),
           operator.toString());
     }
   }
@@ -1502,7 +1304,7 @@ class BannerTest {
     assertTrue(output.contains("Overcommit warning"));
     assertTrue(output.contains("CPU 12/6 threads"));
     assertTrue(output.contains("Memory 48GB/32GB"));
-    assertTrue(output.contains("sail project stop"));
+    assertTrue(output.contains("sail project workspace stop"));
   }
 
   @Test
@@ -1521,33 +1323,6 @@ class BannerTest {
     var status = new ResourceChecker.OvercommitStatus(4, 12, 8192, 32768);
     var out = new ByteArrayOutputStream();
     Banner.printOvercommitWarning(status, OperatorCommand.PLAIN, new PrintStream(out), Ansi.OFF);
-    var output = out.toString(StandardCharsets.UTF_8);
-
-    assertTrue(output.isEmpty());
-  }
-
-  @Test
-  void alsoRunningShowsProjects() {
-    var others =
-        List.of(
-            new ContainerManager.ContainerInfo(
-                "client-b",
-                new ContainerState.Running("10.0.0.2"),
-                new ContainerManager.ResourceLimits("4", "8GB")));
-    var out = new ByteArrayOutputStream();
-    Banner.printAlsoRunning(others, new PrintStream(out), Ansi.OFF);
-    var output = out.toString(StandardCharsets.UTF_8);
-
-    assertTrue(output.contains("Also running"));
-    assertTrue(output.contains("client-b"));
-    assertTrue(output.contains("4 CPU"));
-    assertTrue(output.contains("8GB"));
-  }
-
-  @Test
-  void alsoRunningEmptyPrintsNothing() {
-    var out = new ByteArrayOutputStream();
-    Banner.printAlsoRunning(List.of(), new PrintStream(out), Ansi.OFF);
     var output = out.toString(StandardCharsets.UTF_8);
 
     assertTrue(output.isEmpty());
@@ -1602,111 +1377,6 @@ class BannerTest {
     }
     assertTrue(output.contains("singular-website-blog"));
     assertTrue(output.contains("manatee"));
-  }
-
-  @Test
-  void agentReportShowsAllSections() {
-    var report =
-        new AgentReporter.Report(
-            "acme-health",
-            "Completed",
-            "2026-03-02T01:00:00Z",
-            "2026-03-02T04:42:00Z",
-            "3h 42m",
-            "sail/20260302-010000",
-            List.of(
-                new Spec(
-                    "auth",
-                    "test",
-                    "Implement JWT",
-                    SpecStatus.DONE,
-                    null,
-                    List.of(),
-                    List.of(),
-                    null,
-                    null,
-                    null,
-                    null),
-                new Spec(
-                    "tests",
-                    "test",
-                    "Write tests",
-                    SpecStatus.DONE,
-                    null,
-                    List.of("auth"),
-                    List.of(),
-                    null,
-                    null,
-                    null,
-                    null),
-                new Spec(
-                    "docs",
-                    "test",
-                    "Update docs",
-                    SpecStatus.PENDING,
-                    null,
-                    List.of(),
-                    List.of(),
-                    null,
-                    null,
-                    null,
-                    null)),
-            18,
-            47,
-            false,
-            null,
-            null,
-            false,
-            null,
-            0);
-    var out = new ByteArrayOutputStream();
-    Banner.printAgentReport(
-        "acme-health", "", report, OperatorCommand.PLAIN, new PrintStream(out), Ansi.OFF);
-    var output = out.toString(StandardCharsets.UTF_8);
-
-    assertTrue(output.contains("Agent Report"));
-    assertTrue(output.contains("Completed"));
-    assertTrue(output.contains("3h 42m"));
-    assertTrue(output.contains("sail/20260302-010000"));
-    assertTrue(output.contains("auth"));
-    assertTrue(output.contains("Implement JWT"));
-    assertTrue(output.contains("tests"));
-    assertTrue(output.contains("docs"));
-    assertTrue(output.contains("Update docs"));
-    assertTrue(output.contains("18 commits"));
-    assertTrue(output.contains("Not triggered"));
-    assertTrue(output.contains("sail agent log"));
-    assertTrue(output.contains("sail spec dispatch"));
-  }
-
-  @Test
-  void agentReportGuardrailTriggered() {
-    var report =
-        new AgentReporter.Report(
-            "acme",
-            "Killed by guardrail",
-            "2026-03-02T01:00:00Z",
-            "2026-03-02T05:00:00Z",
-            "4h 0m",
-            "sail/snap",
-            List.of(),
-            45,
-            240,
-            true,
-            "max_duration",
-            "snapshot-and-stop",
-            false,
-            null,
-            null);
-    var out = new ByteArrayOutputStream();
-    Banner.printAgentReport(
-        "acme", "", report, OperatorCommand.PLAIN, new PrintStream(out), Ansi.OFF);
-    var output = out.toString(StandardCharsets.UTF_8);
-
-    assertTrue(output.contains("Killed by guardrail"));
-    assertTrue(output.contains("Triggered"));
-    assertTrue(output.contains("max_duration"));
-    assertTrue(output.contains("snapshot-and-stop"));
   }
 
   private static String renderBanner(HostDetector.HostInfo info) {

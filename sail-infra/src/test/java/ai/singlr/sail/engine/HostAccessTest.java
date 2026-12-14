@@ -9,9 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import ai.singlr.sail.api.TestAuth;
-import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Remedied;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.ProjectScope;
@@ -20,7 +18,6 @@ import ai.singlr.sail.pty.PtyIdentity;
 import ai.singlr.sail.store.AuthSessionStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.HeldProjects;
-import ai.singlr.sail.store.RoomStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
 import java.io.IOException;
@@ -30,14 +27,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/**
- * The terminal door: who a PTY session acts as, and whether it may pin a room: a session opened
- * under another project is told the room's, whoever asks, and then the post is decided. A room the
- * FDE may not read is not found ({@code ScopedReadsTest}).
- */
+/** The terminal door: who a PTY session acts as. */
 class HostAccessTest {
-
-  private static final SyncConfig ADAS_NODE = new SyncConfig("node", "sail@main", "ada", "ada-box");
 
   private Sqlite db;
   private HostAccess access;
@@ -53,21 +44,8 @@ class HostAccessTest {
           fdes.add("root", "Root", "root@x", "admin");
           fdes.add("ada", "Ada", "ada@x", "member");
           fdes.add("vic", "Vic", "vic@x", "viewer");
-          new RoomStore(db)
-              .createJournaled(
-                  new RoomStore.RoomRow(
-                      "lobby",
-                      "acme",
-                      "lobby",
-                      "ada",
-                      null,
-                      null,
-                      "ada",
-                      DateTimeUtils.now(),
-                      DateTimeUtils.now(),
-                      null));
         });
-    access = new HostAccess(db, TestAuth.roles(db, new SyncConfig("main", null, "root", "box")));
+    access = new HostAccess(db, TestAuth.roles(db, "root"));
   }
 
   @AfterEach
@@ -77,34 +55,21 @@ class HostAccessTest {
 
   @Test
   void aSessionWithNoTokenIsTheBoxsPersonOnTheCliLaneAndABoxWithNoneIsRefused() throws IOException {
-    var fdes = new FdeStore(db);
-    fdes.restrict("ada");
-    fdes.grant("ada", "acme");
-    var adas = new HostAccess(db, TestAuth.roles(db, ADAS_NODE));
+    var adas = new HostAccess(db, TestAuth.roles(db, "ada"));
 
     assertEquals(
         new PtyIdentity.Person(new Actor("root", Role.ADMIN, Actor.Lane.CLI)),
         access.identity(null));
     assertEquals(
-        new PtyIdentity.Person(
-            new Actor("ada", Role.MEMBER, Actor.Lane.CLI)
-                .withScope(ProjectScope.of(List.of("acme")))),
-        adas.identity(" "));
-    assertEquals(
-        "This box has no FDE identity. Set one with 'sail host config set sync-handle <handle>' or"
-            + " connect through the gateway.",
-        assertThrows(
-                Remedied.Io.class,
-                () -> new HostAccess(db, TestAuth.roles(db, SyncConfig.unset())).identity(null))
-            .getMessage());
+        new PtyIdentity.Person(new Actor("ada", Role.ADMIN, Actor.Lane.CLI)), adas.identity(" "));
+    assertThrows(
+        Remedied.Io.class,
+        () -> new HostAccess(db, TestAuth.roles(db, (String) null)).identity(null));
     assertEquals(
         "Session token is not valid or has expired.",
         assertThrows(IOException.class, () -> access.identity("nope")).getMessage());
     db.execute("UPDATE fdes SET status = 'disabled' WHERE handle = 'ada'");
-    assertEquals(
-        "FDE 'ada' is disabled or not in this box's roster. Ask an admin to re-enable it, or run"
-            + " 'sail sync' on a node that has not synced its roster.",
-        assertThrows(Remedied.Io.class, () -> adas.identity(null)).getMessage());
+    assertThrows(Remedied.Io.class, () -> adas.identity(null));
   }
 
   @Test
@@ -124,38 +89,5 @@ class HostAccessTest {
             new Actor("ada", Role.MEMBER, Actor.Lane.API)
                 .withScope(ProjectScope.of(List.of("acme")))),
         access.identity(ada.token()));
-  }
-
-  @Test
-  void aSessionUnderAnotherProjectIsToldTheRoomsWhoeverAsksAndThenThePostIsDecided()
-      throws IOException {
-    var mismatch = "Room 'lobby' belongs to project 'acme'; open the session with --project acme.";
-    for (var fde : new String[] {"ada", "vic"}) {
-      assertEquals(
-          mismatch,
-          assertThrows(
-                  IOException.class,
-                  () ->
-                      access.admit(
-                          "lobby",
-                          "beta",
-                          new PtyIdentity.Person(new Actor(fde, Role.MEMBER, Actor.Lane.API))))
-              .getMessage(),
-          fde);
-    }
-    assertEquals(
-        "Your credential is read-only and cannot post in rooms. Ask an admin for a member or admin"
-            + " credential.",
-        assertThrows(
-                Remedied.Io.class,
-                () ->
-                    access.admit(
-                        "lobby",
-                        "acme",
-                        new PtyIdentity.Person(new Actor("vic", Role.VIEWER, Actor.Lane.API))))
-            .getMessage());
-
-    access.admit(
-        "lobby", "acme", new PtyIdentity.Person(new Actor("ada", Role.MEMBER, Actor.Lane.API)));
   }
 }

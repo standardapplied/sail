@@ -52,8 +52,7 @@ public final class ClientInitCommand implements Runnable {
                 + "' gateway user"));
     System.out.println();
     System.out.println(
-        Ansi.AUTO.string(
-            "  Test with: @|bold " + OperatorCommand.client("spec list --all-projects") + "|@"));
+        Ansi.AUTO.string("  Test with: @|bold " + OperatorCommand.client("project list") + "|@"));
   }
 
   /**

@@ -56,9 +56,7 @@ class SessionAwareAuthTest {
     sessions = new AuthSessionStore(db);
     tokenStore = new TokenStore(db);
     var auth = TestAuth.sessions(db);
-    server =
-        new SailApiServer(
-            "127.0.0.1", 0, new TestOperations(), auth, new EventBus(), null, null, null);
+    server = new SailApiServer("127.0.0.1", 0, new TestOperations(), auth, null, null);
     server.start();
   }
 
@@ -113,26 +111,26 @@ class SessionAwareAuthTest {
   @Test
   void adminSessionCanReadAndWrite() throws Exception {
     var session = sessionFor("admin-fde", "admin");
-    assertEquals(200, send("GET", "/v1/specs/board", session).statusCode());
-    assertNotEquals(403, send("POST", "/v1/specs", session).statusCode());
+    assertEquals(200, send("GET", "/v1/projects", session).statusCode());
+    assertNotEquals(403, send("POST", "/v1/projects", session).statusCode());
   }
 
   @Test
   void viewerSessionReadsAndItsWriteIsLeftToTheOperation() throws Exception {
     var session = sessionFor("viewer-fde", "viewer");
-    assertEquals(200, send("GET", "/v1/specs/board", session).statusCode());
-    assertNotEquals(403, send("POST", "/v1/specs", session).statusCode());
+    assertEquals(200, send("GET", "/v1/projects", session).statusCode());
+    assertNotEquals(403, send("POST", "/v1/projects", session).statusCode());
   }
 
   @Test
   void apiTokenStillAuthenticatesViaDelegate() throws Exception {
     var token = tokenStore.create("ci-bot", "member").token();
-    assertEquals(200, send("GET", "/v1/specs/board", token).statusCode());
+    assertEquals(200, send("GET", "/v1/projects", token).statusCode());
   }
 
   @Test
   void invalidSessionTokenIsRejected() throws Exception {
-    assertEquals(403, send("GET", "/v1/specs/board", "sess_bogus").statusCode());
+    assertEquals(403, send("GET", "/v1/projects", "sess_bogus").statusCode());
   }
 
   @Test
@@ -142,8 +140,8 @@ class SessionAwareAuthTest {
     db.execute("UPDATE fdes SET status = 'disabled' WHERE handle = 'gone-quiet'");
     db.execute("DELETE FROM fdes WHERE handle = 'gone-away'");
 
-    assertEquals(403, send("GET", "/v1/specs/board", disabled).statusCode());
-    assertEquals(403, send("GET", "/v1/specs/board", removed).statusCode());
+    assertEquals(403, send("GET", "/v1/projects", disabled).statusCode());
+    assertEquals(403, send("GET", "/v1/projects", removed).statusCode());
   }
 
   @Test

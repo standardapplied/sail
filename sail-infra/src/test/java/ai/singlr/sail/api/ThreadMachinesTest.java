@@ -10,15 +10,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
-import ai.singlr.sail.engine.SyncOperations;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.HeldProjects;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
-import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -39,23 +36,8 @@ class ThreadMachinesTest {
       HeldProjects.hold(db, "acme");
       var ada = new FdeStore(db).add("ada", "Ada", "ada@example.com", "member").id();
       try (var operations =
-          OperationsFactory.create(
-                  db,
-                  new ScriptedShellExecutor(),
-                  null,
-                  SyncScheduler.disabled(),
-                  SessionYield.NONE)
-              .useControlPlane(
-                  db,
-                  dir,
-                  new SyncOperations(
-                      db,
-                      "main",
-                      dir,
-                      SyncConfig::unset,
-                      target -> {
-                        throw new IOException("main unavailable");
-                      }))) {
+          OperationsFactory.create(db, new ScriptedShellExecutor(), SessionYield.NONE)
+              .useControlPlane(db, dir, () -> null)) {
         var machines = operations.threadMachines(() -> false);
 
         assertTrue(machines.maker().hasProject("acme"));

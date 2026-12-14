@@ -43,7 +43,7 @@ public record SharedProjectFiles(
 
   @Override
   public FileLimits limits() {
-    return files.cappedByMain(limits);
+    return limits;
   }
 
   @Override
@@ -51,9 +51,8 @@ public record SharedProjectFiles(
     if (!FilePicker.isShareablePath(path)) {
       throw new IllegalArgumentException("Unsafe share path: '" + path + "'.");
     }
-    var effective = files.cappedByMain(limits);
-    effective.check(size);
-    files.put(project, path, effective.bounded(bytes, size), mode);
+    limits.check(size);
+    files.put(project, path, limits.bounded(bytes, size), mode);
     return path;
   }
 

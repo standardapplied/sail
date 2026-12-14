@@ -438,8 +438,7 @@ public final class EnvironmentStore {
                 null,
                 null,
                 ProjectDefinition.Agent.created(
-                    EnvironmentObjects.CHATTING.getFirst(), EnvironmentObjects.CHATTING),
-                null),
+                    EnvironmentObjects.CHATTING.getFirst(), EnvironmentObjects.CHATTING)),
             change);
     projects.create(made);
     db.execute(LINK_SQL, seen.channelId(), name);

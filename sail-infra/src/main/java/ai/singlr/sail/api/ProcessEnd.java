@@ -35,11 +35,6 @@ final class ProcessEnd {
             Duration.ofSeconds(30),
             Duration.ofSeconds(10),
             Duration.ofSeconds(10));
-
-    /** The longest an end can take, start to finish. */
-    Duration whole() {
-      return idleExit.plus(afterInt).plus(afterTerm);
-    }
   }
 
   /** What the ending waits on: whether the process is over within a while. */
@@ -78,15 +73,6 @@ final class ProcessEnd {
     } catch (Exception unanswered) {
       return false;
     }
-  }
-
-  /**
-   * Closes {@code handle}'s stdin on a thread of its own, named {@code name}: the close waits
-   * behind a write the process is not reading, and the signals that end such a process must not
-   * wait with it.
-   */
-  static void closeInput(AgentProcess.Handle handle, String name) {
-    Thread.ofVirtual().name(name).start(handle.stdin()::close);
   }
 
   /**

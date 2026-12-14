@@ -11,26 +11,19 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.Sail;
-import ai.singlr.sail.api.EventBus;
 import ai.singlr.sail.api.OperationsFactory;
 import ai.singlr.sail.api.SailApiClient;
 import ai.singlr.sail.api.SailApiServer;
 import ai.singlr.sail.api.SailOperations;
 import ai.singlr.sail.api.SessionYield;
-import ai.singlr.sail.api.SyncScheduler;
 import ai.singlr.sail.api.TestAuth;
-import ai.singlr.sail.common.Remedied;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.HostToken;
-import ai.singlr.sail.engine.OperatorCommand;
 import ai.singlr.sail.engine.ShellExec;
-import ai.singlr.sail.engine.SyncOperations;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.HeldProjects;
+import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.SchemaManager;
-import ai.singlr.sail.store.SpecStore;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.TokenStore;
 import java.io.IOException;
@@ -45,18 +38,15 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import picocli.CommandLine;
 
 /**
  * The host CLI is the box's FDE: the token {@code sail server init} mints, and the FDE-less one an
- * existing box already holds, acts over HTTP as the FDE the box's sync handle names when it is
- * used, with the role the role rule gives it — admin for main's operator, the synced roster role on
- * a node, and whatever role the roster holds now.
+ * existing box already holds, acts over HTTP as the FDE the box's handle names when it is used,
+ * with the role the role rule gives it.
  */
 class HostCliIdentityTest {
 
-  private static final SyncConfig MAIN = new SyncConfig("main", null, "uday", "main-box");
-  private static final SyncConfig NODE = new SyncConfig("node", "sail@main", "uday", "node-box");
+  private static final String OWNER = "uday";
 
   private static final ShellExec SHELL =
       new ShellExec() {
@@ -76,11 +66,11 @@ class HostCliIdentityTest {
   @TempDir Path tempDir;
   private Sqlite db;
   private FdeStore fdes;
-  private SpecStore specs;
+  private ProjectStore projects;
   private Path configPath;
   private SailOperations operations;
   private SailApiServer server;
-  private final AtomicReference<SyncConfig> box = new AtomicReference<>();
+  private final AtomicReference<String> box = new AtomicReference<>();
 
   @BeforeEach
   void setUp() {
@@ -88,7 +78,7 @@ class HostCliIdentityTest {
     new SchemaManager(db).migrate();
     HeldProjects.hold(db, "acme");
     fdes = new FdeStore(db);
-    specs = new SpecStore(db);
+    projects = new ProjectStore(db);
     configPath = tempDir.resolve("config.yaml");
   }
 
@@ -106,114 +96,54 @@ class HostCliIdentityTest {
   @Test
   void afterServerInitAHostCliWriteRecordsTheBoxsFde() throws Exception {
     fdes.add("uday", null, null, "member");
-    serve(MAIN);
+    serve(OWNER);
 
     operations.identity().mintHostToken(configPath);
 
-    assertEquals(0, create(savedToken(), "auth"));
-    assertEquals("uday", specs.findById("auth").orElseThrow().createdBy());
-    assertEquals("uday", specs.findById("auth").orElseThrow().updatedBy());
-    assertTrue(HostToken.describe(operations.identity().box()).contains("'uday'"));
+    assertEquals(201, createProject(savedToken(), "auth"));
+    assertEquals("uday", projects.findByName("auth").orElseThrow().updatedBy());
+    assertTrue(HostToken.describe(operations.identity().boxHandle()).contains("'uday'"));
   }
 
   @Test
   void theFdeLessHostTokenAnExistingBoxHoldsActsAsItsFdeWithNoMigration() throws Exception {
     var token = new TokenStore(db).create(HostToken.NAME, "admin").token();
-    serve(MAIN);
+    serve(OWNER);
 
-    assertEquals(0, create(token, "auth"), "main's operator is admin before its FDE is added");
-    assertEquals("uday", specs.findById("auth").orElseThrow().createdBy());
+    assertEquals(201, createProject(token, "auth"), "operator is admin before its FDE is added");
+    assertEquals("uday", projects.findByName("auth").orElseThrow().updatedBy());
   }
 
   @Test
-  void aBoxWithNoSyncHandleHasAHostTokenThatActsAsNoFde() throws Exception {
-    serve(SyncConfig.unset());
+  void aBoxWithNoHandleHasAHostTokenThatActsAsNoFde() throws Exception {
+    serve(null);
 
     operations.identity().mintHostToken(configPath);
 
-    assertEquals(0, create(savedToken(), "auth"));
-    assertNull(specs.findById("auth").orElseThrow().createdBy());
-    assertTrue(HostToken.describe(operations.identity().box()).contains("no sync handle"));
+    assertEquals(201, createProject(savedToken(), "auth"));
+    assertNull(projects.findByName("auth").orElseThrow().updatedBy());
+    assertTrue(HostToken.describe(operations.identity().boxHandle()).contains("no handle"));
   }
 
   @Test
-  void onANodeTheHostTokenActsWithTheSyncedRole() throws Exception {
-    fdes.add("uday", null, null, "viewer");
-    serve(NODE);
-    operations.identity().mintHostToken(configPath);
-
-    assertNotEquals(0, create(savedToken(), "refused"), "a viewer node's CLI cannot write");
-    assertTrue(specs.findById("refused").isEmpty());
-
-    fdes.update("uday", null, null, "member");
-    assertEquals(0, create(savedToken(), "allowed"));
-    assertEquals("uday", specs.findById("allowed").orElseThrow().createdBy());
-  }
-
-  @Test
-  void aNodeThatHasNotPulledItsRosterRefusesTheHostTokenAsAConflictToResolve() throws Exception {
-    serve(NODE);
-    operations.identity().mintHostToken(configPath);
-
-    var refused = assertThrows(IOException.class, () -> whoami(savedToken()));
-
-    assertTrue(refused.getMessage().contains("HTTP 409"), refused.getMessage());
-    assertTrue(
-        OperatorCommand.SUDO.render((Remedied) refused).contains("Run 'sudo sail sync' first."),
-        refused.getMessage());
-    fdes.add("uday", null, null, "member");
-    assertEquals("uday", whoami(savedToken()).get("fde"));
-  }
-
-  @Test
-  void aNodeThatNamesNoFdeRefusesEveryTokenThatNamesNone() throws Exception {
-    fdes.add("uday", null, null, "admin");
-    var machine = new TokenStore(db).create("ci", "admin").token();
-    serve(new SyncConfig("node", "sail@main", null, "node-box"));
-    operations.identity().mintHostToken(configPath);
-
-    for (var token : List.of(savedToken(), machine)) {
-      var refused = assertThrows(IOException.class, () -> whoami(token));
-      assertTrue(refused.getMessage().contains("HTTP 409"), refused.getMessage());
-      assertTrue(refused.getMessage().contains("sync-handle"), refused.getMessage());
-    }
-    assertTrue(HostToken.describe(operations.identity().box()).contains("refused"));
-  }
-
-  @Test
-  void theHostTokenFollowsTheBoxsSyncHandle() throws Exception {
+  void theHostTokenFollowsTheBoxsHandle() throws Exception {
     fdes.add("uday", null, null, "member");
     fdes.add("raj", null, null, "member");
-    serve(NODE);
+    serve(OWNER);
     operations.identity().mintHostToken(configPath);
     assertEquals("uday", whoami(savedToken()).get("fde"));
 
-    box.set(new SyncConfig("node", "sail@main", "raj", "node-box"));
+    box.set("raj");
 
-    assertEquals(0, create(savedToken(), "auth"));
-    assertEquals("raj", specs.findById("auth").orElseThrow().createdBy());
-  }
-
-  @Test
-  void aMachineTokenOnANodeActsAsNoFdeWithItsBoxsRole() throws Exception {
-    fdes.add("uday", null, null, "member");
-    var token = new TokenStore(db).create("ci", "admin").token();
-    serve(NODE);
-
-    var whoami = whoami(token);
-
-    assertNull(whoami.get("fde"));
-    assertEquals("ci", whoami.get("name"));
-    assertEquals("member", whoami.get("role"));
-    assertEquals(0, create(token, "auth"));
-    assertNull(specs.findById("auth").orElseThrow().createdBy());
+    assertEquals(201, createProject(savedToken(), "auth"));
+    assertEquals("raj", projects.findByName("auth").orElseThrow().updatedBy());
   }
 
   @Test
   void aTokenNeverOutranksItsFdesRosterRole() throws Exception {
     var raj = fdes.add("raj", null, null, "member");
     var token = new TokenStore(db).create("raj", "admin", raj.id(), null).token();
-    serve(MAIN);
+    serve(OWNER);
 
     var whoami = whoami(token);
 
@@ -225,17 +155,17 @@ class HostCliIdentityTest {
   void aDemotedFdesTokenActsWithTheDemotedRole() throws Exception {
     var raj = fdes.add("raj", null, null, "admin");
     var token = new TokenStore(db).create("raj", "admin", raj.id(), null).token();
-    serve(MAIN);
-    assertEquals(0, create(token, "before"));
+    serve(OWNER);
+    assertEquals(201, createProject(token, "before"));
 
     fdes.update("raj", null, null, "viewer");
 
-    assertNotEquals(0, create(token, "after"));
-    assertTrue(specs.findById("after").isEmpty());
+    assertNotEquals(201, createProject(token, "after"));
+    assertTrue(projects.findByName("after").isEmpty());
   }
 
   @Test
-  void aMainSetUpAgainFromAnotherBoxsCopyReissuesItsHostTokenAndKeepsEveryOther() throws Exception {
+  void aBoxSetUpAgainFromAnotherBoxsCopyReissuesItsHostTokenAndKeepsEveryOther() throws Exception {
     fdes.add("uday", null, null, "admin");
     var tokens = new TokenStore(db);
     var ci = tokens.create("ci", "member").token();
@@ -244,17 +174,17 @@ class HostCliIdentityTest {
       new SchemaManager(own).migrate();
       HostToken.mint(new TokenStore(own), null, configPath);
     }
-    serve(MAIN);
-    assertNotEquals(0, create(savedToken(), "refused"), "the copy holds another box's token");
+    serve(OWNER);
+    assertNotEquals(201, createProject(savedToken(), "refused"), "copy holds another box's token");
 
     var outcome = HostToken.ensure(tokens, configPath);
 
     assertEquals(HostToken.Outcome.REISSUED, outcome);
     assertEquals(
         "API token re-issued for this box: the database came from another box.",
-        HostToken.said(outcome, configPath, MAIN).orElseThrow());
-    assertEquals(0, create(savedToken(), "auth"));
-    assertEquals("uday", specs.findById("auth").orElseThrow().createdBy());
+        HostToken.said(outcome, configPath, OWNER).orElseThrow());
+    assertEquals(201, createProject(savedToken(), "auth"));
+    assertEquals("uday", projects.findByName("auth").orElseThrow().updatedBy());
     assertEquals("uday", whoami(savedToken()).get("fde"));
     assertEquals("ci", whoami(ci).get("name"), "every other token in the copy is kept");
     assertEquals(
@@ -273,7 +203,7 @@ class HostCliIdentityTest {
     assertEquals(HostToken.Outcome.HELD, outcome);
     assertEquals(before, Files.readString(configPath));
     assertEquals(1, tokens.list().size());
-    assertEquals(Optional.empty(), HostToken.said(outcome, configPath, MAIN));
+    assertEquals(Optional.empty(), HostToken.said(outcome, configPath, OWNER));
   }
 
   @Test
@@ -283,7 +213,7 @@ class HostCliIdentityTest {
     assertEquals(HostToken.Outcome.MINTED, outcome);
     assertEquals(
         "API token created and saved to " + configPath + "; it acts as this box's FDE 'uday'",
-        HostToken.said(outcome, configPath, MAIN).orElseThrow());
+        HostToken.said(outcome, configPath, OWNER).orElseThrow());
     assertEquals(HostToken.NAME, new TokenStore(db).validate(savedToken()).orElseThrow().name());
   }
 
@@ -317,32 +247,13 @@ class HostCliIdentityTest {
     assertEquals(List.of("ci"), tokens.list().stream().map(TokenStore.TokenInfo::name).toList());
   }
 
-  private void serve(SyncConfig config) throws IOException {
-    box.set(config);
+  private void serve(String handle) throws IOException {
+    box.set(handle);
     operations =
-        OperationsFactory.create(db, SHELL, null, SyncScheduler.disabled(), SessionYield.NONE)
-            .useControlPlane(
-                db,
-                tempDir,
-                new SyncOperations(
-                    db,
-                    "box",
-                    tempDir,
-                    box::get,
-                    target -> {
-                      throw new IOException("main unavailable");
-                    },
-                    SyncOperations.PLAIN_NOTICES));
+        OperationsFactory.create(db, SHELL, SessionYield.NONE)
+            .useControlPlane(db, tempDir, box::get);
     server =
-        new SailApiServer(
-            "127.0.0.1",
-            0,
-            operations,
-            TestAuth.sessions(db, box::get),
-            new EventBus(),
-            null,
-            null,
-            null);
+        new SailApiServer("127.0.0.1", 0, operations, TestAuth.sessions(db, box::get), null, null);
     server.start();
   }
 
@@ -356,21 +267,12 @@ class HostCliIdentityTest {
     }
   }
 
-  private int create(String token, String id) {
-    return new CommandLine(new Sail())
-        .execute(
-            "spec",
-            "create",
-            "--server",
-            "http://127.0.0.1:" + server.port(),
-            "--token",
-            token,
-            "--no-sync",
-            "--project",
-            "acme",
-            "--id",
-            id,
-            "--title",
-            "Title " + id);
+  private int createProject(String token, String name) {
+    try (var client = new SailApiClient("http://127.0.0.1:" + server.port(), token)) {
+      client.post("/v1/projects", Map.of("name", name));
+      return 201;
+    } catch (IOException refused) {
+      return 403;
+    }
   }
 }

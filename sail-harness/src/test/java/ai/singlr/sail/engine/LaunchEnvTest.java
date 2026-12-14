@@ -12,7 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.store.LoginStore;
-import ai.singlr.sail.store.RunStore;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -75,12 +74,11 @@ class LaunchEnvTest {
             + "ANTHROPIC_API_KEY=fake-anthropic-key\n",
         key.lines(),
         "every other variable Claude Code takes a credential from is set empty");
-    assertEquals(new RunStore.RunLogin("work", "api-key"), key.login());
     assertEquals(Harnesses.of("claude-code").loginKind("api-key"), key.kind());
-    assertEquals("LaunchEnv[login=RunLogin[name=work, kind=api-key]]", key.toString());
+    assertEquals("LaunchEnv[work/api-key]", key.toString());
     assertFalse(key.toString().contains("cred-1"));
     assertEquals("SAIL_RUN_CREDENTIAL=\n", new LaunchEnv(null, null).lines());
-    assertEquals(RunStore.RunLogin.CONTAINER, new LaunchEnv(null, null).login());
+    assertEquals("LaunchEnv[container]", new LaunchEnv(null, null).toString());
     assertEquals(null, new LaunchEnv(null, null).kind());
   }
 

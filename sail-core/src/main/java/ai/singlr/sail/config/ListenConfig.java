@@ -190,6 +190,10 @@ public record ListenConfig(String api, String terminal) {
    * host status} reports, rather than what the settings say, which a restart has yet to apply.
    */
   public static void say(Path where, InetSocketAddress bound) throws IOException {
+    var parent = where.getParent();
+    if (parent != null) {
+      Files.createDirectories(parent);
+    }
     Files.writeString(where, hostPort(bound));
   }
 

@@ -43,7 +43,6 @@ class EnvironmentTemplatesTest {
           null,
           null,
           null,
-          null,
           null);
 
   private final AtomicReference<Object> next = new AtomicReference<>();

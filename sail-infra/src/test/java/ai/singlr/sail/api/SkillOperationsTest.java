@@ -103,15 +103,13 @@ class SkillOperationsTest {
     share(".sail/skills/e2e/SKILL.md", "---\nname: e2e\ndescription: d\n---\nRun it.\n");
     shell
         .onOk("/home/dev/.claude/skills", "lint\ne2e\n")
-        .onOk("/home/dev/.agents/skills", "java\nlint\nspec-board\n");
+        .onOk("/home/dev/.agents/skills", "java\nlint\n");
 
     var rows = skills.rows("acme");
 
     assertEquals(
         List.of(
             new Row("e2e", Kind.SHARED, 1, BOTH, "ok", Optional.empty()),
-            new Row("sail-portal", Kind.SAIL, 2, BOTH, "ok", Optional.empty()),
-            new Row("spec-board", Kind.SAIL, 2, BOTH, "ok", Optional.empty()),
             new Row(
                 "java",
                 Kind.LOCAL,
@@ -143,11 +141,7 @@ class SkillOperationsTest {
 
     var rows = skills.rows("acme");
 
-    assertEquals(
-        List.of(
-            new Row("sail-portal", Kind.SAIL, 2, BOTH, "ok", Optional.empty()),
-            new Row("spec-board", Kind.SAIL, 2, BOTH, "ok", Optional.empty())),
-        rows.rows());
+    assertEquals(List.of(), rows.rows());
     assertEquals(
         Optional.of(
             "Project acme cannot take instance acme: it is a copy carrying the keys of project ac."
@@ -162,11 +156,7 @@ class SkillOperationsTest {
 
     var rows = skills.rows("acme");
 
-    assertEquals(
-        List.of(
-            new Row("sail-portal", Kind.SAIL, 2, BOTH, "ok", Optional.empty()),
-            new Row("spec-board", Kind.SAIL, 2, BOTH, "ok", Optional.empty())),
-        rows.rows());
+    assertEquals(List.of(), rows.rows());
     assertEquals(
         Optional.of(
             "Failed to list the skills made by hand in acme: Error: Instance is not running, so"

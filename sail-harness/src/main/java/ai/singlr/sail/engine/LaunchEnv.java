@@ -8,7 +8,6 @@ package ai.singlr.sail.engine;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.harness.LoginKind;
 import ai.singlr.sail.store.LoginStore;
-import ai.singlr.sail.store.RunStore;
 import java.util.Objects;
 
 /**
@@ -44,13 +43,6 @@ public record LaunchEnv(String runCredential, LoginStore.Login stored) {
   /** The kind of the stored login the run starts with, {@code null} for its container's own. */
   public LoginKind kind() {
     return stored == null ? null : stored.kind();
-  }
-
-  /** The login the run starts with, as its row records it: never the value. */
-  public RunStore.RunLogin login() {
-    return stored == null
-        ? RunStore.RunLogin.CONTAINER
-        : new RunStore.RunLogin(stored.row().name(), stored.kind().kind());
   }
 
   /**
@@ -104,6 +96,8 @@ public record LaunchEnv(String runCredential, LoginStore.Login stored) {
 
   @Override
   public String toString() {
-    return "LaunchEnv[login=" + login() + "]";
+    return stored == null
+        ? "LaunchEnv[container]"
+        : "LaunchEnv[" + stored.row().name() + "/" + stored.kind().kind() + "]";
   }
 }

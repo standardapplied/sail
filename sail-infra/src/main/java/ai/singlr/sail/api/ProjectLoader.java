@@ -48,15 +48,6 @@ final class ProjectLoader {
     }
   }
 
-  /** Whether the catalog holds a project named {@code name}: an instance of its name is its own. */
-  boolean held(String name) {
-    try {
-      return definitions.read(name).isPresent();
-    } catch (ProjectReader.Unreadable e) {
-      return true;
-    }
-  }
-
   ProjectDefinition definition(String project) {
     try {
       return definitions.require(project);
@@ -88,23 +79,19 @@ final class ProjectLoader {
     return new ApiException(
         ErrorCode.PROJECT_STOPPED,
         "Project '" + project + "' is stopped.",
-        Remedy.of("Start it with ", Remedy.sail("project start", project), "."));
+        Remedy.of("Start the container before retrying."));
   }
 
-  /** A frozen container answers no exec; {@code project start} resumes it, as it starts one. */
+  /** A frozen container answers no exec; resume it before retrying. */
   static ApiException frozen(String project) {
     return new ApiException(
         ErrorCode.PROJECT_STOPPED,
         "Project '" + project + "' is frozen.",
-        Remedy.of("Resume it with ", Remedy.sail("project start", project), "."));
+        Remedy.of("Resume the container before retrying."));
   }
 
   private static ApiException notCreated(String project) {
     return ApiException.of(ErrorCode.PROJECT_NOT_CREATED, ContainerStateGuard.notCreated(project));
-  }
-
-  void requireExists(String project) {
-    loadCreated(project);
   }
 
   LoadedProject loadCreated(String project) {

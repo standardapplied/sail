@@ -5,7 +5,6 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.store.TokenStore;
 import java.io.IOException;
@@ -52,16 +51,10 @@ final class ThreadHttp implements AutoCloseable {
             "127.0.0.1",
             0,
             ops,
-            TestAuth.sessions(bench.chat.db, new SyncConfig("main", null, "ada", "box")),
-            null,
-            null,
-            null,
-            null,
+            TestAuth.sessions(bench.chat.db, "ada"),
             null,
             null,
             new RateLimitGate(),
-            project -> null,
-            SseHandler.RoomTurns.NONE,
             network,
             Optional.of(
                 SailApiServer.Messaging.of(

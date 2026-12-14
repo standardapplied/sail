@@ -263,6 +263,10 @@ class ListenConfigTest {
     ListenConfig.unsay(where);
     assertEquals(Optional.empty(), ListenConfig.said(where));
     ListenConfig.unsay(where);
+
+    var nested = dir.resolve("missing/run/api.listening");
+    ListenConfig.say(nested, ListenConfig.address(ListenConfig.API, "100.64.0.7:7071"));
+    assertEquals(Optional.of("100.64.0.7:7071"), ListenConfig.said(nested));
   }
 
   @Test

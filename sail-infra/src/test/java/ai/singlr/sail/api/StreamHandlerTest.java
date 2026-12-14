@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.DateTimeUtils;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.HostToken;
 import ai.singlr.sail.store.InboxItem;
@@ -527,10 +526,9 @@ class StreamHandlerTest {
   void hostTokenOperatorStreamEndsWhenItsPersonIsRemovedAndAtNextRecheckWhenReplaced()
       throws Exception {
     var clock = new ManualClock(Instant.parse("2026-12-08T10:00:00Z"), Duration.ofMinutes(1));
-    var box = new SyncConfig(SyncConfig.ROLE_MAIN, null, "ada", "main");
     try (var fixture =
         MessagingServerFixture.start(
-            new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock, box)) {
+            new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock, "ada")) {
       var ada = fixture.addPerson("ada", "Ada", "admin");
       fixture.addPerson("bob", "Bob", "admin");
       var hostToken = fixture.tokens().create(HostToken.NAME, "admin").token();

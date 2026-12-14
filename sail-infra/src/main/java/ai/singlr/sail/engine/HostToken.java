@@ -8,7 +8,6 @@ package ai.singlr.sail.engine;
 import ai.singlr.sail.api.ServerConnectionConfig;
 import ai.singlr.sail.api.SessionAwareAuth;
 import ai.singlr.sail.common.Strings;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.store.TokenStore;
 import java.io.IOException;
@@ -78,23 +77,21 @@ public final class HostToken {
    * What {@link #ensure} did, {@code outcome}, as the operator reads it, for the box configured as
    * {@code box} whose client config is {@code configPath}; empty when it did nothing.
    */
-  public static Optional<String> said(Outcome outcome, Path configPath, SyncConfig box) {
+  public static Optional<String> said(Outcome outcome, Path configPath, String boxHandle) {
     return switch (outcome) {
       case HELD -> Optional.empty();
       case MINTED ->
-          Optional.of("API token created and saved to " + configPath + "; " + describe(box));
+          Optional.of("API token created and saved to " + configPath + "; " + describe(boxHandle));
       case REISSUED ->
           Optional.of("API token re-issued for this box: the database came from another box.");
     };
   }
 
-  /** Who the host token acts as on a box configured as {@code box}. */
-  public static String describe(SyncConfig box) {
-    if (Strings.isNotBlank(box.handle())) {
-      return "it acts as this box's FDE '" + box.handle() + "'";
+  /** Who the host token acts as on a box whose operator handle is {@code boxHandle}. */
+  public static String describe(String boxHandle) {
+    if (Strings.isNotBlank(boxHandle)) {
+      return "it acts as this box's FDE '" + boxHandle + "'";
     }
-    return box.isNode()
-        ? "this node names no FDE, so it is refused until you set its sync handle"
-        : "this box has no sync handle, so it acts as no FDE";
+    return "this box has no handle, so it acts as no FDE";
   }
 }

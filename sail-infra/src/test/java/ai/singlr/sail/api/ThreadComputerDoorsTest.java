@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import ai.singlr.sail.access.Action;
 import ai.singlr.sail.common.Remedied;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
@@ -98,8 +97,7 @@ class ThreadComputerDoorsTest {
     lane =
         new HostLanes.Pty(
             db,
-            TestAuth.roles(db, new SyncConfig("main", null, "root", "box")),
-            null,
+            TestAuth.roles(db, "root"),
             new BoxInstances(box),
             TestWorkspaces.over(box),
             project -> Optional.of(TestDefinitions.named(project)),

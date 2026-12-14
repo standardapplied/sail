@@ -11,10 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.api.OperationsFactory;
 import ai.singlr.sail.api.SessionYield;
-import ai.singlr.sail.api.SyncScheduler;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.engine.ShellExec;
-import ai.singlr.sail.engine.SyncOperations;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.Role;
 import ai.singlr.sail.store.AuthSessionStore;
@@ -32,8 +29,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 class PtyHostAccessIdentityTest {
 
-  private static final SyncConfig UDAYS_NODE =
-      new SyncConfig("node", "sail@main", "uday", "uday-box");
+  private static final String UDAY = "uday";
 
   private static final ShellExec SHELL =
       new ShellExec() {
@@ -64,21 +60,11 @@ class PtyHostAccessIdentityTest {
     db.close();
   }
 
-  private PtyHostAccess resolver(SyncConfig box) {
+  private PtyHostAccess resolver(String boxHandle) {
     return new PtyHostAccess(
         () ->
-            OperationsFactory.create(db, SHELL, null, SyncScheduler.disabled(), SessionYield.NONE)
-                .useControlPlane(
-                    db,
-                    dir,
-                    new SyncOperations(
-                        db,
-                        "box",
-                        dir,
-                        () -> box,
-                        target -> {
-                          throw new IOException("main unavailable");
-                        })));
+            OperationsFactory.create(db, SHELL, SessionYield.NONE)
+                .useControlPlane(db, dir, () -> boxHandle));
   }
 
   @Test
@@ -86,26 +72,26 @@ class PtyHostAccessIdentityTest {
     var fde = new FdeStore(db).add("mady", "Mady", null, "admin");
     var token = new AuthSessionStore(db).create(fde.id(), Duration.ofMinutes(5)).token();
 
-    var identity = resolver(SyncConfig.unset()).resolve(token);
+    var identity = resolver(null).resolve(token);
 
     assertEquals(new Actor("mady", Role.ADMIN, Actor.Lane.API), identity.actor());
   }
 
   @Test
-  void aBlankTokenIsTheBoxsPersonWithTheRosterRoleOnTheCliLane() throws Exception {
+  void aBlankTokenIsTheBoxsPersonOnTheCliLane() throws Exception {
     new FdeStore(db).add("uday", "Uday", null, "member");
 
-    var identity = resolver(UDAYS_NODE).resolve("");
+    var identity = resolver(UDAY).resolve("");
 
-    assertEquals(new Actor("uday", Role.MEMBER, Actor.Lane.CLI), identity.actor());
+    assertEquals(new Actor("uday", Role.ADMIN, Actor.Lane.CLI), identity.actor());
   }
 
   @Test
   void forgedTokensAndOwnerlessBoxesRefuseWithActionableMessages() {
-    var forged = assertThrows(IOException.class, () -> resolver(UDAYS_NODE).resolve("nope"));
+    var forged = assertThrows(IOException.class, () -> resolver(UDAY).resolve("nope"));
     assertTrue(forged.getMessage().contains("not valid"), forged.getMessage());
 
-    var ownerless = assertThrows(IOException.class, () -> resolver(SyncConfig.unset()).resolve(""));
-    assertTrue(ownerless.getMessage().contains("sync-handle"), ownerless.getMessage());
+    var ownerless = assertThrows(IOException.class, () -> resolver(null).resolve(""));
+    assertTrue(ownerless.getMessage().contains("handle"), ownerless.getMessage());
   }
 }

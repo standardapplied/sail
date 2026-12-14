@@ -15,7 +15,6 @@ import ai.singlr.sail.config.FileLimits;
 import ai.singlr.sail.engine.SharedProjectFiles;
 import ai.singlr.sail.engine.SkillFolders;
 import ai.singlr.sail.engine.StageSkill;
-import ai.singlr.sail.gen.SpecSkillGenerator;
 import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.store.BlobStore;
 import ai.singlr.sail.store.FileStore;
@@ -199,16 +198,11 @@ class ProjectSkillsTest {
 
   @Test
   void aFolderUnderAReservedNameIsInvalidSayingWhichNamesAreSails() {
-    share(".sail/skills/spec-board/SKILL.md", "Mine.\n");
     share(".sail/skills/sail-review/SKILL.md", "Mine.\n");
     share(".sail/skills/Bad Name/SKILL.md", "Mine.\n");
 
     assertEquals(
-        "Skill name 'spec-board' is sail's own: spec-board and names starting sail- are reserved."
-            + " Give the skill another name.",
-        invalid("spec-board").why());
-    assertEquals(
-        "Skill name 'sail-review' is sail's own: spec-board and names starting sail- are reserved."
+        "Skill name 'sail-review' is sail's own: names starting sail- are reserved."
             + " Give the skill another name.",
         invalid("sail-review").why());
     assertEquals(
@@ -281,15 +275,6 @@ class ProjectSkillsTest {
   }
 
   @Test
-  void sailsOwnSkillOpensFromSailOnAnyBox() throws IOException {
-    var specBoard = SpecSkillGenerator.skill();
-
-    assertEquals(
-        SpecSkillGenerator.skillMd(),
-        read(ProjectSkills.none().open("acme", specBoard, specBoard.files().getFirst())));
-  }
-
-  @Test
   void aBoxWithNoProjectFilesWiredHoldsNoProjectSkill() {
     assertEquals(List.of(), ProjectSkills.none().all("acme"));
   }
@@ -298,15 +283,9 @@ class ProjectSkillsTest {
   void requireOwnNameRefusesSailsNamesAndNonNames() {
     ProjectSkills.requireOwnName("e2e");
     assertEquals(
-        "Skill name 'sail-x' is sail's own: spec-board and names starting sail- are reserved. Give"
+        "Skill name 'sail-x' is sail's own: names starting sail- are reserved. Give"
             + " the skill another name.",
         assertThrows(IllegalArgumentException.class, () -> ProjectSkills.requireOwnName("sail-x"))
-            .getMessage());
-    assertEquals(
-        "Skill name 'spec-board' is sail's own: spec-board and names starting sail- are reserved."
-            + " Give the skill another name.",
-        assertThrows(
-                IllegalArgumentException.class, () -> ProjectSkills.requireOwnName("spec-board"))
             .getMessage());
     assertEquals(
         "Skill name '../x' must be 1 to 64 lowercase letters, digits and hyphens, with no hyphen first, last or next to another.",

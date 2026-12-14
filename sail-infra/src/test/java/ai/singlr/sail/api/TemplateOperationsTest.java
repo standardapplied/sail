@@ -13,13 +13,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.config.HostYaml;
 import ai.singlr.sail.config.ProjectDefinition;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.engine.ShellExec;
-import ai.singlr.sail.engine.SyncOperations;
 import ai.singlr.sail.engine.TemplateBuild;
 import ai.singlr.sail.engine.TemplateRecord;
 import ai.singlr.sail.identity.Acting;
@@ -53,19 +51,9 @@ class TemplateOperationsTest {
 
   @TempDir Path dir;
 
-  private SailOperations operations(Sqlite db, EventBus bus, ShellExec incus, String boxPerson) {
-    return OperationsFactory.create(db, incus, bus, SyncScheduler.disabled(), SessionYield.NONE)
-        .useControlPlane(
-            db,
-            dir,
-            new SyncOperations(
-                db,
-                "main",
-                dir,
-                () -> new SyncConfig(null, null, boxPerson),
-                target -> {
-                  throw new IOException("no main to reach");
-                }));
+  private SailOperations operations(Sqlite db, ShellExec incus, String boxPerson) {
+    return OperationsFactory.create(db, incus, SessionYield.NONE)
+        .useControlPlane(db, dir, () -> boxPerson);
   }
 
   /**
@@ -76,8 +64,7 @@ class TemplateOperationsTest {
   @Test
   void aBuildThroughTheRouteIsGivenItsCallersTokensNeverTheBoxPersons() throws Exception {
     var hostYaml = SailPaths.hostConfigPath();
-    try (var db = Sqlite.open(dir.resolve("route.db"));
-        var bus = new EventBus()) {
+    try (var db = Sqlite.open(dir.resolve("route.db"))) {
       new SchemaManager(db).migrate();
       var fdes = new FdeStore(db);
       var uday = fdes.add("uday", null, "uday@x", "admin");
@@ -98,7 +85,6 @@ class TemplateOperationsTest {
                                   "https://github.com/acme/lamp.git", "lamp", null)),
                           null,
                           null,
-                          null,
                           null)));
       fdes.logins().storeGit(uday.id(), "github.com", "ghp_the_box_persons_own_token");
       Files.createDirectories(hostYaml.getParent());
@@ -107,7 +93,7 @@ class TemplateOperationsTest {
               .toMap(),
           hostYaml);
       var noZfs = new ScriptedShellExecutor(new ShellExec.Result(0, "[]", ""));
-      var operations = operations(db, bus, noZfs, "uday").useCredentialProbe(url -> true);
+      var operations = operations(db, noZfs, "uday").useCredentialProbe(url -> true);
       var asDana = new Actor("dana", Role.ADMIN, Actor.Lane.API);
 
       var without = Actor.call(asDana, () -> operations.buildTemplate("lamp"));
@@ -132,8 +118,7 @@ class TemplateOperationsTest {
    */
   @Test
   void sailApiEndsCutBuildsAsItStartsThenEachIntervalUntilItStops() throws Exception {
-    try (var db = Sqlite.open(dir.resolve("passes.db"));
-        var bus = new EventBus()) {
+    try (var db = Sqlite.open(dir.resolve("passes.db"))) {
       new SchemaManager(db).migrate();
       Acting.system(() -> new ProjectStore(db).upsert(TestDefinitions.named("lamp")));
       var scripted =
@@ -162,7 +147,7 @@ class TemplateOperationsTest {
               return false;
             }
           };
-      var operations = operations(db, bus, incus, "ada");
+      var operations = operations(db, incus, "ada");
       var file = TemplateRecord.fileOf(dir, "lamp");
       cut(file);
 
@@ -190,8 +175,7 @@ class TemplateOperationsTest {
 
   @Test
   void sailApiStartingEndsEveryCutBuildItCanAndLogsTheOneItCannot() throws Exception {
-    try (var db = Sqlite.open(dir.resolve("box.db"));
-        var bus = new EventBus()) {
+    try (var db = Sqlite.open(dir.resolve("box.db"))) {
       new SchemaManager(db).migrate();
       var catalog = new ProjectStore(db);
       Acting.system(
@@ -205,19 +189,7 @@ class TemplateOperationsTest {
                   "incus storage list --format json", "[{\"name\": \"tank\", \"driver\": \"zfs\"}]")
               .onOk("incus list --format json", "[" + TestWorkspaces.template("dock", "x") + "]")
               .on("sail-held", new ShellExec.Result(1, "a git token", ""));
-      var operations =
-          OperationsFactory.create(db, incus, bus, SyncScheduler.disabled(), SessionYield.NONE)
-              .useControlPlane(
-                  db,
-                  dir,
-                  new SyncOperations(
-                      db,
-                      "main",
-                      dir,
-                      () -> new SyncConfig(null, null, "ada"),
-                      target -> {
-                        throw new IOException("no main to reach");
-                      }));
+      var operations = operations(db, incus, "ada");
       for (var project : new String[] {"lamp", "dock"}) {
         TemplateRecord.started("ada", AT, TemplateBuild.STEPS)
             .at(9, AT)

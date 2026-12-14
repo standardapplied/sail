@@ -6,7 +6,6 @@
 package ai.singlr.sail.api;
 
 import java.io.IOException;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -32,14 +31,6 @@ final class FakeHost implements SessionYield {
   void at(ComputerMaker.Place place, int live, int attached) {
     attendance = Map.of(place, new Attendance(live, attached));
   }
-
-  @Override
-  public Hold lock(String project) {
-    return NO_HOLD;
-  }
-
-  @Override
-  public void end(List<String> sessions, Ending ending) {}
 
   @Override
   public Map<ComputerMaker.Place, Attendance> attendance() throws IOException {

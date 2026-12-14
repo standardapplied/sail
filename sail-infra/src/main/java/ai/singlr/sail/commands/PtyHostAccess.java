@@ -169,8 +169,6 @@ final class PtyHostAccess implements PtyIdentity.Resolver, PtyIdentity.Holders, 
 
   @Override
   public void room(String roomId, String project, PtyIdentity.Person who) throws IOException {
-    try (var opened = operations.get()) {
-      opened.pty().admitRoom(roomId, project, who);
-    }
+    throw new IOException("Rooms have been removed.");
   }
 }

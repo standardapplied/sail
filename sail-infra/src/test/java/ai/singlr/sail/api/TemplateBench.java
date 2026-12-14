@@ -7,7 +7,6 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.ProjectDefinition;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.identity.Acting;
@@ -62,7 +61,7 @@ final class TemplateBench implements AutoCloseable {
     erin = stores.fdes().add("erin", "Erin", "erin@example.com", "admin").id();
     bob = stores.fdes().add("bob", "Bob", "bob@example.com", "member").id();
     channel = channelOf("app");
-    var roles = new RoleRule(SyncConfig::unset, stores.fdes());
+    var roles = new RoleRule(() -> null, stores.fdes());
     box.acting = handle -> roles.principal(RoleRule.Credential.person(handle, Actor.Lane.API));
     box.hold(definition("app"), version);
     environments = restarted();

@@ -11,7 +11,6 @@ import ai.singlr.sail.access.Decision;
 import ai.singlr.sail.access.Resources;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Strings;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.identity.RoleRule;
 import ai.singlr.sail.pty.Account;
 import ai.singlr.sail.pty.Locales;
@@ -84,9 +83,7 @@ final class LocalPtyAccess implements PtyIdentity.Resolver, PtyAdmission {
     this.peers = peers;
     this.person =
         new PtyIdentity.Person(
-            new RoleRule(() -> new SyncConfig(null, null, account.name()), null)
-                .principal(RoleRule.Credential.box())
-                .orElseThrow());
+            new RoleRule(account::name, null).principal(RoleRule.Credential.box()).orElseThrow());
     var environment = new HashMap<String, String>();
     environment.put("HOME", account.home().toString());
     environment.put("USER", account.name());

@@ -106,8 +106,7 @@ public final class DefaultCompanyTemplate {
         List.of(),
         null,
         null,
-        agent,
-        null);
+        agent);
   }
 
   /** Reads the {@code default_template} row if registered. */

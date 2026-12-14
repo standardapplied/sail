@@ -345,7 +345,7 @@ class ChatLifecycleTest {
           sent.set(bench.send(session, "second"));
           fake.exitsIfRunning();
         });
-    bench.clock.advance(Duration.ofMinutes(20));
+    bench.clock.advance(ChatLaunch.MAX_IDLE);
 
     bench.host.sweep();
     over(fake);

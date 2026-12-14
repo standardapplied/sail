@@ -18,7 +18,7 @@ import java.util.function.Supplier;
  */
 record ChatTiming(
     Supplier<Instant> clock,
-    RoomWakeReactor.Delay delay,
+    Gathering.Delay delay,
     ChatTiming.Patience patience,
     Duration poll,
     Duration stopBound,

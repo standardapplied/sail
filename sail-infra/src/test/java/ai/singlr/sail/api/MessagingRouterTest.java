@@ -52,7 +52,7 @@ class MessagingRouterTest {
   void mountServesMePreferencesAndUnknownPathsWithoutBreakingApiRouter() throws Exception {
     var me = fixture.send("GET", "/v1/me", ada.token(), null);
     assertEquals(200, me.statusCode());
-    assertEquals(Optional.of("0"), me.headers().firstValue(ChangeFeed.SEQ_HEADER));
+    assertEquals(Optional.of("0"), me.headers().firstValue(MessagingViews.SEQ_HEADER));
     var meBody = YamlUtil.parseMap(me.body());
     assertEquals(1, meBody.get("schema_version"));
     assertEquals(Map.of("id", ada.id(), "name", "Ada Lovelace"), meBody.get("person"));
@@ -2101,7 +2101,7 @@ class MessagingRouterTest {
   }
 
   private static String seq(HttpResponse<String> response) {
-    return response.headers().firstValue(ChangeFeed.SEQ_HEADER).orElseThrow();
+    return response.headers().firstValue(MessagingViews.SEQ_HEADER).orElseThrow();
   }
 
   private static String errorCode(HttpResponse<String> response) {

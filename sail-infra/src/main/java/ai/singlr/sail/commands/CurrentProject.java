@@ -79,9 +79,7 @@ final class CurrentProject {
                     "No project given, and no current project.",
                     Remedy.of(
                         "Name the project on the command line (-p/--project or the <project>"
-                            + " argument), or run '",
-                        Remedy.sail("project switch", "<project>"),
-                        "' first.")));
+                            + " argument).")));
   }
 
   /**
@@ -109,10 +107,7 @@ final class CurrentProject {
                     Remedied.state(
                         "No project given, and no current project.",
                         Remedy.of(
-                            "Pass -p/--project <project> (or --all-projects for every project), or"
-                                + " run '",
-                            Remedy.sail("project switch", "<project>"),
-                            "' first.")));
+                            "Pass -p/--project <project> (or --all-projects for every project).")));
     return Optional.of(inferred);
   }
 }

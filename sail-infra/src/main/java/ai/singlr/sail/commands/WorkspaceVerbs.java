@@ -5,7 +5,6 @@
 
 package ai.singlr.sail.commands;
 
-import ai.singlr.sail.api.HostOperations;
 import ai.singlr.sail.api.OperationsFactory;
 import ai.singlr.sail.api.ProjectSkills;
 import ai.singlr.sail.api.SessionYield;
@@ -17,12 +16,10 @@ import ai.singlr.sail.config.HostYaml;
 import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.CheckedTokens;
-import ai.singlr.sail.engine.ContainerSailSetup;
 import ai.singlr.sail.engine.NameValidator;
 import ai.singlr.sail.engine.OperatorCommand;
 import ai.singlr.sail.engine.ProjectCatalog;
 import ai.singlr.sail.engine.ProvisionListener;
-import ai.singlr.sail.engine.RunPlace;
 import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.engine.ShellExecutor;
 import ai.singlr.sail.engine.TemplateBuild;
@@ -37,7 +34,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 import picocli.CommandLine.Model.CommandSpec;
 
 /**
@@ -73,13 +69,11 @@ final class WorkspaceVerbs {
   /**
    * Project {@code name}'s definition, when its template can be built on this box: it sets
    * resources and {@code host init} has run, refused in the words the route's are ({@link
-   * TemplateBuild#requireResources}, {@link TemplateBuild#hostOf}), and sail-api has, since every
-   * container mounts its socket.
+   * TemplateBuild#requireResources}, {@link TemplateBuild#hostOf}).
    */
   static ProjectDefinition buildable(String name, OperatorCommand operator) throws IOException {
     var config = TemplateBuild.requireResources(readable(name, operator));
     TemplateBuild.hostOf(SailPaths.hostConfigPath());
-    ContainerSailSetup.requireApi(SailPaths.apiSocketHostDir());
     return config;
   }
 
@@ -127,10 +121,9 @@ final class WorkspaceVerbs {
     }
   }
 
-  /** This box's own person when it is a node, who keeps the workspaces nobody owns; else null. */
+  /** Null on a single-box deployment. */
   static String keeper() {
-    var sync = HostSync.config();
-    return HostSync.isNode(sync) ? sync.handle() : null;
+    return null;
   }
 
   /** What a verb does through the workspace doors. */
@@ -143,21 +136,6 @@ final class WorkspaceVerbs {
   static void requireMaking(String project, String name) throws Exception {
     var actor = SailCommandLine.operator();
     WorkspaceDoors.requireEnter(actor, project, name, actor.handle(), keeper());
-  }
-
-  /**
-   * Whether a run of {@code project}'s spec, the one a workspace is, is live on the box whose
-   * handle is {@code handle}, as the runs {@code operations} opens say: what refuses a stop or
-   * delete of that workspace.
-   */
-  static Predicate<String> liveRun(
-      String project, Supplier<HostOperations> operations, String handle) {
-    return spec -> {
-      try (var opened = operations.get()) {
-        return opened.dispatching().runningRuns(project, handle).stream()
-            .anyMatch(run -> run.place().equals(RunPlace.of(project, spec)));
-      }
-    };
   }
 
   /** Person {@code handle} as the owner of a workspace of this box ({@link WorkspaceOwner#of}). */
@@ -204,7 +182,7 @@ final class WorkspaceVerbs {
         var identity = operations.identity();
         return identity
             .gitTokens()
-            .map(tokens -> new Keeper(Optional.of(identity.box().handle()), tokens))
+            .map(tokens -> new Keeper(Optional.of(identity.boxHandle()), tokens))
             .orElseGet(() -> new Keeper(Optional.empty(), Map.of()));
       }
     }
@@ -252,7 +230,6 @@ final class WorkspaceVerbs {
         by,
         json ? ProvisionListener.NOOP : ConsoleProvisionListener.INSTANCE,
         (into, tracker, listener) -> {
-          catalog.requireUnpruned(config.name());
           try (var operations = OperationsFactory.open()) {
             TemplateBuild.provision(
                     new ShellExecutor(dryRun),

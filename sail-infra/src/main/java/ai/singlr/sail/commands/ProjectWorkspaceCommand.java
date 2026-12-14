@@ -9,7 +9,6 @@ import ai.singlr.sail.api.OperationsFactory;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.engine.Banner;
 import ai.singlr.sail.engine.OperatorCommand;
-import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.engine.Workspaces;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,17 +25,13 @@ import picocli.CommandLine.Spec;
 
 /**
  * A project's workspaces on this box: clones of its template, each its own container with its own
- * tree, services and ports. The project's own container is its default workspace, {@code main},
- * which these verbs list and otherwise leave alone. Every verb first reads the project from the
- * catalog as the box's person, as {@code project apply} does; the verbs that make or delete one are
- * root's, as apply and destroy are.
+ * tree, services and ports.
  */
 @Command(
     name = "workspace",
-    description = "Run several workspaces of a project on this box, each a clone of its template.",
+    description = "Manage workspaces of a project on this box.",
     mixinStandardHelpOptions = true,
     subcommands = {
-      ProjectWorkspaceCommand.Create.class,
       ProjectWorkspaceCommand.ListWorkspaces.class,
       ProjectWorkspaceCommand.Shell.class,
       ProjectWorkspaceCommand.Start.class,
@@ -52,73 +47,6 @@ public final class ProjectWorkspaceCommand implements Runnable {
 
   private static OperatorCommand operator() {
     return OperatorCommand.here();
-  }
-
-  /** {@code sail project workspace create <project> <name>}. */
-  @Command(
-      name = "create",
-      description =
-          "Create a workspace: a clone of the project's template, built first when it is missing or"
-              + " stale, with every repo on a branch named after the workspace.",
-      mixinStandardHelpOptions = true)
-  public static final class Create implements Runnable {
-
-    @Spec private CommandSpec spec;
-
-    @Parameters(index = "0", description = "Project name, as the catalog holds it.")
-    private String project;
-
-    @Parameters(index = "1", description = "Workspace name, which is also its branch.")
-    private String name;
-
-    @Option(names = "--json", description = "Output in JSON format.")
-    private boolean json;
-
-    @Option(names = "--dry-run", description = "Print commands instead of executing them.")
-    private boolean dryRun;
-
-    @Override
-    public void run() {
-      CliCommand.run(json, this::execute);
-    }
-
-    private void execute() throws Exception {
-      var operator = operator();
-      WorkspaceVerbs.requireRoot(dryRun, spec);
-      CliCommand.requireJsonOrDryRun(json, dryRun);
-      var config = WorkspaceVerbs.buildable(project, operator);
-      if (!dryRun) {
-        WorkspaceVerbs.requireMaking(project, name);
-      }
-      var keeper = WorkspaceVerbs.Keeper.here();
-      var tokens = keeper.check(config);
-      if (!json) {
-        Banner.printBranding(System.out, Ansi.AUTO);
-        System.out.println();
-      }
-      var created =
-          WorkspaceVerbs.workspaces(dryRun)
-              .create(
-                  config,
-                  name,
-                  WorkspaceVerbs.source(config, tokens, keeper.who(), dryRun, json, operator),
-                  SailPaths.projectFilesDir(config.name()),
-                  Objects.toString(HostSync.handle(), ""),
-                  WorkspaceVerbs::ownerOf);
-      if (json) {
-        System.out.println(CliJson.stringify(created));
-        return;
-      }
-      if (created.template().built()) {
-        System.out.println(
-            Ansi.AUTO.string(
-                "  @|bold,green ✓|@ " + WorkspaceVerbs.templateLine(created.template())));
-      }
-      System.out.println(Ansi.AUTO.string("  @|bold,green ✓|@ " + createdLine(created)));
-      System.out.println(
-          "    Open a shell in it: "
-              + operator.sail("project workspace shell " + project + " " + name));
-    }
   }
 
   /** {@code sail project workspace list <project>}. */
@@ -160,7 +88,7 @@ public final class ProjectWorkspaceCommand implements Runnable {
   /** {@code sail project workspace shell <project> <name>}. */
   @Command(
       name = "shell",
-      description = "Open an interactive shell inside a workspace, as 'project shell' does.",
+      description = "Open an interactive shell inside a workspace.",
       mixinStandardHelpOptions = true)
   public static final class Shell implements Runnable {
 
@@ -177,7 +105,40 @@ public final class ProjectWorkspaceCommand implements Runnable {
 
     private void execute() throws Exception {
       var config = WorkspaceVerbs.readable(project, operator());
-      ShellCommand.open(WorkspaceVerbs.entering(false, doors -> doors.startExisting(config, name)));
+      open(WorkspaceVerbs.entering(false, doors -> doors.startExisting(config, name)));
+    }
+
+    /** Opens a login shell as the dev user in {@code instance}, and exits with its status. */
+    static void open(String instance) throws Exception {
+      System.exit(runShell(instance));
+    }
+
+    /** Opens a login shell as the dev user in {@code instance} and returns its exit status. */
+    static int runShell(String instance) throws Exception {
+      var pb = new ProcessBuilder(command(instance));
+      pb.inheritIO();
+      var process = pb.start();
+      return process.waitFor();
+    }
+
+    /** The {@code incus exec} that opens a login shell as the dev user in {@code instance}. */
+    static List<String> command(String instance) {
+      return List.of(
+          "incus",
+          "exec",
+          instance,
+          "-t",
+          "--user",
+          "1000",
+          "--group",
+          "1000",
+          "--cwd",
+          "/home/dev/workspace",
+          "--env",
+          "HOME=/home/dev",
+          "--",
+          "bash",
+          "-il");
     }
   }
 
@@ -211,12 +172,9 @@ public final class ProjectWorkspaceCommand implements Runnable {
     public void run() {
       target.change(
           null,
-          (workspaces, named) -> {
-            var live =
-                WorkspaceVerbs.liveRun(named.project, OperationsFactory::open, HostSync.handle());
-            return WorkspaceVerbs.entering(
-                named.dryRun, doors -> doors.stop(named.project, named.name, live));
-          });
+          (workspaces, named) ->
+              WorkspaceVerbs.entering(
+                  named.dryRun, doors -> doors.stop(named.project, named.name, spec -> false)));
     }
   }
 
@@ -248,8 +206,6 @@ public final class ProjectWorkspaceCommand implements Runnable {
       target.change(
           spec,
           (workspaces, named) -> {
-            var live =
-                WorkspaceVerbs.liveRun(named.project, OperationsFactory::open, HostSync.handle());
             var config = WorkspaceVerbs.readable(named.project, operator());
             return WorkspaceVerbs.entering(
                 named.dryRun,
@@ -257,7 +213,7 @@ public final class ProjectWorkspaceCommand implements Runnable {
                     doors.delete(
                         config,
                         named.name,
-                        live,
+                        spec -> false,
                         force || named.dryRun,
                         forcedDelete(named.project, named.name),
                         instance -> confirm(yes, named)));

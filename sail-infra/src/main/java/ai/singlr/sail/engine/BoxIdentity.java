@@ -6,56 +6,36 @@
 package ai.singlr.sail.engine;
 
 import ai.singlr.sail.config.HostYaml;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.YamlUtil;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * This box's sync configuration with its identity resolved: the box id {@code sail join} or {@code
- * sail host sync} minted, and the hostname for a box that has taken no role and so minted none. A
- * box with no {@code host.yaml} at all has declared nothing and is known by its hostname alone. The
- * only place sync identity meets the hostname. A {@code host.yaml} that exists but cannot be read
- * is a loud failure, never a silent fallback: answering with the hostname while the file names
- * another id would let this box's identity flip with a permission bit and orphan every peer's
- * checkpoints.
+ * This box's operator handle from {@code host.yaml}. A box with no {@code host.yaml} names no
+ * operator; a file that exists but cannot be read fails loudly.
  */
 public final class BoxIdentity {
 
   private BoxIdentity() {}
 
-  public static SyncConfig config() {
-    return config(SailPaths.hostConfigPath(), HostInfo.hostname());
+  public static String handle() {
+    return handle(SailPaths.hostConfigPath());
   }
 
-  static SyncConfig config(Path hostYaml, String hostname) {
+  static String handle(Path hostYaml) {
     if (!Files.exists(hostYaml)) {
-      return SyncConfig.unset().withBoxId(hostname);
+      return null;
     }
-    SyncConfig config;
     try {
-      config = HostYaml.fromMap(YamlUtil.parseFile(hostYaml)).sync();
+      return HostYaml.fromMap(YamlUtil.parseFile(hostYaml)).handle();
     } catch (Exception e) {
       throw new IllegalStateException(
-          "Sync identity lives in "
+          "Box identity lives in "
               + hostYaml
               + ", which could not be read: "
               + e.getMessage()
-              + ". Fix the file so every peer sees this box under one id.",
+              + ".",
           e);
     }
-    return resolved(config, hostname);
-  }
-
-  /**
-   * {@code config} with its box id resolved as every round resolves it: the one persisted, or until
-   * then this box's hostname.
-   */
-  public static SyncConfig resolved(SyncConfig config) {
-    return resolved(config, HostInfo.hostname());
-  }
-
-  private static SyncConfig resolved(SyncConfig config, String hostname) {
-    return config.boxId() != null ? config : config.withBoxId(hostname);
   }
 }

@@ -48,9 +48,8 @@ class ProjectRuntimeCommandTest {
     assertEquals(0, first.exit(), first.err());
     assertEquals(0, second.exit(), second.err());
     assertEquals(
-        "  ✓ Added runtime 'jdk' (26) to acme. The template is rebuilt at the next build, or bring"
-            + " its container to it with: "
-            + OperatorCommand.here().sail("project apply acme")
+        "  ✓ Added runtime 'jdk' (26) to acme. Rebuild its template with: "
+            + OperatorCommand.here().sail("project template build acme")
             + "\n",
         first.out());
     assertEquals(List.of("jdk", "bun"), List.copyOf(acme().runtimes().entries().keySet()));
@@ -112,9 +111,8 @@ class ProjectRuntimeCommandTest {
     var first = remove("acme", "jdk");
     assertEquals(0, first.exit(), first.err());
     assertEquals(
-        "  ✓ Removed runtime 'jdk' from acme. The template is rebuilt at the next build, or bring"
-            + " its container to it with: "
-            + OperatorCommand.here().sail("project apply acme")
+        "  ✓ Removed runtime 'jdk' from acme. Rebuild its template with: "
+            + OperatorCommand.here().sail("project template build acme")
             + "\n",
         first.out());
     assertEquals(List.of("maven"), List.copyOf(acme().runtimes().entries().keySet()));

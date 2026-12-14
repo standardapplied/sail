@@ -69,7 +69,7 @@ public final class ProjectListCommand implements Runnable {
   private void execute() {
     var operator = OperatorCommand.here();
     var box = box(new ShellExecutor(false));
-    var projects = listed(catalog(() -> OperationsFactory.open(operator::warn)), box);
+    var projects = listed(catalog(OperationsFactory::open), box);
     if (box.isEmpty()) {
       System.err.println(
           "  Incus did not answer, so no template or workspace is shown: "

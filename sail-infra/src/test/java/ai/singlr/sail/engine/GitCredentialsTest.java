@@ -135,7 +135,6 @@ class GitCredentialsTest {
         List.of(new ProjectDefinition.Repo("https://" + host + "/acme/r.git", "r", null)),
         null,
         null,
-        null,
         null);
   }
 

@@ -71,6 +71,9 @@ public record StageSkill(String name, String body, List<File> files) {
     return Remedy.sail("project skills rm", skill, "-p", project);
   }
 
+  /** The most code points a skill's body may hold. */
+  public static final int MAX_BODY_CODE_POINTS = 32_000;
+
   /** The most characters a skill's {@code description} may hold. */
   public static final int MAX_DESCRIPTION = 1024;
 
@@ -102,10 +105,10 @@ public record StageSkill(String name, String body, List<File> files) {
           "Skill '" + name + "' has no instructions: its " + MANIFEST + " body is blank.");
     }
     var codePoints = body.codePointCount(0, body.length());
-    if (codePoints > PromptConversation.MAX_CODE_POINTS) {
+    if (codePoints > MAX_BODY_CODE_POINTS) {
       throw new IllegalArgumentException(
           "Skill '%s' has a body of %d code points; the limit is %d."
-              .formatted(name, codePoints, PromptConversation.MAX_CODE_POINTS));
+              .formatted(name, codePoints, MAX_BODY_CODE_POINTS));
     }
     var seen = new HashSet<String>();
     for (var file : Objects.requireNonNull(files, "files")) {

@@ -77,23 +77,20 @@ class ContainerSetupSweepTest {
     assertEquals(1, reconciled);
     var touched =
         shell.invocations().stream()
-            .filter(c -> c.contains("sail-api-sock"))
-            .map(c -> c.split(" ")[4])
+            .filter(c -> c.contains("cmp -s --"))
+            .map(c -> c.split(" ")[2])
             .distinct()
             .toList();
     assertEquals(List.of("acme-fix"), touched);
   }
 
   @Test
-  void reconcileRefreshesTheMountAndProbesTheMachinery() throws Exception {
+  void reconcileProbesTheMachinery() throws Exception {
     var shell = new ScriptedShellExecutor(new ShellExec.Result(0, "", ""));
 
     assertTrue(ContainerSetupSweep.reconcile(shell, "acme", locks));
 
     var commands = String.join("\n", shell.invocations());
-    assertTrue(
-        commands.contains("config device"),
-        "reconcile must check the socket bind mount: " + commands);
     assertTrue(
         commands.contains(ContainerSailSetup.STAMP_PATH)
             && commands.contains(ContainerSailSetup.fingerprint()),
@@ -104,7 +101,8 @@ class ContainerSetupSweepTest {
   void reconcileIsBestEffortAndNeverThrowsForAWedgedContainer() throws Exception {
     var wedged =
         new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
-            .onFail("device add acme", "container wedged");
+            .onFail("cmp -s --", "stale")
+            .onFail(SshdKeepalive.DROP_IN.path(), "container wedged");
 
     assertFalse(ContainerSetupSweep.reconcile(wedged, "acme", locks));
   }
@@ -114,7 +112,8 @@ class ContainerSetupSweepTest {
     var failing =
         new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
             .onOk("incus list --format json", LIST_JSON)
-            .onFail("device add acme", "container wedged");
+            .onFail("cmp -s --", "stale")
+            .onFail(SshdKeepalive.DROP_IN.path(), "container wedged");
 
     assertEquals(0, ContainerSetupSweep.sweep(failing, Set.of("acme"), locks));
 
@@ -128,15 +127,12 @@ class ContainerSetupSweepTest {
   @ParameterizedTest
   @CsvSource(
       delimiter = '|',
-      value = {
-        "Error: The device already exists | Error: The device already exists",
-        "'' | exited 1"
-      })
+      value = {"Error: Instance is not running | Error: Instance is not running", "'' | exited 1"})
   void aFailedRefreshWarnsWithWhyIncusRefused(String stderr, String reason) throws Exception {
     var refusing =
         new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
-            .onFail("config device get acme", "Error: Device not found")
-            .onFail("device add acme", stderr);
+            .onFail("cmp -s --", "stale")
+            .onFail(ContainerSailSetup.STAMP_PATH, stderr);
     var err = System.err;
     var printed = new ByteArrayOutputStream();
     System.setErr(new PrintStream(printed, true, StandardCharsets.UTF_8));
@@ -147,7 +143,9 @@ class ContainerSetupSweepTest {
     }
 
     assertEquals(
-        "sail setup: could not refresh helpers in 'acme' (Failed to add sail-api-sock to acme: "
+        "sail setup: could not refresh helpers in 'acme' (Failed to stamp "
+            + ContainerSailSetup.STAMP_PATH
+            + " in acme: "
             + reason
             + ")."
             + System.lineSeparator(),

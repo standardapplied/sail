@@ -104,8 +104,7 @@ public final class SessionCommand {
     record Listing(
         int schemaVersion,
         String hostBootId,
-        List<ai.singlr.sail.pty.PtyMessage.SessionInfo> sessions,
-        PtyEventDrops.Drops eventDrops) {}
+        List<ai.singlr.sail.pty.PtyMessage.SessionInfo> sessions) {}
 
     @Override
     public Integer call() throws Exception {
@@ -114,9 +113,7 @@ public final class SessionCommand {
       try (var client = SessionClient.connect(socketPath)) {
         var sessions = client.list();
         if (json) {
-          var drops = PtyEventDrops.read(PtyEventDrops.fileOf(socketPath));
-          System.out.println(
-              CliJson.stringify(new Listing(1, client.hostBootId(), sessions, drops)));
+          System.out.println(CliJson.stringify(new Listing(1, client.hostBootId(), sessions)));
           return 0;
         }
         if (sessions.isEmpty()) {

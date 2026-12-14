@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.config;
 
+import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.engine.FileMutex;
 import ai.singlr.sail.engine.SailPaths;
 import java.io.IOException;
@@ -17,8 +18,8 @@ import java.util.Optional;
 import java.util.function.Function;
 
 /**
- * Model for {@code /etc/sail/host.yaml} — server-side state written by {@code sail host init} and
- * read by all other commands.
+ * Model for {@code /var/lib/sail/host.yaml} — server-side state written by {@code sail host init}
+ * and read by all other commands.
  */
 public record HostYaml(
     String storageBackend,
@@ -31,52 +32,19 @@ public record HostYaml(
     String serverIp,
     String initializedAt,
     WebauthnConfig webauthn,
-    SyncConfig sync,
+    String handle,
     FileLimits limits,
-    RetentionConfig retention,
     ListenConfig listen,
     ComputerConfig computers) {
 
   public HostYaml {
     webauthn = webauthn == null ? WebauthnConfig.disabled() : webauthn;
-    sync = sync == null ? SyncConfig.unset() : sync;
+    handle = Strings.isBlank(handle) ? null : handle.strip();
     limits = limits == null ? FileLimits.defaults() : limits;
-    retention = retention == null ? RetentionConfig.none() : retention;
     listen = listen == null ? ListenConfig.none() : listen;
     computers = computers == null ? ComputerConfig.none() : computers;
   }
 
-  public HostYaml(
-      String storageBackend,
-      String pool,
-      String poolSource,
-      String bridge,
-      String baseProfile,
-      String image,
-      String incusVersion,
-      String serverIp,
-      String initializedAt,
-      WebauthnConfig webauthn,
-      SyncConfig sync) {
-    this(
-        storageBackend,
-        pool,
-        poolSource,
-        bridge,
-        baseProfile,
-        image,
-        incusVersion,
-        serverIp,
-        initializedAt,
-        webauthn,
-        sync,
-        FileLimits.defaults(),
-        RetentionConfig.none(),
-        ListenConfig.none(),
-        ComputerConfig.none());
-  }
-
-  /** Constructor without a sync role; leaves the box undeclared in the sync star. */
   public HostYaml(
       String storageBackend,
       String pool,
@@ -99,10 +67,12 @@ public record HostYaml(
         serverIp,
         initializedAt,
         webauthn,
-        SyncConfig.unset());
+        null,
+        FileLimits.defaults(),
+        ListenConfig.none(),
+        ComputerConfig.none());
   }
 
-  /** Provisioning-only constructor; passkey settings default to disabled. */
   public HostYaml(
       String storageBackend,
       String pool,
@@ -133,22 +103,14 @@ public record HostYaml(
   public static final String BACKEND_DIR = "dir";
   public static final String BACKEND_ZFS = "zfs";
 
-  /**
-   * Returns true when this machine is a configured Sail host. The named check matters: {@code
-   * RuntimeMode.detect()} defaults to host mode when no config exists for first-run setup, so
-   * callers that must act only on real hosts — like the upgrade's database and service steps —
-   * check for the host config explicitly.
-   */
+  /** Returns true when this machine is a configured Sail host. */
   public static boolean exists() {
     return Files.exists(SailPaths.hostConfigPath());
   }
 
   /**
    * Rewrites the host config at {@code path} to what {@code change} makes of it, reading and
-   * writing under the round lock of the box's database {@code database} ({@link
-   * FileMutex#holdRounds}), which every write of the box's identity holds: a change computed from a
-   * copy read before the lock would put back an identity replaced since. Writes nothing when {@code
-   * change} returns empty; returns what it wrote.
+   * writing under the round lock of the box's database {@code database}.
    */
   public static Optional<HostYaml> rewrite(
       Path path, Path database, Function<HostYaml, Optional<HostYaml>> change) throws IOException {
@@ -168,6 +130,13 @@ public record HostYaml(
   @SuppressWarnings("unchecked")
   public static HostYaml fromMap(Map<String, Object> map) {
     var backend = Objects.requireNonNullElse((String) map.get("storage_backend"), BACKEND_ZFS);
+    var handle = (String) map.get("handle");
+    if (Strings.isBlank(handle) && map.get("sync") instanceof Map<?, ?> legacySync) {
+      var legacyHandle = legacySync.get("handle");
+      if (legacyHandle instanceof String text) {
+        handle = text;
+      }
+    }
     return new HostYaml(
         backend,
         (String) map.get("pool"),
@@ -179,15 +148,14 @@ public record HostYaml(
         (String) map.get("server_ip"),
         (String) map.get("initialized_at"),
         WebauthnConfig.fromMap((Map<String, Object>) map.get("webauthn")),
-        SyncConfig.fromMap((Map<String, Object>) map.get("sync")),
+        handle,
         FileLimits.fromMap((Map<String, Object>) map.get("limits")),
-        RetentionConfig.fromMap((Map<String, Object>) map.get("retention")),
         ListenConfig.fromMap((Map<String, Object>) map.get("listen")),
         ComputerConfig.fromMap((Map<String, Object>) map.get("computers")));
   }
 
-  /** This host with its sync block replaced and everything else kept. */
-  public HostYaml withSync(SyncConfig sync) {
+  /** This host with its operator handle replaced and everything else kept. */
+  public HostYaml withHandle(String handle) {
     return new HostYaml(
         storageBackend,
         pool,
@@ -199,9 +167,8 @@ public record HostYaml(
         serverIp,
         initializedAt,
         webauthn,
-        sync,
+        handle,
         limits,
-        retention,
         listen,
         computers);
   }
@@ -219,9 +186,8 @@ public record HostYaml(
         serverIp,
         initializedAt,
         webauthn,
-        sync,
+        handle,
         limits,
-        retention,
         listen,
         computers);
   }
@@ -239,9 +205,8 @@ public record HostYaml(
         serverIp,
         initializedAt,
         webauthn,
-        sync,
+        handle,
         limits,
-        retention,
         listen,
         computers);
   }
@@ -259,9 +224,8 @@ public record HostYaml(
         serverIp,
         initializedAt,
         webauthn,
-        sync,
+        handle,
         limits,
-        retention,
         listen,
         computers);
   }
@@ -279,9 +243,8 @@ public record HostYaml(
         serverIp,
         initializedAt,
         webauthn,
-        sync,
+        handle,
         limits,
-        retention,
         listen,
         computers);
   }
@@ -300,13 +263,11 @@ public record HostYaml(
     if (webauthn != null && !webauthn.equals(WebauthnConfig.disabled())) {
       map.put("webauthn", webauthn.toMap());
     }
-    if (sync != null && !sync.equals(SyncConfig.unset())) {
-      map.put("sync", sync.toMap());
+    if (Strings.isNotBlank(handle)) {
+      map.put("handle", handle);
     }
-    if (!limits.equals(FileLimits.defaults()))
+    if (!limits.equals(FileLimits.defaults())) {
       map.put("limits", Map.of("file_max", limits.fileMax()));
-    if (!retention.isEmpty()) {
-      map.put("retention", retention.toMap());
     }
     if (!listen.isEmpty()) {
       map.put("listen", listen.toMap());

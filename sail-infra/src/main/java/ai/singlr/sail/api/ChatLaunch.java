@@ -9,8 +9,6 @@ import ai.singlr.sail.access.Action;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Strings;
-import ai.singlr.sail.config.Guardrails;
-import ai.singlr.sail.config.Lane;
 import ai.singlr.sail.engine.AgentProcess;
 import ai.singlr.sail.engine.AgentSession;
 import ai.singlr.sail.engine.AgentUnit;
@@ -51,6 +49,9 @@ final class ChatLaunch {
 
   /** Where a chat's process runs. */
   static final String WORKSPACE = ContainerExec.DEV_WORKSPACE;
+
+  /** How long a chat's process may stay idle with no turn open before ending. */
+  static final Duration MAX_IDLE = Duration.ofMinutes(30);
 
   /**
    * A process started for a chat: its {@code handle}, the chat form it speaks ({@code form}) over
@@ -219,7 +220,7 @@ final class ChatLaunch {
               + " has not ended yet, so the message was not sent.",
           "Send it again in a minute: Sail ends that process first.");
     }
-    var idle = maxIdle(project);
+    var idle = MAX_IDLE;
     var file = SessionLogin.file(Ids.newId().toString());
     var instance = instance(chat);
     var unit = AgentUnit.chat(chat.id());
@@ -315,13 +316,6 @@ final class ChatLaunch {
 
   private static String instance(ChatStore.Chat chat) {
     return chat.project() + "-" + chat.workspace();
-  }
-
-  /** The project's {@code max_idle}, which a chat's process ends after with no turn open. */
-  private Duration maxIdle(String project) {
-    var idle = definitions.require(project).guardrailsFor(Lane.ROOM).maxIdle();
-    return Objects.requireNonNullElse(
-        Guardrails.parseDuration(idle), Guardrails.parseDuration(Guardrails.defaults().maxIdle()));
   }
 
   /**

@@ -27,8 +27,7 @@ class ProjectDefinitionJsonTest {
         "repos": [{"url": "https://github.com/acme/web.git", "path": "web"}],
         "services": {"postgres": {"image": "postgres:16", "ports": [5432]}},
         "processes": {"web": {"command": "npm run dev", "port": 3000}},
-        "agent": {"type": "claude-code"},
-        "pipeline": {"max_iterations": 5}
+        "agent": {"type": "claude-code"}
       }
       """;
 
@@ -37,7 +36,7 @@ class ProjectDefinitionJsonTest {
     var definition = ProjectDefinitionJson.read(DOCUMENT);
 
     assertEquals("acme", definition.name());
-    assertEquals(5, definition.pipeline().maxIterations());
+    assertEquals("claude-code", definition.agent().type());
     assertEquals(definition, ProjectDefinitionJson.read(ProjectDefinitionJson.write(definition)));
     assertEquals(definition, ProjectDefinitionJson.validated(definition));
   }
@@ -80,23 +79,7 @@ class ProjectDefinitionJsonTest {
                 "auto_branch": false,
                 "branch_prefix": "sail/",
                 "install": ["claude-code", "codex"],
-                "config": {"effort": "high"},
-                "guardrails": {"max_duration": "2h", "max_idle": "10m", "action": "snapshot-and-stop"},
-                "notifications": {
-                  "url": "https://ntfy.sh/acme",
-                  "events": ["guardrail_triggered"],
-                  "slack": {"channel": "#acme"}
-                },
-                "member": {"agent": "codex", "model": "gpt-5", "mode": "read_only"}
-              },
-              "pipeline": {
-                "max_iterations": 3,
-                "max_finding_age": 2,
-                "guardrails": {"max_duration": "30m", "max_idle": "5m", "action": "stop"},
-                "stages": [
-                  {"name": "review", "agent": "codex", "gate": "no_critical", "brief": "Judge it."},
-                  {"name": "sign-off", "type": "human"}
-                ]
+                "config": {"effort": "high"}
               }
             }
             """);
@@ -192,10 +175,10 @@ class ProjectDefinitionJsonTest {
     var definition = ProjectDefinitionJson.read(DOCUMENT);
 
     var image = ProjectDefinitionJson.withSection(definition, Section.IMAGE, "\"ubuntu/24.04\"");
-    var unset = ProjectDefinitionJson.withSection(definition, Section.PIPELINE, null);
+    var unset = ProjectDefinitionJson.withSection(definition, Section.DESCRIPTION, null);
 
     assertEquals("ubuntu/24.04", image.image());
-    assertNull(unset.pipeline());
+    assertNull(unset.description());
     assertEquals(definition.services(), unset.services());
     assertEquals(
         "Port 5432 is claimed by both service 'postgres' and process 'web'. Give one of them"

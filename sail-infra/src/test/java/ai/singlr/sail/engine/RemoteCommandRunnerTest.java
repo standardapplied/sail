@@ -22,24 +22,22 @@ class RemoteCommandRunnerTest {
   void buildSshCommandForNonInteractive() {
     var runner = new RemoteCommandRunner(CONFIG);
 
-    var cmd = runner.buildSshCommand(new String[] {"spec", "list", "kubera"}, false);
+    var cmd = runner.buildSshCommand(new String[] {"fde", "list"}, false);
 
     assertEquals("ssh", cmd.getFirst());
     assertFalse(cmd.contains("-t"));
     assertTrue(cmd.contains("sail@kubera-server"));
     assertTrue(cmd.contains("sail"));
-    assertTrue(cmd.contains("spec"));
+    assertTrue(cmd.contains("fde"));
     assertTrue(cmd.contains("list"));
-    assertTrue(cmd.contains("kubera"));
   }
 
   @Test
   void gatewayCommandsTargetTheSailUser() {
     var runner = new RemoteCommandRunner(CONFIG);
 
-    assertEquals("sail@kubera-server", runner.sshTarget(new String[] {"spec", "list"}));
-    assertEquals("sail@kubera-server", runner.sshTarget(new String[] {"agent", "status"}));
-    assertEquals("sail@kubera-server", runner.sshTarget(new String[] {"events", "tail"}));
+    assertEquals("sail@kubera-server", runner.sshTarget(new String[] {"agent", "login"}));
+    assertEquals("sail@kubera-server", runner.sshTarget(new String[] {"git", "status"}));
     assertEquals("sail@kubera-server", runner.sshTarget(new String[] {"fde", "list"}));
   }
 
@@ -84,7 +82,7 @@ class RemoteCommandRunnerTest {
   void gatewayLaneForbidsPasswordFallback() {
     var runner = new RemoteCommandRunner(CONFIG);
 
-    var cmd = runner.buildSshCommand(new String[] {"spec", "list"}, false);
+    var cmd = runner.buildSshCommand(new String[] {"fde", "list"}, false);
 
     assertEquals(
         List.of(
@@ -95,7 +93,7 @@ class RemoteCommandRunnerTest {
             "KbdInteractiveAuthentication=no",
             "sail@kubera-server",
             "sail",
-            "spec",
+            "fde",
             "list"),
         cmd);
   }

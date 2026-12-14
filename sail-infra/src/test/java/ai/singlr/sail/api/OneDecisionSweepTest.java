@@ -11,12 +11,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.access.Access;
 import ai.singlr.sail.access.Whoami;
+import ai.singlr.sail.common.ModuleClasses;
+import ai.singlr.sail.engine.SessionLogin;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.PrincipalHandle;
 import ai.singlr.sail.identity.ProjectScope;
 import ai.singlr.sail.identity.Role;
-import ai.singlr.sail.store.ChangeLog;
-import ai.singlr.sail.store.RunStore;
+import ai.singlr.sail.store.ProjectStore;
 import java.io.IOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.MethodModel;
@@ -28,6 +29,7 @@ import java.lang.classfile.instruction.NewReferenceArrayInstruction;
 import java.lang.classfile.instruction.TypeCheckInstruction;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.DirectMethodHandleDesc;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -82,10 +84,7 @@ class OneDecisionSweepTest {
   private static final String ACTOR = IDENTITY + "Actor";
   private static final String ROLE = IDENTITY + "Role";
   private static final String ROLE_RULE = IDENTITY + "RoleRule";
-  private static final String RUN_ROW = "ai/singlr/sail/store/RunStore$RunRow";
   private static final String PRINCIPAL_HANDLE = IDENTITY + "PrincipalHandle";
-  private static final String CHANGE_LOG = "ai/singlr/sail/store/ChangeLog";
-  private static final String CALLER = "ai/singlr/sail/api/LocalApiRouter$Caller$";
   private static final String SCOPE = IDENTITY + "ProjectScope";
   private static final String WHOAMI = "ai/singlr/sail/access/Whoami";
   private static final String AUDIENCE = "ai/singlr/sail/access/Access#audience";
@@ -115,12 +114,8 @@ class OneDecisionSweepTest {
           Set.of("of"),
           ROLE,
           Set.of("fromAttribute", "cappedBy", "ordinal", "compareTo", "values", "valueOf"),
-          RUN_ROW,
-          Set.of("readOnlyLane"),
           PRINCIPAL_HANDLE,
-          Set.of("namesRun", "matches", "runOf"),
-          CHANGE_LOG,
-          Set.of("bornBy"));
+          Set.of("namesRun", "matches", "runOf"));
 
   private static final List<String> EXEMPT =
       List.of(
@@ -129,118 +124,36 @@ class OneDecisionSweepTest {
           "ai/singlr/sail/store/FdeStore",
           ACTOR,
           PRINCIPAL_HANDLE,
-          ROLE,
-          CALLER);
+          ROLE);
 
   private static final String RETURNS_ROLE = "<returns a role>";
   private static final String ROLE_SWITCH = "<switch over a role>";
 
   private static final String API = "ai/singlr/sail/api/";
-  private static final String RULES = "ai/singlr/sail/authority/";
-  private static final String STORES = "ai/singlr/sail/store/";
-  private static final String SYNC_SERVER = "ai/singlr/sail/sync/SyncRpcServer";
 
   /** Every member that still reads a role, a lane or a scope, and why it may. */
   private static final Map<String, String> ALLOWED = allowed();
 
   private static Map<String, String> allowed() {
     var allowed = new TreeMap<String, String>();
-    allowed.put(
-        API + "Event$Publisher#of", "fact: the role and lane an event's publisher acted on");
-    allowed.put(API + "LocalApiRouter#events", "fact: only a run credential has a run to narrate");
-    allowed.put(
-        API + "LocalApiRouter#aRunsOwn", "fact: the box credential has no run to deliver to");
-    allowed.put(
-        API + "LocalApiRouter#aRoomsOrARunsOwn",
-        "fact: the box credential has no session to report but a room's");
-    allowed.put(
-        API + "LocalApiRouter#runSession",
-        "fact: only a run credential has a run to report a session onto; the box reports a room's");
-    allowed.put(
-        API + "LocalApiRouter#markDeliveredOnSelfRead",
-        "fact: a run's read of its own room is a delivery");
-    allowed.put(API + "RoomCommitGuard#guardRoomRun", "fact: which runs are a room's wakes");
-    allowed.put(
-        RULES + "EventAuthority#believed",
-        "fact: an agent retells nothing, so no announcement of its is taken at its word");
-    allowed.put(RULES + "Attribution#decide", "fact: a push names only its pusher (attribution)");
-    allowed.put(
-        RULES + "Attribution#made",
-        "fact: who made a spec and its own room, the one read of a maker (attribution)");
-    for (var named : List.of("mayWriteAs", "principalOfOwnedRun")) {
-      allowed.put(
-          RULES + "Attribution#" + named,
-          "fact: a push names a principal of a run its pusher owns (attribution)");
-    }
-    allowed.put(
-        API + "GlobalSpecOperations#validAssignee",
-        "fact: an assignee is an FDE, never a run's principal (the field's shape)");
-    allowed.put(
-        STORES + "Decidability#actorRun",
-        "fact: a revision waits for the run its author names to land (decidability)");
-    allowed.put(
-        STORES + "Decidability#message",
-        "fact: a post waits for the run its author names to land (decidability)");
-    allowed.put(
-        STORES + "RunStore#principalsOf",
-        "fact: the posts a denied run's own principals made leave with it");
-    allowed.put(RULES + "MessageAuthority#mayPostAs", "fact: as whom a pusher posts (attribution)");
-    allowed.put(
-        RULES + "EventAuthority#refused",
-        "fact: whose work a refused event's words describe, and an agent's words and kind its"
-            + " own");
-    allowed.put(STORES + "Snapshots#creator", "fact: whom a write names its creator (attribution)");
-    allowed.put(
-        STORES + "Snapshots#adoptedCreator", "fact: whom a write names its creator (attribution)");
-    allowed.put(STORES + "RoomStore$RoomSchema#apply", "fact: a room main decided is adopted");
-    allowed.put(STORES + "RoomStore$RoomSchema#creatorOf", "fact: a room main decided is adopted");
-    allowed.put(RULES + "RunAuthority#decide", "fact: which box executed a pushed run");
-    allowed.put(RULES + "WriteAuthority#local", "fact: which box decides a write, main a push");
-    allowed.put(SYNC_SERVER + "#<init>", "fact: a sync server serves a sync session alone");
-    allowed.put(
-        SYNC_SERVER + "#serve",
-        "fact: only a scoped session is served over main's change heads, which its scope rule"
-            + " reads; an unscoped one has none to ask");
-    for (var content : List.of("requireServed", "serving", "receiveContent", "unshared")) {
-      allowed.put(
-          SYNC_SERVER + "#" + content,
-          "audience: content named by hash alone is read by a scoped session only as main served"
-              + " it rows this session, the Read rule where no row names its project");
-    }
     allowed.put(API + "ApiRouter#whoami", "fact: whoami shows the caller its own standing");
-    allowed.put(API + "LocalApiRouter#whoami", "fact: whoami shows the caller its own standing");
-    for (var journal : List.of("appendAuthored", "appendSynced", "erase")) {
-      allowed.put(
-          STORES + "ChangeLog#" + journal,
-          "fact: the journal records which box a revision came from");
-    }
-    allowed.put(
-        SYNC_SERVER + "#currentOf", "fact: main answers a pusher what it took from that box");
-    for (var adopts :
-        List.of(
-            "ai/singlr/sail/engine/SyncOperations#sync",
-            STORES + "MessageStore#resolveConflict",
-            STORES + "RevisionJournal#acknowledge",
-            STORES + "RevisionJournal#resolveConflict",
-            "ai/singlr/sail/sync/NodeRound#acknowledgeHeld",
-            "ai/singlr/sail/sync/NodeRound#acknowledgeOversized",
-            "ai/singlr/sail/sync/PagedSyncSession#acknowledgeLostAnswers",
-            "ai/singlr/sail/sync/PagedSyncSession#adoptErasure",
-            "ai/singlr/sail/sync/PagedSyncSession#withdrawLost",
-            "ai/singlr/sail/sync/Settlement#revertToBase",
-            "ai/singlr/sail/sync/Settlement#settleGone",
-            "ai/singlr/sail/sync/SyncEngine$Round#adopt",
-            "ai/singlr/sail/sync/SyncEngine$Round#converged",
-            "ai/singlr/sail/sync/SyncEngine$Round#settleAccepted")) {
-      allowed.put(adopts, "fact: a node adopts what main decided, as main (Access step 1)");
-    }
     return allowed;
+  }
+
+  /** The bytes of every main class of every module, each module read whole. */
+  static List<byte[]> everyMainClass() throws IOException, URISyntaxException {
+    var classes = new ArrayList<byte[]>();
+    for (var module : List.of(ProjectStore.class, SessionLogin.class, SailOperations.class)) {
+      classes.addAll(ModuleClasses.of(module));
+    }
+    assertTrue(classes.size() > 200, "every module's classes were read: " + classes.size());
+    return classes;
   }
 
   @Test
   void noMemberOutsideTheAccessPackageReadsARoleALaneOrAScopeButTheNamedOnes() throws Exception {
     var reads = new TreeSet<String>();
-    for (var bytes : OneDecisionPointTest.everyMainClass()) {
+    for (var bytes : everyMainClass()) {
       reads.addAll(reads(bytes));
     }
 
@@ -278,7 +191,6 @@ class OneDecisionSweepTest {
               leaky + "viaSwitch",
               leaky + "viaPattern",
               leaky + "returnsARole",
-              leaky + "roomWake",
               leaky + "audience",
               leaky + "widened",
               leaky + "standing",
@@ -288,7 +200,6 @@ class OneDecisionSweepTest {
               leaky + "audienceInALambda",
               leaky + "fromTheRoles",
               leaky + "everyRole",
-              leaky + "maker",
               leaky + "aRunsOwn"),
           reads(bytes.readAllBytes()),
           "every member but asTheBox: a door binding Actor.system() is not seen");
@@ -382,10 +293,6 @@ class OneDecisionSweepTest {
       return roles.of("ada");
     }
 
-    boolean roomWake(RunStore.RunRow run) {
-      return run.readOnlyLane();
-    }
-
     boolean audience(Actor actor) {
       return Access.audience(actor).unrestricted();
     }
@@ -425,10 +332,6 @@ class OneDecisionSweepTest {
 
     Role[] everyRole() {
       return Role.values();
-    }
-
-    boolean maker(ChangeLog journal, String id) {
-      return journal.bornBy(id).isPresent();
     }
 
     boolean aRunsOwn(Actor actor) {
@@ -558,8 +461,7 @@ class OneDecisionSweepTest {
               var hash = reference.indexOf('#');
               var owner = reference.substring(0, hash);
               var member = reference.substring(hash + 1);
-              return owner.startsWith(CALLER) && member.isEmpty()
-                  || owner.equals(ROLE)
+              return owner.equals(ROLE)
                       && (member.isEmpty() || Character.isUpperCase(member.charAt(0)))
                   || member.equals(ROLE_SWITCH)
                   || member.equals(RETURNS_ROLE)

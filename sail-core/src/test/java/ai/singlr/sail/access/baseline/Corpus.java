@@ -5,8 +5,8 @@
 
 package ai.singlr.sail.access.baseline;
 
+import ai.singlr.sail.access.AccessRefused;
 import ai.singlr.sail.access.Refusal;
-import ai.singlr.sail.authority.WriteRefused;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
 import java.util.Map;
@@ -77,7 +77,7 @@ public final class Corpus {
     String answer;
     try {
       answer = ask.get();
-    } catch (WriteRefused refused) {
+    } catch (AccessRefused refused) {
       answer = denied(refused.refusal());
     }
     put(cell, answer);

@@ -36,7 +36,7 @@ class GatheringTest {
             "sail-test-gather",
             clock::instant,
             duration -> {
-              assertEquals(LiveMembers.DELTA_WINDOW, duration);
+              assertEquals(Gathering.DELTA_WINDOW, duration);
               threadName.set(Thread.currentThread().getName());
               entered.countDown();
               release.await();
@@ -49,7 +49,7 @@ class GatheringTest {
 
     gathering.take("hel");
     assertTrue(entered.await(5, TimeUnit.SECONDS));
-    clock.advance(LiveMembers.DELTA_WINDOW.minusMillis(1));
+    clock.advance(Gathering.DELTA_WINDOW.minusMillis(1));
     gathering.take("lo");
     assertEquals(List.of(), out);
 
@@ -81,7 +81,7 @@ class GatheringTest {
     gathering.take("!");
     assertEquals(List.of("ab"), out);
 
-    clock.advance(LiveMembers.DELTA_WINDOW);
+    clock.advance(Gathering.DELTA_WINDOW);
     gathering.take("c");
     assertEquals(List.of("ab", "!"), out);
 

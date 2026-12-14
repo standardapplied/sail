@@ -111,14 +111,17 @@ public final class ContainerAuthorizedKeys {
           + operator.sail("project workspace start " + named)
           + "'.";
     }
-    return told + ". Create it: '" + operator.sail("project apply " + container) + "'.";
+    return told
+        + ". Rebuild its template: '"
+        + operator.sail("project template build " + container)
+        + "'.";
   }
 
   public static String noneTrustYet(String why, OperatorCommand operator) {
     return "This box's containers do not trust this key yet: "
         + why
-        + ". Once incus answers, make them: '"
-        + operator.sail("project apply --all")
+        + ". Once incus answers, check them with '"
+        + operator.sail("host status")
         + "'.";
   }
 

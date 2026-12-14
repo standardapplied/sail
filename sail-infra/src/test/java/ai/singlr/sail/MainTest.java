@@ -9,10 +9,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.access.AccessRefused;
 import ai.singlr.sail.access.Refusal;
 import ai.singlr.sail.api.ApiException;
 import ai.singlr.sail.api.ErrorCode;
-import ai.singlr.sail.authority.WriteRefused;
 import ai.singlr.sail.engine.Child;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -25,12 +25,6 @@ import picocli.CommandLine;
 
 class MainTest {
 
-  /**
-   * A process {@link Main} sets up serves HTTP keeping a connection no request uses for the API's
-   * idle time, not the JDK's 30 s: its server says {@code timeout=600} to an HTTP/1.0 keep-alive
-   * request. Asked of a JVM of its own, with this one's coverage agent, so this one is left as it
-   * was; that the native image keeps the connection that long is {@code NativeFleetIT}'s to prove.
-   */
   @Test
   void aServerInAProcessMainSetsUpKeepsAnIdleConnectionTenMinutes() throws Exception {
     var command = new ArrayList<String>();
@@ -68,19 +62,19 @@ class MainTest {
     var err = new StringWriter();
     var code =
         Main.report(
-            new ApiException(ErrorCode.CONFLICT, "The roster is unsynced.", "Run 'sail sync'."),
+            new ApiException(ErrorCode.CONFLICT, "The project changed.", "Reload and try again."),
             withCapturedErr(err));
     assertEquals(1, code);
-    assertTrue(err.toString().contains("The roster is unsynced."), err.toString());
-    assertTrue(err.toString().contains("Run 'sail sync'."), err.toString());
+    assertTrue(err.toString().contains("The project changed."), err.toString());
+    assertTrue(err.toString().contains("Reload and try again."), err.toString());
   }
 
   @Test
-  void reportFollowsAWriteTheJournalRefusedWithItsFix() {
+  void reportFollowsAnAccessRefusalWithItsFix() {
     var err = new StringWriter();
     var code =
         Main.report(
-            new WriteRefused(
+            new AccessRefused(
                 new Refusal(Refusal.Kind.ADMIN_ONLY, "Renaming is an admin's.", "Ask an admin.")),
             withCapturedErr(err));
     assertEquals(1, code);
@@ -101,8 +95,8 @@ class MainTest {
   void anAccountThatDoesNotOwnTheBoxIsToldItsCommandWithSudo() {
     assertEquals(
         "sail-api on this box runs as root, so dev's sail would see none of its specs, projects or"
-            + " FDEs. Run it with sudo: sudo sail spec create --id a --title 'b c'",
-        Main.refusal("dev", new String[] {"spec", "create", "--id", "a", "--title", "b c"}));
+            + " FDEs. Run it with sudo: sudo sail project create a --description 'b c'",
+        Main.refusal("dev", new String[] {"project", "create", "a", "--description", "b c"}));
     assertEquals(
         "sail-api on this box runs as root, so dev's sail would see none of its specs, projects or"
             + " FDEs. Run it with sudo: sudo sail",
@@ -114,9 +108,9 @@ class MainTest {
     for (var flag : List.of("--version", "-V", "--help", "-h")) {
       assertTrue(Main.exempt(new String[] {flag}), flag);
     }
-    assertTrue(Main.exempt(new String[] {"spec", "list", "--help"}));
-    assertFalse(Main.exempt(new String[] {"spec", "list"}));
-    assertFalse(Main.exempt(new String[] {"sync"}));
+    assertTrue(Main.exempt(new String[] {"project", "list", "--help"}));
+    assertFalse(Main.exempt(new String[] {"project", "list"}));
+    assertFalse(Main.exempt(new String[] {"migrate"}));
     assertFalse(Main.exempt(new String[0]));
   }
 
@@ -124,8 +118,8 @@ class MainTest {
   void aHelpFlagPicocliPassesOnAsAnArgumentIsNoExemption() {
     assertFalse(
         Main.exempt(
-            new String[] {"project", "exec", "acme", "--", "sh", "-c", "touch /tmp/x", "--help"}));
-    assertFalse(Main.exempt(new String[] {"spec", "list", "--no-such-flag"}));
+            new String[] {"session", "new", "acme", "--", "sh", "-c", "touch /tmp/x", "--help"}));
+    assertFalse(Main.exempt(new String[] {"project", "list", "--no-such-flag"}));
   }
 
   /** What only this machine runs is never refused for whose box it is. */
@@ -138,6 +132,6 @@ class MainTest {
     assertTrue(Main.refuses(new String[] {"session", "ls"}), "the box's sessions are its owner's");
     assertFalse(Main.refuses(new String[] {"--version"}));
     assertTrue(Main.refuses(new String[] {"_pty-host"}), "the box's own host is root's");
-    assertTrue(Main.refuses(new String[] {"spec", "list"}));
+    assertTrue(Main.refuses(new String[] {"project", "list"}));
   }
 }

@@ -15,20 +15,19 @@ import ai.singlr.sail.api.RateLimitGate;
 import ai.singlr.sail.api.SailApiServer;
 import ai.singlr.sail.api.SailOperations;
 import ai.singlr.sail.api.SessionYield;
-import ai.singlr.sail.api.SocketDoor;
-import ai.singlr.sail.api.SseHandler;
-import ai.singlr.sail.api.SyncScheduler;
 import ai.singlr.sail.api.TerminalTickets;
 import ai.singlr.sail.api.TestAuth;
+import ai.singlr.sail.api.TestControlPlane;
+import ai.singlr.sail.api.TestWorkspaces;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Remedied;
-import ai.singlr.sail.config.Lane;
 import ai.singlr.sail.config.ListenConfig;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.ClosesWhatItOpens;
 import ai.singlr.sail.engine.HostToken;
+import ai.singlr.sail.engine.ScriptedShellExecutor;
+import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.pty.PtyAdmission;
 import ai.singlr.sail.pty.PtyChildShim;
@@ -39,10 +38,8 @@ import ai.singlr.sail.pty.PtySessionHost;
 import ai.singlr.sail.pty.PtyWire;
 import ai.singlr.sail.pty.SdNotify;
 import ai.singlr.sail.store.AuthSessionStore;
-import ai.singlr.sail.store.BoxCredentialStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.ProjectStore;
-import ai.singlr.sail.store.RunStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.TokenStore;
@@ -99,8 +96,7 @@ import org.junit.jupiter.api.io.TempDir;
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 class DirectTerminalTest {
 
-  private static final SyncConfig NODE =
-      new SyncConfig(SyncConfig.ROLE_NODE, "sail@main", "ada", "node-box");
+  private static final String BOX_OWNER = "ada";
   private static final InetSocketAddress ANY_LOOPBACK_PORT =
       new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
   private static final String OPEN_ACME = "{\"action\":\"open\",\"project\":\"acme\"}";
@@ -141,13 +137,15 @@ class DirectTerminalTest {
     ada = token("ada-mac", "member", adaRow.id());
     bob = token("bob-mac", "member", bobRow.id());
     vic = token("vic-mac", "viewer", vicRow.id());
+    var acmeRuns =
+        new ScriptedShellExecutor(new ShellExec.Result(0, "[]", ""))
+            .onOk("incus storage list --format json", TestWorkspaces.POOL)
+            .onOk(
+                "incus list ^acme$",
+                "[{\"name\": \"acme\", \"status\": \"Running\", \"state\": {}}]");
     operations =
-        DoorBox.wired(
-            OperationsFactory.create(
-                db, DoorBox.acmeRuns(), null, SyncScheduler.disabled(), SessionYield.NONE),
-            db,
-            dir,
-            NODE);
+        TestControlPlane.on(
+            OperationsFactory.create(db, acmeRuns, SessionYield.NONE), db, dir, BOX_OWNER);
     host = terminalHost(network(ANY_LOOPBACK_PORT), socket());
     host.start();
     api = apiServer(Optional.of(ANY_LOOPBACK_PORT), host.tcpAddress().orElseThrow(), socket());
@@ -399,24 +397,22 @@ class DirectTerminalTest {
    */
   @Test
   void aProjectTheCallerDoesNotHoldIsNotFoundInTheTerminalHostsWords() throws Exception {
-    var answer = post(ada, "{\"action\":\"open\",\"project\":\"beta\"}");
+    var answer = post(ada, "{\"action\":\"open\",\"project\":\"ghost\"}");
 
     try (var unix = SessionClient.connect(socket(), "")) {
       var hostSays =
           assertThrows(
-                  IOException.class, () -> unix.create("b1", List.of(), "/tmp", "beta", "", 80, 24))
+                  IOException.class,
+                  () -> unix.create("b1", List.of(), "/tmp", "ghost", "", 80, 24))
               .getMessage();
       assertEquals(
-          "Project 'beta' is not in the catalog. Create it with 'sail project create beta', or"
-              + " sync it from main with 'sail sync'.",
+          "Project 'ghost' is not in the catalog. Create it with 'sail project create ghost'.",
           hostSays);
-      assertEquals("404 not_found Project 'beta' is not in the catalog.", statusAndError(answer));
+      assertEquals("404 not_found Project 'ghost' is not in the catalog.", statusAndError(answer));
       assertEquals(
           List.of(
               Map.of("text", "Create it with '"),
-              Map.of("run", "sail", "verb", "project create", "args", List.of("beta")),
-              Map.of("text", "', or sync it from main with '"),
-              Map.of("run", "sail", "verb", "sync", "args", List.of()),
+              Map.of("run", "sail", "verb", "project create", "args", List.of("ghost")),
               Map.of("text", "'.")),
           error(answer).get("remedy"));
     }
@@ -621,9 +617,9 @@ class DirectTerminalTest {
     }
   }
 
-  /** Scenario 13: revoking the grant severs the ticketed connection at the sweep, as today's. */
+  /** Scenario 13: revoking the token severs the ticketed connection at the sweep. */
   @Test
-  void revokingTheGrantSeversATicketedConnectionAtTheSweep() throws Exception {
+  void revokingTheTokenSeversATicketedConnectionAtTheSweep() throws Exception {
     try (var tcp = present(ticket(ada, OPEN_ACME))) {
       assertInstanceOf(PtyMessage.Welcome.class, PtyWire.read(tcp));
       PtyWire.write(tcp, new PtyMessage.Create("lounge", List.of(), "/tmp", "acme", "", 80, 24));
@@ -631,12 +627,12 @@ class DirectTerminalTest {
       PtyWire.write(tcp, new PtyMessage.Attach("lounge", true));
       assertEquals(new PtyMessage.Ok(), PtyWire.read(tcp));
 
-      roster.revoke("ada", "acme");
+      new TokenStore(db).revoke("ada-mac");
       host.sweep(clock.get());
 
       assertSevered(tcp);
     }
-    assertEquals(404, post(ada, OPEN_ACME).statusCode());
+    assertEquals(403, post(ada, OPEN_ACME).statusCode());
   }
 
   /** N2: the sweep severs a ticketed connection once its person is disabled. */
@@ -663,8 +659,7 @@ class DirectTerminalTest {
     db.execute("UPDATE fdes SET status = 'disabled' WHERE handle = 'ada'");
     try (var tcp = present(disabledSince)) {
       assertEquals(
-          "FDE 'ada' is disabled or not in this box's roster. Ask an admin to re-enable it, or"
-              + " run 'sail sync' on a node that has not synced its roster.",
+          "FDE 'ada' is disabled or not in this box's roster. Ask an admin to re-enable it.",
           assertInstanceOf(PtyMessage.Err.class, PtyWire.read(tcp)).message());
       assertClosed(tcp);
     }
@@ -686,14 +681,13 @@ class DirectTerminalTest {
     openOnTheSocket("lounge");
     var open = ticket(ada, OPEN_ACME);
     var attach = ticket(ada, ATTACH_LOUNGE);
-    roster.revoke("ada", "acme");
+    db.execute("DELETE FROM projects WHERE name = 'acme'");
 
     try (var tcp = present(open)) {
       assertInstanceOf(PtyMessage.Welcome.class, PtyWire.read(tcp));
       PtyWire.write(tcp, new PtyMessage.Create("late", List.of(), "/tmp", "acme", "", 80, 24));
       assertEquals(
-          "Project 'acme' is not in the catalog. Create it with 'sail project create acme', or"
-              + " sync it from main with 'sail sync'.",
+          "Project 'acme' is not in the catalog. Create it with 'sail project create acme'.",
           assertInstanceOf(PtyMessage.Err.class, PtyWire.read(tcp)).message());
     }
     try (var tcp = present(attach)) {
@@ -711,33 +705,26 @@ class DirectTerminalTest {
    * session refused there as any other token is.
    */
   @Test
-  void aRunCredentialTheBoxCredentialOrNoneIsRefusedAtBothDoorsAndTheTcpDoorTakesOnlyATicket()
+  void aMissingOrBogusCredentialIsRefusedAtBothDoorsAndTheTcpDoorTakesOnlyATicket()
       throws Exception {
-    var run = runCredential();
-    var box = new BoxCredentialStore(db).replace("ada");
+    var bogus = "sail_bogus_credential_not_a_token";
 
     assertEquals(
-        "403 invalid_bearer_token Bearer token is invalid.", statusAndError(post(run, OPEN_ACME)));
-    assertEquals(
-        "403 invalid_bearer_token Bearer token is invalid.", statusAndError(post(box, OPEN_ACME)));
+        "403 invalid_bearer_token Bearer token is invalid.",
+        statusAndError(post(bogus, OPEN_ACME)));
     assertEquals(
         "401 missing_bearer_token Missing bearer token.", statusAndError(post(null, OPEN_ACME)));
-    assertEquals(
-        404,
-        new SocketDoor(operations).ask("POST", "/v1/terminal/tickets", run, OPEN_ACME).status());
     var login =
         new AuthSessionStore(db)
             .create(roster.byHandle("ada").orElseThrow().id(), Duration.ofHours(1))
             .token();
-    for (var credential : List.of(run, box, "", ada, login)) {
+    for (var credential : List.of(bogus, "", ada, login)) {
       try (var tcp = present(credential)) {
         assertEquals(new PtyMessage.Err(NOT_ISSUED), PtyWire.read(tcp));
         assertClosed(tcp);
       }
     }
-    for (var credential : List.of(run, box)) {
-      assertThrows(IOException.class, () -> SessionClient.connect(socket(), credential).close());
-    }
+    assertThrows(IOException.class, () -> SessionClient.connect(socket(), bogus).close());
   }
 
   /**
@@ -843,7 +830,7 @@ class DirectTerminalTest {
     var shapes = new ArrayList<String>();
     for (var asked :
         List.of(
-            Map.entry("secret", post(ada, "{\"action\":\"attach\",\"session\":\"secret\"}")),
+            Map.entry("secret", post(bob, "{\"action\":\"attach\",\"session\":\"secret\"}")),
             Map.entry("lounge", post(vic, ATTACH_LOUNGE)),
             Map.entry("ghost1", post(vic, "{\"action\":\"attach\",\"session\":\"ghost1\"}")),
             Map.entry("ghost1", post(ada, "{\"action\":\"attach\",\"session\":\"ghost1\"}")))) {
@@ -1053,7 +1040,7 @@ class DirectTerminalTest {
 
           @Override
           public void room(String room, String project, PtyIdentity.Person who) throws IOException {
-            pty.admitRoom(room, project, who);
+            throw new IOException("Rooms are retired.");
           }
         },
         PtyEvents.NONE,
@@ -1080,16 +1067,10 @@ class DirectTerminalTest {
         "127.0.0.1",
         0,
         operations,
-        TestAuth.sessions(db, NODE),
-        null,
-        null,
+        TestAuth.sessions(db, BOX_OWNER),
         socket.resolveSibling("api.sock"),
         null,
-        null,
-        null,
         new RateLimitGate(),
-        project -> null,
-        SseHandler.RoomTurns.NONE,
         new SailApiServer.PrivateNetwork(
             privately,
             Optional.ofNullable(terminal)
@@ -1107,29 +1088,6 @@ class DirectTerminalTest {
     try (var unix = SessionClient.connect(socket(), "")) {
       unix.create(name, List.of(), "/tmp", "acme", "", 80, 24);
     }
-  }
-
-  private String runCredential() {
-    var id = DateTimeUtils.newId().toString();
-    var reservation =
-        Acting.system(
-            () ->
-                new RunStore(db)
-                    .reserveDispatch(
-                        id,
-                        "acme",
-                        "",
-                        null,
-                        "ada",
-                        Lane.ADHOC.wire(),
-                        List.of(),
-                        "claude-code",
-                        "feat/" + id,
-                        "work",
-                        "/tmp/" + id + ".log",
-                        "sail-agent-" + id,
-                        Duration.ofHours(1)));
-    return ((RunStore.Reservation.Reserved) reservation).credential();
   }
 
   private HttpResponse<String> post(String bearer, String json) throws Exception {

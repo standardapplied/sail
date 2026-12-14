@@ -13,30 +13,18 @@ import java.util.Optional;
 import java.util.OptionalInt;
 
 /**
- * A harness that is neither of the two sail ships, for proving what holds of any harness: it has a
- * name, a hook file and the port its login needs forwarded (or none), and answers everything else
- * as plainly as it can.
+ * A harness that is none of the ones sail ships, for proving what holds of any harness: it has a
+ * name and the port its login needs forwarded (or none), and answers everything else plainly.
  */
-public record StubHarness(String yamlName, Optional<HookFile> hooks, OptionalInt loginTunnelPort)
-    implements Harness {
+public record StubHarness(String yamlName, OptionalInt loginTunnelPort) implements Harness {
 
   public StubHarness {
     Objects.requireNonNull(loginTunnelPort, "loginTunnelPort");
   }
 
-  /**
-   * A harness named {@code yamlName} that runs every required hook at one event and logs in through
-   * {@code loginTunnelPort}, or without a tunnel when that is empty.
-   */
+  /** A harness named {@code yamlName} logging in through {@code loginTunnelPort}. */
   public static StubHarness loggingInThrough(String yamlName, OptionalInt loginTunnelPort) {
-    return new StubHarness(
-        yamlName,
-        Optional.of(
-            new HookFile(
-                "/home/dev/." + yamlName + "/hooks.json",
-                new LinkedHashMap<>(),
-                List.of(new HookFile.Group("Any", null, List.copyOf(SailHook.required()))))),
-        loginTunnelPort);
+    return new StubHarness(yamlName, loginTunnelPort);
   }
 
   @Override
@@ -60,53 +48,8 @@ public record StubHarness(String yamlName, Optional<HookFile> hooks, OptionalInt
   }
 
   @Override
-  public String headless(Launch launch) {
-    return yamlName + launch.resume().map(id -> " resume " + id).orElse("") + " " + launch.task();
-  }
-
-  @Override
-  public Optional<String> readOnlyRefusal() {
-    return Optional.of(yamlName + " has no read-only session.");
-  }
-
-  @Override
-  public String interactive(boolean fullPermissions) {
-    return yamlName;
-  }
-
-  @Override
   public List<Mode> modes() {
     return List.of(new Mode("default", "Its own", "Uses its default mode.", "", false));
-  }
-
-  @Override
-  public String attach(String sessionId) {
-    return sessionId != null ? yamlName + " " + Harness.requireSafeSessionId(sessionId) : yamlName;
-  }
-
-  @Override
-  public List<String> efforts() {
-    return List.of();
-  }
-
-  @Override
-  public ReportFile reportFile() {
-    return ReportFile.AGENT_LOG;
-  }
-
-  @Override
-  public List<String> reportMarkers() {
-    return List.of();
-  }
-
-  @Override
-  public RunUsage usage(String report) {
-    return RunUsage.NONE;
-  }
-
-  @Override
-  public Optional<LoginOutcome> loginOutcome(String report) {
-    return Optional.empty();
   }
 
   @Override

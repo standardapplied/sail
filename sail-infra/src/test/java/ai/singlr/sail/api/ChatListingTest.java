@@ -333,7 +333,7 @@ class ChatListingTest {
     var idle = bench.samsChat();
     bench.send(idle, "hi");
     var fake = bench.says(INIT, ENDS);
-    bench.clock.advance(Duration.ofMinutes(20));
+    bench.clock.advance(ChatLaunch.MAX_IDLE);
     bench.host.sweep();
     ChatBench.over(fake);
     withdrawn(1);

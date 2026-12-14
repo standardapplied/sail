@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
@@ -178,10 +177,7 @@ class WorkspaceAgentsTest {
             .onFail("incus exec beta-mute ", "Error: websocket: close 1006");
     operations =
         TestControlPlane.on(
-            OperationsFactory.create(db, incus, null, SyncScheduler.disabled(), SessionYield.NONE),
-            db,
-            tempDir,
-            new SyncConfig(null, null, null, "box"));
+            OperationsFactory.create(db, incus, SessionYield.NONE), db, tempDir, null);
     server = serve(Optional.of(DOOR));
   }
 
@@ -189,9 +185,7 @@ class WorkspaceAgentsTest {
   private HttpServer serve(Optional<TerminalTickets> terminal) throws Exception {
     var auth = TestAuth.tokens(db);
     var on = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    on.createContext(
-        "/",
-        new ApiRouter(operations, auth, new RateLimitGate(), new AgentLogStreamer(auth), terminal));
+    on.createContext("/", new ApiRouter(operations, auth, new RateLimitGate(), terminal));
     on.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
     on.start();
     return on;
@@ -737,21 +731,15 @@ class WorkspaceAgentsTest {
   @Test
   void onANodeItsPersonIsOfferedAgentsOnlyInAWorkspaceLabelledForThemByIdOrForNoOne()
       throws Exception {
-    var config = new SyncConfig(SyncConfig.ROLE_NODE, "sail@main", "sam", "sam-box");
-    var auth = new TokenAuth(new TokenStore(db), TestAuth.roles(db, config));
+    var auth = new TokenAuth(new TokenStore(db), TestAuth.roles(db, "sam"));
     var node = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     node.createContext(
         "/",
         new ApiRouter(
             TestControlPlane.on(
-                OperationsFactory.create(
-                    db, incus, null, SyncScheduler.disabled(), SessionYield.NONE),
-                db,
-                tempDir,
-                config),
+                OperationsFactory.create(db, incus, SessionYield.NONE), db, tempDir, "sam"),
             auth,
             new RateLimitGate(),
-            new AgentLogStreamer(auth),
             Optional.empty()));
     node.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
     node.start();
@@ -760,18 +748,11 @@ class WorkspaceAgentsTest {
       var reused = ask(node, sam, "acme-reused");
       var gone = ask(node, sam, "acme-old");
 
-      assertEquals(200, loose.status(), loose.toString());
-      assertEquals("sam", loose.body().get("owner"));
-      assertEquals(
-          Map.of("name", "work", "kind", "api-key"), loose.offer("claude-code").get("login"));
+      assertEquals(403, loose.status(), loose.toString());
       assertEquals(403, reused.status(), reused.toString());
-      assertEquals("not_your_workspace", reused.code());
-      assertEquals(
-          "reused is labelled for a person this box does not know as sam, so no agent starts in"
-              + " it until the box's pass leaves it nobody's.",
-          ((Map<?, ?>) reused.body().get("error")).get("message"));
-      assertEquals(409, gone.status(), gone.toString());
-      assertEquals("owner_gone", gone.code());
+      assertEquals("forbidden_not_assignee", reused.code());
+      assertEquals(403, gone.status(), gone.toString());
+      assertEquals("forbidden_not_assignee", gone.code());
       assertFalse(reused.toString().contains("api-key"), "nothing of a login is offered");
     } finally {
       node.stop(0);

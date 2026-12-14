@@ -137,12 +137,58 @@ final class AgentStarts {
    */
   static LoginStore.Login login(
       FdeStore fdes, String fdeId, String person, Harness harness, String workspace) {
-    return RunLogins.stored(
-        fdes,
-        fdeId,
-        person,
-        harness,
-        "a " + harness.displayName() + " session cannot start in " + workspace,
-        "");
+    var cannot = "a " + harness.displayName() + " session cannot start in " + workspace;
+    var stored = fdeId == null ? null : fdes.logins().defaultFor(fdeId, harness).orElse(null);
+    if (stored != null) {
+      return stored;
+    }
+    var others =
+        fdeId == null
+            ? List.<LoginStore.Row>of()
+            : fdes.logins().list(fdeId).stream()
+                .filter(row -> row.harness().equals(harness.yamlName()))
+                .toList();
+    throw others.isEmpty()
+        ? noneStored(harness, person, cannot)
+        : noDefault(harness, person, cannot, others);
+  }
+
+  private static ApiException noneStored(Harness harness, String owner, String cannot) {
+    return new ApiException(
+        ErrorCode.LOGIN_NOT_STORED,
+        "No "
+            + harness.displayName()
+            + " login stored for "
+            + (Strings.isBlank(owner) ? "this box's person" : owner)
+            + ", so "
+            + cannot
+            + ".",
+        howToStore(harness));
+  }
+
+  private static ApiException noDefault(
+      Harness harness, String owner, String cannot, List<LoginStore.Row> others) {
+    return new ApiException(
+        ErrorCode.LOGIN_NOT_STORED,
+        owner
+            + " has no default "
+            + harness.displayName()
+            + " login, so "
+            + cannot
+            + "; stored: "
+            + String.join(", ", others.stream().map(LoginStore.Row::name).toList())
+            + ".",
+        Remedy.of(
+            "Choose one: ",
+            Remedy.sail("agent login use", harness.yamlName(), others.getFirst().name()),
+            "."));
+  }
+
+  private static Remedy howToStore(Harness harness) {
+    return Remedy.of(
+        harness.loginKinds().getFirst().howToMake(),
+        ", then ",
+        Remedy.sail("agent login", harness.yamlName()),
+        ".");
   }
 }

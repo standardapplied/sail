@@ -50,9 +50,7 @@ class ProjectReaderTest {
 
     assertEquals(ErrorCode.PROJECT_NOT_IN_CATALOG, refused.failure().errorCode());
     assertEquals("Project 'acme' is not in the catalog.", refused.getMessage());
-    assertEquals(
-        "Create it with 'sail project create acme', or sync it from main with 'sail sync'.",
-        refused.failure().remedy().plain());
+    assertEquals("Create it with 'sail project create acme'.", refused.failure().remedy().plain());
   }
 
   @Test
@@ -111,7 +109,7 @@ class ProjectReaderTest {
       Acting.system(() -> store.upsert(TestDefinitions.yaml(ACME)));
       db.execute(
           "UPDATE projects SET definition = ? WHERE name = ?",
-          "{\"name\": \"acme\", \"pipeline\": {\"stages\": [{\"type\": \"agent\"}]}}",
+          "{\"name\": \"acme\", \"repos\": [{\"path\": \"app\"}]}",
           "acme");
 
       var unreadable =
@@ -122,8 +120,7 @@ class ProjectReaderTest {
           unreadable.getMessage().startsWith("The definition of project 'acme' in the catalog"),
           unreadable.getMessage());
       assertTrue(
-          unreadable.getCause().getMessage().contains("pipeline.stages[].name is required."),
-          unreadable.getCause().getMessage());
+          unreadable.getCause().getMessage().contains("url"), unreadable.getCause().getMessage());
     }
   }
 

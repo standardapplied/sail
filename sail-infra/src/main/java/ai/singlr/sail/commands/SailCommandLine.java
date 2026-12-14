@@ -30,10 +30,6 @@ public final class SailCommandLine {
       Map.of(
           ServerStartCommand.class,
           "the control plane, whose startup reads on a box that may not have placed its person",
-          SyncCommand.class,
-          "the box's own sync, which places its person, so it cannot wait on one",
-          SyncCommand.Status.class,
-          "the box's sync health, every conflict it holds counted",
           MigrateCommand.class,
           "the box's own schema, converted for every project",
           UpgradeCommand.class,

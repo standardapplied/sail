@@ -5,7 +5,6 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.identity.Acting;
@@ -203,17 +202,17 @@ final class MessagingServerFixture implements AutoCloseable {
 
   static MessagingServerFixture start(RateLimitGate rateLimits, StreamHub hub, InstantSource clock)
       throws IOException {
-    return start(rateLimits, hub, clock, SyncConfig.unset());
+    return start(rateLimits, hub, clock, null);
   }
 
   static MessagingServerFixture start(
-      RateLimitGate rateLimits, StreamHub hub, InstantSource clock, SyncConfig box)
+      RateLimitGate rateLimits, StreamHub hub, InstantSource clock, String boxHandle)
       throws IOException {
     return start(
         rateLimits,
         hub,
         clock,
-        box,
+        boxHandle,
         SailApiServer.PrivateNetwork.NONE,
         stores -> Environments.withoutEngine(stores));
   }
@@ -237,7 +236,7 @@ final class MessagingServerFixture implements AutoCloseable {
         new RateLimitGate(),
         new StreamHub(StreamHub.Limits.DEFAULT),
         clock,
-        SyncConfig.unset(),
+        null,
         network,
         environments);
   }
@@ -246,7 +245,7 @@ final class MessagingServerFixture implements AutoCloseable {
       RateLimitGate rateLimits,
       StreamHub hub,
       InstantSource clock,
-      SyncConfig box,
+      String boxHandle,
       SailApiServer.PrivateNetwork network,
       Function<MessagingRouter.Stores, Environments> environments)
       throws IOException {
@@ -268,16 +267,10 @@ final class MessagingServerFixture implements AutoCloseable {
             "127.0.0.1",
             0,
             operations,
-            TestAuth.sessions(db, box),
-            null,
-            null,
-            null,
-            null,
+            TestAuth.sessions(db, boxHandle),
             null,
             null,
             rateLimits,
-            project -> null,
-            SseHandler.RoomTurns.NONE,
             network,
             Optional.of(
                 SailApiServer.Messaging.of(

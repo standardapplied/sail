@@ -13,10 +13,7 @@ import ai.singlr.sail.Sail;
 import ai.singlr.sail.api.HostOperations;
 import ai.singlr.sail.api.OperationsFactory;
 import ai.singlr.sail.api.SessionYield;
-import ai.singlr.sail.api.SyncScheduler;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
-import ai.singlr.sail.engine.SyncOperations;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.ProjectScope;
 import ai.singlr.sail.identity.Role;
@@ -55,10 +52,7 @@ class SailCommandLineTest {
     var asTheBox = new TreeSet<String>();
     walk(SailCommandLine.of(new Sail()), "sail", tree, asTheBox);
 
-    assertEquals(
-        Set.of(
-            "sail migrate", "sail server start", "sail sync", "sail sync status", "sail upgrade"),
-        asTheBox);
+    assertEquals(Set.of("sail migrate", "sail server start", "sail upgrade"), asTheBox);
     assertEquals(SailCommandLine.AS_THE_BOX.size(), asTheBox.size(), "no stale entry");
     assertTrue(tree.contains("sail project config get"), "the walk reaches every leaf");
   }
@@ -128,31 +122,12 @@ class SailCommandLineTest {
       roster.add("mady", null, null, "member");
       roster.restrict("mady");
       roster.grant("mady", "alpha");
-      Supplier<HostOperations> node =
+      Supplier<HostOperations> box =
           () ->
-              OperationsFactory.create(
-                      db,
-                      new ScriptedShellExecutor(),
-                      null,
-                      SyncScheduler.disabled(),
-                      SessionYield.NONE)
-                  .useControlPlane(
-                      db,
-                      dir,
-                      new SyncOperations(
-                          db,
-                          "box",
-                          dir,
-                          () -> new SyncConfig("node", "sail@main", "mady", "box"),
-                          target -> {
-                            throw new IOException("main is not asked here");
-                          },
-                          SyncOperations.PLAIN_NOTICES));
+              OperationsFactory.create(db, new ScriptedShellExecutor(), SessionYield.NONE)
+                  .useControlPlane(db, dir, () -> "mady");
 
-      assertEquals(
-          new Actor("mady", Role.MEMBER, Actor.Lane.CLI)
-              .withScope(ProjectScope.of(List.of("alpha"))),
-          SailCommandLine.operator(node));
+      assertEquals(new Actor("mady", Role.ADMIN, Actor.Lane.CLI), SailCommandLine.operator(box));
     }
   }
 
@@ -167,29 +142,6 @@ class SailCommandLineTest {
             .execute("quiet");
 
     assertEquals(0, exit);
-  }
-
-  @Test
-  void aSubcommandNamedAsTheBoxsOwnReadsAsTheBoxAndPlacesNoOne() {
-    var read = new ArrayList<Actor>();
-    var line =
-        SailCommandLine.of(
-            new Probe(),
-            () -> {
-              throw new AssertionError("the box's own machinery places no one");
-            });
-    line.addSubcommand(
-        "status",
-        new SyncCommand.Status(
-            operator -> {
-              read.add(Actor.reader());
-              throw new IllegalStateException("read once");
-            }));
-    line.setExecutionExceptionHandler((failure, cli, parsed) -> 1);
-
-    line.execute("status");
-
-    assertEquals(List.of(Actor.system()), read);
   }
 
   private static void walk(CommandLine line, String path, Set<String> tree, Set<String> asTheBox) {

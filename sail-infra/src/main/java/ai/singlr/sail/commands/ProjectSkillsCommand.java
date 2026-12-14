@@ -15,7 +15,6 @@ import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.Banner;
 import ai.singlr.sail.engine.NameValidator;
 import ai.singlr.sail.engine.OperatorCommand;
-import ai.singlr.sail.engine.SailSkills;
 import ai.singlr.sail.identity.Actor;
 import java.nio.file.Path;
 import java.util.List;
@@ -121,7 +120,7 @@ public final class ProjectSkillsCommand implements Runnable {
     private final Function<OperatorCommand, HostOperations> operations;
 
     Ls() {
-      this(operator -> OperationsFactory.open(operator::warn));
+      this(operator -> OperationsFactory.open());
     }
 
     Ls(Function<OperatorCommand, HostOperations> operations) {
@@ -168,7 +167,7 @@ public final class ProjectSkillsCommand implements Runnable {
     private final Function<OperatorCommand, HostOperations> operations;
 
     Add() {
-      this(operator -> OperationsFactory.open(operator::warn));
+      this(operator -> OperationsFactory.open());
     }
 
     Add(Function<OperatorCommand, HostOperations> operations) {
@@ -222,7 +221,7 @@ public final class ProjectSkillsCommand implements Runnable {
     private final Function<OperatorCommand, HostOperations> operations;
 
     Rm() {
-      this(operator -> OperationsFactory.open(operator::warn));
+      this(operator -> OperationsFactory.open());
     }
 
     Rm(Function<OperatorCommand, HostOperations> operations) {
@@ -277,7 +276,7 @@ public final class ProjectSkillsCommand implements Runnable {
     private final Function<OperatorCommand, HostOperations> operations;
 
     Show() {
-      this(operator -> OperationsFactory.open(operator::warn));
+      this(operator -> OperationsFactory.open());
     }
 
     Show(Function<OperatorCommand, HostOperations> operations) {
@@ -287,10 +286,8 @@ public final class ProjectSkillsCommand implements Runnable {
     @Override
     public Integer call() throws Exception {
       var operator = operator();
-      if (SailSkills.manifest(name).isEmpty()) {
-        project = CurrentProject.require(project);
-        NameValidator.requireValidProjectName(project);
-      }
+      project = CurrentProject.require(project);
+      NameValidator.requireValidProjectName(project);
       try (var operations = this.operations.apply(operator)) {
         System.out.print(operations.skills().manifest(project, name));
         System.out.flush();

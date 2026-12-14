@@ -8,7 +8,6 @@ package ai.singlr.sail.commands;
 import static ai.singlr.sail.commands.PtyTranscript.awaitText;
 import static ai.singlr.sail.commands.PtyTranscript.prologue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -37,11 +36,10 @@ import org.junit.jupiter.api.Timeout;
  * {@code sail upgrade} as a box takes it. The box is an incus system container — systemd, root,
  * sshd — provisioned the real way by the release {@code .github/released-tag} pins, the oldest an
  * upgrade starts from, then upgraded with that release's own {@code sail upgrade --binary} to the
- * build under test: the install, the new binary's migrate walking the release's schema to this one,
- * the {@code sail-api} restart and the pty host's live handoff, end to end. Root's control plane
- * under {@code /var/lib/sail} is main; the user {@code mady} is a node syncing through the {@code
- * sail} user's forced command, so the gateway lane crosses the upgrade too. The build under test
- * runs from a staged path of its own, so host state that names the binary it ran from shows.
+ * build under test: the install, the new binary's migrate walking the release's schema to this one
+ * (archiving legacy tables), the {@code sail-api} restart and the pty host's live handoff, end to
+ * end. The build under test runs from a staged path of its own, so host state that names the binary
+ * it ran from shows.
  */
 @Timeout(value = 8, unit = TimeUnit.MINUTES)
 class UpgradeE2EIT extends AbstractIncusIT {
@@ -53,56 +51,29 @@ class UpgradeE2EIT extends AbstractIncusIT {
   private static final String DB = "/var/lib/sail/sail.db";
   private static final String REHEARSAL = "/root/rehearsal";
   private static final String PROJECT = "harbor";
-  private static final String NODE = "mady";
-  private static final String NODE_DB = "/home/mady/.sail/sail.db";
-  private static final String SERVER = "http://127.0.0.1:7070";
   private static final String SESSION = "e2e";
   private static final Pattern PID = Pattern.compile("pid=(\\d+)\\r?\\n");
   private static final Duration COMMAND_DEADLINE = Duration.ofMinutes(5);
   private static final List<String> SERVICES = List.of("sail-api", "sail-pty-host");
   private static final List<String> HOST_STATE =
       List.of(
-          "/home/sail/.ssh/authorized_keys",
           "/etc/systemd/system/sail-api.service",
           "/etc/systemd/system/sail-pty-host.service",
           "/var/lib/sail/host.yaml",
           SshIdentityProvisioner.DROP_IN,
           SshdKeepalive.DROP_IN.path());
-  private static final String SPECS =
-      "SELECT id, title, status, body_hash FROM specs WHERE id LIKE 'seed-%' ORDER BY id";
 
   private static final String PROVISION_MAIN =
       """
       set -e
       install -d -m 700 /root/.sail
-      printf 'storage_backend: dir\\n' > /root/.sail/host.yaml
+      printf 'storage_backend: dir\\nsync:\\n  handle: uday\\n' > /root/.sail/host.yaml
       sail server init
-      sail host sync --as-main
-      sail host config set sync-handle uday
       sail host service install
       sail host ssh-identity
       sail fde add uday --role admin --email uday@example.dev
       sail migrate
       """;
-  private static final String PROVISION_NODE =
-      """
-      set -e
-      install -d -m 700 ~/.sail ~/.ssh
-      printf 'storage_backend: dir\\n' > ~/.sail/host.yaml
-      sail server init
-      ssh-keyscan -H localhost > ~/.ssh/known_hosts 2>/dev/null
-      sail join localhost --handle mady --name mady --email mady@example.dev --json
-      """;
-  private static final String SEED =
-      """
-      set -e
-      for n in 1 2 3; do
-        printf '# Seed %%s\\n\\nKept across the upgrade.\\n' "$n" > /tmp/seed-$n.md
-        sail spec create --server %s --id seed-$n --title "Seed $n" -p %s \\
-          --body-file /tmp/seed-$n.md
-      done
-      """
-          .formatted(SERVER, PROJECT);
 
   @Test
   void aBoxUpgradesToAnotherBuildKeepingItsDataServicesAndSessions() throws Exception {
@@ -119,8 +90,7 @@ class UpgradeE2EIT extends AbstractIncusIT {
           query("SELECT max(version) FROM schema_version"),
           "the release an upgrade starts from made this database");
       rootOk("sail project create " + PROJECT + " --image ubuntu/24.04");
-      provisionNode();
-      seed();
+      awaitListening("sail-api");
       var socket = ptyProxy();
       var pid = openSession(socket);
       rootOk(
@@ -134,48 +104,22 @@ class UpgradeE2EIT extends AbstractIncusIT {
       aFileThatIsNotSailIsRefusedBeforeAnythingChanges(socket, pid);
       theStagedCandidateMayNotMigrateTheBoxItIsNotInstalledOn(socket, pid);
 
-      var specs = query(SPECS);
+      var projects = query("SELECT name FROM projects ORDER BY name");
       var before = serviceStates();
       var upgraded = root(INSTALLED + " upgrade --binary " + STAGED);
       System.out.println(upgraded.stdout() + upgraded.stderr());
       assertEquals(0, upgraded.exitCode(), () -> upgraded.stdout() + upgraded.stderr() + journal());
 
-      theCandidateIsInstalledAndMigratedTheDatabase(specs);
+      theCandidateIsInstalledAndMigratedTheDatabase(projects);
       bothServicesRestartedOnTheCandidate(before);
       theSessionLivesOnInTheSameProcessAndStillTakesInput(socket, pid);
       theDatabaseStaysSharedWithTheGateway();
       hostStateNamesTheInstalledBinary();
-      theNodeTakesItsOwnUpgradeAndSyncsThroughTheGateway();
       upgradingAgainRestartsNothing();
       aRehearsalConvergesTheCopyAndTouchesNothingElse();
     } finally {
       deleteContainerQuietly(BOX);
     }
-  }
-
-  private void provisionNode() throws Exception {
-    rootOk("useradd --create-home --shell /bin/bash " + NODE);
-    var joined = NativeFleet.json(nodeOk(PROVISION_NODE));
-    ok(
-        List.of(
-            "sail",
-            "fde",
-            "add",
-            NODE,
-            "--role",
-            "member",
-            "--email",
-            NODE + "@example.dev",
-            "--key",
-            (String) joined.get("public_key")));
-  }
-
-  /** Specs through the API, synced to the node. */
-  private void seed() throws Exception {
-    awaitListening("sail-api");
-    rootOk(SEED);
-    nodeOk("sail sync");
-    assertEquals(query(SPECS), nodeQuery(SPECS));
   }
 
   /** Opens the session whose child prints its pid and blocks on {@code read}; returns the pid. */
@@ -236,13 +180,14 @@ class UpgradeE2EIT extends AbstractIncusIT {
     assertSessionAlive(socket, pid);
   }
 
-  private void theCandidateIsInstalledAndMigratedTheDatabase(String specs) throws Exception {
+  private void theCandidateIsInstalledAndMigratedTheDatabase(String projects) throws Exception {
     assertEquals(ok(List.of(STAGED, "-V")), ok(List.of("sail", "-V")));
     assertEquals(sha(STAGED), sha(INSTALLED));
     assertEquals(
         Integer.toString(SchemaManager.CURRENT_VERSION),
         query("SELECT max(version) FROM schema_version"));
-    assertEquals(specs, query(SPECS), "the seeded specs are intact");
+    assertEquals(
+        projects, query("SELECT name FROM projects ORDER BY name"), "projects stay intact");
   }
 
   private void bothServicesRestartedOnTheCandidate(Map<String, String> before) throws Exception {
@@ -255,10 +200,8 @@ class UpgradeE2EIT extends AbstractIncusIT {
       assertEquals(candidate, sha("/proc/" + pid + "/exe"), unit + " runs the candidate");
     }
     awaitListening("sail-api");
-    var listed = ok(List.of("sail", "spec", "list", "--server", SERVER, "-p", PROJECT));
-    for (var n = 1; n <= 3; n++) {
-      assertTrue(listed.contains("seed-" + n), listed);
-    }
+    var listed = ok(List.of("sail", "project", "list"));
+    assertTrue(listed.contains(PROJECT), listed);
   }
 
   private void theSessionLivesOnInTheSameProcessAndStillTakesInput(Path socket, String pid)
@@ -282,41 +225,14 @@ class UpgradeE2EIT extends AbstractIncusIT {
   }
 
   private void hostStateNamesTheInstalledBinary() throws Exception {
-    var keys = ok(List.of("cat", "/home/sail/.ssh/authorized_keys"));
-    var forced = keys.lines().filter(line -> line.startsWith("command=")).toList();
-    assertFalse(forced.isEmpty(), keys);
-    for (var line : forced) {
-      assertTrue(line.startsWith("command=\"" + INSTALLED + " _gateway --fde-id fde_"), line);
-    }
     assertTrue(
         ok(List.of("cat", "/etc/systemd/system/sail-pty-host.service"))
             .contains("ExecStart=" + INSTALLED + " _pty-host"));
     assertTrue(
         ok(List.of("cat", "/etc/systemd/system/sail-api.service"))
             .contains("ExecStart=" + INSTALLED + " server start"));
-    var named = root("grep -rl " + STAGED + " /home/sail/.ssh /etc/systemd/system");
+    var named = root("grep -rl " + STAGED + " /etc/systemd/system");
     assertEquals(1, named.exitCode(), () -> "host state names the staged candidate: " + named);
-  }
-
-  /**
-   * The node takes its own upgrade — its binary is already the installed one, so that is its own
-   * migrate — then writes through the gateway, and nothing conflicts on either box.
-   */
-  private void theNodeTakesItsOwnUpgradeAndSyncsThroughTheGateway() throws Exception {
-    nodeOk("sail migrate");
-    nodeOk(
-        """
-        printf 'from the node\\n' > ~/node.txt
-        sail project files add -p %s ~/node.txt --as node.txt
-        sail sync
-        """
-            .formatted(PROJECT));
-
-    assertEquals(List.of(), NativeFleet.jsonList(nodeOk("sail conflicts --json")));
-    assertEquals(List.of(), NativeFleet.jsonList(rootOk("sail conflicts --json")));
-    assertEquals(
-        "1", query("SELECT count(*) FROM project_files WHERE id = '" + PROJECT + "/node.txt'"));
-    assertEquals(query(SPECS), nodeQuery(SPECS));
   }
 
   private void upgradingAgainRestartsNothing() throws Exception {
@@ -469,16 +385,6 @@ class UpgradeE2EIT extends AbstractIncusIT {
 
   private String query(String sql) throws Exception {
     return ok(List.of("sqlite3", "-cmd", ".timeout 10000", DB, sql)).strip();
-  }
-
-  private String nodeQuery(String sql) throws Exception {
-    return ok(List.of(
-            "runuser", "-u", NODE, "--", "sqlite3", "-cmd", ".timeout 10000", NODE_DB, sql))
-        .strip();
-  }
-
-  private String nodeOk(String script) throws Exception {
-    return ok(List.of("runuser", "-l", NODE, "-c", "export SAIL_NO_UPDATE_CHECK=1\n" + script));
   }
 
   private ShellExec.Result root(String script) throws Exception {

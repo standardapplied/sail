@@ -8,22 +8,20 @@ package ai.singlr.sail.api;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import ai.singlr.sail.commands.CliCommand;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
-import ai.singlr.sail.engine.ConnectEnvironment;
+import ai.singlr.sail.engine.ContainerAgentProcess;
 import ai.singlr.sail.engine.OperatorCommand;
 import ai.singlr.sail.engine.ShellExecutor;
+import ai.singlr.sail.engine.Workspaces;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.HeldProjects;
 import ai.singlr.sail.store.ProjectStore;
-import ai.singlr.sail.store.ReviewStore;
 import ai.singlr.sail.store.SchemaManager;
-import ai.singlr.sail.store.SpecStore;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.TokenStore;
 import java.net.URI;
@@ -42,8 +40,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * sail-api cannot see who reads its answer, so a refusal's remedy leaves it as data, and the
  * terminal that prints it renders each command for the account reading it: the same answer reads
- * {@code sudo sail} to a {@code sudo} caller and plain {@code sail} to a thin client's gateway
- * account or root logged in directly.
+ * {@code sudo sail} to a {@code sudo} caller and plain {@code sail} to root logged in directly.
  */
 class RemedyOverHttpTest {
 
@@ -53,9 +50,6 @@ class RemedyOverHttpTest {
   static void closeClient() {
     CLIENT.close();
   }
-
-  private static final String TAKEN =
-      "{\"id\": \"taken\", \"project\": \"acme\", \"title\": \"T\"}";
 
   @TempDir Path tempDir;
   private Sqlite db;
@@ -69,24 +63,21 @@ class RemedyOverHttpTest {
     HeldProjects.hold(db, "acme");
     var fde = new FdeStore(db).add("ada", "Ada", "ada@example.com", "admin");
     token = new TokenStore(db).create("ada", "admin", fde.id(), null).token();
+    var shell = new ShellExecutor(false);
+    var projects = new ProjectStore(db);
     var operations =
         new SailOperations(
-            new ShellExecutor(false),
-            ProjectReader.ofCatalog(new ProjectStore(db)),
-            (command, logPath) -> 4242L,
-            null,
-            new SpecStore(db),
-            new ReviewStore(db),
-            null,
-            new ProjectStore(db),
-            ConnectEnvironment.detector());
-    server =
-        new SailApiServer(
-            "127.0.0.1", 0, operations, TestAuth.tokens(db), new EventBus(), null, null, null);
+                shell,
+                ProjectReader.ofCatalog(projects),
+                projects,
+                new FdeStore(db),
+                SessionYield.NONE,
+                new ContainerAgentProcess(shell),
+                Workspaces.onThisBox(shell),
+                () -> "ada")
+            .useControlPlane(db, tempDir);
+    server = new SailApiServer("127.0.0.1", 0, operations, TestAuth.tokens(db), null, null);
     server.start();
-    try (var client = client()) {
-      client.post("/v1/specs", YamlUtil.parseMap(TAKEN));
-    }
   }
 
   @AfterEach
@@ -99,10 +90,9 @@ class RemedyOverHttpTest {
     return new SailApiClient("http://127.0.0.1:" + server.port(), token);
   }
 
-  private SailApiClient.Refused refusedCreate() {
+  private SailApiClient.Refused refusedMissingProject() {
     try (var client = client()) {
-      return assertThrows(
-          SailApiClient.Refused.class, () -> client.post("/v1/specs", YamlUtil.parseMap(TAKEN)));
+      return assertThrows(SailApiClient.Refused.class, () -> client.get("/v1/projects/missing"));
     }
   }
 
@@ -110,104 +100,59 @@ class RemedyOverHttpTest {
   void theRefusalCarriesItsRemedyAsDataAndNoSailSentence() throws Exception {
     var response =
         CLIENT.send(
-            HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/v1/specs"))
+            HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + server.port() + "/v1/projects/missing"))
                 .header("Authorization", "Bearer " + token)
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(TAKEN))
+                .GET()
                 .build(),
             HttpResponse.BodyHandlers.ofString());
 
-    assertEquals(409, response.statusCode());
+    assertEquals(404, response.statusCode());
     var error = YamlUtil.parseMap(response.body()).get("error");
     assertEquals(
         Map.of(
             "code",
-            "conflict",
+            "project_not_in_catalog",
             "message",
-            "Spec 'taken' already exists.",
+            "Project 'missing' is not in the catalog.",
             "action",
-            "Pick another spec id, or edit it with: spec update taken",
+            "Create it with 'project create missing'.",
             "remedy",
             List.of(
-                Map.of("text", "Pick another spec id, or edit it with: "),
-                Map.of("run", "sail", "verb", "spec update", "args", List.of("taken"))),
+                Map.of("text", "Create it with '"),
+                Map.of("run", "sail", "verb", "project create", "args", List.of("missing")),
+                Map.of("text", "'.")),
             "field_errors",
             List.of()),
         error);
-    assertFalse(response.body().contains("sail spec"), response.body());
+    assertFalse(response.body().contains("sail project"), response.body());
   }
 
   @Test
-  void aSudoCallerOnASystemBoxIsToldToEditItWithSudo() {
+  void aSudoCallerOnASystemBoxIsToldToCreateItWithSudo() {
     assertEquals(
         List.of(
-            "Spec 'taken' already exists. Pick another spec id, or edit it with: sudo sail spec"
-                + " update taken (HTTP 409)"),
-        CliCommand.lines(refusedCreate(), OperatorCommand.SUDO));
+            "Project 'missing' is not in the catalog. Create it with 'sudo sail project create"
+                + " missing'. (HTTP 404)"),
+        CliCommand.lines(refusedMissingProject(), OperatorCommand.SUDO));
   }
 
   @Test
   void aThinClientThroughTheGatewayIsToldPlainSail() {
     assertEquals(
         List.of(
-            "Spec 'taken' already exists. Pick another spec id, or edit it with: sail spec update"
-                + " taken (HTTP 409)"),
-        CliCommand.lines(refusedCreate(), OperatorCommand.UNPRIVILEGED));
+            "Project 'missing' is not in the catalog. Create it with 'sail project create"
+                + " missing'. (HTTP 404)"),
+        CliCommand.lines(refusedMissingProject(), OperatorCommand.UNPRIVILEGED));
   }
 
   @Test
   void rootLoggedInDirectlyIsToldPlainSail() {
     assertEquals(
         List.of(
-            "Spec 'taken' already exists. Pick another spec id, or edit it with: sail spec update"
-                + " taken (HTTP 409)"),
-        CliCommand.lines(refusedCreate(), OperatorCommand.PLAIN));
-  }
-
-  @Test
-  void aStoreIntegrityFailureIsAnInternalErrorThatNamesNoRepair() throws Exception {
-    db.execute("UPDATE specs SET body_hash = NULL WHERE id = 'taken'");
-    var response =
-        CLIENT.send(
-            HttpRequest.newBuilder(
-                    URI.create("http://127.0.0.1:" + server.port() + "/v1/specs/taken/content"))
-                .header("Authorization", "Bearer " + token)
-                .GET()
-                .build(),
-            HttpResponse.BodyHandlers.ofString());
-
-    assertEquals(500, response.statusCode());
-    assertNull(
-        ((Map<?, ?>) YamlUtil.parseMap(response.body()).get("error")).get("remedy"),
-        "an integrity failure names no command that would repair it");
-    SailApiClient.Refused refused;
-    try (var client = client()) {
-      refused =
-          assertThrows(SailApiClient.Refused.class, () -> client.get("/v1/specs/taken/content"));
-    }
-    assertEquals(
-        List.of("sail API operation failed. (HTTP 500)"),
-        CliCommand.lines(refused, OperatorCommand.SUDO));
-  }
-
-  @Test
-  void anIfMatchCheckFailingBelowTheDoorReachesTheReaderWithItsReason() throws Exception {
-    db.execute("UPDATE specs SET body_hash = NULL WHERE id = 'taken'");
-    var response =
-        CLIENT.send(
-            HttpRequest.newBuilder(
-                    URI.create("http://127.0.0.1:" + server.port() + "/v1/specs/taken"))
-                .header("Authorization", "Bearer " + token)
-                .header("Content-Type", "application/json")
-                .header("If-Match", "\"2026-10-22T00:00:00Z\"")
-                .PUT(HttpRequest.BodyPublishers.ofString("{\"title\": \"U\"}"))
-                .build(),
-            HttpResponse.BodyHandlers.ofString());
-
-    assertEquals(500, response.statusCode(), response.body());
-    assertNull(
-        ((Map<?, ?>) YamlUtil.parseMap(response.body()).get("error")).get("remedy"),
-        "an integrity failure names no command that would repair it");
+            "Project 'missing' is not in the catalog. Create it with 'sail project create"
+                + " missing'. (HTTP 404)"),
+        CliCommand.lines(refusedMissingProject(), OperatorCommand.PLAIN));
   }
 
   @Test
@@ -224,7 +169,7 @@ class RemedyOverHttpTest {
     var reason =
         "The definition of project 'beta' in the catalog could not be read: agent_context is not"
             + " a key of a project definition. Its keys are: name, description, image, resources,"
-            + " runtimes, repos, services, processes, packages, agent, pipeline. (HTTP 500)";
+            + " runtimes, repos, services, processes, packages, agent. (HTTP 500)";
     assertEquals(List.of(reason), CliCommand.lines(refused, OperatorCommand.SUDO));
     assertEquals(List.of(reason), CliCommand.lines(refused, OperatorCommand.PLAIN));
   }

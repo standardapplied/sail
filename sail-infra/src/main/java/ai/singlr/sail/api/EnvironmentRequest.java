@@ -33,8 +33,7 @@ final class EnvironmentRequest {
 
   /** What one section's value is checked against: a definition holding nothing else. */
   private static final ProjectDefinition CHECKED =
-      new ProjectDefinition(
-          "environment", null, null, null, null, null, null, null, null, null, null);
+      new ProjectDefinition("environment", null, null, null, null, null, null, null, null, null);
 
   private EnvironmentRequest() {}
 

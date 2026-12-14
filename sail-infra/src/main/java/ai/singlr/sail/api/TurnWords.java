@@ -15,9 +15,9 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
- * Gathers an agent turn's streamed text fragments across {@link LiveMembers#DELTA_WINDOW} and
- * offers each frame to the connections currently reading the thread through {@link
- * StreamLog#whoReads} and {@link StreamHub#words}.
+ * Gathers an agent turn's streamed text fragments across {@link Gathering#DELTA_WINDOW} and offers
+ * each frame to the connections currently reading the thread through {@link StreamLog#whoReads} and
+ * {@link StreamHub#words}.
  */
 public final class TurnWords {
 
@@ -51,7 +51,7 @@ public final class TurnWords {
       StreamLog log,
       StreamHub hub,
       Supplier<Instant> clock,
-      RoomWakeReactor.Delay delay,
+      Gathering.Delay delay,
       String threadId,
       String agent,
       String turnId) {

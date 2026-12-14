@@ -16,53 +16,38 @@ import ai.singlr.sail.auth.Passkeys;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.config.ListenConfig;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.AuthorizedKeysSync;
 import ai.singlr.sail.engine.Banner;
+import ai.singlr.sail.engine.BoxIdentity;
 import ai.singlr.sail.engine.ContainerAuthorizedKeys;
 import ai.singlr.sail.engine.NameValidator;
-import ai.singlr.sail.engine.OperatorAuthorizedKeys;
 import ai.singlr.sail.engine.OperatorCommand;
-import ai.singlr.sail.engine.PairingTrust;
 import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.ShellExecutor;
-import ai.singlr.sail.engine.SshIdentityProvisioner;
-import ai.singlr.sail.engine.SyncIdentity;
-import ai.singlr.sail.engine.WorkstationIdentity;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.ProjectScope;
 import ai.singlr.sail.ssh.SshPublicKey;
 import ai.singlr.sail.store.AuthSessionStore;
 import ai.singlr.sail.store.EnrollmentTicketStore;
-import ai.singlr.sail.store.FdeBoxes;
-import ai.singlr.sail.store.FdePairingStore;
 import ai.singlr.sail.store.FdeSshKeyStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.SqliteException;
-import ai.singlr.sail.store.SyncScope;
-import ai.singlr.sail.store.TokenStore;
 import ai.singlr.sail.store.WebauthnCredentialStore;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
@@ -72,8 +57,8 @@ import picocli.CommandLine.Parameters;
 import picocli.CommandLine.ParentCommand;
 
 /**
- * Manages Forward Deployed Engineers — the human principals that own API tokens and are attributed
- * on the specs they act on. Runs against the control-plane database on the host.
+ * Manages Forward Deployed Engineers — the human principals that own API tokens and passkeys. Runs
+ * against the control-plane database on the host.
  */
 @Command(
     name = "fde",
@@ -86,73 +71,21 @@ import picocli.CommandLine.ParentCommand;
       FdeCommand.Grant.class,
       FdeCommand.Revoke.class,
       FdeCommand.Remove.class,
-      FdeCommand.Pair.class,
-      FdeCommand.Unpair.class,
-      FdeCommand.ReleaseBox.class,
       FdeCommand.Enroll.class,
       FdeCommand.Key.class,
       FdeCommand.Passkey.class
     })
 public final class FdeCommand implements Runnable {
 
-  /** The format a connect code names, so Mast can refuse anything else in one sentence. */
-  static final String CODE_PREFIX = "sail1.";
-
-  private static final Pattern FINGERPRINT = Pattern.compile("SHA256:[A-Za-z0-9+/]{43}");
-
-  /** How long a connect code, and so its token, lives unless the operator says otherwise. */
-  private static final Duration PAIRING_TTL = Duration.ofDays(365);
-
-  /**
-   * What a pairing touches on this box: the control plane, the operator (the account {@code
-   * sail-api} runs as, whose home holds the pty socket Mast forwards to), the box's sync
-   * configuration, which names its FDE and the main a node syncs with, the SSH host key a code pins
-   * and the workstation key containers trust. A test puts all of it under a temporary directory.
-   */
-  record Box(
-      Path database,
-      String operator,
-      SyncConfig sync,
-      Path home,
-      Path hostKey,
-      Path workstationKey,
-      Path apiListening,
-      ShellExec shell) {
+  /** What FDE commands touch on this box. A test puts all of it under a temporary directory. */
+  record Box(Path database, String handle, Path apiListening, ShellExec shell) {
 
     static Box here() {
       return new Box(
           SailPaths.controlPlaneDb(),
-          System.getProperty("user.name"),
-          HostSync.config(),
-          Path.of(System.getProperty("user.home")),
-          Path.of("/etc/ssh/ssh_host_ed25519_key.pub"),
-          SailPaths.workstationPublicKeyPath(),
+          BoxIdentity.handle(),
           SailApiServer.listeningOf(SailPaths.apiSocketPath()),
           new ShellExecutor(false));
-    }
-
-    /** The FDE this box is, named by its sync handle. */
-    String handle() {
-      return sync.handle();
-    }
-
-    /** The main a node syncs with; {@code null} on main or a lone box. */
-    String main() {
-      return node() ? sync.main() : null;
-    }
-
-    /** Whether this box is a node, whose roster is a copy of main's. */
-    boolean node() {
-      return HostSync.isNode(sync);
-    }
-
-    /**
-     * Whether this is the SSH gateway's account, which runs an admin's {@code fde} commands. Its
-     * {@code authorized_keys} is the forced-command file and must never take a login, and it cannot
-     * reach the operator's.
-     */
-    boolean gateway() {
-      return SshIdentityProvisioner.SAIL_USER.equals(operator);
     }
   }
 
@@ -179,25 +112,6 @@ public final class FdeCommand implements Runnable {
     return OperatorCommand.here();
   }
 
-  /**
-   * Refuses to touch a pairing from the SSH gateway: its key line is in the operator's login, which
-   * only the operator's own account writes.
-   */
-  private static void requireOperator(Box box, String rendered) {
-    if (box.gateway()) {
-      throw new IllegalStateException(
-          "A pairing is a login of this box's operator, and an SSH-key session runs as the"
-              + " gateway's account. Run '"
-              + rendered
-              + "' on the host, as the account sail-api runs as.");
-    }
-  }
-
-  /** The comment on every key line a pairing writes, and the only lines revoking it removes. */
-  static String pairingComment(String handle) {
-    return "sail-mast:" + handle;
-  }
-
   static String alreadyExists(String handle, OperatorCommand operator) {
     return "FDE '"
         + handle
@@ -216,9 +130,9 @@ public final class FdeCommand implements Runnable {
   }
 
   /**
-   * Puts main's own FDE {@code handle} on the roster in {@code db}: added as admin when absent, as
-   * the operator who set up the box administers it, and an FDE already there is left as it is, told
-   * how to make it admin when it is not. Returns the line that says which.
+   * Puts this box's own FDE {@code handle} on the roster in {@code db}: added as admin when absent,
+   * as the operator who set up the box administers it, and an FDE already there is left as it is,
+   * told how to make it admin when it is not. Returns the line that says which.
    */
   static String enrol(Path db, String handle, String name, String email, OperatorCommand operator) {
     try (var sqlite = Sqlite.open(db)) {
@@ -242,14 +156,6 @@ public final class FdeCommand implements Runnable {
         + " Make it admin: @|bold "
         + operator.sail("fde update " + fde.handle() + " --role admin")
         + "|@";
-  }
-
-  static String disabledForPairing(String handle, OperatorCommand operator) {
-    return "FDE '"
-        + handle
-        + "' is disabled on this box, so a code for it would open nothing. Remove it with '"
-        + operator.sail("fde rm " + handle)
-        + "' and pair again.";
   }
 
   static String noFdes(OperatorCommand operator) {
@@ -310,77 +216,8 @@ public final class FdeCommand implements Runnable {
     }
   }
 
-  /**
-   * Refuses a connect code for anyone but this box's own FDE. A code logs in as the operator, who
-   * sees every project, container and secret here; another FDE holds a code for its own box.
-   */
-  private static void requireOwnFde(Box box, String handle, String host, OperatorCommand operator) {
-    var login = "A connect code logs in as " + box.operator() + "@" + host;
-    if (box.handle() == null) {
-      throw new IllegalStateException(
-          login
-              + ", which sees every project here, so it is minted only for this box's own FDE,"
-              + " and this box names none. If it is "
-              + handle
-              + ", name it with '"
-              + operator.sail("host config set sync-handle " + handle)
-              + "' and pair again.");
-    }
-    if (!handle.equals(box.handle())) {
-      throw new IllegalStateException(
-          login
-              + ", which sees every project here. Pair "
-              + handle
-              + " on its own box instead: set it up with '"
-              + OperatorCommand.SUDO.sail(
-                  "init --main " + Objects.requireNonNullElse(box.main(), host))
-              + "', then run '"
-              + OperatorCommand.SUDO.sail("fde pair " + handle + " --host <its address>")
-              + "' there.");
-    }
-  }
-
-  /**
-   * Refuses an FDE roster edit unless whom this box's root acts for may manage people, as {@link
-   * Access} decides it at every door, then refuses it on a node. The roster is main-authoritative
-   * and replicates one-way, so an add/update/remove on a node is silently overwritten by the next
-   * sync — failing loud with the right place to run it is far better than losing the edit. The role
-   * is asked first, so one who may not manage people is told so wherever they ask, and only one who
-   * may is sent to main.
-   */
-  private static void requireRosterEdit(Box box, String action) {
+  private static void requireRosterEdit() {
     Refusals.enforce(Access.atAll(Actor.reader(), Action.MANAGE_PEOPLE, Resource.Kind.PEOPLE));
-    if (box.node()) {
-      throw new IllegalStateException(rosterEditOnNodeMessage(action));
-    }
-  }
-
-  /**
-   * A node edits only a person made here that main never described: they exist on this box alone,
-   * so correcting or removing them is this box's own matter, which its own person may do whatever
-   * their role on main (the remedies a round prints send them here); anyone else must be one who
-   * may manage people. People main described are main's.
-   */
-  private static void requireRosterEdit(Box box, String action, String handle) {
-    if (box.node()) {
-      try (var db = Sqlite.open(box.database())) {
-        if (new FdeStore(db).undescribed(handle)) {
-          if (!Objects.equals(Actor.reader().handle(), box.handle())) {
-            Refusals.enforce(
-                Access.atAll(Actor.reader(), Action.MANAGE_PEOPLE, Resource.Kind.PEOPLE));
-          }
-          return;
-        }
-      }
-    }
-    requireRosterEdit(box, action);
-  }
-
-  static String rosterEditOnNodeMessage(String action) {
-    return "The FDE roster is managed on the main devbox. "
-        + action
-        + " on a node is not propagated — it would be overwritten on the next sync.\n"
-        + "  Run this on main; the change replicates to every node automatically.";
   }
 
   private static void registerKey(
@@ -448,17 +285,6 @@ public final class FdeCommand implements Runnable {
     };
   }
 
-  /** This box's SSH host key, which a connect code pins and a joining node pinned. */
-  static SshPublicKey hostKey(Path file) throws IOException {
-    if (!Files.isRegularFile(file)) {
-      throw new IllegalStateException(
-          "This box has no SSH host key at "
-              + file
-              + ". Generate one with 'sudo ssh-keygen -A', then run this again.");
-    }
-    return SshPublicKey.parse(Files.readString(file));
-  }
-
   @Command(name = "add", description = "Add an FDE.", mixinStandardHelpOptions = true)
   static final class Add implements Runnable {
 
@@ -491,14 +317,6 @@ public final class FdeCommand implements Runnable {
                 + " is.")
     private boolean scoped;
 
-    @Option(
-        names = "--main-host-key",
-        paramLabel = "FINGERPRINT",
-        description =
-            "The SHA256 fingerprint of this box's SSH host key that the joining node pinned, as"
-                + " its join printed it; the add is refused when it is not this box's.")
-    private String mainHostKey;
-
     @ParentCommand private FdeCommand command;
 
     @Override
@@ -507,14 +325,11 @@ public final class FdeCommand implements Runnable {
           () -> {
             var operator = operator();
             var box = command.box.get();
-            requireRosterEdit(box, "Adding an FDE");
+            requireRosterEdit();
             if (scoped) {
               requireNotThisBoxsOwn(box, handle);
             }
             var key = publicKey == null ? null : SshPublicKey.parse(publicKey);
-            if (mainHostKey != null) {
-              requirePinnedHostKey(box, requireFingerprint(mainHostKey));
-            }
             try (var db = Sqlite.open(box.database())) {
               var fdeStore = new FdeStore(db);
               if (fdeStore.byHandle(handle).isPresent()) {
@@ -533,36 +348,6 @@ public final class FdeCommand implements Runnable {
               }
             }
           });
-    }
-
-    private static String requireFingerprint(String value) {
-      if (!FINGERPRINT.matcher(value).matches()) {
-        throw new IllegalArgumentException(
-            "--main-host-key takes the SHA256 fingerprint the node's join printed (SHA256: and 43"
-                + " base64 characters), not '"
-                + value
-                + "'.");
-      }
-      return value;
-    }
-
-    /**
-     * Refuses a node that pinned another key for this box: something between it and this box
-     * answered its join, and the key it would authorise syncs through that.
-     */
-    private static void requirePinnedHostKey(Box box, String pinned) throws IOException {
-      var own = hostKey(box.hostKey()).fingerprint();
-      if (!own.equals(pinned)) {
-        throw new IllegalStateException(
-            "The node pinned "
-                + pinned
-                + " for this box, but this box's host key is "
-                + own
-                + ": something between that node and this box answered for it. Do not add this"
-                + " key; ask the engineer to re-run '"
-                + OperatorCommand.SUDO.sail("init --main <this box>")
-                + "' on a network path you trust.");
-      }
     }
 
     /** Adds the FDE scoped from its first moment when asked, never unscoped and then narrowed. */
@@ -605,11 +390,7 @@ public final class FdeCommand implements Runnable {
     @Option(names = "--role", description = "New role: admin, member, or viewer.")
     private String role;
 
-    @Option(
-        names = "--scoped",
-        description =
-            "Scope the FDE to the projects it is granted. Its box drops every other project, with"
-                + " its container and unpushed work, on its next sync.")
+    @Option(names = "--scoped", description = "Scope the FDE to the projects it is granted.")
     private boolean scoped;
 
     @Option(
@@ -621,9 +402,7 @@ public final class FdeCommand implements Runnable {
 
     @Option(
         names = "--unscoped",
-        description =
-            "Let the FDE see every project again; its grants are forgotten. Its box holds every"
-                + " project after its next sync.")
+        description = "Let the FDE see every project again; its grants are forgotten.")
     private boolean unscoped;
 
     @Option(names = "--dry-run", description = "Say what would change without changing it.")
@@ -641,7 +420,7 @@ public final class FdeCommand implements Runnable {
             var operator = operator();
             requireOneScopeChange(operator);
             var box = command.box.get();
-            requireRosterEdit(box, "Updating an FDE", handle);
+            requireRosterEdit();
             if (displayName == null && email == null && role == null && !scoped && !unscoped) {
               throw new IllegalArgumentException(
                   "Nothing to update. Pass --name, --email, --role, --scoped (with --grant) or"
@@ -761,12 +540,7 @@ public final class FdeCommand implements Runnable {
 
     private String scopeLine(String handle, boolean dryRun, OperatorCommand operator) {
       if (after.unrestricted()) {
-        return handle
-            + (dryRun ? " would see" : " sees")
-            + " every project again. Its box holds them after its next sync; provision a"
-            + " container with '"
-            + OperatorCommand.SUDO.sail("project apply <project>")
-            + "'.";
+        return handle + (dryRun ? " would see" : " sees") + " every project again.";
       }
       var to =
           after.projects().isEmpty()
@@ -774,12 +548,7 @@ public final class FdeCommand implements Runnable {
                   + operator.sail("fde grant " + handle + " <project>")
                   + "'"
               : named(after);
-      var drops =
-          dropped.isEmpty()
-              ? " Its box drops no project."
-              : " Its box drops "
-                  + String.join(", ", dropped)
-                  + " with their containers and unpushed work on its next sync.";
+      var drops = dropped.isEmpty() ? "" : " No longer sees " + String.join(", ", dropped) + ".";
       return (dryRun ? "Would scope " : "Scoped ") + handle + " to " + to + "." + drops;
     }
 
@@ -798,7 +567,7 @@ public final class FdeCommand implements Runnable {
 
   @Command(
       name = "grant",
-      description = "Grant a scoped FDE a project: it sees it after its box's next sync.",
+      description = "Grant a scoped FDE a project.",
       mixinStandardHelpOptions = true)
   static final class Grant implements Runnable {
 
@@ -822,7 +591,7 @@ public final class FdeCommand implements Runnable {
           () -> {
             var operator = operator();
             var box = command.box.get();
-            requireRosterEdit(box, "Granting a project");
+            requireRosterEdit();
             requireNotThisBoxsOwn(box, handle);
             try (var db = Sqlite.open(box.database())) {
               System.out.println(scopeEdit(db, handle, project, true, dryRun, json, operator));
@@ -833,9 +602,7 @@ public final class FdeCommand implements Runnable {
 
   @Command(
       name = "revoke",
-      description =
-          "Take a project back from a scoped FDE: its box drops the project, with its container"
-              + " and unpushed work, on its next sync.",
+      description = "Take a project back from a scoped FDE.",
       mixinStandardHelpOptions = true)
   static final class Revoke implements Runnable {
 
@@ -859,7 +626,7 @@ public final class FdeCommand implements Runnable {
           () -> {
             var operator = operator();
             var box = command.box.get();
-            requireRosterEdit(box, "Revoking a project");
+            requireRosterEdit();
             try (var db = Sqlite.open(box.database())) {
               System.out.println(scopeEdit(db, handle, project, false, dryRun, json, operator));
             }
@@ -870,10 +637,7 @@ public final class FdeCommand implements Runnable {
   /**
    * Grants ({@code grant}) or revokes {@code project} for the scoped FDE {@code handle} and says
    * what that did. A grant names a project in the catalog; a revoke takes back whatever was
-   * granted. Either one repeated changes nothing. A grant first fills the project of any head
-   * written without one — by the server of the release before, in the moments the upgrade migrated
-   * under it — since main pages a scoped node by its heads alone and such a head would never reach
-   * it.
+   * granted. Either one repeated changes nothing.
    */
   static String scopeEdit(
       Sqlite db,
@@ -918,74 +682,7 @@ public final class FdeCommand implements Runnable {
     var did =
         grant ? (dryRun ? "Would grant " : "Granted ") : (dryRun ? "Would revoke " : "Revoked ");
     return Ansi.AUTO.string(
-        "  @|green ✓|@ "
-            + did
-            + project
-            + (grant ? " to " : " from ")
-            + handle
-            + (grant
-                ? ". Its box holds the project after its next sync."
-                : ". Its box drops the project with its container and unpushed work on its next"
-                    + " sync."));
-  }
-
-  @Command(
-      name = "release-box",
-      description =
-          "Forget the box an FDE syncs from, so the next box to sync as it is recorded instead.",
-      mixinStandardHelpOptions = true)
-  static final class ReleaseBox implements Runnable {
-
-    @Parameters(index = "0", description = "FDE handle.")
-    private String handle;
-
-    @Option(names = "--json", description = "Output in JSON format.")
-    private boolean json;
-
-    @ParentCommand private FdeCommand command;
-
-    @Override
-    public void run() {
-      CliCommand.run(
-          () -> {
-            if (command.box.get().node()) {
-              throw new IllegalStateException(
-                  "Main records the box each FDE syncs from, and a node records none. Run '"
-                      + OperatorCommand.SUDO.sail("fde release-box " + handle)
-                      + "' on main.");
-            }
-            try (var db = Sqlite.open(command.database())) {
-              System.out.println(release(new FdeBoxes(db), handle, json));
-            }
-          });
-    }
-
-    /**
-     * Releases {@code handle}'s box and says what that did: the box it syncs from is forgotten, or
-     * none was recorded. The old box should be retired first — it is refused once another box has
-     * synced as the FDE.
-     */
-    static String release(FdeBoxes boxes, String handle, boolean json) {
-      var box = boxes.boxOf(handle);
-      var released = boxes.release(handle);
-      if (json) {
-        var map = new LinkedHashMap<String, Object>();
-        map.put("handle", handle);
-        map.put("released", released);
-        map.put("box", box.orElse(null));
-        return YamlUtil.dumpJson(map);
-      }
-      return released
-          ? Ansi.AUTO.string(
-              "  @|green ✓|@ Released box '"
-                  + box.orElseThrow()
-                  + "' for "
-                  + handle
-                  + ". The next box to sync as "
-                  + handle
-                  + " is recorded as its box.")
-          : Ansi.AUTO.string("  @|faint No box is recorded for " + handle + "; nothing to do.|@");
-    }
+        "  @|green ✓|@ " + did + project + (grant ? " to " : " from ") + handle + ".");
   }
 
   @Command(
@@ -1008,357 +705,37 @@ public final class FdeCommand implements Runnable {
           () -> {
             var operator = operator();
             var box = command.box.get();
-            requireRosterEdit(box, "Removing an FDE", handle);
+            requireRosterEdit();
             if (!force) {
               ConsoleHelper.confirmDestructive(
                   "Remove FDE '" + handle + "' and revoke all its credentials?",
                   "Not removed",
                   "--force");
             }
-            try (var held = PairingTrust.hold(box.database());
-                var db = Sqlite.open(box.database())) {
+            try (var db = Sqlite.open(box.database())) {
               var fdeStore = new FdeStore(db);
               var fde =
                   fdeStore
                       .byHandle(handle)
                       .orElseThrow(
                           () -> new IllegalArgumentException("Unknown FDE '" + handle + "'."));
-              var pairing = new FdePairingStore(db).find(fde.id());
-              if (pairing.isPresent()) {
-                requireOperator(box, OperatorCommand.SUDO.sail("fde rm " + handle));
-              }
               var hadSshKeys = !new FdeSshKeyStore(db).listForFde(fde.id()).isEmpty();
               fdeStore.requireRemovable(fde);
-              var revoked =
-                  box.gateway()
-                      ? Optional.<String>empty()
-                      : PairingRevocation.revoke(box, db, fde.handle(), pairing);
               fdeStore.remove(fde.id());
               System.out.println(Ansi.AUTO.string("  @|green ✓|@ FDE removed: " + fde.handle()));
               System.out.println(
-                  "  On every box, "
+                  "  "
                       + fde.handle()
                       + "'s workspaces lose their git tokens, gh login and keys, and their stored"
-                      + " logins are erased, at that box's next sail-api pass after it learns of the"
-                      + " removal: within a minute while it runs, or as it next starts.");
+                      + " logins are erased, at the next sail-api pass: within a minute while it"
+                      + " runs, or as it next starts.");
               System.out.println(
                   Ansi.AUTO.string(
                       "  @|faint Owned tokens, SSH keys, sessions, passkeys, and enrollment"
                           + " tickets are revoked.|@"));
-              revoked.ifPresent(
-                  removed ->
-                      System.out.println(
-                          Ansi.AUTO.string(
-                              "  @|green ✓|@ Its Mast pairing is revoked: " + removed)));
               if (hadSshKeys) {
                 applyKeys(db, operator);
               }
-            }
-          });
-    }
-  }
-
-  @Command(
-      name = "pair",
-      description =
-          "Mint the connect code this box's own FDE pastes into Mast. The code logs in as the"
-              + " account sail-api runs as, which sees every project here, so it is minted for no"
-              + " other FDE: onboard another on its own box (init --main <main>) and pair it"
-              + " there. Run it as the account sail-api runs as.",
-      mixinStandardHelpOptions = true)
-  static final class Pair implements Runnable {
-
-    @Parameters(
-        index = "0",
-        description = "This box's own FDE handle (its sync-handle); added on main when absent.")
-    private String handle;
-
-    @Option(
-        names = "--host",
-        description = "The address Mast reaches this box at: an IP or a DNS name.")
-    private String host;
-
-    @Option(names = "--email", description = "The FDE's email address.")
-    private String email;
-
-    @Option(names = "--name", description = "The FDE's display name.")
-    private String displayName;
-
-    @Option(
-        names = "--role",
-        description =
-            "The FDE's role, and the code's: admin, member, or viewer (default member for a new"
-                + " FDE).")
-    private String role;
-
-    @Option(names = "--ttl-days", description = "Lifetime of the code in days (default 365).")
-    private Integer ttlDays;
-
-    @Option(names = "--no-expiry", description = "The code never expires.")
-    private boolean noExpiry;
-
-    @Option(
-        names = "--as-workstation-key",
-        description =
-            "Replace the workstation key this box's containers trust with this pairing's key.")
-    private boolean asWorkstationKey;
-
-    @ParentCommand private FdeCommand command;
-
-    private record MintedKey(SshPublicKey publicKey, String privateKey) {}
-
-    @Override
-    public void run() {
-      CliCommand.run(this::execute);
-    }
-
-    private void execute() throws Exception {
-      var operator = operator();
-      var box = command.box.get();
-      validate();
-      requireOwnFde(box, handle, host, operator);
-      if (box.node() && (displayName != null || email != null || role != null)) {
-        throw new IllegalStateException(
-            rosterEditOnNodeMessage("Changing an FDE's name, email or role"));
-      }
-      requireOperator(box, OperatorCommand.SUDO.sail("fde pair " + handle));
-      var ttl = ServerTokenCommand.Create.resolveTtl(noExpiry, ttlDays, PAIRING_TTL);
-      try (var held = PairingTrust.hold(box.database());
-          var db = Sqlite.open(box.database())) {
-        var fdes = new FdeStore(db);
-        var existing = fdes.byHandle(handle);
-        if (box.node() && existing.isEmpty()) {
-          throw new IllegalStateException(
-              "This node holds no roster row for '"
-                  + handle
-                  + "' yet, and main's roster names the FDEs here. Run '"
-                  + operator.sail("sync")
-                  + "', then pair again.");
-        }
-        var address = address(box, existing, operator);
-        var hostKey = hostKey(box.hostKey());
-        var pinned = hostKey.type() + " " + hostKey.blob();
-        var replaced =
-            replacedWorkstationKey(
-                box, existing.flatMap(fde -> new FdePairingStore(db).find(fde.id())), operator);
-        var key = mintKey(box.shell());
-        var fde = box.node() ? existing.orElseThrow() : rosterRow(fdes, existing);
-        if (existing.isEmpty()) {
-          System.out.println(
-              Ansi.AUTO.string(
-                  "  @|green ✓|@ FDE added: " + fde.handle() + " (" + fde.role() + ")"));
-        }
-        PairingRevocation.revoke(box, db, handle)
-            .ifPresent(
-                removed ->
-                    System.out.println(
-                        Ansi.AUTO.string(
-                            "  @|green ✓|@ Unpaired " + handle + " first: " + removed)));
-        var token = mintToken(db, fde, key.publicKey(), ttl);
-        new OperatorAuthorizedKeys(box.home())
-            .append(
-                key.publicKey(), pairingComment(handle), Optional.ofNullable(token.expiresAt()));
-        HostConfigSetCommand.writeWorkstationKey(box.workstationKey(), key.publicKey().line());
-        System.out.println(
-            Ansi.AUTO.string(
-                "  @|green ✓|@ Paired "
-                    + handle
-                    + ": Mast logs in as "
-                    + box.operator()
-                    + "@"
-                    + host
-                    + ". "
-                    + (token.expiresAt() == null
-                        ? "The code never expires."
-                        : "The code expires " + DateTimeUtils.format(token.expiresAt()) + ".")));
-        System.out.println(
-            Ansi.AUTO.string(
-                "  @|green ✓|@ Workstation key "
-                    + replaced.map(old -> "replaced: it was " + describe(old)).orElse("set")
-                    + "."));
-        System.out.println();
-        System.out.println("  Paste this code into Mast. It is a secret, and it is shown once:");
-        System.out.println();
-        System.out.println(code(box, address, pinned, key.privateKey(), token.token()));
-        var unreached =
-            ContainerAuthorizedKeys.rekeyWorkstation(
-                box.shell(), box.database(), box.handle(), replaced, key.publicKey(), operator);
-        if (!unreached.isEmpty()) {
-          System.out.println();
-          unreached.forEach(line -> System.out.println(Ansi.AUTO.string("  @|yellow ⚠|@ ") + line));
-        }
-      }
-    }
-
-    private void validate() {
-      NameValidator.requireValidFdeHandle(handle);
-      if (host == null) {
-        throw new IllegalArgumentException(
-            "Pass --host <ip-or-dns>: a box cannot know the address Mast reaches it at.");
-      }
-      NameValidator.requireValidHost(host);
-      if (email != null) {
-        NameValidator.requireValidEmail(email);
-      }
-      if (displayName != null) {
-        NameValidator.requireValidDisplayName(displayName);
-      }
-    }
-
-    /**
-     * The FDE main's roster holds for the code once this pairing has added it or applied the name,
-     * email and role passed.
-     */
-    private FdeStore.Fde rosterRow(FdeStore fdes, Optional<FdeStore.Fde> existing) {
-      return existing.isPresent()
-          ? fdes.update(handle, displayName, email, role).orElseThrow()
-          : fdes.add(
-              handle, displayName, email, Objects.requireNonNullElse(role, FdeStore.DEFAULT_ROLE));
-    }
-
-    /** The email the code names: the one passed, else the one this box holds for the FDE. */
-    private String address(Box box, Optional<FdeStore.Fde> existing, OperatorCommand operator) {
-      if (existing.isPresent() && !existing.get().active()) {
-        throw new IllegalStateException(disabledForPairing(handle, operator));
-      }
-      var address = email != null ? email : existing.map(FdeStore.Fde::email).orElse(null);
-      if (address == null) {
-        throw new IllegalArgumentException(
-            "This box holds no email for '"
-                + handle
-                + "', and a connect code names one. "
-                + (box.node()
-                    ? "Set it on main with '"
-                        + OperatorCommand.SUDO.sail("fde update " + handle + " --email <email>")
-                        + "', run '"
-                        + operator.sail("sync")
-                        + "' here, then pair again."
-                    : "Pass --email <email>."));
-      }
-      return address;
-    }
-
-    /**
-     * The registered workstation key this pairing takes over from someone else, if any. The key of
-     * the FDE's own earlier pairing is replaced without asking; another's only with {@code
-     * --as-workstation-key}, since containers trust one key and its owner would lose them. A file
-     * that holds no key is nobody's, so it is replaced without asking too.
-     */
-    private Optional<SshPublicKey> replacedWorkstationKey(
-        Box box, Optional<FdePairingStore.Pairing> pairing, OperatorCommand operator) {
-      var own = pairing.map(held -> SshPublicKey.parse(held.publicKey()).fingerprint());
-      var replaced =
-          heldKey(box.workstationKey(), operator)
-              .filter(key -> !own.equals(Optional.of(key.fingerprint())));
-      if (replaced.isPresent() && !asWorkstationKey) {
-        throw new IllegalStateException(
-            "This box's containers trust the workstation key "
-                + describe(replaced.get())
-                + ", and they trust one key. Pass --as-workstation-key to replace it with "
-                + handle
-                + "'s.");
-      }
-      return replaced;
-    }
-
-    /**
-     * The key the workstation key file holds, or none when it holds nothing a pairing would keep; a
-     * file that cannot be read may hold one, so that stays refused.
-     */
-    private static Optional<SshPublicKey> heldKey(Path file, OperatorCommand operator) {
-      try {
-        return WorkstationIdentity.registeredAt(file);
-      } catch (IllegalStateException refused) {
-        if (refused.getCause() instanceof IllegalArgumentException) {
-          return Optional.empty();
-        }
-        throw refused;
-      }
-    }
-
-    private static String describe(SshPublicKey key) {
-      return ContainerAuthorizedKeys.describe(key);
-    }
-
-    /**
-     * Makes the pair in a directory that is gone before anything else is written: the private key
-     * leaves this box in the code and stays nowhere on it.
-     */
-    private MintedKey mintKey(ShellExec shell) throws Exception {
-      var directory = Files.createTempDirectory("sail-pair");
-      var privateKey = directory.resolve("key");
-      var publicKey = directory.resolve("key.pub");
-      try {
-        var line = new SyncIdentity(shell, privateKey, publicKey).ensure(pairingComment(handle));
-        return new MintedKey(SshPublicKey.parse(line), Files.readString(privateKey));
-      } finally {
-        Files.deleteIfExists(privateKey);
-        Files.deleteIfExists(publicKey);
-        Files.delete(directory);
-      }
-    }
-
-    /** Mints the pairing's token in place of any of its name, and records the pairing. */
-    private TokenStore.CreatedToken mintToken(
-        Sqlite db, FdeStore.Fde fde, SshPublicKey publicKey, Duration ttl) {
-      var name = "mast-" + handle;
-      return db.transaction(
-          () -> {
-            var tokens = new TokenStore(db);
-            tokens.revoke(name);
-            var token = tokens.create(name, fde.role(), fde.id(), ttl);
-            new FdePairingStore(db).put(fde.id(), publicKey.line(), name);
-            return token;
-          });
-    }
-
-    private String code(Box box, String address, String hostKey, String privateKey, String token) {
-      var fields = new LinkedHashMap<String, Object>();
-      fields.put("v", 1);
-      fields.put("handle", handle);
-      fields.put("email", address);
-      fields.put("host", host);
-      fields.put("port", 22);
-      fields.put("user", box.operator());
-      fields.put("host_key", hostKey);
-      fields.put("key", privateKey);
-      fields.put("token", token);
-      fields.put("server", "http://127.0.0.1:" + SshTunnel.PORT);
-      return CODE_PREFIX
-          + Base64.getUrlEncoder()
-              .withoutPadding()
-              .encodeToString(YamlUtil.dumpJson(fields).getBytes(StandardCharsets.UTF_8));
-    }
-  }
-
-  @Command(
-      name = "unpair",
-      description = "Revoke an FDE's connect code: its key lines and its token.",
-      mixinStandardHelpOptions = true)
-  static final class Unpair implements Runnable {
-
-    @Parameters(index = "0", description = "FDE handle.")
-    private String handle;
-
-    @ParentCommand private FdeCommand command;
-
-    @Override
-    public void run() {
-      CliCommand.run(
-          () -> {
-            NameValidator.requireValidFdeHandle(handle);
-            var box = command.box.get();
-            requireOperator(box, OperatorCommand.SUDO.sail("fde unpair " + handle));
-            try (var held = PairingTrust.hold(box.database());
-                var db = Sqlite.open(box.database())) {
-              System.out.println(
-                  Ansi.AUTO.string(
-                      PairingRevocation.revoke(box, db, handle)
-                          .map(removed -> "  @|green ✓|@ Unpaired " + handle + ": " + removed)
-                          .orElse(
-                              "  @|faint "
-                                  + handle
-                                  + " has no pairing on this box; nothing to do.|@")));
             }
           });
     }
@@ -1382,22 +759,15 @@ public final class FdeCommand implements Runnable {
                 System.out.println(noFdes(operator));
                 return;
               }
-              Banner.printFdeTable(fdes, scopes(box, db, fdeStore), System.out, Ansi.AUTO);
+              Banner.printFdeTable(fdes, scopes(fdeStore), System.out, Ansi.AUTO);
             }
           });
     }
   }
 
-  /**
-   * The scope each FDE's row shows: main holds every FDE's own; a node holds only its own FDE's,
-   * the one main last named for it ({@link SyncScope}), since main syncs no FDE's scope to a node.
-   */
-  static Function<String, Optional<ProjectScope>> scopes(Box box, Sqlite db, FdeStore fdeStore) {
-    if (!box.node()) {
-      return handle -> Optional.of(fdeStore.scopeOf(handle));
-    }
-    var own = new SyncScope(db).held();
-    return handle -> handle.equals(box.handle()) ? Optional.of(own) : Optional.empty();
+  /** The scope each FDE's row shows. */
+  static Function<String, Optional<ProjectScope>> scopes(FdeStore fdeStore) {
+    return handle -> Optional.of(fdeStore.scopeOf(handle));
   }
 
   @Command(

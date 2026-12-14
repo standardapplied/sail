@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.identity.Actor;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -663,7 +664,7 @@ class TaskStoreTest {
         tail.stream().map(e -> e.get("type")).toList());
     var noteObj = eventObject(tail.getFirst());
     assertEquals("note", noteObj.get("kind"));
-    assertEquals(MessageStore.SAIL_AUTHOR, noteObj.get("author"), "Sail says it, not the claimant");
+    assertEquals(Actor.SYSTEM_HANDLE, noteObj.get("author"), "Sail says it, not the claimant");
     assertEquals("The claim on this task lapsed: it is ready again.", noteObj.get("text"));
 
     var eventsBeforePass = ChannelStoreTest.readEvents(db).size();
@@ -678,7 +679,7 @@ class TaskStoreTest {
         passTail.stream().map(e -> e.get("type")).toList());
     var t2Msgs = messages.messages(ada, t2, null, 10).value().messages();
     assertEquals(ThreadMessages.MessageKind.NOTE, t2Msgs.getFirst().kind());
-    assertEquals(MessageStore.SAIL_AUTHOR, t2Msgs.getFirst().authorId());
+    assertEquals(Actor.SYSTEM_HANDLE, t2Msgs.getFirst().authorId());
     assertEquals("The claim on this task lapsed: it is ready again.", t2Msgs.getFirst().text());
 
     tasks.release(carol, t1, reClaimed.token());

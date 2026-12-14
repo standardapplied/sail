@@ -32,7 +32,7 @@ class LoginOperationsTest {
 
   @Test
   void aBoxWithNoRosterKeepsNoLoginsAndSaysSo() {
-    var doors = new LoginOperations(null, null, event -> {}, handle -> List.of());
+    var doors = new LoginOperations(null, handle -> List.of());
 
     var refused = assertThrows(ApiException.class, () -> Actor.call(UDAY, () -> doors.list(null)));
 
@@ -49,7 +49,7 @@ class LoginOperationsTest {
       fdes.add("uday", null, null, "member");
       fdes.add("ada", null, null, "admin");
       fdes.disableUnlisted(List.of("ada"), null);
-      var doors = new LoginOperations(fdes, null, event -> {}, handle -> List.of());
+      var doors = new LoginOperations(fdes, handle -> List.of());
 
       var store =
           assertThrows(
@@ -72,12 +72,11 @@ class LoginOperationsTest {
   }
 
   @Test
-  void aBoxWithNoRunAggregateStoresAndSaysNothingOfLiveRuns() {
+  void storingAndRemovingLoginsReturnsNotes() {
     try (var db = Sqlite.open(tempDir.resolve("sail.db"))) {
       new SchemaManager(db).migrate();
       new FdeStore(db).add("uday", null, null, "member");
-      var events = new ArrayList<Event>();
-      var doors = new LoginOperations(new FdeStore(db), null, events::add, handle -> List.of());
+      var doors = new LoginOperations(new FdeStore(db), handle -> List.of());
 
       var stored = Actor.call(UDAY, () -> doors.store("codex", null, null, "sk-proj-1", null));
       var removed = Actor.call(UDAY, () -> doors.remove("codex", "default", null));
@@ -90,7 +89,6 @@ class LoginOperationsTest {
       assertEquals(
           "No Codex CLI login named 'default' is stored for uday; nothing was removed.",
           again.note());
-      assertEquals(2, events.size(), "removing nothing announces nothing");
       Actor.call(UDAY, () -> doors.store("codex", "work", null, "sk-proj-2", null));
       var replaced = Actor.call(UDAY, () -> doors.store("codex", "work", null, "sk-proj-3", null));
       var chosen = Actor.call(UDAY, () -> doors.use("codex", "work"));
@@ -104,7 +102,7 @@ class LoginOperationsTest {
     try (var db = Sqlite.openMemory()) {
       new SchemaManager(db).migrate();
       new FdeStore(db).add("uday", null, null, "member");
-      var doors = new LoginOperations(new FdeStore(db), null, event -> {}, handle -> List.of());
+      var doors = new LoginOperations(new FdeStore(db), handle -> List.of());
 
       var refused =
           assertThrows(
@@ -130,8 +128,6 @@ class LoginOperationsTest {
       var doors =
           new LoginOperations(
               new FdeStore(db),
-              null,
-              event -> {},
               handle -> {
                 reached.add(handle);
                 return List.of("acme-a: Error: not running");
@@ -139,8 +135,6 @@ class LoginOperationsTest {
       var unreadable =
           new LoginOperations(
               new FdeStore(db),
-              null,
-              event -> {},
               handle -> {
                 throw new IOException("incus list failed: denied");
               });
@@ -156,8 +150,6 @@ class LoginOperationsTest {
       var interrupting =
           new LoginOperations(
               new FdeStore(db),
-              null,
-              event -> {},
               handle -> {
                 throw new InterruptedException("stopped");
               });

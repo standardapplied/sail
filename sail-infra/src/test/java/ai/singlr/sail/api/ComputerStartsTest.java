@@ -23,7 +23,6 @@ import ai.singlr.sail.identity.Role;
 import ai.singlr.sail.pty.PtyAdmission;
 import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.store.ComputerStore;
-import ai.singlr.sail.store.MessageStore;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
@@ -330,7 +329,7 @@ class ComputerStartsTest {
             .filter(message -> message.kind() == ThreadMessages.MessageKind.NOTE)
             .toList();
     assertEquals(1, notes.size());
-    assertEquals(MessageStore.SAIL_AUTHOR, notes.getFirst().authorId());
+    assertEquals(Actor.SYSTEM_HANDLE, notes.getFirst().authorId());
     assertEquals(ComputerRules.FAILED_NOTE, notes.getFirst().text());
     var own = http.send("GET", "/v1/threads/" + thread + "/computer", http.tokenFor("sam"), null);
     assertEquals(200, own.statusCode());

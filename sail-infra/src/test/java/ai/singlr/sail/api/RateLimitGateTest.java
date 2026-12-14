@@ -16,9 +16,7 @@ import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpContext;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpPrincipal;
-import java.io.BufferedReader;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.Inet6Address;
 import java.net.InetAddress;
@@ -28,16 +26,12 @@ import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -67,7 +61,6 @@ class RateLimitGateTest {
             server(
                 tmp,
                 new WebauthnAuthHandler(null, null, TestAuth.sessions(db), null),
-                null,
                 oneRequest())) {
       server.start();
 
@@ -96,7 +89,6 @@ class RateLimitGateTest {
             server(
                 tmp,
                 new WebauthnAuthHandler(null, null, TestAuth.sessions(db), null),
-                null,
                 oneRequest())) {
       server.start();
 
@@ -105,98 +97,6 @@ class RateLimitGateTest {
           post(server, "/v1/auth/login/finish").statusCode(),
           "only the passkey handler answers that passkeys are not configured");
       assertEquals(429, post(server, "/v1/auth/login/finish").statusCode());
-    }
-  }
-
-  @Test
-  @Timeout(60)
-  void establishedStreamIsNotMeteredPerEvent(@TempDir Path tmp) throws Exception {
-    try (var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-        var bus = new EventBus();
-        var server = server(tmp, null, bus, oneRequest())) {
-      server.start();
-
-      var stream =
-          client.send(streamRequest(server).build(), HttpResponse.BodyHandlers.ofInputStream());
-      assertEquals(200, stream.statusCode());
-
-      var second =
-          client.send(streamRequest(server).build(), HttpResponse.BodyHandlers.ofInputStream());
-      assertEquals(429, second.statusCode());
-      second.body().close();
-
-      var reader = new BufferedReader(new InputStreamReader(stream.body(), StandardCharsets.UTF_8));
-      var delivered = new CountDownLatch(1);
-      var frame = new String[1];
-      var readerThread =
-          Thread.ofVirtual()
-              .start(
-                  () -> {
-                    try {
-                      String line;
-                      while ((line = reader.readLine()) != null) {
-                        if (line.startsWith("data: ")) {
-                          frame[0] = line;
-                          delivered.countDown();
-                          return;
-                        }
-                      }
-                    } catch (Exception ignored) {
-                      delivered.countDown();
-                    }
-                  });
-
-      bus.publish(Event.of("light", null, "spec_dispatched", "sail", "h"));
-      BusTesting.awaitDelivery(delivered);
-      assertTrue(
-          frame[0].contains("spec_dispatched"), "stream should keep delivering: " + frame[0]);
-
-      readerThread.interrupt();
-      hangUp(stream, client, bus);
-    }
-  }
-
-  /**
-   * Drops the client end of an SSE stream and publishes into the closed socket, so the server's
-   * stream loop discovers the disconnect on its next write instead of at the 15s heartbeat — which
-   * would hold the server's executor open for that long on close.
-   */
-  private static void hangUp(HttpResponse<InputStream> stream, HttpClient client, EventBus bus)
-      throws Exception {
-    stream.body().close();
-    client.close();
-    bus.publish(Event.of("light", null, "spec_dispatched", "sail", "h"));
-    bus.publish(Event.of("light", null, "spec_dispatched", "sail", "h"));
-  }
-
-  /**
-   * A caller reaching the gate before authentication must be charged to their address, never to the
-   * credential of whoever authenticated last. {@code HttpExchange} attributes live on the
-   * HttpContext, so the {@code token.name} that {@link SseHandler} sets while serving one stream is
-   * still readable when the next connection arrives; keying on it hands the newcomer a full budget
-   * under someone else's name — and here that means a second stream is established instead of
-   * refused.
-   */
-  @Test
-  @Timeout(60)
-  void aSecondStreamIsRefusedNotChargedToTheFirstStreamsCredential(@TempDir Path tmp)
-      throws Exception {
-    try (var bus = new EventBus();
-        var server = server(tmp, null, bus, oneRequest())) {
-      server.start();
-
-      try (var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()) {
-        var first =
-            client.send(streamRequest(server).build(), HttpResponse.BodyHandlers.ofInputStream());
-        assertEquals(200, first.statusCode());
-
-        var second =
-            client.send(streamRequest(server).build(), HttpResponse.BodyHandlers.ofInputStream());
-        assertEquals(429, second.statusCode(), "the address budget is spent");
-        second.body().close();
-        first.body().close();
-      }
-      bus.publish(Event.of("light", null, "spec_dispatched", "sail", "h"));
     }
   }
 
@@ -377,32 +277,18 @@ class RateLimitGateTest {
     }
   }
 
-  private static SailApiServer server(
-      Path tmp, WebauthnAuthHandler passkeys, EventBus bus, RateLimitGate gate) throws Exception {
+  private static SailApiServer server(Path tmp, WebauthnAuthHandler passkeys, RateLimitGate gate)
+      throws Exception {
     return new SailApiServer(
         "127.0.0.1",
         0,
         new TestOperations(),
         AUTH,
-        bus,
-        null,
         tmp.resolve("api.sock"),
         passkeys,
-        null,
-        null,
         gate,
-        project -> null,
-        SseHandler.RoomTurns.NONE,
         SailApiServer.PrivateNetwork.NONE,
         Optional.empty());
-  }
-
-  private static HttpRequest.Builder streamRequest(SailApiServer server) {
-    return HttpRequest.newBuilder(uri(server, "/v1/events/stream"))
-        .header("Authorization", "Bearer tok")
-        .header("Accept", "text/event-stream")
-        .timeout(Duration.ofSeconds(10))
-        .GET();
   }
 
   private static HttpResponse<String> post(SailApiServer server, String path) throws Exception {

@@ -83,6 +83,6 @@ public final class ServerInitCommand implements Runnable {
             "  @|green ✓|@ API token created and saved to "
                 + configPath
                 + "; "
-                + HostToken.describe(identity.box())));
+                + HostToken.describe(identity.boxHandle())));
   }
 }

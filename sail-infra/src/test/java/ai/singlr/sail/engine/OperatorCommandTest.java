@@ -36,8 +36,9 @@ class OperatorCommandTest {
     var operator = OperatorCommand.of(false, "dev");
 
     assertEquals(OperatorCommand.UNPRIVILEGED, operator);
-    assertEquals("sail project connect web", operator.sail("project connect web"));
-    assertEquals("sudo sail project apply web", operator.sail("project apply web"));
+    assertEquals("sail project list", operator.sail("project list"));
+    assertEquals(
+        "sudo sail project template build web", operator.sail("project template build web"));
   }
 
   @Test
@@ -90,20 +91,20 @@ class OperatorCommandTest {
             "'; from a Mac '",
             Remedy.client("login"),
             "', then '",
-            Remedy.sail("project apply", "gamma"),
+            Remedy.sail("project template build", "gamma"),
             "'.");
 
     assertEquals(
         "Run 'sudo sail upgrade', then sudo sail fde update ada --scoped; or 'sudo ssh-keygen -R"
-            + " main'; from a Mac 'sail login', then 'sudo sail project apply gamma'.",
+            + " main'; from a Mac 'sail login', then 'sudo sail project template build gamma'.",
         OperatorCommand.SUDO.render(remedy));
     assertEquals(
         "Run 'sail upgrade', then sail fde update ada --scoped; or 'ssh-keygen -R main'; from a"
-            + " Mac 'sail login', then 'sail project apply gamma'.",
+            + " Mac 'sail login', then 'sail project template build gamma'.",
         OperatorCommand.PLAIN.render(remedy));
     assertEquals(
         "Run 'sail upgrade', then sail fde update ada --scoped; or 'ssh-keygen -R main'; from a"
-            + " Mac 'sail login', then 'sudo sail project apply gamma'.",
+            + " Mac 'sail login', then 'sudo sail project template build gamma'.",
         OperatorCommand.UNPRIVILEGED.render(remedy));
   }
 

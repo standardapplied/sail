@@ -12,8 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.Sail;
-import ai.singlr.sail.commands.SailCommandLine;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
@@ -108,7 +106,6 @@ class WorkspacesTest {
         List.of(
             new ProjectDefinition.Repo("https://github.com/acme/app.git", "app", null),
             new ProjectDefinition.Repo("https://github.com/acme/site.git", "web/site", "develop")),
-        null,
         null,
         null,
         null);
@@ -1083,8 +1080,7 @@ class WorkspacesTest {
     assertEquals(prefix + "shell acme.", shellIn.getMessage());
     assertEquals(
         "'main' is acme's default workspace, its own container, so no new workspace takes that"
-            + " name. Name the workspace for its line of work, e.g. sail project workspace create"
-            + " acme fix-login.",
+            + " name. Name the workspace for its line of work, e.g. fix-login.",
         create.getMessage());
     assertEquals(List.of(), shell.invocations());
   }
@@ -1094,7 +1090,7 @@ class WorkspacesTest {
     var project = "p".repeat(60);
     var config =
         new ProjectDefinition(
-            project, null, acme().resources(), null, null, null, null, null, null, null, null);
+            project, null, acme().resources(), null, null, null, null, null, null, null);
     var shell = incus(DIR_AND_ZFS, "[]", "[]");
 
     var failure =
@@ -1120,7 +1116,7 @@ class WorkspacesTest {
     var project = "p".repeat(58);
     var config =
         new ProjectDefinition(
-            project, null, acme().resources(), null, null, null, null, null, null, null, null);
+            project, null, acme().resources(), null, null, null, null, null, null, null);
     var shell = incus(DIR_AND_ZFS, "[]", "[]");
 
     var failure =
@@ -1191,7 +1187,7 @@ class WorkspacesTest {
   void aWorkspaceThatWouldTakeATemplatesNameIsRefused() {
     var config =
         new ProjectDefinition(
-            "acme-", null, acme().resources(), null, null, null, null, null, null, null, null);
+            "acme-", null, acme().resources(), null, null, null, null, null, null, null);
     var shell = incus(DIR_AND_ZFS, "[]", "[]");
 
     var failure =
@@ -1669,9 +1665,7 @@ class WorkspacesTest {
             c ->
                 c.startsWith("incus file push")
                     && c.endsWith(" acme-fix-login/home/dev/workspace/notes.md"));
-    var machinery =
-        indexOfFirst(
-            calls, c -> c.equals("incus config device get acme-fix-login sail-api-sock source"));
+    var machinery = indexOfFirst(calls, c -> c.contains(ContainerSailSetup.STAMP_PATH));
     var ready =
         indexOfFirst(
             calls,
@@ -1737,7 +1731,7 @@ class WorkspacesTest {
             .state());
     var refusal =
         "Workspace 'fix-login' of acme was never finished: its create did not complete. Create"
-            + " it again, which replaces it: sail project workspace create acme fix-login.";
+            + " workspace 'fix-login' of acme again to replace it.";
     assertEquals(
         refusal,
         assertThrows(
@@ -3120,16 +3114,8 @@ class WorkspacesTest {
     assertTrue(running.invocations().stream().noneMatch(c -> c.startsWith("incus start")));
     assertEquals(
         "Spec fix-login has no workspace of acme on this runner (a done spec's is deleted), and an"
-            + " attach creates none: a run of the spec creates it. Dispatch one, which reopens a done"
-            + " spec, with: sail spec dispatch -p acme --spec fix-login --restart",
+            + " attach creates none: a run of the spec creates it. Create a workspace for it first.",
         refused.getMessage());
-    var leaf =
-        SailCommandLine.of(new Sail())
-            .parseArgs("spec", "dispatch", "-p", "acme", "--spec", "fix-login", "--restart");
-    while (leaf.hasSubcommand()) {
-      leaf = leaf.subcommand();
-    }
-    assertEquals("sail spec dispatch", leaf.commandSpec().qualifiedName(" "));
   }
 
   /**
@@ -3290,7 +3276,7 @@ class WorkspacesTest {
     Predicate<String> live = "fix-login"::equals;
     var refusal =
         "Workspace 'fix-login' of acme holds a live run of spec fix-login, which would die with"
-            + " it. Stop the run first: sail agent stop acme --spec fix-login.";
+            + " it. Stop the run first for acme/fix-login.";
 
     assertEquals(
         refusal,

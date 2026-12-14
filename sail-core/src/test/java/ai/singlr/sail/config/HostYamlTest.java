@@ -28,10 +28,7 @@ class HostYamlTest {
   private static final String NODE =
       """
       incus_version: "6.8"
-      sync:
-        role: node
-        main: sail@main
-        handle: node
+      handle: node
       """;
 
   @Test
@@ -53,8 +50,7 @@ class HostYamlTest {
 
     var written = HostYaml.fromMap(YamlUtil.parseFile(path));
     assertEquals("192.0.2.9", written.serverIp());
-    assertEquals("node", written.sync().role());
-    assertEquals("sail@main", written.sync().main());
+    assertEquals("node", written.handle());
   }
 
   @Test
@@ -261,39 +257,19 @@ class HostYamlTest {
   }
 
   @Test
-  void syncBlockSurvivesRoundTripAndIsOmittedWhenUnset() throws Exception {
-    var pointed =
-        new HostYaml(
-            "dir",
-            "devpool",
-            null,
-            "incusbr0",
-            "singlr-base",
-            "ubuntu/24.04",
-            "6.21",
-            null,
-            "2026-02-18T01:00:00Z",
-            WebauthnConfig.disabled(),
-            new SyncConfig(SyncConfig.ROLE_NODE, "sail@maindevbox", null));
+  void handleSurvivesRoundTripAndLegacySyncHandleIsRead() {
+    var withHandle =
+        HostYaml.fromMap(YamlUtil.parseMap("storage_backend: dir\n")).withHandle("ada");
 
-    var reparsed = HostYaml.fromMap(YamlUtil.parseMap(YamlUtil.dumpToString(pointed.toMap())));
-    assertEquals("node", reparsed.sync().role());
-    assertEquals("sail@maindevbox", reparsed.sync().main());
+    var reparsed = HostYaml.fromMap(YamlUtil.parseMap(YamlUtil.dumpToString(withHandle.toMap())));
+    assertEquals("ada", reparsed.handle());
+
+    var legacy =
+        HostYaml.fromMap(
+            YamlUtil.parseMap("storage_backend: dir\nsync:\n  role: main\n  handle: uday\n"));
+    assertEquals("uday", legacy.handle());
 
     var unset = HostYaml.fromMap(YamlUtil.parseMap("storage_backend: dir\n"));
-    assertFalse(unset.toMap().containsKey("sync"));
-  }
-
-  @Test
-  void aStandaloneBoxKeepsTheHandleAndIdItTookWithNoRole() throws Exception {
-    var standalone =
-        HostYaml.fromMap(YamlUtil.parseMap("storage_backend: dir\n"))
-            .withSync(new SyncConfig(null, null, "ada", "devbox"));
-
-    var reparsed = HostYaml.fromMap(YamlUtil.parseMap(YamlUtil.dumpToString(standalone.toMap())));
-
-    assertEquals(standalone.sync(), reparsed.sync());
-    assertEquals("ada", reparsed.sync().handle());
-    assertEquals("devbox", reparsed.sync().boxId());
+    assertFalse(unset.toMap().containsKey("handle"));
   }
 }

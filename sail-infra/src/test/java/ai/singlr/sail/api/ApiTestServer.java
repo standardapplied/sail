@@ -13,18 +13,7 @@ import java.nio.file.Path;
 
 /**
  * Test scaffold that wires up a {@link SailApiServer} backed by a real SQLite {@link TokenStore} in
- * a temporary database. Tests get a live server, a valid bearer token, and isolation from the
- * production {@code ~/.sail/sail.db}.
- *
- * <p>Usage:
- *
- * <pre>{@code
- * try (var fixture = ApiTestServer.start(tempDir, operations)) {
- *   var port = fixture.port();
- *   var token = fixture.token();
- *   ...
- * }
- * }</pre>
+ * a temporary database.
  */
 public final class ApiTestServer implements AutoCloseable {
 
@@ -42,21 +31,13 @@ public final class ApiTestServer implements AutoCloseable {
 
   /** Opens an in-tempdir SQLite DB, creates an admin token, and starts the server on port 0. */
   public static ApiTestServer start(Path tempDir, Operations operations) throws IOException {
-    return start(tempDir, operations, null, null);
-  }
-
-  /** Starts an event-bus-aware server; pass {@code null} for {@code eventBus} to disable events. */
-  public static ApiTestServer start(
-      Path tempDir, Operations operations, EventBus eventBus, EventSubscriber auditSubscriber)
-      throws IOException {
     var db = Sqlite.open(tempDir.resolve("sail-test.db"));
     new SchemaManager(db).migrate();
     var tokenStore = new TokenStore(db);
     var token = tokenStore.create("test-admin", "admin").token();
     var socketPath = tempDir.resolve("api.sock");
     var server =
-        new SailApiServer(
-            "127.0.0.1", 0, operations, TestAuth.tokens(db), eventBus, auditSubscriber, socketPath);
+        new SailApiServer("127.0.0.1", 0, operations, TestAuth.tokens(db), socketPath, null);
     server.start();
     return new ApiTestServer(db, server, tokenStore, token);
   }

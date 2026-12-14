@@ -274,7 +274,7 @@ class ChatHostTest {
     bench.send(session, "hi");
     bench.says(TEXT_STARTS, TEXT);
 
-    bench.clock.advance(LiveMembers.DELTA_WINDOW);
+    bench.clock.advance(Gathering.DELTA_WINDOW);
     bench.says(TEXT, ENDS);
 
     assertEquals(List.of("message", "text", "text", "turn_ended"), bench.kinds(session));
@@ -420,7 +420,7 @@ class ChatHostTest {
     bench.send(session, "hi");
     var fake = bench.says(INIT, ACCEPTS_EDITS, ENDS);
 
-    bench.clock.advance(Duration.ofMinutes(19));
+    bench.clock.advance(ChatLaunch.MAX_IDLE.minusMinutes(1));
     bench.host.sweep();
     assertFalse(fake.stdinClosed(), "not idle yet");
     bench.clock.advance(Duration.ofMinutes(1));

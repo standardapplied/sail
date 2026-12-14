@@ -5,7 +5,6 @@
 
 package ai.singlr.sail;
 
-import ai.singlr.sail.api.CommitAnnouncer;
 import ai.singlr.sail.api.Refusals;
 import ai.singlr.sail.commands.CliCommand;
 import ai.singlr.sail.commands.RootRequired;
@@ -16,7 +15,6 @@ import ai.singlr.sail.engine.AutoUpgrader;
 import ai.singlr.sail.engine.OperatorCommand;
 import ai.singlr.sail.engine.RemoteCommandRunner;
 import ai.singlr.sail.engine.RuntimeMode;
-import ai.singlr.sail.store.Sqlite;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
@@ -63,9 +61,7 @@ public final class Main {
     AutoUpgrader.upgradeIfAvailable(args);
     var cmd = SailCommandLine.of(new Sail());
     cmd.setExecutionExceptionHandler((ex, commandLine, parseResult) -> report(ex, commandLine));
-    Runnable announcer = CommitAnnouncer.toThisBox();
-    var exitCode = ScopedValue.where(Sqlite.ANNOUNCING, announcer).call(() -> cmd.execute(args));
-    System.exit(exitCode);
+    System.exit(cmd.execute(args));
   }
 
   /** Sets the JDK's settings for this process, before it serves or polls anything. */

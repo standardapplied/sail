@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.engine.ClosesWhatItOpens;
 import ai.singlr.sail.engine.HostAccess;
 import ai.singlr.sail.engine.OperatorCommand;
@@ -131,7 +130,7 @@ class SessionClientTest {
             dir.resolve("h.sock"),
             dir.resolve("s"),
             64 * 1024,
-            token -> new HostAccess(null, new RoleRule(SyncConfig::unset, null)).identity(""),
+            token -> new HostAccess(null, new RoleRule(() -> null, null)).identity(""),
             PtyAdmissions.NONE,
             PtyEvents.NONE,
             "0.0.0-test")) {
@@ -141,13 +140,13 @@ class SessionClientTest {
 
       assertEquals(
           List.of(
-              "This box has no FDE identity. Set one with 'sudo sail host config set sync-handle"
+              "This box has no FDE identity. Set one with 'sudo sail host config set handle"
                   + " <handle>' or connect through the gateway."),
           CliCommand.lines(refused, OperatorCommand.SUDO));
       assertEquals(
           List.of(
-              "This box has no FDE identity. Set one with 'sail host config set sync-handle"
-                  + " <handle>' or connect through the gateway."),
+              "This box has no FDE identity. Set one with 'sail host config set handle <handle>'"
+                  + " or connect through the gateway."),
           CliCommand.lines(refused, OperatorCommand.PLAIN));
     }
   }

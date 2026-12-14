@@ -5,38 +5,25 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.config.SyncConfig;
-import ai.singlr.sail.engine.SyncOperations;
 import ai.singlr.sail.store.Sqlite;
-import java.io.IOException;
 import java.nio.file.Path;
 
 /**
  * Wires a hand-built {@link SailOperations} to its control-plane database, as {@link
- * OperationsFactory} wires every production instance, on a box whose sync reaches no main.
+ * OperationsFactory} wires every production instance.
  */
 public final class TestControlPlane {
 
   private TestControlPlane() {}
 
-  /** {@code operations} over {@code db}, on a box that syncs nobody. */
+  /** {@code operations} over {@code db}. */
   public static SailOperations standalone(SailOperations operations, Sqlite db, Path projects) {
-    return on(operations, db, projects, SyncConfig.unset());
+    return operations.useControlPlane(db, projects);
   }
 
-  /** {@code operations} over {@code db}, on the box {@code box} configures. */
+  /** {@code operations} over {@code db} as the box whose operator is {@code boxHandle}. */
   public static SailOperations on(
-      SailOperations operations, Sqlite db, Path projects, SyncConfig box) {
-    return operations.useControlPlane(
-        db,
-        projects,
-        new SyncOperations(
-            db,
-            "box",
-            projects,
-            () -> box,
-            target -> {
-              throw new IOException("main unavailable");
-            }));
+      SailOperations operations, Sqlite db, Path projects, String boxHandle) {
+    return operations.useControlPlane(db, projects, () -> boxHandle);
   }
 }

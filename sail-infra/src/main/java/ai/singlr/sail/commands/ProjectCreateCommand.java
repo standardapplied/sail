@@ -135,8 +135,6 @@ public final class ProjectCreateCommand implements Runnable {
     BoxInstances.requireNotTakenFor(
         created.name(), new BoxInstances(incus).namedIfReadable(created.name()));
     var catalog = mutations.catalog();
-    catalog.requireInScope(created.name());
-    catalog.requireUnpruned(created.name());
     if (dryRun) {
       out.println(ProjectDefinitionJson.write(created));
       return;
@@ -151,8 +149,8 @@ public final class ProjectCreateCommand implements Runnable {
         ansi.string("  @|bold,green \u2713|@ Created " + created.name() + " in the catalog."));
     out.println(
         ansi.string(
-            "    @|faint Next:|@ create its container with @|bold "
-                + operator.sail("project apply " + created.name())
+            "    @|faint Next:|@ build its template with @|bold "
+                + operator.sail("project template build " + created.name())
                 + "|@"));
   }
 
@@ -232,8 +230,7 @@ public final class ProjectCreateCommand implements Runnable {
                 .toList(),
         services == null ? null : presets(services),
         null,
-        agentNamed(agent == null ? Harnesses.DEFAULT.yamlName() : agent),
-        null);
+        agentNamed(agent == null ? Harnesses.DEFAULT.yamlName() : agent));
   }
 
   private static ProjectDefinition.Runtimes parseRuntimes(List<String> specs) {
@@ -368,8 +365,7 @@ public final class ProjectCreateCommand implements Runnable {
       if (ConsoleHelper.confirmNo(label)) {
         var version =
             ConsoleHelper.promptWithDefault(out, ansi, "  Version", preset.defaultVersion());
-        var service =
-            ProjectAddServiceCommand.customizePresetEnv(preset.withVersion(version), out, ansi);
+        var service = customizePresetEnv(preset.withVersion(version), out, ansi);
         services.put(preset.key(), service);
       }
     }
@@ -386,17 +382,37 @@ public final class ProjectCreateCommand implements Runnable {
     var agent = promptAgent(out, ansi);
 
     return new ProjectDefinition(
-        name,
-        description,
-        resources,
-        DEFAULT_IMAGE,
-        null,
-        null,
-        repos,
-        services,
-        processes,
-        agent,
-        null);
+        name, description, resources, DEFAULT_IMAGE, null, null, repos, services, processes, agent);
+  }
+
+  private static ProjectDefinition.Service customizePresetEnv(
+      ProjectDefinition.Service service, PrintStream out, Ansi ansi) {
+    var defaultEnv = service.environment();
+    var env = new LinkedHashMap<String, String>();
+    if (defaultEnv != null && !defaultEnv.isEmpty()) {
+      for (var entry : defaultEnv.entrySet()) {
+        var value =
+            ConsoleHelper.promptWithDefault(out, ansi, "  " + entry.getKey(), entry.getValue());
+        if (!value.isEmpty()) {
+          env.put(entry.getKey(), value);
+        }
+      }
+    }
+    if (ConsoleHelper.confirmNo("Add environment variables?")) {
+      do {
+        var kv = ConsoleHelper.promptRequired(out, ansi, "Environment variable as KEY=VALUE");
+        var eqIdx = kv.indexOf('=');
+        if (eqIdx > 0) {
+          env.put(kv.substring(0, eqIdx), kv.substring(eqIdx + 1));
+        }
+      } while (ConsoleHelper.confirmNo("Add another env var?"));
+    }
+    return new ProjectDefinition.Service(
+        service.image(),
+        service.ports(),
+        env.isEmpty() ? null : env,
+        service.command(),
+        service.volumes());
   }
 
   /**

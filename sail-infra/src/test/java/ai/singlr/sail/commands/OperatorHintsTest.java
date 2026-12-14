@@ -9,17 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import ai.singlr.sail.Sail;
-import ai.singlr.sail.common.Remedied;
-import ai.singlr.sail.config.SyncConfig;
-import ai.singlr.sail.engine.Banner;
-import ai.singlr.sail.engine.CliOperator;
-import ai.singlr.sail.engine.ContainerStateGuard;
-import ai.singlr.sail.engine.MainHostKey;
 import ai.singlr.sail.engine.OperatorCommand;
-import ai.singlr.sail.engine.SshSyncChannel;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -50,65 +41,23 @@ class OperatorHintsTest {
   private static final OperatorCommand PLAIN = OperatorCommand.PLAIN;
 
   private static List<String> hints(OperatorCommand operator) {
-    var connect = new ByteArrayOutputStream();
-    Banner.printConnect("gamma", operator, new PrintStream(connect), Ansi.OFF);
-    var launched = new ByteArrayOutputStream();
-    Banner.printAgentLaunched("gamma", null, null, operator, new PrintStream(launched), Ansi.OFF);
     return List.of(
-        HostSyncCommand.roleLines(new SyncConfig(null, null, null), operator, Ansi.OFF),
         Ansi.OFF.string(HostSshIdentityCommand.enabledLine(operator)),
-        connect.toString(StandardCharsets.UTF_8),
-        Ansi.OFF.string(ProjectApplyCommand.serverIpUnsetLines("gamma", operator)),
-        ConnectCommand.serverIpUnset("gamma", operator),
         Ansi.OFF.string(HostInitCommand.nextStep(true, true, operator).orElseThrow()),
         ProjectMutations.notFound("gamma", operator).getMessage(),
-        HostInitCommand.notInitialized(operator).getMessage(),
-        operator.render((Remedied) ContainerStateGuard.notCreated("gamma")),
-        launched.toString(StandardCharsets.UTF_8),
-        operator.render(CliOperator.unplaced(null).remedy()),
-        Ansi.OFF.string(ConnectCommand.noWorkstationKey("gamma", operator)),
-        operator.render(MainHostKey.rebuiltRecovery("sail@main")));
+        HostInitCommand.notInitialized(operator).getMessage());
   }
 
   @Test
   void aSudoCallerOnARootBoxIsToldEveryCommandWithSudo() {
     assertEquals(
         List.of(
-            "  No sync role set. Run sudo sail host sync --as-main or sudo sail host sync --main"
-                + " <target>.\n"
-                + "  No FDE set — dispatch can't pick this box's specs. Set it: sudo sail host"
-                + " config set sync-handle <handle>",
             "  ✓ SSH-key login enabled. Register engineers with 'sudo sail fde add <handle> --key"
                 + " \"<pubkey>\"'.",
-            "    → Connect: sudo sail project connect gamma\n"
-                + "    → Shell:   sudo sail project shell gamma\n",
-            "    Server IP not configured. Run: sudo sail host config set server-ip"
-                + " <your-server-ip>\n"
-                + "    Then: sudo sail project connect gamma for SSH config snippet.",
-            "Server IP not configured. Fix with one of:\n"
-                + "  - sudo sail host config set server-ip <your-server-ip>\n"
-                + "  - Or pass: sudo sail project connect gamma --server-ip <your-server-ip>",
             "  ✓ sail API service already installed — nothing to do here; 'sudo sail upgrade'"
                 + " keeps it current.",
-            "No project 'gamma' in the catalog. Create it with 'sudo sail project create gamma', or"
-                + " sync it from main with 'sudo sail sync'.",
-            "Server not initialized. Run 'sudo sail host init' first.",
-            "Project 'gamma' has no container on this box. Create it: sudo sail project apply gamma",
-            "  ✓ Agent launched in background\n"
-                + "    Log:     sudo sail agent log gamma --follow\n"
-                + "    Stop:    sudo sail agent stop gamma\n",
-            "Name it with 'sudo sail host config set sync-handle <you>', then run 'sudo sail"
-                + " sync'.",
-            "  ⚠ No workstation key is registered on this box; the snippet below assumes"
-                + " ~/.ssh/id_ed25519. If the container rejects your key, register the one you"
-                + " connect with, then apply the project to put it in the container:\n"
-                + "    sudo sail host config set ssh-public-key\n"
-                + "    sudo sail project apply gamma",
-            "If main was rebuilt from a copy of its database, remove the old key with 'sudo"
-                + " ssh-keygen -R main', re-run 'sudo sail init --main sail@main' and compare the"
-                + " fingerprint it prints with main's ('sudo ssh-keygen -lf"
-                + " /etc/ssh/ssh_host_ed25519_key.pub' on main); otherwise something between this"
-                + " box and main is answering for it."),
+            "No project 'gamma' in the catalog. Create it with 'sudo sail project create gamma'.",
+            "Server not initialized. Run 'sudo sail host init' first."),
         hints(SUDO));
   }
 
@@ -116,47 +65,13 @@ class OperatorHintsTest {
   void rootOrABoxsOwnAccountIsToldEveryCommandAsToday() {
     assertEquals(
         List.of(
-            "  No sync role set. Run sail host sync --as-main or sail host sync --main <target>.\n"
-                + "  No FDE set — dispatch can't pick this box's specs. Set it: sail host config"
-                + " set sync-handle <handle>",
             "  ✓ SSH-key login enabled. Register engineers with 'sail fde add <handle> --key"
                 + " \"<pubkey>\"'.",
-            "    → Connect: sail project connect gamma\n    → Shell:   sail project shell gamma\n",
-            "    Server IP not configured. Run: sail host config set server-ip <your-server-ip>\n"
-                + "    Then: sail project connect gamma for SSH config snippet.",
-            "Server IP not configured. Fix with one of:\n"
-                + "  - sail host config set server-ip <your-server-ip>\n"
-                + "  - Or pass: sail project connect gamma --server-ip <your-server-ip>",
             "  ✓ sail API service already installed — nothing to do here; 'sail upgrade' keeps it"
                 + " current.",
-            "No project 'gamma' in the catalog. Create it with 'sail project create gamma', or sync"
-                + " it from main with 'sail sync'.",
-            "Server not initialized. Run 'sail host init' first.",
-            "Project 'gamma' has no container on this box. Create it: sail project apply gamma",
-            "  ✓ Agent launched in background\n"
-                + "    Log:     sail agent log gamma --follow\n"
-                + "    Stop:    sail agent stop gamma\n",
-            "Name it with 'sail host config set sync-handle <you>', then run 'sail sync'.",
-            "  ⚠ No workstation key is registered on this box; the snippet below assumes"
-                + " ~/.ssh/id_ed25519. If the container rejects your key, register the one you"
-                + " connect with, then apply the project to put it in the container:\n"
-                + "    sail host config set ssh-public-key\n"
-                + "    sail project apply gamma",
-            "If main was rebuilt from a copy of its database, remove the old key with 'ssh-keygen"
-                + " -R main', re-run 'sail init --main sail@main' and compare the fingerprint it"
-                + " prints with main's ('sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub' on"
-                + " main); otherwise something between this box and main is answering for it."),
+            "No project 'gamma' in the catalog. Create it with 'sail project create gamma'.",
+            "Server not initialized. Run 'sail host init' first."),
         hints(PLAIN));
-  }
-
-  @Test
-  void aBoxWithARoleAndAnFdeNamesNoCommand() {
-    assertEquals(
-        "  ✓ This box is main.\n  FDE: ada",
-        HostSyncCommand.roleLines(new SyncConfig("main", null, "ada"), SUDO, Ansi.OFF));
-    assertEquals(
-        "  ✓ This box is a node syncing to sail@main.\n  FDE: ada",
-        HostSyncCommand.roleLines(new SyncConfig("node", "sail@main", "ada"), SUDO, Ansi.OFF));
   }
 
   @Test
@@ -427,12 +342,7 @@ class OperatorHintsTest {
   }
 
   @Test
-  void anotherBoxsOperatorIsToldTheReadmesFormAndAThinClientPlainSail() {
-    assertEquals(
-        "sudo sail fde add ada --role member --email ada@example.com --key 'ssh-ed25519"
-            + " AAAA' --main-host-key SHA256:abc",
-        SshSyncChannel.authorizeLine(
-            "ada", null, "ada@example.com", "ssh-ed25519 AAAA", "SHA256:abc"));
+  void aThinClientIsToldPlainSail() {
     assertEquals("sail login", OperatorCommand.client("login"));
   }
 
@@ -520,20 +430,12 @@ class OperatorHintsTest {
     var daemons =
         List.of(
             Path.of("src/main/java/ai/singlr/sail/commands/ServerStartCommand.java"),
-            Path.of("src/main/java/ai/singlr/sail/commands/AgentWatchCommand.java"),
             Path.of("src/main/java/ai/singlr/sail/commands/PtyHostCommand.java"),
-            Path.of("src/main/java/ai/singlr/sail/commands/PtyHostEvents.java"),
             Path.of("src/main/java/ai/singlr/sail/commands/PtyHostAccess.java"),
-            Path.of("src/main/java/ai/singlr/sail/commands/SyncServerCommand.java"),
             Path.of("src/main/java/ai/singlr/sail/commands/GatewayCommand.java"),
-            Path.of("src/main/java/ai/singlr/sail/engine/SyncOperations.java"),
-            Path.of("src/main/java/ai/singlr/sail/engine/MainHostKey.java"),
-            Path.of("src/main/java/ai/singlr/sail/engine/ConflictOperations.java"),
             Path.of("src/main/java/ai/singlr/sail/engine/HostAccess.java"),
             Path.of("src/main/java/ai/singlr/sail/engine/CliOperator.java"),
-            Path.of("src/main/java/ai/singlr/sail/engine/ConnectEnvironment.java"),
-            Path.of("src/main/java/ai/singlr/sail/engine/WorkstationIdentity.java"),
-            Path.of("src/main/java/ai/singlr/sail/engine/RoomWakePrompt.java"));
+            Path.of("src/main/java/ai/singlr/sail/engine/WorkstationIdentity.java"));
     var sources = new ArrayList<Path>(daemons);
     for (var root :
         List.of(

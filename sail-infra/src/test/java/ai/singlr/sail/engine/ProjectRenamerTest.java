@@ -10,22 +10,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.api.ApiException;
-import ai.singlr.sail.api.ErrorCode;
-import ai.singlr.sail.api.OperationsFactory;
-import ai.singlr.sail.api.SessionYield;
-import ai.singlr.sail.api.SyncScheduler;
-import ai.singlr.sail.config.SpecStatus;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.identity.ActingAs;
-import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.FileStore;
 import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.SchemaManager;
-import ai.singlr.sail.store.SpecStore;
 import ai.singlr.sail.store.Sqlite;
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -53,7 +43,6 @@ class ProjectRenamerTest {
     db = Sqlite.open(tempDir.resolve("test.db"));
     new SchemaManager(db).migrate();
     new ProjectStore(db).upsert(TestDefinitions.yaml(DEFINITION));
-    new SpecStore(db).create(spec("s1", "old"));
     ai.singlr.sail.store.ContentFixtures.put(new FileStore(db), "old", "start-dev.sh", "echo hi");
     projectsDir = tempDir.resolve("projects");
     Files.createDirectories(projectsDir.resolve("old"));
@@ -63,26 +52,6 @@ class ProjectRenamerTest {
   @AfterEach
   void tearDown() {
     if (db != null) db.close();
-  }
-
-  private static SpecStore.SpecRow spec(String id, String project) {
-    return new SpecStore.SpecRow(
-        id,
-        project,
-        "Spec",
-        SpecStatus.fromWire("pending"),
-        null,
-        null,
-        null,
-        null,
-        null,
-        0,
-        "uday",
-        null,
-        null,
-        "uday",
-        List.of(),
-        List.of());
   }
 
   private static ScriptedShellExecutor runningShell() {
@@ -101,43 +70,6 @@ class ProjectRenamerTest {
         .filter(i -> match.test(commands.get(i)))
         .findFirst()
         .orElse(-1);
-  }
-
-  @Test
-  void aMembersRenameIsRefusedBeforeItsContainerIsTouched() throws Exception {
-    var adasNode = new SyncConfig("node", "sail@main", "ada", "ada");
-    new FdeStore(db).add("ada", null, null, "member");
-    var shell = runningShell();
-    try (var operations =
-        OperationsFactory.create(db, shell, null, SyncScheduler.disabled(), SessionYield.NONE)
-            .useControlPlane(
-                db,
-                tempDir,
-                new SyncOperations(
-                    db,
-                    "ada",
-                    tempDir,
-                    () -> adasNode,
-                    target -> {
-                      throw new IOException("main unavailable");
-                    }))) {
-      var refused =
-          assertThrows(
-              ApiException.class,
-              () -> new ProjectRenamer(operations, shell, projectsDir).rename("old", "renamed"));
-
-      assertEquals(ErrorCode.FORBIDDEN_ADMIN_ONLY, refused.failure().errorCode());
-      assertEquals(
-          "Only an admin may erase the name of project 'old' everywhere, as purging or renaming it"
-              + " does.",
-          refused.getMessage());
-      assertEquals("Ask an admin to do it.", refused.failure().remedy().plain());
-    }
-    assertTrue(
-        shell.invocations().stream().noneMatch(c -> c.startsWith("incus stop")),
-        "a running container is not stopped for a rename that will be refused");
-    assertTrue(shell.invocations().stream().noneMatch(c -> c.startsWith("incus rename")));
-    assertTrue(new ProjectStore(db).findByName("old").isPresent());
   }
 
   @Test
@@ -178,8 +110,6 @@ class ProjectRenamerTest {
     assertTrue(result.containerRenamed());
     assertTrue(new ProjectStore(db).findByName("renamed").isPresent());
     assertTrue(new ProjectStore(db).findByName("old").isEmpty());
-    assertEquals(1, new SpecStore(db).projectSpecs("renamed").size());
-    assertTrue(new SpecStore(db).projectSpecs("old").isEmpty());
     assertTrue(new FileStore(db).find("renamed", "start-dev.sh").isPresent());
     assertTrue(Files.exists(projectsDir.resolve("renamed").resolve("sail.yaml")));
     assertFalse(Files.exists(projectsDir.resolve("old")));

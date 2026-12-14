@@ -274,9 +274,7 @@ class ChatFormsTest {
       throws Exception {
     var auth = TestAuth.tokens(bench.db);
     var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    server.createContext(
-        "/",
-        new ApiRouter(operations, auth, new RateLimitGate(), new AgentLogStreamer(auth), terminal));
+    server.createContext("/", new ApiRouter(operations, auth, new RateLimitGate(), terminal));
     server.start();
     try (var client = HttpClient.newHttpClient()) {
       var response =

@@ -53,9 +53,7 @@ class WhoamiTest {
     sessions = new AuthSessionStore(db);
     tokenStore = new TokenStore(db);
     var auth = TestAuth.sessions(db);
-    server =
-        new SailApiServer(
-            "127.0.0.1", 0, new TestOperations(), auth, new EventBus(), null, null, null);
+    server = new SailApiServer("127.0.0.1", 0, new TestOperations(), auth, null, null);
     server.start();
   }
 

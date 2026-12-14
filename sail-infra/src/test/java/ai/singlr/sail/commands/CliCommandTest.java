@@ -11,12 +11,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.Main;
-import ai.singlr.sail.access.Refusal;
 import ai.singlr.sail.api.ApiException;
 import ai.singlr.sail.api.ErrorCode;
 import ai.singlr.sail.api.FieldError;
 import ai.singlr.sail.api.SailApiClient;
-import ai.singlr.sail.authority.WriteRefused;
 import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
@@ -251,33 +249,11 @@ class CliCommandTest {
                     }));
 
     assertEquals(
-        "  ✗ This box syncs with main but names no FDE of its own, so it cannot tell what you may"
-            + " do.\n  "
+        "  ✗ This box names no FDE of its own, so it cannot tell what you may do.\n  "
             + OperatorCommand.here().render(refusal.remedy())
             + "\n",
         capturedErr.toString(StandardCharsets.UTF_8));
     assertEquals(refusal, error.getCause());
-  }
-
-  @Test
-  void aWriteTheJournalRefusedGetsNoDryRunHint() {
-    var refused =
-        new WriteRefused(
-            new Refusal(
-                Refusal.Kind.ADMIN_ONLY, "Purging project 'acme' is admin-only.", "Ask an admin."));
-
-    assertThrows(
-        CliCommand.Printed.class,
-        () ->
-            CliCommand.run(
-                CliCommand.DRY_RUN_HINT,
-                () -> {
-                  throw refused;
-                }));
-
-    assertEquals(
-        "  ✗ Purging project 'acme' is admin-only.\n  Ask an admin.\n",
-        capturedErr.toString(StandardCharsets.UTF_8));
   }
 
   @Test

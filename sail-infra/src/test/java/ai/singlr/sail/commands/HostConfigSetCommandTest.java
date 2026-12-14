@@ -9,46 +9,28 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import ai.singlr.sail.Sail;
-import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.ComputerConfig;
 import ai.singlr.sail.config.HostYaml;
 import ai.singlr.sail.config.ListenConfig;
 import ai.singlr.sail.config.YamlUtil;
-import ai.singlr.sail.engine.FileMutexTest;
-import ai.singlr.sail.engine.HandleChange;
 import ai.singlr.sail.engine.OperatorCommand;
-import ai.singlr.sail.engine.PairingTrust;
 import ai.singlr.sail.engine.SailPaths;
-import ai.singlr.sail.engine.ScriptedShellExecutor;
-import ai.singlr.sail.engine.ShellExec;
-import ai.singlr.sail.engine.SyncOperations;
-import ai.singlr.sail.engine.SystemdServiceInstaller;
-import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.ssh.SshPublicKey;
-import ai.singlr.sail.store.RunStore;
-import ai.singlr.sail.store.SchemaManager;
-import ai.singlr.sail.store.Sqlite;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
-import java.util.concurrent.FutureTask;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -194,9 +176,7 @@ class HostConfigSetCommandTest {
     "webauthn-rp-name, Sail",
     "webauthn-origin, https://sail.example.com",
     "webauthn-session-ttl-hours, 48",
-    "sync-role, node",
-    "sync-main, sail@main",
-    "sync-handle, node"
+    "handle, node"
   })
   void unrelatedChangesPreserveFileLimitThroughSerialization(String key, String value) {
     var host =
@@ -327,126 +307,6 @@ class HostConfigSetCommandTest {
   }
 
   @Test
-  void aRoleSetByHandMintsTheBoxIdOnceSoTheBoxNeverSyncsAsItsHostname() {
-    assertNull(BASE.sync().boxId());
-
-    var roled = HostConfigSetCommand.applyChange(BASE, "sync-role", "node");
-    var again = HostConfigSetCommand.applyChange(roled, "sync-role", "main");
-
-    assertNotNull(roled.sync().boxId());
-    assertEquals(roled.sync().boxId(), again.sync().boxId(), "an id, once held, is kept");
-    assertEquals(roled.sync().boxId(), HostSyncCommand.withBoxId(again).sync().boxId());
-  }
-
-  @Test
-  void syncRoleAndMainComposeAndPreserveOtherFields() {
-    var asNode = HostConfigSetCommand.applyChange(BASE, "sync-role", "node");
-    var pointed = HostConfigSetCommand.applyChange(asNode, "sync-main", "sail@maindevbox");
-    var minted = HostSyncCommand.withBoxId(pointed);
-    var identified = HostConfigSetCommand.applyChange(minted, "sync-handle", "mady");
-    assertEquals(minted.sync().boxId(), identified.sync().boxId());
-
-    assertEquals("node", pointed.sync().role());
-    assertEquals("sail@maindevbox", pointed.sync().main());
-    assertEquals("10.0.0.1", pointed.serverIp());
-  }
-
-  @Test
-  void settingTheSyncHandleStampsTheRunsMainHasNotTakenAndIsRefusedWhenMainCannotBeAsked(
-      @TempDir Path dir) throws Exception {
-    var hostYaml = dir.resolve("host.yaml");
-    var dbPath = dir.resolve("sail.db");
-    var standalone = HostSyncCommand.withBoxId(BASE);
-    YamlUtil.dumpToFile(standalone.toMap(), hostYaml);
-    String run;
-    try (var db = Sqlite.open(dbPath)) {
-      new SchemaManager(db).migrate();
-      run = DateTimeUtils.newId().toString();
-      var id = run;
-      Acting.system(
-          () ->
-              new RunStore(db)
-                  .reserveDispatch(
-                      id,
-                      "acme",
-                      null,
-                      null,
-                      "adhoc",
-                      List.of(),
-                      "claude-code",
-                      "b",
-                      "t",
-                      "/l",
-                      "u"));
-    }
-    SyncOperations.Channels unreachable =
-        target -> {
-          throw new IOException("ssh: connect to host main: Connection refused");
-        };
-    var named = HostConfigSetCommand.applyChange(standalone, "sync-handle", "ada");
-
-    assertEquals(
-        List.of(run),
-        HandleChange.write(
-            hostYaml, dbPath, standalone, named, unreachable, OperatorCommand.PLAIN));
-
-    var asNode =
-        HostConfigSetCommand.applyChange(
-            HostConfigSetCommand.applyChange(named, "sync-role", "node"),
-            "sync-main",
-            "sail@maindevbox");
-    YamlUtil.dumpToFile(asNode.toMap(), hostYaml);
-    var renamed = HostConfigSetCommand.applyChange(asNode, "sync-handle", "uday");
-    var refused =
-        assertThrows(
-            IllegalStateException.class,
-            () ->
-                HandleChange.write(
-                    hostYaml, dbPath, asNode, renamed, unreachable, OperatorCommand.PLAIN));
-
-    assertTrue(refused.getMessage().contains("Connection refused"), refused.getMessage());
-    assertEquals("ada", HostYaml.fromMap(YamlUtil.parseFile(hostYaml)).sync().handle());
-    try (var db = Sqlite.open(dbPath)) {
-      assertEquals("ada", new RunStore(db).findById(run).orElseThrow().owner());
-    }
-  }
-
-  @Test
-  void serverIpChangePreservesTheSyncBlock() {
-    var asMain = HostConfigSetCommand.applyChange(BASE, "sync-role", "main");
-
-    var updated = HostConfigSetCommand.applyChange(asMain, "server-ip", "10.0.0.2");
-
-    assertTrue(updated.sync().isMain());
-    assertEquals("10.0.0.2", updated.serverIp());
-  }
-
-  @Test
-  void validateRejectsAnUnknownSyncRoleAndMalformedMain() {
-    HostConfigSetCommand.validate("sync-role", "main");
-    HostConfigSetCommand.validate("sync-role", "node");
-    HostConfigSetCommand.validate("sync-main", "sail@maindevbox");
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> HostConfigSetCommand.validate("sync-role", "primary"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> HostConfigSetCommand.validate("sync-main", "bad target!"));
-  }
-
-  @Test
-  void aMainHostThatReadsAsAnOptionIsRefused() {
-    var refused =
-        assertThrows(
-            IllegalArgumentException.class,
-            () -> HostConfigSetCommand.validate("sync-main", "-oProxyCommand"));
-
-    assertEquals(
-        "Invalid main target: '-oProxyCommand'. Expected an SSH target, e.g. sail@maindevbox.",
-        refused.getMessage());
-  }
-
-  @Test
   void validateAcceptsRealisticValues() {
     HostConfigSetCommand.validate("server-ip", "192.168.1.100");
     HostConfigSetCommand.validate("webauthn-rp-id", "sail.example.dev");
@@ -557,28 +417,6 @@ class HostConfigSetCommandTest {
   }
 
   @Test
-  @Timeout(60)
-  void aKeyChangeWaitsWhileAnApplyOrAPairingHoldsTheTrust(@TempDir Path tmp) throws Exception {
-    var database = tmp.resolve("sail.db");
-    var dest = tmp.resolve("workstation_key.pub");
-    var key = SshPublicKey.parse("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILDpT0mMcK sumesh@macbook");
-    var write =
-        new FutureTask<Void>(
-            () -> {
-              HostConfigSetCommand.installWorkstationKey(database, dest, key);
-              return null;
-            });
-
-    try (var apply = PairingTrust.hold(database)) {
-      FileMutexTest.awaitParked(Thread.ofPlatform().start(write));
-      assertFalse(Files.exists(dest), "the key is not changed under an apply that read it");
-    }
-
-    write.get();
-    assertEquals(key.line() + "\n", Files.readString(dest));
-  }
-
-  @Test
   void dryRunForSshPublicKeyReportsWithoutRequiringRootOrHostYaml() {
     var cmd = new CommandLine(new Sail());
     cmd.setErr(new PrintWriter(new StringWriter()));
@@ -605,156 +443,5 @@ class HostConfigSetCommandTest {
         cmd.execute("host", "config", "set", "ssh-public-key", "not-a-real-key", "--dry-run");
 
     assertNotEquals(0, exit, "a malformed key must be rejected");
-  }
-
-  @Test
-  void slackTokenPassedAsArgumentIsRejectedBeforeAnythingElse() {
-    var cmd = new CommandLine(new Sail());
-    cmd.setErr(new PrintWriter(new StringWriter()));
-
-    var exit = cmd.execute("host", "config", "set", "slack-token", "xoxb-leaked");
-
-    assertNotEquals(0, exit);
-    assertTrue(
-        capturedErr.toString().contains("shell history"),
-        "must explain why the token cannot be an argument");
-  }
-
-  @Test
-  void slackTokenDryRunPrintsThePlanWithoutRootOrPrompting() {
-    var cmd = new CommandLine(new Sail());
-    cmd.setErr(new PrintWriter(new StringWriter()));
-
-    var exit = cmd.execute("host", "config", "set", "slack-token", "--dry-run");
-
-    assertEquals(0, exit);
-    var output = capturedOut.toString();
-    assertTrue(output.contains("0600"), "plan must mention the owner-only token file");
-    assertTrue(output.contains("SAIL_SLACK_TOKEN_FILE"), "plan must mention the drop-in env var");
-    assertTrue(output.contains("restart"), "plan must mention the service restart");
-  }
-
-  @Test
-  void tokenFileOptionIsRejectedForOtherKeys() {
-    var cmd = new CommandLine(new Sail());
-    cmd.setErr(new PrintWriter(new StringWriter()));
-
-    var exit =
-        cmd.execute(
-            "host",
-            "config",
-            "set",
-            "server-ip",
-            "10.0.0.1",
-            "--token-file",
-            "/tmp/x",
-            "--dry-run");
-
-    assertNotEquals(0, exit);
-    assertTrue(capturedErr.toString().contains("slack-token"));
-  }
-
-  @Test
-  void slackTokenWarningFlagsNonBotPrefixesButNeverBlocks() {
-    assertEquals(null, HostConfigSetCommand.slackTokenWarning("xoxb-real-bot-token"));
-    assertNotNull(HostConfigSetCommand.slackTokenWarning("xoxp-user-token"));
-    assertTrue(HostConfigSetCommand.slackTokenWarning("garbage").contains("xoxb-"));
-  }
-
-  @Test
-  void slackTokenFromTokenFileInstallsEverythingAndReportsJsonWithoutTheToken(@TempDir Path tmp)
-      throws Exception {
-    var source = tmp.resolve("source-token");
-    Files.writeString(source, "xoxb-secret-value\n");
-    var home = tmp.resolve("home");
-    var shell = new ScriptedShellExecutor(new ShellExec.Result(0, "", ""));
-    var cmd = slackTokenCommand(shell, home);
-    injectFields(cmd, "tokenFile", source);
-    injectFields(cmd, "json", true);
-
-    cmd.applySlackToken(OperatorCommand.PLAIN);
-
-    var output = capturedOut.toString();
-    assertTrue(output.contains("updated"));
-    assertTrue(output.contains("slack-token"));
-    assertTrue(!output.contains("xoxb-secret-value"), "the token must never be printed");
-    var written = home.resolve(".sail/slack-token");
-    assertEquals("xoxb-secret-value\n", Files.readString(written));
-    assertEquals(
-        PosixFilePermissions.fromString("rw-------"), Files.getPosixFilePermissions(written));
-    assertTrue(
-        Files.readString(
-                home.resolve(".config/systemd/user/sail-api.service.d/20-slack-token.conf"))
-            .contains("SAIL_SLACK_TOKEN_FILE=" + written));
-    assertEquals(
-        List.of("systemctl --user daemon-reload", "systemctl --user restart sail-api.service"),
-        shell.invocations());
-  }
-
-  @Test
-  void slackTokenFromStdinWarnsOnUnexpectedPrefixAndRemindsAboutTheChannel(@TempDir Path tmp)
-      throws Exception {
-    var originalIn = System.in;
-    var originalConsole = ConsoleHelper.consoleSupplier;
-    try {
-      ConsoleHelper.consoleSupplier = () -> null;
-      System.setIn(new ByteArrayInputStream("xoxp-not-a-bot\n".getBytes()));
-      ConsoleHelper.resetStdin();
-      var shell = new ScriptedShellExecutor(new ShellExec.Result(0, "", ""));
-      var cmd = slackTokenCommand(shell, tmp.resolve("home"));
-
-      cmd.applySlackToken(OperatorCommand.PLAIN);
-
-      var output = capturedOut.toString();
-      assertTrue(output.contains("xoxb-"), "must warn about the unexpected token prefix");
-      assertTrue(output.contains("Invite the bot"), "must remind about the channel invite");
-      assertEquals(
-          "xoxp-not-a-bot\n", Files.readString(tmp.resolve("home").resolve(".sail/slack-token")));
-    } finally {
-      System.setIn(originalIn);
-      ConsoleHelper.consoleSupplier = originalConsole;
-      ConsoleHelper.resetStdin();
-    }
-  }
-
-  @Test
-  void slackTokenFailsLoudWhenStdinIsEmpty(@TempDir Path tmp) {
-    var originalIn = System.in;
-    var originalConsole = ConsoleHelper.consoleSupplier;
-    try {
-      ConsoleHelper.consoleSupplier = () -> null;
-      System.setIn(new ByteArrayInputStream(new byte[0]));
-      ConsoleHelper.resetStdin();
-      var cmd = slackTokenCommand(new ScriptedShellExecutor(), tmp.resolve("home"));
-
-      var ex =
-          assertThrows(
-              IllegalArgumentException.class, () -> cmd.applySlackToken(OperatorCommand.PLAIN));
-      assertTrue(ex.getMessage().contains("--token-file"));
-    } finally {
-      System.setIn(originalIn);
-      ConsoleHelper.consoleSupplier = originalConsole;
-      ConsoleHelper.resetStdin();
-    }
-  }
-
-  @Test
-  void slackTokenFailsLoudWhenTheTokenFileIsMissing(@TempDir Path tmp) {
-    var cmd = slackTokenCommand(new ScriptedShellExecutor(), tmp.resolve("home"));
-    injectFields(cmd, "tokenFile", tmp.resolve("absent"));
-
-    var ex =
-        assertThrows(
-            IllegalArgumentException.class, () -> cmd.applySlackToken(OperatorCommand.PLAIN));
-    assertTrue(ex.getMessage().contains("not found"));
-  }
-
-  private static HostConfigSetCommand slackTokenCommand(ShellExec shell, Path home) {
-    var cmd = new HostConfigSetCommand();
-    injectFields(cmd, "key", "slack-token");
-    injectFields(cmd, "shell", shell);
-    injectFields(cmd, "userHome", home);
-    injectFields(cmd, "serviceMode", SystemdServiceInstaller.Mode.USER);
-    return cmd;
   }
 }

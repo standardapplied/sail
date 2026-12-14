@@ -5,7 +5,6 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.Recorded;
@@ -125,12 +124,11 @@ final class ChatBench implements AutoCloseable {
             .onOk(
                 "incus list --format json",
                 "[" + workspace("try", "sam", samId) + ", " + workspace("tom", "tom", tomId) + "]");
-    var roles = TestAuth.roles(db, new SyncConfig("main", null, "ada", "box"));
+    var roles = TestAuth.roles(db, "ada");
     door =
         new HostLanes.Pty(
             db,
             roles,
-            null,
             new BoxInstances(incus),
             TestWorkspaces.over(incus),
             ProjectReader.ofCatalog(new ProjectStore(db)),

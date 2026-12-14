@@ -189,7 +189,7 @@ public final class MigrateCommand implements Runnable {
     try {
       var said =
           HostToken.said(
-              HostToken.ensure(new TokenStore(db), configPath), configPath, BoxIdentity.config());
+              HostToken.ensure(new TokenStore(db), configPath), configPath, BoxIdentity.handle());
       if (!jsonOutput) {
         said.ifPresent(line -> System.out.println(Ansi.AUTO.string("  @|green ✓|@ " + line)));
       }

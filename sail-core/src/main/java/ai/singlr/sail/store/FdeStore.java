@@ -226,20 +226,8 @@ public final class FdeStore {
         () -> {
           db.execute(
               "UPDATE fdes SET scope = 'granted' WHERE handle = ? AND scope <> 'granted'", handle);
-          rescoped(handle);
           return byHandle(handle).isPresent();
         });
-  }
-
-  /**
-   * Raises the change feed's floor of {@code handle}'s readers when the statement just run changed
-   * what it reads: no entry of any row says so, so a position read before it no longer tells those
-   * readers what they hold. Every other reader's position stands.
-   */
-  private void rescoped(String handle) {
-    if (db.changes() > 0) {
-      new FeedFloors(db).raiseFor(handle);
-    }
   }
 
   /**
@@ -253,7 +241,6 @@ public final class FdeStore {
               "DELETE FROM project_grants WHERE fde_id = (SELECT id FROM fdes WHERE handle = ?)",
               handle);
           db.execute("UPDATE fdes SET scope = 'all' WHERE handle = ? AND scope <> 'all'", handle);
-          rescoped(handle);
           return byHandle(handle).isPresent();
         });
   }
@@ -293,23 +280,9 @@ public final class FdeStore {
         .orElse(ProjectScope.all());
   }
 
-  /**
-   * Takes {@code project} back from every FDE granted it, raising each one's change-feed floor: the
-   * project was erased, and one created under its name later is another project, granted anew.
-   */
+  /** Takes {@code project} back from every FDE granted it. */
   public void revokeFromEveryone(String project) {
-    db.transaction(
-        () -> {
-          var granted =
-              db.query(
-                  "SELECT f.handle FROM project_grants g JOIN fdes f ON f.id = g.fde_id"
-                      + " WHERE g.project = ?",
-                  row -> row.text(0),
-                  project);
-          db.execute("DELETE FROM project_grants WHERE project = ?", project);
-          var floors = new FeedFloors(db);
-          granted.forEach(floors::raiseFor);
-        });
+    db.transaction(() -> db.execute("DELETE FROM project_grants WHERE project = ?", project));
   }
 
   /**
@@ -348,7 +321,6 @@ public final class FdeStore {
               project,
               DateTimeUtils.now(),
               handle);
-          rescoped(handle);
           return null;
         });
   }
@@ -367,7 +339,6 @@ public final class FdeStore {
               AND fde_id = (SELECT id FROM fdes WHERE handle = ?)""",
               project,
               handle);
-          rescoped(handle);
           return null;
         });
   }
@@ -616,9 +587,7 @@ public final class FdeStore {
     StreamLog.personEnded(db, fde.id());
     ChannelStore.announceLeavingEveryChannel(db, fde.id());
     db.execute("DELETE FROM api_tokens WHERE fde_id = ?", fde.id());
-    new FdeBoxes(db).release(fde.handle());
     db.execute("DELETE FROM fdes WHERE id = ?", fde.id());
-    new FeedFloors(db).raiseFor(fde.handle());
     db.afterCommit(() -> forgetLogins(fde.id()));
   }
 

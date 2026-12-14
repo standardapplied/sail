@@ -6,6 +6,7 @@
 package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.identity.Actor;
 import java.time.Instant;
 import java.util.List;
 
@@ -69,7 +70,7 @@ final class TaskLapse {
             Ids.newId().toString(),
             threadId,
             nextSeq,
-            MessageStore.SAIL_AUTHOR,
+            Actor.SYSTEM_HANDLE,
             now,
             ThreadMessages.MessageKind.NOTE,
             LAPSE_NOTE,

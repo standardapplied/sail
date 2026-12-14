@@ -50,7 +50,7 @@ final class Wording {
         ? new Refusal(
             Refusal.Kind.ADMIN_ONLY,
             "Pruning by policy or a whole project is admin-only.",
-            Remedy.of("Name the specs you own by id: ", Remedy.sail("spec prune", "<id...>"), "."))
+            "Ask an admin to do it.")
         : new Refusal(
             Refusal.Kind.ADMIN_ONLY,
             "Only an admin may " + action.act(kind) + ".",
@@ -120,11 +120,6 @@ final class Wording {
     var id = resource == null ? "<id>" : resource.id();
     var commands =
         switch (action) {
-          case APPROVE ->
-              kind == Resource.Kind.SPEC
-                  ? List.of(Remedy.sail("spec update", id, "--status", "<status>"))
-                  : List.<Remedy.Command>of();
-          case ASSIGN -> List.of(Remedy.sail("spec update", id, "--assignee", "<fde>"));
           case SHARE ->
               List.of(
                   StageSkill.shareFromContainer("<folder>", id), StageSkill.unshare("<skill>", id));

@@ -24,8 +24,8 @@ import org.junit.jupiter.api.parallel.ExecutionMode;
 import picocli.CommandLine;
 
 /**
- * CLI wiring tests for lifecycle commands: up, down, switch, project list, project destroy, snap,
- * restore, snaps, agent. Tests verify picocli registration, help output, and argument validation.
+ * CLI wiring tests for active commands: project, host, agent, fde, server. Tests verify picocli
+ * registration, help output, and argument validation.
  */
 @Execution(ExecutionMode.SAME_THREAD)
 class LifecycleCommandTest {
@@ -49,83 +49,6 @@ class LifecycleCommandTest {
   void restoreStreams() {
     System.setOut(originalOut);
     System.setErr(originalErr);
-  }
-
-  @Test
-  void upHelpShowsOptions() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("project", "start", "--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertTrue(output.contains("--dry-run"));
-    assertTrue(output.contains("--json"));
-    assertTrue(output.contains("Start a project container"));
-  }
-
-  @Test
-  void upWithNoNameShowsError() {
-    var cmd = new CommandLine(new Sail());
-    cmd.setOut(new PrintWriter(new StringWriter()));
-    cmd.setErr(new PrintWriter(new StringWriter()));
-
-    var exitCode = cmd.execute("project", "start");
-
-    assertNotEquals(0, exitCode);
-  }
-
-  @Test
-  void downHelpShowsOptions() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("project", "stop", "--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertTrue(output.contains("--dry-run"));
-    assertTrue(output.contains("--json"));
-    assertTrue(output.contains("Stop a project container"));
-  }
-
-  @Test
-  void downWithNoNameIsValid() {
-    var cmd = new CommandLine(new Sail());
-    cmd.setExecutionExceptionHandler((ex, cl, pr) -> 1);
-
-    var exitCode = cmd.execute("project", "stop");
-
-    assertTrue(exitCode == 0 || exitCode == 1, "Should not be a usage error (2)");
-  }
-
-  @Test
-  void switchHelpShowsOptions() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("project", "restart", "--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertTrue(output.contains("--dry-run"));
-    assertTrue(output.contains("--json"));
-    assertTrue(output.contains("Switch to a project"));
-  }
-
-  @Test
-  void switchWithNoNameShowsError() {
-    var cmd = new CommandLine(new Sail());
-    cmd.setOut(new PrintWriter(new StringWriter()));
-    cmd.setErr(new PrintWriter(new StringWriter()));
-
-    var exitCode = cmd.execute("project", "restart");
-
-    assertNotEquals(0, exitCode);
   }
 
   @Test
@@ -182,84 +105,7 @@ class LifecycleCommandTest {
   }
 
   @Test
-  void snapHelpShowsOptions() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("project", "snapshot", "create", "--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertTrue(output.contains("--dry-run"));
-    assertTrue(output.contains("--json"));
-    assertTrue(output.contains("Create a snapshot"));
-  }
-
-  @Test
-  void snapWithNoNameShowsError() {
-    var cmd = new CommandLine(new Sail());
-    cmd.setOut(new PrintWriter(new StringWriter()));
-    cmd.setErr(new PrintWriter(new StringWriter()));
-
-    var exitCode = cmd.execute("project", "snapshot", "create");
-
-    assertNotEquals(0, exitCode);
-  }
-
-  @Test
-  void restoreHelpShowsOptions() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("project", "snapshot", "restore", "--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertTrue(output.contains("--dry-run"));
-    assertTrue(output.contains("--json"));
-    assertTrue(output.contains("Restore"));
-  }
-
-  @Test
-  void restoreWithNoNameShowsError() {
-    var cmd = new CommandLine(new Sail());
-    cmd.setOut(new PrintWriter(new StringWriter()));
-    cmd.setErr(new PrintWriter(new StringWriter()));
-
-    var exitCode = cmd.execute("project", "snapshot", "restore");
-
-    assertNotEquals(0, exitCode);
-  }
-
-  @Test
-  void snapsHelpShowsOptions() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("project", "snapshot", "list", "--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertTrue(output.contains("--json"));
-    assertTrue(output.contains("List snapshots"));
-  }
-
-  @Test
-  void snapsWithNoNameShowsError() {
-    var cmd = new CommandLine(new Sail());
-    cmd.setOut(new PrintWriter(new StringWriter()));
-    cmd.setErr(new PrintWriter(new StringWriter()));
-
-    var exitCode = cmd.execute("project", "snapshot", "list");
-
-    assertNotEquals(0, exitCode);
-  }
-
-  @Test
-  void agentHelpShowsSubcommands() {
+  void agentHelpShowsLoginSubcommand() {
     var cmd = new CommandLine(new Sail());
     var sw = new StringWriter();
     cmd.setOut(new PrintWriter(sw));
@@ -268,59 +114,12 @@ class LifecycleCommandTest {
 
     assertEquals(0, exitCode);
     var output = sw.toString();
-    assertTrue(output.contains("launch"), "Should list 'launch' subcommand");
-    assertTrue(output.contains("status"), "Should list 'status' subcommand");
-    assertTrue(output.contains("stop"), "Should list 'stop' subcommand");
-    assertTrue(output.contains("log"), "Should list 'log' subcommand");
+    assertTrue(output.contains("login"), "Should list 'login' subcommand");
+    assertFalse(output.contains("launch"), "launch was retired");
   }
 
   @Test
-  void agentStatusHelpShowsOptions() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("agent", "status", "--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertTrue(output.contains("--json"));
-    assertTrue(output.contains("Check agent session status"));
-  }
-
-  @Test
-  void agentStopHelpShowsOptions() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("agent", "stop", "--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertTrue(output.contains("--dry-run"));
-    assertTrue(output.contains("--json"));
-    assertTrue(output.contains("Stop a running agent"));
-  }
-
-  @Test
-  void agentLogHelpShowsOptions() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("agent", "logs", "--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertTrue(output.contains("--follow"));
-    assertTrue(output.contains("--tail"));
-    assertTrue(output.contains("--json"));
-    assertTrue(output.contains("View agent session"));
-  }
-
-  @Test
-  void singHelpListsLifecycleCommands() {
+  void sailHelpListsCoreCommands() {
     var cmd = new CommandLine(new Sail());
     var sw = new StringWriter();
     cmd.setOut(new PrintWriter(sw));
@@ -331,26 +130,15 @@ class LifecycleCommandTest {
     var output = sw.toString();
     assertTrue(output.contains("host"), "Should list 'host' command");
     assertTrue(output.contains("project"), "Should list 'project' command");
-    assertTrue(output.contains("spec"), "Should list 'spec' command");
-  }
-
-  @Test
-  void singHelpListsSnapshotAndAgentCommands() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertTrue(output.contains("project"), "Should list 'project' command");
-    assertTrue(output.contains("spec"), "Should list 'spec' command");
     assertTrue(output.contains("agent"), "Should list 'agent' command");
+    assertTrue(output.contains("fde"), "Should list 'fde' command");
+    assertTrue(output.contains("server"), "Should list 'server' command");
+    assertFalse(output.lines().anyMatch(line -> line.strip().startsWith("spec ")));
+    assertFalse(output.lines().anyMatch(line -> line.strip().startsWith("events ")));
   }
 
   @Test
-  void projectHelpListsNewSubcommands() {
+  void projectHelpListsActiveSubcommands() {
     var cmd = new CommandLine(new Sail());
     var sw = new StringWriter();
     cmd.setOut(new PrintWriter(sw));
@@ -363,6 +151,8 @@ class LifecycleCommandTest {
     assertTrue(output.contains("list"), "Should list 'list' subcommand");
     assertTrue(output.contains("destroy"), "Should list 'destroy' subcommand");
     assertTrue(output.contains("config"), "Should list 'config' subcommand");
+    assertTrue(output.contains("template"), "Should list 'template' subcommand");
+    assertTrue(output.contains("workspace"), "Should list 'workspace' subcommand");
   }
 
   @Test
@@ -387,32 +177,6 @@ class LifecycleCommandTest {
     cmd.setErr(new PrintWriter(new StringWriter()));
 
     var exitCode = cmd.execute("project", "config", "show");
-
-    assertNotEquals(0, exitCode);
-  }
-
-  @Test
-  void projectInstallAgentHelpShowsOptions() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("project", "install-agent", "--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertTrue(output.contains("--json"));
-    assertTrue(output.contains("--dry-run"));
-    assertTrue(output.contains("claude-code, codex"));
-  }
-
-  @Test
-  void projectInstallAgentWithNoArgsShowsError() {
-    var cmd = new CommandLine(new Sail());
-    cmd.setOut(new PrintWriter(new StringWriter()));
-    cmd.setErr(new PrintWriter(new StringWriter()));
-
-    var exitCode = cmd.execute("project", "install-agent");
 
     assertNotEquals(0, exitCode);
   }
@@ -449,58 +213,6 @@ class LifecycleCommandTest {
   }
 
   @Test
-  void psHelpShowsOptions() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("project", "containers", "--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertTrue(output.contains("--json"));
-    assertTrue(output.contains("Show Podman container status"));
-  }
-
-  @Test
-  void psWithNoNameShowsError() {
-    var cmd = new CommandLine(new Sail());
-    cmd.setOut(new PrintWriter(new StringWriter()));
-    cmd.setErr(new PrintWriter(new StringWriter()));
-
-    var exitCode = cmd.execute("project", "containers");
-
-    assertNotEquals(0, exitCode);
-  }
-
-  @Test
-  void logsHelpShowsOptions() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("project", "logs", "--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertTrue(output.contains("--follow"));
-    assertTrue(output.contains("--json"));
-    assertTrue(output.contains("--tail"));
-    assertTrue(output.contains("Tail logs"));
-  }
-
-  @Test
-  void logsWithNoNameShowsError() {
-    var cmd = new CommandLine(new Sail());
-    cmd.setOut(new PrintWriter(new StringWriter()));
-    cmd.setErr(new PrintWriter(new StringWriter()));
-
-    var exitCode = cmd.execute("project", "logs");
-
-    assertNotEquals(0, exitCode);
-  }
-
-  @Test
   void hostInitHelpShowsJsonOption() {
     var cmd = new CommandLine(new Sail());
     var sw = new StringWriter();
@@ -515,85 +227,6 @@ class LifecycleCommandTest {
   }
 
   @Test
-  void execHelpShowsDescription() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("project", "exec", "--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertTrue(output.contains("Run a command inside a project container"));
-    assertTrue(output.contains("--dry-run"));
-    assertTrue(output.contains("--json"));
-  }
-
-  @Test
-  void execMissingArgsFails() {
-    var cmd = new CommandLine(new Sail());
-    cmd.setOut(new PrintWriter(new StringWriter()));
-    cmd.setErr(new PrintWriter(new StringWriter()));
-
-    var exitCode = cmd.execute("project", "exec");
-
-    assertNotEquals(0, exitCode);
-  }
-
-  @Test
-  void singHelpListsPsLogsAndExecCommands() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertTrue(output.contains("project"), "Should list 'project' command");
-    assertTrue(output.contains("agent"), "Should list 'agent' command");
-    assertTrue(output.contains("events"), "Should list 'events' command");
-  }
-
-  @Test
-  void connectHelpShowsDescription() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("project", "connect", "--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertTrue(output.contains("SSH config snippet"));
-  }
-
-  @Test
-  void connectMissingArgsFails() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setErr(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("project", "connect");
-
-    assertNotEquals(0, exitCode);
-  }
-
-  @Test
-  void agentHelpListsReviewSubcommand() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("agent", "--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertFalse(output.contains("  context "), "the context command is gone");
-    assertTrue(output.contains("review"), "Should list 'review' subcommand");
-  }
-
-  @Test
   void projectConfigHelpDoesNotShowRegenContext() {
     var cmd = new CommandLine(new Sail());
     var sw = new StringWriter();
@@ -604,45 +237,5 @@ class LifecycleCommandTest {
     assertEquals(0, exitCode);
     var output = sw.toString();
     assertFalse(output.contains("--regen-context"), "Should not show removed --regen-context flag");
-  }
-
-  @Test
-  void projectHelpListsCoreSubcommands() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("project", "--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertTrue(output.contains("create"), "Should list 'create' subcommand");
-    assertTrue(output.contains("apply"), "Should list 'apply' subcommand");
-  }
-
-  @Test
-  void projectApplyHelpShowsDescription() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setOut(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("project", "apply", "--help");
-
-    assertEquals(0, exitCode);
-    var output = sw.toString();
-    assertTrue(output.contains("Make a project's container match its definition"));
-    assertTrue(output.contains("--dry-run"));
-    assertTrue(output.contains("--json"));
-  }
-
-  @Test
-  void projectApplyMissingArgsFails() {
-    var cmd = new CommandLine(new Sail());
-    var sw = new StringWriter();
-    cmd.setErr(new PrintWriter(sw));
-
-    var exitCode = cmd.execute("project", "apply");
-
-    assertNotEquals(0, exitCode);
   }
 }

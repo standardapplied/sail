@@ -89,7 +89,7 @@ public final class ProjectConfigSetCommand implements Runnable {
                 + written.key()
                 + " section of "
                 + name
-                + ". Bring its container to it with: "
-                + operator.sail("project apply " + name)));
+                + ". Rebuild its template with: "
+                + operator.sail("project template build " + name)));
   }
 }

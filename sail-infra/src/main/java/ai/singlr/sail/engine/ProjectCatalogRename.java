@@ -9,7 +9,6 @@ import ai.singlr.sail.api.HostCatalog;
 import ai.singlr.sail.config.ProjectDefinitionJson;
 import ai.singlr.sail.store.FileStore;
 import ai.singlr.sail.store.ProjectStore;
-import ai.singlr.sail.store.SpecStore;
 import ai.singlr.sail.store.Sqlite;
 
 public final class ProjectCatalogRename {
@@ -35,7 +34,6 @@ public final class ProjectCatalogRename {
             throw new ProjectStore.NameTaken(to);
           }
           projects.rename(from, to, existing.definition().withName(to));
-          new SpecStore(db).reproject(from, to);
           new FileStore(db).reproject(from, to);
           return new HostCatalog.Renamed(from, to, existing.document());
         });
@@ -49,7 +47,6 @@ public final class ProjectCatalogRename {
                   renamed.to(),
                   renamed.from(),
                   ProjectDefinitionJson.read(renamed.previousDefinition()));
-          new SpecStore(db).reproject(renamed.to(), renamed.from());
           new FileStore(db).reproject(renamed.to(), renamed.from());
         });
   }

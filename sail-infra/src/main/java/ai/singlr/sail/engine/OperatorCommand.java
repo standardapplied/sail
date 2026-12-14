@@ -36,8 +36,6 @@ public record OperatorCommand(boolean sudo, boolean rootLogin) {
           "host ssh-identity",
           "host status",
           "host config set",
-          "host sync",
-          "project apply",
           "project destroy",
           "project rename",
           "project resources set",
@@ -45,7 +43,6 @@ public record OperatorCommand(boolean sudo, boolean rootLogin) {
           "project template discard",
           "project template edit",
           "project template save",
-          "project workspace create",
           "project workspace delete");
 
   /** Root logged in directly: every command runs as typed. */

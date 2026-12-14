@@ -7,15 +7,12 @@ package ai.singlr.sail.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.FieldsRefused;
-import ai.singlr.sail.engine.KnownHosts;
-import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -358,78 +355,45 @@ class ProjectDefinitionTest {
   }
 
   @Test
-  void agentGuardrailsNullWhenNotConfigured() throws Exception {
+  void retiredKeysAreAcceptedAndIgnoredWithOneStderrLine() {
     var yaml =
         """
-        name: test
+        name: legacy-app
         agent:
           type: claude-code
-        """;
-    var config = ProjectDefinition.fromMap(YamlUtil.parseMap(yaml));
-
-    assertNull(config.agent().guardrails());
-  }
-
-  /**
-   * A definition whose webhook is not public, by its address, its scheme or where its name
-   * resolves, is refused as it is read: the rule runs on the path every stored definition takes.
-   */
-  @Test
-  void aWebhookThatIsNotPublicIsRefusedWhereADefinitionIsRead() {
-    for (var url :
-        List.of(
-            "http://169.254.169.254/latest/meta-data/",
-            "http://10.0.0.1/hook",
-            "file:///etc/passwd",
-            "https://" + KnownHosts.REBOUND + "/hook")) {
-      var yaml =
-          """
-          name: test
-          agent:
-            type: claude-code
-            notifications:
-              url: "%s"
-          """
-              .formatted(url);
-
-      assertThrows(
-          IllegalArgumentException.class,
-          () -> ProjectDefinition.fromMap(YamlUtil.parseMap(yaml)),
-          url);
-    }
-  }
-
-  @Test
-  void notificationsParsedFromYaml() throws Exception {
-    var yaml =
-        """
-        name: test
-        agent:
-          type: claude-code
+          guardrails:
+            max_duration: 4h
           notifications:
-            url: "https://ntfy.sh/singlr-test"
-            events:
-              - guardrail_triggered
-              - agent_session_stopped
+            url: https://ntfy.sh/test
+          member:
+            agent: codex
+          budget:
+            tokens: 1000
+        pipeline:
+          max_iterations: 3
         """;
-    var config = ProjectDefinition.fromMap(YamlUtil.parseMap(yaml));
+    var captured = new java.io.ByteArrayOutputStream();
+    var saved = System.err;
+    ProjectDefinition parsed;
+    try {
+      System.setErr(
+          new java.io.PrintStream(captured, true, java.nio.charset.StandardCharsets.UTF_8));
+      parsed = ProjectDefinition.fromMap(YamlUtil.parseMap(yaml));
+    } finally {
+      System.setErr(saved);
+    }
 
-    assertNotNull(config.agent().notifications());
-    assertEquals("https://ntfy.sh/singlr-test", config.agent().notifications().url());
-    assertEquals(2, config.agent().notifications().events().size());
-  }
-
-  @Test
-  void notificationsNullWhenNotConfigured() throws Exception {
-    var yaml =
-        """
-        name: test
-        agent:
-          type: claude-code
-        """;
-    var config = ProjectDefinition.fromMap(YamlUtil.parseMap(yaml));
-
-    assertNull(config.agent().notifications());
+    assertEquals("legacy-app", parsed.name());
+    assertEquals("claude-code", parsed.agent().type());
+    assertFalse(parsed.toMap().containsKey("pipeline"));
+    var err = captured.toString(java.nio.charset.StandardCharsets.UTF_8).strip();
+    assertEquals(1, err.lines().count(), err);
+    assertTrue(err.contains("legacy-app"), err);
+    assertTrue(err.contains("pipeline"), err);
+    assertTrue(err.contains("agent.guardrails"), err);
+    assertTrue(err.contains("agent.notifications"), err);
+    assertTrue(err.contains("agent.member"), err);
+    assertTrue(err.contains("agent.budget"), err);
   }
 
   @Test
@@ -503,262 +467,6 @@ class ProjectDefinitionTest {
 
     assertEquals("acme", env.get("POSTGRES_DB"));
     assertEquals("dev", env.get("POSTGRES_USER"));
-  }
-
-  /** Scenario 14's budget: both limits optional, a bad value refused naming its key. */
-  @Test
-  void anAgentBudgetSetsTokensAndDollarsEachOptionallyAndRefusesABadValueNamingItsKey() {
-    var both =
-        ProjectDefinition.fromMap(
-            YamlUtil.parseMap(
-                "name: test\nagent:\n  type: claude-code\n  budget:\n    tokens: 2000000\n"
-                    + "    usd: 12.5\n"));
-    var dollars =
-        ProjectDefinition.fromMap(
-            YamlUtil.parseMap("name: test\nagent:\n  type: codex\n  budget:\n    usd: 5\n"));
-
-    assertEquals(new ProjectDefinition.Budget(2_000_000L, 12.5), both.agent().budget());
-    assertEquals(new ProjectDefinition.Budget(null, 5.0), dollars.agent().budget());
-    assertEquals(both.agent().budget(), ProjectDefinition.fromMap(both.toMap()).agent().budget());
-    assertNull(
-        ProjectDefinition.fromMap(YamlUtil.parseMap("name: t\nagent:\n  type: codex\n"))
-            .agent()
-            .budget());
-    for (var bad :
-        Map.of(
-                "tokens: -1",
-                "agent.budget.tokens must be a whole number of tokens above 0, such as 2000000.",
-                "tokens: 1.5",
-                "agent.budget.tokens must be a whole number of tokens above 0, such as 2000000.",
-                "usd: 0",
-                "agent.budget.usd must be a number of dollars above 0, such as 5 or 12.50.",
-                "usd: five",
-                "agent.budget.usd must be a number of dollars above 0, such as 5 or 12.50.",
-                "minutes: 3",
-                "agent.budget.minutes is not a key of agent.budget. Its keys are: tokens, usd.")
-            .entrySet()) {
-      var yaml = "name: t\nagent:\n  type: codex\n  budget:\n    " + bad.getKey() + "\n";
-      assertEquals(
-          bad.getValue(),
-          assertThrows(
-                  IllegalArgumentException.class,
-                  () -> ProjectDefinition.fromMap(YamlUtil.parseMap(yaml)))
-              .getMessage(),
-          bad.getKey());
-    }
-  }
-
-  @Test
-  void toMapPreservesGuardrails() throws Exception {
-    var yaml =
-        """
-        name: test
-        agent:
-          type: claude-code
-          guardrails:
-            max_duration: 4h
-            action: snapshot-and-stop
-        """;
-    var original = ProjectDefinition.fromMap(YamlUtil.parseMap(yaml));
-    var map = original.toMap();
-    var roundTripped = ProjectDefinition.fromMap(map);
-
-    assertEquals("4h", roundTripped.agent().guardrails().maxDuration());
-    assertEquals("snapshot-and-stop", roundTripped.agent().guardrails().action());
-  }
-
-  @Test
-  void eachLaneReadsItsOwnGuardrailsAndItsOwnDefaults() {
-    var bare = definition(Map.of("type", "claude-code"), null);
-    var configured =
-        definition(
-            Map.of("type", "claude-code", "guardrails", Map.of("max_duration", "6h")),
-            Map.of("guardrails", Map.of("max_duration", "90m", "max_idle", "30m")));
-
-    for (var lane : Lane.values()) {
-      var review = lane == Lane.REVIEW;
-      assertEquals(
-          review ? Guardrails.reviewDefaults() : Guardrails.defaults(),
-          bare.guardrailsFor(lane),
-          lane + " with no block");
-      assertEquals(
-          review ? new Guardrails("90m", "30m", "stop") : new Guardrails("6h", null, "stop"),
-          configured.guardrailsFor(lane),
-          lane + " with both blocks");
-    }
-    assertEquals(Guardrails.defaults(), bare.guardrailsFor(null), "an unknown lane is a build's");
-  }
-
-  /** A definition named acme with {@code agent} and {@code pipeline} as its sections. */
-  private static ProjectDefinition definition(
-      Map<String, Object> agent, Map<String, Object> pipeline) {
-    var map = new LinkedHashMap<String, Object>();
-    map.put("name", "acme");
-    map.put("agent", agent);
-    if (pipeline != null) {
-      map.put("pipeline", pipeline);
-    }
-    return ProjectDefinition.fromMap(map);
-  }
-
-  @Test
-  void aRunsLifetimeIsItsLanesLimitAndABuildNothingBoundsHasNone() {
-    var bare = definition(Map.of("type", "claude-code"), null);
-    var configured =
-        definition(
-            Map.of("type", "claude-code", "guardrails", Map.of("max_duration", "6h")),
-            Map.of("guardrails", Map.of("max_duration", "90m")));
-    var unlimited =
-        definition(
-            Map.of("type", "claude-code", "guardrails", Map.of("max_idle", "30m")),
-            Map.of("guardrails", Map.of("max_idle", "30m")));
-
-    for (var lane : Lane.values()) {
-      var review = lane == Lane.REVIEW;
-      assertEquals(
-          review ? Duration.ofMinutes(45) : null, bare.lifetimeFor(lane), lane + " with no block");
-      assertEquals(
-          review ? Duration.ofMinutes(90) : Duration.ofHours(6),
-          configured.lifetimeFor(lane),
-          lane + " with both blocks");
-      assertNull(unlimited.lifetimeFor(lane), lane + " under a block that names no time limit");
-    }
-    assertNull(bare.lifetimeFor(null), "an unknown lane is a build's");
-  }
-
-  @Test
-  void anInvalidReviewLaneGuardrailIsRefusedNamingTheField() {
-    var refused =
-        assertThrows(
-            IllegalArgumentException.class,
-            () ->
-                definition(
-                    Map.of("type", "claude-code"),
-                    Map.of("guardrails", Map.of("max_duration", "1 hour"))));
-
-    assertTrue(
-        refused.getMessage().startsWith("Invalid `pipeline.guardrails.max_duration`: "),
-        refused.getMessage());
-    assertTrue(refused.getMessage().contains("4h, 90m, 30s"), refused.getMessage());
-    assertEquals(
-        "Invalid `agent.guardrails.max_duration`: write it as text such as 45m, 4h or 90s.",
-        assertThrows(
-                IllegalArgumentException.class,
-                () ->
-                    definition(
-                        Map.of("type", "claude-code", "guardrails", Map.of("max_duration", 90)),
-                        null))
-            .getMessage());
-  }
-
-  @Test
-  void aReviewLaneGuardrailsValueThatIsNoBlockIsRefusedRatherThanReadAsTheDefaults() {
-    var refused =
-        assertThrows(
-            IllegalArgumentException.class,
-            () -> definition(Map.of("type", "claude-code"), Map.of("guardrails", "90m")));
-
-    assertTrue(
-        refused.getMessage().startsWith("Invalid `pipeline.guardrails`: "), refused.getMessage());
-    assertTrue(refused.getMessage().contains("\"max_duration\": \"45m\""), refused.getMessage());
-  }
-
-  @Test
-  void aBuildLaneGuardrailsValueThatIsNoBlockIsRefusedNamingTheBlock() {
-    var refused =
-        assertThrows(
-            IllegalArgumentException.class,
-            () -> definition(Map.of("type", "claude-code", "guardrails", "4h"), null));
-
-    assertTrue(
-        refused.getMessage().startsWith("Invalid `agent.guardrails`: "), refused.getMessage());
-  }
-
-  @Test
-  void anActionSailDoesNotKnowIsRefusedNamingItsBlockAndTheOnesItDoes() {
-    var refused =
-        assertThrows(
-            IllegalArgumentException.class,
-            () ->
-                definition(
-                    Map.of("type", "claude-code"), Map.of("guardrails", Map.of("action", "halt"))));
-
-    assertTrue(
-        refused.getMessage().startsWith("Invalid `pipeline.guardrails.action`: "),
-        refused.getMessage());
-    assertTrue(
-        refused.getMessage().contains("stop, snapshot-and-stop, notify"), refused.getMessage());
-  }
-
-  @Test
-  void theReviewPipelineIsASectionOfItsOwnThatSurvivesARoundTripAndAnInstallListChange() {
-    var config =
-        definition(
-            Map.of("type", "claude-code"),
-            Map.of(
-                "guardrails",
-                Map.of("max_duration", "90m"),
-                "stages",
-                List.of(
-                    Map.of(
-                        "name",
-                        "security",
-                        "agent",
-                        "codex",
-                        "brief",
-                        "Judge the security surface.",
-                        "gate",
-                        "no_critical_or_high"),
-                    Map.of("name", "sign-off", "type", "human"))));
-
-    @SuppressWarnings("unchecked")
-    var pipeline = (Map<String, Object>) config.toMap().get("pipeline");
-    var reparsed = ProjectDefinition.fromMap(config.toMap());
-
-    assertEquals(Map.of("max_duration", "90m", "action", "stop"), pipeline.get("guardrails"));
-    assertFalse(config.agent().toMap().containsKey("review_pipeline"));
-    assertEquals(
-        config.pipeline(),
-        reparsed.pipeline(),
-        "the section a pipeline writes parses back to the same pipeline, stages included");
-  }
-
-  @Test
-  void aBriefIsTextOnAnAgentStageWithinThePromptBudget() {
-    var agent = "name: acme\nagent:\n  type: claude-code\npipeline:\n  stages:\n";
-
-    assertEquals(
-        "pipeline.stages[sign-off].brief is set on a human stage; a person follows no"
-            + " brief, so remove it.",
-        refusal(agent + "    - name: sign-off\n      type: human\n      brief: Look.\n"));
-    assertEquals(
-        "pipeline.stages[review].brief is 32001 code points; the limit is 32000.",
-        refusal(agent + "    - name: review\n      brief: " + "x".repeat(32_001) + "\n"));
-    assertEquals(
-        "pipeline.stages[review].brief is blank; write it or remove it.",
-        refusal(agent + "    - name: review\n      brief: '  '\n"));
-    assertEquals(
-        "pipeline.stages[review].brief must be text.",
-        refusal(agent + "    - name: review\n      brief: [a]\n"));
-    assertEquals(
-        "pipeline.stages[review].gate is 'never'; it is one of no_critical, no_critical_or_high,"
-            + " all_clear.",
-        refusal(agent + "    - name: review\n      gate: never\n"));
-    assertEquals(
-        "pipeline.stages[].skill is not a key of pipeline.stages[]. Its keys are: name, type,"
-            + " agent, gate, brief.",
-        refusal(agent + "    - name: review\n      skill: x\n"));
-    var stage =
-        ProjectDefinition.fromMap(
-                YamlUtil.parseMap(agent + "    - name: review\n      brief: Judge.\n"))
-            .pipeline()
-            .stages()
-            .getFirst();
-    assertEquals("Judge.", stage.brief());
-    assertEquals(
-        stage,
-        ReviewPipelineConfig.StageConfig.fromMap(stage.toMap()),
-        "a stage with a brief writes it and reads it back");
   }
 
   private static String refusal(String yaml) {
@@ -864,52 +572,6 @@ class ProjectDefinitionTest {
   }
 
   @Test
-  void theProjectsMemberDefaultsToItsAgentWithFullAccess() {
-    var config =
-        ProjectDefinition.fromMap(YamlUtil.parseMap("name: acme\nagent:\n  type: claude-code\n"));
-
-    assertNull(config.agent().member());
-    assertEquals(
-        new ProjectDefinition.Member("claude-code", null, "full"), config.agent().projectMember());
-    assertFalse(config.agent().toMap().containsKey("member"), "init writes no member key");
-  }
-
-  @Test
-  void aDeclaredMemberIsReadAndRoundTrips() {
-    var yaml =
-        "name: acme\nagent:\n  type: claude-code\n  install: [claude-code, codex]\n"
-            + "  member:\n    agent: codex\n    model: gpt-5-codex\n    mode: read_only\n";
-
-    var config = ProjectDefinition.fromMap(YamlUtil.parseMap(yaml));
-
-    assertEquals(
-        new ProjectDefinition.Member("codex", "gpt-5-codex", "read_only"),
-        config.agent().projectMember());
-    assertEquals(List.of("claude-code", "codex"), config.agent().installs());
-    assertEquals(config, ProjectDefinition.fromMap(config.toMap()), "member round-trips");
-  }
-
-  @Test
-  void aMemberTheProjectDoesNotInstallIsRefusedNamingTheField() {
-    var yaml = "name: acme\nagent:\n  type: claude-code\n  member:\n    agent: codex\n";
-
-    assertEquals(
-        "agent.member.agent 'codex' is not a harness the project installs (claude-code). Add"
-            + " it to agent.install, or name one of those.",
-        refusal(yaml));
-  }
-
-  @Test
-  void anImplicitMemberTheProjectDoesNotInstallIsRefusedNamingTheField() {
-    var yaml = "name: acme\nagent:\n  type: claude-code\n  install: [codex]\n";
-
-    assertEquals(
-        "agent.member.agent 'claude-code' is not a harness the project installs (codex). Add"
-            + " it to agent.install, or name one of those.",
-        refusal(yaml));
-  }
-
-  @Test
   void anAgentSectionLeavingOutItsFlagsMeansWhatProjectCreateWrites() {
     var agent =
         ProjectDefinition.fromMap(YamlUtil.parseMap("name: acme\nagent:\n  type: claude-code\n"))
@@ -942,55 +604,14 @@ class ProjectDefinitionTest {
   void aDefinitionNamingAutoSnapshotIsRefusedLikeAnyKeyAgentDoesNotHave() {
     assertEquals(
         "agent.auto_snapshot is not a key of agent. Its keys are: type, auto_branch,"
-            + " branch_prefix, install, config, guardrails, notifications, member, budget.",
+            + " branch_prefix, install, config.",
         refusal("name: acme\nagent:\n  type: claude-code\n  auto_snapshot: true\n"));
   }
 
   @Test
-  void aDefinitionNamingNoAgentHasNoMember() {
-    var config =
-        ProjectDefinition.fromMap(YamlUtil.parseMap("name: acme\nagent:\n  auto_branch: true\n"));
-
-    assertNull(config.agent().projectMember());
-  }
-
-  @Test
-  void aMemberBlockWithNoAgentToFallBackOnIsRefused() {
-    var yaml = "name: acme\nagent:\n  member:\n    model: gpt-5-codex\n";
-
-    assertEquals(
-        "agent.member.agent is unset and agent.type names no agent. Set one of them.",
-        refusal(yaml));
-  }
-
-  @Test
-  void aMemberWithAnUnknownModeOrAnUnsafeModelIsRefused() {
-    var base = "name: acme\nagent:\n  type: claude-code\n  member:\n";
-
-    assertEquals(
-        "agent.member.mode: Engagement mode must be 'full' or 'read_only', got 'admin'.",
-        refusal(base + "    mode: admin\n"));
-    assertEquals(
-        "agent.member.model 'opus; rm -rf /' is not a model id. Use one without spaces or shell"
-            + " syntax.",
-        refusal(base + "    model: 'opus; rm -rf /'\n"));
-  }
-
-  @Test
-  void aBlankMemberFallsBackToEveryDefault() {
-    var config =
-        ProjectDefinition.fromMap(
-            YamlUtil.parseMap(
-                "name: acme\nagent:\n  type: codex\n  member:\n    agent: ''\n    model: ''\n"));
-
-    assertEquals(
-        new ProjectDefinition.Member("codex", null, "full"), config.agent().projectMember());
-  }
-
-  @Test
   void installsFallBackToTheAgentType() {
-    var none = new ProjectDefinition.Agent(null, false, null, null, null, null, null);
-    var empty = new ProjectDefinition.Agent("codex", false, null, List.of(), null, null, null);
+    var none = new ProjectDefinition.Agent(null, false, null, null, null);
+    var empty = new ProjectDefinition.Agent("codex", false, null, List.of(), null);
 
     assertEquals(List.of(), none.installs());
     assertEquals(List.of("codex"), empty.installs());
@@ -1108,15 +729,15 @@ class ProjectDefinitionTest {
   void aDefinitionHoldsItsNameAndItsSectionsAndNothingElse() {
     assertEquals(
         "git is not a key of a project definition. Its keys are: name, description, image,"
-            + " resources, runtimes, repos, services, processes, packages, agent, pipeline.",
+            + " resources, runtimes, repos, services, processes, packages, agent.",
         refusal("name: acme\ngit:\n  name: Ada\n"));
     assertEquals(
         "ssh is not a key of a project definition. Its keys are: name, description, image,"
-            + " resources, runtimes, repos, services, processes, packages, agent, pipeline.",
+            + " resources, runtimes, repos, services, processes, packages, agent.",
         refusal("name: acme\nssh:\n  user: dev\n"));
     assertEquals(
         "agent.review_pipeline is not a key of agent. Its keys are: type, auto_branch,"
-            + " branch_prefix, install, config, guardrails, notifications, member, budget.",
+            + " branch_prefix, install, config.",
         refusal("name: acme\nagent:\n  type: claude-code\n  review_pipeline: {}\n"));
     assertEquals(
         "resources.cpus is not a key of resources. Its keys are: cpu, memory, disk.",
@@ -1148,9 +769,6 @@ class ProjectDefinitionTest {
     assertEquals(
         "runtimes.node must be a version such as 24.",
         refusal("name: acme\nruntimes:\n  node: [24]\n"));
-    assertEquals(
-        "pipeline.max_iterations must be 1 or more.",
-        refusal("name: acme\npipeline:\n  max_iterations: 0\n"));
   }
 
   @Test
@@ -1217,7 +835,7 @@ class ProjectDefinitionTest {
     }
     assertEquals(
         "'git' is not a section of a project definition. The sections are: description, image,"
-            + " resources, runtimes, repos, services, processes, packages, agent, pipeline.",
+            + " resources, runtimes, repos, services, processes, packages, agent.",
         assertThrows(IllegalArgumentException.class, () -> ProjectDefinition.Section.of("git"))
             .getMessage());
   }

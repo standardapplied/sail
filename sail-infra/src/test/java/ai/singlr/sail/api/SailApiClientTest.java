@@ -47,75 +47,37 @@ class SailApiClientTest {
   }
 
   @Test
-  void getSpecBoard() throws IOException {
-    var result = client.get("/v1/specs/board");
-    assertNotNull(result.get("pending"));
+  void getProjects() throws IOException {
+    var result = client.get("/v1/projects");
+    assertNotNull(result.get("projects"));
   }
 
   @Test
-  void postCreateSpec() throws IOException {
+  void postCreateProject() throws IOException {
     var body = new LinkedHashMap<String, Object>();
-    body.put("id", "test-spec");
-    body.put("title", "Test Spec");
-    body.put("status", "draft");
-    var result = client.post("/v1/specs", body);
-    assertNotNull(result.get("spec"));
+    body.put("name", "acme");
+    var result = client.post("/v1/projects", body);
+    assertNotNull(result.get("definition"));
   }
 
   @Test
-  void putUpdateSpec() throws IOException {
+  void putProjectSection() throws IOException {
     var body = new LinkedHashMap<String, Object>();
-    body.put("title", "Updated Title");
-    var result = client.put("/v1/specs/test-spec", body);
-    assertNotNull(result.get("spec"));
+    body.put("value", "ubuntu:24.04");
+    var result = client.put("/v1/projects/acme/definition/image", body);
+    assertNotNull(result.get("definition"));
   }
 
   @Test
-  void deleteSpec() throws IOException {
-    var result = client.delete("/v1/specs/test-spec");
-    assertEquals(true, result.get("deleted"));
-  }
-
-  @Test
-  void aNoSyncClientCarriesTheOptOutToTheOperationsSeam() throws Exception {
-    var probe = new NoSyncProbe();
-    var home = Files.createDirectories(tempDir.resolve("nosync"));
-    try (var noSyncFixture = ApiTestServer.start(home, probe);
-        var noSyncClient =
-            new SailApiClient(
-                "http://127.0.0.1:" + noSyncFixture.port(), noSyncFixture.token(), true)) {
-      noSyncClient.get("/v1/specs");
-      assertTrue(probe.sawNoSync);
-    }
-  }
-
-  @Test
-  void aDefaultClientDoesNotOptOutOfSync() throws Exception {
-    var probe = new NoSyncProbe();
-    var home = Files.createDirectories(tempDir.resolve("default-sync"));
-    try (var probeFixture = ApiTestServer.start(home, probe);
-        var defaultClient =
-            new SailApiClient("http://127.0.0.1:" + probeFixture.port(), probeFixture.token())) {
-      defaultClient.get("/v1/specs");
-      assertEquals(false, probe.sawNoSync);
-    }
-  }
-
-  private static final class NoSyncProbe extends TestOperations {
-    private volatile boolean sawNoSync;
-
-    @Override
-    public Result<GlobalSpecsListResponse> globalSpecs(
-        ai.singlr.sail.store.SpecStore.SpecFilter filter) {
-      sawNoSync = SyncControl.noSync();
-      return Result.success(new GlobalSpecsListResponse(java.util.List.of(), 0));
-    }
+  void deleteWorkspace() throws IOException {
+    var result = client.delete("/v1/projects/acme/workspaces/try");
+    assertEquals("deleted", result.get("change"));
   }
 
   @Test
   void invalidTokenThrowsIOException() {
     try (var badClient = new SailApiClient("http://127.0.0.1:" + fixture.port(), "wrong-token")) {
-      assertThrows(IOException.class, () -> badClient.get("/v1/specs/board"));
+      assertThrows(IOException.class, () -> badClient.get("/v1/projects"));
     }
   }
 
@@ -126,15 +88,6 @@ class SailApiClientTest {
       var result = slashClient.get("/v1/health");
       assertEquals("ok", result.get("status"));
     }
-  }
-
-  @Test
-  void putSpecContent() throws IOException {
-    var body = new LinkedHashMap<String, Object>();
-    body.put("body", "# Spec content");
-    body.put("plan", "## Plan");
-    var result = client.put("/v1/specs/test-spec/content", body);
-    assertEquals("# Spec content", result.get("body"));
   }
 
   @Test
@@ -160,8 +113,8 @@ class SailApiClientTest {
     var ops =
         new TestOperations() {
           @Override
-          public Result<GlobalSpecDetailResponse> globalSpec(String specId) {
-            return Result.failure(ErrorCode.SPEC_NOT_FOUND, "Not found.");
+          public Result<ProjectResponse> project(String name) {
+            return Result.failure(ErrorCode.NOT_FOUND, "Not found.");
           }
         };
     var subDir = Files.createDirectories(tempDir.resolve("not-found"));
@@ -169,8 +122,19 @@ class SailApiClientTest {
         var testClient =
             new SailApiClient(
                 "http://127.0.0.1:" + noErrorFixture.port(), noErrorFixture.token())) {
-      var ex = assertThrows(IOException.class, () -> testClient.get("/v1/specs/missing"));
+      var ex = assertThrows(IOException.class, () -> testClient.get("/v1/projects/missing"));
       assertTrue(ex.getMessage().contains("Not found"));
+    }
+  }
+
+  @Test
+  void interruptedRequestThrowsIoExceptionAndPreservesInterruptFlag() {
+    Thread.currentThread().interrupt();
+    try {
+      assertThrows(IOException.class, () -> client.get("/v1/health"));
+      assertTrue(Thread.currentThread().isInterrupted());
+    } finally {
+      Thread.interrupted();
     }
   }
 

@@ -12,10 +12,7 @@ import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.store.AuthSessionStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.ProjectStore;
-import ai.singlr.sail.store.ReviewStore;
-import ai.singlr.sail.store.RunStore;
 import ai.singlr.sail.store.SchemaManager;
-import ai.singlr.sail.store.SpecStore;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.TokenStore;
 import java.net.URI;
@@ -69,17 +66,10 @@ class ScopedRosterApiTest {
         new SailOperations(
             new ScriptedShellExecutor(),
             ProjectReader.ofCatalog(new ProjectStore(db)),
-            null,
-            new SpecStore(db),
-            new ReviewStore(db),
-            new RunStore(db),
             new ProjectStore(db),
-            null,
             fdes,
             SessionYield.NONE);
-    server =
-        new SailApiServer(
-            "127.0.0.1", 0, operations, TestAuth.sessions(db), new EventBus(), null, null, null);
+    server = new SailApiServer("127.0.0.1", 0, operations, TestAuth.sessions(db), null, null);
     server.start();
   }
 

@@ -10,8 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.access.AccessRefused;
 import ai.singlr.sail.access.Refusal;
-import ai.singlr.sail.authority.WriteRefused;
 import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.config.ProjectDefinitionJson;
@@ -64,7 +64,7 @@ class ProjectDefinitionOperationsTest {
     assertEquals("acme", read.name());
     assertEquals(Map.of("name", "acme", "image", "ubuntu/24.04"), read.toMap().get("definition"));
     assertEquals(ProjectStore.tagOf("\"ubuntu/24.04\""), read.tags().get("image"));
-    assertEquals(ProjectStore.tagOf(null), read.tags().get("pipeline"));
+    assertEquals(ProjectStore.tagOf(null), read.tags().get("description"));
     assertEquals("sail", read.updatedBy());
   }
 
@@ -226,7 +226,7 @@ class ProjectDefinitionOperationsTest {
 
     var refused =
         assertThrows(
-            WriteRefused.class,
+            AccessRefused.class,
             () -> Acting.by(scoped, () -> operations.create(Map.of("name", "gamma"))));
 
     assertEquals(Refusal.Kind.OUT_OF_SCOPE, refused.refusal().kind());
@@ -248,7 +248,7 @@ class ProjectDefinitionOperationsTest {
 
     var refused =
         assertThrows(
-            WriteRefused.class,
+            AccessRefused.class,
             () -> Acting.by(viewer, () -> operations.writeSection("acme", "repos", repos, null)));
 
     assertEquals(Refusal.Kind.READ_ONLY, refused.refusal().kind());
@@ -272,7 +272,7 @@ class ProjectDefinitionOperationsTest {
   void aSectionThereIsNoneOfOrAValueThatIsNoneIsRefused() {
     assertEquals(
         "'git' is not a section of a project definition. The sections are: description, image,"
-            + " resources, runtimes, repos, services, processes, packages, agent, pipeline.",
+            + " resources, runtimes, repos, services, processes, packages, agent.",
         assertThrows(
                 IllegalArgumentException.class,
                 () -> operations.writeSection("acme", "git", Map.of(), null))

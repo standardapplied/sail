@@ -49,7 +49,22 @@ class ProjectProvisionerTest {
 
   /** No token for {@code config}'s repos, checked as an apply checks them, none asking. */
   private static CheckedTokens none(ProjectDefinition config) {
-    return ProjectApplierTest.tokens(config.repos(), Map.of());
+    return tokens(config.repos(), Map.of());
+  }
+
+  private static CheckedTokens tokens(
+      List<ProjectDefinition.Repo> repos, Map<String, String> stored) {
+    var stub = new ProjectDefinition("stub", null, null, null, null, null, repos, null, null, null);
+    return CheckedTokens.of(stub, Optional.of("eng"), stored, url -> false, Map.of());
+  }
+
+  private static void assertGhLoggedIn(ScriptedShellExecutor shell, String host, String token) {
+    assertTrue(
+        shell.invocations().stream().anyMatch(c -> c.contains("gh auth login") && c.contains(host)),
+        "Should log gh in for " + host);
+    assertTrue(
+        shell.invocations().stream().noneMatch(c -> c.contains(token)),
+        "Token must not appear in argv");
   }
 
   @TempDir Path tempDir;
@@ -67,8 +82,7 @@ class ProjectProvisionerTest {
             "postgres",
             new ProjectDefinition.Service("postgres:16", List.of(5432), Map.of(), null, null)),
         Map.of("app", new ProjectDefinition.Process("java -jar app.jar", ".", null, Map.of())),
-        new ProjectDefinition.Agent("claude-code", true, "sail/", null, Map.of(), null, null),
-        null);
+        new ProjectDefinition.Agent("claude-code", true, "sail/", null, Map.of()));
   }
 
   private static final LocalIdentity.GitIdentity GIT =
@@ -88,7 +102,6 @@ class ProjectProvisionerTest {
         null,
         null,
         null,
-        null,
         null);
   }
 
@@ -101,7 +114,6 @@ class ProjectProvisionerTest {
         config.image(),
         null,
         runtimes,
-        null,
         null,
         null,
         null,
@@ -625,8 +637,7 @@ class ProjectProvisionerTest {
             List.of(new ProjectDefinition.Repo("https://github.com/acme/app.git", "app", null)),
             fullConfig().services(),
             fullConfig().processes(),
-            fullConfig().agent(),
-            null);
+            fullConfig().agent());
     var shell =
         allSuccessShell()
             .onFail("test -d /home/dev/workspace/app", "")
@@ -816,7 +827,6 @@ class ProjectProvisionerTest {
             null,
             null,
             null,
-            null,
             null);
     var pushes =
         new PushRecordingShell(
@@ -972,8 +982,7 @@ class ProjectProvisionerTest {
 
     assertTrue(sweep.get(), "the sweep re-pointed the mount");
     assertDoesNotThrow(() -> apply.get());
-    assertEquals(
-        List.of("remove simple", "add simple", "set simple", "set simple"), incus.writes());
+    assertEquals(List.of("sshd simple", "set simple", "set simple"), incus.writes());
   }
 
   @Test
@@ -1130,8 +1139,7 @@ class ProjectProvisionerTest {
 
     var cmds = shell.invocations();
     var userCreated = firstIndexMatching(cmds, c -> c.contains("useradd"));
-    var machinery =
-        firstIndexMatching(cmds, c -> c.contains(IncusDeviceManager.EVENT_SOCKET_DEVICE));
+    var machinery = firstIndexMatching(cmds, c -> c.contains(ContainerSailSetup.STAMP_PATH));
     assertTrue(userCreated >= 0, "the dev user is created");
     assertTrue(machinery >= 0, "the sail machinery is installed");
     assertTrue(
@@ -1185,7 +1193,6 @@ class ProjectProvisionerTest {
             new ProjectDefinition.Resources(4, "12GB", "150GB"),
             "ubuntu/22.04",
             List.of("postgresql-client-16"),
-            null,
             null,
             null,
             null,
@@ -1602,7 +1609,7 @@ class ProjectProvisionerTest {
         "User 'dev' in simple has uid 1001, but sail runs every agent, shell and hook as uid 1000."
             + " The image 'ubuntu/24.04' has another user at uid 1000; use an image without one"
             + " (ubuntu/24.04 has only 'ubuntu', which sail removes), then run 'sail project"
-            + " destroy simple' and 'sail project apply simple'.";
+            + " destroy simple' and 'sail project template build simple'.";
     assertEquals(expected, failure.getMessage());
     var persisted = YamlUtil.parseFile(stateFile);
     assertEquals("PACKAGES_INSTALLED", persisted.get("completed_phase"));
@@ -1688,7 +1695,6 @@ class ProjectProvisionerTest {
             null,
             null,
             null,
-            null,
             null);
     var script =
         new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
@@ -1720,7 +1726,6 @@ class ProjectProvisionerTest {
             "Acme Health",
             new ProjectDefinition.Resources(4, "12GB", "150GB"),
             "ubuntu/24.04",
-            null,
             null,
             null,
             null,
@@ -1922,7 +1927,6 @@ class ProjectProvisionerTest {
         List.of(new ProjectDefinition.Repo("https://github.com/acme/api.git", "api", null)),
         null,
         null,
-        null,
         null);
   }
 
@@ -1935,7 +1939,7 @@ class ProjectProvisionerTest {
     provisioner.provision(
         configWithRepo(),
         hostYaml(),
-        ProjectApplierTest.tokens(configWithRepo().repos(), Map.of("github.com", "ghp_test123")),
+        tokens(configWithRepo().repos(), Map.of("github.com", "ghp_test123")),
         GIT,
         null);
 
@@ -1962,7 +1966,7 @@ class ProjectProvisionerTest {
     assertTrue(
         cmds.stream().anyMatch(c -> c.contains("git config --global credential.helper store")),
         "Should configure credential helper store");
-    ProjectApplierTest.assertGhLoggedIn(shell, "github.com", "ghp_test123");
+    assertGhLoggedIn(shell, "github.com", "ghp_test123");
   }
 
   /** Shell setup that succeeds through step 10 (no runtimes) for configs that name none. */
@@ -1996,8 +2000,7 @@ class ProjectProvisionerTest {
                 provisioner.provision(
                     configWithRepo(),
                     hostYaml(),
-                    ProjectApplierTest.tokens(
-                        configWithRepo().repos(), Map.of("github.com", "ghp_bad")),
+                    tokens(configWithRepo().repos(), Map.of("github.com", "ghp_bad")),
                     GIT,
                     null));
 
@@ -2097,7 +2100,6 @@ class ProjectProvisionerTest {
         null,
         null,
         repos,
-        null,
         null,
         null,
         null);
@@ -2718,7 +2720,6 @@ class ProjectProvisionerTest {
             null,
             services,
             null,
-            null,
             null);
     var shell =
         new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
@@ -2851,8 +2852,7 @@ class ProjectProvisionerTest {
                 new ProjectDefinition.Service("postgres:16", List.of(5432), Map.of(), null, null)),
             null,
             new ProjectDefinition.Agent(
-                "claude-code", true, "sail/", List.of("claude-code"), Map.of(), null, null),
-            null);
+                "claude-code", true, "sail/", List.of("claude-code"), Map.of()));
     var shell =
         new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
             .onFail("incus info acme-health", "not found")
@@ -2903,8 +2903,7 @@ class ProjectProvisionerTest {
                 new ProjectDefinition.Service("postgres:16", List.of(5432), Map.of(), null, null)),
             null,
             new ProjectDefinition.Agent(
-                "claude-code", true, "sail/", List.of("claude-code"), Map.of(), null, null),
-            null);
+                "claude-code", true, "sail/", List.of("claude-code"), Map.of()));
     var shell =
         new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
             .onFail("incus info acme-health", "not found")
@@ -2952,10 +2951,7 @@ class ProjectProvisionerTest {
                 true,
                 "sail/",
                 List.of("claude-code", "codex", "antigravity"),
-                Map.of(),
-                null,
-                null),
-            null);
+                Map.of()));
     var shell =
         new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
             .onFail("incus info acme-health", "not found")
@@ -3101,8 +3097,7 @@ class ProjectProvisionerTest {
                 new ProjectDefinition.Service("postgres:16", List.of(5432), Map.of(), null, null)),
             null,
             new ProjectDefinition.Agent(
-                "claude-code", true, "sail/", List.of("claude-code"), Map.of(), null, null),
-            null);
+                "claude-code", true, "sail/", List.of("claude-code"), Map.of()));
     var shell =
         new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
             .onFail("incus info acme-health", "not found")
@@ -3129,14 +3124,6 @@ class ProjectProvisionerTest {
     provisioner.provision(config, hostYaml(), none(config), GIT, null);
 
     var cmds = shell.invocations();
-    assertTrue(
-        cmds.stream()
-            .anyMatch(
-                c ->
-                    c.contains("file push")
-                        && c.contains("/home/dev/.claude/.sail-stage-build-spec-board.")
-                        && c.endsWith("/SKILL.md")),
-        "sail's spec-board skill is installed for the project's harness on provision");
     assertFalse(
         cmds.stream()
             .anyMatch(
@@ -3147,7 +3134,7 @@ class ProjectProvisionerTest {
                             || c.contains("/workspace/"))),
         "sail writes no context file, in the home or the workspace, on provision");
     assertTrue(
-        steps.stream().anyMatch(s -> s.startsWith("done:16/") && s.contains("spec-board")),
+        steps.stream().anyMatch(s -> s.startsWith("done:16/") || s.startsWith("skipped:16/")),
         steps.toString());
   }
 
@@ -3215,7 +3202,6 @@ class ProjectProvisionerTest {
             List.of(new ProjectDefinition.Repo("https://github.com/acme/app.git", "app", null)),
             null,
             null,
-            null,
             null);
     var shell =
         minimalSuccessShell()
@@ -3224,8 +3210,7 @@ class ProjectProvisionerTest {
             .onceOnOk("mktemp /tmp/sail-runtime.XXXXXX", "/tmp/sail-runtime.bun001\n")
             .onOk("mktemp /tmp/sail-runtime", "/tmp/sail-runtime.deno02\n")
             .onFail("test -d /home/dev/workspace/app", "no dir");
-    var tokens =
-        ProjectApplierTest.tokens(config.repos(), Map.of("github.com", "ghp_runtimeOrderToken"));
+    var tokens = tokens(config.repos(), Map.of("github.com", "ghp_runtimeOrderToken"));
     var steps = new ArrayList<String>();
     var provisioner =
         new ProjectProvisioner(

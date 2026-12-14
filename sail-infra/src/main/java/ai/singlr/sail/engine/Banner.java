@@ -11,8 +11,6 @@ import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.HostYaml;
 import ai.singlr.sail.config.ProjectDefinition;
-import ai.singlr.sail.config.Spec;
-import ai.singlr.sail.config.SpecStatus;
 import ai.singlr.sail.identity.ProjectScope;
 import ai.singlr.sail.store.FdeSshKeyStore;
 import ai.singlr.sail.store.FdeStore;
@@ -481,7 +479,10 @@ public final class Banner {
     printLine(out, ansi, "    @|faint     IdentityFile " + identityFile + "|@");
     out.println();
     printLine(out, ansi, "    @|bold \u2192 SSH:|@     ssh " + alias);
-    printLine(out, ansi, "    @|bold \u2192 Shell:|@   " + operator.sail("project shell " + name));
+    printLine(
+        out,
+        ansi,
+        "    @|bold \u2192 Template:|@ " + operator.sail("project template build " + name));
   }
 
   /**
@@ -511,12 +512,13 @@ public final class Banner {
     out.println();
   }
 
-  /** Prints the connect and shell hints after a container starts. */
+  /** Prints the template hint after a project is created. */
   public static void printConnect(
       String name, OperatorCommand operator, PrintStream out, Ansi ansi) {
     printLine(
-        out, ansi, "    @|bold \u2192 Connect:|@ " + operator.sail("project connect " + name));
-    printLine(out, ansi, "    @|bold \u2192 Shell:|@   " + operator.sail("project shell " + name));
+        out,
+        ansi,
+        "    @|bold \u2192 Template:|@ " + operator.sail("project template build " + name));
   }
 
   /**
@@ -696,33 +698,6 @@ public final class Banner {
   /** Prints a success line for container destruction. */
   public static void printProjectDestroyed(String name, PrintStream out, Ansi ansi) {
     printLine(out, ansi, "  @|bold,green \u2713 Project " + name + " destroyed.|@");
-  }
-
-  /** Prints a bordered snapshot list table. */
-  public static void printSnapshotTable(
-      String containerName,
-      List<SnapshotManager.SnapshotInfo> snapshots,
-      PrintStream out,
-      Ansi ansi) {
-    var table =
-        new TableFormatter(" Snapshots: " + containerName + " ", List.of("LABEL", "CREATED AT"));
-    for (var s : snapshots) {
-      table.addRow(s.name(), formatTimestamp(s.createdAt()));
-    }
-    table.render(out, ansi);
-  }
-
-  /** Prints a success line for snapshot creation. */
-  public static void printSnapshotCreated(
-      String containerName, String label, PrintStream out, Ansi ansi) {
-    printLine(out, ansi, "  @|bold,green \u2713 Snapshot created:|@ " + label);
-  }
-
-  /** Prints a success line for snapshot restore. */
-  public static void printSnapshotRestored(
-      String containerName, String label, PrintStream out, Ansi ansi) {
-    printLine(
-        out, ansi, "  @|bold,green \u2713 Restored|@ " + containerName + " to snapshot: " + label);
   }
 
   private static final String ADVISORY = "Disk limits on a dir pool are advisory";
@@ -947,257 +922,8 @@ public final class Banner {
         out,
         ansi,
         "    @|faint Use '"
-            + operator.sail("project stop <project>")
-            + "' to stop projects and free resources.|@");
-  }
-
-  /** Prints agent session status with optional git activity and task progress. */
-  public static void printAgentStatus(
-      String name,
-      String selector,
-      AgentSession.SessionInfo info,
-      int commitCount,
-      long lastCommitMinutesAgo,
-      Map<String, Integer> taskCounts,
-      OperatorCommand operator,
-      PrintStream out,
-      Ansi ansi) {
-    var statusStr = info.running() ? "Running" : "Stopped";
-    var statusStyle = info.running() ? "green" : "faint";
-    printLine(
-        out,
-        ansi,
-        "  @|bold Agent session for " + name + ":|@ @|" + statusStyle + " " + statusStr + "|@");
-    printLine(out, ansi, "    @|bold PID:|@        " + info.pid());
-    if (!info.task().isBlank()) {
-      printLine(out, ansi, "    @|bold Task:|@       " + prettifyTask(info.task()));
-    }
-    if (!info.startedAt().isBlank()) {
-      printLine(out, ansi, "    @|bold Started:|@    " + formatTimestamp(info.startedAt()));
-      var elapsed = formatElapsed(info.startedAt(), DateTimeUtils.now());
-      if (!elapsed.isEmpty()) {
-        printLine(out, ansi, "    @|bold Elapsed:|@    " + elapsed);
-      }
-    }
-    if (!info.branch().isBlank()) {
-      printLine(out, ansi, "    @|bold Branch:|@     " + info.branch());
-    }
-    if (commitCount > 0) {
-      printLine(out, ansi, "    @|bold Commits:|@    " + commitCount + " since launch");
-    }
-    if (taskCounts != null) {
-      var total = taskCounts.values().stream().mapToInt(Integer::intValue).sum();
-      var done = taskCounts.getOrDefault("done", 0);
-      var inProgress = taskCounts.getOrDefault("in_progress", 0);
-      var pending = taskCounts.getOrDefault("pending", 0);
-      printLine(
-          out,
-          ansi,
-          "    @|bold Tasks:|@      "
-              + done
-              + "/"
-              + total
-              + " done, "
-              + inProgress
-              + " in_progress, "
-              + pending
-              + " pending");
-    }
-    printLine(out, ansi, "    @|bold Log:|@        " + info.logPath());
-    if (info.running()) {
-      printLine(
-          out,
-          ansi,
-          "    @|faint Tail output: "
-              + operator.sail("agent log " + name + selector + " --follow")
-              + "|@");
-    }
-  }
-
-  /** Prints a bordered table showing agent status across all projects. */
-  public static void printAgentStatusTable(List<String[]> rows, PrintStream out, Ansi ansi) {
-    var table =
-        new TableFormatter(
-            " Agent Status ", List.of("PROJECT", "STATUS", "ELAPSED", "COMMITS", "DETAIL"));
-    for (var row : rows) {
-      table.addRow(row);
-    }
-    table.render(out, ansi);
-  }
-
-  /** Prints a work branch cut, or reused, in {@code repoPath}, as a dispatch and a run say it. */
-  public static void printBranchReady(
-      String branch, String repoPath, boolean reused, PrintStream out, Ansi ansi) {
-    var verb = reused ? "Reusing branch:" : "Creating branch:";
-    printLine(out, ansi, "  @|bold " + verb + "|@ " + branch + " in " + repoPath);
-    printLine(out, ansi, "  @|green \u2713|@ Branch " + branch + " in " + repoPath);
-    out.println();
-  }
-
-  /** Prints that no repo of the project could take {@code branch}. */
-  public static void printBranchUnavailable(String branch, PrintStream out, Ansi ansi) {
-    printLine(out, ansi, "  @|faint Branch:|@ " + branch + " (create manually in repo)");
-    out.println();
-  }
-
-  /**
-   * Prints confirmation after a background agent launch. {@code target} is the project and the
-   * selector of the run ({@code acme --spec auth}), so the printed log and stop commands reach it
-   * however many runs are live.
-   */
-  public static void printAgentLaunched(
-      String target,
-      String task,
-      String branch,
-      OperatorCommand operator,
-      PrintStream out,
-      Ansi ansi) {
-    printLine(out, ansi, "  @|green \u2713|@ Agent launched in background");
-    if (task != null) {
-      printLine(out, ansi, "    @|bold Task:|@    " + prettifyTask(task));
-    }
-    if (Strings.isNotBlank(branch)) {
-      printLine(out, ansi, "    @|bold Branch:|@  " + branch);
-    }
-    printLine(
-        out, ansi, "    @|bold Log:|@     " + operator.sail("agent log " + target + " --follow"));
-    printLine(out, ansi, "    @|bold Stop:|@    " + operator.sail("agent stop " + target));
-  }
-
-  /** Prints a list of other running projects (informational). */
-  public static void printAlsoRunning(
-      List<ContainerManager.ContainerInfo> others, PrintStream out, Ansi ansi) {
-    if (others.isEmpty()) {
-      return;
-    }
-    out.println();
-    printLine(out, ansi, "  @|faint Also running:|@");
-    for (var c : others) {
-      var ip = c.state() instanceof ContainerState.Running r && r.ipv4() != null ? r.ipv4() : "";
-      var res = "";
-      if (c.limits() != null) {
-        var cpu = c.limits().cpu() != null ? c.limits().cpu() + " CPU" : "";
-        var mem = c.limits().memory() != null ? c.limits().memory() : "";
-        res = !cpu.isEmpty() && !mem.isEmpty() ? " (" + cpu + ", " + mem + ")" : "";
-      }
-      printLine(out, ansi, "    @|faint \u2022 " + c.name() + " " + ip + res + "|@");
-    }
-  }
-
-  /** Prints a comprehensive morning-after agent report. */
-  public static void printAgentReport(
-      String name,
-      String selector,
-      AgentReporter.Report report,
-      OperatorCommand operator,
-      PrintStream out,
-      Ansi ansi) {
-    out.println();
-    printLine(out, ansi, "  @|bold Agent Report \u2014 " + name + "|@");
-    printLine(out, ansi, "  @|faint " + "\u2500".repeat(Math.max(20, 16 + name.length())) + "|@");
-    out.println();
-
-    var statusStyle =
-        switch (report.sessionStatus()) {
-          case "Running", "Completed" -> "green";
-          case "Killed by guardrail" -> "yellow";
-          case "Rolled back" -> "red";
-          default -> "faint";
-        };
-    printLine(
-        out, ansi, "  @|bold Session:|@    @|" + statusStyle + " " + report.sessionStatus() + "|@");
-    if (report.duration() != null) {
-      printLine(out, ansi, "  @|bold Duration:|@   " + report.duration());
-    }
-    if (report.branch() != null && !report.branch().isBlank()) {
-      printLine(out, ansi, "  @|bold Branch:|@     " + report.branch());
-    }
-    out.println();
-
-    if (!report.specs().isEmpty()) {
-      printLine(out, ansi, "  @|bold Specs:|@");
-      for (var spec : report.specs()) {
-        var icon =
-            switch (spec.status()) {
-              case DONE -> "@|green \u2713|@";
-              case IN_PROGRESS -> "@|yellow \u25cb|@";
-              case REVIEW -> "@|cyan \u25cb|@";
-              case AWAITING_MERGE -> "@|magenta \u25cb|@";
-              case CANCELLED -> "@|red \u2717|@";
-              default -> "@|faint \u25cb|@";
-            };
-        var idPad = String.format("%-16s", spec.id());
-        printLine(out, ansi, "    " + icon + " " + idPad + spec.title());
-        if (!spec.dependsOn().isEmpty() && spec.status() == SpecStatus.PENDING) {
-          var doneIds =
-              report.specs().stream()
-                  .filter(s -> s.status() == SpecStatus.DONE)
-                  .map(Spec::id)
-                  .collect(Collectors.toSet());
-          var blocked = spec.dependsOn().stream().filter(d -> !doneIds.contains(d)).toList();
-          if (!blocked.isEmpty()) {
-            printLine(
-                out,
-                ansi,
-                "    @|faint "
-                    + " ".repeat(18)
-                    + "(blocked by: "
-                    + String.join(", ", blocked)
-                    + ")|@");
-          }
-        }
-      }
-      out.println();
-    }
-
-    printLine(out, ansi, "  @|bold Git Activity:|@");
-    if (report.commitCount() > 0) {
-      var commitStr = "    " + report.commitCount() + " commits since launch";
-      if (report.lastCommitMinutesAgo() >= 0) {
-        commitStr += ", last commit " + report.lastCommitMinutesAgo() + "m ago";
-      }
-      printLine(out, ansi, commitStr);
-    } else {
-      printLine(out, ansi, "    @|faint No commits found.|@");
-    }
-    out.println();
-
-    if (report.guardrailTriggered()) {
-      printLine(
-          out, ansi, "  @|bold,yellow Guardrails:|@  Triggered (" + report.guardrailReason() + ")");
-      printLine(out, ansi, "    @|faint Action: " + report.guardrailAction() + "|@");
-    } else {
-      printLine(out, ansi, "  @|bold Guardrails:|@  @|green Not triggered|@");
-    }
-
-    if (report.rolledBack()) {
-      printLine(
-          out, ansi, "  @|bold,red Rollback:|@   Snapshot restored: " + report.rollbackSnapshot());
-    }
-    out.println();
-
-    printLine(out, ansi, "  @|bold Next Steps:|@");
-    printLine(
-        out,
-        ansi,
-        "    "
-            + operator.sail("agent log " + name + selector + " --tail 50")
-            + "    @|faint # see agent output|@");
-    var remaining =
-        report.specs().stream()
-            .filter(s -> s.status() == SpecStatus.PENDING || s.status() == SpecStatus.IN_PROGRESS)
-            .count();
-    if (remaining > 0) {
-      printLine(
-          out,
-          ansi,
-          "    "
-              + operator.sail("spec dispatch --project " + name)
-              + "   @|faint # continue "
-              + remaining
-              + " remaining specs|@");
-    }
-    out.println();
+            + operator.sail("project workspace stop <project> <workspace>")
+            + "' to stop workspaces and free resources.|@");
   }
 
   /**

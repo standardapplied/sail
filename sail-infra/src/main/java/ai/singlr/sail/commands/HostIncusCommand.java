@@ -5,17 +5,14 @@
 
 package ai.singlr.sail.commands;
 
-import ai.singlr.sail.api.OperationsFactory;
 import ai.singlr.sail.engine.Apt;
 import ai.singlr.sail.engine.HostPackages;
-import ai.singlr.sail.engine.NodeIdentity;
 import ai.singlr.sail.engine.OperatorCommand;
 import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.ShellExecutor;
 import ai.singlr.sail.engine.Spinner;
 import ai.singlr.sail.pty.PtyMessage;
-import ai.singlr.sail.store.RunStore;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
@@ -80,7 +77,7 @@ public final class HostIncusCommand implements Runnable {
             }
             upgrade(
                 new ShellExecutor(false),
-                live(SailPaths.ptySocketPath(), SailPaths.controlPlaneDb()),
+                live(SailPaths.ptySocketPath()),
                 yes,
                 dryRun,
                 OperatorCommand.here(),
@@ -88,22 +85,8 @@ public final class HostIncusCommand implements Runnable {
           });
     }
 
-    /**
-     * The live work on this box, read once a move is due: the pty host's sessions and the runs in
-     * {@code database}, none where the box has no database yet, as before its first {@code host
-     * init} finishes, which is when a mirror's refusal sends the operator here.
-     */
-    static Supplier<LiveWork> live(Path ptySocket, Path database) {
-      return () -> LiveWork.of(ptySocket, liveRuns(database), SESSIONS_DEADLINE);
-    }
-
-    private static List<RunStore.RunRow> liveRuns(Path database) {
-      if (!Files.exists(database)) {
-        return List.of();
-      }
-      try (var operations = OperationsFactory.open(database)) {
-        return operations.dispatching().liveRuns(NodeIdentity.handle());
-      }
+    static Supplier<LiveWork> live(Path ptySocket) {
+      return () -> LiveWork.of(ptySocket, SESSIONS_DEADLINE);
     }
   }
 
@@ -171,21 +154,13 @@ public final class HostIncusCommand implements Runnable {
     var notDone = "Incus not upgraded";
     var question = "Upgrade Incus " + move + "? incusd restarts and ends ";
     if (work.sessionsUnread() != null) {
-      ConsoleHelper.confirmDestructive(
-          question + "every terminal session and " + count(work.runs().size(), "agent run") + ".",
-          notDone,
-          "--yes");
+      ConsoleHelper.confirmDestructive(question + "every terminal session.", notDone, "--yes");
     } else if (work.isEmpty()) {
       ConsoleHelper.proceed(
-          "Upgrade Incus " + move + "? No session or agent run is live to end.", notDone, "--yes");
+          "Upgrade Incus " + move + "? No session is live to end.", notDone, "--yes");
     } else {
       ConsoleHelper.confirmDestructive(
-          question
-              + "the "
-              + count(work.sessions().size(), "session")
-              + " and "
-              + count(work.runs().size(), "agent run")
-              + " above.",
+          question + "the " + count(work.sessions().size(), "session") + " above.",
           notDone,
           "--yes");
     }
@@ -195,28 +170,16 @@ public final class HostIncusCommand implements Runnable {
     return n + " " + noun + (n == 1 ? "" : "s");
   }
 
-  /**
-   * The work on this box an incusd restart ends: the pty host's live sessions, or why they could
-   * not be listed, and the agent runs this box executes that have not finished.
-   */
-  record LiveWork(
-      List<PtyMessage.SessionInfo> sessions, String sessionsUnread, List<RunStore.RunRow> runs) {
+  record LiveWork(List<PtyMessage.SessionInfo> sessions, String sessionsUnread) {
 
-    /**
-     * Every live session the pty host at {@code ptySocket} answers its dispatch credential with,
-     * whoever opened it, and {@code runs}. A host that has not answered within {@code deadline}
-     * reads as one whose sessions could not be listed.
-     */
-    static LiveWork of(Path ptySocket, List<RunStore.RunRow> runs, Duration deadline) {
-      var listing = new FutureTask<>(() -> listed(ptySocket, runs));
+    static LiveWork of(Path ptySocket, Duration deadline) {
+      var listing = new FutureTask<>(() -> listed(ptySocket));
       Thread.ofVirtual().start(listing);
       try {
         return listing.get(deadline.toMillis(), TimeUnit.MILLISECONDS);
       } catch (TimeoutException e) {
         return new LiveWork(
-            List.of(),
-            "the session host did not answer within " + deadline.toSeconds() + "s",
-            runs);
+            List.of(), "the session host did not answer within " + deadline.toSeconds() + "s");
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
         throw new IllegalStateException("Interrupted while listing terminal sessions", e);
@@ -227,25 +190,21 @@ public final class HostIncusCommand implements Runnable {
       }
     }
 
-    /**
-     * The sessions the pty host at {@code ptySocket} lists; none on a box with no socket there,
-     * whose session host was never installed or started, so no session can be live.
-     */
-    private static LiveWork listed(Path ptySocket, List<RunStore.RunRow> runs) {
+    private static LiveWork listed(Path ptySocket) {
       if (!Files.exists(ptySocket)) {
-        return new LiveWork(List.of(), null, runs);
+        return new LiveWork(List.of(), null);
       }
       try (var client =
           SessionClient.connect(ptySocket, PtyHostYield.dispatchCredential(ptySocket))) {
         var sessions = client.list().stream().filter(PtyMessage.SessionInfo::live).toList();
-        return new LiveWork(sessions, null, runs);
+        return new LiveWork(sessions, null);
       } catch (IOException e) {
-        return new LiveWork(List.of(), CliCommand.describe(e), runs);
+        return new LiveWork(List.of(), CliCommand.describe(e));
       }
     }
 
     boolean isEmpty() {
-      return sessions.isEmpty() && runs.isEmpty();
+      return sessions.isEmpty();
     }
 
     void print(PrintStream out) {
@@ -261,17 +220,6 @@ public final class HostIncusCommand implements Runnable {
       for (var session : sessions) {
         out.println(
             "    session    " + session.name() + "  " + String.join(" ", session.command()));
-      }
-      for (var run : runs) {
-        out.println(
-            "    agent run  "
-                + run.id()
-                + "  "
-                + run.project()
-                + (run.conversationId() == null ? "" : " " + run.conversationId())
-                + " ("
-                + run.role()
-                + ")");
       }
     }
   }

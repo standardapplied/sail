@@ -107,11 +107,9 @@ class ProjectDestroyCommandTest {
   }
 
   @Test
-  void purgeConfirmWarnsItErasesEverythingOnEveryBox() {
+  void purgeConfirmWarnsItErasesCatalogAndSharedFiles() {
     var prompt = ProjectDestroyCommand.confirmPrompt("acme", true, List.of());
-    assertTrue(prompt.contains("erase it everywhere"));
-    assertTrue(prompt.contains("specs, rooms, runs, files and history"));
-    assertTrue(prompt.contains("every box"));
+    assertTrue(prompt.contains("erase its catalog entry and shared files"));
     assertTrue(prompt.contains("cannot be undone"));
   }
 

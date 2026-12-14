@@ -12,10 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.config.ProjectDefinition;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.engine.ShellExec;
-import ai.singlr.sail.engine.SyncOperations;
 import ai.singlr.sail.engine.TemplateBuildService;
 import ai.singlr.sail.engine.TemplateEdit;
 import ai.singlr.sail.identity.Actor;
@@ -23,7 +21,6 @@ import ai.singlr.sail.identity.Role;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
-import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -47,7 +44,6 @@ class EnvironmentBoxTest {
           "app",
           null,
           new ProjectDefinition.Resources(2, "4GB", "30GB"),
-          null,
           null,
           null,
           null,
@@ -131,17 +127,6 @@ class EnvironmentBoxTest {
   }
 
   private SailOperations operations(Sqlite db, ScriptedShellExecutor incus) {
-    return OperationsFactory.create(db, incus, null, SyncScheduler.disabled(), SessionYield.NONE)
-        .useControlPlane(
-            db,
-            dir,
-            new SyncOperations(
-                db,
-                "main",
-                dir,
-                SyncConfig::unset,
-                target -> {
-                  throw new IOException("main unavailable");
-                }));
+    return OperationsFactory.create(db, incus, SessionYield.NONE).useControlPlane(db, dir);
   }
 }

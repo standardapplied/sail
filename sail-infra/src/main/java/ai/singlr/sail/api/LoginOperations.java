@@ -11,20 +11,14 @@ import ai.singlr.sail.access.Decision;
 import ai.singlr.sail.access.Resources;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.common.Strings;
-import ai.singlr.sail.engine.HostInfo;
 import ai.singlr.sail.harness.Harness;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.LoginStore;
-import ai.singlr.sail.store.RunStore;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.NoSuchElementException;
-import java.util.Objects;
-import java.util.function.Consumer;
 import java.util.function.Supplier;
-import java.util.stream.Stream;
 
 /**
  * The doors to a person's harness logins (Keep logins): store or replace one, make one the default,
@@ -46,8 +40,6 @@ public final class LoginOperations {
   static final String SESSIONS_KEEP = "Sessions already running keep their key.";
 
   private final FdeStore fdes;
-  private final RunStore runs;
-  private final Consumer<Event> events;
 
   /** Answers each workspace a token change did not reach ({@code Workspaces#refresh}). */
   @FunctionalInterface
@@ -57,10 +49,8 @@ public final class LoginOperations {
 
   private final Reach reach;
 
-  LoginOperations(FdeStore fdes, RunStore runs, Consumer<Event> events, Reach reach) {
+  LoginOperations(FdeStore fdes, Reach reach) {
     this.fdes = fdes;
-    this.runs = runs;
-    this.events = events;
     this.reach = reach;
   }
 
@@ -82,20 +72,16 @@ public final class LoginOperations {
     }
     if (LoginStore.GIT.equals(harness)) {
       var row = stored(() -> logins().storeGit(person.id(), name, value));
-      announce(STORED, person, row);
       return new LoginResponse(view(person, row), unreached(person));
     }
     var named = named(name);
     var known = harness(harness);
-    var still = liveOn(person, known, named);
     var replacing =
         logins().list(person.id()).stream()
             .anyMatch(
                 stored -> stored.harness().equals(known.yamlName()) && stored.name().equals(named));
     var row = stored(() -> logins().store(person.id(), known, named, kind, value));
-    announce(STORED, person, row);
-    return new LoginResponse(
-        view(person, row), replacing ? Objects.requireNonNullElse(still, SESSIONS_KEEP) : still);
+    return new LoginResponse(view(person, row), replacing ? SESSIONS_KEEP : null);
   }
 
   /** Makes the caller's login {@code name} of {@code harness} the default for launches after it. */
@@ -108,7 +94,6 @@ public final class LoginOperations {
     }
     var known = harness(harness);
     var row = found(() -> logins().use(person.id(), known, name));
-    announce(DEFAULT, person, row);
     return new LoginResponse(view(person, row), SESSIONS_KEEP);
   }
 
@@ -135,10 +120,7 @@ public final class LoginOperations {
               + "; nothing was removed.");
     }
     var row = removed.get();
-    announce(REMOVED, person, row);
-    return new LoginResponse(
-        view(person, row),
-        Objects.requireNonNullElse(liveOn(person, known, row.name()), SESSIONS_KEEP));
+    return new LoginResponse(view(person, row), SESSIONS_KEEP);
   }
 
   private String unreached(FdeStore.Fde person) {
@@ -169,7 +151,6 @@ public final class LoginOperations {
               + person.handle()
               + "; nothing was removed.");
     }
-    announce(REMOVED, person, removed.get());
     return new LoginResponse(view(person, removed.get()), unreached(person));
   }
 
@@ -277,51 +258,6 @@ public final class LoginOperations {
     } catch (NoSuchElementException absent) {
       throw new ApiException(ErrorCode.NOT_FOUND, absent.getMessage());
     }
-  }
-
-  /**
-   * What is said once when a login live runs started with is replaced or removed: they finish on
-   * it, since their processes hold it; null when none did.
-   */
-  private String liveOn(FdeStore.Fde person, Harness harness, String name) {
-    if (runs == null) {
-      return null;
-    }
-    var live =
-        Stream.concat(runs.running().stream(), runs.stopping().stream())
-            .filter(run -> person.handle().equals(run.owner()))
-            .filter(run -> harness.yamlName().equals(run.agent()))
-            .filter(run -> run.login() != null && name.equals(run.login().name()))
-            .count();
-    if (live == 0) {
-      return null;
-    }
-    return live
-        + (live == 1 ? " live run finishes" : " live runs finish")
-        + " on the old `"
-        + name
-        + "`.";
-  }
-
-  private void announce(String type, FdeStore.Fde person, LoginStore.Row row) {
-    var data = new LinkedHashMap<String, Object>();
-    data.put("person", person.handle());
-    data.put("harness", row.harness());
-    data.put("name", row.name());
-    data.put("kind", row.kind());
-    data.put("fingerprint", row.fingerprint());
-    publish(type, data);
-  }
-
-  private void publish(String type, LinkedHashMap<String, Object> data) {
-    events.accept(
-        Event.of(
-            Event.SAIL_AGENT,
-            null,
-            type,
-            Access.attendee(Actor.current()).orElse(Event.SAIL_AGENT),
-            HostInfo.hostname(),
-            data));
   }
 
   private static LoginView view(FdeStore.Fde person, LoginStore.Row row) {

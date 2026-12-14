@@ -31,7 +31,7 @@ final class ThreadTurnTap implements ChatLog.Tap {
   private final TurnStore turnStore;
   private final Consumer<String> wake;
   private final Supplier<Instant> clock;
-  private final RoomWakeReactor.Delay wordsDelay;
+  private final Gathering.Delay wordsDelay;
   private final Consumer<Instant> answered;
   private final ConcurrentHashMap<String, String> sessionAgents = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, TurnWords> words = new ConcurrentHashMap<>();
@@ -42,7 +42,7 @@ final class ThreadTurnTap implements ChatLog.Tap {
       TurnStore turnStore,
       Consumer<String> wake,
       Supplier<Instant> clock,
-      RoomWakeReactor.Delay wordsDelay,
+      Gathering.Delay wordsDelay,
       Consumer<Instant> answered) {
     this.stores = Objects.requireNonNull(stores, "stores");
     this.turnStore = Objects.requireNonNull(turnStore, "turnStore");

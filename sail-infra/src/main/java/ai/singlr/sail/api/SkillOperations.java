@@ -6,13 +6,11 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.access.Action;
-import ai.singlr.sail.access.Refusal;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.ContainerExec;
 import ai.singlr.sail.engine.ProjectProvisioner;
 import ai.singlr.sail.engine.ProjectSkillInstaller;
-import ai.singlr.sail.engine.SailSkills;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.SkillFolders;
 import ai.singlr.sail.engine.StageSkill;
@@ -137,14 +135,6 @@ public final class SkillOperations {
   }
 
   /**
-   * Why the bound actor may not share or remove a skill of {@code project}: Share decided on the
-   * project, as every share and removal here decides it before anything is read.
-   */
-  public Optional<Refusal> sharing(String project) {
-    return ProjectGate.refusing(catalog, Action.SHARE, project);
-  }
-
-  /**
    * A skill just shared: its name, how many files it holds, the agents it is installed for, whether
    * that was done now, in the running container it was shared from, or is left to the next launch
    * or apply, what stood in an install's way, and what the standard advises about it.
@@ -189,17 +179,6 @@ public final class SkillOperations {
         .map(folder -> shared(folder, agents))
         .sorted(Comparator.comparing(Row::name))
         .forEach(rows::add);
-    SailSkills.all()
-        .forEach(
-            skill ->
-                rows.add(
-                    new Row(
-                        skill.name(),
-                        Kind.SAIL,
-                        skill.files().size(),
-                        agents,
-                        "ok",
-                        Optional.empty())));
     var notItsOwn = BoxInstances.taken(project, new BoxInstances(shell).namedIfReadable(project));
     if (notItsOwn.isPresent()) {
       return new Rows(

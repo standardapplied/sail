@@ -15,6 +15,7 @@ import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.identity.Acting;
+import ai.singlr.sail.identity.Actor;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -156,7 +157,7 @@ class ComputerStoreTest {
     assertEquals("computer.changed", written.getLast().get("type"));
     var note = threads.thread(bob, thread).value().last();
     assertEquals(lastBefore + 1, note.seq());
-    assertEquals(MessageStore.SAIL_AUTHOR, note.authorId());
+    assertEquals(Actor.SYSTEM_HANDLE, note.authorId());
     assertEquals("It failed.", note.text());
     assertFalse(written.getLast().get("payload").toString().contains("no pool"));
     var owned = computers.owned(ada, thread, "No.").value();

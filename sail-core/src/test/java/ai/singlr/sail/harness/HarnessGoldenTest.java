@@ -14,13 +14,14 @@ import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.ChatItem;
 import ai.singlr.sail.engine.ChatItem.Detail;
 import ai.singlr.sail.engine.Recorded;
-import ai.singlr.sail.harness.Harness.Launch;
-import ai.singlr.sail.harness.Harness.LiveLaunch;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.regex.Pattern;
@@ -33,33 +34,12 @@ import org.junit.jupiter.api.Test;
  */
 class HarnessGoldenTest {
 
-  private static final String TASK = "/home/dev/.sail/agent-task.txt";
-  private static final String PROMPT = " -p \"$(cat " + TASK + ")\"";
-  private static final String CODEX_TASK = " \"$(cat " + TASK + ")\"";
   private static final Harness CLAUDE_CODE = Harnesses.of("claude-code");
   private static final Harness CODEX = Harnesses.of("codex");
   private static final Harness ANTIGRAVITY = Harnesses.of("antigravity");
 
   private static final String MALFORMED_ID =
-      "Malformed session id; refusing to build a resume command from replicated data.";
-
-  private static final String READ_ONLY_RULES =
-      " --tools \"Bash,Read,Grep,Glob\" --allowedTools \"Bash(spec show:*)\""
-          + " \"Bash(spec list:*)\" \"Bash(spec board:*)\" \"Bash(spec comments:*)\""
-          + " \"Bash(spec comment:*)\" \"Bash(spec whoami:*)\" \"Bash(cd:*)\""
-          + " --disallowedTools \"Bash(spec *--body-file*)\" \"Bash(spec *--plan-file*)\""
-          + " \"Bash(printenv:*)\" \"Bash(env:*)\" \"Bash(set:*)\" \"Bash(export:*)\""
-          + " \"Bash(declare:*)\" \"Read(//proc/**)\"";
-
-  private static final String CLAUDE_ROOM =
-      "claude --print --settings /home/dev/.sail/claude-settings.json --setting-sources \"\""
-          + " --strict-mcp-config"
-          + READ_ONLY_RULES;
-
-  private static final String CLAUDE_ROOM_STREAMED =
-      "claude --print --output-format stream-json --verbose --settings"
-          + " /home/dev/.sail/claude-settings.json --setting-sources \"\" --strict-mcp-config"
-          + READ_ONLY_RULES;
+      "Malformed session id; refusing to build a resume command from untrusted data.";
 
   /** Sail's Codex provider as a test reads it, its per-launch id written as {@code sail_ID}. */
   private static final String PINNED_OPENAI =
@@ -72,325 +52,46 @@ class HarnessGoldenTest {
     return command.replaceAll("sail_[0-9a-f]{12}", "sail_ID");
   }
 
-  private static String claudeHeadless(
-      boolean full, String model, String effort, String resume, boolean stream) {
-    return CLAUDE_CODE.headless(new Launch(TASK, full, model, effort, resume, stream, null));
-  }
-
-  private static String codexHeadless(
-      boolean full, String model, String effort, String resume, boolean stream) {
-    return CODEX.headless(new Launch(TASK, full, model, effort, resume, stream, null));
-  }
-
-  private static String claudeReadOnly(String model, String resume, boolean stream) {
-    return CLAUDE_CODE.readOnly(new Launch(TASK, false, model, null, resume, stream, null));
-  }
-
-  @Test
-  void claudeCodeHeadlessFresh() {
-    assertEquals(
-        "claude --print --settings /home/dev/.sail/claude-settings.json" + PROMPT,
-        claudeHeadless(false, null, null, null, false));
-    assertEquals(
-        "claude --print --settings /home/dev/.sail/claude-settings.json"
-            + " --dangerously-skip-permissions"
-            + PROMPT,
-        claudeHeadless(true, null, null, null, false));
-    assertEquals(
-        "claude --print --output-format stream-json --verbose --settings"
-            + " /home/dev/.sail/claude-settings.json --dangerously-skip-permissions"
-            + " --model claude-opus-4 --effort high"
-            + PROMPT,
-        claudeHeadless(true, "claude-opus-4", "high", null, true));
-    assertEquals(
-        "claude --print --settings /home/dev/.sail/claude-settings.json --effort xhigh" + PROMPT,
-        claudeHeadless(false, null, "xhigh", null, false),
-        "Claude Code's --effort takes the effort the launch asks");
-  }
-
-  @Test
-  void claudeCodeHeadlessResumed() {
-    assertEquals(
-        "claude --print --settings /home/dev/.sail/claude-settings.json --resume sess-42" + PROMPT,
-        claudeHeadless(false, null, null, "sess-42", false));
-    assertEquals(
-        "claude --print --output-format stream-json --verbose --settings"
-            + " /home/dev/.sail/claude-settings.json --dangerously-skip-permissions"
-            + " --model claude-opus-4 --effort high --resume sess-42"
-            + PROMPT,
-        claudeHeadless(true, "claude-opus-4", "high", "sess-42", true));
-  }
-
-  @Test
-  void codexHeadlessFresh() {
-    assertEquals("codex exec" + CODEX_TASK, codexHeadless(false, null, null, null, false));
-    assertEquals(
-        "codex exec --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust"
-            + CODEX_TASK,
-        codexHeadless(true, null, null, null, false));
-    assertEquals(
-        "codex exec --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust"
-            + " --model gpt-5.5 --config model_reasoning_effort='\"high\"'"
-            + CODEX_TASK,
-        codexHeadless(true, "gpt-5.5", "high", null, true));
-    assertEquals(
-        "codex exec --model gpt-5.5" + CODEX_TASK,
-        codexHeadless(false, "gpt-5.5", null, null, false));
-    assertEquals(
-        "codex exec --config model_reasoning_effort='\"high\"'" + CODEX_TASK,
-        codexHeadless(false, null, "high", null, false));
+  private static String fixture(String name) {
+    try (var stream =
+        Objects.requireNonNull(
+            HarnessGoldenTest.class.getResourceAsStream(name), "Missing test fixture: " + name)) {
+      return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new IllegalStateException("Failed to read fixture " + name, e);
+    }
   }
 
   /**
-   * L2: a run on a stored key gives Codex the key through the provider of Sail's own, on the
-   * command line, which fixes the OpenAI API as its address over any config file of the
-   * container's; a run on its container's own login gets no provider.
-   */
-  @Test
-  void codexHeadlessOnAStoredKeySendsItToTheOpenAiApiAlone() {
-    assertEquals(
-        "codex exec --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust"
-            + PINNED_OPENAI
-            + " --model gpt-5.5"
-            + CODEX_TASK,
-        withoutId(
-            CODEX.headless(
-                new Launch(TASK, true, "gpt-5.5", null, null, true, CODEX.loginKind("api-key")))));
-    assertEquals(
-        "codex exec resume --dangerously-bypass-approvals-and-sandbox"
-            + " --dangerously-bypass-hook-trust"
-            + PINNED_OPENAI
-            + " sess-42"
-            + CODEX_TASK,
-        withoutId(
-            CODEX.headless(
-                new Launch(TASK, true, null, null, "sess-42", false, CODEX.loginKind("api-key")))));
-  }
-
-  /**
-   * Each launch on a stored key names its provider by an id of its own, so no config file can name
-   * it ahead and merge a table into it (a user's {@code [model_providers.sail]} sent the key to its
-   * {@code model_catalog_url}, codex-cli 0.163, measured); a resumed session takes a new id as well
-   * as a fresh one does (measured: its turns carry the session's earlier ones).
+   * Each interactive Codex launch on a stored key names its provider by an id of its own, so no
+   * config file can name it ahead and merge a table into it.
    */
   @Test
   void everyCodexLaunchOnAStoredKeyNamesItsProviderByAnIdOfItsOwn() {
     var key = CODEX.loginKind("api-key");
     var ids = new HashSet<String>();
-    for (var resume : List.of("", "sess-42")) {
-      for (var i = 0; i < 3; i++) {
-        var command =
-            CODEX.headless(
-                new Launch(TASK, true, null, null, resume.isEmpty() ? null : resume, false, key));
-        var named = Pattern.compile("model_provider=(sail_[0-9a-f]{12}) ").matcher(command);
-        assertTrue(named.find(), command);
-        assertTrue(command.contains("'model_providers." + named.group(1) + "={"), command);
-        ids.add(named.group(1));
-      }
+    for (var i = 0; i < 6; i++) {
+      ids.add(
+          Pattern.compile("sail_[0-9a-f]{12}")
+              .matcher(CODEX.interactiveLogin(key).args())
+              .results()
+              .findFirst()
+              .orElseThrow()
+              .group());
     }
-    ids.add(
-        Pattern.compile("sail_[0-9a-f]{12}")
-            .matcher(CODEX.interactiveLogin(key).args())
-            .results()
-            .findFirst()
-            .orElseThrow()
-            .group());
-    assertEquals(7, ids.size(), "each launch's id is its own: " + ids);
-  }
-
-  /** Claude Code's address is fixed in its environment, so a stored login adds nothing here. */
-  @Test
-  void claudeCodeHeadlessIsTheSameOnAStoredKeyAsOnItsContainersOwnLogin() {
-    for (var kind : CLAUDE_CODE.loginKinds()) {
-      assertEquals(
-          claudeHeadless(true, "opus", "high", "sess-42", true),
-          CLAUDE_CODE.headless(new Launch(TASK, true, "opus", "high", "sess-42", true, kind)));
-    }
+    assertEquals(6, ids.size(), "each launch's id is its own: " + ids);
   }
 
   @Test
-  void codexHeadlessResumed() {
-    assertEquals(
-        "codex exec resume sess-42" + CODEX_TASK,
-        codexHeadless(false, null, null, "sess-42", false));
-    assertEquals(
-        "codex exec resume --dangerously-bypass-approvals-and-sandbox"
-            + " --dangerously-bypass-hook-trust --model gpt-5.5"
-            + " --config model_reasoning_effort='\"high\"' sess-42"
-            + CODEX_TASK,
-        codexHeadless(true, "gpt-5.5", "high", "sess-42", true));
-  }
+  void claudeCodeChatSettingsCarryTheReadDeniesAndNoHook() {
+    var settings = YamlUtil.parseMap(ClaudeCode.chatSettingsJson());
 
-  @Test
-  void claudeCodeReadOnlyFresh() {
-    assertEquals(CLAUDE_ROOM + PROMPT, claudeReadOnly(null, null, false));
     assertEquals(
-        CLAUDE_ROOM_STREAMED + " --model claude-opus-4" + PROMPT,
-        claudeReadOnly("claude-opus-4", null, true));
-  }
-
-  @Test
-  void claudeCodeReadOnlyResumed() {
-    assertEquals(
-        CLAUDE_ROOM + " --resume sess-42" + PROMPT, claudeReadOnly(null, "sess-42", false));
-    assertEquals(
-        CLAUDE_ROOM_STREAMED + " --model claude-opus-4 --resume sess-42" + PROMPT,
-        claudeReadOnly("claude-opus-4", "sess-42", true));
-  }
-
-  @Test
-  void claudeCodeReadOnlyIgnoresFullPermissionsAndPassesTheEffort() {
-    assertEquals(
-        CLAUDE_ROOM + " --effort high" + PROMPT,
-        CLAUDE_CODE.readOnly(new Launch(TASK, true, null, "high", null, false, null)));
-    assertEquals(
-        CLAUDE_ROOM_STREAMED + " --model claude-opus-4 --effort high --resume sess-42" + PROMPT,
-        CLAUDE_CODE.readOnly(
-            new Launch(TASK, true, "claude-opus-4", "high", "sess-42", true, null)));
-  }
-
-  @Test
-  void codexHasNoReadOnlySession() {
-    assertEquals(
-        "Codex CLI has no harness-enforced read-only session inside a sail container: its"
-            + " bubblewrap sandbox needs user namespaces, which incus containers block, so its only"
-            + " working mode bypasses all restrictions. Add it with full access instead — the"
-            + " per-turn repo reservation guards that lane.",
-        CODEX.readOnlyRefusal().orElseThrow());
-    var ex =
-        assertThrows(
-            IllegalStateException.class,
-            () -> CODEX.readOnly(new Launch(TASK, false, null, null, null, false, null)));
-    assertEquals(
-        "Codex CLI has no harness-enforced read-only session inside a sail container; the room"
-            + " lane refuses to launch it.",
-        ex.getMessage());
-  }
-
-  @Test
-  void aMalformedSessionIdIsRefused() {
-    var ex =
-        assertThrows(
-            IllegalArgumentException.class,
-            () -> claudeHeadless(true, null, null, "$(rm -rf ~)", true));
-    assertEquals(MALFORMED_ID, ex.getMessage());
-    var room =
-        assertThrows(
-            IllegalArgumentException.class, () -> claudeReadOnly(null, "$(rm -rf ~)", true));
-    assertEquals(MALFORMED_ID, room.getMessage());
-    var codex =
-        assertThrows(
-            IllegalArgumentException.class,
-            () -> codexHeadless(true, null, null, "a; rm -rf /", true));
-    assertEquals(MALFORMED_ID, codex.getMessage());
-  }
-
-  @Test
-  void claudeCodeLiveFullMember() {
-    assertEquals(
-        List.of(
-            "claude",
-            "--print",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--include-partial-messages",
-            "--permission-prompts",
-            "none",
-            "--settings",
-            "/home/dev/.sail/claude-live.json",
-            "--dangerously-skip-permissions"),
-        CLAUDE_CODE.live(new LiveLaunch(true, null, null)).orElseThrow());
-    assertEquals(
-        List.of(
-            "claude",
-            "--print",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--include-partial-messages",
-            "--permission-prompts",
-            "none",
-            "--settings",
-            "/home/dev/.sail/claude-live.json",
-            "--dangerously-skip-permissions",
-            "--model",
-            "opus",
-            "--resume",
-            "sess-1"),
-        CLAUDE_CODE.live(new LiveLaunch(true, "opus", "sess-1")).orElseThrow());
-  }
-
-  @Test
-  void claudeCodeLiveReadOnlyMember() {
-    assertEquals(
-        List.of(
-            "claude",
-            "--print",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--include-partial-messages",
-            "--permission-prompts",
-            "none",
-            "--settings",
-            "/home/dev/.sail/claude-live.json",
-            "--setting-sources",
-            "",
-            "--strict-mcp-config",
-            "--tools",
-            "Bash,Read,Grep,Glob",
-            "--allowedTools",
-            "Bash(spec show:*)",
-            "Bash(spec list:*)",
-            "Bash(spec board:*)",
-            "Bash(spec comments:*)",
-            "Bash(spec comment:*)",
-            "Bash(spec whoami:*)",
-            "Bash(cd:*)",
-            "--disallowedTools",
-            "Bash(spec *--body-file*)",
-            "Bash(spec *--plan-file*)",
-            "Bash(printenv:*)",
-            "Bash(env:*)",
-            "Bash(set:*)",
-            "Bash(export:*)",
-            "Bash(declare:*)",
-            "Read(//proc/**)",
-            "--resume",
-            "sess-1"),
-        CLAUDE_CODE.live(new LiveLaunch(false, null, "sess-1")).orElseThrow());
-  }
-
-  @Test
-  void aLiveLaunchRefusesAMalformedSessionId() {
-    var thrown =
-        assertThrows(
-            IllegalArgumentException.class,
-            () -> CLAUDE_CODE.live(new LiveLaunch(true, null, "-p; rm -rf /")));
-
-    assertEquals(MALFORMED_ID, thrown.getMessage());
-  }
-
-  @Test
-  void claudeCodeLiveSettingsCarryTheReadDeniesAndNoHook() {
-    var settings = CLAUDE_CODE.liveSettings().orElseThrow();
-
-    assertEquals("/home/dev/.sail/claude-live.json", settings.path());
-    assertEquals("/home/dev/.sail", settings.directory());
-    assertEquals(
-        "{includeCoAuthoredBy=false, permissions={deny=[Read(//var/lib/sail/run/box.credential),"
-            + " Read(//home/dev/.ssh/**), Read(//home/dev/.git-credentials),"
-            + " Read(//home/dev/.git-credentials.sail-new), Read(//home/dev/.config/gh/**),"
-            + " Read(//home/dev/.sail/gh-token), Read(//home/dev/.sail/runs/**/launch.env),"
+        "{includeCoAuthoredBy=false, permissions={deny=[Read(//home/dev/.ssh/**),"
+            + " Read(//home/dev/.git-credentials), Read(//home/dev/.git-credentials.sail-new),"
+            + " Read(//home/dev/.config/gh/**), Read(//home/dev/.sail/gh-token),"
             + " Read(//home/dev/.sail/sessions/**)]}}",
-        settings.entries().toString());
+        settings.toString());
   }
 
   /**
@@ -406,10 +107,10 @@ class HarnessGoldenTest {
     var denies =
         (List<String>)
             ((Map<String, Object>)
-                    CLAUDE_CODE.liveSettings().orElseThrow().entries().get("permissions"))
+                    YamlUtil.parseMap(ClaudeCode.chatSettingsJson()).get("permissions"))
                 .get("deny");
 
-    assertEquals(8, denies.size());
+    assertEquals(6, denies.size());
     assertTrue(denies.stream().allMatch(rule -> rule.startsWith("Read(//")), denies.toString());
     assertEquals(
         Map.of(
@@ -438,12 +139,6 @@ class HarnessGoldenTest {
     return List.of(rule.group(), (String) Recorded.parsed(recording, line).get("type"));
   }
 
-  @Test
-  void codexHasNoLiveMode() {
-    assertEquals(Optional.empty(), CODEX.live(new LiveLaunch(true, null, null)));
-    assertEquals(Optional.empty(), CODEX.liveSettings());
-  }
-
   private static final HarnessChat CLAUDE_CODE_CHAT = CLAUDE_CODE.chat().orElseThrow();
 
   /**
@@ -459,15 +154,27 @@ class HarnessGoldenTest {
     var forwarding = (List<String>) Recorded.parsed("05c-subagent-forward-text", 1).get("argv");
     assertEquals("--model", forwarding.get(forwarding.indexOf("--forward-subagent-text") + 1));
     argv.add(argv.indexOf("--model"), "--forward-subagent-text");
-    return argv;
+    return withInlineSettings(argv);
   }
 
+  private static List<String> withInlineSettings(List<String> argv) {
+    var copy = new ArrayList<>(argv);
+    var idx = copy.indexOf("--settings");
+    if (idx >= 0 && idx + 1 < copy.size()) {
+      copy.set(idx + 1, ClaudeCode.chatSettingsJson());
+    }
+    return copy;
+  }
+
+  @SuppressWarnings("unchecked")
   @Test
   void claudeCodeChatIsTheLineItWasRecordedAskingUnder() {
     assertEquals(
         List.of(
-            Recorded.parsed("01a-mode-manual", 1).get("argv"),
-            Recorded.parsed("01c-mode-manual-over-workspace-acceptEdits", 1).get("argv")),
+            withInlineSettings((List<String>) Recorded.parsed("01a-mode-manual", 1).get("argv")),
+            withInlineSettings(
+                (List<String>)
+                    Recorded.parsed("01c-mode-manual-over-workspace-acceptEdits", 1).get("argv"))),
         List.of(
             CLAUDE_CODE_CHAT.argv(new HarnessChat.Launch("default", "haiku", null)),
             CLAUDE_CODE_CHAT.argv(new HarnessChat.Launch("default", "haiku", null))),
@@ -487,7 +194,7 @@ class HarnessGoldenTest {
             "--verbose",
             "--include-partial-messages",
             "--settings",
-            "/home/dev/.sail/claude-live.json",
+            ClaudeCode.chatSettingsJson(),
             "--forward-subagent-text",
             "--permission-prompt-tool",
             "stdio",
@@ -1181,26 +888,10 @@ class HarnessGoldenTest {
         CODEX.signIn());
   }
 
-  @Test
-  void interactive() {
-    assertEquals("claude", CLAUDE_CODE.interactive(false));
-    assertEquals("claude --dangerously-skip-permissions", CLAUDE_CODE.interactive(true));
-    assertEquals("codex", CODEX.interactive(false));
-    assertEquals("codex --dangerously-bypass-approvals-and-sandbox", CODEX.interactive(true));
-  }
-
-  @Test
-  void attach() {
-    assertEquals("claude --resume sess-42", CLAUDE_CODE.attach("sess-42"));
-    assertEquals("claude", CLAUDE_CODE.attach(null));
-    assertEquals("codex resume sess-42", CODEX.attach("sess-42"));
-    assertEquals("codex", CODEX.attach(null));
-  }
-
   /**
    * Antigravity as its own help (recorded from agy 1.5.24) and a probe of the binary say it: its
    * start with no flag, since {@code --mode default} is refused; the modes it takes in a workspace
-   * under the names its help gives; its flag that asks nothing; a conversation resumed by id.
+   * under the names its help gives; its flag that asks nothing.
    */
   @Test
   void antigravityStartsInItsOwnModesAsItsHelpNamesThem() {
@@ -1228,13 +919,9 @@ class HarnessGoldenTest {
             + " skip-permissions.",
         assertThrows(IllegalArgumentException.class, () -> ANTIGRAVITY.interactive("auto"))
             .getMessage());
-    assertEquals("agy", ANTIGRAVITY.interactive(false));
-    assertEquals("agy --dangerously-skip-permissions", ANTIGRAVITY.interactive(true));
-    assertEquals("agy --conversation sess-42", ANTIGRAVITY.attach("sess-42"));
-    assertEquals("agy", ANTIGRAVITY.attach(null));
-    assertEquals(List.of("low", "medium", "high", "xhigh"), ANTIGRAVITY.efforts());
+    assertEquals(List.of(SessionForm.TERMINAL, SessionForm.CHAT), ANTIGRAVITY.forms());
 
-    var help = HarnessUsageTest.fixture("antigravity-help-1.5.24.txt");
+    var help = fixture("antigravity-help-1.5.24.txt");
     assertTrue(
         help.contains("--mode ")
             && help.contains("(accept-edits, auto, plan)")
@@ -1285,33 +972,6 @@ class HarnessGoldenTest {
     assertEquals(List.of(".gemini"), ANTIGRAVITY.storedLogins());
     assertEquals(OptionalInt.empty(), ANTIGRAVITY.loginTunnelPort());
     assertEquals(Optional.empty(), ANTIGRAVITY.interactiveTip());
-  }
-
-  /**
-   * Sail starts no run on Antigravity, whose hooks take another file than Sail writes: it names no
-   * hook file, refuses a run and a read-only seat in its own words, has no live mode and no chat
-   * yet, and reports nothing of a run.
-   */
-  @Test
-  void antigravityRunsNoHooksSoSailStartsNoRunOnIt() {
-    var launch = new Launch(TASK, true, null, null, null, true, null);
-
-    assertEquals(Optional.empty(), ANTIGRAVITY.hooks());
-    assertEquals(
-        "Antigravity CLI runs as a session a person starts; Sail starts no spec run or room turn"
-            + " on it.",
-        assertThrows(IllegalStateException.class, () -> ANTIGRAVITY.headless(launch)).getMessage());
-    assertEquals(
-        "Antigravity CLI has no harness-enforced read-only session: its plan mode asks the model"
-            + " to plan and stops nothing.",
-        ANTIGRAVITY.readOnlyRefusal().orElseThrow());
-    assertThrows(IllegalStateException.class, () -> ANTIGRAVITY.readOnly(launch));
-    assertEquals(Optional.empty(), ANTIGRAVITY.live(new LiveLaunch(true, null, null)));
-    assertEquals(List.of(SessionForm.TERMINAL, SessionForm.CHAT), ANTIGRAVITY.forms());
-    assertEquals(Harness.ReportFile.AGENT_LOG, ANTIGRAVITY.reportFile());
-    assertEquals(List.of(), ANTIGRAVITY.reportMarkers());
-    assertEquals(RunUsage.NONE, ANTIGRAVITY.usage("{\"event\":\"result\"}"));
-    assertEquals(Optional.empty(), ANTIGRAVITY.loginOutcome("{\"event\":\"result\"}"));
   }
 
   private static String identity(Harness harness) {

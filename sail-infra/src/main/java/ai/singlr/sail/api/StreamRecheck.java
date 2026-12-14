@@ -5,10 +5,6 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.config.YamlUtil;
-import java.io.IOException;
-import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -28,15 +24,8 @@ final class StreamRecheck {
 
   /** The stream may not go on, for {@code error}'s reason. */
   static final class Ended extends Exception {
-    private final transient ApiError error;
-
     Ended(ApiError error) {
       super(error.message());
-      this.error = error;
-    }
-
-    ApiError error() {
-      return error;
     }
   }
 
@@ -71,12 +60,5 @@ final class StreamRecheck {
       throw new Ended(refused.get());
     }
     return true;
-  }
-
-  /** The stream's last event: why it ended, as an SSE {@code error} event. */
-  static void writeEnded(OutputStream out, Ended ended) throws IOException {
-    var data = YamlUtil.dumpJson(ended.error().toMap());
-    out.write(("event: error\ndata: " + data + "\n\n").getBytes(StandardCharsets.UTF_8));
-    out.flush();
   }
 }

@@ -63,7 +63,7 @@ class MessagingCeilingsTest {
   static final long ME_STATEMENTS = 6L;
   static final long READ_THREAD_STATEMENTS = 9L;
   static final long READ_CHANNEL_STATEMENTS = 10L;
-  static final long REMOVE_PERSON_STATEMENTS = 12L;
+  static final long REMOVE_PERSON_STATEMENTS = 6L;
   static final long TURN_WAITING_STATEMENTS = 5L;
   static final long TURN_CLAIM_STATEMENTS = 10L;
   static final long TURN_OPENED_STATEMENTS = 4L;

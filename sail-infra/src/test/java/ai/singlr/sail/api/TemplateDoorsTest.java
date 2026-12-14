@@ -13,7 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.access.Action;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
-import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
@@ -313,8 +312,7 @@ class TemplateDoorsTest {
     var lane =
         new HostLanes.Pty(
             bench.db,
-            TestAuth.roles(bench.db, new SyncConfig("main", null, "root", "box")),
-            null,
+            TestAuth.roles(bench.db, "root"),
             new BoxInstances(incus),
             TestWorkspaces.over(incus),
             project -> Optional.of(TestDefinitions.named(project)),
@@ -372,8 +370,7 @@ class TemplateDoorsTest {
   private HostLanes.Pty lane(ScriptedShellExecutor incus) {
     return new HostLanes.Pty(
         bench.db,
-        TestAuth.roles(bench.db, new SyncConfig("main", null, "root", "box")),
-        null,
+        TestAuth.roles(bench.db, "root"),
         new BoxInstances(incus),
         TestWorkspaces.over(incus),
         project -> Optional.of(TestDefinitions.named(project)),

@@ -65,7 +65,7 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
       Executor executor,
       WorkspaceHolder holder,
       ThreadMachines machines,
-      RoomWakeReactor.Delay wordsDelay,
+      Gathering.Delay wordsDelay,
       PassRunner passRunner) {
     this.stores = Objects.requireNonNull(stores, "stores");
     Objects.requireNonNull(turnStore, "turnStore");

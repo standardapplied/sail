@@ -7,8 +7,6 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.engine.AgentUnit;
 import ai.singlr.sail.engine.ContainerSailSetup;
-import ai.singlr.sail.engine.ReportLines;
-import ai.singlr.sail.engine.RunPlace;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.engine.ShellExec;
 import java.io.IOException;
@@ -96,7 +94,7 @@ final class FakeContainer implements ShellExec {
 
   /** Spec {@code specId}'s workspace exists, as a create made it. */
   void holds(String specId) {
-    instances.add(RunPlace.of(project, specId).instance());
+    instances.add(project + "-" + specId);
   }
 
   /** Instance {@code instance} exists in this container fake. */
@@ -486,9 +484,6 @@ final class FakeContainer implements ShellExec {
   private Result sh(List<String> inner) {
     if (!failingFragment.isEmpty() && String.join(" ", inner).contains(failingFragment)) {
       return fail(failingWith);
-    }
-    if (ReportLines.asks(inner)) {
-      return ReportLines.answer(files.get(inner.get(4)), inner);
     }
     if (inner.get(2).startsWith("ticks() {")) {
       return haltStarted(inner.get(4), inner.get(5));

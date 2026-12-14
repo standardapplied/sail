@@ -65,8 +65,7 @@ class WorkspaceOwnerTest {
     for (var i = 0; i < urls.length; i++) {
       repos.add(new ProjectDefinition.Repo(urls[i], i == 0 ? "api" : "web" + i, null));
     }
-    return new ProjectDefinition(
-        "acme", null, null, null, null, null, repos, null, null, null, null);
+    return new ProjectDefinition("acme", null, null, null, null, null, repos, null, null, null);
   }
 
   /** Scenario 2: the box's person is given their name, email, tokens, keys and the box's key. */
@@ -192,8 +191,7 @@ class WorkspaceOwnerTest {
         .commitEmail(fdes.byHandle("nomail").orElseThrow().id(), "acme", "nomail@client.example");
     var owner = WorkspaceOwner.of(fdes, "nomail", "uday", Optional.empty());
     var beta =
-        new ProjectDefinition(
-            "beta", null, null, null, null, null, List.of(), null, null, null, null);
+        new ProjectDefinition("beta", null, null, null, null, null, List.of(), null, null, null);
 
     assertDoesNotThrow(() -> owner.require(acme(), url -> false));
     var refused =
