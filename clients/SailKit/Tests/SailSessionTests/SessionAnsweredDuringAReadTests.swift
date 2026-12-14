@@ -318,7 +318,7 @@ import Testing
         await bench.until { bench.store.cursor == Cursor(32) }
         first.answer(try Wire.answer("thread", seq: 31) { $0 = row($0, threadID, activity: 30, author: ada, read: 0) })
         try await bench.asked("GET /v1/threads/\(threadID)").reply(.failure(.unreachable("gone")))
-        await bench.until { !bench.store.asking.contains(.row(threadID)) }
+        await bench.until { !bench.store.asking.contains(.init(scope: .row(threadID))) }
         open.answer(try Wire.answer("thread", seq: 31) { $0 = row($0, threadID, activity: 30, author: ada, read: 0) })
         try await bench.asked("GET /v1/threads/\(threadID)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 31))
         await bench.until { bench.store.thread != nil && bench.store.running == 1 }

@@ -385,7 +385,7 @@ import Testing
         list.answer(try Wire.answer("channel-threads", seq: 3))
         try await bench.asked("GET /v1/channels/\(channelID)/members").answer(try Wire.answer("channel-members", seq: 3))
         await bench.until { bench.store.threads[channelID] != nil }
-        #expect(!bench.store.asking.contains(.me) && bench.gets.filter { $0 == "GET /v1/me" }.count == 2)
+        #expect(!bench.store.asking.contains(.init(scope: .me)) && bench.gets.filter { $0 == "GET /v1/me" }.count == 2)
     }
 
     /// An older page's failure stays said while the read for missed words is asked, and Try Again still asks that page.

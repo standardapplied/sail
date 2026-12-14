@@ -11,12 +11,13 @@ public enum StepsDetail: Equatable, Sendable {
 extension SessionStore {
     /// The next page of the channel's threads joins those held, when there is one. The list is then held at the older of its cursor
     /// and the page's, and the events after that are applied to every row: a row of the page misses none, and a row that had one
-    /// already is not changed by it again, as every event replaces what it names.
+    /// already is not changed by it again, as every event replaces what it names. A page after one no longer held (the list read
+    /// again meanwhile) is let go, and so is its failure.
     public func more(channel id: String) {
         guard let token = next[id], listsAt[id] != nil else { return }
         fetch(
-            .channel(id), { [client] () async throws(SailError) in try await client.read(.threads(channel: id, before: token, limit: Self.page)) },
-            still: { [self] in listsAt[id] != nil }
+            .channel(id), page: token, { [client] () async throws(SailError) in try await client.read(.threads(channel: id, before: token, limit: Self.page)) },
+            still: { [self] in listsAt[id] != nil && next[id] == token }
         ) { [self] page, at in
             let held = threads[id] ?? []
             let read = page.threads.filter { row in !held.contains { $0.id == row.id } }.map { $0.read(upTo: readTo[id]) }
@@ -29,7 +30,8 @@ extension SessionStore {
 
     /// The page of the open thread's messages before the oldest held joins them, unless message 1 is held, or the last page asked
     /// failed: that one is asked again only by ``retry(_:)``. As with a channel's next page, the thread is then held at the older of
-    /// its cursor and the page's, and the events after that are applied again.
+    /// its cursor and the page's, and the events after that are applied again; a page before a message no longer the oldest held
+    /// (the thread read again meanwhile) is let go, and so is its failure, and holds back no read of the thread.
     public func older() {
         guard let id = openThread, failed[.thread(id)] == nil else { return }
         older(id)
@@ -38,8 +40,10 @@ extension SessionStore {
     func older(_ id: String) {
         guard threadAt != nil, let oldest = messages.first?.seq, oldest > 1 else { return }
         let page = Endpoint<MessagePage>.messages(thread: id, beforeSeq: oldest, limit: Self.page)
-        fetch(.thread(id), { [client] () async throws(SailError) in try await client.read(page) }, still: { [self] in openThread == id && threadAt != nil }) {
-            [self] page, at in
+        fetch(
+            .thread(id), page: String(oldest), { [client] () async throws(SailError) in try await client.read(page) },
+            still: { [self] in openThread == id && threadAt != nil && messages.first?.seq == oldest }
+        ) { [self] page, at in
             messages = (page.messages.filter { row in !messages.contains { $0.id == row.id } } + messages).sorted { $0.seq < $1.seq }
             threadAt = min(threadAt ?? at, at)
         }

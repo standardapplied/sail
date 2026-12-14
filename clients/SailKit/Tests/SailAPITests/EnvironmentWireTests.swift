@@ -66,6 +66,19 @@ private func served(_ exchange: Exchange) -> (RecordedServer, SailClient) {
         #expect(read.computer?.kept == [.init(workspace: "t-1a2b3c4d", reason: "The workspace is stopped.")] && read.computer?.keptCount == 3)
     }
 
+    /// An event says nothing of its reader: which of their own workspaces kept their old size stays as read while the event tells
+    /// that some workspace still did, and goes once it tells none did (`kept_old_size` 0 or absent).
+    @Test func anEventKeepsTheReadersOwnWorkspacesThatKeptTheirOldSizeOnlyWhileAnyDid() {
+        let stopped = [ChannelEnvironment.Computer.Kept(workspace: "t-1a2b3c4d", reason: "The workspace is stopped.")]
+        let sized = { (kept: Int?, failed: [ChannelEnvironment.Computer.Kept]?) in
+            ChannelEnvironment(channelID: channel, setUp: true, computer: .init(cpu: 8, memory: "16GB", disk: "100GB", keptOldSize: kept, failed: failed), tag: "t")
+        }
+        let read = sized(2, stopped)
+        #expect(sized(1, nil).keeping(read).computer?.kept == stopped)
+        #expect(sized(0, nil).keeping(read).computer == .init(cpu: 8, memory: "16GB", disk: "100GB", keptOldSize: 0))
+        #expect(sized(nil, nil).keeping(read).computer == .init(cpu: 8, memory: "16GB", disk: "100GB"))
+    }
+
     @Test func aBuildIsReadByItsStepOfItsStepsByName() throws {
         let frame = try Goldens.object("wire/stream-environment-changed-building.json")
         let data = try #require(frame["data"] as? [String: Any])

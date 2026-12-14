@@ -2,15 +2,17 @@ import SailAPI
 
 extension SessionStore {
     /// A screen shows the person's inbox: its first page of items is read unless it is held at a cursor. It is kept true by the stream
-    /// as every piece is, read again after a break as the open board is, and the next page is read by ``moreInbox()``. No thread is
-    /// read for it: each item names its thread and channel, which the app opens as any other.
+    /// as every piece is, read again after a break as the open board is (a read of either that answers first holds it, and the
+    /// other's failure after that says nothing), and the next page is read by ``moreInbox()``. No thread is read for it: each item
+    /// names its thread and channel, which the app opens as any other.
     public func openInbox() {
         guard asks else { return }
         if inbox == nil { inbox = Inbox() }
         onChange(.inbox)
         guard inbox?.at == nil else { return }
         opens[.inbox, default: 0] += 1
-        fetch(.inbox, { [self] () async throws(SailError) in try await readInbox() }, still: { [self] in inbox != nil }) { [self] page, at in
+        fetch(.inbox, { [self] () async throws(SailError) in try await readInbox() }, still: { [self] in inbox != nil && inbox?.at == nil }) {
+            [self] page, at in
             hold(page, at: at)
         }
     }
@@ -19,9 +21,15 @@ extension SessionStore {
     /// The count of open items stays, kept true by the stream.
     public func closeInbox() {
         guard inbox != nil else { return }
+        letGoInbox()
+        onChange(.inbox)
+    }
+
+    /// The inbox held is let go, and what failed of its reads and of its next page's, wherever it goes: what an inbox opened again
+    /// says failed is its own.
+    func letGoInbox() {
         (failed[.inbox], failed[.inboxPage]) = (nil, nil)
         inbox = nil
-        onChange(.inbox)
     }
 
     /// The next page of the open inbox joins the items held, when there is one, asked as its own scope (``Scope/inboxPage``) so a first
@@ -30,7 +38,7 @@ extension SessionStore {
     public func moreInbox() {
         guard let held = inbox, let token = held.next, held.at != nil else { return }
         fetch(
-            .inboxPage, { [client] () async throws(SailError) in try await client.read(.inbox(before: token, limit: Self.page)) },
+            .inboxPage, page: token, { [client] () async throws(SailError) in try await client.read(.inbox(before: token, limit: Self.page)) },
             still: { [self] in inbox?.at != nil && inbox?.next == token }
         ) { [self] page, at in
             guard var inbox else { return }
@@ -55,9 +63,11 @@ extension SessionStore {
     }
 
     /// A read of the inbox's first page in place of the items held, but for an item a command answered above it placed (or took out),
-    /// which the read does not show yet (the class's rule), and which is held only where the page ends at or after it.
+    /// which the read does not show yet (the class's rule), and which is held only where the page ends at or after it. A read of the
+    /// first page or of a next one that failed before says nothing once it is held.
     func hold(_ page: InboxPage, at: Cursor) {
         guard var inbox else { return }
+        (failed[.inbox], failed[.inboxPage]) = (nil, nil)
         let placed = inbox.items.filter { answered(.item($0.id), after: at) }
         inbox.items = []
         inbox.ends(with: page)

@@ -2,29 +2,38 @@ import SailAPI
 
 extension SessionStore {
     /// A screen shows `channel`'s board: its first page of cards is read unless it is held at a cursor, and held in place of any other
-    /// channel's, what failed of a board let go forgotten with it. It is kept true by the stream as every piece is, read again after a break as the open channel and thread are, and
-    /// the next page is read by ``moreCards()``.
+    /// channel's, what failed of a board let go forgotten with it. It is kept true by the stream as every piece is, read again after a break as the open channel and thread are
+    /// (a read of either that answers first holds it, and the other's failure after that says nothing), and the next page is read
+    /// by ``moreCards()``.
     public func open(board channel: String) {
         guard asks else { return }
         if board?.channel != channel {
-            board.map { forgetFailures(of: $0.channel) }
+            letGoBoard()
             board = Board(channel: channel)
         }
         onChange(.board)
         guard board?.at == nil else { return }
         opens[.board(channel), default: 0] += 1
-        fetch(.board(channel), { [self] () async throws(SailError) in try await readBoard(channel) }, still: { [self] in board?.channel == channel }) {
-            [self] page, at in
+        fetch(
+            .board(channel), { [self] () async throws(SailError) in try await readBoard(channel) },
+            still: { [self] in board?.channel == channel && board?.at == nil }
+        ) { [self] page, at in
             hold(page, of: channel, at: at)
         }
     }
 
     /// A screen shows no board: what was held of it is let go, and what failed of it, so a board opened again says only its own reads.
     public func closeBoard() {
-        guard let held = board else { return }
-        forgetFailures(of: held.channel)
-        board = nil
+        guard board != nil else { return }
+        letGoBoard()
         onChange(.board)
+    }
+
+    /// The board held is let go, and what failed of its reads and of its next page's, wherever it goes: what a board opened again
+    /// says failed is its own.
+    func letGoBoard() {
+        board.map { forgetFailures(of: $0.channel) }
+        board = nil
     }
 
     /// The failures of the reads of `channel`'s board and of its next page forgotten.
@@ -40,7 +49,7 @@ extension SessionStore {
         guard let held = board, let token = held.next, held.at != nil else { return }
         let channel = held.channel
         fetch(
-            .cards(channel), { [client, boardPage] () async throws(SailError) in try await client.read(.board(channel: channel, before: token, limit: boardPage)) },
+            .cards(channel), page: token, { [client, boardPage] () async throws(SailError) in try await client.read(.board(channel: channel, before: token, limit: boardPage)) },
             still: { [self] in board?.channel == channel && board?.at != nil && board?.next == token }
         ) { [self] page, at in
             guard var board else { return }
@@ -66,9 +75,11 @@ extension SessionStore {
 
     /// A read of the board's first page in place of the cards held, but for a card a command answered above it placed (or took off),
     /// which the read does not show yet (the class's rule), and which is held only where the page ends at or after it. What was told of
-    /// tasks up to the read is forgotten: the read tells it again, as far as it reaches, and what it does not reach is read alone.
+    /// tasks up to the read is forgotten: the read tells it again, as far as it reaches, and what it does not reach is read alone. A
+    /// read of the first page or of a next one that failed before says nothing once it is held.
     func hold(_ page: BoardPage, of channel: String, at: Cursor) {
         guard var board, board.channel == channel else { return }
+        forgetFailures(of: channel)
         let placed = board.threads.filter { answered(.card($0.id), after: at) }
         board.threads = []
         board.ends(with: page)

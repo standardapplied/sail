@@ -209,7 +209,7 @@ func ids(_ bench: Bench) -> [String] {
         #expect(ids(bench) == [higher, shipping])
         stream.write(try taskChanged(lower, at: 10) { ($0["stage"], $0["stage_at"]) = ("done", minute(7)) })
         await bench.until { bench.store.cursor == Cursor(10) }
-        #expect(ids(bench) == [higher, shipping] && !bench.store.asking.contains(.card(lower)), "a card past the last placed is not read or held")
+        #expect(ids(bench) == [higher, shipping] && !bench.store.asking.contains(.init(scope: .card(lower))), "a card past the last placed is not read or held")
     }
 
     /// The Done column pages behind the active ones: a card done while the board reads its next page joins Done at its top, and the

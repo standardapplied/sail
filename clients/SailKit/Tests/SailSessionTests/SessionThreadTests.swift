@@ -263,6 +263,28 @@ import Testing
         try await openAsk(bench)
         #expect(bench.store.threadScreen(now: .now)?.state == .waiting(on: SessionStore.someone) && askState(bench) == .open)
     }
+
+    /// The thread opened again while a page of its older messages is on its way is read: the page is let go with the thread it was
+    /// asked of, and the thread is not left unread waiting on it.
+    @Test func aThreadOpenedAgainWhileAnOlderPageIsOnItsWayIsRead() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        bench.store.open(thread: threadID)
+        try await bench.asked("GET /v1/threads/\(threadID)").answer(try Wire.answer("thread", seq: 5))
+        try await bench.asked("GET /v1/threads/\(threadID)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 5) { page in
+            page["messages"] = (page["messages"] as? [[String: Any]])?.filter { $0["seq"] as? Int == 2 }
+        })
+        await bench.until { bench.store.threadAt != nil }
+        bench.store.older()
+        let page = try await bench.asked("GET /v1/threads/\(threadID)/messages?before_seq=2&limit=50")
+        bench.store.open(thread: threadID)
+        try #require(bench.store.reading == 2, "the thread opened again was not read")
+        try await bench.asked("GET /v1/threads/\(threadID)").answer(try Wire.answer("thread", seq: 6))
+        try await bench.asked("GET /v1/threads/\(threadID)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 6))
+        page.reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.reading == 0 }
+        #expect(bench.store.threadAt == Cursor(6) && bench.store.failed[.thread(threadID)] == nil)
+    }
 }
 
 extension SessionThreadTests {

@@ -48,9 +48,10 @@ public struct ChannelEnvironment: Codable, Equatable, Sendable {
             self.failed = failed
         }
 
-        /// The size as told, with the reader's own workspaces that kept their old size as `failed` says.
+        /// The size as told, with the reader's own workspaces that kept their old size as `failed` says, while any workspace still
+        /// kept its old size: told none did, none of theirs did either.
         func keeping(_ failed: [Kept]?) -> Self {
-            Self(cpu: cpu, memory: memory, disk: disk, pending: pending, keptOldSize: keptOldSize, failed: failed)
+            Self(cpu: cpu, memory: memory, disk: disk, pending: pending, keptOldSize: keptOldSize, failed: keptCount > 0 ? failed : nil)
         }
 
         /// A new size is being applied to the workspaces running.

@@ -2,8 +2,9 @@ import SailAPI
 
 /// A channel's Environment as the store holds it while a screen shows it (``SessionStore/open(environment:)``): read, and then kept
 /// true by `environment.changed` as every piece the store holds is, at a cursor; at none while its first read is on its way or its
-/// read again failed. What its reader may do comes with a read alone, and goes with it. A template build seen running while it is held and seen ready since is kept as `built`, until the screen lets
-/// the Environment go, another build begins, or the template is no longer as that build left it: an edit of it is told, or its
+/// read again failed. What its reader may do comes with a read alone, and goes with it. A template build seen running while it is held and seen ready since, unedited and
+/// not failed, is kept as `built`, until the screen lets the Environment go, another build begins, or the template is no longer as
+/// that build left it: an edit of it is told, a build of it failed, a version saved since the build began is current, or its
 /// version moved with no build seen, as a save's does.
 public struct HeldEnvironment: Equatable, Sendable {
     public let channel: String
@@ -21,14 +22,21 @@ public struct HeldEnvironment: Equatable, Sendable {
         at != nil
     }
 
-    /// `told` in place of what is held: a build held running that `told` says is ready is kept as built, with what `told` says of
-    /// it where it says anything; a template in any other state, with an edit, or at another version than the one held lets a
-    /// build kept as built go, so the version a save leaves is never said built.
+    /// `told` in place of what is held: a build held running that `told` says is ready as it left it, with no edit, no reason the
+    /// build failed, and no version saved since it began, is kept as built, with what `told` says of it where it says anything; a
+    /// template in any other state, with an edit, at another version than the one held, whose last build failed, or whose version
+    /// was saved since that build began lets a build kept as built go. So neither the version a save leaves, though the build
+    /// ended unseen before it (read again after a break), nor the one a failed build left current (WIRE.md 4l: `ready` with
+    /// `build.reason`) is ever said built. A build carries no version; `saved_at` is told only of a version saved by hand, and no
+    /// edit opens while a build runs, so a version saved after the build began is a save's.
     mutating func hold(_ told: ChannelEnvironment) {
         let was = environment?.template, now = told.template
-        if now?.state == .known(.ready), was?.state == .known(.building) {
+        let build = now?.build ?? was?.build ?? built
+        let saved = if let savedAt = now?.savedAt, let build { savedAt > build.startedAt } else { false }
+        let ready = now?.state == .known(.ready) && now?.editing == nil && now?.build?.reason == nil && !saved
+        if ready, was?.state == .known(.building) {
             built = now?.build ?? was?.build
-        } else if now?.state != .known(.ready) || now?.editing != nil || now?.version != was?.version {
+        } else if !ready || now?.version != was?.version {
             built = nil
         }
         environment = told
@@ -57,17 +65,21 @@ public struct EnvironmentWrite: Equatable, Sendable {
 
 extension SessionStore {
     /// A screen shows `channel`'s Environment: it is read unless it is held at a cursor, and held in place of any other channel's,
-    /// what failed of the other let go with it. It is kept true by the stream, and read again after a break as the open board is.
+    /// what failed of the other let go with it. It is kept true by the stream, and read again after a break as the open board is: a
+    /// read of either that answers first holds it, and the other's failure after that says nothing.
     public func open(environment channel: String) {
         guard asks else { return }
         if environment?.channel != channel {
-            environment.map { failed[.environment($0.channel)] = nil }
+            letGoEnvironment()
             environment = HeldEnvironment(channel: channel)
         }
         onChange(.environment)
         guard environment?.at == nil else { return }
         opens[.environment(channel), default: 0] += 1
-        fetch(.environment(channel), { [self] () async throws(SailError) in try await readEnvironment(channel) }, still: { [self] in environment?.channel == channel }) {
+        fetch(
+            .environment(channel), { [self] () async throws(SailError) in try await readEnvironment(channel) },
+            still: { [self] in environment?.channel == channel && environment?.at == nil }
+        ) {
             [self] read, at in
             hold(read, of: channel, at: at)
         }
@@ -76,10 +88,15 @@ extension SessionStore {
     /// A screen shows no Environment: what was held of it is let go, and what failed of it, so one opened again says only its own
     /// reads.
     public func closeEnvironment() {
-        guard let held = environment else { return }
-        failed[.environment(held.channel)] = nil
-        environment = nil
+        guard environment != nil else { return }
+        letGoEnvironment()
         onChange(.environment)
+    }
+
+    /// The Environment held is let go, and what failed of its reads, wherever it goes: what one opened again says failed is its own.
+    func letGoEnvironment() {
+        environment.map { failed[.environment($0.channel)] = nil }
+        environment = nil
     }
 
     /// Changes `channel`'s Environment as `change` asks, over the Environment read with `tag`. Nothing is sent while a change is under
@@ -180,11 +197,12 @@ extension SessionStore {
     }
 
     /// A read of the Environment in place of what is held, but where a change's answer above it placed it, which the read does not
-    /// show yet (the class's rule).
+    /// show yet (the class's rule). A read of it that failed before says nothing once it is held.
     func hold(_ read: ChannelEnvironment, of channel: String, at: Cursor) {
         guard var held = environment, held.channel == channel else { return }
         if !answered(.environment(channel), after: at) { held.hold(read) }
         held.at = at
         environment = held
+        failed[.environment(channel)] = nil
     }
 }

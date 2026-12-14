@@ -175,6 +175,58 @@ private func retag(_ frame: inout [String: Any], _ tag: String) {
         #expect(bench.store.environment?.built == nil, "a version that moved with no build seen is not that build's")
     }
 
+    /// A rebuild of a ready template that fails leaves the version it began over current: `ready` with the build's reason (WIRE.md
+    /// 4l), which is not kept as built; nor is a build followed by an edit, the template no longer as the build left it; a build
+    /// that ends ready at a new version with no reason is.
+    @Test func aRebuildThatFailedOrAnEditAfterABuildIsNotKeptAsBuilt() async throws {
+        let (bench, stream) = try await opened()
+        let recorded = try Goldens.object("wire/stream-environment-changed-building.json")["data"] as? [String: Any]
+        let running = try #require(((recorded?["object"] as? [String: Any])?["template"] as? [String: Any])?["build"] as? [String: Any])
+        let told = { (id: Int, template: [String: Any]) in
+            try Wire.frame("environment-changed", id: id) { frame in
+                var object = frame["object"] as? [String: Any] ?? [:]
+                (object["template"], object["tag"]) = (template.merging(["stale": false]) { $1 }, "told-\(id)")
+                frame["object"] = object
+            }
+        }
+        let ended = running.merging(["step": 18, "ended_at": "2026-11-11T08:40:00.000Z"]) { $1 }
+        let failed = ended.merging(["reason": "The runner could not finish that."]) { $1 }
+        let steps: [(template: [String: Any], kept: Bool, why: String)] = [
+            (["state": "ready", "version": "v3", "build": failed], false, "a rebuild that failed leaves v3 current with its reason"),
+            (["state": "ready", "version": "v3", "build": ended, "editing": ["by": "fde_00000000000000000000000000000003", "phase": "open", "since": "2026-11-11T09:00:00.656Z"]], false, "an edit"),
+            (["state": "ready", "version": "v4", "build": ended], true, "a build that ended ready at a new version"),
+        ]
+        for (index, step) in steps.enumerated() {
+            let id = 13 + 2 * index
+            stream.write(try told(id, ["state": "building", "version": "v3", "build": running]))
+            stream.write(try told(id + 1, step.template))
+            await bench.until { held(bench)?.tag == "told-\(id + 1)" }
+            let built = bench.store.environment?.built
+            #expect((built != nil) == step.kept && built?.reason == nil && bench.desk.asked.count == 0, "\(step.why)")
+        }
+        #expect(bench.store.environment?.built?.endedAt != nil)
+    }
+
+    /// A build seen running ends while the stream is down and someone saves a version after it: the read again says `ready` at the
+    /// saved version with the build's record, and the save's version is not said built.
+    @Test func aVersionSavedAfterABuildThatEndedUnseenIsNotKeptAsBuilt() async throws {
+        let (bench, stream) = try await opened()
+        stream.write(try Wire.frame("environment-changed-building", id: 13))
+        await bench.until { held(bench)?.template?.state == .known(.building) }
+        let recorded = try Goldens.object("wire/stream-environment-changed-building.json")["data"] as? [String: Any]
+        let running = try #require(((recorded?["object"] as? [String: Any])?["template"] as? [String: Any])?["build"] as? [String: Any])
+        try await breakStream(bench, stream)
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 20))
+        try await bench.asked("GET \(path)").answer(try Wire.answer("environment", seq: 20) { body in
+            var template = body["template"] as? [String: Any] ?? [:]
+            (template["version"], template["saved_at"]) = ("v5", "2026-11-11T08:50:00.000Z")
+            template["build"] = running.merging(["step": 18, "ended_at": "2026-11-11T08:40:00.000Z"]) { $1 }
+            body["template"] = template
+        })
+        _ = try #require(await bench.desk.opened.next())
+        #expect(held(bench)?.template?.version == "v5" && bench.store.environment?.built == nil)
+    }
+
     /// The change is sent over its tag; its answer is the Environment's version where it is held, which an event below it does not
     /// take back and one above it moves on; it is kept as changed until its screen lets it go.
     @Test func aChangesAnswerIsPlacedAndAnOlderEventDoesNotUndoIt() async throws {

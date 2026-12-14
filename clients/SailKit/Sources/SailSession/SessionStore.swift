@@ -263,7 +263,7 @@ public final class SessionStore {
     var stepsReads: [String: Int] = [:]
     var reading = 0
     var kept: [Change] = []
-    var asking: Set<Scope> = []
+    var asking: Set<Asked> = []
     var waiting: Task<Void, any Error>?
     private var tasks: [Int: Task<Void, Never>] = [:]
     private var made = 0
@@ -329,20 +329,22 @@ public final class SessionStore {
         set(.stopped)
     }
 
-    /// A screen shows the channel: its threads and members are read unless they are held at a cursor.
+    /// A screen shows the channel: its threads and members are read unless they are held at a cursor. Read again after a break
+    /// meanwhile, the read that answers first holds them, and the other's failure after that says nothing.
     public func open(channel id: String) {
         guard asks else { return }
         openChannel = id
         onChange(.threads)
         guard listsAt[id] == nil else { return }
         opens[.channel(id), default: 0] += 1
-        fetch(.channel(id), { [self] () async throws(SailError) in try await readChannel(id) }, still: { true }) { [self] read, at in
+        fetch(.channel(id), { [self] () async throws(SailError) in try await readChannel(id) }, still: { [self] in listsAt[id] == nil }) { [self] read, at in
             hold(read.0, read.1, of: id, at: at)
         }
     }
 
     /// A screen shows the thread: what was held of it shows at once, it and its newest messages are read, and what is held of the one
-    /// open before is remembered, with the 20 opened last before it.
+    /// open before is remembered, with the 20 opened last before it. Read again after a break meanwhile, the read that answers first
+    /// holds it, and the other's failure after that says nothing.
     public func open(thread id: String) {
         guard asks else { return }
         if unmarked[id]?.again == true { unmarked[id] = nil }
@@ -353,7 +355,8 @@ public final class SessionStore {
         if order.count > 21 { recent[order.removeFirst()] = nil }
         onChange(Scope.thread(id).changed)
         opens[.thread(id), default: 0] += 1
-        fetch(.thread(id), { [self] () async throws(SailError) in try await readThread(id) }, still: { [self] in openThread == id }) { [self] read, at in
+        fetch(.thread(id), { [self] () async throws(SailError) in try await readThread(id) }, still: { [self] in openThread == id && threadAt == nil }) {
+            [self] read, at in
             hold(read.0, read.1, at: at)
         }
     }
@@ -436,20 +439,28 @@ public final class SessionStore {
         }
     }
 
+    /// A read on its way: of `scope`, and when it is a next page, of the page after `page`, so the next page of a list read again
+    /// meanwhile is asked though the old list's is still on its way.
+    struct Asked: Hashable {
+        var scope: Scope
+        var page: String?
+    }
+
     /// Asks `read` and gives its answer to `place`, unless the store moved on meanwhile (a stop, a read again of everything) or
-    /// `still` no longer holds; then applies to it the events heard while it was asked. A read of a `scope` already being asked is
-    /// not asked twice; its hold is let go exactly once, as its answer or its failure comes and before either is told, so a read of
-    /// the same scope that the telling starts holds it in turn. Its failure is kept for the screen to say, or given to `failure`,
-    /// which leaves the scope's as it was.
+    /// `still` no longer holds; then applies to it the events heard while it was asked. A read of a `scope` (and of the page after
+    /// `page`) already being asked is not asked twice; its hold is let go exactly once, as its answer or its failure comes and before
+    /// either is told, so a read of the same scope that the telling starts holds it in turn. Its failure is kept for the screen to
+    /// say, or given to `failure`, which leaves the scope's as it was.
     func fetch<Answer>(
-        _ scope: Scope?, failure: (@MainActor (SailError) -> Void)? = nil,
+        _ scope: Scope?, page: String? = nil, failure: (@MainActor (SailError) -> Void)? = nil,
         _ read: @escaping @MainActor () async throws(SailError) -> (Answer, Cursor),
         still: @escaping @MainActor () -> Bool, _ place: @escaping @MainActor (Answer, Cursor) -> Void
     ) {
         guard asks else { return }
         let asked = generation
-        if let scope {
-            guard asking.insert(scope).inserted else { return }
+        let asking = scope.map { Asked(scope: $0, page: page) }
+        if let scope, let asking {
+            guard self.asking.insert(asking).inserted else { return }
             if failure == nil, failed.removeValue(forKey: scope) != nil { onChange(scope.changed) }
         }
         reading += 1
@@ -464,7 +475,7 @@ public final class SessionStore {
             } catch {
                 result = .failure(error)
             }
-            if let scope, asked == generation { asking.remove(scope) }
+            if let asking, asked == generation { self.asking.remove(asking) }
             switch result {
             case let .success((answer, at)):
                 guard asked == generation, still() else { return }
@@ -499,9 +510,10 @@ public final class SessionStore {
         if whyFailed?.reason == nil { whyFailed = nil }
     }
 
-    /// The threads, members and pages held of channel `id` are let go.
+    /// The threads, members and pages held of channel `id` are let go, and what failed of their reads.
     func letGo(channel id: String) {
         (threads[id], members[id], next[id], listsAt[id], readTo[id]) = (nil, nil, nil, nil, nil)
+        failed[.channel(id)] = nil
     }
 
     /// The thread `id` is the open one, and nothing of another is held.
@@ -536,8 +548,10 @@ public final class SessionStore {
     }
 
     /// A read's answer in place of what was held, but for what a command answered above it placed, and read as far as the channel's
-    /// read reaches (the class's rule); the person's own rows it holds are let go.
+    /// read reaches (the class's rule); the person's own rows it holds are let go, and a read of its first page or of a next one
+    /// that failed before says nothing.
     func hold(_ page: ThreadPage, _ list: MemberList, of channel: String, at: Cursor) {
+        failed[.channel(channel)] = nil
         let held = threads[channel] ?? []
         let placed = listsAt[channel] == nil ? [] : held.filter { answered(.list($0.id), after: at) }
         let read = page.threads.filter { row in !placed.contains { $0.id == row.id } }.map { $0.read(upTo: readTo[channel]) }
@@ -553,6 +567,7 @@ public final class SessionStore {
 
     /// As a channel's; what was pressed on each ask it says is settled is let go too.
     func hold(_ thread: ChannelThread, _ page: MessagePage, at: Cursor) {
+        failed[.thread(thread.id)] = nil
         if threadAt == nil { unreadFrom = page.messages.map(\.seq).filter { $0 > page.lastReadSeq }.min() }
         let read = (threadAt != nil && answered(.thread(thread.id), after: at) ? self.thread ?? thread : thread).read(upTo: readTo[thread.channelID])
         self.thread = keepingStart(read, below: at)

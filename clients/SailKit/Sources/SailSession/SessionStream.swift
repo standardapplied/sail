@@ -34,7 +34,9 @@ extension SessionStore {
     /// The person, the open channel's threads, the open thread, the open board, the open Environment and the open inbox, read again, each held in place of what was when its
     /// answer comes.
     /// One the server refuses now (gone, or no longer the person's) is let go, not asked for again and again; one whose read fails
-    /// stays as it was, at no cursor, its failure said. The lists no screen has open are let go once the person is read.
+    /// stays as it was, at no cursor, its failure said, and a failure of its next page with it is let go: that page is asked again
+    /// only of a first page held. One a screen opened meanwhile whose own read holds it already stays as that read holds it, the
+    /// failure unsaid. The lists no screen has open are let go once the person is read.
     private func readAgain() async throws(SailError) {
         moveOn()
         let asked = generation
@@ -57,7 +59,7 @@ extension SessionStore {
             case .failure(.refused)? where unchanged(.channel(channel), since: opening):
                 letGo(channel: channel)
                 openChannel = nil
-            case let .failure(error)? where unchanged(.channel(channel), since: opening): (failed[.channel(channel)], listsAt[channel]) = (error, nil)
+            case let .failure(error)? where fails(.channel(channel), since: opening): (failed[.channel(channel)], listsAt[channel]) = (error, nil)
             case nil: return
             default: break
             }
@@ -67,7 +69,7 @@ extension SessionStore {
             switch await again(asked, { [self] () async throws(SailError) in try await readThread(id) }) {
             case let .success((read, at))? where unchanged(.thread(id), since: opening): hold(read.0, read.1, at: at)
             case .failure(.refused)? where unchanged(.thread(id), since: opening): show(thread: nil)
-            case let .failure(error)? where unchanged(.thread(id), since: opening): (failed[.thread(id)], threadAt) = (error, nil)
+            case let .failure(error)? where fails(.thread(id), since: opening): (failed[.thread(id)], threadAt) = (error, nil)
             case nil: return
             default: break
             }
@@ -76,9 +78,9 @@ extension SessionStore {
             let opening = opens[.board(channel)]
             switch await again(asked, { [self] () async throws(SailError) in try await readBoard(channel) }) {
             case let .success((page, at))? where unchanged(.board(channel), since: opening): hold(page, of: channel, at: at)
-            case .failure(.refused)? where unchanged(.board(channel), since: opening): board = nil
-            case let .failure(error)? where unchanged(.board(channel), since: opening):
-                failed[.board(channel)] = error
+            case .failure(.refused)? where unchanged(.board(channel), since: opening): letGoBoard()
+            case let .failure(error)? where fails(.board(channel), since: opening):
+                (failed[.board(channel)], failed[.cards(channel)]) = (error, nil)
                 board?.at = nil
             case nil: return
             default: break
@@ -88,8 +90,8 @@ extension SessionStore {
             let opening = opens[.environment(channel)]
             switch await again(asked, { [self] () async throws(SailError) in try await readEnvironment(channel) }) {
             case let .success((read, at))? where unchanged(.environment(channel), since: opening): hold(read, of: channel, at: at)
-            case .failure(.refused)? where unchanged(.environment(channel), since: opening): environment = nil
-            case let .failure(error)? where unchanged(.environment(channel), since: opening):
+            case .failure(.refused)? where unchanged(.environment(channel), since: opening): letGoEnvironment()
+            case let .failure(error)? where fails(.environment(channel), since: opening):
                 failed[.environment(channel)] = error
                 environment?.at = nil
             case nil: return
@@ -100,9 +102,9 @@ extension SessionStore {
             let opening = opens[.inbox]
             switch await again(asked, { [self] () async throws(SailError) in try await readInbox() }) {
             case let .success((page, at))? where unchanged(.inbox, since: opening): hold(page, at: at)
-            case .failure(.refused)? where unchanged(.inbox, since: opening): inbox = nil
-            case let .failure(error)? where unchanged(.inbox, since: opening):
-                failed[.inbox] = error
+            case .failure(.refused)? where unchanged(.inbox, since: opening): letGoInbox()
+            case let .failure(error)? where fails(.inbox, since: opening):
+                (failed[.inbox], failed[.inboxPage]) = (error, nil)
                 inbox?.at = nil
             case nil: return
             default: break
@@ -122,6 +124,22 @@ extension SessionStore {
         default: false
         }
         return open && opens[scope] == opening
+    }
+
+    /// Whether a failure of the read again of `scope` is said: it is still the open one, not opened again since `opening` was
+    /// counted, and not held by the read of a screen that opened it since everything was let go (``moveOn()`` counts no opening
+    /// before it), which is newer than the failure and which the failure would otherwise put at no cursor.
+    private func fails(_ scope: Scope, since opening: Int?) -> Bool {
+        guard unchanged(scope, since: opening) else { return false }
+        guard opens[scope] != nil else { return true }
+        return switch scope {
+        case let .channel(id): listsAt[id] == nil
+        case .thread: threadAt == nil
+        case .board: board?.at == nil
+        case .environment: environment?.at == nil
+        case .inbox: inbox?.at == nil
+        default: true
+        }
     }
 
     /// The answer or the failure of a read of `readAgain`; nil when the store moved on while it was asked, or the failure ended it.
@@ -249,8 +267,8 @@ extension SessionStore {
             recent = recent.filter { $0.value.thread.channelID != id }
             if openChannel == id { openChannel = nil }
             if thread?.channelID == id { show(thread: nil) }
-            if board?.channel == id { board = nil }
-            if environment?.channel == id { environment = nil }
+            if board?.channel == id { letGoBoard() }
+            if environment?.channel == id { letGoEnvironment() }
         case "thread.added", "thread.changed", "thread.read":
             place(try change.object(ChannelThread.self), at: change.id, adds: change.type == "thread.added")
         case "thread.removed": remove(try change.object(ChannelThread.self), at: change.id)
@@ -370,7 +388,7 @@ extension SessionStore {
     func reread(_ rows: [ChannelThread], of channel: String, at: Cursor?) {
         guard let rise = readRise[channel], let upTo = readTo[channel], at.map({ $0 < rise }) ?? true else { return }
         for row in rows where row.channelID == channel && row.isUnread && (row.activity ?? .max) > upTo && remarked[row.id] != rise {
-            guard !asking.contains(.row(row.id)) else { continue }
+            guard !asking.contains(Asked(scope: .row(row.id))) else { continue }
             remarked[row.id] = rise
             read(row: row.id, of: channel, adds: false)
         }
