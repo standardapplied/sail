@@ -399,11 +399,15 @@ final class AskedSource: FilesSource {
 
     /// The connection and its watch end whenever the files are not on screen (the panel put away,
     /// another section shown, the window closed or in the Dock, the tab closed) and come back when
-    /// they are.
+    /// they are. The window's showing is said with each step, so a notice of the real window's,
+    /// told late, says what the step made so.
     @Test func theConnectionLastsOnlyWhileTheFilesAreOnScreen() async throws {
         let door = try FakeRunnerDoor(person: "uday")
         door.setFolder(Self.root, [Self.file("README.md")])
         let (shell, bench) = try Self.shell(door)
+        var shows = true
+        shell.onScreen = { _ in shows }
+        shell.shown = { _ in shows }
         func connected(_ count: Int, _ when: String) async {
             #expect(await RunnerTabTests.until(10) { door.filesConnections == count }, "\(when): \(door.filesConnections) files connections, not \(count)")
         }
@@ -419,16 +423,22 @@ final class AskedSource: FilesSource {
         bench.isHidden = false
         bench.connectFiles()
         await connected(1, "this Mac's section back")
+        shows = false
         _ = shell.windowShouldClose(shell.window)
         await connected(0, "the window closed")
+        shows = true
         _ = shell.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: false)
         await connected(1, "the window open again")
+        shows = false
         shell.windowDidMiniaturize(Notification(name: NSWindow.didMiniaturizeNotification))
         await connected(0, "the window in the Dock")
+        shows = true
         shell.windowDidDeminiaturize(Notification(name: NSWindow.didDeminiaturizeNotification))
         await connected(1, "the window back from the Dock")
+        shows = false
         shell.applicationDidHide(Notification(name: NSApplication.didHideNotification))
         await connected(0, "the app hidden")
+        shows = true
         shell.applicationDidUnhide(Notification(name: NSApplication.didUnhideNotification))
         await connected(1, "the app shown again")
         let tab = try #require(bench.model.selectedTab)

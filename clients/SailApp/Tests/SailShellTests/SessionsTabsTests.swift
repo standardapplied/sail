@@ -1154,18 +1154,35 @@ import Testing
     enum Stop: String, CaseIterable, Sendable {
         case hidden, minimised, closed, outOfItsWindow
 
-        /// Stops `shell`'s sweep; answers what ends the stop.
+        /// Stops `shell`'s sweep; answers what ends the stop. The window's showing is said with each, so a notice of the real
+        /// window's, told late, says what the stop made so.
         @MainActor func stop(_ shell: ShellApp) -> @MainActor () -> Void {
+            func shows(_ shown: Bool) {
+                shell.onScreen = { _ in shown }
+                shell.shown = { _ in shown }
+            }
             switch self {
             case .hidden:
+                shows(false)
                 shell.applicationDidHide(Notification(name: NSApplication.didHideNotification))
-                return { shell.applicationDidUnhide(Notification(name: NSApplication.didUnhideNotification)) }
+                return {
+                    shows(true)
+                    shell.applicationDidUnhide(Notification(name: NSApplication.didUnhideNotification))
+                }
             case .minimised:
+                shows(false)
                 shell.windowDidMiniaturize(Notification(name: NSWindow.didMiniaturizeNotification))
-                return { shell.windowDidDeminiaturize(Notification(name: NSWindow.didDeminiaturizeNotification)) }
+                return {
+                    shows(true)
+                    shell.windowDidDeminiaturize(Notification(name: NSWindow.didDeminiaturizeNotification))
+                }
             case .closed:
+                shows(false)
                 _ = shell.windowShouldClose(shell.window)
-                return { _ = shell.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: false) }
+                return {
+                    shows(true)
+                    _ = shell.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: false)
+                }
             case .outOfItsWindow:
                 let bench = shell.thisMac, parent = bench.superview
                 bench.removeFromSuperview()

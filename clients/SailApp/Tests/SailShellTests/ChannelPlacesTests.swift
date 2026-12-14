@@ -230,6 +230,10 @@ import Testing
         await bench.until { shell.channels.board.board.said != ["reading"] }
         #expect(!shell.windowShouldClose(shell.window))
         try #require(bench.store.board == nil && shell.offScreen)
+        shell.shown = { _ in false }
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: shell.window)
+        try #require(shell.offScreen, "a key notice told late, the window not showing, brought Channels back")
+        shell.shown = { _ in true }
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: shell.window)
         try #require(!shell.offScreen && shell.channels.ages != nil, "the window key again left Channels off screen")
         _ = try await bench.asked(BoardPaneTests.board)

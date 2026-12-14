@@ -325,9 +325,10 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The window is off screen (closed, which hides it; in the Dock; the app hidden; wholly covered).
     package private(set) var offScreen = false
 
-    /// The window key is on screen, however it came back, should its showing be told after it is key.
+    /// The window key is on screen, however it came back, should its showing be told after it is key: as every notice of it here,
+    /// it reads whether the window shows now, so one told late says what is so, not what was.
     public func windowDidBecomeKey(_: Notification) {
-        if offScreen { away(false) }
+        if offScreen, shown(window) { away(false) }
     }
 
     /// Brings the window forward, as the Dock's reopen does and a question about unsaved text asked while it is off screen must be
