@@ -11,13 +11,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.common.DateTimeUtils;
-import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.harness.LoginKind;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -157,8 +156,8 @@ class SchemaManagerTest {
     var refusal = assertThrows(Remedied.State.class, schema::migrate);
 
     assertEquals(
-        "Database schema v244 was made by an earlier Sail release; this release upgrades only"
-            + " v1008 and later: the box is reinstalled.",
+        "Database schema v244 was made by a Sail release before 0.82.3, which no later release"
+            + " upgrades: the box is reinstalled.",
         refusal.reason());
     assertEquals(List.of(Remedy.sail("init")), refusal.remedy().commands());
     assertEquals(
@@ -184,8 +183,8 @@ class SchemaManagerTest {
     var refusal = assertThrows(Remedied.State.class, schema::migrate);
 
     assertEquals(
-        "Database schema v1007 was made by an earlier Sail release; this release upgrades only"
-            + " v1008 and later: the box is reinstalled.",
+        "Database schema v1007 was made by a Sail release before 0.82.3, which no later release"
+            + " upgrades: the box is reinstalled.",
         refusal.reason());
     assertEquals(
         "Move " + tempDir.resolve("test.db") + " aside and run 'sail init' to make a fresh one.",
@@ -203,738 +202,60 @@ class SchemaManagerTest {
   }
 
   /**
-   * The database 0.82.3 made (v1008), a person and their preference in it: walked to this release
-   * with every row kept, each step stamped, and left with exactly the schema a fresh one gets.
+   * A database a release before 0.82.8 made (schema 1008 to 1019) is refused before anything is
+   * copied or changed (V8, rule 29), naming the release that made it when one shipped that schema,
+   * and how to step through 0.82.8.
    */
   @Test
-  void aDatabaseTheReleaseBeforeMadeIsWalkedToThisOneKeepingWhatItHolds() {
-    stageRelease(SchemaManager.BASELINE_VERSION);
-    db.execute(
-        "INSERT INTO fdes (id, handle, email, created_at)"
-            + " VALUES ('fde_maya', 'maya', 'maya@example.com', 1)");
-    db.execute("INSERT INTO preferences (person, session_form) VALUES ('fde_maya', 'terminal')");
-    var schema = new SchemaManager(db);
-
-    schema.migrate();
-    schema.migrate();
-
-    assertEquals(
-        List.of(
-            1008L, 1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L,
-            1020L, 1021L),
-        db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
-    assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
-    assertEquals(
-        List.of("maya|maya@example.com|terminal"),
-        db.query(
-            "SELECT f.handle, f.email, p.session_form FROM fdes f"
-                + " JOIN preferences p ON p.person = f.id",
-            row -> row.text(0) + "|" + row.text(1) + "|" + row.text(2)));
-    var preferences = new PreferenceStore(db);
-    preferences.commitEmail("fde_maya", "acme", "maya@client.example");
-    assertEquals(Map.of("acme", "maya@client.example"), preferences.commitEmails("fde_maya"));
-    try (var fresh = Sqlite.open(tempDir.resolve("fresh.db"))) {
-      new SchemaManager(fresh).migrate();
-      assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
-    }
-  }
-
-  @Test
-  void aV1009DatabaseIsWalkedToThisOneKeepingWhatItHolds() {
-    stageReleaseThrough(1009);
-    db.execute(
-        "INSERT INTO fdes (id, handle, email, created_at)"
-            + " VALUES ('fde_maya', 'maya', 'maya@example.com', 1)");
-    db.execute(
-        "INSERT INTO commit_emails (person, project, email)"
-            + " VALUES ('fde_maya', 'acme', 'maya@client.example')");
-    var schema = new SchemaManager(db);
-
-    schema.migrate();
-    schema.migrate();
-
-    assertEquals(
-        List.of(
-            1009L, 1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L,
-            1021L),
-        db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
-    assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
-    assertEquals(
-        List.of("maya|maya@example.com|acme|maya@client.example"),
-        db.query(
-            "SELECT f.handle, f.email, c.project, c.email FROM fdes f"
-                + " JOIN commit_emails c ON c.person = f.id",
-            row -> row.text(0) + "|" + row.text(1) + "|" + row.text(2) + "|" + row.text(3)));
-    try (var fresh = Sqlite.open(tempDir.resolve("fresh-1009.db"))) {
-      new SchemaManager(fresh).migrate();
-      assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
-    }
-  }
-
-  @Test
-  void aV1010DatabaseIsWalkedToThisOneKeepingWhatItHolds() {
-    stageReleaseThrough(1010);
-    db.execute(
-        "INSERT INTO fdes (id, handle, display_name, email, created_at)"
-            + " VALUES ('fde_ada', 'ada', 'Ada', 'ada@example.com', 1)");
-    db.execute(
-        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
-            + " VALUES ('00000000-0000-7000-8000-000000000001', 'app', 'fde_ada', 'c1', 10)");
-    db.execute(
-        "INSERT INTO channel_members"
-            + " (channel_id, member_id, kind, name, read_through, unread_above, joined_at)"
-            + " VALUES ('00000000-0000-7000-8000-000000000001', 'fde_ada', 'person', 'Ada',"
-            + " 1, 1, 10)");
-    db.execute(
-        "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
-            + " last_seq, last_author_id, last_text, last_at, activity, created_at)"
-            + " VALUES ('00000000-0000-7000-8000-000000000002',"
-            + " '00000000-0000-7000-8000-000000000001', 'Hi', 'channel', 'fde_ada', 't1',"
-            + " 1, 'fde_ada', 'hello', 10, 2, 10)");
-    db.execute(
-        "INSERT INTO thread_participants (thread_id, member_id, since)"
-            + " VALUES ('00000000-0000-7000-8000-000000000002', 'fde_ada', 1)");
-    db.execute(
-        "INSERT INTO messages"
-            + " (thread_id, seq, author_id, kind, text, client_id, reply_when, at, event)"
-            + " VALUES ('00000000-0000-7000-8000-000000000002', 1, 'fde_ada', 'text', 'hello',"
-            + " 't1', NULL, 10, 2)");
-    var schema = new SchemaManager(db);
-
-    schema.migrate();
-    schema.migrate();
-
-    assertEquals(
-        List.of(1010L, 1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L, 1021L),
-        db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
-    assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
-    var thread =
-        db.queryOne(
-                "SELECT agent, direct FROM threads WHERE id = ?",
-                row -> Arrays.asList(row.text(0), row.text(1)),
-                "00000000-0000-7000-8000-000000000002")
-            .orElseThrow();
-    assertEquals(Arrays.asList(null, "owner"), thread);
-    var mentions =
-        db.queryOne(
-                "SELECT mentions FROM messages WHERE thread_id = ? AND seq = 1",
-                row -> Optional.ofNullable(row.text(0)),
-                "00000000-0000-7000-8000-000000000002")
-            .orElseThrow();
-    assertEquals(Optional.empty(), mentions);
-    var threads = new ThreadStore(db, new StreamLog(db, StreamLog.Listener.NONE));
-    var threadMessages = new ThreadMessages(db, new StreamLog(db, StreamLog.Listener.NONE));
-    var readThread = threads.thread("fde_ada", "00000000-0000-7000-8000-000000000002").value();
-    assertNull(readThread.agent());
-    assertEquals(ThreadAgents.Direct.OWNER, readThread.direct());
-    var readMessages =
-        threadMessages
-            .messages("fde_ada", "00000000-0000-7000-8000-000000000002", null, null)
-            .value();
-    assertEquals(List.of(), readMessages.messages().getFirst().mentions());
-    try (var fresh = Sqlite.open(tempDir.resolve("fresh-1010.db"))) {
-      new SchemaManager(fresh).migrate();
-      assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
-    }
-  }
-
-  @Test
-  void aV1011DatabaseIsWalkedToThisOneKeepingWhatItHolds() {
-    stageReleaseThrough(1011);
-    db.execute(
-        "INSERT INTO fdes (id, handle, display_name, email, created_at)"
-            + " VALUES ('fde_ada', 'ada', 'Ada', 'ada@example.com', 1)");
-    db.execute(
-        "INSERT INTO chat_sessions"
-            + " (id, opener, project, workspace, harness, mode, inside, created_at)"
-            + " VALUES ('chat-1', 'fde_ada', 'app', 'main', 'claude-code', 'default', 0, 5)");
-    db.execute(
-        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
-            + " VALUES ('00000000-0000-7000-8000-000000000001', 'app', 'fde_ada', 'c1', 10)");
-    db.execute(
-        "INSERT INTO channel_members"
-            + " (channel_id, member_id, kind, name, read_through, unread_above, joined_at)"
-            + " VALUES ('00000000-0000-7000-8000-000000000001', 'fde_ada', 'person', 'Ada',"
-            + " 1, 1, 10)");
-    db.execute(
-        "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
-            + " last_seq, last_author_id, last_text, last_at, activity, created_at, agent, direct)"
-            + " VALUES ('00000000-0000-7000-8000-000000000002',"
-            + " '00000000-0000-7000-8000-000000000001', 'Hi', 'channel', 'fde_ada', 't1',"
-            + " 1, 'fde_ada', 'hello', 10, 2, 10, 'claude-code', 'owner')");
-    db.execute(
-        "INSERT INTO thread_participants (thread_id, member_id, since)"
-            + " VALUES ('00000000-0000-7000-8000-000000000002', 'fde_ada', 1)");
-    db.execute(
-        "INSERT INTO messages"
-            + " (thread_id, seq, author_id, kind, text, client_id, reply_when, at, event, mentions)"
-            + " VALUES ('00000000-0000-7000-8000-000000000002', 1, 'fde_ada', 'text', 'hello',"
-            + " 't1', NULL, 10, 2, 'claude-code')");
-    var schema = new SchemaManager(db);
-
-    schema.migrate();
-    schema.migrate();
-
-    assertEquals(
-        List.of(1011L, 1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L, 1021L),
-        db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
-    assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
-    var chat = new ChatStore(db).find("chat-1").orElseThrow();
-    assertNull(chat.thread());
-    assertEquals("app", chat.project());
-    assertEquals(
-        0L,
-        db.queryOne(
-                "SELECT agent_handed FROM threads WHERE id = ?",
-                row -> row.integer(0),
-                "00000000-0000-7000-8000-000000000002")
-            .orElseThrow());
-    var msgCols =
-        db.queryOne(
-                "SELECT turn, steps, seconds FROM messages WHERE thread_id = ? AND seq = 1",
-                row ->
-                    Arrays.asList(
-                        row.isNull(0) ? null : row.integer(0),
-                        row.isNull(1) ? null : row.integer(1),
-                        row.isNull(2) ? null : row.integer(2)),
-                "00000000-0000-7000-8000-000000000002")
-            .orElseThrow();
-    assertEquals(Arrays.asList(null, null, null), msgCols);
-    var threads = new ThreadStore(db, new StreamLog(db, StreamLog.Listener.NONE));
-    var threadMessages = new ThreadMessages(db, new StreamLog(db, StreamLog.Listener.NONE));
-    var readThread = threads.thread("fde_ada", "00000000-0000-7000-8000-000000000002").value();
-    assertEquals("claude-code", readThread.agent());
-    assertEquals(ThreadAgents.Direct.OWNER, readThread.direct());
-    assertFalse(readThread.turnOpen());
-    var readMessage =
-        threadMessages
-            .messages("fde_ada", "00000000-0000-7000-8000-000000000002", null, null)
-            .value()
-            .messages()
-            .getFirst();
-    assertEquals(List.of("claude-code"), readMessage.mentions());
-    assertNull(readMessage.turn());
-    assertNull(readMessage.steps());
-    assertNull(readMessage.seconds());
-    try (var fresh = Sqlite.open(tempDir.resolve("fresh-1011.db"))) {
-      new SchemaManager(fresh).migrate();
-      assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
-    }
-  }
-
-  @Test
-  void aV1012DatabaseIsWalkedToThisOneKeepingWhatItHolds() {
-    stageReleaseThrough(1012);
-    db.execute(
-        "INSERT INTO fdes (id, handle, display_name, email, created_at)"
-            + " VALUES ('fde_ada', 'ada', 'Ada', 'ada@example.com', 1)");
-    db.execute(
-        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
-            + " VALUES ('00000000-0000-7000-8000-000000000001', 'app', 'fde_ada', 'c1', 10)");
-    db.execute(
-        "INSERT INTO channel_members"
-            + " (channel_id, member_id, kind, name, read_through, unread_above, joined_at)"
-            + " VALUES ('00000000-0000-7000-8000-000000000001', 'fde_ada', 'person', 'Ada',"
-            + " 1, 1, 10)");
-    db.execute(
-        "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
-            + " last_seq, last_author_id, last_text, last_at, activity, created_at, agent,"
-            + " direct, agent_handed)"
-            + " VALUES ('00000000-0000-7000-8000-000000000002',"
-            + " '00000000-0000-7000-8000-000000000001', 'Hi', 'channel', 'fde_ada', 't1',"
-            + " 2, 'claude-code', 'reply', 20, 3, 10, 'claude-code', 'participants', 1)");
-    db.execute(
-        "INSERT INTO thread_participants (thread_id, member_id, since)"
-            + " VALUES ('00000000-0000-7000-8000-000000000002', 'fde_ada', 1)");
-    db.execute(
-        "INSERT INTO messages"
-            + " (thread_id, seq, author_id, kind, text, client_id, reply_when, at, event,"
-            + " mentions, turn, steps, seconds)"
-            + " VALUES ('00000000-0000-7000-8000-000000000002', 1, 'fde_ada', 'text', 'hello',"
-            + " 't1', NULL, 10, 2, 'claude-code', NULL, NULL, NULL)");
-    db.execute(
-        "INSERT INTO messages"
-            + " (thread_id, seq, author_id, kind, text, client_id, reply_when, at, event,"
-            + " mentions, turn, steps, seconds)"
-            + " VALUES ('00000000-0000-7000-8000-000000000002', 2, 'claude-code', 'text', 'reply',"
-            + " 'm2', NULL, 20, 3, NULL, 1, NULL, NULL)");
-    var schema = new SchemaManager(db);
-
-    schema.migrate();
-    schema.migrate();
-
-    assertEquals(
-        List.of(1012L, 1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L, 1021L),
-        db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
-    assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
-    var threadMessages = new ThreadMessages(db, new StreamLog(db, StreamLog.Listener.NONE));
-    var msgs =
-        threadMessages
-            .messages("fde_ada", "00000000-0000-7000-8000-000000000002", null, null)
-            .value()
-            .messages();
-    assertEquals(2, msgs.size());
-    assertNull(msgs.get(0).detail());
-    assertEquals("reply", msgs.get(0).text());
-    assertNull(msgs.get(1).detail());
-    assertEquals("hello", msgs.get(1).text());
-    try (var fresh = Sqlite.open(tempDir.resolve("fresh-1012.db"))) {
-      new SchemaManager(fresh).migrate();
-      assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
-    }
-  }
-
-  /**
-   * The database 1013 made, a thread an agent took part in: walked to this release, keeping the
-   * thread, which has no computer until its agent's next turn gives it one.
-   */
-  @Test
-  void aV1013DatabaseIsWalkedToThisOneItsThreadsWithNoComputer() {
-    stageReleaseThrough(1013);
-    db.execute(
-        "INSERT INTO fdes (id, handle, display_name, email, created_at)"
-            + " VALUES ('fde_ada', 'ada', 'Ada', 'ada@example.com', 1)");
-    db.execute(
-        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
-            + " VALUES ('00000000-0000-7000-8000-000000000001', 'app', 'fde_ada', 'c1', 10)");
-    db.execute(
-        "INSERT INTO channel_members"
-            + " (channel_id, member_id, kind, name, read_through, unread_above, joined_at)"
-            + " VALUES ('00000000-0000-7000-8000-000000000001', 'fde_ada', 'person', 'Ada',"
-            + " 1, 1, 10)");
-    db.execute(
-        "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
-            + " last_seq, last_author_id, last_text, last_at, activity, created_at, agent,"
-            + " direct, agent_handed)"
-            + " VALUES ('00000000-0000-7000-8000-000000000002',"
-            + " '00000000-0000-7000-8000-000000000001', 'Hi', 'channel', 'fde_ada', 't1',"
-            + " 1, 'fde_ada', 'hello', 10, 2, 10, 'claude-code', 'participants', 1)");
-    db.execute(
-        "INSERT INTO thread_participants (thread_id, member_id, since)"
-            + " VALUES ('00000000-0000-7000-8000-000000000002', 'fde_ada', 1)");
-    db.execute(
-        "INSERT INTO messages"
-            + " (thread_id, seq, author_id, kind, text, client_id, reply_when, at, event,"
-            + " mentions, turn, steps, seconds, detail)"
-            + " VALUES ('00000000-0000-7000-8000-000000000002', 1, 'fde_ada', 'text', 'hello',"
-            + " 't1', NULL, 10, 2, 'claude-code', NULL, NULL, NULL, NULL)");
-    var schema = new SchemaManager(db);
-
-    schema.migrate();
-    schema.migrate();
-
-    assertEquals(
-        List.of(1013L, 1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L, 1021L),
-        db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
-    var thread =
-        new ThreadStore(db, new StreamLog(db, StreamLog.Listener.NONE))
-            .thread("fde_ada", "00000000-0000-7000-8000-000000000002")
-            .value();
-    assertEquals("Hi", thread.title());
-    assertEquals("claude-code", thread.agent());
-    assertNull(thread.computer());
-    try (var fresh = Sqlite.open(tempDir.resolve("fresh-1013.db"))) {
-      new SchemaManager(fresh).migrate();
-      assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
-    }
-  }
-
-  /**
-   * The database 1014 made, where every thread let all who post in it direct its agent, by a
-   * default no one chose: walked to this release, each thread's agent, and the one a thread with
-   * none may yet be given, takes direction from its owner alone, as a new thread's does, and the
-   * thread keeps everything else. A turn open across the upgrade stays open and runs to its end:
-   * its owner stops it, and no one else any longer.
-   */
-  @Test
-  void aV1014DatabaseIsWalkedToThisOneItsThreadsDirectedByTheirOwnersAlone() {
-    stageReleaseThrough(1014);
-    db.execute(
-        "INSERT INTO fdes (id, handle, display_name, email, created_at)"
-            + " VALUES ('fde_ada', 'ada', 'Ada', 'ada@example.com', 1),"
-            + " ('fde_bob', 'bob', 'Bob', 'bob@example.com', 1)");
-    db.execute(
-        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
-            + " VALUES ('00000000-0000-7000-8000-000000000001', 'app', 'fde_ada', 'c1', 10)");
-    db.execute(
-        "INSERT INTO channel_members"
-            + " (channel_id, member_id, kind, name, read_through, unread_above, joined_at)"
-            + " VALUES ('00000000-0000-7000-8000-000000000001', 'fde_ada', 'person', 'Ada',"
-            + " 1, 1, 10),"
-            + " ('00000000-0000-7000-8000-000000000001', 'fde_bob', 'person', 'Bob', 1, 1, 10)");
-    db.execute(
-        "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
-            + " last_seq, last_author_id, last_text, last_at, activity, created_at, agent,"
-            + " direct, agent_handed, computer_project, computer_workspace)"
-            + " VALUES ('00000000-0000-7000-8000-000000000002',"
-            + " '00000000-0000-7000-8000-000000000001', 'Hi', 'channel', 'fde_ada', 't1',"
-            + " 1, 'fde_ada', 'hello', 10, 2, 10, 'claude-code', 'participants', 1, 'app', 'ada'),"
-            + " ('00000000-0000-7000-8000-000000000003',"
-            + " '00000000-0000-7000-8000-000000000001', 'Quiet', 'channel', 'fde_bob', 't2',"
-            + " 1, 'fde_bob', 'hello', 10, 3, 10, NULL, 'participants', 0, NULL, NULL)");
-    db.execute(
-        "INSERT INTO thread_turns"
-            + " (thread_id, turn, agent, session, handed_from, handed_to, since)"
-            + " VALUES ('00000000-0000-7000-8000-000000000002', 1, 'claude-code', 's1', 0, 1, 10)");
-    var schema = new SchemaManager(db);
-
-    schema.migrate();
-    schema.migrate();
-
-    assertEquals(
-        List.of(1014L, 1015L, 1016L, 1017L, 1018L, 1019L, 1020L, 1021L),
-        db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
-    assertEquals(
-        List.of("Hi|fde_ada|claude-code|owner|1|app|ada", "Quiet|fde_bob|null|owner|0|null|null"),
-        db.query(
-            "SELECT title, owner_id, agent, direct, agent_handed, computer_project,"
-                + " computer_workspace FROM threads ORDER BY title",
-            row ->
-                String.join(
-                    "|",
-                    row.text(0),
-                    row.text(1),
-                    String.valueOf(row.text(2)),
-                    row.text(3),
-                    String.valueOf(row.integer(4)),
-                    String.valueOf(row.text(5)),
-                    String.valueOf(row.text(6)))));
-    var log = new StreamLog(db, StreamLog.Listener.NONE);
-    var agents = new ThreadAgents(db, log);
-    assertTrue(agents.mayDirect("fde_ada", "00000000-0000-7000-8000-000000000002"));
-    assertFalse(agents.mayDirect("fde_bob", "00000000-0000-7000-8000-000000000002"));
-    assertTrue(
-        new ThreadStore(db, log)
-            .thread("fde_bob", "00000000-0000-7000-8000-000000000002")
-            .value()
-            .turnOpen(),
-        "the turn open across the upgrade is still open");
-    assertEquals(
-        List.of(0L, 0L),
-        db.query("SELECT direct_since FROM threads ORDER BY title", row -> row.integer(0)));
-    try (var fresh = Sqlite.open(tempDir.resolve("fresh-1014.db"))) {
-      new SchemaManager(fresh).migrate();
-      assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
-    }
-  }
-
-  /**
-   * The database 1015 made, a thread its owner alone directs and whose agent took a turn in a
-   * workspace: walked to this release, keeping the thread, which is on no board until someone puts
-   * it there.
-   */
-  @Test
-  void aV1015DatabaseIsWalkedToThisOneItsThreadsOnNoBoard() {
-    stageReleaseThrough(1015);
-    db.execute(
-        "INSERT INTO fdes (id, handle, display_name, email, created_at)"
-            + " VALUES ('fde_ada', 'ada', 'Ada', 'ada@example.com', 1)");
-    db.execute(
-        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
-            + " VALUES ('00000000-0000-7000-8000-000000000001', 'app', 'fde_ada', 'c1', 10)");
-    db.execute(
-        "INSERT INTO channel_members"
-            + " (channel_id, member_id, kind, name, read_through, unread_above, joined_at)"
-            + " VALUES ('00000000-0000-7000-8000-000000000001', 'fde_ada', 'person', 'Ada',"
-            + " 1, 1, 10)");
-    db.execute(
-        "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
-            + " last_seq, last_author_id, last_text, last_at, activity, created_at, agent,"
-            + " direct, agent_handed, computer_project, computer_workspace, direct_since)"
-            + " VALUES ('00000000-0000-7000-8000-000000000002',"
-            + " '00000000-0000-7000-8000-000000000001', 'Hi', 'channel', 'fde_ada', 't1',"
-            + " 1, 'fde_ada', 'hello', 10, 2, 10, 'claude-code', 'owner', 1, 'app', 'ada', 0)");
-    db.execute(
-        "INSERT INTO thread_participants (thread_id, member_id, since)"
-            + " VALUES ('00000000-0000-7000-8000-000000000002', 'fde_ada', 1)");
-    db.execute(
-        "INSERT INTO messages"
-            + " (thread_id, seq, author_id, kind, text, client_id, reply_when, at, event,"
-            + " mentions, turn, steps, seconds, detail)"
-            + " VALUES ('00000000-0000-7000-8000-000000000002', 1, 'fde_ada', 'text', 'hello',"
-            + " 't1', NULL, 10, 2, NULL, NULL, NULL, NULL, NULL)");
-    var schema = new SchemaManager(db);
-
-    schema.migrate();
-    schema.migrate();
-
-    assertEquals(
-        List.of(1015L, 1016L, 1017L, 1018L, 1019L, 1020L, 1021L),
-        db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
-    assertEquals(SchemaManager.CURRENT_VERSION, schema.currentVersion());
-    var thread =
-        new ThreadStore(db, new StreamLog(db, StreamLog.Listener.NONE))
-            .thread("fde_ada", "00000000-0000-7000-8000-000000000002")
-            .value();
-    assertEquals("Hi", thread.title());
-    assertEquals("claude-code", thread.agent());
-    assertNull(thread.task(), "a thread written before migration 1016 is on no board");
-    try (var fresh = Sqlite.open(tempDir.resolve("fresh-1015.db"))) {
-      new SchemaManager(fresh).migrate();
-      assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
-    }
-  }
-
-  /**
-   * The database 1016 made, an agent's turn open in a thread with an ask of its owner open, one
-   * answered and a question, and tasks in review and waiting on people: walked to this release with
-   * the inbox it would hold now, told to no one, and nothing for a person who no longer sees the
-   * thread.
-   */
-  @Test
-  void aV1016DatabaseIsWalkedToThisOneWithTheInboxItsThreadsAskFor() {
-    stageV1016Threads();
-    var schema = new SchemaManager(db);
-
-    schema.migrate();
-    schema.migrate();
-
-    assertEquals(
-        List.of(1016L, 1017L, 1018L, 1019L, 1020L, 1021L),
-        db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
-    assertEquals(
-        List.of(
-            "fde_ada|" + THREAD + "|ask|2|approval|2|Run echo hi?|allow,allow_always,deny|20|1",
-            "fde_ada|" + THREAD + "|ask|4|ask|4|Which branch?||40|1",
-            "fde_ada|" + THREAD + "|review|0|review||Ready for your review: Ship||50|1",
-            "fde_ada|" + UNTITLED + "|needs|0|waits||A task waits on you.||60|1"),
-        db.query(
-            "SELECT person_id || '|' || thread_id || '|' || cause || '|' || ask_seq || '|' || kind"
-                + " || '|' || COALESCE(message_seq, '') || '|' || text || '|'"
-                + " || COALESCE(options, '') || '|' || at || '|' || open"
-                + " FROM inbox_items ORDER BY thread_id, cause, ask_seq",
-            row -> row.text(0)),
-        "nothing for Bob, who left the channel, nor for an answered ask");
-    for (var id : db.query("SELECT id FROM inbox_items", row -> row.text(0))) {
-      assertEquals(id, Ids.requireUuid(id));
-    }
-    assertEquals(
-        0L,
-        db.queryOne("SELECT COUNT(*) FROM stream_events", row -> row.integer(0)).orElseThrow(),
-        "an item made at the upgrade is told to no one");
-    var log = new StreamLog(db, StreamLog.Listener.NONE);
-    assertEquals(4L, new ChannelStore(db, log).me("fde_ada").value().inboxOpen());
-    try (var fresh = Sqlite.open(tempDir.resolve("fresh-1016.db"))) {
-      new SchemaManager(fresh).migrate();
-      assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
-    }
-  }
-
-  /**
-   * The database 1017 made, two threads of Ada bound to her workspace {@code ada} of {@code app}
-   * and one of Bob's bound to nothing: walked to this release, the bound threads keep sharing her
-   * workspace (rule 9), each a shared computer, said running as before and told to no one; nothing
-   * is made or deleted, and the thread with none has none.
-   */
-  @Test
-  void aV1017DatabaseIsWalkedToThisOneItsBoundThreadsSharingTheirOwnersWorkspace() {
-    stageV1016Threads();
-    db.execute("DELETE FROM schema_version");
-    for (var migration : SchemaManager.MIGRATIONS) {
-      if (migration.version() == 1017) {
-        migration.statements().forEach(db::execute);
-      }
-    }
-    db.execute("INSERT INTO schema_version (version, applied_at) VALUES (1017, 1)");
-    db.execute(
-        "UPDATE threads SET computer_project = NULL, computer_workspace = NULL WHERE id = ?1",
-        UNTITLED);
-    db.execute(
-        "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
-            + " last_seq, last_author_id, last_text, last_at, activity, created_at, agent,"
-            + " direct, agent_handed, computer_project, computer_workspace, direct_since)"
-            + " VALUES (?1, ?2, 'Also', 'channel', 'fde_ada', 't3', 1, 'fde_ada', 'hi', 10, 9, 10,"
-            + " 'claude-code', 'owner', 1, 'app', 'ada', 0)",
-        ALSO,
-        CHANNEL);
-    var schema = new SchemaManager(db);
-
-    schema.migrate();
-    schema.migrate();
-
-    assertEquals(
-        List.of(1017L, 1018L, 1019L, 1020L, 1021L),
-        db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
-    assertEquals(
-        List.of(THREAD + "|app|ada|running|1|0|null|null", ALSO + "|app|ada|running|1|0|null|null"),
-        db.query(
-            "SELECT thread_id || '|' || project || '|' || workspace || '|' || state || '|'"
-                + " || shared || '|' || attempt || '|' || COALESCE(template_version, 'null')"
-                + " || '|' || COALESCE(reason, 'null')"
-                + " FROM thread_computers ORDER BY thread_id",
-            row -> row.text(0)),
-        "each bound thread shares Ada's workspace, and the unbound one has no computer");
-    var log = new StreamLog(db, StreamLog.Listener.NONE);
-    var threads = new ThreadStore(db, log);
-    var bound = threads.thread("fde_ada", THREAD).value().computer();
-    assertEquals("ada", bound.workspace());
-    assertTrue(bound.shared());
-    assertEquals(
+  void aDatabaseBelowTheFloorIsRefusedBeforeAnythingIsCopiedOrChanged() throws Exception {
+    var made =
         Map.of(
-            "kind", "workspace", "state", "running", "since", DateTimeUtils.format(bound.since())),
-        MessagingObjects.computerObject(bound));
-    assertNull(threads.thread("fde_ada", UNTITLED).value().computer());
-    assertEquals(
-        0L,
-        db.queryOne("SELECT COUNT(*) FROM stream_events", row -> row.integer(0)).orElseThrow(),
-        "the upgrade tells no one");
-    try (var fresh = Sqlite.open(tempDir.resolve("fresh-1017.db"))) {
-      new SchemaManager(fresh).migrate();
-      assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
-    }
-  }
+            1008, "Sail 0.82.3",
+            1010, "Sail 0.82.4",
+            1015, "Sail 0.82.5",
+            1016, "Sail 0.82.6 or 0.82.7",
+            1019, "a Sail build before 0.82.8");
+    for (var version : List.of(1008, 1010, 1015, 1016, 1019)) {
+      var path = tempDir.resolve("v" + version).resolve("sail.db");
+      Files.createDirectories(path.getParent());
+      try (var old = Sqlite.open(path)) {
+        old.execute(SchemaManager.SCHEMA_VERSION_TABLE);
+        SchemaManager.BASELINE.forEach(old::execute);
+        old.execute("INSERT INTO schema_version (version, applied_at) VALUES (?, 1)", version);
+        var tables = objects(old);
+        var schema = new SchemaManager(old);
 
-  /**
-   * The database 1018 made, channel {@code app} beside the catalogued project {@code app}, channel
-   * {@code ops} with no project of its name and project {@code lonely} with no channel: walked to
-   * this release, {@code app}'s Environment is the project of its name (rule 4), stored and told to
-   * no one, {@code ops} has none, and nothing else is linked.
-   */
-  @Test
-  void aV1018DatabaseIsWalkedToThisOneEachChannelLinkedToTheProjectOfItsName() {
-    stageV1016Threads();
-    db.execute("DELETE FROM schema_version");
-    for (var migration : SchemaManager.MIGRATIONS) {
-      if (migration.version() == 1017 || migration.version() == 1018) {
-        migration.statements().forEach(db::execute);
+        var refusal = assertThrows(Remedied.State.class, schema::migrate);
+
+        assertEquals(
+            "Database "
+                + path.toAbsolutePath().normalize()
+                + " is at schema v"
+                + version
+                + ", made by "
+                + made.get(version)
+                + ": this release upgrades only a database Sail 0.82.8 or later made, so upgrade"
+                + " to Sail 0.82.8 first, then to this release.",
+            refusal.reason());
+        assertEquals(
+            "Put Sail 0.82.8 back with 'curl -fsSL"
+                + " https://raw.githubusercontent.com/standardapplied/sail/main/install.sh | bash"
+                + " -s 0.82.8', run 'sail migrate' with it, then 'sail upgrade' again.",
+            refusal.remedy().plain());
+        assertEquals(
+            List.of(Remedy.sail("migrate"), Remedy.sail("upgrade")), refusal.remedy().commands());
+        assertEquals(version, schema.currentVersion());
+        assertEquals(tables, objects(old), "nothing is changed");
       }
-    }
-    db.execute("INSERT INTO schema_version (version, applied_at) VALUES (1018, 1)");
-    db.execute(
-        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
-            + " VALUES ('00000000-0000-7000-8000-000000000009', 'ops', 'fde_ada', 'c2', 11)");
-    for (var person :
-        List.of(
-            List.of("mallory", "member", "granted", "active"),
-            List.of("grace", "member", "granted", "active"),
-            List.of("vic", "viewer", "all", "active"),
-            List.of("gone", "member", "all", "disabled"),
-            List.of("root", "admin", "all", "active"))) {
-      db.execute(
-          "INSERT INTO fdes (id, handle, display_name, email, role, scope, status, created_at)"
-              + " VALUES ('fde_' || ?1, ?1, ?1, ?1 || '@example.com', ?2, ?3, ?4, 1)",
-          person.get(0),
-          person.get(1),
-          person.get(2),
-          person.get(3));
-    }
-    db.execute(
-        "INSERT INTO project_grants (fde_id, project, granted_at) VALUES ('fde_grace', 'granted', 1)");
-    for (var channel :
-        List.of(
-            List.of("10", "payroll", "mallory"),
-            List.of("11", "granted", "grace"),
-            List.of("12", "viewed", "vic"),
-            List.of("13", "old", "gone"),
-            List.of("14", "ruled", "root"))) {
-      db.execute(
-          "INSERT INTO channels (id, name, created_by, client_id, created_at)"
-              + " VALUES ('00000000-0000-7000-8000-0000000000' || ?1, ?2, 'fde_' || ?3, ?2, 12)",
-          channel.get(0),
-          channel.get(1),
-          channel.get(2));
-    }
-    for (var project : List.of("app", "lonely", "payroll", "granted", "viewed", "old", "ruled")) {
-      db.execute(
-          "INSERT INTO projects (name, definition, created_by, created_at, updated_by, updated_at)"
-              + " VALUES (?1, '{\"name\":\"' || ?1 || '\"}', 'ada', 1, 'ada', 1)",
-          project);
-    }
-    var schema = new SchemaManager(db);
-
-    schema.migrate();
-    schema.migrate();
-
-    assertEquals(
-        List.of(1018L, 1019L, 1020L, 1021L),
-        db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
-    assertEquals(
-        List.of(
-            CHANNEL + "|app|null|0",
-            "00000000-0000-7000-8000-000000000011|granted|null|0",
-            "00000000-0000-7000-8000-000000000014|ruled|null|0"),
-        db.query(
-            "SELECT channel_id || '|' || project || '|' || COALESCE(shown, 'null') || '|'"
-                + " || shown_seq FROM channel_environments ORDER BY channel_id",
-            row -> row.text(0)),
-        "a channel named like a project is linked to it only where its creator, active, could"
-            + " configure it: a member who sees every project or was granted it, or an admin; not"
-            + " one scoped without the grant, a viewer, or one disabled");
-    assertEquals(
-        0L,
-        db.queryOne("SELECT COUNT(*) FROM stream_events", row -> row.integer(0)).orElseThrow(),
-        "the upgrade tells no one");
-    try (var fresh = Sqlite.open(tempDir.resolve("fresh-1018.db"))) {
-      new SchemaManager(fresh).migrate();
-      assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
-    }
-  }
-
-  /**
-   * The database 1019 made, channel {@code app} linked to the project of its name: walked to this
-   * release, it gains the edit sessions of channels' templates ({@code template_edits}), none open,
-   * and where its template's current version is stored, none yet; its link kept as it was and told
-   * to no one.
-   */
-  @Test
-  void aV1019DatabaseIsWalkedToThisOneWithNoTemplateEditOpen() {
-    stageV1016Threads();
-    db.execute("DELETE FROM schema_version");
-    db.execute(
-        "INSERT INTO projects (name, definition, created_by, created_at, updated_by, updated_at)"
-            + " VALUES ('app', '{\"name\":\"app\"}', 'ada', 1, 'ada', 1)");
-    for (var migration : SchemaManager.MIGRATIONS) {
-      if (migration.version() >= 1017 && migration.version() <= 1019) {
-        migration.statements().forEach(db::execute);
+      try (var listed = Files.list(path.getParent())) {
+        assertEquals(
+            List.of(),
+            listed
+                .map(file -> file.getFileName().toString())
+                .filter(name -> name.contains("schema-"))
+                .toList(),
+            "nothing is copied");
       }
-    }
-    db.execute("INSERT INTO schema_version (version, applied_at) VALUES (1019, 1)");
-    var schema = new SchemaManager(db);
-
-    schema.migrate();
-    schema.migrate();
-
-    assertEquals(
-        List.of(1019L, 1020L, 1021L),
-        db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
-    assertEquals(
-        List.of(
-            "channel_id",
-            "editor",
-            "since",
-            "phase",
-            "note",
-            "from_editor",
-            "from_since",
-            "rested_at",
-            "mark_by",
-            "mark_since"),
-        db.query("SELECT name FROM pragma_table_info('template_edits')", row -> row.text(0)));
-    assertEquals(
-        0L,
-        db.queryOne("SELECT COUNT(*) FROM template_edits", row -> row.integer(0)).orElseThrow(),
-        "no edit is open after the upgrade");
-    assertEquals(
-        List.of(CHANNEL + "|app"),
-        db.query(
-            "SELECT channel_id || '|' || project FROM channel_environments", row -> row.text(0)),
-        "the channel's Environment is the project it was");
-    var environment = List.of("channel_id", "project", "shown", "shown_seq", "template_current");
-    assertEquals(environment, columns(db, "channel_environments"));
-    assertEquals(
-        List.of(true),
-        db.query(
-            "SELECT template_current IS NULL FROM channel_environments",
-            row -> row.integer(0) != 0),
-        "its template's current version is stored once the box's read of it is told");
-    assertEquals(
-        0L,
-        db.queryOne("SELECT COUNT(*) FROM stream_events", row -> row.integer(0)).orElseThrow(),
-        "the upgrade tells no one");
-    try (var fresh = Sqlite.open(tempDir.resolve("fresh-1019.db"))) {
-      new SchemaManager(fresh).migrate();
-      assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
-      assertEquals(environment, columns(fresh, "channel_environments"));
     }
   }
 
@@ -979,103 +300,6 @@ class SchemaManagerTest {
       assertEquals(Optional.empty(), new SchemaManager(fresh).migrate(), "a fresh one is not");
       assertEquals(objects(fresh), objects(db), "a walked database is a fresh one's schema");
     }
-  }
-
-  private static final String ALSO = "00000000-0000-7000-8000-000000000004";
-
-  private static final String CHANNEL = "00000000-0000-7000-8000-000000000001";
-  private static final String THREAD = "00000000-0000-7000-8000-000000000002";
-  private static final String UNTITLED = "00000000-0000-7000-8000-000000000003";
-
-  /** What 1016 held of two threads, their tasks and the open turn of the first. */
-  private void stageV1016Threads() {
-    stageReleaseThrough(1016);
-    for (var person : List.of("ada", "bob")) {
-      db.execute(
-          "INSERT INTO fdes (id, handle, display_name, email, created_at)"
-              + " VALUES ('fde_' || ?1, ?1, ?1, ?1 || '@example.com', 1)",
-          person);
-    }
-    db.execute(
-        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
-            + " VALUES (?1, 'app', 'fde_ada', 'c1', 10)",
-        CHANNEL);
-    db.execute(
-        "INSERT INTO channel_members"
-            + " (channel_id, member_id, kind, name, read_through, unread_above, joined_at, left_at)"
-            + " VALUES (?1, 'fde_ada', 'person', 'Ada', 1, 1, 10, NULL),"
-            + " (?1, 'fde_bob', 'person', 'Bob', 1, 1, 10, 70)",
-        CHANNEL);
-    for (var thread :
-        List.of(List.of(THREAD, "Ship", "t1", "2"), List.of(UNTITLED, " ", "t2", "3"))) {
-      db.execute(
-          "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
-              + " last_seq, last_author_id, last_text, last_at, activity, created_at, agent,"
-              + " direct, agent_handed, computer_project, computer_workspace, direct_since)"
-              + " VALUES (?1, ?2, ?3, 'channel', 'fde_ada', ?4, 4, 'fde_ada', 'hello', 10, ?5, 10,"
-              + " 'claude-code', 'owner', 1, 'app', 'ada', 0)",
-          thread.get(0),
-          CHANNEL,
-          thread.get(1),
-          thread.get(2),
-          Long.parseLong(thread.get(3)));
-      db.execute(
-          "INSERT INTO thread_participants (thread_id, member_id, since) VALUES (?1, 'fde_ada', 1)",
-          thread.get(0));
-    }
-    db.execute(
-        "INSERT INTO thread_turns (thread_id, turn, agent, session, handed_from, handed_to, since)"
-            + " VALUES (?1, 1, 'claude-code', 's1', 0, 1, 15)",
-        THREAD);
-    stageMessage(THREAD, 1, "fde_ada", "text", null, null);
-    stageMessage(
-        THREAD,
-        2,
-        "claude-code",
-        "ask",
-        1L,
-        "{\"ask\":{\"to\":\"fde_ada\",\"request_id\":\"r1\",\"question\":\"Run echo hi?\","
-            + "\"options\":[\"allow\",\"allow_always\",\"deny\"],"
-            + "\"request\":{\"type\":\"permission\"}}}");
-    stageMessage(
-        THREAD,
-        3,
-        "claude-code",
-        "ask",
-        1L,
-        "{\"ask\":{\"to\":\"fde_ada\",\"request_id\":\"r2\",\"question\":\"Done?\","
-            + "\"options\":[\"allow\",\"deny\"],\"request\":{\"type\":\"plan\"},"
-            + "\"answered\":{\"by\":\"fde_ada\",\"decision\":\"allow\"}}}");
-    stageMessage(
-        THREAD,
-        4,
-        "claude-code",
-        "ask",
-        1L,
-        "{\"ask\":{\"to\":\"fde_ada\",\"request_id\":\"r3\",\"question\":\"Which branch?\","
-            + "\"options\":[\"answer\"],\"request\":{}}}");
-    db.execute(
-        "INSERT INTO thread_tasks (thread_id, channel_id, stage, stage_at, accountable, needs)"
-            + " VALUES (?1, ?3, 'in_review', 50, 'fde_ada', 'fde_bob'),"
-            + " (?2, ?3, 'ready', 60, 'fde_bob', 'fde_ada')",
-        THREAD,
-        UNTITLED,
-        CHANNEL);
-  }
-
-  private void stageMessage(
-      String thread, long seq, String author, String kind, Long turn, String detail) {
-    db.execute(
-        "INSERT INTO messages"
-            + " (thread_id, seq, author_id, kind, text, client_id, reply_when, at, event,"
-            + " mentions, turn, steps, seconds, detail)"
-            + " VALUES (?1, ?2, ?3, ?4, NULL, NULL, NULL, ?2 * 10, ?2, NULL, ?5, NULL, NULL, ?6)",
-        thread,
-        seq,
-        author,
-        kind,
-        turn,
-        detail);
   }
 
   @Test
@@ -1135,16 +359,16 @@ class SchemaManagerTest {
   /** A migration that fails leaves the database as the release before made it, stamp and all. */
   @Test
   void aWalkThatFailsLeavesTheDatabaseAsItWas() {
-    stageRelease(SchemaManager.BASELINE_VERSION);
-    db.execute("CREATE TABLE commit_emails (made_by_hand TEXT)");
+    stageReleaseThrough(SchemaManager.FLOOR_VERSION);
+    db.execute("CREATE TABLE switch_settled (made_by_hand TEXT)");
     var schema = new SchemaManager(db);
 
     assertThrows(SqliteException.class, schema::migrate);
 
-    assertEquals(SchemaManager.BASELINE_VERSION, schema.currentVersion());
+    assertEquals(SchemaManager.FLOOR_VERSION, schema.currentVersion());
     assertEquals(
         List.of("made_by_hand"),
-        db.query("SELECT name FROM pragma_table_info('commit_emails')", row -> row.text(0)));
+        db.query("SELECT name FROM pragma_table_info('switch_settled')", row -> row.text(0)));
   }
 
   /**
@@ -1573,14 +797,6 @@ class SchemaManagerTest {
             row -> Optional.ofNullable(row.instant(0)))
         .orElseThrow()
         .orElse(null);
-  }
-
-  /** The database a release made: the baseline, stamped {@code version}, as its binary left it. */
-  private void stageRelease(int version) {
-    db.execute(SchemaManager.SCHEMA_VERSION_TABLE);
-    SchemaManager.BASELINE.forEach(db::execute);
-    SchemaManager.FEED_INDEXES.forEach(db::execute);
-    db.execute("INSERT INTO schema_version (version, applied_at) VALUES (?, 1)", version);
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

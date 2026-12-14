@@ -130,6 +130,32 @@ class SwitchPassTest {
   }
 
   /**
+   * A channel someone made by hand and named like a project, left unlinked by 1019, becomes the
+   * project's channel (rule 6), said on the log. Only its active members, and those rule 7 makes
+   * members, reach the project: one who left it and could not see the project is not brought back;
+   * one who left it and could see the project joins again, as rule 7 makes everyone who could.
+   */
+  @Test
+  void aHandMadeNamesakeIsLinkedAndOnlyThoseWhoCouldSeeTheProjectAreBroughtBack() {
+    var channels = new ChannelStore(db, log());
+    var handMade = channels.createChannel(bob, "ch-app", "app").value().id();
+    channels.addMember(bob, handMade, eve);
+    channels.removeMember(eve, handMade, eve);
+    channels.addMember(bob, handMade, cyd);
+    channels.removeMember(cyd, handMade, cyd);
+
+    pass().pass();
+
+    assertEquals(handMade, channel("app"));
+    assertEquals(Set.of(ada, bob, cyd, dee), members(handMade));
+    assertTrue(
+        logged.contains(
+            "Channel app was named like project app and not linked to it: it is that project's"
+                + " channel now: 3 people joined it."),
+        logged::toString);
+  }
+
+  /**
    * A project's creator who could no longer see it (granted nothing now) does not create its
    * channel, since its creator joins it and membership is the grant: the first admin does.
    */

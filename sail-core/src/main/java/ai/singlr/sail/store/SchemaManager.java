@@ -53,8 +53,21 @@ public final class SchemaManager {
    */
   public static final int CURRENT_VERSION = 1021;
 
-  /** The version {@link #BASELINE} is: the oldest database this release walks forward. */
+  /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
+
+  /**
+   * The oldest database this release walks forward: the one Sail {@value #FLOOR_RELEASE} made (V8,
+   * rule 29). A box on an older release steps through that one first.
+   */
+  public static final int FLOOR_VERSION = 1020;
+
+  /** The release that made {@link #FLOOR_VERSION}'s databases. */
+  public static final String FLOOR_RELEASE = "0.82.8";
+
+  /** The release that made each schema below the floor a release shipped with, by schema. */
+  private static final Map<Integer, String> RELEASED =
+      Map.of(1008, "0.82.3", 1010, "0.82.4", 1015, "0.82.5", 1016, "0.82.6 or 0.82.7");
 
   /** What takes a database from the version before {@code version} to it. */
   record Migration(int version, List<String> statements) {}
@@ -1065,8 +1078,11 @@ public final class SchemaManager {
       FEED_INDEXES.forEach(db::execute);
       return Optional.empty();
     }
+    if (before != 0 && before < FLOOR_VERSION) {
+      throw refused(before);
+    }
     var copy =
-        db.path() != null && before >= BASELINE_VERSION && before < CURRENT_VERSION
+        db.path() != null && before >= FLOOR_VERSION && before < CURRENT_VERSION
             ? Optional.of(DatabaseCopy.take(db, before))
             : Optional.<Path>empty();
     db.transaction(
@@ -1078,7 +1094,7 @@ public final class SchemaManager {
             createBaseline();
             return;
           }
-          if (current < BASELINE_VERSION || current > CURRENT_VERSION) throw refused(current);
+          if (current < FLOOR_VERSION || current > CURRENT_VERSION) throw refused(current);
           walkFrom(current);
         });
     return copy;
@@ -1137,13 +1153,50 @@ public final class SchemaManager {
               + ").",
           Remedy.of("Run '", Remedy.sail("upgrade"), "' before opening this database."));
     }
+    if (version >= BASELINE_VERSION) {
+      return belowTheFloor(version);
+    }
     return Remedied.state(
         "Database schema v"
             + version
-            + " was made by an earlier Sail release; this release upgrades only v"
-            + BASELINE_VERSION
-            + " and later: the box is reinstalled.",
+            + " was made by a Sail release before 0.82.3, which no later release upgrades: the box"
+            + " is reinstalled.",
         freshStart());
+  }
+
+  /**
+   * The refusal of a database a release before {@value #FLOOR_RELEASE} made (V8, rule 29): that
+   * release walks it, then this one walks what that release leaves. Said before anything is copied
+   * or changed.
+   */
+  private IllegalStateException belowTheFloor(int version) {
+    var made =
+        RELEASED.containsKey(version)
+            ? "Sail " + RELEASED.get(version)
+            : "a Sail build before " + FLOOR_RELEASE;
+    return Remedied.state(
+        "Database "
+            + db.path()
+            + " is at schema v"
+            + version
+            + ", made by "
+            + made
+            + ": this release upgrades only a database Sail "
+            + FLOOR_RELEASE
+            + " or later made, so upgrade to Sail "
+            + FLOOR_RELEASE
+            + " first, then to this release.",
+        Remedy.of(
+            "Put Sail "
+                + FLOOR_RELEASE
+                + " back with 'curl -fsSL"
+                + " https://raw.githubusercontent.com/standardapplied/sail/main/install.sh | bash -s "
+                + FLOOR_RELEASE
+                + "', run '",
+            Remedy.sail("migrate"),
+            "' with it, then '",
+            Remedy.sail("upgrade"),
+            "' again."));
   }
 
   private void stamp(int version) {
