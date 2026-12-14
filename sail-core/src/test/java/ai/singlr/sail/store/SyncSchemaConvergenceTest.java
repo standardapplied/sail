@@ -54,7 +54,7 @@ class SyncSchemaConvergenceTest {
     var failure = assertThrows(Remedied.State.class, () -> SyncDatabase.converge(path, "box"));
 
     assertEquals(
-        "Database schema v100 was made by a Sail release before 0.82.3, which no later release"
+        "Database schema v100 was made by a Sail release before 0.79.0, which no later release"
             + " upgrades: the box is reinstalled.",
         failure.reason());
     assertEquals(List.of(Remedy.sail("init")), failure.remedy().commands());

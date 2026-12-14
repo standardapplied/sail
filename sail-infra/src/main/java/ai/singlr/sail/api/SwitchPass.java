@@ -15,6 +15,7 @@ import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.SwitchStore;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -45,6 +46,13 @@ public final class SwitchPass {
 
   /** How many passes in a row find nothing left before the switch is settled. */
   static final int CLEAN_PASSES = 2;
+
+  /**
+   * What the server's log says when the database records no crossing: it cannot tell what the box
+   * held, so it converts nothing and never settles on that absence.
+   */
+  static final String UNCROSSED =
+      "The database records no crossing: nothing is converted, and the switch is not settled.";
 
   /** What the server's log says once the switch is settled. */
   static final String SETTLED =
@@ -147,7 +155,8 @@ public final class SwitchPass {
   private boolean once() {
     var crossing = store.crossing();
     if (crossing.isEmpty()) {
-      return true;
+      say(UNCROSSED);
+      return false;
     }
     List<BoxInstances.Instance> listed;
     try {
@@ -159,16 +168,18 @@ public final class SwitchPass {
       say("Projects become channels once Incus answers: " + unread.getMessage());
       return false;
     }
+    var catalog = projects.list();
     var channeled =
         channels.pass(
-            projects.list().stream()
-                .filter(project -> crossing.get().projects().contains(project.name()))
+            catalog.stream()
+                .filter(project -> crossing.get().holds(project.name(), project.createdAt()))
                 .toList(),
             store.switchedProjects(),
             fdes.list());
-    var steps =
-        workspaces.pass(
-            listed, crossing.get().at(), channeled.standings(), store.switchedWorkspaces());
+    var standings = new HashMap<String, SwitchChannels.Standing>();
+    catalog.forEach(project -> standings.put(project.name(), new SwitchChannels.Never()));
+    standings.putAll(channeled.standings());
+    var steps = workspaces.pass(listed, crossing.get().at(), standings, store.switchedWorkspaces());
     return !channeled.wrote()
         && channeled.standings().values().stream()
             .noneMatch(SwitchChannels.Waiting.class::isInstance)

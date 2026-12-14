@@ -9,6 +9,7 @@ import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Strings;
 import java.time.Instant;
 import java.time.InstantSource;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -33,15 +34,17 @@ public final class SwitchStore {
 
   /**
    * What the switch converts, recorded as the database crosses into this release: the time it
-   * crossed, and the projects catalogued then. A workspace made since, or a project, is none of the
-   * switch's. A database made fresh at this release crosses holding no project, so it is settled at
-   * once with nothing to convert; one walked from 0.82.8 holding none is settled too, since a
-   * workspace is only ever converted into its project's channel.
+   * crossed, and the projects catalogued then, each by its name and when the catalog made it, so a
+   * project destroyed and made again under its name is not the one that crossed (a rename moves its
+   * record: {@link #RENAMED}). A workspace made since, or a project, is none of the switch's. A
+   * database made fresh at this release crosses holding no project, so it is settled at once with
+   * nothing to convert; one walked from 0.82.8 holding none is settled too, since a workspace is
+   * only ever converted into its project's channel.
    */
   public static final List<String> CROSSING =
       List.of(
           "INSERT INTO switch_crossing (id, at) VALUES (1, " + NOW + ")",
-          "INSERT INTO switch_projects (project) SELECT name FROM projects",
+          "INSERT INTO switch_projects (project, created_at) SELECT name, created_at FROM projects",
           "INSERT INTO switch_settled (id, at) SELECT 1, "
               + NOW
               + " WHERE NOT EXISTS (SELECT 1 FROM switch_projects)");
@@ -61,7 +64,8 @@ public final class SwitchStore {
           )""",
                   """
           CREATE TABLE switch_projects (
-              project TEXT PRIMARY KEY
+              project TEXT PRIMARY KEY,
+              created_at INTEGER NOT NULL
           ) WITHOUT ROWID""",
                   """
           CREATE TABLE switched_projects (
@@ -157,11 +161,40 @@ public final class SwitchStore {
    * When a box's database crossed into this release ({@code at}), and the projects catalogued then:
    * the only ones the switch converts, with the workspaces Incus made before {@code at}.
    */
-  public record Crossing(Instant at, Set<String> projects) {
+  public record Crossing(Instant at, Map<String, Instant> projects) {
     public Crossing {
       Objects.requireNonNull(at, "at");
-      projects = Set.copyOf(projects);
+      projects = Map.copyOf(projects);
     }
+
+    /** Whether catalogued project {@code name}, made at {@code createdAt}, is one that crossed. */
+    public boolean holds(String name, Instant createdAt) {
+      return createdAt != null && createdAt.equals(projects.get(name));
+    }
+  }
+
+  /**
+   * What a rename of project {@code ?1} to {@code ?2} moves of the switch's records, in the
+   * rename's transaction, once the catalog holds the renamed row: the project that crossed stays
+   * the one that crossed under its new name, with the time the catalog made the new row, and what
+   * the switch did for it stays done. A record of a project of the new name that was destroyed
+   * before is replaced.
+   */
+  public static final List<String> RENAMED =
+      List.of(
+          "UPDATE OR REPLACE switch_projects SET project = ?2,"
+              + " created_at = (SELECT created_at FROM projects WHERE name = ?2)"
+              + " WHERE project = ?1",
+          "UPDATE OR REPLACE switched_projects SET project = ?2 WHERE project = ?1",
+          "UPDATE OR REPLACE switched_workspaces SET project = ?2 WHERE project = ?1");
+
+  private Map<String, Instant> projects() {
+    var crossed = new LinkedHashMap<String, Instant>();
+    db.query(
+            "SELECT project, created_at FROM switch_projects",
+            row -> Map.entry(row.text(0), row.instant(1)))
+        .forEach(entry -> crossed.put(entry.getKey(), entry.getValue()));
+    return crossed;
   }
 
   /** A workspace the switch made a thread of. */
@@ -244,13 +277,7 @@ public final class SwitchStore {
     return db.read(
         () ->
             db.queryOne("SELECT at FROM switch_crossing", row -> row.instant(0))
-                .map(
-                    at ->
-                        new Crossing(
-                            at,
-                            Set.copyOf(
-                                db.query(
-                                    "SELECT project FROM switch_projects", row -> row.text(0))))));
+                .map(at -> new Crossing(at, projects())));
   }
 
   /** The projects the switch made channels of, each with its channel. */

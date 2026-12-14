@@ -11,9 +11,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.SyncConfig;
+import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.ContainerManager;
 import ai.singlr.sail.engine.ContainerState;
+import ai.singlr.sail.engine.Workspaces;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.Role;
 import ai.singlr.sail.identity.RoleRule;
@@ -224,12 +226,112 @@ class SwitchPassTest {
             "Incus does not say when workspace odd of app was created: it is read again at the"
                 + " next pass."),
         logged::toString);
+  }
 
+  /**
+   * A database that records no crossing cannot say what the box held: nothing is converted, the
+   * switch is never settled on that absence, and the log says so once.
+   */
+  @Test
+  void aDatabaseThatRecordsNoCrossingIsNeverSettled() {
+    box.list(workspace("app", "try", bob, Map.of(), true));
     db.execute("DELETE FROM switch_crossing");
     var uncrossed = pass();
+
     uncrossed.pass();
     uncrossed.pass();
-    assertTrue(uncrossed.settled(), "a database that never crossed has nothing to convert");
+    uncrossed.pass();
+
+    assertFalse(uncrossed.settled());
+    assertEquals(0L, count("switch_settled"));
+    assertEquals(0L, count("channels"));
+    assertEquals(List.of(SwitchPass.UNCROSSED), logged);
+  }
+
+  /**
+   * A project renamed before the switch reaches it is still the one that crossed: it becomes a
+   * channel under its new name, its workspaces their owners' threads; one destroyed and made again
+   * under its name is not, and its workspaces stay as they are, said of no catalog.
+   */
+  @Test
+  void aRenamedProjectIsStillConvertedAndARemadeOneIsNot() {
+    box.down = new IOException("not yet");
+    pass().pass();
+    var projects = new ProjectStore(db);
+    Actor.run(Actor.system(), () -> projects.rename("app", "app2", TestDefinitions.named("app2")));
+    Actor.run(Actor.system(), () -> projects.delete("web"));
+    DateTimeUtils.clock = Clock.fixed(AT.plusSeconds(60), ZoneOffset.UTC);
+    Actor.run(Actor.system(), () -> projects.create(TestDefinitions.named("web")));
+    box.down = null;
+    box.list(
+        workspace("app2", "try", bob, Map.of(), true), workspace("web", "w", bob, Map.of(), true));
+    logged.clear();
+
+    var pass = pass();
+    pass.pass();
+    pass.pass();
+    pass.pass();
+
+    assertEquals("app2", name(channel("app2")));
+    assertEquals(
+        List.of(),
+        db.query(
+            "SELECT channel_id FROM channel_environments WHERE project = 'web'",
+            row -> row.text(0)));
+    assertEquals(1, threadsOf(bob).size(), "app2's workspace alone");
+    assertTrue(pass.settled());
+    assertFalse(
+        logged.stream().anyMatch(line -> line.contains("not in this box's catalog")),
+        logged::toString);
+  }
+
+  /**
+   * When a workspace was made is Sail's own stamp when it carries one, else what Incus says; one
+   * deleted and made again under its name between the list and its lock is read again, not
+   * converted on the old one's date.
+   */
+  @Test
+  void aWorkspaceIsDatedBySailsStampAndReadAgainWhenRemade() {
+    var stamped =
+        new BoxInstances.Instance(
+            info("app-try", true),
+            "container",
+            "tank",
+            workspace("app", "try", bob, Map.of(Workspaces.CREATED_KEY, "1764576000000"), true)
+                .config(),
+            "2999-01-01T00:00:00Z",
+            null);
+    assertEquals(
+        Optional.of(Instant.ofEpochMilli(1764576000000L)), SwitchWorkspaces.madeAt(stamped));
+    var stampedSince =
+        new BoxInstances.Instance(
+            info("app-new", true),
+            "container",
+            "tank",
+            workspace("app", "new", bob, Map.of(Workspaces.CREATED_KEY, "1800000000000"), true)
+                .config(),
+            BEFORE,
+            null);
+    box.list(stamped, stampedSince);
+    var remade =
+        new BoxInstances.Instance(
+            info("app-try", true),
+            "container",
+            "tank",
+            workspace("app", "try", bob, Map.of(Workspaces.CREATED_KEY, "1764576000001"), true)
+                .config(),
+            BEFORE,
+            null);
+    box.again.put("app-try", Optional.of(remade));
+    var pass = pass();
+
+    pass.pass();
+    assertEquals(List.of(), threadsOf(bob), "made again since the list: read again");
+
+    box.again.remove("app-try");
+    pass.pass();
+    assertEquals(1, threadsOf(bob).size(), "Sail's stamp says before, whatever Incus says");
+    assertEquals(1L, count("switched_workspaces"), "the one stamped since is not converted");
   }
 
   /**

@@ -54,7 +54,7 @@ public final class Workspaces {
   public static final String DEFAULT = "main";
 
   public static final String TEMPLATE_KEY = "user.sail.template";
-  static final String CREATED_KEY = "user.sail.created_ms";
+  public static final String CREATED_KEY = "user.sail.created_ms";
 
   /**
    * Written by the copy and cleared with the ready mark: a workspace without the mark that carries

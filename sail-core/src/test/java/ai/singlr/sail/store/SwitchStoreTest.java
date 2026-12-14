@@ -12,6 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.config.TestDefinitions;
+import ai.singlr.sail.identity.Actor;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -33,6 +35,10 @@ import org.junit.jupiter.api.Test;
 class SwitchStoreTest {
 
   private static final Instant AT = Instant.parse("2026-12-14T10:00:00Z");
+
+  /** When {@link HeldProjects} catalogues a project. */
+  private static final Instant HELD_AT = Instant.parse("2026-01-01T00:00:00Z");
+
   private static final String NOTE =
       "Your workspace try from before channels. Its Terminal and Files are here.";
 
@@ -315,11 +321,15 @@ class SwitchStoreTest {
   @Test
   void settledIsRecordedOnce() {
     assertTrue(store.settled(), "a fresh database has nothing to convert");
-    assertEquals(Set.of(), store.crossing().orElseThrow().projects());
+    assertEquals(Map.of(), store.crossing().orElseThrow().projects());
     Crossings.crossed(db, AT);
     assertFalse(store.settled());
     assertEquals(
-        new SwitchStore.Crossing(AT, Set.of("app", "web")), store.crossing().orElseThrow());
+        new SwitchStore.Crossing(AT, Map.of("app", HELD_AT, "web", HELD_AT)),
+        store.crossing().orElseThrow());
+    assertTrue(store.crossing().orElseThrow().holds("app", HELD_AT));
+    assertFalse(store.crossing().orElseThrow().holds("app", AT), "made again since");
+    assertFalse(store.crossing().orElseThrow().holds("app", null));
 
     store.settle();
     store.settle();
@@ -328,6 +338,38 @@ class SwitchStoreTest {
     assertEquals(
         1L,
         db.queryOne("SELECT COUNT(*) FROM switch_settled", row -> row.integer(0)).orElseThrow());
+  }
+
+  /**
+   * A rename of a project that crossed moves what the switch recorded of it, in the rename's
+   * transaction: it still crossed under its new name, made when the catalog made its new row, and
+   * its channel and threads stay made; one destroyed and made again under its name did not cross.
+   */
+  @Test
+  void aRenameMovesTheSwitchsRecordsAndARemadeProjectDidNotCross() {
+    Crossings.crossed(db, AT);
+    var made = store.channel("app", List.of("app"), ada, List.of(ada, bob)).channelId();
+    store.convert(
+        new SwitchStore.Conversion("app", "try", bob, "try", NOTE, ComputerStore.State.RUNNING));
+    var projects = new ProjectStore(db);
+
+    Actor.run(Actor.system(), () -> projects.rename("app", "app2", TestDefinitions.named("app2")));
+
+    var renamed = projects.findByName("app2").orElseThrow();
+    assertTrue(store.crossing().orElseThrow().holds("app2", renamed.createdAt()));
+    assertFalse(store.crossing().orElseThrow().projects().containsKey("app"));
+    assertEquals(Map.of("app2", new SwitchStore.Recorded(made, "app")), store.switchedProjects());
+    assertEquals(Set.of(new SwitchStore.Switched("app2", "try")), store.switchedWorkspaces());
+
+    Actor.run(Actor.system(), () -> projects.delete("web"));
+    DateTimeUtils.clock = Clock.fixed(AT.plusSeconds(60), ZoneOffset.UTC);
+    Actor.run(Actor.system(), () -> projects.create(TestDefinitions.named("web")));
+    assertFalse(
+        store
+            .crossing()
+            .orElseThrow()
+            .holds("web", projects.findByName("web").orElseThrow().createdAt()),
+        "a project made again under the name that crossed is not the one that crossed");
   }
 
   private List<String> events() {

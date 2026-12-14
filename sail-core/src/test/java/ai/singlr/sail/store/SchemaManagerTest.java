@@ -158,7 +158,7 @@ class SchemaManagerTest {
     var refusal = assertThrows(Remedied.State.class, schema::migrate);
 
     assertEquals(
-        "Database schema v244 was made by a Sail release before 0.82.3, which no later release"
+        "Database schema v244 was made by a Sail release before 0.79.0, which no later release"
             + " upgrades: the box is reinstalled.",
         refusal.reason());
     assertEquals(List.of(Remedy.sail("init")), refusal.remedy().commands());
@@ -185,7 +185,7 @@ class SchemaManagerTest {
     var refusal = assertThrows(Remedied.State.class, schema::migrate);
 
     assertEquals(
-        "Database schema v1007 was made by a Sail release before 0.82.3, which no later release"
+        "Database schema v1007 was made by a Sail release before 0.79.0, which no later release"
             + " upgrades: the box is reinstalled.",
         refusal.reason());
     assertEquals(
@@ -212,7 +212,7 @@ class SchemaManagerTest {
   void aDatabaseBelowTheFloorIsRefusedBeforeAnythingIsCopiedOrChanged() throws Exception {
     var made =
         Map.of(
-            1008, "Sail 0.82.3",
+            1008, "Sail 0.79.0 to 0.82.3",
             1010, "Sail 0.82.4",
             1015, "Sail 0.82.5",
             1016, "Sail 0.82.6 or 0.82.7",
@@ -405,7 +405,7 @@ class SchemaManagerTest {
             Map.entry(1018, "519fe552431ab7c030e1533069544c4a9a3c79ceaf206c489cb4b36cfef37c93"),
             Map.entry(1019, "e42e4ff63fd6608920bfc3b5678de14e5acfbd449b0b673df63dae1f5de8d8dd"),
             Map.entry(1020, "f592b2717f4c1ee578b08cbc47e83cbce45d2fff2bc823904274285ecf29bcd7"),
-            Map.entry(1021, "ba5fa5f79af9a6b7311d977458b3fa85fcbf78f03b3a2f87003dd772ebf4fc8c")),
+            Map.entry(1021, "ca651340afffa651fae6cf46e6e6b065d1f37414fd4b271cb85c633860f51c4e")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(

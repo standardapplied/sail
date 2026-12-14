@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.ContainerState;
+import ai.singlr.sail.engine.Workspaces;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.SwitchStore;
@@ -20,6 +21,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 /**
  * Every workspace made its owner's private thread by the switch (V8, rules 9 to 13), once ({@link
@@ -49,6 +51,9 @@ final class SwitchWorkspaces {
         + workspace
         + " from before channels. Its Terminal and Files are here.";
   }
+
+  /** Sail's own stamp of when it made a workspace: milliseconds. */
+  private static final Pattern MILLIS = Pattern.compile("[0-9]{1,18}");
 
   private final SwitchStore store;
   private final FdeStore fdes;
@@ -223,16 +228,26 @@ final class SwitchWorkspaces {
 
   /**
    * Whether {@code now}, read under its lock, is the workspace {@code listed} said: the same
-   * workspace, as whole, of the same owner, and still no thread's own computer.
+   * workspace, as whole, made at the same time (not deleted and made again under its name), of the
+   * same owner, and still no thread's own computer.
    */
   private static boolean same(BoxInstances.Instance listed, BoxInstances.Instance now) {
     return now.kind().equals(listed.kind())
+        && madeAt(now).equals(madeAt(listed))
         && now.key(BoxInstances.OWNER_ID_KEY).equals(listed.key(BoxInstances.OWNER_ID_KEY))
         && now.key(BoxInstances.THREAD_KEY).isEmpty();
   }
 
-  /** When Incus made {@code instance}, as its listing says; empty when it says nothing it reads. */
+  /**
+   * When {@code instance} was made: Sail's own stamp, in milliseconds, which every workspace Sail
+   * made carries ({@link Workspaces#CREATED_KEY}), else when Incus says it created it; empty when
+   * neither says anything it reads.
+   */
   static Optional<Instant> madeAt(BoxInstances.Instance instance) {
+    var stamped = instance.key(Workspaces.CREATED_KEY).filter(MILLIS.asMatchPredicate());
+    if (stamped.isPresent()) {
+      return Optional.of(Instant.ofEpochMilli(Long.parseLong(stamped.get())));
+    }
     try {
       return Optional.ofNullable(instance.createdAt())
           .map(at -> OffsetDateTime.parse(at).toInstant());

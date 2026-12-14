@@ -67,7 +67,7 @@ public final class SchemaManager {
 
   /** The release that made each schema below the floor a release shipped with, by schema. */
   private static final Map<Integer, String> RELEASED =
-      Map.of(1008, "0.82.3", 1010, "0.82.4", 1015, "0.82.5", 1016, "0.82.6 or 0.82.7");
+      Map.of(1008, "0.79.0 to 0.82.3", 1010, "0.82.4", 1015, "0.82.5", 1016, "0.82.6 or 0.82.7");
 
   /** What takes a database from the version before {@code version} to it. */
   record Migration(int version, List<String> statements) {}
@@ -1159,7 +1159,7 @@ public final class SchemaManager {
     return Remedied.state(
         "Database schema v"
             + version
-            + " was made by a Sail release before 0.82.3, which no later release upgrades: the box"
+            + " was made by a Sail release before 0.79.0, which no later release upgrades: the box"
             + " is reinstalled.",
         freshStart());
   }

@@ -239,6 +239,7 @@ public final class ProjectStore implements ConflictResolver, SyncedStore {
           db.execute("UPDATE thread_computers SET project = ?2 WHERE project = ?1", old, renamed);
           eraseRow(old);
           writeRow(renamed, canonical, author(), null, null, DateTimeUtils.now());
+          SwitchStore.RENAMED.forEach(statement -> db.execute(statement, old, renamed));
           journal.recordRevision(renamed, ChangeLog.Entry.LOCAL, false);
         });
   }
