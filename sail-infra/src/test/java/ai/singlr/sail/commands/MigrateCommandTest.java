@@ -209,6 +209,8 @@ class MigrateCommandTest {
     try (var before = Sqlite.open(path)) {
       new SchemaManager(before).migrate();
       before.execute("DROP TABLE switch_settled");
+      before.execute("DROP TABLE switch_projects");
+      before.execute("DROP TABLE switch_crossing");
       before.execute("DROP TABLE switched_workspaces");
       before.execute("DROP TABLE switched_projects");
       before.execute("UPDATE schema_version SET version = 1020");

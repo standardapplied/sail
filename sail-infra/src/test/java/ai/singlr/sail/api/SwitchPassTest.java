@@ -19,6 +19,7 @@ import ai.singlr.sail.identity.Role;
 import ai.singlr.sail.identity.RoleRule;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.ComputerStore;
+import ai.singlr.sail.store.Crossings;
 import ai.singlr.sail.store.EnvironmentStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.HeldProjects;
@@ -57,6 +58,9 @@ class SwitchPassTest {
 
   private static final Instant AT = Instant.parse("2026-12-14T10:00:00Z");
   private static final String LONG = "a".repeat(65);
+
+  /** When Incus made a workspace the box held as it crossed into this release. */
+  private static final String BEFORE = "2026-12-01T08:00:00.123456789Z";
 
   private Sqlite db;
   private Clock savedClock;
@@ -99,6 +103,7 @@ class SwitchPassTest {
     db.execute("UPDATE fdes SET status = 'disabled' WHERE id = ?1", fay);
     HeldProjects.hold(db, "app", "web");
     db.execute("UPDATE projects SET created_by = 'bob' WHERE name = 'app'");
+    Crossings.crossed(db, AT);
   }
 
   @AfterEach
@@ -167,6 +172,87 @@ class SwitchPassTest {
 
     assertEquals(ada, creator(channel("app")));
     assertFalse(members(channel("app")).contains(eve));
+  }
+
+  /**
+   * The switch converts only what the box held as its database crossed into this release: a project
+   * catalogued since never becomes a channel by it, and a workspace Incus made since never becomes
+   * a thread by it; one whose making Incus does not say waits.
+   */
+  @Test
+  void onlyWhatTheBoxHeldAsItCrossedIsConverted() {
+    HeldProjects.hold(db, "later");
+    var madeSince =
+        new BoxInstances.Instance(
+            info("app-new", true),
+            "container",
+            "tank",
+            workspace("app", "new", bob, Map.of(), true).config(),
+            "2026-12-14T10:00:00.001Z",
+            null);
+    var undated =
+        new BoxInstances.Instance(
+            info("app-odd", true),
+            "container",
+            "tank",
+            workspace("app", "odd", bob, Map.of(), true).config(),
+            "not a time",
+            null);
+    box.list(madeSince, workspace("later", "w", bob, Map.of(), true));
+    var pass = pass();
+
+    pass.pass();
+    pass.pass();
+    pass.pass();
+
+    assertTrue(pass.settled());
+    assertEquals(
+        List.of(),
+        db.query(
+            "SELECT channel_id FROM channel_environments WHERE project = 'later'",
+            row -> row.text(0)));
+    assertEquals(List.of(), threadsOf(bob));
+
+    box.list(undated);
+    var waiting = pass();
+    db.execute("DELETE FROM switch_settled");
+    waiting.pass();
+    waiting.pass();
+    assertFalse(waiting.settled());
+    assertTrue(
+        logged.contains(
+            "Incus does not say when workspace odd of app was created: it is read again at the"
+                + " next pass."),
+        logged::toString);
+
+    db.execute("DELETE FROM switch_crossing");
+    var uncrossed = pass();
+    uncrossed.pass();
+    uncrossed.pass();
+    assertTrue(uncrossed.settled(), "a database that never crossed has nothing to convert");
+  }
+
+  /**
+   * A box whose database was made fresh at this release crossed holding nothing: the switch is
+   * settled at once and reads nothing, whatever is catalogued or made later.
+   */
+  @Test
+  void aFreshBoxIsSettledAtOnceAndConvertsNothing() throws Exception {
+    try (var fresh = Sqlite.openMemory()) {
+      new SchemaManager(fresh).migrate();
+      HeldProjects.hold(fresh, "app");
+      box.list(workspace("app", "try", bob, Map.of(), true));
+      var store = new SwitchStore(fresh, log(), InstantSource.fixed(AT));
+      assertTrue(store.settled());
+
+      try (var started =
+          new SwitchPass(store, new ProjectStore(fresh), fdes, this::person, box, logged::add)
+              .start()) {
+        assertEquals(0, box.reads, "a settled switch reads nothing");
+      }
+      assertEquals(
+          0L, fresh.queryOne("SELECT COUNT(*) FROM channels", row -> row.integer(0)).orElseThrow());
+    }
   }
 
   /**
@@ -406,7 +492,7 @@ class SwitchPassTest {
                 BoxInstances.WORKSPACE_KEY, "new",
                 BoxInstances.OWNER_KEY, "bob",
                 BoxInstances.OWNER_ID_KEY, bob),
-            null,
+            BEFORE,
             null));
     var pass = pass();
 
@@ -431,6 +517,7 @@ class SwitchPassTest {
     var other = new ChannelStore(db, log()).createChannel(ada, "ch-x", "web").value();
     new EnvironmentStore(db, log(), InstantSource.fixed(AT)).link(other.id(), "elsewhere");
     HeldProjects.hold(db, LONG, "Upper");
+    Crossings.crossed(db, AT);
     box.list(workspace("gone", "w", bob, Map.of(), true));
 
     var pass = pass();
@@ -596,6 +683,7 @@ class SwitchPassTest {
         List.of(SwitchWorkspaces.Step.NONE),
         workspaces.pass(
             box.listed,
+            AT,
             Map.of("app", new SwitchChannels.Channel(channel("app"), "app")),
             Set.of()));
     box.list(workspace("unswitched", "w", bob, Map.of(), true));
@@ -603,6 +691,7 @@ class SwitchPassTest {
         List.of(SwitchWorkspaces.Step.WAITING),
         workspaces.pass(
             box.listed,
+            AT,
             Map.of("unswitched", new SwitchChannels.Channel("ch", "unswitched")),
             Set.of()));
     assertEquals(
@@ -611,6 +700,7 @@ class SwitchPassTest {
             List.of(
                 workspace("solo", "w", bob, Map.of(), true),
                 workspace("Upper", "w", bob, Map.of(), true)),
+            AT,
             Map.of("solo", new SwitchChannels.Waiting(), "Upper", new SwitchChannels.Never()),
             Set.of()));
   }
@@ -738,7 +828,7 @@ class SwitchPassTest {
     }
     config.putAll(more);
     return new BoxInstances.Instance(
-        info(project + "-" + name, running), "container", "tank", Map.copyOf(config), null, null);
+        info(project + "-" + name, running), "container", "tank", Map.copyOf(config), BEFORE, null);
   }
 
   /** A box that answers what a test sets, and only that. */

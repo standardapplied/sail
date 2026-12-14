@@ -308,10 +308,18 @@ class SwitchStoreTest {
         () -> new SwitchStore.Conversion("app", "try", " ", "try", NOTE, null));
   }
 
-  /** Settled is recorded once and read back; settled again changes nothing. */
+  /**
+   * A database made fresh at this release crossed holding no project, so the switch is settled from
+   * the start; one that crossed holding projects is not, until it is settled, once.
+   */
   @Test
   void settledIsRecordedOnce() {
+    assertTrue(store.settled(), "a fresh database has nothing to convert");
+    assertEquals(Set.of(), store.crossing().orElseThrow().projects());
+    Crossings.crossed(db, AT);
     assertFalse(store.settled());
+    assertEquals(
+        new SwitchStore.Crossing(AT, Set.of("app", "web")), store.crossing().orElseThrow());
 
     store.settle();
     store.settle();

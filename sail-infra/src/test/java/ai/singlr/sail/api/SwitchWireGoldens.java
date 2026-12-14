@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.ContainerManager;
 import ai.singlr.sail.engine.ContainerState;
+import ai.singlr.sail.store.Crossings;
 import ai.singlr.sail.store.HeldProjects;
 import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.SwitchStore;
@@ -40,6 +41,7 @@ final class SwitchWireGoldens {
       recorder.pinId(bench.samId, ownerPin);
       recorder.pinId(bench.tomId, otherPin);
       HeldProjects.hold(bench.chat.db, "acme");
+      Crossings.crossed(bench.chat.db, bench.chat.clock.instant());
       var sam = http.tokenFor("sam");
       try (var live = http.openStream("/v1/stream", sam)) {
         assertEquals("hello", live.nextFrame(WAIT).event());
@@ -56,7 +58,7 @@ final class SwitchWireGoldens {
                     BoxInstances.READY_KEY, "1762941601000",
                     BoxInstances.OWNER_KEY, "sam",
                     BoxInstances.OWNER_ID_KEY, bench.samId),
-                null,
+                "2026-11-01T08:00:00Z",
                 null);
         new SwitchPass(
                 new SwitchStore(bench.chat.db, bench.stores.streamLog(), bench.chat.clock),

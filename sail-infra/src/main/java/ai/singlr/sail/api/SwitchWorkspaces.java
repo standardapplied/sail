@@ -10,6 +10,9 @@ import ai.singlr.sail.engine.ContainerState;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.SwitchStore;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -63,19 +66,22 @@ final class SwitchWorkspaces {
   }
 
   /**
-   * Converts what {@code listed}, one read of Incus, holds, by where each project stands ({@code
+   * Converts what {@code listed}, one read of Incus, holds of the workspaces Incus made before the
+   * database crossed into this release ({@code crossed}), by where each project stands ({@code
    * standings}), but the workspaces the switch converted before ({@code switched}): what it did to
-   * each.
+   * each. One made since is a thread's to make, never the switch's.
    */
   List<Step> pass(
       List<BoxInstances.Instance> listed,
+      Instant crossed,
       Map<String, SwitchChannels.Standing> standings,
       Set<SwitchStore.Switched> switched) {
-    return listed.stream().map(instance -> step(instance, standings, switched)).toList();
+    return listed.stream().map(instance -> step(instance, crossed, standings, switched)).toList();
   }
 
   private Step step(
       BoxInstances.Instance instance,
+      Instant crossed,
       Map<String, SwitchChannels.Standing> standings,
       Set<SwitchStore.Switched> switched) {
     if (instance.config().isEmpty()) {
@@ -93,6 +99,19 @@ final class SwitchWorkspaces {
     }
     var ownerId = instance.key(BoxInstances.OWNER_ID_KEY);
     if (ownerId.isEmpty()) {
+      return Step.NONE;
+    }
+    var made = madeAt(instance);
+    if (made.isEmpty()) {
+      say.accept(
+          "Incus does not say when workspace "
+              + name
+              + " of "
+              + project
+              + " was created: it is read again at the next pass.");
+      return Step.WAITING;
+    }
+    if (!made.get().isBefore(crossed)) {
       return Step.NONE;
     }
     var owner = fdes.byId(ownerId.get()).filter(FdeStore.Fde::active);
@@ -210,6 +229,16 @@ final class SwitchWorkspaces {
     return now.kind().equals(listed.kind())
         && now.key(BoxInstances.OWNER_ID_KEY).equals(listed.key(BoxInstances.OWNER_ID_KEY))
         && now.key(BoxInstances.THREAD_KEY).isEmpty();
+  }
+
+  /** When Incus made {@code instance}, as its listing says; empty when it says nothing it reads. */
+  static Optional<Instant> madeAt(BoxInstances.Instance instance) {
+    try {
+      return Optional.ofNullable(instance.createdAt())
+          .map(at -> OffsetDateTime.parse(at).toInstant());
+    } catch (DateTimeParseException unread) {
+      return Optional.empty();
+    }
   }
 
   private static String left(String workspace, String project) {

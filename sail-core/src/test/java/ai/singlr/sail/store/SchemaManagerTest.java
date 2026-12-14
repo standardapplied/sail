@@ -111,6 +111,8 @@ class SchemaManagerTest {
             "specs",
             "sqlite_sequence",
             "stream_events",
+            "switch_crossing",
+            "switch_projects",
             "switch_settled",
             "switched_projects",
             "switched_workspaces",
@@ -278,6 +280,13 @@ class SchemaManagerTest {
     assertEquals(
         List.of(1020L, 1021L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
+    assertEquals(
+        List.of("app"),
+        db.query("SELECT project FROM switch_projects", row -> row.text(0)),
+        "the switch converts what the database held as it crossed");
+    assertEquals(
+        1L,
+        db.queryOne("SELECT COUNT(*) FROM switch_crossing", row -> row.integer(0)).orElseThrow());
     for (var table : List.of("switched_projects", "switched_workspaces", "switch_settled")) {
       assertEquals(
           0L,
@@ -396,7 +405,7 @@ class SchemaManagerTest {
             Map.entry(1018, "519fe552431ab7c030e1533069544c4a9a3c79ceaf206c489cb4b36cfef37c93"),
             Map.entry(1019, "e42e4ff63fd6608920bfc3b5678de14e5acfbd449b0b673df63dae1f5de8d8dd"),
             Map.entry(1020, "f592b2717f4c1ee578b08cbc47e83cbce45d2fff2bc823904274285ecf29bcd7"),
-            Map.entry(1021, "28336cb6a7a11a8e0acf2c0a12f61335451e183ada5ad0ce1d9111dd8849617c")),
+            Map.entry(1021, "ba5fa5f79af9a6b7311d977458b3fa85fcbf78f03b3a2f87003dd772ebf4fc8c")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(

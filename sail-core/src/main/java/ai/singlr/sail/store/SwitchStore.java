@@ -7,6 +7,7 @@ package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Strings;
+import java.time.Instant;
 import java.time.InstantSource;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +15,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * What the switch to channels has done (V8, rules 6 to 13), recorded beside what it wrote, so the
@@ -26,19 +28,48 @@ import java.util.stream.Collectors;
  */
 public final class SwitchStore {
 
+  /** Now, in the milliseconds every instant here is stored in. */
+  private static final String NOW = "CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)";
+
   /**
-   * Migration 1021: where the switch records what it did. A record names a channel or a thread by
-   * id with no reference to it, so a channel or thread deleted later is never made again.
+   * What the switch converts, recorded as the database crosses into this release: the time it
+   * crossed, and the projects catalogued then. A workspace made since, or a project, is none of the
+   * switch's. A database made fresh at this release crosses holding no project, so it is settled at
+   * once with nothing to convert; one walked from 0.82.8 holding none is settled too, since a
+   * workspace is only ever converted into its project's channel.
+   */
+  public static final List<String> CROSSING =
+      List.of(
+          "INSERT INTO switch_crossing (id, at) VALUES (1, " + NOW + ")",
+          "INSERT INTO switch_projects (project) SELECT name FROM projects",
+          "INSERT INTO switch_settled (id, at) SELECT 1, "
+              + NOW
+              + " WHERE NOT EXISTS (SELECT 1 FROM switch_projects)");
+
+  /**
+   * Migration 1021: where the switch records what it converts ({@link #CROSSING}) and what it did.
+   * A record names a channel or a thread by id with no reference to it, so a channel or thread
+   * deleted later is never made again.
    */
   public static final List<String> MIGRATION =
-      List.of(
-          """
+      Stream.concat(
+              Stream.of(
+                  """
+          CREATE TABLE switch_crossing (
+              id INTEGER PRIMARY KEY CHECK (id = 1),
+              at INTEGER NOT NULL
+          )""",
+                  """
+          CREATE TABLE switch_projects (
+              project TEXT PRIMARY KEY
+          ) WITHOUT ROWID""",
+                  """
           CREATE TABLE switched_projects (
               project TEXT PRIMARY KEY,
               channel_id TEXT NOT NULL,
               at INTEGER NOT NULL
           ) WITHOUT ROWID""",
-          """
+                  """
           CREATE TABLE switched_workspaces (
               project TEXT NOT NULL,
               workspace TEXT NOT NULL,
@@ -47,11 +78,13 @@ public final class SwitchStore {
               at INTEGER NOT NULL,
               PRIMARY KEY (project, workspace)
           ) WITHOUT ROWID""",
-          """
+                  """
           CREATE TABLE switch_settled (
               id INTEGER PRIMARY KEY CHECK (id = 1),
               at INTEGER NOT NULL
-          )""");
+          )"""),
+              CROSSING.stream())
+          .toList();
 
   /** How a project came to be a channel, or why it is not one yet. */
   public enum Way {
@@ -119,6 +152,17 @@ public final class SwitchStore {
 
   /** What a conversion did, and the thread it made or made before (null otherwise). */
   public record Converted(Outcome outcome, String threadId) {}
+
+  /**
+   * When a box's database crossed into this release ({@code at}), and the projects catalogued then:
+   * the only ones the switch converts, with the workspaces Incus made before {@code at}.
+   */
+  public record Crossing(Instant at, Set<String> projects) {
+    public Crossing {
+      Objects.requireNonNull(at, "at");
+      projects = Set.copyOf(projects);
+    }
+  }
 
   /** A workspace the switch made a thread of. */
   public record Switched(String project, String workspace) {}
@@ -190,6 +234,23 @@ public final class SwitchStore {
             db.execute(
                 "INSERT INTO switch_settled (id, at) VALUES (1, ?1) ON CONFLICT (id) DO NOTHING",
                 clock.instant()));
+  }
+
+  /**
+   * When the database crossed into this release, and the projects catalogued then: what the switch
+   * converts. Empty on a database that never crossed (a test's).
+   */
+  public Optional<Crossing> crossing() {
+    return db.read(
+        () ->
+            db.queryOne("SELECT at FROM switch_crossing", row -> row.instant(0))
+                .map(
+                    at ->
+                        new Crossing(
+                            at,
+                            Set.copyOf(
+                                db.query(
+                                    "SELECT project FROM switch_projects", row -> row.text(0))))));
   }
 
   /** The projects the switch made channels of, each with its channel. */

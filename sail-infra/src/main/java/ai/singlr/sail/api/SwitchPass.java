@@ -26,14 +26,17 @@ import java.util.function.Function;
 /**
  * The switch to channels on a running box (V8, rules 6 to 14): a pass of the server's, at its start
  * and each {@link #EVERY} until it is settled, not a step of {@code sail migrate}, since it reads
- * Incus. Each pass reads every instance once, then makes each project a channel ({@link
- * SwitchChannels}) and each workspace its owner's private thread ({@link SwitchWorkspaces}). Incus
- * that does not answer changes nothing: the next pass tries again. Every write is one transaction
- * recorded with what it made ({@link SwitchStore}), so a restart, a second pass or a person's start
- * of their workspace meanwhile never makes anything twice. Templates are left as they are (rule
- * 14). It is settled once {@value #CLEAN_PASSES} passes in a row found nothing to do and nothing to
- * wait for, so no absence is acted on from one read; settled, it is recorded, and no later start
- * runs it again. Each line is said on the server's log once.
+ * Incus. It converts only what the box held as its database crossed into this release ({@link
+ * SwitchStore#crossing}): a project catalogued since, or a workspace Incus made since, is never
+ * its; a database made fresh at this release is settled from the start. Each pass reads every
+ * instance once, then makes each project a channel ({@link SwitchChannels}) and each workspace its
+ * owner's private thread ({@link SwitchWorkspaces}). Incus that does not answer changes nothing:
+ * the next pass tries again. Every write is one transaction recorded with what it made ({@link
+ * SwitchStore}), so a restart, a second pass or a person's start of their workspace meanwhile never
+ * makes anything twice. Templates are left as they are (rule 14). It is settled once {@value
+ * #CLEAN_PASSES} passes in a row found nothing to do and nothing to wait for, so no absence is
+ * acted on from one read; settled, it is recorded, and no later start runs it again. Each line is
+ * said on the server's log once.
  */
 public final class SwitchPass {
 
@@ -137,8 +140,15 @@ public final class SwitchPass {
     return settled;
   }
 
-  /** One pass: whether it found nothing to do and nothing to wait for. */
+  /**
+   * One pass over what the database held as it crossed into this release ({@link
+   * SwitchStore#crossing}): whether it found nothing to do and nothing to wait for.
+   */
   private boolean once() {
+    var crossing = store.crossing();
+    if (crossing.isEmpty()) {
+      return true;
+    }
     List<BoxInstances.Instance> listed;
     try {
       listed = box.instances();
@@ -149,8 +159,16 @@ public final class SwitchPass {
       say("Projects become channels once Incus answers: " + unread.getMessage());
       return false;
     }
-    var channeled = channels.pass(projects.list(), store.switchedProjects(), fdes.list());
-    var steps = workspaces.pass(listed, channeled.standings(), store.switchedWorkspaces());
+    var channeled =
+        channels.pass(
+            projects.list().stream()
+                .filter(project -> crossing.get().projects().contains(project.name()))
+                .toList(),
+            store.switchedProjects(),
+            fdes.list());
+    var steps =
+        workspaces.pass(
+            listed, crossing.get().at(), channeled.standings(), store.switchedWorkspaces());
     return !channeled.wrote()
         && channeled.standings().values().stream()
             .noneMatch(SwitchChannels.Waiting.class::isInstance)

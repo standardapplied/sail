@@ -14,6 +14,7 @@ import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.RoleRule;
 import ai.singlr.sail.store.ComputerStore;
+import ai.singlr.sail.store.Crossings;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.HeldProjects;
 import ai.singlr.sail.store.ProjectStore;
@@ -23,6 +24,7 @@ import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.SwitchStore;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
@@ -78,6 +80,7 @@ class SwitchIncusIT extends AbstractIncusIT {
     launchPrepared(FIX, labels("fix", ana, List.of("--config", "user.sail.spec=fix-login")));
     launchPrepared(OLD, labels("old", null, List.of()));
     step("stop the spec's workspace", STEP_BOUND, () -> assertTrue(ok("incus", "stop", FIX)));
+    Crossings.crossed(db, Instant.parse("2999-01-01T00:00:00Z"));
     var roles = new RoleRule(SyncConfig::unset, fdes);
     var pass =
         new SwitchPass(

@@ -49,8 +49,10 @@ class SwitchUpgradeIT extends AbstractIncusIT {
       install -d -m 700 /root/.sail
       printf 'storage_backend: dir\\n' > /root/.sail/host.yaml
       sail server init
+      sail host sync --as-main
       sail host config set sync-handle uday
       sail host service install
+      sail host ssh-identity
       sail fde add uday --role admin --email uday@example.dev
       sail fde add bob --role member --email bob@example.dev
       sail fde add cyd --role viewer --email cyd@example.dev
@@ -187,6 +189,7 @@ class SwitchUpgradeIT extends AbstractIncusIT {
                 owned("bob", bob) + ", \\\"user.sail.spec\\\": \\\"fix-login\\\""),
             workspace("app", "old", "Stopped", ""),
             workspace("web", "side", "Running", owned("dee", dee)),
+            workspace("app", "late", "Running", owned("bob", bob), "2999-01-01T00:00:00Z"),
             workspace(
                 "app",
                 "t-1234abcd",
@@ -315,7 +318,16 @@ class SwitchUpgradeIT extends AbstractIncusIT {
 
   /** Workspace {@code name} of {@code project} as Incus lists one, written for a shell's quotes. */
   private static String workspace(String project, String name, String status, String more) {
+    return workspace(project, name, status, more, "2020-01-01T08:00:00.123456789Z");
+  }
+
+  /** As {@link #workspace(String, String, String, String)}, made by Incus at {@code made}. */
+  private static String workspace(
+      String project, String name, String status, String more, String made) {
     return ("{\\\"name\\\": \\\"%s-%s\\\", \\\"status\\\": \\\"%s\\\", \\\"type\\\": \\\"container\\\","
+            + " \\\"created_at\\\": \\\""
+            + made
+            + "\\\","
             + " \\\"config\\\": {\\\"user.sail.project\\\": \\\"%s\\\","
             + " \\\"user.sail.workspace\\\": \\\"%s\\\", \\\"user.sail.ready\\\":"
             + " \\\"1762941601000\\\"%s}}")
