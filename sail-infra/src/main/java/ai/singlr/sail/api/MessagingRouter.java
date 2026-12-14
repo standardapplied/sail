@@ -145,11 +145,8 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
      */
     boolean holds(String ownerId, String project, String workspace, String threadId);
 
-    /**
-     * {@code POST /v1/threads/{t}/computer:start} by {@code personId}: their thread's computer
-     * begun, or as it is when it is starting or running already ({@link ComputerStarts#start}).
-     */
-    Positioned<ComputerStore.Begun> startComputer(String personId, String threadId);
+    /** The owner's doors of a thread's computer ({@link ComputerDoors}). */
+    ComputerDoors computers();
 
     static Turns none(Stores stores) {
       return new NoTurns(stores);
@@ -177,9 +174,8 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
 
     /** No turns, so no computers: the thread's owner is told this server makes none. */
     @Override
-    public Positioned<ComputerStore.Begun> startComputer(String personId, String threadId) {
-      stores.computers().owned(personId, threadId, ComputerStarts.NOT_OWNER);
-      throw new ApiException(ErrorCode.CONTAINER_ERROR, "This server makes no computers.");
+    public ComputerDoors computers() {
+      return ComputerDoors.none(stores);
     }
 
     @Override
@@ -331,6 +327,9 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
         route(GET, THREAD + "/steps/{message}", membership, endpoints::steps),
         route(GET, THREAD + "/computer", membership, computerEndpoints::computer),
         route(POST, THREAD + "/computer:start", writes, computerEndpoints::startComputer),
+        route(POST, THREAD + "/computer:stop", writes, computerEndpoints::stopComputer),
+        route(GET, THREAD + "/computer/holdings", writes, computerEndpoints::holdings),
+        route(POST, THREAD + "/computer:delete", writes, computerEndpoints::deleteComputer),
         route(POST, THREAD + "/terminal:ticket", Gate.TERMINAL, computerEndpoints::terminalTicket),
         route(POST, THREAD + "/files:ticket", Gate.TERMINAL, computerEndpoints::filesTicket),
         route(GET, INBOX, membership, inboxEndpoints::page),

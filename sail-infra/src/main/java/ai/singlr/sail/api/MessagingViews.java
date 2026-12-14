@@ -140,10 +140,10 @@ final class MessagingViews {
   }
 
   /**
-   * A thread's computer begun ({@code 202}) or found starting or running ({@code 200}): {@code {
-   * thread_id, computer }}.
+   * A thread's computer's start, stop or delete begun ({@code 202}), or found as asked already
+   * ({@code 200}): {@code { thread_id, computer }}.
    */
-  static ApiResponse computerStarted(String threadId, Positioned<ComputerStore.Begun> started) {
+  static ApiResponse computerBegun(String threadId, Positioned<ComputerStore.Begun> started) {
     var body = new LinkedHashMap<String, Object>();
     body.put("thread_id", threadId);
     body.put("computer", MessagingObjects.computerObject(started.value().computer()));

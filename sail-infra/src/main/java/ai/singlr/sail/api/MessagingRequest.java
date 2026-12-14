@@ -37,6 +37,7 @@ final class MessagingRequest {
   private static final Set<String> STEPS_QUERY = Set.of("after");
   private static final Set<String> TERMINAL_TICKET_FIELDS = Set.of("session", "open");
   private static final Set<String> SNOOZE_FIELDS = Set.of("until");
+  private static final Set<String> COMPUTER_DELETE_FIELDS = Set.of("confirm");
   private static final String NEXT_REPLY = "next_reply";
 
   record CreateChannel(String clientId, String name) {}
@@ -100,6 +101,15 @@ final class MessagingRequest {
         requireString(body, "text"),
         visibility,
         optionalStringList(body, "mentions"));
+  }
+
+  /**
+   * A computer's delete: the word that confirms losing what a look at it found ({@code confirm},
+   * null for none).
+   */
+  static String computerDelete(Map<String, Object> body) {
+    rejectUnknown(body, COMPUTER_DELETE_FIELDS);
+    return optionalString(body, "confirm");
   }
 
   static TerminalTicket terminalTicket(Map<String, Object> body) {

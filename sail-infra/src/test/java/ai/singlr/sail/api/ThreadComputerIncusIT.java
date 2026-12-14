@@ -121,7 +121,10 @@ class ThreadComputerIncusIT extends AbstractIncusIT {
     assertEquals(Optional.of("ana"), made.key(BoxInstances.OWNER_KEY));
     assertEquals(Boolean.TRUE, computers.seen().running().get(place));
 
-    step("stop it", STEP_BOUND, () -> computers.stop(place, THREAD));
+    step(
+        "stop it",
+        STEP_BOUND,
+        () -> computers.ends().stop(place, ComputerMaker.Whose.thread(THREAD)));
     assertEquals(Boolean.FALSE, computers.seen().running().get(place));
     step(
         "start it again as ana",

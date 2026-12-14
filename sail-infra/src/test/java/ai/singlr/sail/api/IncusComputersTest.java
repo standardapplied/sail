@@ -323,21 +323,228 @@ class IncusComputersTest {
     assertFalse(anothers.invocations().contains("incus stop acme-try"));
   }
 
-  /** A stop is the workspace's stop, as the box's machinery. */
+  /**
+   * A stop is the workspace's stop, as the box's machinery, while it is still whose it was: a
+   * thread's own by its label, a shared one by its owner's id.
+   */
   @Test
-  void aStopStopsTheWorkspace() throws Exception {
+  void aStopStopsTheWorkspaceWhileItIsStillWhoseItWas() throws Exception {
     var box = box(workspace("Running", ADAS));
-    computers(box).stop(TRY, null);
+    computers(box).ends().stop(TRY, ComputerMaker.Whose.sharedOf("fde_ada"));
     assertTrue(box.invocations().contains("incus stop acme-try"));
 
     var anothers = box(workspace("Running", ADAS + ", \"user.sail.thread\": \"th-2\""));
-    var refused =
-        assertThrows(IllegalStateException.class, () -> computers(anothers).stop(TRY, "th-1"));
-    assertEquals("acme-try is no longer this thread's computer.", refused.getMessage());
+    assertThrows(
+        ComputerMaker.Gone.class,
+        () -> computers(anothers).ends().stop(TRY, ComputerMaker.Whose.thread("th-1")));
+    var bobs = box(workspace("Running", ADAS));
+    assertThrows(
+        ComputerMaker.Gone.class,
+        () -> computers(bobs).ends().stop(TRY, ComputerMaker.Whose.sharedOf("fde_bob")));
     assertFalse(anothers.invocations().contains("incus stop acme-try"));
+    assertFalse(bobs.invocations().contains("incus stop acme-try"));
     var own = box(workspace("Running", ADAS + ", \"user.sail.thread\": \"th-1\""));
-    computers(own).stop(TRY, "th-1");
+    computers(own).ends().stop(TRY, ComputerMaker.Whose.thread("th-1"));
     assertTrue(own.invocations().contains("incus stop acme-try"));
+  }
+
+  /**
+   * V8 rule 16: a look at a stopped computer, under the workspace's lock, starts it for the look,
+   * reads every repository under the dev user's home as a retire does, and stops it again,
+   * answering what each holds by name and by count; a look that cannot be made answers why, and
+   * stops it again too. One running, or no longer whose it was, or gone, is refused, and nothing is
+   * started.
+   */
+  @Test
+  void aLookStartsAStoppedComputerReadsWhatItHoldsAndStopsItAgain() throws Exception {
+    var own = ADAS + ", \"user.sail.thread\": \"th-1\"";
+    var box =
+        box(
+            workspace("Stopped", own),
+            first ->
+                first
+                    .onOk("sail-repos", "./workspace/app/.git\0")
+                    .onOk(
+                        "sail-left",
+                        "changes workspace/app\0+changes workspace/app\0src/a.txt\0"
+                            + "#changes workspace/app\0"
+                            + "1\0"
+                            + "commits workspace/app\0+commits workspace/app\0abc1234 Fix it\0"
+                            + "#commits workspace/app\0"
+                            + "3\0"));
+
+    var holdings = computers(box).ends().holdings(TRY, ComputerMaker.Whose.thread("th-1"));
+
+    var none = new Holdings.Listed(List.of(), 0);
+    assertEquals(
+        new Holdings(
+            List.of(
+                new Holdings.Repository(
+                    "workspace/app",
+                    false,
+                    new Holdings.Listed(List.of("src/a.txt"), 1),
+                    none,
+                    none,
+                    new Holdings.Listed(List.of("abc1234 Fix it"), 3),
+                    "")),
+            Optional.empty()),
+        holdings);
+    var commands = box.invocations();
+    assertTrue(commands.indexOf("incus start acme-try") >= 0, commands.toString());
+    assertTrue(
+        commands.indexOf("incus stop acme-try") > commands.indexOf("incus start acme-try"),
+        commands.toString());
+
+    var clean =
+        box(
+            workspace("Stopped", ADAS),
+            first -> first.onOk("sail-repos", "").onOk("sail-left", ""));
+    assertEquals(
+        new Holdings(List.of(), Optional.empty()),
+        computers(clean).ends().holdings(TRY, ComputerMaker.Whose.sharedOf("fde_ada")));
+    assertTrue(clean.invocations().contains("incus stop acme-try"));
+
+    var unread =
+        box(
+            workspace("Stopped", own),
+            first -> first.on("sail-repos", new ShellExec.Result(1, "", "find: timed out")));
+    assertEquals(
+        Optional.of("The workspace's repositories could not be listed: find: timed out"),
+        computers(unread).ends().holdings(TRY, ComputerMaker.Whose.thread("th-1")).unread());
+    assertTrue(unread.invocations().contains("incus stop acme-try"));
+
+    var unstarted =
+        box(
+            workspace("Stopped", own),
+            first -> first.on("start acme-try", new ShellExec.Result(1, "", "no room")));
+    assertTrue(
+        computers(unstarted)
+            .ends()
+            .holdings(TRY, ComputerMaker.Whose.thread("th-1"))
+            .unread()
+            .isPresent(),
+        "a computer that will not start for the look is a look that could not be made");
+
+    var running = box(workspace("Running", own));
+    assertThrows(
+        ComputerMaker.Running.class,
+        () -> computers(running).ends().holdings(TRY, ComputerMaker.Whose.thread("th-1")));
+    var anothers = box(workspace("Stopped", ADAS + ", \"user.sail.thread\": \"th-2\""));
+    assertThrows(
+        ComputerMaker.Gone.class,
+        () -> computers(anothers).ends().holdings(TRY, ComputerMaker.Whose.thread("th-1")));
+    var gone =
+        new ScriptedShellExecutor()
+            .onOk("incus list", "[]")
+            .onOk("incus storage list --format json", TestWorkspaces.POOL);
+    assertThrows(
+        ComputerMaker.Gone.class,
+        () -> computers(gone).ends().holdings(TRY, ComputerMaker.Whose.thread("th-1")));
+    for (var refused : List.of(running, anothers, gone)) {
+      assertFalse(refused.invocations().contains("incus start acme-try"));
+    }
+  }
+
+  /**
+   * A delete of a stopped computer, still whose it was, deletes its workspace as the box's
+   * machinery and forgets what the box kept of it; one running, another's or gone is refused and
+   * nothing is deleted.
+   */
+  @Test
+  void aDeleteDeletesAStoppedComputerStillWhoseItWas() throws Exception {
+    var own = ADAS + ", \"user.sail.thread\": \"th-1\"";
+    var box = box(workspace("Stopped", own), IncusComputersTest::holdsNothing);
+    var looked = new ArrayList<Holdings>();
+    computers(box)
+        .ends()
+        .delete(TRY, ComputerMaker.Whose.thread("th-1"), found -> looked.add(found));
+    assertEquals(List.of(new Holdings(List.of(), Optional.empty())), looked, "looked at once more");
+    var commands = box.invocations();
+    assertTrue(commands.contains("incus start acme-try"), "started for the look");
+    assertTrue(commands.stream().anyMatch(c -> c.startsWith("incus delete acme-try")));
+    assertEquals(List.of("acme/try"), forgotten);
+
+    var unconfirmed =
+        box(
+            workspace("Stopped", own),
+            first ->
+                first
+                    .onOk("sail-repos", "./workspace/app/.git\0")
+                    .onOk("sail-left", "untracked workspace/app\0=digest workspace/app\0ab12\0")
+                    .onOk("incus stop acme-try"));
+    var held = new ArrayList<Holdings>();
+    assertThrows(
+        ComputerMaker.Unconfirmed.class,
+        () ->
+            computers(unconfirmed)
+                .ends()
+                .delete(TRY, ComputerMaker.Whose.thread("th-1"), found -> !held.add(found)));
+    var none = new Holdings.Listed(List.of(), 0);
+    assertEquals(
+        List.of(
+            new Holdings(
+                List.of(
+                    new Holdings.Repository(
+                        "workspace/app", false, none, none, none, none, "ab12")),
+                Optional.empty())),
+        held,
+        "the look again reads what changed since, its content's digest among it");
+    assertTrue(unconfirmed.invocations().contains("incus stop acme-try"), "stopped again");
+
+    var running = box(workspace("Running", own));
+    assertThrows(
+        ComputerMaker.Running.class,
+        () ->
+            computers(running)
+                .ends()
+                .delete(TRY, ComputerMaker.Whose.thread("th-1"), found -> true));
+    var bobs = box(workspace("Stopped", ADAS));
+    assertThrows(
+        ComputerMaker.Gone.class,
+        () ->
+            computers(bobs)
+                .ends()
+                .delete(TRY, ComputerMaker.Whose.sharedOf("fde_bob"), found -> true));
+    var gone =
+        new ScriptedShellExecutor()
+            .onOk("incus list", "[]")
+            .onOk("incus storage list --format json", TestWorkspaces.POOL);
+    assertThrows(
+        ComputerMaker.Gone.class,
+        () ->
+            computers(gone).ends().delete(TRY, ComputerMaker.Whose.thread("th-1"), found -> true));
+    for (var refused : List.of(unconfirmed, running, bobs, gone)) {
+      assertFalse(refused.invocations().stream().anyMatch(c -> c.startsWith("incus delete")));
+    }
+    assertEquals(List.of("acme/try"), forgotten, "nothing refused is forgotten");
+  }
+
+  /** A box whose computer's home holds no repository. */
+  private static void holdsNothing(ScriptedShellExecutor first) {
+    first.onOk("sail-repos", "").onOk("sail-left", "");
+  }
+
+  /**
+   * A read whose words Sail cannot read is a look that could not be made: an entry with no value
+   * after it, a count that is no number, an item of a kind it does not know.
+   */
+  @Test
+  void aReadSailCannotParseIsALookThatCouldNotBeMade() throws Exception {
+    for (var said :
+        List.of(
+            "changes app\0#changes app\0",
+            "changes app\0#changes app\0abc\0",
+            "changes app\0+bogus app\0v\0",
+            "changes app\0=digest app\0")) {
+      var box =
+          box(
+              workspace("Stopped", ADAS),
+              first -> first.onOk("sail-repos", "./app/.git\0").onOk("sail-left", said));
+      var unread =
+          computers(box).ends().holdings(TRY, ComputerMaker.Whose.sharedOf("fde_ada")).unread();
+      assertTrue(
+          unread.orElseThrow().startsWith("git said what Sail cannot read: "), unread.toString());
+    }
   }
 
   /**

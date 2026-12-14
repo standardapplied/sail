@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -33,46 +34,80 @@ final class WorkspaceGit {
    * refuses); then, in every worktree git lists and every submodule {@code foreach --recursive}
    * reaches, an entry per thing a delete would lose, followed by the place, each ended by a NUL so
    * a place may hold any character: {@code changes}, {@code untracked}, a {@code stash}, and {@code
-   * commits} origin lacks over every ref. A missing repo is {@code missing}. A git command that
-   * fails, or a push that does not reach origin, fails the script. Not read: reflog-only commits,
-   * ignored files, files outside the repos (W13).
+   * commits} origin lacks over every ref. Each of those is followed by what it is: {@code +kind}
+   * entries, each then its item (a file as git's status names it, a commit as its short id and
+   * subject), {@value #LISTED} at most, newest commits first; and one {@code #kind} entry, then how
+   * many there are; and, for a place with changes or untracked files, one {@code =digest} entry,
+   * then a hash of their content (the tracked diff, staged and not, and each untracked file's), so
+   * an edit that names no new file still reads otherwise. A missing repo is {@code missing}. A git
+   * command that fails, or a push that does not reach origin, fails the script. Not read:
+   * reflog-only commits, ignored files, files outside the repos (W13).
    */
   static final String LEFT =
       """
       set -eEuo pipefail
-      trap 'printf "git could not read %s\\n" "${at:-the workspace}" >&2' ERR
+      trap 'printf "git could not read %%s\\n" "${at:-the workspace}" >&2' ERR
       root=$(cd "$1" && pwd -P)
       branch=$2
       shift 2
+      listed() {
+        local kind=$1 label=$2 cut=$3 count=0 line
+        while IFS= read -r line; do
+          [ -n "$line" ] || continue
+          count=$((count + 1))
+          [ "$count" -gt %d ] || printf '+%%s %%s\\0%%s\\0' "$kind" "$label" "${line:$cut}"
+        done <<< "$4"
+        printf '#%%s %%s\\0%%s\\0' "$kind" "$label" "${5:-$count}"
+      }
       read_place() {
         local label=${1#"$root"/} status stash commits changes untracked
         [ "$1" != "$root" ] || label=.
         at=$label
-        status=$(git -C "$1" status --porcelain --untracked-files=all)
+        status=$(git -C "$1" -c core.quotePath=false status --porcelain --untracked-files=all)
         stash=$(git -C "$1" stash list)
-        commits=$(git -C "$1" rev-list --max-count=1 --exclude=refs/stash --all --not "$2")
-        changes=$(printf '%s\\n' "$status" | grep -v '^??' || true)
-        untracked=$(printf '%s\\n' "$status" | grep '^??' || true)
-        [ -z "$changes" ] || printf 'changes %s\\0' "$label"
-        [ -z "$untracked" ] || printf 'untracked %s\\0' "$label"
-        [ -z "$stash" ] || printf 'stash %s\\0' "$label"
-        [ -z "$commits" ] || printf 'commits %s\\0' "$label"
+        commits=$(git -C "$1" log --max-count=%d --format='%%h %%s' --exclude=refs/stash --all --not "$2")
+        changes=$(printf '%%s\\n' "$status" | grep -v '^??' || true)
+        untracked=$(printf '%%s\\n' "$status" | grep '^??' || true)
+        if [ -n "$changes" ]; then
+          printf 'changes %%s\\0' "$label"
+          listed changes "$label" 3 "$changes"
+        fi
+        if [ -n "$untracked" ]; then
+          printf 'untracked %%s\\0' "$label"
+          listed untracked "$label" 3 "$untracked"
+        fi
+        if [ -n "$changes$untracked" ]; then
+          printf '=digest %%s\\0%%s\\0' "$label" "$(cd "$1" && {
+            git diff --binary
+            git diff --cached --binary
+            git ls-files -z --others --exclude-standard | xargs -0 git hash-object --
+          } | git hash-object --stdin)"
+        fi
+        if [ -n "$stash" ]; then
+          printf 'stash %%s\\0' "$label"
+          listed stash "$label" 0 "$stash"
+        fi
+        if [ -n "$commits" ]; then
+          printf 'commits %%s\\0' "$label"
+          listed commits "$label" 0 "$commits" \\
+            "$(git -C "$1" rev-list --count --exclude=refs/stash --all --not "$2")"
+        fi
       }
       for repo in "$@"; do
         dir=$root/$repo
         if [ ! -e "$dir/.git" ]; then
-          printf 'missing %s\\0' "$repo"
+          printf 'missing %%s\\0' "$repo"
           continue
         fi
         at=$repo
         if [ -n "$branch" ] && git -C "$dir" show-ref --verify --quiet "refs/heads/$branch"; then
-          ahead=$(git -C "$dir" log --max-count=1 --format=%H "refs/heads/$branch" --not --remotes=origin)
+          ahead=$(git -C "$dir" log --max-count=1 --format=%%H "refs/heads/$branch" --not --remotes=origin)
           pushed=0
           [ -z "$ahead" ] || said=$(timeout 60 git -C "$dir" push --quiet origin "$branch" 2>&1) || pushed=$?
           if [ "$pushed" -eq 1 ]; then
-            printf 'refused %s\\0' "$repo"
+            printf 'refused %%s\\0' "$repo"
           elif [ "$pushed" -ne 0 ]; then
-            printf '%s\\ncould not reach origin to push %s from %s\\n' "$said" "$branch" "$repo" >&2
+            printf '%%s\\ncould not reach origin to push %%s from %%s\\n' "$said" "$branch" "$repo" >&2
             exit 3
           fi
         fi
@@ -80,13 +115,14 @@ final class WorkspaceGit {
         while IFS= read -r tree <&3; do
           [ -d "$tree" ] || continue
           read_place "$tree" --remotes=origin
-          subs=$(git -C "$tree" submodule --quiet foreach --recursive 'printf "%s/%s\\n" "$toplevel" "$sm_path"')
+          subs=$(git -C "$tree" submodule --quiet foreach --recursive 'printf "%%s/%%s\\n" "$toplevel" "$sm_path"')
           while IFS= read -r sub <&4; do
             [ -z "$sub" ] || read_place "$sub" --remotes
           done 4<<< "$subs"
         done 3<<< "$trees"
       done
-      """;
+      """
+          .formatted(WorkspaceGit.LISTED, WorkspaceGit.LISTED);
 
   /**
    * Every git repository under the folder {@code $1}, its own included: each one's {@code .git}
@@ -139,11 +175,15 @@ final class WorkspaceGit {
   /** What ends each entry a script prints. */
   private static final char NUL = 0;
 
+  /** How many of each kind of thing a place holds a read names; the rest it counts. */
+  static final int LISTED = 20;
+
   /**
-   * What a read found: each place and what it holds ({@code said}), and whether any of it is work a
-   * delete would lose ({@code unsaved}) rather than a repository missing alone.
+   * What a read found: each place and what it holds ({@code said}), whether any of it is work a
+   * delete would lose ({@code unsaved}) rather than a repository missing alone, and each place's
+   * own holdings, named ({@code repositories}).
    */
-  record Held(String said, boolean unsaved) {}
+  record Held(String said, boolean unsaved, List<Holdings.Repository> repositories) {}
 
   private static final Map<String, String> SAID =
       Map.of(
@@ -195,31 +235,90 @@ final class WorkspaceGit {
     if (!read.ok()) {
       throw unread(read.reason());
     }
-    var held = new LinkedHashMap<String, Set<String>>();
-    for (var entry : entries(read.stdout())) {
+    var places = new LinkedHashMap<String, Place>();
+    var entries = entries(read.stdout());
+    for (var i = 0; i < entries.size(); i++) {
+      var entry = entries.get(i);
       var at = entry.indexOf(' ');
       var kind = at < 0 ? "" : entry.substring(0, at);
-      if (!kind.equals("missing") && !SAID.containsKey(kind)) {
+      var place = places.computeIfAbsent(entry.substring(at + 1), Place::new);
+      if (kind.equals("=digest")) {
+        if (i + 1 == entries.size()) {
+          throw unread("git said what Sail cannot read: " + Strings.oneLine(entry));
+        }
+        place.digest = entries.get(++i);
+      } else if (kind.startsWith("+") || kind.startsWith("#")) {
+        var of = kind.substring(1);
+        if (!SAID.containsKey(of) || i + 1 == entries.size()) {
+          throw unread("git said what Sail cannot read: " + Strings.oneLine(entry));
+        }
+        place.item(kind.charAt(0), of, entries.get(++i));
+      } else if (kind.equals("missing") || SAID.containsKey(kind)) {
+        place.kinds.add(kind);
+      } else {
         throw unread("git said what Sail cannot read: " + Strings.oneLine(entry));
       }
-      held.computeIfAbsent(entry.substring(at + 1), place -> new LinkedHashSet<>()).add(kind);
     }
-    if (held.isEmpty()) {
+    if (places.isEmpty()) {
       return Optional.empty();
     }
-    var clauses = new ArrayList<String>();
-    held.forEach(
-        (place, kinds) ->
-            clauses.add(
-                kinds.contains("missing")
-                    ? place + " is not in the workspace"
-                    : place
-                        + " holds "
-                        + String.join(" and ", kinds.stream().map(SAID::get).toList())));
+    var clauses =
+        places.values().stream()
+            .map(
+                place ->
+                    place.kinds.contains("missing")
+                        ? place.path + " is not in the workspace"
+                        : place.path
+                            + " holds "
+                            + String.join(" and ", place.kinds.stream().map(SAID::get).toList()))
+            .toList();
     return Optional.of(
         new Held(
             String.join("; ", clauses),
-            held.values().stream().anyMatch(kinds -> !kinds.contains("missing"))));
+            places.values().stream().anyMatch(place -> !place.kinds.contains("missing")),
+            places.values().stream().map(Place::repository).toList()));
+  }
+
+  /** One place a read named: what it holds, and the items and counts of each kind of it. */
+  private static final class Place {
+    private final String path;
+    private final Set<String> kinds = new LinkedHashSet<>();
+    private final Map<String, List<String>> items = new HashMap<>();
+    private final Map<String, Long> counts = new HashMap<>();
+    private String digest = "";
+
+    Place(String path) {
+      this.path = path;
+    }
+
+    /** An item ({@code +}) or a count ({@code #}) of {@code kind}, said as {@code value}. */
+    void item(char sign, String kind, String value) throws IOException {
+      if (sign == '+') {
+        items.computeIfAbsent(kind, none -> new ArrayList<>()).add(value);
+        return;
+      }
+      try {
+        counts.put(kind, Long.parseLong(value.strip()));
+      } catch (NumberFormatException notACount) {
+        throw unread("git said what Sail cannot read: " + Strings.oneLine(value));
+      }
+    }
+
+    Holdings.Repository repository() {
+      return new Holdings.Repository(
+          path,
+          kinds.contains("missing"),
+          listed("changes"),
+          listed("untracked"),
+          listed("stash"),
+          listed("commits"),
+          digest);
+    }
+
+    private Holdings.Listed listed(String kind) {
+      var named = List.copyOf(items.getOrDefault(kind, List.of()));
+      return new Holdings.Listed(named, Math.max(named.size(), counts.getOrDefault(kind, 0L)));
+    }
   }
 
   /**

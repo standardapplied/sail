@@ -1641,6 +1641,22 @@ public final class Workspaces {
   }
 
   /**
+   * Runs {@code body} on workspace {@code name} of {@code project} under its lock, once {@code
+   * enter} decided its instance: started for it when stopped, and stopped again after, whatever
+   * {@code body} does, so a look leaves it as it found it.
+   */
+  public void whileLookedAt(String project, String name, Entry enter, Entry body) throws Exception {
+    try (var held = entryLock(project, name)) {
+      var found = existing(project, name, "project start", true);
+      enter.decide(found);
+      whileRunning(found, body);
+      if (!(found.state() instanceof ContainerState.Running)) {
+        containers.stop(found.name());
+      }
+    }
+  }
+
+  /**
    * The person workspace {@code found} is labelled for when that person is no longer active here
    * ({@code owners} refuses them): one a start cannot give to, until the pass makes it nobody's.
    */

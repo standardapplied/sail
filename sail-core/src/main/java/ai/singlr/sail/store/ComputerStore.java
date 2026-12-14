@@ -97,22 +97,27 @@ public final class ComputerStore {
 
   /** Refused: {@code running} of the owner's computers of their own are up, the cap or more. */
   public static final class OverCap extends MessagingConflictException {
-    /** How many of the owner's running computers' threads the refusal names, the rest counted. */
-    static final int NAMED = 3;
+    /**
+     * How many of the owner's running computers' threads the refusal names by title, the rest
+     * counted: all of them at the cap a box has unless it says otherwise, and twice that.
+     */
+    static final int NAMED = 8;
 
     private final long running;
 
     /**
-     * The owner's refusal, naming the threads whose computers run ({@code titles}, newest first),
-     * their own, so naming them tells them nothing they may not see.
+     * The owner's refusal, naming by title the threads whose computers run ({@code titles}, newest
+     * first), their own, so naming them tells them nothing they may not see, and sending them to
+     * one of those threads to stop it.
      */
     OverCap(long running, List<String> titles) {
       super(
           "You have "
               + computers(running)
-              + " running: "
+              + " running, in "
               + named(titles, running)
-              + ". Stop one in Workspaces first.");
+              + (running == 1 ? ". Stop it" : ". Stop one")
+              + " in its thread first.");
       this.running = running;
     }
 
@@ -156,7 +161,7 @@ public final class ComputerStore {
 
   /** The computer went since its caller read it, which decided on no new one: read it again. */
   public static final class Changed extends MessagingConflictException {
-    Changed() {
+    public Changed() {
       super("This thread's computer changed meanwhile: ask again.");
     }
   }
@@ -236,6 +241,17 @@ public final class ComputerStore {
       """
       UPDATE thread_computers SET kept_told = ?2
       WHERE thread_id = ?1 AND (kept_told IS NULL OR kept_told <> ?2)""";
+
+  /**
+   * Whether an agent's turn is open in any thread whose computer, but one gone, is workspace {@code
+   * ?2} of project {@code ?1}: a thread's own, or one its owner's threads share.
+   */
+  private static final String TURN_IN_SQL =
+      """
+      SELECT 1 FROM thread_computers h
+      JOIN thread_turns u ON u.thread_id = h.thread_id AND u.ended_at IS NULL
+      WHERE h.project = ?1 AND h.workspace = ?2 AND h.state <> 'gone'
+      LIMIT 1""";
 
   private static final String STARTING_SQL =
       "SELECT thread_id FROM thread_computers WHERE state = 'starting' ORDER BY thread_id";
@@ -443,6 +459,30 @@ public final class ComputerStore {
           messages.note(threadId, MessageStore.SAIL_AUTHOR, note);
           return true;
         });
+  }
+
+  /**
+   * Whether an agent's turn is open in a computer that is workspace {@code workspace} of {@code
+   * project}, whichever thread's: what stopping it would cut short.
+   */
+  public boolean turnIn(String project, String workspace) {
+    Strings.requireNonBlank(project, "Project");
+    Strings.requireNonBlank(workspace, "Workspace");
+    return db.read(() -> db.queryOne(TURN_IN_SQL, row -> row.integer(0), project, workspace))
+        .isPresent();
+  }
+
+  /**
+   * Thread {@code threadId}'s computer told again as it stands ({@code computer.changed}), nothing
+   * changed: a stop or a delete asked of it ended with it as it was, so whoever waits on that is
+   * told. Nothing is told of one it never had.
+   */
+  public void told(String threadId) {
+    MessagingLimits.requireThreadId(threadId);
+    db.transaction(
+        () ->
+            db.queryOne(ROW_SQL, row -> ThreadStore.Computer.map(row, 0), threadId)
+                .ifPresent(computer -> tell(threadId, computer, clock.instant())));
   }
 
   /**

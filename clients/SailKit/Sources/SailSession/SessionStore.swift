@@ -172,6 +172,12 @@ public final class SessionStore {
     public internal(set) var taskWrites: [String: TaskWrite] = [:]
     /// The person's starts of threads' computers not answered yet, or not taken, by thread: one a thread at a time.
     public internal(set) var computerStarts: [String: ComputerStart] = [:]
+    /// The person's stops and deletes of threads' computers not done yet, or not taken, by thread: one a thread at a time.
+    public internal(set) var computerEnds: [String: ComputerEnd] = [:]
+    /// The look at what a thread's stopped computer holds its owner asked before they delete it, until they confirm or cancel.
+    public internal(set) var computerLook: ComputerLook?
+    /// How many looks were asked: the newest answers for itself alone.
+    var lookAsked = 0
     /// Why the open thread's computer failed, as its owner's read of it said, for the failure that entered `failed` at `since`; no
     /// reason while it is read, or when its read failed.
     var whyFailed: (thread: String, since: Date?, reason: String?)?
@@ -326,6 +332,7 @@ public final class SessionStore {
         moveOn()
         for task in tasks.values { task.cancel() }
         (board, taskWrites, inbox, inboxWrites, computerStarts, environment, environmentWrite, templateWrite) = (nil, [:], nil, [:], [:], nil, nil, nil)
+        (computerEnds, computerLook) = ([:], nil)
         set(.stopped)
     }
 

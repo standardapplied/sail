@@ -237,7 +237,7 @@ import Testing
         #expect(try bench.view.pane.stated == ThreadWords.couldNotStart && Self.offered(bench).title == ThreadWords.tryAgain)
         try Self.offered(bench).performClick(nil)
         try await bench.asked(Self.start).answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
-        await bench.until { bench.view.pane.state?.body.stringValue == "You have 4 computers running: “Build check”, “Build check”, “Build check” and 1 more. Stop one in Workspaces first." }
+        await bench.until { bench.view.pane.state?.body.stringValue == "You have 4 computers running, in “Fix the flaky upload test”, “Docs for the release”, “Bump the SDK” and “Try Postgres 17”. Stop one in its thread first." }
         #expect(try bench.view.pane.stated == ThreadWords.couldNotStart && Self.offered(bench).title == ThreadWords.tryAgain && Self.offered(bench).busyWord == nil)
         #expect(Self.requests(bench).filter { $0 == Self.turnComputer }.count == 1 && !Self.requests(bench).contains(Self.turnTicket))
     }

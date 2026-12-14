@@ -8,7 +8,7 @@
       "error": {
         "code": "conflict",
         "field_errors": [],
-        "message": "You have 4 computers running: “Build check”, “Build check”, “Build check” and 1 more. Stop one in Workspaces first."
+        "message": "You have 4 computers running, in “Fix the flaky upload test”, “Docs for the release”, “Bump the SDK” and “Try Postgres 17”. Stop one in its thread first."
       },
       "schema_version": 1
     },

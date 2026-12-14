@@ -38,6 +38,8 @@ private let (computing, failing, bare, capped) = (
 private let computers = "00000000-0000-7000-8000-000000000033"
 /// The recorded thread whose computer was stopped when its files were asked.
 private let stopped = "00000000-0000-7000-8000-000000000037"
+/// The recorded thread whose computer its owner stopped, looked at and deleted, and its channel.
+private let (ended, endedIn) = ("00000000-0000-7000-8000-000000000041", "00000000-0000-7000-8000-000000000042")
 /// The recorded channels of an Environment: one set up, one not.
 private let (environed, unset) = ("00000000-0000-7000-8000-000000000038", "00000000-0000-7000-8000-000000000039")
 /// What the recorded request `name` sent under `key`: a note or a person the recording chose, which a call sends back as recorded.
@@ -82,6 +84,9 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "thread-computer-failed": { try wrote(try await $0.send(.threadComputer(failing))) },
     "thread-computer-start": { try wrote(try await $0.send(.startComputer(computing))) },
     "thread-computer-start-again": { try wrote(try await $0.send(.startComputer(computing))) },
+    "thread-computer-stop": { try wrote(try await $0.send(.stopComputer(ended))) },
+    "thread-computer-holdings": { try wrote(try await $0.send(.computerHoldings(ended))) },
+    "thread-computer-delete": { try wrote(try await $0.send(try .deleteComputer(ended, confirm: try sent("thread-computer-delete", "confirm")))) },
     "thread-terminal-ticket": { try wrote(try await $0.send(try .threadTerminalTicket(turned))) },
     "thread-files-ticket": { try wrote(try await $0.send(.threadFilesTicket(turned))) },
     "board": { try wrote(try await $0.send(.board(channel: board, limit: 1))) },
@@ -129,6 +134,8 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
     "refusal-thread-files-stopped": (.workspaceStopped, { _ = try await $0.send(.threadFilesTicket(stopped)) }),
     "refusal-computer-start-no-environment": (.conflict, { _ = try await $0.send(.startComputer(bare)) }),
     "refusal-computer-start-over-cap": (.conflict, { _ = try await $0.send(.startComputer(capped)) }),
+    "refusal-computer-stop-not-owner": (.forbidden, { _ = try await $0.send(.stopComputer(ended)) }),
+    "refusal-computer-delete-holds-work": (.workspaceHoldsWork, { _ = try await $0.send(try .deleteComputer(ended, confirm: nil)) }),
     "refusal-task-claimed": (.conflict, { _ = try await $0.send(try .claimTask(tasked, clientID: ClientID(rawValue: "claim-2"))) }),
     "refusal-task-move": (.conflict, { _ = try await $0.send(try .changeTask(tasked, TaskChange(stage: .inReview))) }),
     "refusal-inbox-not-yours": (.notFound, { _ = try await $0.send(.done(item: mentioned)) }),
@@ -373,7 +380,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         for name in ["thread-computer-start", "thread-computer-start-again"] {
             let (server, client) = served(try recorded(name))
             let (started, at) = try await client.read(.startComputer(computing))
-            #expect(started == StartedComputer(threadID: computing, computer: starting) && at == Cursor(9), "\(name)")
+            #expect(started == ComputerAnswer(threadID: computing, computer: starting) && at == Cursor(9), "\(name)")
             let request = try #require(await server.requests.first)
             #expect(request.body == nil && request.path == "/v1/threads/\(computing)/computer:start", "\(name)")
         }
@@ -388,6 +395,61 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         let (_, sharedClient) = served(try recorded("thread-computer"))
         let shared = try await sharedClient.send(.threadComputer(turned))
         #expect(shared.since == recordedSince && shared.templateVersion == nil && shared.place == ThreadPlace(project: "acme", workspace: "try"))
+    }
+
+    /// Its owner stops the thread's computer, `202` with it as it stands, done off the request and told `stopped`; looks at what the
+    /// stopped computer holds, each repository's work named and counted, one missing, and the word that confirms losing it; is refused
+    /// a delete without that word, in words naming what it holds; and deletes it with the word, which the request sends.
+    @Test func theOwnerStopsLooksAtAndDeletesTheThreadsComputer() async throws {
+        let running = ChannelThread.Computer(kind: .known(.workspace), state: .known(.running), templateVersion: "v4", since: recordedSince)
+        let stoppedComputer = ChannelThread.Computer(kind: .known(.workspace), state: .known(.stopped), templateVersion: "v4", since: recordedSince)
+        let (stopServer, stopClient) = served(try recorded("thread-computer-stop"))
+        let (stopping, stopAt) = try await stopClient.read(.stopComputer(ended))
+        #expect(stopping == ComputerAnswer(threadID: ended, computer: running) && stopAt == Cursor(10))
+        let stop = try #require(await stopServer.requests.first)
+        #expect(stop.method == .post && stop.body == nil && stop.path == "/v1/threads/\(ended)/computer:stop")
+
+        let (lookServer, lookClient) = served(try recorded("thread-computer-holdings"))
+        let (looked, lookAt) = try await lookClient.read(.computerHoldings(ended))
+        #expect(lookAt == Cursor(11))
+        #expect(looked == ComputerHoldings(
+            threadID: ended, computer: stoppedComputer, shared: false,
+            repositories: [
+                .init(
+                    path: "workspace/app", uncommitted: .init(shown: ["src/upload.ts", "src/upload.test.ts"], count: 2),
+                    untracked: .init(shown: ["notes.md"], count: 1), unpushed: .init(shown: ["4f2a9c1 Retry the upload on a 503"], count: 1)
+                ),
+                .init(path: "workspace/docs", missing: true),
+            ],
+            unread: nil, confirm: "3e4322307d4994c99db1a4a2b26c2767536778519f14f30d96c7431fc269b9c5"
+        ))
+        #expect(!looked.nothing)
+        let look = try #require(await lookServer.requests.first)
+        #expect(look.method == .get && look.path == "/v1/threads/\(ended)/computer/holdings")
+
+        let (_, refusedClient) = served(try recorded("refusal-computer-delete-holds-work"))
+        let words = "This thread's computer is not deleted: workspace/app holds 2 uncommitted changes, 1 untracked file and 1 unpushed commit;"
+            + " workspace/docs is not in it. Delete Computer in the thread shows what it holds and deletes it once you confirm."
+        await #expect(throws: SailError.refused(Refusal(code: .known(.workspaceHoldsWork), message: words))) {
+            try await refusedClient.send(try .deleteComputer(ended, confirm: nil))
+        }
+
+        let (deleteServer, deleteClient) = served(try recorded("thread-computer-delete"))
+        let (deleting, deleteAt) = try await deleteClient.read(try .deleteComputer(ended, confirm: looked.confirm))
+        #expect(deleting == ComputerAnswer(threadID: ended, computer: stoppedComputer) && deleteAt == Cursor(11))
+        let delete = try #require(await deleteServer.requests.first)
+        #expect(try json(delete.body)?["confirm"] as? String == looked.confirm && delete.path == "/v1/threads/\(ended)/computer:delete")
+        let told = try #require(try Goldens.object("wire/stream-computer-changed-stopped.json")["data"] as? [String: Any])
+        #expect(told["thread_id"] as? String == ended && told["channel_id"] as? String == endedIn)
+        #expect((told["object"] as? [String: Any])?["state"] as? String == "stopped")
+    }
+
+    /// The cap's refusal names the titles of the owner's threads whose computers run, and sends them to one to stop it there.
+    @Test func theCapsRefusalNamesTheRunningThreadsByTitle() async throws {
+        let (_, client) = served(try recorded("refusal-computer-start-over-cap"))
+        let words = "You have 4 computers running, in “Fix the flaky upload test”, “Docs for the release”, “Bump the SDK” and “Try Postgres 17”."
+            + " Stop one in its thread first."
+        await #expect(throws: SailError.refused(Refusal(code: .known(.conflict), message: words))) { try await client.send(.startComputer(capped)) }
     }
 
     /// A computer's change carries the computer as everyone who reads the thread is told it, never why it failed: each state, a

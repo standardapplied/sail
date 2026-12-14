@@ -29,9 +29,10 @@ import java.util.Locale;
  *   <li>12, idle: stopped after {@link #IDLE} ({@link ComputerLifecycle}); a kept one too.
  *   <li>13, at most {@link #RUNNING_CAP} starting or running a person, or {@code host.yaml}'s
  *       {@code computers.per_person} ({@code sail host config set computers-per-person}); the
- *       owner's refusal names their threads whose computers run and points to Workspaces; the
- *       thread is told without them.
- *   <li>14, no stop or delete from the thread: no route.
+ *       owner's refusal names, by title, their threads whose computers run and sends them to one of
+ *       those threads to stop it; the thread is told without them.
+ *   <li>14, reversed by V8 rule 16: its owner stops and deletes it from the thread ({@link
+ *       ComputerEnds}), a delete only of a stopped one, confirmed when it holds work.
  *   <li>15, in the owner's Workspaces list as any workspace, labelled as theirs and named {@link
  *       #nameOf}, with its thread's title in their list alone.
  *   <li>25, its name: {@link #nameOf}, then {@link #namesOf} on a clash.
@@ -75,14 +76,14 @@ final class ComputerRules {
     return switch (why) {
       case UNSAVED ->
           "This thread's computer is kept: it holds work that is not pushed or committed. Push or"
-              + " discard it, or delete the computer in Workspaces.";
+              + " discard it, or delete the computer from this thread.";
       case MISSING ->
           "This thread's computer is kept: a repository its Environment names is not in it, so Sail"
-              + " cannot tell what it holds. Delete the computer in Workspaces once nothing in it is"
-              + " needed.";
+              + " cannot tell what it holds. Delete the computer from this thread once nothing in it"
+              + " is needed.";
       case UNREAD ->
           "This thread's computer is kept: Sail could not look at what it holds, and looks again"
-              + " in a day. Delete the computer in Workspaces once nothing in it is needed.";
+              + " in a day. Delete the computer from this thread once nothing in it is needed.";
     };
   }
 

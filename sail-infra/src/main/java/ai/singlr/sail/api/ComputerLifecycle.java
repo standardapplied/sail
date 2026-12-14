@@ -214,7 +214,7 @@ final class ComputerLifecycle {
   }
 
   private void stop(ComputerStore.Tended tended, ComputerMaker.Place place) throws Exception {
-    maker.stop(place, tended.threadId());
+    maker.ends().stop(place, ComputerMaker.Whose.thread(tended.threadId()));
     stopped(tended);
   }
 
