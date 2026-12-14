@@ -75,6 +75,7 @@ final class ChatLaunch {
   private final ShellExec shell;
   private final RoleRule roles;
   private final Function<String, Harness> harnesses;
+  private volatile Function<String, String> mcpConfig = ignored -> null;
 
   /**
    * Admits through {@code doors}, as the FDEs {@code fdes} holds, chats of the projects {@code
@@ -100,6 +101,13 @@ final class ChatLaunch {
   }
 
   /**
+   * Installs a resolver returning the materialized {@code mcp.json} path for an instance, or null.
+   */
+  void useMcpConfig(Function<String, String> resolver) {
+    this.mcpConfig = Objects.requireNonNull(resolver, "resolver");
+  }
+
+  /**
    * Admits the caller's chat with {@code harness} in {@code mode}, on {@code model} (null for the
    * harness's own, else a model's name a launch may pass on) in their workspace {@code workspace}
    * of {@code project}, signed in with their stored login or, {@code inside}, the harness's own
@@ -120,7 +128,11 @@ final class ChatLaunch {
     Harness.Mode.named(form(agent, inside, terminal).modes(), mode, agent.displayName());
     new HarnessChat.Launch(mode, model, null);
     var person = person();
-    act(() -> doors.admitWorkspace(project, workspace, Action.ENTER_WORKSPACE, person));
+    ask(
+        () -> {
+          doors.admitWorkspace(project, workspace, Action.ENTER_WORKSPACE, person);
+          return null;
+        });
     ask(
         () ->
             doors.admitAgent(
@@ -137,9 +149,11 @@ final class ChatLaunch {
     if (caller.filter(chat.opener()::equals).isEmpty()) {
       return false;
     }
-    act(
-        () ->
-            doors.admitWorkspace(chat.project(), chat.workspace(), Action.USE_WORKSPACE, person()));
+    ask(
+        () -> {
+          doors.admitWorkspace(chat.project(), chat.workspace(), Action.USE_WORKSPACE, person());
+          return null;
+        });
     return true;
   }
 
@@ -210,7 +224,11 @@ final class ChatLaunch {
                     workspace,
                     new PtyMessage.Agent(chat.harness(), chat.mode(), chat.inside(), false),
                     person));
-    act(() -> doors.enterWorkspace(project, workspace, person, WorkspaceDoors.AGENT));
+    ask(
+        () -> {
+          doors.enterWorkspace(project, workspace, person, WorkspaceDoors.AGENT);
+          return null;
+        });
     if (!halted(chat)) {
       throw new ApiException(
           ErrorCode.AGENT_ALREADY_RUNNING,
@@ -224,10 +242,12 @@ final class ChatLaunch {
     var file = SessionLogin.file(Ids.newId().toString());
     var instance = instance(chat);
     var unit = AgentUnit.chat(chat.id());
-    act(
-        () ->
-            doors.handOver(
-                project, workspace, file, login.map(LaunchEnv::loginLines).orElse(""), person));
+    ask(
+        () -> {
+          doors.handOver(
+              project, workspace, file, login.map(LaunchEnv::loginLines).orElse(""), person);
+          return null;
+        });
     try {
       launched.accept(true);
       var attachments = new ChatAttachments(shell, instance);
@@ -238,7 +258,8 @@ final class ChatLaunch {
               model,
               chat.conversation(),
               AgentUnit.dropsDir(chat.id()),
-              login.isPresent());
+              login.isPresent(),
+              chat.thread() != null ? mcpConfig.apply(instance) : null);
       var wire = form.wire(launch);
       return new Started(
           processes.start(
@@ -357,12 +378,6 @@ final class ChatLaunch {
     T ask() throws IOException;
   }
 
-  /** A door of the pty host's that only admits, asked as a route asks. */
-  @FunctionalInterface
-  private interface Act {
-    void run() throws IOException;
-  }
-
   /**
    * What {@code door} answers, or its refusal as the API says it: its own code when it names one,
    * its words as they are.
@@ -380,13 +395,5 @@ final class ChatLaunch {
         default -> ApiException.of(ErrorCode.FORBIDDEN, refused);
       };
     }
-  }
-
-  private static void act(Act act) {
-    ask(
-        () -> {
-          act.run();
-          return null;
-        });
   }
 }

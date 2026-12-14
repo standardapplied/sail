@@ -57,26 +57,33 @@ class SchemaManagerTest {
             "blobs",
             "catalog",
             "channel_environments",
+            "channel_integrations",
             "channel_members",
+            "channel_skills",
             "channels",
             "chat_items",
             "chat_sessions",
             "chunks",
             "commit_emails",
+            "company_seeds",
             "default_template",
             "enrollment_tickets",
             "fde_ssh_keys",
             "fdes",
             "inbox_items",
+            "integrations",
             "materialized_files",
             "messages",
             "preferences",
             "project_files",
             "project_grants",
             "projects",
+            "routine_runs",
+            "routines",
             "runners",
             "schema_version",
             "sessions",
+            "skills",
             "sqlite_sequence",
             "stream_events",
             "switch_crossing",
@@ -236,7 +243,7 @@ class SchemaManagerTest {
     assertEquals(Optional.empty(), schema.migrate(), "a database at this release is not copied");
 
     assertEquals(
-        List.of(1020L, 1021L, 1022L, 1023L, 1024L, 1025L),
+        List.of(1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -367,7 +374,8 @@ class SchemaManagerTest {
             Map.entry(1022, "ddeef3db37d26790d63f36f938be69bf7771ee8dc6c68de27bfaeefbfe482be2"),
             Map.entry(1023, "f04e1a81efa09ba82a768584accd88a6d52c4addb2999812f584ca179b80b194"),
             Map.entry(1024, "c653b4a672b15f75f86b24e388da7ffeeb715819aed8c078d3325813ceb611f9"),
-            Map.entry(1025, "978866f8d1735c78160751c850ac6ab721844906972fedaef5824ce09abcbd4f")),
+            Map.entry(1025, "978866f8d1735c78160751c850ac6ab721844906972fedaef5824ce09abcbd4f"),
+            Map.entry(1026, "d67f8304dea057c611d5733a2c4858496d6e9c4b282a9f476fb9bc95889b8e13")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -517,7 +525,7 @@ class SchemaManagerTest {
 
     new SchemaManager(db).migrate();
 
-    assertEquals(1025, new SchemaManager(db).currentVersion());
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
     assertEquals(
         List.of(
             "id",
@@ -574,6 +582,44 @@ class SchemaManagerTest {
                 row -> row.isNull(0))
             .orElseThrow(),
         "deleting an FDE cascades personal_mac runner deletion and sets runner_id NULL");
+  }
+
+  @Test
+  void aV1025DatabaseWalksTo1026WithRoutinesSkillsAndIntegrations() {
+    stageReleaseThrough(1025);
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, created_at)"
+            + " VALUES ('fde_ada', 'ada', 'Ada', 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
+            + " VALUES ('c1', 'app', 'fde_ada', 'cl1', 10)");
+
+    new SchemaManager(db).migrate();
+
+    assertEquals(1026, new SchemaManager(db).currentVersion());
+    assertTrue(columns(db, "channels").contains("agents_paused"));
+    assertEquals(
+        0L,
+        db.queryOne("SELECT agents_paused FROM channels WHERE id = 'c1'", row -> row.integer(0))
+            .orElseThrow());
+    assertTrue(columns(db, "routines").contains("approval_policy"));
+    assertTrue(columns(db, "routine_runs").contains("cost_cents"));
+    assertTrue(columns(db, "company_seeds").contains("seed_key"));
+    assertTrue(columns(db, "skills").contains("content_sha256"));
+    assertTrue(columns(db, "integrations").contains("secrets_enc"));
+    assertTrue(columns(db, "channel_skills").contains("skill_id"));
+    assertTrue(columns(db, "channel_integrations").contains("tool_policies_override_json"));
+    var indexes =
+        db.query(
+            "SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name",
+            row -> row.text(0));
+    assertTrue(indexes.contains("idx_routines_due"));
+    assertTrue(indexes.contains("idx_routines_channel"));
+    assertTrue(indexes.contains("idx_routine_runs_routine"));
+    assertTrue(indexes.contains("idx_routine_runs_active"));
+    assertTrue(indexes.contains("idx_routine_runs_thread"));
+    assertTrue(indexes.contains("idx_skills_auto_attach"));
+    assertTrue(indexes.contains("idx_integrations_auto_attach"));
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

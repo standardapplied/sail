@@ -23,7 +23,8 @@ public final class MessagingAccess {
       String channelName,
       long readThrough,
       String createdBy,
-      String defaultAgent) {}
+      String defaultAgent,
+      boolean agentsPaused) {}
 
   /**
    * What a post needs of the thread it is made in. {@code unread} is whether the caller has yet to
@@ -371,7 +372,7 @@ public final class MessagingAccess {
 
   static final String CHANNEL_ACCESS_SQL =
       """
-      SELECT c.id, c.name, m.read_through, c.created_by, c.default_agent
+      SELECT c.id, c.name, m.read_through, c.created_by, c.default_agent, c.agents_paused
       FROM channel_members m
       JOIN channels c ON c.id = m.channel_id
       WHERE m.channel_id = ?1 AND m.member_id = ?2 AND m.left_at IS NULL""";
@@ -484,10 +485,20 @@ public final class MessagingAccess {
             CHANNEL_ACCESS_SQL,
             row ->
                 new ChannelAccess(
-                    row.text(0), row.text(1), row.integer(2), row.text(3), row.text(4)),
+                    row.text(0),
+                    row.text(1),
+                    row.integer(2),
+                    row.text(3),
+                    row.text(4),
+                    row.integer(5) != 0),
             channelId,
             personId)
         .orElseThrow(MessagingNotFoundException::channel);
+  }
+
+  /** Verifies that {@code personId} is an active member of {@code channelId} in scope. */
+  public void checkChannelMember(String personId, String channelId) {
+    requireChannelMember(personId, channelId);
   }
 
   ThreadAccess requireThreadAccess(String personId, String threadId) {

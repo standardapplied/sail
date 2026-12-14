@@ -1,0 +1,194 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.routine;
+
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.Optional;
+
+/** Value types and enums for scheduled, webhook, and manual routines. */
+public final class RoutineTypes {
+
+  private RoutineTypes() {}
+
+  /** How a routine is triggered. */
+  public enum TriggerKind {
+    SCHEDULE("schedule"),
+    WEBHOOK("webhook"),
+    MANUAL("manual");
+
+    private final String wire;
+
+    TriggerKind(String wire) {
+      this.wire = wire;
+    }
+
+    public String wire() {
+      return wire;
+    }
+
+    public static Optional<TriggerKind> of(String wire) {
+      return Arrays.stream(values()).filter(v -> v.wire.equals(wire)).findFirst();
+    }
+  }
+
+  /** Whether each routine run opens a fresh thread or posts into a reused thread. */
+  public enum ThreadMode {
+    NEW_THREAD("new_thread"),
+    REUSE_THREAD("reuse_thread");
+
+    private final String wire;
+
+    ThreadMode(String wire) {
+      this.wire = wire;
+    }
+
+    public String wire() {
+      return wire;
+    }
+
+    public static Optional<ThreadMode> of(String wire) {
+      return Arrays.stream(values()).filter(v -> v.wire.equals(wire)).findFirst();
+    }
+  }
+
+  /** Which agent actions during a routine run require human inbox approval. */
+  public enum ApprovalPolicy {
+    AUTO("auto"),
+    ASK_BLUEPRINT("ask_blueprint"),
+    ASK_OUTBOUND("ask_outbound"),
+    ASK_ALL("ask_all");
+
+    private final String wire;
+
+    ApprovalPolicy(String wire) {
+      this.wire = wire;
+    }
+
+    public String wire() {
+      return wire;
+    }
+
+    public static Optional<ApprovalPolicy> of(String wire) {
+      return Arrays.stream(values()).filter(v -> v.wire.equals(wire)).findFirst();
+    }
+  }
+
+  /** Lifecycle status of one routine execution. */
+  public enum RunStatus {
+    QUEUED("queued"),
+    RUNNING("running"),
+    WAITING_APPROVAL("waiting_approval"),
+    COMPLETED("completed"),
+    FAILED("failed"),
+    BUDGET_EXCEEDED("budget_exceeded"),
+    CANCELLED("cancelled");
+
+    private final String wire;
+
+    RunStatus(String wire) {
+      this.wire = wire;
+    }
+
+    public String wire() {
+      return wire;
+    }
+
+    /** Whether this status occupies the routine's single concurrency slot. */
+    public boolean active() {
+      return this == QUEUED || this == RUNNING || this == WAITING_APPROVAL;
+    }
+
+    public static Optional<RunStatus> of(String wire) {
+      return Arrays.stream(values()).filter(v -> v.wire.equals(wire)).findFirst();
+    }
+  }
+
+  /** Stored routine definition (never exposes webhook secret hash or plaintext). */
+  public record Routine(
+      String id,
+      String slug,
+      String name,
+      String description,
+      boolean enabled,
+      TriggerKind triggerKind,
+      String scheduleCron,
+      String timezone,
+      boolean hasWebhookSecret,
+      String channelId,
+      String ownerId,
+      String agent,
+      String prompt,
+      ThreadMode threadMode,
+      String threadId,
+      long budgetCents,
+      ApprovalPolicy approvalPolicy,
+      Instant nextRunAt,
+      Instant lastRunAt,
+      String createdBy,
+      Instant createdAt,
+      Instant updatedAt) {}
+
+  /** Result of creating a routine, carrying the one-time plaintext webhook secret when minted. */
+  public record CreatedRoutine(Routine routine, String webhookSecret) {}
+
+  /** Stored execution record for one routine run. */
+  public record RoutineRun(
+      String id,
+      String routineId,
+      String triggerSource,
+      String threadId,
+      RunStatus status,
+      long costCents,
+      String summary,
+      String error,
+      Instant startedAt,
+      Instant endedAt) {}
+
+  /** Atomically claimed routine and its freshly opened run row. */
+  public record ClaimedRun(Routine routine, RoutineRun run) {}
+
+  /** Active run metadata for a thread, used for approval policy and budget enforcement. */
+  public record ActiveRun(
+      String runId,
+      String routineId,
+      long budgetCents,
+      ApprovalPolicy approvalPolicy,
+      long costCents) {}
+
+  /** Validated input to create a new routine. */
+  public record CreateSpec(
+      String slug,
+      String name,
+      String description,
+      boolean enabled,
+      TriggerKind triggerKind,
+      String scheduleCron,
+      String timezone,
+      String channelId,
+      String ownerId,
+      String agent,
+      String prompt,
+      ThreadMode threadMode,
+      long budgetCents,
+      ApprovalPolicy approvalPolicy) {}
+
+  /** Validated input to update an existing routine. */
+  public record UpdateSpec(
+      String name,
+      String description,
+      Boolean enabled,
+      TriggerKind triggerKind,
+      String scheduleCron,
+      String timezone,
+      String channelId,
+      String ownerId,
+      String agent,
+      String prompt,
+      ThreadMode threadMode,
+      Long budgetCents,
+      ApprovalPolicy approvalPolicy) {}
+}

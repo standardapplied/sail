@@ -75,7 +75,7 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
     this.asks = new ThreadAsks(stores, turnStore.asks(), seam);
     this.tap =
         new ThreadTurnTap(
-            stores, turnStore, this::wake, stores.clock()::instant, wordsDelay, asks::record);
+            stores, turnStore, this::wake, stores.clock()::instant, wordsDelay, asks, executor);
     this.computers =
         new TurnComputers(
             stores,
@@ -101,6 +101,10 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
     return tap;
   }
 
+  ThreadAsks asks() {
+    return asks;
+  }
+
   /**
    * Starts the periodic settlement pass catching roster or membership changes made out-of-band, on
    * {@code interval}, and the pass that keeps threads' computers ({@link ComputerLifecycle}).
@@ -109,7 +113,7 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
     if (!closing) {
       stopPass.run();
       var settling = passRunner.start(this::settleNow, interval);
-      var keeping = passRunner.start(computers::sweep, ComputerRules.PASS);
+      var keeping = passRunner.start(computers::sweep, computers.sweepInterval());
       stopPass =
           () -> {
             settling.run();

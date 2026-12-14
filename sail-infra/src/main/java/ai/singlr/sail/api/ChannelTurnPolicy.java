@@ -1,0 +1,182 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.api;
+
+import ai.singlr.sail.capability.CapabilityTypes.ToolPolicy;
+import ai.singlr.sail.capability.IntegrationStore;
+import ai.singlr.sail.engine.CapabilityMaterializer;
+import ai.singlr.sail.engine.ChatItem;
+import ai.singlr.sail.engine.ShellExec;
+import ai.singlr.sail.harness.Harnesses;
+import ai.singlr.sail.routine.RoutineStore;
+import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
+import ai.singlr.sail.store.Sqlite;
+import ai.singlr.sail.store.ThreadMessages;
+import ai.singlr.sail.store.TurnStore;
+import java.io.IOException;
+import java.time.InstantSource;
+import java.util.Objects;
+import java.util.concurrent.TimeoutException;
+
+/**
+ * Wires fail-closed MCP tool policies ({@link IntegrationStore#evaluateToolPolicy}), container
+ * capability materialization ({@link CapabilityMaterializer}), channel pause enforcement, and
+ * routine approval policies and budget caps ({@link RoutineStore}) into thread turns.
+ */
+final class ChannelTurnPolicy implements TurnPolicy {
+
+  private final Sqlite db;
+  private final RoutineStore routines;
+  private final IntegrationStore integrations;
+  private final ThreadMessages messages;
+  private final InstantSource clock;
+  private final CapabilityMaterializer materializer;
+  private final ShellExec shell;
+
+  ChannelTurnPolicy(
+      Sqlite db,
+      RoutineStore routines,
+      IntegrationStore integrations,
+      ThreadMessages messages,
+      InstantSource clock) {
+    this(db, routines, integrations, messages, clock, null, null);
+  }
+
+  ChannelTurnPolicy(
+      Sqlite db,
+      RoutineStore routines,
+      IntegrationStore integrations,
+      ThreadMessages messages,
+      InstantSource clock,
+      CapabilityMaterializer materializer,
+      ShellExec shell) {
+    this.db = Objects.requireNonNull(db, "db");
+    this.routines = Objects.requireNonNull(routines, "routines");
+    this.integrations = Objects.requireNonNull(integrations, "integrations");
+    this.messages = Objects.requireNonNull(messages, "messages");
+    this.clock = Objects.requireNonNull(clock, "clock");
+    this.materializer = materializer;
+    this.shell = shell;
+  }
+
+  @Override
+  public boolean isChannelPaused(String channelId) {
+    return routines.isChannelPaused(channelId);
+  }
+
+  @Override
+  public boolean prepareTurn(String channelId, String container, String harness, boolean force) {
+    if (materializer == null || shell == null) {
+      return false;
+    }
+    try {
+      return materializer
+          .materializeContainer(shell, container, Harnesses.of(harness), channelId, force)
+          .mcpChanged();
+    } catch (IOException | TimeoutException e) {
+      throw new ApiException(
+          ErrorCode.CONTAINER_ERROR,
+          "Failed to materialize channel skills or MCP configuration: " + e.getMessage());
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiException(
+          ErrorCode.CONTAINER_ERROR, "Interrupted while materializing channel capabilities.");
+    }
+  }
+
+  @Override
+  public Decision decide(String threadId, ChatItem.Request request) {
+    if (request instanceof ChatItem.Permission permission) {
+      return decidePermission(threadId, permission);
+    }
+    if (request instanceof ChatItem.Plan) {
+      return routines
+          .activeRunForThread(threadId)
+          .filter(run -> run.approvalPolicy() == ApprovalPolicy.AUTO)
+          .map(ignored -> Decision.ALLOW)
+          .orElse(Decision.ASK_INBOX);
+    }
+    return Decision.ASK_INBOX;
+  }
+
+  @Override
+  public void onAskOpened(String threadId) {
+    routines.markWaitingApproval(threadId);
+  }
+
+  @Override
+  public void onAskAnswered(String threadId) {
+    routines.markResumed(threadId);
+  }
+
+  @Override
+  public void onAskWithdrawn(String threadId) {
+    routines.markResumed(threadId);
+  }
+
+  @Override
+  public void onTurnClosed(String threadId, TurnStore.Usage usage) {
+    var addedCents =
+        usage != null && usage.costUsd() != null ? Math.round(usage.costUsd() * 100.0) : 0L;
+    routines
+        .finishTurnForThread(threadId, addedCents, clock.instant())
+        .ifPresent(
+            cap ->
+                messages.note(
+                    threadId,
+                    "sail",
+                    "Routine stopped: budget cap of " + cap + " cents exceeded."));
+  }
+
+  @Override
+  public void onTurnFailed(String threadId, String reason) {
+    routines.failActiveRunForThread(threadId, reason, clock.instant());
+  }
+
+  private Decision decidePermission(String threadId, ChatItem.Permission permission) {
+    var activeRoutine = routines.activeRunForThread(threadId);
+    if (permission.kind() == ChatItem.ToolKind.MCP) {
+      var channelId =
+          db.read(
+                  () ->
+                      db.queryOne(
+                          "SELECT channel_id FROM threads WHERE id = ?1",
+                          row -> row.text(0),
+                          threadId))
+              .orElse("");
+      var toolName =
+          permission.detail() instanceof ChatItem.Detail.Other other
+              ? other.name()
+              : permission.words();
+      var policy = integrations.evaluateToolPolicy(channelId, toolName);
+      if (policy == ToolPolicy.DENY) {
+        return Decision.DENY;
+      }
+      if (policy == ToolPolicy.ASK_INBOX) {
+        return Decision.ASK_INBOX;
+      }
+      if (activeRoutine.isPresent()) {
+        var approval = activeRoutine.get().approvalPolicy();
+        if (approval == ApprovalPolicy.ASK_ALL || approval == ApprovalPolicy.ASK_OUTBOUND) {
+          return Decision.ASK_INBOX;
+        }
+      }
+      return Decision.ALLOW;
+    }
+    if (activeRoutine.isEmpty()) {
+      return Decision.ASK_INBOX;
+    }
+    return switch (activeRoutine.get().approvalPolicy()) {
+      case AUTO, ASK_BLUEPRINT -> Decision.ALLOW;
+      case ASK_OUTBOUND ->
+          permission.kind() == ChatItem.ToolKind.WEB
+                  || permission.kind() == ChatItem.ToolKind.COMMAND
+              ? Decision.ASK_INBOX
+              : Decision.ALLOW;
+      case ASK_ALL -> Decision.ASK_INBOX;
+    };
+  }
+}

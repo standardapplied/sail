@@ -1,0 +1,220 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.api;
+
+import ai.singlr.sail.access.Access;
+import ai.singlr.sail.access.Action;
+import ai.singlr.sail.access.Decision;
+import ai.singlr.sail.access.Resources;
+import ai.singlr.sail.api.RouteTable.Served;
+import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.routine.RoutineRunner;
+import ai.singlr.sail.routine.RoutineStore;
+import ai.singlr.sail.store.FdeStore;
+import ai.singlr.sail.store.MessagingConflictException;
+import ai.singlr.sail.store.MessagingNotFoundException;
+import ai.singlr.sail.store.MessagingRefusedException;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.InstantSource;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * HTTP router for company routines ({@code /v1/routines*}) and webhook triggers ({@code POST
+ * /v1/webhooks/routines/{id}}).
+ */
+public final class RoutinesRouter implements HttpHandler, RouteTable {
+
+  static final String WEBHOOK_SECRET_HEADER = "X-Sail-Webhook-Secret";
+  static final int MAX_WEBHOOK_BYTES = 64 * 1024;
+  private static final int DEFAULT_RUNS_LIMIT = 50;
+
+  @FunctionalInterface
+  private interface Endpoint {
+    ApiResponse run(HttpExchange exchange, Map<String, String> params) throws IOException;
+  }
+
+  private final FdeStore fdes;
+  private final RoutineStore routines;
+  private final RoutineRunner runner;
+  private final InstantSource clock;
+  private final ApiAuth auth;
+  private final RateLimitGate rateLimits;
+  private final RateLimiter webhookLimiter;
+  private final List<Route<Endpoint>> routes;
+
+  public RoutinesRouter(
+      FdeStore fdes,
+      RoutineStore routines,
+      RoutineRunner runner,
+      InstantSource clock,
+      ApiAuth auth,
+      RateLimitGate rateLimits,
+      RateLimiter webhookLimiter) {
+    this.fdes = Objects.requireNonNull(fdes, "fdes");
+    this.routines = Objects.requireNonNull(routines, "routines");
+    this.runner = Objects.requireNonNull(runner, "runner");
+    this.clock = Objects.requireNonNull(clock, "clock");
+    this.auth = Objects.requireNonNull(auth, "auth");
+    this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
+    this.webhookLimiter = Objects.requireNonNull(webhookLimiter, "webhookLimiter");
+    this.routes =
+        List.of(
+            new Route<>("GET", "/v1/routines", Gate.MEMBERSHIP, this::list),
+            new Route<>("POST", "/v1/routines", Gate.MEMBERSHIP_WRITES, this::create),
+            new Route<>("POST", "/v1/routines/{id}:run", Gate.MEMBERSHIP_WRITES, this::runNow),
+            new Route<>("GET", "/v1/routines/{id}/runs", Gate.MEMBERSHIP, this::runs),
+            new Route<>("PUT", "/v1/routines/{id}", Gate.MEMBERSHIP_WRITES, this::update),
+            new Route<>("DELETE", "/v1/routines/{id}", Gate.MEMBERSHIP_WRITES, this::delete),
+            new Route<>(
+                "POST",
+                "/v1/webhooks/routines/{id}",
+                Gate.unauthenticated("routine webhook secret"),
+                this::webhook));
+  }
+
+  @Override
+  public List<Route<?>> routes() {
+    return List.copyOf(routes);
+  }
+
+  @Override
+  public void handle(HttpExchange exchange) throws IOException {
+    ApiExchange.handle(exchange, () -> route(exchange));
+  }
+
+  private ApiResponse route(HttpExchange exchange) throws Exception {
+    var path = ApiRouter.canonical(exchange.getRequestURI());
+    var served = RouteTable.serve(routes, exchange.getRequestMethod(), path);
+    if (served instanceof Served.Match<Endpoint>(var matched, var params)
+        && matched.gate() instanceof Gate.Unauthenticated) {
+      return invoke(matched.handler(), exchange, params);
+    }
+    auth.require(exchange);
+    rateLimits.require(exchange);
+    return switch (served) {
+      case Served.NotFound<Endpoint> none -> throw ApiRouter.notFound();
+      case Served.MethodNotAllowed<Endpoint> wrong -> throw ApiRouter.methodNotAllowed();
+      case Served.Match<Endpoint>(var matched, var params) -> {
+        var actor = ApiAuth.actorOf(exchange);
+        yield Actor.call(
+            actor,
+            () -> {
+              matched.gate().admit(actor);
+              return invoke(matched.handler(), exchange, params);
+            });
+      }
+    };
+  }
+
+  private ApiResponse invoke(Endpoint endpoint, HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    try {
+      return endpoint.run(exchange, params);
+    } catch (MessagingNotFoundException e) {
+      throw new ApiException(ErrorCode.NOT_FOUND, e.getMessage());
+    } catch (MessagingRefusedException e) {
+      throw new ApiException(ErrorCode.FORBIDDEN, e.getMessage());
+    } catch (MessagingConflictException e) {
+      throw new ApiException(ErrorCode.CONFLICT, e.getMessage());
+    }
+  }
+
+  private static boolean isAdmin() {
+    return Access.decide(Actor.current(), Action.MANAGE_PEOPLE, Resources.people())
+        instanceof Decision.Allowed;
+  }
+
+  private ApiResponse list(HttpExchange exchange, Map<String, String> params) {
+    return RoutinesViews.listResponse(routines.listForPerson(MessagingEndpoints.personId(fdes)));
+  }
+
+  private ApiResponse create(HttpExchange exchange, Map<String, String> params) throws IOException {
+    var personId = MessagingEndpoints.personId(fdes);
+    var spec = RoutinesViews.parseCreate(JsonBody.readMap(exchange));
+    return RoutinesViews.createdResponse(routines.create(personId, spec, isAdmin()));
+  }
+
+  private ApiResponse update(HttpExchange exchange, Map<String, String> params) throws IOException {
+    var personId = MessagingEndpoints.personId(fdes);
+    var spec = RoutinesViews.parseUpdate(JsonBody.readMap(exchange));
+    return RoutinesViews.routineResponse(
+        routines.update(personId, params.get("id"), spec, isAdmin()));
+  }
+
+  private ApiResponse delete(HttpExchange exchange, Map<String, String> params) {
+    routines.delete(MessagingEndpoints.personId(fdes), params.get("id"), isAdmin());
+    return ApiResponse.noContent();
+  }
+
+  private ApiResponse runNow(HttpExchange exchange, Map<String, String> params) {
+    var personId = MessagingEndpoints.personId(fdes);
+    var claimed =
+        routines
+            .claimManual(personId, params.get("id"), isAdmin(), clock.instant())
+            .orElseThrow(
+                () -> new MessagingConflictException("Routine already has an active run."));
+    var threadId = runner.execute(claimed, null);
+    var refreshed = routines.findRunById(claimed.run().id()).orElse(claimed.run());
+    return RoutinesViews.runResponse(refreshed, threadId);
+  }
+
+  private ApiResponse runs(HttpExchange exchange, Map<String, String> params) {
+    var query = ApiExchange.query(exchange.getRequestURI());
+    var limit = MessagingRequest.limit(query);
+    return RoutinesViews.runsResponse(
+        routines.listRunsForPerson(
+            MessagingEndpoints.personId(fdes),
+            params.get("id"),
+            limit == null ? DEFAULT_RUNS_LIMIT : limit));
+  }
+
+  private ApiResponse webhook(HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    rateLimits.requireByAddress(exchange);
+    var routineId = params.get("id");
+    if (!routines.hasWebhookRoutine(routineId)) {
+      throw invalidWebhookSecret();
+    }
+    if (!webhookLimiter.tryAcquire(routineId)) {
+      throw new ApiException(
+          ErrorCode.RATE_LIMITED,
+          "Too many webhook requests for this routine.",
+          "Retry after a short delay.");
+    }
+    var secret = exchange.getRequestHeaders().getFirst(WEBHOOK_SECRET_HEADER);
+    if (!routines.verifyWebhookSecret(routineId, secret)) {
+      throw invalidWebhookSecret();
+    }
+    var rawBytes = exchange.getRequestBody().readNBytes(MAX_WEBHOOK_BYTES + 1);
+    if (rawBytes.length > MAX_WEBHOOK_BYTES) {
+      throw new ApiException(
+          ErrorCode.REQUEST_TOO_LARGE,
+          "Webhook payload exceeds 64 KiB limit.",
+          "Send a payload of at most 65536 bytes.");
+    }
+    var payload = rawBytes.length == 0 ? null : new String(rawBytes, StandardCharsets.UTF_8);
+    var claimed =
+        routines
+            .claimTriggered(routineId, "webhook", true, clock.instant())
+            .orElseThrow(
+                () -> new MessagingConflictException("Routine already has an active run."));
+    var threadId = runner.execute(claimed, payload);
+    var refreshed = routines.findRunById(claimed.run().id()).orElse(claimed.run());
+    return RoutinesViews.runResponse(refreshed, threadId);
+  }
+
+  private static ApiException invalidWebhookSecret() {
+    return new ApiException(
+        ErrorCode.AUTHENTICATION_FAILED,
+        "Invalid or missing routine webhook secret.",
+        "Provide the routine's secret in the " + WEBHOOK_SECRET_HEADER + " header.");
+  }
+}

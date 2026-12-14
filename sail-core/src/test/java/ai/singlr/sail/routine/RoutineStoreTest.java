@@ -1,0 +1,469 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.routine;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
+import ai.singlr.sail.routine.RoutineTypes.CreateSpec;
+import ai.singlr.sail.routine.RoutineTypes.RunStatus;
+import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
+import ai.singlr.sail.routine.RoutineTypes.TriggerKind;
+import ai.singlr.sail.routine.RoutineTypes.UpdateSpec;
+import ai.singlr.sail.store.ChannelStore;
+import ai.singlr.sail.store.DefaultCompanyTemplate;
+import ai.singlr.sail.store.FdeStore;
+import ai.singlr.sail.store.MessagingConflictException;
+import ai.singlr.sail.store.MessagingRefusedException;
+import ai.singlr.sail.store.ProjectStore;
+import ai.singlr.sail.store.SchemaManager;
+import ai.singlr.sail.store.Sqlite;
+import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.ThreadAgents;
+import ai.singlr.sail.store.ThreadMessages;
+import ai.singlr.sail.store.ThreadStore;
+import java.time.Instant;
+import java.time.InstantSource;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class RoutineStoreTest {
+
+  private Sqlite db;
+  private AtomicReference<Instant> now;
+  private InstantSource clock;
+  private FdeStore fdes;
+  private ChannelStore channels;
+  private ThreadStore threads;
+  private ThreadMessages messages;
+  private ThreadAgents agents;
+  private RoutineStore routines;
+  private String adaId;
+  private String bobId;
+  private String channelId;
+
+  @BeforeEach
+  void setUp() {
+    db = Sqlite.openMemory();
+    new SchemaManager(db).migrate();
+    now = new AtomicReference<>(Instant.parse("2026-06-08T07:55:00Z"));
+    clock = now::get;
+    fdes = new FdeStore(db);
+    var streamLog = new StreamLog(db, StreamLog.Listener.NONE);
+    channels = new ChannelStore(db, streamLog);
+    threads = new ThreadStore(db, streamLog);
+    messages = new ThreadMessages(db, streamLog);
+    agents = new ThreadAgents(db, streamLog);
+    routines = new RoutineStore(db, clock);
+    adaId = fdes.add("ada", "Ada", "ada@example.com", "admin").id();
+    bobId = fdes.add("bob", "Bob", "bob@example.com", "member").id();
+    Actor.run(
+        Actor.system(), () -> new ProjectStore(db).upsert(DefaultCompanyTemplate.definition()));
+    DefaultCompanyTemplate.register(db, DefaultCompanyTemplate.PROJECT, "v1");
+    channelId = channels.createChannel(adaId, "ch-1", "ops").value().id();
+  }
+
+  @AfterEach
+  void tearDown() {
+    db.close();
+  }
+
+  @Test
+  void seederRunsOnceAndNeverReseedsAfterDelete() {
+    assertTrue(RoutineSeeder.seedForDefaultChannel(db, now.get()));
+    assertFalse(RoutineSeeder.seedForDefaultChannel(db, now.get()));
+
+    var listed = routines.listForPerson(adaId);
+    assertEquals(1, listed.size());
+    var cos = listed.getFirst();
+    assertEquals("chief-of-staff", cos.slug());
+    assertEquals("Chief of Staff", cos.name());
+    assertEquals("0 8 * * 1-5", cos.scheduleCron());
+    assertEquals("UTC", cos.timezone());
+    assertEquals(500L, cos.budgetCents());
+    assertEquals(ApprovalPolicy.ASK_OUTBOUND, cos.approvalPolicy());
+    assertEquals(Instant.parse("2026-06-08T08:00:00Z"), cos.nextRunAt());
+
+    routines.delete(adaId, cos.id(), true);
+    assertEquals(List.of(), routines.listForPerson(adaId));
+    assertFalse(RoutineSeeder.seedForDefaultChannel(db, now.get()));
+    assertFalse(RoutineSeeder.seedIfAbsent(db, channelId, adaId, "claude-code", now.get()));
+    assertEquals(List.of(), routines.listForPerson(adaId));
+  }
+
+  @Test
+  void crudDueClaimingConcurrencyOneAndWebhookSecretVerification() {
+    var created =
+        routines.create(
+            adaId,
+            new CreateSpec(
+                "daily-triage",
+                "Daily Triage",
+                "Check issues",
+                true,
+                TriggerKind.SCHEDULE,
+                "0 8 * * 1-5",
+                "UTC",
+                channelId,
+                adaId,
+                "claude-code",
+                "Summarize open issues.",
+                ThreadMode.REUSE_THREAD,
+                250L,
+                ApprovalPolicy.ASK_BLUEPRINT),
+            true);
+    assertNull(created.webhookSecret());
+    assertEquals(Instant.parse("2026-06-08T08:00:00Z"), created.routine().nextRunAt());
+    assertEquals(List.of(), routines.listForPerson(bobId));
+    assertThrows(
+        MessagingConflictException.class,
+        () ->
+            routines.create(
+                adaId,
+                new CreateSpec(
+                    "daily-triage",
+                    "Dup",
+                    null,
+                    true,
+                    TriggerKind.MANUAL,
+                    null,
+                    null,
+                    channelId,
+                    adaId,
+                    "claude-code",
+                    "Prompt",
+                    null,
+                    100L,
+                    null),
+                true));
+
+    assertEquals(List.of(), routines.claimDue(Instant.parse("2026-06-08T07:59:00Z"), 4));
+    var dueAt8 = Instant.parse("2026-06-08T08:00:00Z");
+    var claimed = routines.claimDue(dueAt8, 4);
+    assertEquals(1, claimed.size());
+    assertEquals(RunStatus.RUNNING, claimed.getFirst().run().status());
+    assertEquals(Instant.parse("2026-06-09T08:00:00Z"), claimed.getFirst().routine().nextRunAt());
+
+    assertEquals(
+        List.of(),
+        routines.claimDue(dueAt8.plusSeconds(30), 4),
+        "concurrency=1 skips routine while active run exists");
+    assertEquals(
+        Optional.empty(), routines.claimTriggered(created.routine().id(), "manual", false, dueAt8));
+
+    routines.markWaitingApproval("not-attached");
+    routines.completeRun(
+        claimed.getFirst().run().id(), RunStatus.COMPLETED, 42L, "Done", null, dueAt8);
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            routines.update(
+                adaId,
+                created.routine().id(),
+                new UpdateSpec(
+                    null,
+                    null,
+                    null,
+                    TriggerKind.WEBHOOK,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null),
+                true),
+        "switching non-webhook routine to webhook is refused");
+
+    var updated =
+        routines.update(
+            adaId,
+            created.routine().id(),
+            new UpdateSpec(
+                "Updated Triage",
+                null,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                100L,
+                ApprovalPolicy.AUTO),
+            true);
+    assertEquals("Updated Triage", updated.name());
+    assertFalse(updated.enabled());
+    assertNull(updated.nextRunAt());
+
+    var webhook =
+        routines.create(
+            adaId,
+            new CreateSpec(
+                "deploy-hook",
+                "Deploy Hook",
+                null,
+                true,
+                TriggerKind.WEBHOOK,
+                null,
+                "UTC",
+                channelId,
+                adaId,
+                "claude-code",
+                "Check deploy",
+                ThreadMode.NEW_THREAD,
+                100L,
+                ApprovalPolicy.ASK_OUTBOUND),
+            true);
+    assertNotNull(webhook.webhookSecret());
+    assertTrue(webhook.routine().hasWebhookSecret());
+    assertTrue(routines.hasWebhookRoutine(webhook.routine().id()));
+    assertFalse(routines.hasWebhookRoutine("nonexistent"));
+    assertTrue(routines.verifyWebhookSecret(webhook.routine().id(), webhook.webhookSecret()));
+    assertFalse(routines.verifyWebhookSecret(webhook.routine().id(), "wrong-secret"));
+    assertFalse(routines.verifyWebhookSecret(webhook.routine().id(), ""));
+  }
+
+  @Test
+  void enforcesOwnerForgeryPreventionNonOwnerRefusalStaleRecoveryAndFdeDeletion() {
+    channels.addMember(adaId, channelId, bobId);
+    assertThrows(
+        MessagingRefusedException.class,
+        () ->
+            routines.create(
+                bobId,
+                new CreateSpec(
+                    "forged",
+                    "Forged",
+                    null,
+                    true,
+                    TriggerKind.MANUAL,
+                    null,
+                    "UTC",
+                    channelId,
+                    adaId,
+                    "claude-code",
+                    "Prompt",
+                    ThreadMode.NEW_THREAD,
+                    100L,
+                    ApprovalPolicy.AUTO),
+                false),
+        "non-admin cannot forge owner_id");
+
+    var adaRoutine =
+        routines
+            .create(
+                adaId,
+                new CreateSpec(
+                    "ada-only",
+                    "Ada Only",
+                    null,
+                    true,
+                    TriggerKind.SCHEDULE,
+                    "0 8 * * *",
+                    "UTC",
+                    channelId,
+                    adaId,
+                    "claude-code",
+                    "Prompt",
+                    ThreadMode.NEW_THREAD,
+                    100L,
+                    ApprovalPolicy.AUTO),
+                true)
+            .routine();
+
+    assertThrows(
+        MessagingRefusedException.class,
+        () ->
+            routines.update(
+                bobId,
+                adaRoutine.id(),
+                new UpdateSpec(
+                    "Hijacked",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null),
+                false));
+    assertThrows(
+        MessagingRefusedException.class, () -> routines.delete(bobId, adaRoutine.id(), false));
+    assertThrows(
+        MessagingRefusedException.class,
+        () -> routines.claimManual(bobId, adaRoutine.id(), false, now.get()));
+
+    var claimed = routines.claimDue(Instant.parse("2026-06-08T08:00:00Z"), 4).getFirst();
+    assertEquals(1, routines.recoverStaleRuns(Instant.parse("2026-06-08T08:01:00Z")));
+    assertEquals(RunStatus.FAILED, routines.findRunById(claimed.run().id()).orElseThrow().status());
+
+    var reclaimed = routines.claimDue(Instant.parse("2026-06-09T08:00:00Z"), 4).getFirst();
+    assertEquals(RunStatus.RUNNING, reclaimed.run().status());
+    var ttlNext = routines.claimDue(Instant.parse("2026-06-10T08:00:00Z"), 4);
+    assertEquals(1, ttlNext.size(), "TTL reconciliation un-wedges expired active runs");
+    assertEquals(
+        RunStatus.FAILED, routines.findRunById(reclaimed.run().id()).orElseThrow().status());
+    routines.completeRun(
+        ttlNext.getFirst().run().id(),
+        RunStatus.COMPLETED,
+        0L,
+        "ok",
+        null,
+        Instant.parse("2026-06-10T08:01:00Z"));
+
+    var bobRoutine =
+        routines
+            .create(
+                bobId,
+                new CreateSpec(
+                    "bob-owned",
+                    "Bob Owned",
+                    null,
+                    true,
+                    TriggerKind.MANUAL,
+                    null,
+                    "UTC",
+                    channelId,
+                    bobId,
+                    "claude-code",
+                    "Check",
+                    ThreadMode.NEW_THREAD,
+                    100L,
+                    ApprovalPolicy.AUTO),
+                false)
+            .routine();
+    db.execute("DELETE FROM fdes WHERE id = ?1", bobId);
+    var afterDelete = routines.findForPerson(adaId, bobRoutine.id()).orElseThrow();
+    assertNull(afterDelete.ownerId(), "deleting owner FDE sets routines.owner_id to NULL");
+    var runner =
+        new RoutineRunner(routines, threads, messages, agents, (tid, author, nowFlag) -> {}, clock);
+    var orphanClaim = routines.claimManual(adaId, bobRoutine.id(), true, now.get()).orElseThrow();
+    assertNull(runner.execute(orphanClaim, null));
+    assertEquals(
+        RunStatus.CANCELLED, routines.findRunById(orphanClaim.run().id()).orElseThrow().status());
+  }
+
+  @Test
+  void runnerSkipsPausedChannelAndLeftOwnerAndReusesThreadAndTracksBudget() {
+    var woke = new ArrayList<String>();
+    var runner =
+        new RoutineRunner(
+            routines, threads, messages, agents, (tid, author, nowFlag) -> woke.add(tid), clock);
+    var created =
+        routines
+            .create(
+                adaId,
+                new CreateSpec(
+                    "ops-check",
+                    "Ops Check",
+                    null,
+                    true,
+                    TriggerKind.MANUAL,
+                    null,
+                    "UTC",
+                    channelId,
+                    adaId,
+                    "claude-code",
+                    "Check health",
+                    ThreadMode.REUSE_THREAD,
+                    50L,
+                    ApprovalPolicy.ASK_OUTBOUND),
+                true)
+            .routine();
+
+    var firstClaim =
+        routines.claimTriggered(created.id(), "manual", false, now.get()).orElseThrow();
+    var firstThread = runner.execute(firstClaim, "{\"env\":\"prod\"}");
+    assertNotNull(firstThread);
+    assertEquals(List.of(firstThread), woke);
+    assertTrue(routines.activeRunForThread(firstThread).isPresent());
+    routines.markWaitingApproval(firstThread);
+    assertEquals(
+        RunStatus.WAITING_APPROVAL,
+        routines.listRunsForPerson(adaId, created.id(), 5).getFirst().status());
+    routines.markResumed(firstThread);
+    assertEquals(
+        Optional.of(50L), routines.finishTurnForThread(firstThread, 75L, now.get().plusSeconds(5)));
+    assertEquals(
+        RunStatus.BUDGET_EXCEEDED,
+        routines.listRunsForPerson(adaId, created.id(), 5).getFirst().status());
+
+    var secondClaim =
+        routines
+            .claimTriggered(created.id(), "manual", false, now.get().plusSeconds(10))
+            .orElseThrow();
+    var reusedThread = runner.execute(secondClaim, null);
+    assertEquals(firstThread, reusedThread, "reuse_thread posts into existing thread");
+    assertEquals(
+        Optional.empty(),
+        routines.finishTurnForThread(reusedThread, 10L, now.get().plusSeconds(15)));
+
+    channels.updateChannel(adaId, channelId, false, null, true);
+    var pausedClaim =
+        routines
+            .claimTriggered(created.id(), "manual", false, now.get().plusSeconds(20))
+            .orElseThrow();
+    assertNull(runner.execute(pausedClaim, null));
+    var pausedRun = routines.listRunsForPerson(adaId, created.id(), 1).getFirst();
+    assertEquals(RunStatus.CANCELLED, pausedRun.status());
+    assertTrue(pausedRun.summary().contains("paused"));
+
+    channels.updateChannel(adaId, channelId, false, null, false);
+    channels.addMember(adaId, channelId, bobId);
+    var bobRoutine =
+        routines
+            .create(
+                bobId,
+                new CreateSpec(
+                    "bob-check",
+                    "Bob Check",
+                    null,
+                    true,
+                    TriggerKind.MANUAL,
+                    null,
+                    "UTC",
+                    channelId,
+                    bobId,
+                    "claude-code",
+                    "Check",
+                    ThreadMode.NEW_THREAD,
+                    100L,
+                    ApprovalPolicy.AUTO),
+                false)
+            .routine();
+    channels.removeMember(adaId, channelId, bobId);
+    var leftClaim =
+        routines
+            .claimTriggered(bobRoutine.id(), "manual", false, now.get().plusSeconds(30))
+            .orElseThrow();
+    assertNull(runner.execute(leftClaim, null));
+    var leftRun = routines.listRunsForPerson(adaId, bobRoutine.id(), 1).getFirst();
+    assertEquals(RunStatus.CANCELLED, leftRun.status());
+    assertTrue(leftRun.summary().contains("no longer"));
+  }
+}

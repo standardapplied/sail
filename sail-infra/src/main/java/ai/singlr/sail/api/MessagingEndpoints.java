@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.access.Access;
 import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.routine.RoutineSeeder;
 import ai.singlr.sail.store.ChannelCandidates;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.FdeStore;
@@ -37,6 +38,7 @@ final class MessagingEndpoints {
         throws IOException;
   }
 
+  private final MessagingRouter.Stores stores;
   private final FdeStore fdes;
   private final ChannelStore channels;
   private final ChannelCandidates candidates;
@@ -46,7 +48,7 @@ final class MessagingEndpoints {
   private final MessagingRouter.Turns turns;
 
   MessagingEndpoints(MessagingRouter.Stores stores, MessagingRouter.Turns turns) {
-    Objects.requireNonNull(stores, "stores");
+    this.stores = Objects.requireNonNull(stores, "stores");
     this.fdes = stores.fdes();
     this.channels = stores.channels();
     this.candidates = stores.candidates();
@@ -89,14 +91,27 @@ final class MessagingEndpoints {
   ApiResponse createChannel(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
     var body = MessagingRequest.createChannel(JsonBody.readMap(exchange));
-    return MessagingViews.channel(
-        channels.createChannel(personId, body.clientId(), body.name(), body.defaultAgent()));
+    var created =
+        channels.createChannel(personId, body.clientId(), body.name(), body.defaultAgent());
+    RoutineSeeder.seedIfAbsent(
+        stores.db(),
+        created.value().id(),
+        personId,
+        created.value().defaultAgent(),
+        stores.clock().instant());
+    return MessagingViews.channel(created);
   }
 
   ApiResponse updateChannel(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
     var body = MessagingRequest.updateChannel(JsonBody.readMap(exchange));
-    var updated = channels.updateChannel(personId, params.get("channel"), body.defaultAgent());
+    var updated =
+        channels.updateChannel(
+            personId,
+            params.get("channel"),
+            body.hasDefaultAgent(),
+            body.defaultAgent(),
+            body.agentsPaused());
     return MessagingViews.positioned(
         MessagingObjects.channelObject(updated.value()), updated.seq());
   }

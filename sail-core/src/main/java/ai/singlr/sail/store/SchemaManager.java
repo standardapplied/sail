@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1025;
+  public static final int CURRENT_VERSION = 1026;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1155,7 +1155,122 @@ public final class SchemaManager {
                   "CREATE INDEX idx_runners_owner ON runners(owner_id)"
                       + " WHERE owner_id IS NOT NULL AND revoked_at IS NULL",
                   "ALTER TABLE thread_computers ADD COLUMN runner_id TEXT"
-                      + " REFERENCES runners(id) ON DELETE SET NULL")));
+                      + " REFERENCES runners(id) ON DELETE SET NULL")),
+          new Migration(
+              1026,
+              List.of(
+                  "ALTER TABLE channels ADD COLUMN agents_paused INTEGER NOT NULL DEFAULT 0"
+                      + " CHECK (agents_paused IN (0, 1))",
+                  """
+                  CREATE TABLE routines (
+                      id TEXT PRIMARY KEY,
+                      slug TEXT NOT NULL UNIQUE,
+                      name TEXT NOT NULL,
+                      description TEXT NOT NULL DEFAULT '',
+                      enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+                      trigger_kind TEXT NOT NULL CHECK (trigger_kind IN ('schedule', 'webhook', 'manual')),
+                      schedule_cron TEXT,
+                      timezone TEXT NOT NULL DEFAULT 'UTC',
+                      webhook_secret_hash TEXT,
+                      channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+                      owner_id TEXT REFERENCES fdes(id) ON DELETE SET NULL,
+                      agent TEXT NOT NULL,
+                      prompt TEXT NOT NULL,
+                      thread_mode TEXT NOT NULL DEFAULT 'new_thread'
+                          CHECK (thread_mode IN ('new_thread', 'reuse_thread')),
+                      thread_id TEXT REFERENCES threads(id) ON DELETE SET NULL,
+                      budget_cents INTEGER NOT NULL DEFAULT 500 CHECK (budget_cents >= 0),
+                      approval_policy TEXT NOT NULL DEFAULT 'ask_outbound'
+                          CHECK (approval_policy IN ('auto', 'ask_blueprint', 'ask_outbound', 'ask_all')),
+                      next_run_at INTEGER,
+                      last_run_at INTEGER,
+                      created_by TEXT NOT NULL,
+                      created_at INTEGER NOT NULL,
+                      updated_at INTEGER NOT NULL
+                  )""",
+                  "CREATE INDEX idx_routines_due"
+                      + " ON routines(next_run_at, id)"
+                      + " WHERE enabled = 1 AND trigger_kind = 'schedule' AND next_run_at IS NOT NULL",
+                  "CREATE INDEX idx_routines_channel ON routines(channel_id)",
+                  """
+                  CREATE TABLE routine_runs (
+                      id TEXT PRIMARY KEY,
+                      routine_id TEXT NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
+                      trigger_source TEXT NOT NULL,
+                      thread_id TEXT REFERENCES threads(id) ON DELETE SET NULL,
+                      status TEXT NOT NULL
+                          CHECK (status IN ('queued', 'running', 'waiting_approval', 'completed',
+                                            'failed', 'budget_exceeded', 'cancelled')),
+                      cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+                      summary TEXT,
+                      error TEXT,
+                      started_at INTEGER NOT NULL,
+                      ended_at INTEGER
+                  )""",
+                  "CREATE INDEX idx_routine_runs_routine"
+                      + " ON routine_runs(routine_id, started_at DESC, id DESC)",
+                  "CREATE INDEX idx_routine_runs_active"
+                      + " ON routine_runs(routine_id)"
+                      + " WHERE status IN ('queued', 'running', 'waiting_approval')",
+                  "CREATE INDEX idx_routine_runs_thread"
+                      + " ON routine_runs(thread_id, started_at DESC)"
+                      + " WHERE thread_id IS NOT NULL",
+                  """
+                  CREATE TABLE company_seeds (
+                      seed_key TEXT PRIMARY KEY,
+                      seeded_at INTEGER NOT NULL
+                  ) WITHOUT ROWID""",
+                  """
+                  CREATE TABLE skills (
+                      id TEXT PRIMARY KEY,
+                      slug TEXT NOT NULL UNIQUE,
+                      name TEXT NOT NULL,
+                      description TEXT NOT NULL DEFAULT '',
+                      version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+                      content_md TEXT NOT NULL,
+                      content_sha256 TEXT NOT NULL,
+                      auto_attach INTEGER NOT NULL DEFAULT 0 CHECK (auto_attach IN (0, 1)),
+                      created_by TEXT NOT NULL,
+                      updated_by TEXT NOT NULL,
+                      created_at INTEGER NOT NULL,
+                      updated_at INTEGER NOT NULL
+                  )""",
+                  "CREATE INDEX idx_skills_auto_attach ON skills(slug) WHERE auto_attach = 1",
+                  """
+                  CREATE TABLE integrations (
+                      id TEXT PRIMARY KEY,
+                      slug TEXT NOT NULL UNIQUE,
+                      name TEXT NOT NULL,
+                      kind TEXT NOT NULL CHECK (kind IN ('mcp_stdio', 'mcp_http')),
+                      enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+                      transport_json TEXT NOT NULL,
+                      secrets_enc BLOB,
+                      tool_policies_json TEXT NOT NULL DEFAULT '{}',
+                      auto_attach INTEGER NOT NULL DEFAULT 0 CHECK (auto_attach IN (0, 1)),
+                      created_by TEXT NOT NULL,
+                      updated_by TEXT NOT NULL,
+                      created_at INTEGER NOT NULL,
+                      updated_at INTEGER NOT NULL
+                  )""",
+                  "CREATE INDEX idx_integrations_auto_attach"
+                      + " ON integrations(slug) WHERE enabled = 1 AND auto_attach = 1",
+                  """
+                  CREATE TABLE channel_skills (
+                      channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+                      skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+                      attached_by TEXT NOT NULL,
+                      attached_at INTEGER NOT NULL,
+                      PRIMARY KEY (channel_id, skill_id)
+                  ) WITHOUT ROWID""",
+                  """
+                  CREATE TABLE channel_integrations (
+                      channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+                      integration_id TEXT NOT NULL REFERENCES integrations(id) ON DELETE CASCADE,
+                      tool_policies_override_json TEXT,
+                      attached_by TEXT NOT NULL,
+                      attached_at INTEGER NOT NULL,
+                      PRIMARY KEY (channel_id, integration_id)
+                  ) WITHOUT ROWID""")));
 
   private final Sqlite db;
 

@@ -1,0 +1,244 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.api;
+
+import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.WireSchema;
+import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
+import ai.singlr.sail.routine.RoutineTypes.CreateSpec;
+import ai.singlr.sail.routine.RoutineTypes.CreatedRoutine;
+import ai.singlr.sail.routine.RoutineTypes.Routine;
+import ai.singlr.sail.routine.RoutineTypes.RoutineRun;
+import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
+import ai.singlr.sail.routine.RoutineTypes.TriggerKind;
+import ai.singlr.sail.routine.RoutineTypes.UpdateSpec;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** JSON request parsers and wire serializers for {@link RoutinesRouter}. */
+final class RoutinesViews {
+
+  private static final Set<String> CREATE_FIELDS =
+      Set.of(
+          "slug",
+          "name",
+          "description",
+          "enabled",
+          "trigger_kind",
+          "schedule_cron",
+          "timezone",
+          "channel_id",
+          "owner_id",
+          "agent",
+          "prompt",
+          "thread_mode",
+          "budget_cents",
+          "approval_policy");
+
+  private static final Set<String> UPDATE_FIELDS =
+      Set.of(
+          "name",
+          "description",
+          "enabled",
+          "trigger_kind",
+          "schedule_cron",
+          "timezone",
+          "channel_id",
+          "owner_id",
+          "agent",
+          "prompt",
+          "thread_mode",
+          "budget_cents",
+          "approval_policy");
+
+  private RoutinesViews() {}
+
+  static CreateSpec parseCreate(Map<String, Object> body) {
+    MessagingRequest.rejectUnknown(body, CREATE_FIELDS);
+    return new CreateSpec(
+        MessagingRequest.requireString(body, "slug"),
+        MessagingRequest.requireString(body, "name"),
+        MessagingRequest.optionalString(body, "description"),
+        optionalBoolean(body, "enabled", true),
+        parseTrigger(MessagingRequest.requireString(body, "trigger_kind")),
+        MessagingRequest.optionalString(body, "schedule_cron"),
+        MessagingRequest.optionalString(body, "timezone"),
+        MessagingRequest.requireString(body, "channel_id"),
+        MessagingRequest.optionalString(body, "owner_id"),
+        MessagingRequest.requireString(body, "agent"),
+        MessagingRequest.requireString(body, "prompt"),
+        parseThreadMode(MessagingRequest.optionalString(body, "thread_mode")),
+        optionalLong(body, "budget_cents", 500L),
+        parseApproval(MessagingRequest.optionalString(body, "approval_policy")));
+  }
+
+  static UpdateSpec parseUpdate(Map<String, Object> body) {
+    MessagingRequest.rejectUnknown(body, UPDATE_FIELDS);
+    return new UpdateSpec(
+        MessagingRequest.optionalString(body, "name"),
+        MessagingRequest.optionalString(body, "description"),
+        optionalNullableBoolean(body, "enabled"),
+        parseOptionalTrigger(MessagingRequest.optionalString(body, "trigger_kind")),
+        MessagingRequest.optionalString(body, "schedule_cron"),
+        MessagingRequest.optionalString(body, "timezone"),
+        MessagingRequest.optionalString(body, "channel_id"),
+        MessagingRequest.optionalString(body, "owner_id"),
+        MessagingRequest.optionalString(body, "agent"),
+        MessagingRequest.optionalString(body, "prompt"),
+        parseThreadMode(MessagingRequest.optionalString(body, "thread_mode")),
+        optionalNullableLong(body, "budget_cents"),
+        parseApproval(MessagingRequest.optionalString(body, "approval_policy")));
+  }
+
+  static ApiResponse listResponse(List<Routine> routines) {
+    var body = new LinkedHashMap<String, Object>();
+    body.put(WireSchema.FIELD, WireSchema.VERSION);
+    body.put("routines", routines.stream().map(RoutinesViews::routineMap).toList());
+    return ApiResponse.ok(body);
+  }
+
+  static ApiResponse createdResponse(CreatedRoutine created) {
+    var body = routineMap(created.routine());
+    body.put(WireSchema.FIELD, WireSchema.VERSION);
+    if (created.webhookSecret() != null) {
+      body.put("webhook_secret", created.webhookSecret());
+    }
+    return ApiResponse.created(body);
+  }
+
+  static ApiResponse routineResponse(Routine routine) {
+    var body = routineMap(routine);
+    body.put(WireSchema.FIELD, WireSchema.VERSION);
+    return ApiResponse.ok(body);
+  }
+
+  static ApiResponse runResponse(RoutineRun run, String threadId) {
+    var body = runMap(run);
+    body.put(WireSchema.FIELD, WireSchema.VERSION);
+    if (threadId != null) {
+      body.put("thread_id", threadId);
+    }
+    return new ApiResponse(202, body);
+  }
+
+  static ApiResponse runsResponse(List<RoutineRun> runs) {
+    var body = new LinkedHashMap<String, Object>();
+    body.put(WireSchema.FIELD, WireSchema.VERSION);
+    body.put("runs", runs.stream().map(RoutinesViews::runMap).toList());
+    return ApiResponse.ok(body);
+  }
+
+  static Map<String, Object> routineMap(Routine r) {
+    var map = new LinkedHashMap<String, Object>();
+    map.put("id", r.id());
+    map.put("slug", r.slug());
+    map.put("name", r.name());
+    map.put("description", r.description());
+    map.put("enabled", r.enabled());
+    map.put("trigger_kind", r.triggerKind().wire());
+    map.put("schedule_cron", r.scheduleCron());
+    map.put("timezone", r.timezone());
+    map.put("has_webhook_secret", r.hasWebhookSecret());
+    map.put("channel_id", r.channelId());
+    map.put("owner_id", r.ownerId());
+    map.put("agent", r.agent());
+    map.put("prompt", r.prompt());
+    map.put("thread_mode", r.threadMode().wire());
+    map.put("thread_id", r.threadId());
+    map.put("budget_cents", r.budgetCents());
+    map.put("approval_policy", r.approvalPolicy().wire());
+    map.put("next_run_at", r.nextRunAt() == null ? null : DateTimeUtils.format(r.nextRunAt()));
+    map.put("last_run_at", r.lastRunAt() == null ? null : DateTimeUtils.format(r.lastRunAt()));
+    map.put("created_by", r.createdBy());
+    map.put("created_at", DateTimeUtils.format(r.createdAt()));
+    map.put("updated_at", DateTimeUtils.format(r.updatedAt()));
+    return map;
+  }
+
+  static Map<String, Object> runMap(RoutineRun run) {
+    var map = new LinkedHashMap<String, Object>();
+    map.put("id", run.id());
+    map.put("routine_id", run.routineId());
+    map.put("trigger_source", run.triggerSource());
+    map.put("thread_id", run.threadId());
+    map.put("status", run.status().wire());
+    map.put("cost_cents", run.costCents());
+    map.put("summary", run.summary());
+    map.put("error", run.error());
+    map.put("started_at", DateTimeUtils.format(run.startedAt()));
+    map.put("ended_at", run.endedAt() == null ? null : DateTimeUtils.format(run.endedAt()));
+    return map;
+  }
+
+  private static TriggerKind parseTrigger(String raw) {
+    return TriggerKind.of(raw)
+        .orElseThrow(
+            () ->
+                new IllegalArgumentException(
+                    "trigger_kind must be \"schedule\", \"webhook\", or \"manual\"."));
+  }
+
+  private static TriggerKind parseOptionalTrigger(String raw) {
+    return raw == null ? null : parseTrigger(raw);
+  }
+
+  private static ThreadMode parseThreadMode(String raw) {
+    if (raw == null) {
+      return null;
+    }
+    return ThreadMode.of(raw)
+        .orElseThrow(
+            () ->
+                new IllegalArgumentException(
+                    "thread_mode must be \"new_thread\" or \"reuse_thread\"."));
+  }
+
+  private static ApprovalPolicy parseApproval(String raw) {
+    if (raw == null) {
+      return null;
+    }
+    return ApprovalPolicy.of(raw)
+        .orElseThrow(
+            () ->
+                new IllegalArgumentException(
+                    "approval_policy must be \"auto\", \"ask_blueprint\", \"ask_outbound\", or"
+                        + " \"ask_all\"."));
+  }
+
+  private static boolean optionalBoolean(Map<String, Object> body, String field, boolean fallback) {
+    var parsed = optionalNullableBoolean(body, field);
+    return parsed != null ? parsed : fallback;
+  }
+
+  private static Boolean optionalNullableBoolean(Map<String, Object> body, String field) {
+    var raw = body.get(field);
+    if (raw == null) {
+      return null;
+    }
+    if (!(raw instanceof Boolean value)) {
+      throw new IllegalArgumentException(field + " must be true or false.");
+    }
+    return value;
+  }
+
+  private static long optionalLong(Map<String, Object> body, String field, long fallback) {
+    var parsed = optionalNullableLong(body, field);
+    return parsed != null ? parsed : fallback;
+  }
+
+  private static Long optionalNullableLong(Map<String, Object> body, String field) {
+    var raw = body.get(field);
+    if (raw == null) {
+      return null;
+    }
+    if (raw instanceof Integer || raw instanceof Long) {
+      return ((Number) raw).longValue();
+    }
+    throw new IllegalArgumentException(field + " must be an integer.");
+  }
+}

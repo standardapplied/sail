@@ -59,6 +59,9 @@ import java.util.stream.Collectors;
  */
 public final class ProjectSkillInstaller {
 
+  /** Stamp file marking a company-managed skill so project/spec-board skills stay untouched. */
+  public static final String COMPANY_STAMP = ".sail-company-skill";
+
   /** How old a build folder is before the install that made it is taken for dead. */
   static final int STALE_BUILD_MINUTES = 24 * 60;
 
@@ -91,12 +94,14 @@ public final class ProjectSkillInstaller {
       rm -rf "$1" && mv -T "$2" "$1"
       """;
   private static final String STAMPED =
-      "for d in \"$1\"/*/; do [ -f \"$d" + StageSkill.STAMP + "\" ] && basename \"$d\"; done; :";
+      "for d in \"$1\"/*/; do [ -f \"$d$2\" ] && basename \"$d\"; done; :";
   private static final String UNSTAMPED =
       "for d in \"$1\"/*/; do [ -f \"${d}"
           + StageSkill.MANIFEST
           + "\" ] && [ ! -f \"${d}"
           + StageSkill.STAMP
+          + "\" ] && [ ! -f \"${d}"
+          + COMPANY_STAMP
           + "\" ] && basename \"$d\"; done; :";
 
   private ProjectSkillInstaller() {}
@@ -159,6 +164,21 @@ public final class ProjectSkillInstaller {
       List<StageSkill> skills,
       BiFunction<StageSkill, StageSkill.File, InputStream> content)
       throws IOException, InterruptedException, TimeoutException {
+    installAll(shell, project, skillsDir, skills, content, StageSkill.STAMP);
+  }
+
+  /**
+   * Makes {@code skillsDir} in {@code project}'s container hold exactly {@code skills}, each whole
+   * and stamped with {@code stampFile}, removing only stale folders carrying {@code stampFile}.
+   */
+  public static void installAll(
+      ShellExec shell,
+      String project,
+      String skillsDir,
+      List<StageSkill> skills,
+      BiFunction<StageSkill, StageSkill.File, InputStream> content,
+      String stampFile)
+      throws IOException, InterruptedException, TimeoutException {
     var installId = DateTimeUtils.newId().toString();
     var held = new HashSet<String>();
     for (var skill : skills) {
@@ -169,9 +189,10 @@ public final class ProjectSkillInstaller {
           skillsDir + "/" + skill.name(),
           installId,
           skill,
-          file -> content.apply(skill, file));
+          file -> content.apply(skill, file),
+          stampFile);
     }
-    for (var stale : stamped(shell, project, skillsDir)) {
+    for (var stale : stamped(shell, project, skillsDir, stampFile)) {
       if (!held.contains(stale)) {
         var removed =
             shell.exec(
@@ -198,10 +219,19 @@ public final class ProjectSkillInstaller {
         .toList();
   }
 
-  /** The names of the folders sail stamped under {@code skillsDir}. */
-  private static List<String> stamped(ShellExec shell, String project, String skillsDir)
+  /** The names of the folders stamped with {@code stampFile} under {@code skillsDir}. */
+  private static List<String> stamped(
+      ShellExec shell, String project, String skillsDir, String stampFile)
       throws IOException, InterruptedException, TimeoutException {
-    return folders(shell, project, skillsDir, STAMPED, "installed skills");
+    var listed =
+        shell.exec(
+            ContainerExec.asDevUser(
+                project, List.of("sh", "-c", STAMPED, "sh", skillsDir, stampFile)));
+    if (!listed.ok()) {
+      throw new IOException(
+          "Failed to list the installed skills in " + project + ": " + listed.stderr());
+    }
+    return listed.stdout().lines().map(String::strip).filter(name -> !name.isEmpty()).toList();
   }
 
   private static List<String> folders(
@@ -232,10 +262,21 @@ public final class ProjectSkillInstaller {
       StageSkill skill,
       Function<StageSkill.File, InputStream> content)
       throws IOException, InterruptedException, TimeoutException {
+    install(shell, project, folder, installId, skill, content, StageSkill.STAMP);
+  }
+
+  static void install(
+      ShellExec shell,
+      String project,
+      String folder,
+      String installId,
+      StageSkill skill,
+      Function<StageSkill.File, InputStream> content,
+      String stampFile)
+      throws IOException, InterruptedException, TimeoutException {
     var fingerprint = fingerprint(skill);
     var stamp =
-        shell.exec(
-            ContainerExec.asDevUser(project, List.of("cat", folder + "/" + StageSkill.STAMP)));
+        shell.exec(ContainerExec.asDevUser(project, List.of("cat", folder + "/" + stampFile)));
     if (stamp.ok() && stamp.stdout().strip().equals(fingerprint)) {
       return;
     }
@@ -253,7 +294,7 @@ public final class ProjectSkillInstaller {
       for (var file : skill.files()) {
         push(shell, project, build + "/" + file.path(), file, content);
       }
-      ContainerSailSetup.writeStamp(shell, project, build + "/" + StageSkill.STAMP, fingerprint);
+      ContainerSailSetup.writeStamp(shell, project, build + "/" + stampFile, fingerprint);
       run(
           shell,
           project,
@@ -274,7 +315,7 @@ public final class ProjectSkillInstaller {
               "sh",
               folder,
               build,
-              StageSkill.STAMP,
+              stampFile,
               ownFilesOf(skill)));
     } catch (IOException | InterruptedException | TimeoutException | RuntimeException failure) {
       discard(shell, project, build, failure);

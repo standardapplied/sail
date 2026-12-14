@@ -1,0 +1,741 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.routine;
+
+import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.common.Secrets;
+import ai.singlr.sail.common.Strings;
+import ai.singlr.sail.routine.RoutineTypes.ActiveRun;
+import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
+import ai.singlr.sail.routine.RoutineTypes.ClaimedRun;
+import ai.singlr.sail.routine.RoutineTypes.CreateSpec;
+import ai.singlr.sail.routine.RoutineTypes.CreatedRoutine;
+import ai.singlr.sail.routine.RoutineTypes.Routine;
+import ai.singlr.sail.routine.RoutineTypes.RoutineRun;
+import ai.singlr.sail.routine.RoutineTypes.RunStatus;
+import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
+import ai.singlr.sail.routine.RoutineTypes.TriggerKind;
+import ai.singlr.sail.routine.RoutineTypes.UpdateSpec;
+import ai.singlr.sail.store.MessagingAccess;
+import ai.singlr.sail.store.MessagingConflictException;
+import ai.singlr.sail.store.MessagingLimits;
+import ai.singlr.sail.store.MessagingNotFoundException;
+import ai.singlr.sail.store.Sqlite;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.InstantSource;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * Persistent store for company routines and their execution history, enforcing channel membership
+ * visibility, single-flight concurrency per routine, and constant-time webhook secret verification.
+ */
+public final class RoutineStore {
+
+  private static final String ROUTINE_COLS =
+      """
+      r.id, r.slug, r.name, r.description, r.enabled, r.trigger_kind, r.schedule_cron,
+      r.timezone, r.webhook_secret_hash, r.channel_id, r.owner_id, r.agent, r.prompt,
+      r.thread_mode, r.thread_id, r.budget_cents, r.approval_policy, r.next_run_at,
+      r.last_run_at, r.created_by, r.created_at, r.updated_at""";
+
+  private static final String RUN_COLS =
+      """
+      id, routine_id, trigger_source, thread_id, status, cost_cents, summary, error,
+      started_at, ended_at""";
+
+  private static final Duration RUN_SAFETY_TTL = Duration.ofHours(2);
+  private static final Duration ORPHAN_GRACE = Duration.ofMinutes(2);
+
+  private static final String ACTIVE_RUN_EXISTS =
+      "EXISTS (SELECT 1 FROM routine_runs rr WHERE rr.routine_id = r.id"
+          + " AND rr.status IN ('queued', 'running', 'waiting_approval'))";
+
+  private final Sqlite db;
+  private final MessagingAccess access;
+  private final InstantSource clock;
+
+  public RoutineStore(Sqlite db, InstantSource clock) {
+    this.db = Objects.requireNonNull(db, "db");
+    this.access = new MessagingAccess(db);
+    this.clock = Objects.requireNonNull(clock, "clock");
+  }
+
+  /** Lists all routines in channels where {@code personId} is an active member. */
+  public List<Routine> listForPerson(String personId) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    return db.read(
+        () ->
+            db.query(
+                "SELECT "
+                    + ROUTINE_COLS
+                    + " FROM routines r"
+                    + " JOIN channel_members m"
+                    + "   ON m.channel_id = r.channel_id AND m.member_id = ?1 AND m.left_at IS NULL"
+                    + " ORDER BY r.name ASC, r.id ASC",
+                RoutineSupport::mapRoutine,
+                personId));
+  }
+
+  /** Finds a routine by id or slug if {@code personId} is an active member of its channel. */
+  public Optional<Routine> findForPerson(String personId, String idOrSlug) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    Strings.requireNonBlank(idOrSlug, "Routine id");
+    return db.read(() -> findVisibleInTx(personId, idOrSlug));
+  }
+
+  /** Returns whether {@code id} is an enabled webhook routine with a stored secret hash. */
+  public boolean hasWebhookRoutine(String id) {
+    if (Strings.isBlank(id)) {
+      return false;
+    }
+    return db.read(
+        () ->
+            db.queryOne(
+                    "SELECT 1 FROM routines"
+                        + " WHERE id = ?1 AND enabled = 1 AND trigger_kind = 'webhook'"
+                        + "   AND webhook_secret_hash IS NOT NULL",
+                    row -> 1,
+                    id)
+                .isPresent());
+  }
+
+  /** Looks up a single routine run by id (for refreshing status after synchronous dispatch). */
+  public Optional<RoutineRun> findRunById(String runId) {
+    Strings.requireNonBlank(runId, "Run id");
+    return db.read(
+        () ->
+            db.queryOne(
+                "SELECT " + RUN_COLS + " FROM routine_runs WHERE id = ?1",
+                RoutineSupport::mapRun,
+                runId));
+  }
+
+  /**
+   * Creates a new routine; non-admins may only set {@code owner_id} to themselves. Mints a one-time
+   * webhook secret when {@code triggerKind == WEBHOOK}.
+   */
+  public CreatedRoutine create(String personId, CreateSpec spec, boolean isAdmin) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    Objects.requireNonNull(spec, "spec");
+    var slug = RoutineSupport.requireSlug(spec.slug());
+    var name =
+        RoutineSupport.requireBoundedText(spec.name(), "name", RoutineSupport.MAX_NAME_CHARS);
+    var description =
+        RoutineSupport.boundedOptional(
+            spec.description(), "description", RoutineSupport.MAX_DESCRIPTION_CHARS);
+    var triggerKind = Objects.requireNonNull(spec.triggerKind(), "trigger_kind");
+    var timezone = RoutineSupport.validateZone(spec.timezone());
+    var scheduleCron = RoutineSupport.validateCron(triggerKind, spec.scheduleCron(), timezone);
+    var agent = Strings.requireNonBlank(spec.agent(), "agent").trim();
+    var prompt =
+        RoutineSupport.requireBoundedText(spec.prompt(), "prompt", RoutineSupport.MAX_PROMPT_CHARS);
+    var threadMode = spec.threadMode() != null ? spec.threadMode() : ThreadMode.NEW_THREAD;
+    var policy =
+        spec.approvalPolicy() != null ? spec.approvalPolicy() : ApprovalPolicy.ASK_OUTBOUND;
+    RoutineSupport.requireBudget(spec.budgetCents());
+    var ownerId = Strings.isBlank(spec.ownerId()) ? personId : spec.ownerId();
+    MessagingLimits.requirePersonId(ownerId, "owner_id");
+    RoutineSupport.requireOwnerAssignment(personId, ownerId, isAdmin);
+    MessagingLimits.requireChannelId(spec.channelId());
+
+    var now = clock.instant();
+    var nextRunAt =
+        RoutineSupport.computeNextRun(spec.enabled(), triggerKind, scheduleCron, timezone, now);
+    var rawSecret = triggerKind == TriggerKind.WEBHOOK ? Secrets.mint("whsec") : null;
+    var secretHash = rawSecret != null ? Secrets.hash(rawSecret) : null;
+    var id = Ids.newId().toString();
+
+    var created =
+        db.transaction(
+            () -> {
+              access.checkChannelMember(personId, spec.channelId());
+              if (!isActiveMemberInTx(spec.channelId(), ownerId)) {
+                throw new IllegalArgumentException(
+                    "Routine owner must be an active member of the target channel.");
+              }
+              if (db.queryOne("SELECT 1 FROM routines WHERE slug = ?1", row -> 1, slug)
+                  .isPresent()) {
+                throw new MessagingConflictException("Routine slug '" + slug + "' already exists.");
+              }
+              db.execute(
+                  """
+                  INSERT INTO routines (
+                      id, slug, name, description, enabled, trigger_kind, schedule_cron, timezone,
+                      webhook_secret_hash, channel_id, owner_id, agent, prompt, thread_mode,
+                      thread_id, budget_cents, approval_policy, next_run_at, last_run_at,
+                      created_by, created_at, updated_at)
+                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, NULL,
+                          ?15, ?16, ?17, NULL, ?18, ?19, ?19)""",
+                  id,
+                  slug,
+                  name,
+                  description,
+                  spec.enabled() ? 1 : 0,
+                  triggerKind.wire(),
+                  scheduleCron,
+                  timezone.getId(),
+                  secretHash,
+                  spec.channelId(),
+                  ownerId,
+                  agent,
+                  prompt,
+                  threadMode.wire(),
+                  spec.budgetCents(),
+                  policy.wire(),
+                  nextRunAt,
+                  personId,
+                  now);
+              return db.queryOne(
+                      "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
+                      RoutineSupport::mapRoutine,
+                      id)
+                  .orElseThrow();
+            });
+    return new CreatedRoutine(created, rawSecret);
+  }
+
+  /**
+   * Updates an existing routine visible to {@code personId}; requires ownership or admin privilege,
+   * forbids non-admins from reassigning {@code owner_id}, and refuses switching non-webhook
+   * routines to {@code webhook}.
+   */
+  public Routine update(String personId, String idOrSlug, UpdateSpec spec, boolean isAdmin) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    Strings.requireNonBlank(idOrSlug, "Routine id");
+    Objects.requireNonNull(spec, "spec");
+    var now = clock.instant();
+    return db.transaction(
+        () -> {
+          var current =
+              findVisibleInTx(personId, idOrSlug).orElseThrow(MessagingNotFoundException::routine);
+          RoutineSupport.requireOwnerOrAdmin(personId, current.ownerId(), isAdmin);
+          var name =
+              spec.name() != null
+                  ? RoutineSupport.requireBoundedText(
+                      spec.name(), "name", RoutineSupport.MAX_NAME_CHARS)
+                  : current.name();
+          var description =
+              spec.description() != null
+                  ? RoutineSupport.boundedOptional(
+                      spec.description(), "description", RoutineSupport.MAX_DESCRIPTION_CHARS)
+                  : current.description();
+          var enabled = spec.enabled() != null ? spec.enabled() : current.enabled();
+          var triggerKind = spec.triggerKind() != null ? spec.triggerKind() : current.triggerKind();
+          if (triggerKind == TriggerKind.WEBHOOK && !current.hasWebhookSecret()) {
+            throw new IllegalArgumentException(
+                "Cannot switch an existing routine to trigger_kind 'webhook'; create a new"
+                    + " webhook routine to mint its secret.");
+          }
+          var timezone =
+              RoutineSupport.validateZone(
+                  spec.timezone() != null ? spec.timezone() : current.timezone());
+          var cronInput =
+              spec.scheduleCron() != null ? spec.scheduleCron() : current.scheduleCron();
+          var scheduleCron = RoutineSupport.validateCron(triggerKind, cronInput, timezone);
+          var channelId = spec.channelId() != null ? spec.channelId() : current.channelId();
+          MessagingLimits.requireChannelId(channelId);
+          if (!channelId.equals(current.channelId())) {
+            access.checkChannelMember(personId, channelId);
+          }
+          var ownerId = spec.ownerId() != null ? spec.ownerId() : current.ownerId();
+          if (Strings.isBlank(ownerId)) {
+            ownerId = personId;
+          }
+          MessagingLimits.requirePersonId(ownerId, "owner_id");
+          if (spec.ownerId() != null) {
+            RoutineSupport.requireOwnerAssignment(personId, ownerId, isAdmin);
+          }
+          if (!isActiveMemberInTx(channelId, ownerId)) {
+            throw new IllegalArgumentException(
+                "Routine owner must be an active member of the target channel.");
+          }
+          var agent =
+              spec.agent() != null
+                  ? Strings.requireNonBlank(spec.agent(), "agent").trim()
+                  : current.agent();
+          var prompt =
+              spec.prompt() != null
+                  ? RoutineSupport.requireBoundedText(
+                      spec.prompt(), "prompt", RoutineSupport.MAX_PROMPT_CHARS)
+                  : current.prompt();
+          var threadMode = spec.threadMode() != null ? spec.threadMode() : current.threadMode();
+          var budget = spec.budgetCents() != null ? spec.budgetCents() : current.budgetCents();
+          RoutineSupport.requireBudget(budget);
+          var policy =
+              spec.approvalPolicy() != null ? spec.approvalPolicy() : current.approvalPolicy();
+          var nextRunAt =
+              RoutineSupport.computeNextRun(enabled, triggerKind, scheduleCron, timezone, now);
+
+          db.execute(
+              """
+              UPDATE routines
+              SET name = ?2, description = ?3, enabled = ?4, trigger_kind = ?5,
+                  schedule_cron = ?6, timezone = ?7, channel_id = ?8, owner_id = ?9,
+                  agent = ?10, prompt = ?11, thread_mode = ?12, budget_cents = ?13,
+                  approval_policy = ?14, next_run_at = ?15, updated_at = ?16
+              WHERE id = ?1""",
+              current.id(),
+              name,
+              description,
+              enabled ? 1 : 0,
+              triggerKind.wire(),
+              scheduleCron,
+              timezone.getId(),
+              channelId,
+              ownerId,
+              agent,
+              prompt,
+              threadMode.wire(),
+              budget,
+              policy.wire(),
+              nextRunAt,
+              now);
+          return db.queryOne(
+                  "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
+                  RoutineSupport::mapRoutine,
+                  current.id())
+              .orElseThrow();
+        });
+  }
+
+  /** Deletes a routine visible to {@code personId}; requires ownership or admin privilege. */
+  public void delete(String personId, String idOrSlug, boolean isAdmin) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    Strings.requireNonBlank(idOrSlug, "Routine id");
+    db.transaction(
+        () -> {
+          var current =
+              findVisibleInTx(personId, idOrSlug).orElseThrow(MessagingNotFoundException::routine);
+          RoutineSupport.requireOwnerOrAdmin(personId, current.ownerId(), isAdmin);
+          db.execute("DELETE FROM routines WHERE id = ?1", current.id());
+        });
+  }
+
+  /**
+   * Atomically claims a visible routine for a manual trigger; requires ownership or admin
+   * privilege. Returns empty when another run is already active.
+   */
+  public Optional<ClaimedRun> claimManual(
+      String personId, String idOrSlug, boolean isAdmin, Instant now) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    Strings.requireNonBlank(idOrSlug, "Routine id");
+    Objects.requireNonNull(now, "now");
+    var routine =
+        findForPerson(personId, idOrSlug).orElseThrow(MessagingNotFoundException::routine);
+    RoutineSupport.requireOwnerOrAdmin(personId, routine.ownerId(), isAdmin);
+    return claimTriggered(routine.id(), "manual:" + personId, false, now);
+  }
+
+  /** Lists recent runs of a routine visible to {@code personId}. */
+  public List<RoutineRun> listRunsForPerson(String personId, String idOrSlug, int limit) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    Strings.requireNonBlank(idOrSlug, "Routine id");
+    var bounded = Math.max(1, Math.min(limit, RoutineSupport.MAX_RUNS_LIMIT));
+    return db.read(
+        () -> {
+          var routine =
+              findVisibleInTx(personId, idOrSlug).orElseThrow(MessagingNotFoundException::routine);
+          return db.query(
+              "SELECT "
+                  + RUN_COLS
+                  + " FROM routine_runs WHERE routine_id = ?1"
+                  + " ORDER BY started_at DESC, id DESC LIMIT ?2",
+              RoutineSupport::mapRun,
+              routine.id(),
+              bounded);
+        });
+  }
+
+  /** Constant-time verification of {@code providedSecret} against the routine's stored SHA-256. */
+  public boolean verifyWebhookSecret(String routineId, String providedSecret) {
+    if (Strings.isBlank(routineId) || Strings.isBlank(providedSecret)) {
+      return false;
+    }
+    var storedHash =
+        db.read(
+            () ->
+                db.queryOne(
+                    "SELECT webhook_secret_hash FROM routines"
+                        + " WHERE id = ?1 AND enabled = 1 AND trigger_kind = 'webhook'"
+                        + "   AND webhook_secret_hash IS NOT NULL",
+                    row -> row.text(0),
+                    routineId));
+    if (storedHash.isEmpty()) {
+      return false;
+    }
+    var actualHash = Secrets.hash(providedSecret);
+    return MessageDigest.isEqual(
+        storedHash.get().getBytes(StandardCharsets.UTF_8),
+        actualHash.getBytes(StandardCharsets.UTF_8));
+  }
+
+  /**
+   * Atomically claims up to {@code maxBatch} due scheduled routines with no active run, advancing
+   * each routine's {@code next_run_at} and inserting a {@code running} row in {@code routine_runs}.
+   */
+  public List<ClaimedRun> claimDue(Instant now, int maxBatch) {
+    Objects.requireNonNull(now, "now");
+    var limit = Math.max(1, maxBatch);
+    return db.transaction(
+        () -> {
+          reconcileStaleRunsInTx(now);
+          var due =
+              db.query(
+                  "SELECT "
+                      + ROUTINE_COLS
+                      + " FROM routines r"
+                      + " WHERE r.enabled = 1 AND r.trigger_kind = 'schedule'"
+                      + "   AND r.next_run_at IS NOT NULL AND r.next_run_at <= ?1"
+                      + "   AND NOT "
+                      + ACTIVE_RUN_EXISTS
+                      + " ORDER BY r.next_run_at ASC, r.id ASC LIMIT ?2",
+                  RoutineSupport::mapRoutine,
+                  now,
+                  limit);
+          var claimed = new ArrayList<ClaimedRun>(due.size());
+          for (var routine : due) {
+            var nextRun =
+                CronSchedule.parse(routine.scheduleCron(), ZoneId.of(routine.timezone()))
+                    .nextAfter(now);
+            db.execute(
+                "UPDATE routines SET last_run_at = ?2, next_run_at = ?3, updated_at = ?2"
+                    + " WHERE id = ?1",
+                routine.id(),
+                now,
+                nextRun);
+            var run = insertRunInTx(routine.id(), "schedule", now);
+            var updated =
+                db.queryOne(
+                        "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
+                        RoutineSupport::mapRoutine,
+                        routine.id())
+                    .orElseThrow();
+            claimed.add(new ClaimedRun(updated, run));
+          }
+          return List.copyOf(claimed);
+        });
+  }
+
+  /**
+   * Atomically claims a routine for a manual or webhook trigger. Returns empty when another run is
+   * already active (concurrency = 1 per routine).
+   */
+  public Optional<ClaimedRun> claimTriggered(
+      String routineId, String triggerSource, boolean requireEnabled, Instant now) {
+    Strings.requireNonBlank(routineId, "Routine id");
+    Strings.requireNonBlank(triggerSource, "triggerSource");
+    Objects.requireNonNull(now, "now");
+    return db.transaction(
+        () -> {
+          var routine =
+              db.queryOne(
+                      "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
+                      RoutineSupport::mapRoutine,
+                      routineId)
+                  .orElseThrow(MessagingNotFoundException::routine);
+          if (requireEnabled && !routine.enabled()) {
+            throw new MessagingConflictException("Routine is disabled.");
+          }
+          if ("webhook".equals(triggerSource) && routine.triggerKind() != TriggerKind.WEBHOOK) {
+            throw new MessagingConflictException("Routine is not configured for webhook triggers.");
+          }
+          var activeCount =
+              db.queryOne(
+                      "SELECT COUNT(*) FROM routine_runs"
+                          + " WHERE routine_id = ?1"
+                          + "   AND status IN ('queued', 'running', 'waiting_approval')",
+                      row -> row.integer(0),
+                      routineId)
+                  .orElse(0L);
+          if (activeCount > 0) {
+            return Optional.empty();
+          }
+          db.execute(
+              "UPDATE routines SET last_run_at = ?2, updated_at = ?2 WHERE id = ?1",
+              routineId,
+              now);
+          var run = insertRunInTx(routineId, triggerSource, now);
+          var updated =
+              db.queryOne(
+                      "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
+                      RoutineSupport::mapRoutine,
+                      routineId)
+                  .orElseThrow();
+          return Optional.of(new ClaimedRun(updated, run));
+        });
+  }
+
+  /** Links a created or reused thread to a routine run (and saves it on the routine if reusing). */
+  public void attachThread(String runId, String routineId, String threadId, boolean saveOnRoutine) {
+    db.transaction(
+        () -> {
+          db.execute("UPDATE routine_runs SET thread_id = ?2 WHERE id = ?1", runId, threadId);
+          if (saveOnRoutine) {
+            db.execute("UPDATE routines SET thread_id = ?2 WHERE id = ?1", routineId, threadId);
+          }
+        });
+  }
+
+  /** Transitions an active run for {@code threadId} to {@code waiting_approval}. */
+  public void markWaitingApproval(String threadId) {
+    db.transaction(
+        () ->
+            db.execute(
+                "UPDATE routine_runs SET status = 'waiting_approval'"
+                    + " WHERE thread_id = ?1 AND status = 'running'",
+                threadId));
+  }
+
+  /** Transitions a {@code waiting_approval} run for {@code threadId} back to {@code running}. */
+  public void markResumed(String threadId) {
+    db.transaction(
+        () ->
+            db.execute(
+                "UPDATE routine_runs SET status = 'running'"
+                    + " WHERE thread_id = ?1 AND status = 'waiting_approval'",
+                threadId));
+  }
+
+  /** Finishes a run with a terminal status, cost, optional summary, and optional error. */
+  public void completeRun(
+      String runId,
+      RunStatus status,
+      long costCents,
+      String summary,
+      String error,
+      Instant endedAt) {
+    db.transaction(
+        () ->
+            db.execute(
+                "UPDATE routine_runs"
+                    + " SET status = ?2, cost_cents = ?3, summary = ?4, error = ?5, ended_at = ?6"
+                    + " WHERE id = ?1",
+                runId,
+                status.wire(),
+                Math.max(0L, costCents),
+                summary,
+                error,
+                endedAt));
+  }
+
+  /**
+   * Fails stale active runs on server boot before the routine scheduler starts, so no routine stays
+   * wedged in {@code queued}, {@code running}, or orphaned {@code waiting_approval} after a crash.
+   */
+  public int recoverStaleRuns(Instant now) {
+    Objects.requireNonNull(now, "now");
+    return db.transaction(
+        () -> {
+          db.execute(
+              """
+              UPDATE routine_runs
+              SET status = 'failed', error = 'Interrupted by server restart.', ended_at = ?1
+              WHERE status IN ('queued', 'running')
+                 OR (status = 'waiting_approval'
+                     AND (thread_id IS NULL
+                          OR NOT EXISTS (
+                              SELECT 1 FROM thread_turns tt
+                              WHERE tt.thread_id = routine_runs.thread_id
+                                AND tt.ended_at IS NULL)))""",
+              now);
+          return db.changes();
+        });
+  }
+
+  /** Fails any active run bound to {@code threadId} when its turn could not start or was cut. */
+  public void failActiveRunForThread(String threadId, String reason, Instant endedAt) {
+    if (Strings.isBlank(threadId)) {
+      return;
+    }
+    var message = Strings.isBlank(reason) ? "Agent turn failed to start." : reason;
+    db.transaction(
+        () ->
+            db.execute(
+                """
+                UPDATE routine_runs
+                SET status = 'failed', error = ?2, ended_at = ?3
+                WHERE thread_id = ?1
+                  AND status IN ('queued', 'running', 'waiting_approval')""",
+                threadId,
+                message,
+                endedAt));
+  }
+
+  /** Looks up the active routine run (if any) bound to {@code threadId}. */
+  public Optional<ActiveRun> activeRunForThread(String threadId) {
+    if (Strings.isBlank(threadId)) {
+      return Optional.empty();
+    }
+    return db.read(
+        () ->
+            db.queryOne(
+                """
+                SELECT rr.id, rr.routine_id, r.budget_cents, r.approval_policy, rr.cost_cents
+                FROM routine_runs rr
+                JOIN routines r ON r.id = rr.routine_id
+                WHERE rr.thread_id = ?1
+                  AND rr.status IN ('queued', 'running', 'waiting_approval')
+                ORDER BY rr.started_at DESC
+                LIMIT 1""",
+                row ->
+                    new ActiveRun(
+                        row.text(0),
+                        row.text(1),
+                        row.integer(2),
+                        ApprovalPolicy.of(row.text(3)).orElse(ApprovalPolicy.ASK_OUTBOUND),
+                        row.integer(4)),
+                threadId));
+  }
+
+  /**
+   * Adds {@code addedCents} to the active run for {@code threadId} and finishes it: marks {@code
+   * budget_exceeded} (returning the exceeded budget cap) if over budget, else marks {@code
+   * completed} (returning empty).
+   */
+  public Optional<Long> finishTurnForThread(String threadId, long addedCents, Instant endedAt) {
+    return db.transaction(
+        () -> {
+          var active =
+              db.queryOne(
+                  """
+                  SELECT rr.id, rr.routine_id, r.budget_cents, rr.cost_cents
+                  FROM routine_runs rr
+                  JOIN routines r ON r.id = rr.routine_id
+                  WHERE rr.thread_id = ?1
+                    AND rr.status IN ('queued', 'running', 'waiting_approval')
+                  ORDER BY rr.started_at DESC
+                  LIMIT 1""",
+                  row ->
+                      new ActiveRun(
+                          row.text(0),
+                          row.text(1),
+                          row.integer(2),
+                          ApprovalPolicy.ASK_OUTBOUND,
+                          row.integer(3)),
+                  threadId);
+          if (active.isEmpty()) {
+            return Optional.empty();
+          }
+          var current = active.get();
+          var totalCost = current.costCents() + Math.max(0L, addedCents);
+          if (totalCost > current.budgetCents()) {
+            db.execute(
+                "UPDATE routine_runs SET status = 'budget_exceeded', cost_cents = ?2,"
+                    + " error = ?3, ended_at = ?4 WHERE id = ?1",
+                current.runId(),
+                totalCost,
+                "Budget cap of " + current.budgetCents() + " cents exceeded.",
+                endedAt);
+            return Optional.of(current.budgetCents());
+          }
+          db.execute(
+              "UPDATE routine_runs SET status = 'completed', cost_cents = ?2, ended_at = ?3"
+                  + " WHERE id = ?1",
+              current.runId(),
+              totalCost,
+              endedAt);
+          return Optional.empty();
+        });
+  }
+
+  /** Returns whether {@code channelId} has {@code agents_paused = 1}. */
+  public boolean isChannelPaused(String channelId) {
+    return db.read(
+        () ->
+            db.queryOne(
+                    "SELECT agents_paused FROM channels WHERE id = ?1",
+                    row -> row.integer(0) != 0,
+                    channelId)
+                .orElse(false));
+  }
+
+  /** Returns whether {@code personId} is an active member of {@code channelId} and active FDE. */
+  public boolean isActiveMember(String channelId, String personId) {
+    if (Strings.isBlank(personId)) {
+      return false;
+    }
+    return db.read(() -> isActiveMemberInTx(channelId, personId));
+  }
+
+  private void reconcileStaleRunsInTx(Instant now) {
+    var ttlCutoff = now.minus(RUN_SAFETY_TTL);
+    var graceCutoff = now.minus(ORPHAN_GRACE);
+    db.execute(
+        """
+        UPDATE routine_runs
+        SET status = 'failed',
+            error = 'Routine run timed out or orphaned without an active turn.',
+            ended_at = ?1
+        WHERE status IN ('queued', 'running', 'waiting_approval')
+          AND (
+            (status IN ('queued', 'running') AND started_at <= ?2)
+            OR (thread_id IS NOT NULL
+                AND started_at <= ?3
+                AND NOT EXISTS (
+                    SELECT 1 FROM thread_turns tt
+                    WHERE tt.thread_id = routine_runs.thread_id AND tt.ended_at IS NULL)
+                AND (status = 'waiting_approval'
+                     OR NOT EXISTS (
+                         SELECT 1 FROM messages m
+                         JOIN thread_agents ta ON ta.thread_id = m.thread_id
+                         WHERE m.thread_id = routine_runs.thread_id
+                           AND m.kind = 'text'
+                           AND m.seq > ta.handed)))
+          )""",
+        now,
+        ttlCutoff,
+        graceCutoff);
+  }
+
+  private boolean isActiveMemberInTx(String channelId, String personId) {
+    return db.queryOne(
+            """
+            SELECT 1 FROM channel_members m
+            JOIN fdes f ON f.id = m.member_id
+            WHERE m.channel_id = ?1 AND m.member_id = ?2
+              AND m.left_at IS NULL AND f.status = 'active'""",
+            row -> 1,
+            channelId,
+            personId)
+        .isPresent();
+  }
+
+  private Optional<Routine> findVisibleInTx(String personId, String idOrSlug) {
+    return db.queryOne(
+        "SELECT "
+            + ROUTINE_COLS
+            + " FROM routines r"
+            + " JOIN channel_members m"
+            + "   ON m.channel_id = r.channel_id AND m.member_id = ?1 AND m.left_at IS NULL"
+            + " WHERE r.id = ?2 OR r.slug = ?2",
+        RoutineSupport::mapRoutine,
+        personId,
+        idOrSlug);
+  }
+
+  private RoutineRun insertRunInTx(String routineId, String triggerSource, Instant startedAt) {
+    var runId = Ids.newId().toString();
+    db.execute(
+        """
+        INSERT INTO routine_runs (
+            id, routine_id, trigger_source, thread_id, status, cost_cents, summary, error,
+            started_at, ended_at)
+        VALUES (?1, ?2, ?3, NULL, 'running', 0, NULL, NULL, ?4, NULL)""",
+        runId,
+        routineId,
+        triggerSource,
+        startedAt);
+    return new RoutineRun(
+        runId, routineId, triggerSource, null, RunStatus.RUNNING, 0L, null, null, startedAt, null);
+  }
+}

@@ -81,7 +81,8 @@ public final class ChannelStore {
           + MessagingAccess.unread("m.member_id", "m.read_through")
           + """
              ) AS unread,
-             c.default_agent
+             c.default_agent,
+             c.agents_paused
       FROM channel_members m
       JOIN channels c ON c.id = m.channel_id
       WHERE m.member_id = ?1 AND m.left_at IS NULL
@@ -224,7 +225,11 @@ public final class ChannelStore {
                   ME_CHANNELS_SQL,
                   row ->
                       new Channel(
-                          row.text(0), row.text(1), false, row.integer(2) != 0, row.text(3)),
+                          row.text(0),
+                          row.text(1),
+                          row.integer(4) != 0,
+                          row.integer(2) != 0,
+                          row.text(3)),
                   personId);
           var summary =
               db.queryOne(
@@ -296,26 +301,48 @@ public final class ChannelStore {
   }
 
   /**
-   * Updates mutable channel properties (currently {@code default_agent}); a no-op writes nothing
-   * and emits no event, while a change emits one shared {@code channel.changed} without {@code
-   * unread}.
+   * Updates mutable channel properties ({@code default_agent}); a no-op writes nothing and emits no
+   * event, while a change emits one shared {@code channel.changed} without {@code unread}.
    */
   public Positioned<Channel> updateChannel(String personId, String channelId, String defaultAgent) {
+    return updateChannel(personId, channelId, true, defaultAgent, null);
+  }
+
+  /**
+   * Updates mutable channel properties ({@code default_agent} when {@code setDefaultAgent} is true,
+   * and {@code agents_paused} when non-null); a no-op writes nothing and emits no event, while a
+   * change emits one shared {@code channel.changed} without {@code unread}.
+   */
+  public Positioned<Channel> updateChannel(
+      String personId,
+      String channelId,
+      boolean setDefaultAgent,
+      String defaultAgent,
+      Boolean agentsPaused) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireChannelId(channelId);
     return db.transaction(
         () -> {
           var channelAccess = access.requireChannelMember(personId, channelId);
-          var normalized = ChannelAgents.normalizeDefaultAgent(db, channelId, defaultAgent);
+          var nextAgent =
+              setDefaultAgent
+                  ? ChannelAgents.normalizeDefaultAgent(db, channelId, defaultAgent)
+                  : channelAccess.defaultAgent();
+          var nextPaused = agentsPaused != null ? agentsPaused : channelAccess.agentsPaused();
           var unread = access.channelUnread(channelId, personId);
-          if (Objects.equals(channelAccess.defaultAgent(), normalized)) {
+          if (Objects.equals(channelAccess.defaultAgent(), nextAgent)
+              && channelAccess.agentsPaused() == nextPaused) {
             return new Positioned<>(
-                new Channel(channelId, channelAccess.channelName(), false, unread, normalized),
+                new Channel(channelId, channelAccess.channelName(), nextPaused, unread, nextAgent),
                 streamLog.position());
           }
-          db.execute("UPDATE channels SET default_agent = ?1 WHERE id = ?2", normalized, channelId);
+          db.execute(
+              "UPDATE channels SET default_agent = ?1, agents_paused = ?2 WHERE id = ?3",
+              nextAgent,
+              nextPaused ? 1 : 0,
+              channelId);
           var updated =
-              new Channel(channelId, channelAccess.channelName(), false, unread, normalized);
+              new Channel(channelId, channelAccess.channelName(), nextPaused, unread, nextAgent);
           streamLog.append(
               StreamLog.Audience.channel(channelId),
               StreamLog.EventType.CHANNEL_CHANGED,
@@ -530,7 +557,7 @@ public final class ChannelStore {
                     new Channel(
                         channelId,
                         channelAccess.channelName(),
-                        false,
+                        channelAccess.agentsPaused(),
                         unread,
                         channelAccess.defaultAgent()),
                     Math.max(held, upTo)),
@@ -542,7 +569,7 @@ public final class ChannelStore {
                   new Channel(
                       channelId,
                       channelAccess.channelName(),
-                      false,
+                      channelAccess.agentsPaused(),
                       access.channelUnread(channelId, personId),
                       channelAccess.defaultAgent()),
                   upTo);

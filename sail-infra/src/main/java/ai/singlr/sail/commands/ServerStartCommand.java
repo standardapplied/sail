@@ -10,6 +10,7 @@ import ai.singlr.sail.api.Environments;
 import ai.singlr.sail.api.MessagingRouter;
 import ai.singlr.sail.api.OperationsFactory;
 import ai.singlr.sail.api.RateLimitGate;
+import ai.singlr.sail.api.RoutineScheduler;
 import ai.singlr.sail.api.SailApiServer;
 import ai.singlr.sail.api.SailOperations;
 import ai.singlr.sail.api.SessionAwareAuth;
@@ -34,6 +35,8 @@ import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.engine.ShellExecutor;
 import ai.singlr.sail.identity.RoleRule;
 import ai.singlr.sail.pty.PtyMessage;
+import ai.singlr.sail.routine.RoutineRunner;
+import ai.singlr.sail.routine.RoutineSeeder;
 import ai.singlr.sail.store.AuthSessionStore;
 import ai.singlr.sail.store.BoxDatabase;
 import ai.singlr.sail.store.EnrollmentTicketStore;
@@ -180,6 +183,8 @@ public final class ServerStartCommand implements Runnable {
 
     var messaging = MessagingRouter.Stores.open(db);
     var serverRunners = ServerRunners.boot(host, runnerPort, messaging.runners(), shutdown);
+    var shell = new ShellExecutor(false);
+    var automation = SailApiServer.Automation.open(messaging);
     var environmentBox = operations.environmentBox();
     var wakeThread = new AtomicReference<Consumer<String>>(id -> {});
     var defaultWarmer =
@@ -191,12 +196,27 @@ public final class ServerStartCommand implements Runnable {
             messaging,
             operations.chats(),
             db,
-            new BoxInstances(new ShellExecutor(false)),
+            new BoxInstances(shell),
             machines,
-            serverRunners.registry());
+            serverRunners.registry(),
+            automation,
+            shell);
     wakeThread.set(threadTurns::wake);
     shutdown.register(threadTurns);
     var environments = Environments.onTheBox(messaging, environmentBox, threadTurns::wake);
+    RoutineSeeder.seedForDefaultChannel(db, messaging.clock().instant());
+    var routineScheduler =
+        new RoutineScheduler(
+            automation.routines(),
+            new RoutineRunner(
+                automation.routines(),
+                messaging.threads(),
+                messaging.messages(),
+                messaging.agents(),
+                threadTurns::posted,
+                messaging.clock()),
+            messaging.clock(),
+            4);
     var server =
         new SailApiServer(
             host,
@@ -210,10 +230,10 @@ public final class ServerStartCommand implements Runnable {
                 privateApi,
                 terminal.map(address -> new TerminalTickets(new PtyHostDoor(), address))),
             Optional.of(
-                SailApiServer.Messaging.of(
-                    messaging, threadTurns, environments, serverRunners.tunnel())));
+                new SailApiServer.Messaging(
+                    messaging, threadTurns, environments, serverRunners.tunnel(), automation)));
     var sweeper = new ExpiredRowSweeper(dbPath);
-    shutdown.register(server).register(sweeper);
+    shutdown.register(routineScheduler).register(server).register(sweeper);
     try {
       var cut = operations.chats().start(CHAT_SWEEP);
       if (cut > 0) {
@@ -225,8 +245,10 @@ public final class ServerStartCommand implements Runnable {
       }
       server.start();
       threadTurns.recover();
+      automation.routines().recoverStaleRuns(messaging.clock().instant());
       operations.chats().deliverWaiting();
       threadTurns.start(CHAT_SWEEP);
+      routineScheduler.start();
       sweeper.start();
       var refreshed =
           ContainerSetupSweep.sweep(

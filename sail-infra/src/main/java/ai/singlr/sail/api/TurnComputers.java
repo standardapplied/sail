@@ -10,6 +10,7 @@ import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TurnStore;
+import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -89,6 +90,11 @@ final class TurnComputers implements ComputerDoors {
   /** {@link ComputerStarts#recover}. */
   void recover() {
     computers.recover();
+  }
+
+  /** How often the computer lifecycle sweep runs. */
+  Duration sweepInterval() {
+    return ComputerRules.PASS;
   }
 
   /** One lifecycle pass ({@link ComputerLifecycle#sweep}). */

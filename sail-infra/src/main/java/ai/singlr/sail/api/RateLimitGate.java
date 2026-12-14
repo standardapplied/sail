@@ -58,6 +58,11 @@ public final class RateLimitGate {
     charge(keyOf(exchange));
   }
 
+  /** Charges an unauthenticated request by remote address before any credential or ID lookup. */
+  public void requireByAddress(HttpExchange exchange) {
+    charge("address:" + addressKey(exchange.getRemoteAddress()));
+  }
+
   private void charge(String key) {
     if (!limiter.tryAcquire(key)) {
       throw new ApiException(

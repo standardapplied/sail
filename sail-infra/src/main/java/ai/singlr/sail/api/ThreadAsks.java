@@ -42,11 +42,35 @@ final class ThreadAsks {
   private final MessagingRouter.Stores stores;
   private final AskStore asks;
   private final ChatOfThread seam;
+  private volatile TurnPolicy policy = TurnPolicy.DEFAULT;
 
   ThreadAsks(MessagingRouter.Stores stores, AskStore asks, ChatOfThread seam) {
     this.stores = Objects.requireNonNull(stores, "stores");
     this.asks = Objects.requireNonNull(asks, "asks");
     this.seam = Objects.requireNonNull(seam, "seam");
+  }
+
+  /** Installs the turn permission and lifecycle policy used by thread turns. */
+  void usePolicy(TurnPolicy policy) {
+    this.policy = Objects.requireNonNull(policy, "policy");
+  }
+
+  /** Returns the active turn permission and lifecycle policy. */
+  TurnPolicy policy() {
+    return policy;
+  }
+
+  /**
+   * Answers {@code requestId} on {@code session} automatically from policy evaluation, ignoring
+   * races where the harness stopped waiting before the executor ran.
+   */
+  boolean autoAnswer(String session, String requestId, ChatWire.Reply reply) {
+    try {
+      seam.answer(session, requestId, reply);
+      return true;
+    } catch (ApiException refused) {
+      return false;
+    }
   }
 
   /**
@@ -93,6 +117,7 @@ final class ThreadAsks {
                   answering.clientId(),
                   answering.reply(),
                   at));
+      policy.onAskAnswered(answering.threadId());
     }
   }
 

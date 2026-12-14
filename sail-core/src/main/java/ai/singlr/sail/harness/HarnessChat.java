@@ -144,7 +144,13 @@ public interface HarnessChat {
    * workspace's settings may set another default): it is the harness's own word, so it is passed on
    * as it is, once it is known to be a mode's name and no option.
    */
-  record Launch(String mode, String model, String resumeSessionId, String reads, boolean stored) {
+  record Launch(
+      String mode,
+      String model,
+      String resumeSessionId,
+      String reads,
+      boolean stored,
+      String mcpConfig) {
 
     /**
      * A folder of the dev user's home, by its whole path: no part of it {@code .} or {@code ..}.
@@ -184,11 +190,20 @@ public interface HarnessChat {
         throw new IllegalArgumentException(
             "The folder a chat reads is one of the dev user's home, by its whole path.");
       }
+      if (mcpConfig != null && !SAFE_FOLDER.matcher(mcpConfig).matches()) {
+        throw new IllegalArgumentException(
+            "The MCP config a chat loads is a file in the dev user's home, by its whole path.");
+      }
+    }
+
+    /** A launch without an MCP config file. */
+    public Launch(String mode, String model, String resumeSessionId, String reads, boolean stored) {
+      this(mode, model, resumeSessionId, reads, stored, null);
     }
 
     /** A launch that reads no folder beyond its workspace, signed in as the workspace is. */
     public Launch(String mode, String model, String resumeSessionId) {
-      this(mode, model, resumeSessionId, null, false);
+      this(mode, model, resumeSessionId, null, false, null);
     }
 
     /** The recorded conversation this launch resumes, or empty for a fresh one. */

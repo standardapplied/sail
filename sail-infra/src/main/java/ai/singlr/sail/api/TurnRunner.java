@@ -141,6 +141,9 @@ final class TurnRunner {
       return;
     }
     var waiting = waitingOpt.get();
+    if (tap.policy().isChannelPaused(waiting.channelId())) {
+      return;
+    }
     var session = ensureSession(waiting);
     if (session == null || closing.getAsBoolean()) {
       return;
@@ -158,6 +161,7 @@ final class TurnRunner {
     } catch (ApiException | IllegalArgumentException refused) {
       if (!seam.sent(session, clientId) && turnStore.unclaim(threadId, claimed.turn())) {
         stores.messages().note(threadId, waiting.agent(), refused.getMessage());
+        tap.policy().onTurnFailed(threadId, refused.getMessage());
       }
     }
   }
@@ -184,22 +188,29 @@ final class TurnRunner {
       computer = computers.of(waiting);
     } catch (ApiException | IllegalArgumentException refused) {
       stores.messages().note(waiting.threadId(), waiting.agent(), refused.getMessage());
+      tap.policy().onTurnFailed(waiting.threadId(), refused.getMessage());
       return null;
-    }
-    if (existing != null) {
-      if (computer != null
-          && existing.harness().equals(waiting.agent())
-          && existing.project().equals(computer.project())
-          && existing.workspace().equals(computer.workspace())) {
-        return existing.id();
-      }
-      if (computer == null && waitsIn(existing, waiting)) {
-        return null;
-      }
-      seam.end(existing.id());
     }
     if (computer == null) {
+      if (existing != null && !waitsIn(existing, waiting)) {
+        seam.end(existing.id());
+      }
       return null;
+    }
+    var sameBox =
+        existing != null
+            && existing.harness().equals(waiting.agent())
+            && existing.project().equals(computer.project())
+            && existing.workspace().equals(computer.workspace());
+    var mcpChanged = tap.prepareTurn(waiting, computer, !sameBox);
+    if (mcpChanged == null) {
+      return null;
+    }
+    if (sameBox && !mcpChanged) {
+      return existing.id();
+    }
+    if (existing != null) {
+      seam.end(existing.id());
     }
     try {
       var session =
@@ -214,6 +225,7 @@ final class TurnRunner {
       return session;
     } catch (ApiException | IllegalArgumentException refused) {
       stores.messages().note(waiting.threadId(), waiting.agent(), refused.getMessage());
+      tap.policy().onTurnFailed(waiting.threadId(), refused.getMessage());
       return null;
     }
   }

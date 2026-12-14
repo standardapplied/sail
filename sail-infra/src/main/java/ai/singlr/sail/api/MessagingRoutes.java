@@ -1,0 +1,106 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.api;
+
+import java.util.List;
+import java.util.Optional;
+
+/** Builds the immutable route table served by {@link MessagingRouter}. */
+final class MessagingRoutes {
+
+  private static final String GET = "GET";
+  private static final String POST = "POST";
+  private static final String PUT = "PUT";
+  private static final String PATCH = "PATCH";
+  private static final String DELETE = "DELETE";
+
+  private static final String CHANNEL = "/v1/channels/{channel}";
+  private static final String THREAD = "/v1/threads/{thread}";
+  private static final String INBOX = "/v1/inbox";
+
+  private MessagingRoutes() {}
+
+  static List<Route<MessagingEndpoints.Endpoint>> table(
+      MessagingEndpoints endpoints,
+      MessagingRouter.Stores stores,
+      MessagingRouter.Turns turns,
+      Environments environments,
+      Optional<TerminalTickets> terminal) {
+    var computer = new ComputerEndpoints(stores, turns, terminal);
+    var task = new TaskEndpoints(stores.tasks(), stores.board());
+    var inbox = new InboxEndpoints(stores.inbox());
+    var environment = new EnvironmentEndpoints(environments);
+    var template = new TemplateEndpoints(environments, terminal);
+    var ofTemplate = CHANNEL + "/environment/template";
+    var membership = Gate.MEMBERSHIP;
+    var writes = Gate.MEMBERSHIP_WRITES;
+    return List.of(
+        route(GET, "/v1/me", membership, endpoints::me),
+        route(PATCH, "/v1/server", Gate.PEOPLE, endpoints::updateServer),
+        route(GET, "/v1/tasks", membership, task::tasks),
+        route(GET, "/v1/running", membership, computer::running),
+        route(GET, "/v1/terminals", membership, computer::terminals),
+        route(POST, "/v1/channels", writes, endpoints::createChannel),
+        route(POST, CHANNEL + ":read", membership, endpoints::readChannel),
+        route(PATCH, CHANNEL, writes, endpoints::updateChannel),
+        route(GET, CHANNEL + "/members", membership, endpoints::members),
+        route(GET, CHANNEL + "/candidates", writes, endpoints::candidates),
+        route(POST, CHANNEL + "/members", writes, endpoints::addMember),
+        route(DELETE, CHANNEL + "/members/{id}", writes, removingMember(endpoints, environments)),
+        route(GET, CHANNEL + "/threads", membership, endpoints::threads),
+        route(POST, CHANNEL + "/threads", writes, endpoints::createThread),
+        route(GET, CHANNEL + "/board", membership, task::board),
+        route(GET, CHANNEL + "/environment", membership, environment::read),
+        route(PUT, CHANNEL + "/environment", writes, environment::change),
+        route(POST, ofTemplate + ":build", writes, template::build),
+        route(POST, ofTemplate + ":edit", writes, template::edit),
+        route(POST, ofTemplate + ":save", writes, template::save),
+        route(POST, ofTemplate + ":discard", writes, template::discard),
+        route(POST, ofTemplate + ":take-over", writes, template::takeOver),
+        route(POST, ofTemplate + "/terminal:ticket", Gate.TERMINAL, template::terminalTicket),
+        route(POST, THREAD + "/participants", writes, endpoints::addParticipant),
+        route(DELETE, THREAD + "/participants/{id}", writes, endpoints::removeParticipant),
+        route(POST, THREAD + "/agents", writes, endpoints::addAgent),
+        route(DELETE, THREAD + "/agents/{id}", writes, endpoints::removeAgent),
+        route(PUT, THREAD + "/direct", writes, endpoints::setDirect),
+        route(PUT, THREAD + "/task", writes, task::put),
+        route(DELETE, THREAD + "/task", writes, task::remove),
+        route(POST, THREAD + "/task:claim", writes, task::claim),
+        route(POST, THREAD + "/task:renew", writes, task::renew),
+        route(POST, THREAD + "/task:release", writes, task::release),
+        route(POST, THREAD + ":read", membership, endpoints::readThread),
+        route(POST, THREAD + ":interrupt", writes, endpoints::interrupt),
+        route(GET, THREAD, membership, endpoints::thread),
+        route(GET, THREAD + "/messages", membership, endpoints::messages),
+        route(POST, THREAD + "/messages", writes, endpoints::postMessage),
+        route(POST, THREAD + "/messages/{message}:answer", writes, endpoints::answerAsk),
+        route(GET, THREAD + "/steps/{message}", membership, endpoints::steps),
+        route(GET, THREAD + "/computer", membership, computer::computer),
+        route(POST, THREAD + "/computer:start", writes, computer::startComputer),
+        route(POST, THREAD + "/computer:stop", writes, computer::stopComputer),
+        route(GET, THREAD + "/computer/holdings", writes, computer::holdings),
+        route(POST, THREAD + "/computer:delete", writes, computer::deleteComputer),
+        route(POST, THREAD + "/terminal:ticket", Gate.TERMINAL, computer::terminalTicket),
+        route(POST, THREAD + "/files:ticket", Gate.TERMINAL, computer::filesTicket),
+        route(GET, INBOX, membership, inbox::page),
+        route(POST, INBOX + "/{item}:snooze", writes, inbox::snooze),
+        route(POST, INBOX + "/{item}:done", writes, inbox::done));
+  }
+
+  private static MessagingEndpoints.Endpoint removingMember(
+      MessagingEndpoints endpoints, Environments environments) {
+    return (personId, exchange, params) -> {
+      var removed = endpoints.removeMember(personId, exchange, params);
+      environments.membersChanged();
+      return removed;
+    };
+  }
+
+  private static Route<MessagingEndpoints.Endpoint> route(
+      String method, String pattern, Gate gate, MessagingEndpoints.Endpoint handler) {
+    return new Route<>(method, pattern, gate, handler);
+  }
+}

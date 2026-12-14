@@ -13,9 +13,11 @@ import ai.singlr.sail.store.TurnStore;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -32,7 +34,8 @@ final class ThreadTurnTap implements ChatLog.Tap {
   private final Consumer<String> wake;
   private final Supplier<Instant> clock;
   private final Gathering.Delay wordsDelay;
-  private final Consumer<Instant> answered;
+  private final ThreadAsks asks;
+  private final Executor executor;
   private final ConcurrentHashMap<String, String> sessionAgents = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, TurnWords> words = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, TurnWords> byTurn = new ConcurrentHashMap<>();
@@ -43,14 +46,37 @@ final class ThreadTurnTap implements ChatLog.Tap {
       Consumer<String> wake,
       Supplier<Instant> clock,
       Gathering.Delay wordsDelay,
-      Consumer<Instant> answered) {
+      ThreadAsks asks,
+      Executor executor) {
     this.stores = Objects.requireNonNull(stores, "stores");
     this.turnStore = Objects.requireNonNull(turnStore, "turnStore");
     this.wake = Objects.requireNonNull(wake, "wake");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.wordsDelay = Objects.requireNonNull(wordsDelay, "wordsDelay");
-    this.answered = Objects.requireNonNull(answered, "answered");
+    this.asks = Objects.requireNonNull(asks, "asks");
+    this.executor = Objects.requireNonNull(executor, "executor");
     this.sessionAgents.putAll(turnStore.asks().threadSessionAgents());
+  }
+
+  /** Active turn policy installed on the thread coordinator. */
+  TurnPolicy policy() {
+    return asks.policy();
+  }
+
+  /**
+   * Prepares capabilities for {@code waiting} in {@code computer}, noting and failing the routine
+   * run when materialization refuses. Returns {@code null} on failure, otherwise whether MCP config
+   * changed.
+   */
+  Boolean prepareTurn(TurnStore.Waiting waiting, ThreadStore.Computer computer, boolean force) {
+    try {
+      var container = computer.project() + "-" + computer.workspace();
+      return asks.policy().prepareTurn(waiting.channelId(), container, waiting.agent(), force);
+    } catch (ApiException | IllegalArgumentException refused) {
+      stores.messages().note(waiting.threadId(), waiting.agent(), refused.getMessage());
+      asks.policy().onTurnFailed(waiting.threadId(), refused.getMessage());
+      return null;
+    }
   }
 
   /** Records {@code session} as belonging to a thread so future log events are observed. */
@@ -94,9 +120,9 @@ final class ThreadTurnTap implements ChatLog.Tap {
   public void told(String session, Record entry, long item) {
     if (hears(session, entry)) {
       switch (entry) {
-        case ChatItem.Request request -> asked(session, request);
+        case ChatItem.Request request -> handleRequest(session, request);
         case ChatItem.Withdrawn withdrawn -> withdrawn(session, withdrawn.id());
-        default -> answered.accept(clock.get());
+        default -> asks.record(clock.get());
       }
     }
   }
@@ -163,10 +189,40 @@ final class ThreadTurnTap implements ChatLog.Tap {
             clock.get(),
             done -> {
               drop(session);
+              asks.policy().onTurnClosed(done.threadId(), usage);
               wake.accept(done.threadId());
             });
     if (closed.isEmpty()) {
       drop(session);
+    }
+  }
+
+  private void handleRequest(String session, ChatItem.Request request) {
+    var threadId = turnStore.asks().openTurnThreadId(session).orElse(null);
+    var decision =
+        threadId == null ? TurnPolicy.Decision.ASK_INBOX : asks.policy().decide(threadId, request);
+    switch (decision) {
+      case ALLOW ->
+          executor.execute(
+              () ->
+                  asks.autoAnswer(
+                      session,
+                      request.id(),
+                      new ChatWire.Reply(ChatWire.Decision.ALLOW, null, List.of())));
+      case DENY ->
+          executor.execute(
+              () ->
+                  asks.autoAnswer(
+                      session,
+                      request.id(),
+                      new ChatWire.Reply(
+                          ChatWire.Decision.DENY, "Denied by MCP tool policy.", List.of())));
+      case ASK_INBOX -> {
+        asked(session, request);
+        if (threadId != null) {
+          asks.policy().onAskOpened(threadId);
+        }
+      }
     }
   }
 
@@ -184,8 +240,12 @@ final class ThreadTurnTap implements ChatLog.Tap {
   }
 
   private void withdrawn(String session, String requestId) {
+    var threadId = turnStore.asks().openTurnThreadId(session).orElse(null);
     var words = AskStore.withdrawnSentence(sessionAgents.get(session));
     turnStore.asks().withdrawn(session, requestId, words, clock.get());
+    if (threadId != null) {
+      asks.policy().onAskWithdrawn(threadId);
+    }
   }
 
   private void drop(String session) {

@@ -177,6 +177,17 @@ public final class AskStore {
                 "SELECT harness FROM chat_sessions WHERE id = ?1", row -> row.text(0), session));
   }
 
+  /** Thread id of {@code session}'s open turn, or empty when no turn is open for it. */
+  public Optional<String> openTurnThreadId(String session) {
+    Objects.requireNonNull(session, "session");
+    return db.read(
+        () ->
+            db.queryOne(
+                "SELECT thread_id FROM thread_turns WHERE session = ?1 AND ended_at IS NULL",
+                row -> row.text(0),
+                session));
+  }
+
   /**
    * Records one {@code ask} message for {@code session}'s open turn through {@link
    * MessageWrite#into}, then the thread's {@code thread.changed} with its open ask; writes nothing

@@ -49,4 +49,16 @@ public final class MessagingNotFoundException extends RuntimeException {
   public static MessagingNotFoundException ask() {
     return new MessagingNotFoundException("That message is not an agent's ask in this thread.");
   }
+
+  public static MessagingNotFoundException routine() {
+    return new MessagingNotFoundException("Routine not found.");
+  }
+
+  public static MessagingNotFoundException skill() {
+    return new MessagingNotFoundException("Skill not found.");
+  }
+
+  public static MessagingNotFoundException integration() {
+    return new MessagingNotFoundException("Integration not found.");
+  }
 }

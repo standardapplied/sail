@@ -73,6 +73,9 @@ final class ClaudeCodeChat implements HarnessChat {
     if (launch.reads() != null) {
       command.addAll(List.of("--add-dir", launch.reads()));
     }
+    if (launch.mcpConfig() != null) {
+      command.addAll(List.of("--mcp-config", launch.mcpConfig()));
+    }
     command.addAll(List.of("--permission-prompt-tool", "stdio"));
     command.addAll(modeArgs(launch.mode()));
     launch.resume().ifPresent(id -> command.addAll(List.of("--resume", id)));

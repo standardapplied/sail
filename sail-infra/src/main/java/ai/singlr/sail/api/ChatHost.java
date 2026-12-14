@@ -143,6 +143,11 @@ public final class ChatHost implements AutoCloseable {
     return answers;
   }
 
+  /** The launch helper used to start chat processes for this host. */
+  ChatLaunch getLaunch() {
+    return launch;
+  }
+
   /**
    * The chats' logs, and who is told of what they log: what a thread's host sets its tap on, before
    * {@link #start}, so the turns a restart cut are heard too.

@@ -5,8 +5,14 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.capability.IntegrationSecrets;
+import ai.singlr.sail.capability.IntegrationStore;
+import ai.singlr.sail.capability.SkillRegistryStore;
+import ai.singlr.sail.capability.TransportValidator;
 import ai.singlr.sail.common.Rebinding;
 import ai.singlr.sail.config.ListenConfig;
+import ai.singlr.sail.routine.RoutineRunner;
+import ai.singlr.sail.routine.RoutineStore;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -36,31 +42,60 @@ public final class SailApiServer implements AutoCloseable {
         new PrivateNetwork(Optional.empty(), Optional.empty());
   }
 
+  /** Routines, skills, and MCP integration stores mounted alongside messaging routes. */
+  public record Automation(
+      RoutineStore routines,
+      SkillRegistryStore skills,
+      IntegrationStore integrations,
+      RateLimiter webhookLimiter) {
+
+    private static final int WEBHOOK_RPM = 30;
+    private static final int WEBHOOK_BURST = 10;
+
+    public Automation {
+      Objects.requireNonNull(routines, "routines");
+      Objects.requireNonNull(skills, "skills");
+      Objects.requireNonNull(integrations, "integrations");
+      Objects.requireNonNull(webhookLimiter, "webhookLimiter");
+    }
+
+    public static Automation open(MessagingRouter.Stores stores) {
+      return new Automation(
+          new RoutineStore(stores.db(), stores.clock()),
+          new SkillRegistryStore(stores.db(), stores.clock()),
+          new IntegrationStore(
+              stores.db(),
+              IntegrationSecrets.defaultKey(),
+              TransportValidator.strict(),
+              stores.clock()),
+          RateLimiter.perMinute(WEBHOOK_RPM, WEBHOOK_BURST));
+    }
+  }
+
   /** Messaging stores and agent-turn coordinator mounted beside the API router when present. */
   public record Messaging(
       MessagingRouter.Stores stores,
       MessagingRouter.Turns turns,
       Environments environments,
-      RunnerRouter.Tunnel tunnel) {
+      RunnerRouter.Tunnel tunnel,
+      Automation automation) {
 
     public Messaging {
       Objects.requireNonNull(stores, "stores");
       Objects.requireNonNull(turns, "turns");
       Objects.requireNonNull(environments, "environments");
       Objects.requireNonNull(tunnel, "tunnel");
+      Objects.requireNonNull(automation, "automation");
     }
 
     public static Messaging of(MessagingRouter.Stores stores) {
-      return new Messaging(
-          stores,
-          MessagingRouter.Turns.none(stores),
-          Environments.withoutEngine(stores),
-          RunnerRouter.Tunnel.none());
+      return of(stores, MessagingRouter.Turns.none(stores), Environments.withoutEngine(stores));
     }
 
     public static Messaging of(
         MessagingRouter.Stores stores, MessagingRouter.Turns turns, Environments environments) {
-      return new Messaging(stores, turns, environments, RunnerRouter.Tunnel.none());
+      return new Messaging(
+          stores, turns, environments, RunnerRouter.Tunnel.none(), Automation.open(stores));
     }
 
     public static Messaging of(
@@ -68,7 +103,15 @@ public final class SailApiServer implements AutoCloseable {
         MessagingRouter.Turns turns,
         Environments environments,
         RunnerRouter.Tunnel tunnel) {
-      return new Messaging(stores, turns, environments, tunnel);
+      return new Messaging(stores, turns, environments, tunnel, Automation.open(stores));
+    }
+
+    public static Messaging of(
+        MessagingRouter.Stores stores,
+        MessagingRouter.Turns turns,
+        Environments environments,
+        Automation automation) {
+      return new Messaging(stores, turns, environments, RunnerRouter.Tunnel.none(), automation);
     }
   }
 
@@ -137,7 +180,28 @@ public final class SailApiServer implements AutoCloseable {
     serve("/", apiRouter, UnaryOperator.identity());
     if (messaging.isPresent()) {
       var mounted = messaging.get();
+      var auto = mounted.automation();
       streamHandler = new StreamHandler(mounted.stores(), auth, rateLimits);
+      var capabilities =
+          new CapabilitiesRouter(
+              mounted.stores().fdes(), auto.skills(), auto.integrations(), auth, rateLimits);
+      var routineRunner =
+          new RoutineRunner(
+              auto.routines(),
+              mounted.stores().threads(),
+              mounted.stores().messages(),
+              mounted.stores().agents(),
+              mounted.turns()::posted,
+              mounted.stores().clock());
+      var routines =
+          new RoutinesRouter(
+              mounted.stores().fdes(),
+              auto.routines(),
+              routineRunner,
+              mounted.stores().clock(),
+              auth,
+              rateLimits,
+              auto.webhookLimiter());
       serveMessaging(
           new MessagingRouter(
               mounted.stores(),
@@ -145,13 +209,16 @@ public final class SailApiServer implements AutoCloseable {
               mounted.environments(),
               network.terminal(),
               auth,
-              rateLimits),
+              rateLimits,
+              capabilities::tryDispatchAuthenticated),
           new RunnerRouter(
               mounted.stores().runners(),
               mounted.stores().fdes(),
               mounted.tunnel(),
               auth,
               rateLimits),
+          routines,
+          capabilities,
           streamHandler,
           apiRouter);
     } else {
@@ -167,7 +234,12 @@ public final class SailApiServer implements AutoCloseable {
   }
 
   private void serveMessaging(
-      MessagingRouter messaging, RunnerRouter runners, StreamHandler stream, ApiRouter api) {
+      MessagingRouter messaging,
+      RunnerRouter runners,
+      RoutinesRouter routines,
+      CapabilitiesRouter capabilities,
+      StreamHandler stream,
+      ApiRouter api) {
     serve("/v1/me/", api, UnaryOperator.identity());
     serve("/v1/me", messaging, UnaryOperator.identity());
     serve("/v1/server", messaging, UnaryOperator.identity());
@@ -178,6 +250,10 @@ public final class SailApiServer implements AutoCloseable {
     serve("/v1/threads", messaging, UnaryOperator.identity());
     serve("/v1/inbox", messaging, UnaryOperator.identity());
     serve("/v1/runners", runners, UnaryOperator.identity());
+    serve("/v1/routines", routines, UnaryOperator.identity());
+    serve("/v1/webhooks/routines", routines, UnaryOperator.identity());
+    serve("/v1/skills", capabilities, UnaryOperator.identity());
+    serve("/v1/integrations", capabilities, UnaryOperator.identity());
     serve("/v1/stream", stream, UnaryOperator.identity());
   }
 

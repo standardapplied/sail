@@ -44,21 +44,12 @@ import java.util.Optional;
  */
 public final class MessagingRouter implements HttpHandler, RouteTable {
 
-  private static final String GET = "GET";
-  private static final String POST = "POST";
-  private static final String PUT = "PUT";
-  private static final String PATCH = "PATCH";
-  private static final String DELETE = "DELETE";
-
-  private static final String CHANNEL = "/v1/channels/{channel}";
-  private static final String THREAD = "/v1/threads/{thread}";
-  private static final String INBOX = "/v1/inbox";
-
   /**
    * The stores, stream log and fan-out hub a {@link MessagingRouter} and {@link StreamHandler}
    * share, built once from the box's database.
    */
   public record Stores(
+      Sqlite db,
       FdeStore fdes,
       StreamLog streamLog,
       StreamHub hub,
@@ -78,6 +69,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
     private static final InstantSource SYSTEM_CLOCK = InstantSource.system();
 
     public Stores {
+      Objects.requireNonNull(db, "db");
       Objects.requireNonNull(fdes, "fdes");
       Objects.requireNonNull(streamLog, "streamLog");
       Objects.requireNonNull(hub, "hub");
@@ -106,6 +98,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       db.streamListener(hub);
       var log = new StreamLog(db, hub);
       return new Stores(
+          db,
           new FdeStore(db),
           log,
           hub,
@@ -207,12 +200,18 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
     }
   }
 
+  /**
+   * Fallback dispatch for sub-paths mounted under {@code /v1/channels} owned by sibling routers.
+   */
+  @FunctionalInterface
+  interface Fallback {
+    ApiResponse dispatch(HttpExchange exchange) throws Exception;
+  }
+
   private final MessagingEndpoints endpoints;
-  private final ComputerEndpoints computerEndpoints;
-  private final TaskEndpoints taskEndpoints;
-  private final InboxEndpoints inboxEndpoints;
   private final ApiAuth auth;
   private final RateLimitGate rateLimits;
+  private final Fallback fallback;
   private final List<Route<MessagingEndpoints.Endpoint>> routes;
 
   public MessagingRouter(Stores stores, ApiAuth auth, RateLimitGate rateLimits) {
@@ -236,13 +235,22 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       Optional<TerminalTickets> terminal,
       ApiAuth auth,
       RateLimitGate rateLimits) {
+    this(stores, turns, environments, terminal, auth, rateLimits, null);
+  }
+
+  MessagingRouter(
+      Stores stores,
+      Turns turns,
+      Environments environments,
+      Optional<TerminalTickets> terminal,
+      ApiAuth auth,
+      RateLimitGate rateLimits,
+      Fallback fallback) {
     this.endpoints = new MessagingEndpoints(stores, turns);
-    this.computerEndpoints = new ComputerEndpoints(stores, turns, terminal);
-    this.taskEndpoints = new TaskEndpoints(stores.tasks(), stores.board());
-    this.inboxEndpoints = new InboxEndpoints(stores.inbox());
     this.auth = Objects.requireNonNull(auth, "auth");
     this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
-    this.routes = table(environments, terminal);
+    this.fallback = fallback;
+    this.routes = MessagingRoutes.table(endpoints, stores, turns, environments, terminal);
   }
 
   @Override
@@ -260,7 +268,13 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
     rateLimits.require(exchange);
     var path = ApiRouter.canonical(exchange.getRequestURI());
     return switch (RouteTable.serve(routes, exchange.getRequestMethod(), path)) {
-      case Served.NotFound<MessagingEndpoints.Endpoint> none -> throw ApiRouter.notFound();
+      case Served.NotFound<MessagingEndpoints.Endpoint> none -> {
+        var delegated = fallback == null ? null : fallback.dispatch(exchange);
+        if (delegated != null) {
+          yield delegated;
+        }
+        throw ApiRouter.notFound();
+      }
       case Served.MethodNotAllowed<MessagingEndpoints.Endpoint> wrong ->
           throw ApiRouter.methodNotAllowed();
       case Served.Match<MessagingEndpoints.Endpoint>(var route, var params) -> {
@@ -273,82 +287,5 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
             });
       }
     };
-  }
-
-  /**
-   * A member removed from a channel, or leaving it, may be the editor of its template's open edit:
-   * {@code environments} stops a template its editor no longer types in.
-   */
-  private MessagingEndpoints.Endpoint removingMember(Environments environments) {
-    return (personId, exchange, params) -> {
-      var removed = endpoints.removeMember(personId, exchange, params);
-      environments.membersChanged();
-      return removed;
-    };
-  }
-
-  private List<Route<MessagingEndpoints.Endpoint>> table(
-      Environments environments, Optional<TerminalTickets> terminal) {
-    var environment = new EnvironmentEndpoints(environments);
-    var template = new TemplateEndpoints(environments, terminal);
-    var ofTemplate = CHANNEL + "/environment/template";
-    var membership = Gate.MEMBERSHIP;
-    var writes = Gate.MEMBERSHIP_WRITES;
-    return List.of(
-        route(GET, "/v1/me", membership, endpoints::me),
-        route(PATCH, "/v1/server", Gate.PEOPLE, endpoints::updateServer),
-        route(GET, "/v1/tasks", membership, taskEndpoints::tasks),
-        route(GET, "/v1/running", membership, computerEndpoints::running),
-        route(GET, "/v1/terminals", membership, computerEndpoints::terminals),
-        route(POST, "/v1/channels", writes, endpoints::createChannel),
-        route(POST, CHANNEL + ":read", membership, endpoints::readChannel),
-        route(PATCH, CHANNEL, writes, endpoints::updateChannel),
-        route(GET, CHANNEL + "/members", membership, endpoints::members),
-        route(GET, CHANNEL + "/candidates", writes, endpoints::candidates),
-        route(POST, CHANNEL + "/members", writes, endpoints::addMember),
-        route(DELETE, CHANNEL + "/members/{id}", writes, removingMember(environments)),
-        route(GET, CHANNEL + "/threads", membership, endpoints::threads),
-        route(POST, CHANNEL + "/threads", writes, endpoints::createThread),
-        route(GET, CHANNEL + "/board", membership, taskEndpoints::board),
-        route(GET, CHANNEL + "/environment", membership, environment::read),
-        route(PUT, CHANNEL + "/environment", writes, environment::change),
-        route(POST, ofTemplate + ":build", writes, template::build),
-        route(POST, ofTemplate + ":edit", writes, template::edit),
-        route(POST, ofTemplate + ":save", writes, template::save),
-        route(POST, ofTemplate + ":discard", writes, template::discard),
-        route(POST, ofTemplate + ":take-over", writes, template::takeOver),
-        route(POST, ofTemplate + "/terminal:ticket", Gate.TERMINAL, template::terminalTicket),
-        route(POST, THREAD + "/participants", writes, endpoints::addParticipant),
-        route(DELETE, THREAD + "/participants/{id}", writes, endpoints::removeParticipant),
-        route(POST, THREAD + "/agents", writes, endpoints::addAgent),
-        route(DELETE, THREAD + "/agents/{id}", writes, endpoints::removeAgent),
-        route(PUT, THREAD + "/direct", writes, endpoints::setDirect),
-        route(PUT, THREAD + "/task", writes, taskEndpoints::put),
-        route(DELETE, THREAD + "/task", writes, taskEndpoints::remove),
-        route(POST, THREAD + "/task:claim", writes, taskEndpoints::claim),
-        route(POST, THREAD + "/task:renew", writes, taskEndpoints::renew),
-        route(POST, THREAD + "/task:release", writes, taskEndpoints::release),
-        route(POST, THREAD + ":read", membership, endpoints::readThread),
-        route(POST, THREAD + ":interrupt", writes, endpoints::interrupt),
-        route(GET, THREAD, membership, endpoints::thread),
-        route(GET, THREAD + "/messages", membership, endpoints::messages),
-        route(POST, THREAD + "/messages", writes, endpoints::postMessage),
-        route(POST, THREAD + "/messages/{message}:answer", writes, endpoints::answerAsk),
-        route(GET, THREAD + "/steps/{message}", membership, endpoints::steps),
-        route(GET, THREAD + "/computer", membership, computerEndpoints::computer),
-        route(POST, THREAD + "/computer:start", writes, computerEndpoints::startComputer),
-        route(POST, THREAD + "/computer:stop", writes, computerEndpoints::stopComputer),
-        route(GET, THREAD + "/computer/holdings", writes, computerEndpoints::holdings),
-        route(POST, THREAD + "/computer:delete", writes, computerEndpoints::deleteComputer),
-        route(POST, THREAD + "/terminal:ticket", Gate.TERMINAL, computerEndpoints::terminalTicket),
-        route(POST, THREAD + "/files:ticket", Gate.TERMINAL, computerEndpoints::filesTicket),
-        route(GET, INBOX, membership, inboxEndpoints::page),
-        route(POST, INBOX + "/{item}:snooze", writes, inboxEndpoints::snooze),
-        route(POST, INBOX + "/{item}:done", writes, inboxEndpoints::done));
-  }
-
-  private static Route<MessagingEndpoints.Endpoint> route(
-      String method, String pattern, Gate gate, MessagingEndpoints.Endpoint handler) {
-    return new Route<>(method, pattern, gate, handler);
   }
 }
