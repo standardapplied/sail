@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.engine.BusyBoxes;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.ProjectScope;
 import ai.singlr.sail.identity.Role;
@@ -30,6 +31,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
@@ -581,6 +583,73 @@ class ComputerEndsTest {
     assertEquals(
         ComputerStore.State.RUNNING,
         bench.stores.threads().thread(bench.samId, thread).value().computer().state());
+  }
+
+  /**
+   * A look never outwaits its client: with the thread's lock held (a make, say), it is answered
+   * busy once it waited its bound, before the lock is let go; with the workspace's lock held (a
+   * stop or delete on the box), busy too, in the same words.
+   */
+  @Test
+  void aLookWithItsLockHeldIsAnsweredBusyAndWaitsNoLonger() throws Exception {
+    var thread = stoppedThread("th-e15");
+    var starts =
+        new ComputerStarts(
+            bench.stores.computers(),
+            bench.computers,
+            bench.computers.machines().people(),
+            ComputerRules.RUNNING_CAP,
+            bench.executor,
+            bench.turns::wake);
+    var ends =
+        new ComputerEnds(
+            bench.stores.computers(),
+            bench.computers,
+            starts,
+            (owner, project, workspace, threadId) -> true,
+            bench.executor);
+    var held = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    var holder =
+        Thread.ofVirtual()
+            .start(
+                () ->
+                    starts.exclusive(
+                        thread,
+                        () -> {
+                          held.countDown();
+                          try {
+                            release.await();
+                          } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                          }
+                        }));
+    held.await();
+
+    var busy =
+        assertThrows(
+            MessagingConflictException.class,
+            () -> Actor.call(sam(), () -> ends.holdings(bench.samId, thread)));
+
+    assertEquals("This thread's computer is busy: look again in a moment.", busy.getMessage());
+    assertEquals(1, release.getCount(), "answered while the lock was still held");
+    release.countDown();
+    holder.join();
+    assertEquals(List.of(), bench.computers.looked);
+
+    Thread.currentThread().interrupt();
+    var interrupted =
+        assertThrows(MessagingConflictException.class, () -> starts.underLock(thread, () -> 1));
+    assertTrue(Thread.interrupted(), "an interrupted wait keeps its interrupt");
+    assertEquals(busy.getMessage(), interrupted.getMessage());
+
+    bench.computers.lookFailure = BusyBoxes.creating();
+    assertRefused(
+        409,
+        "conflict",
+        "This thread's computer is busy: look again in a moment.",
+        holdings(thread, "sam"));
+    bench.computers.lookFailure = null;
   }
 
   /** A server with no turns stops, looks at and deletes nothing, after the thread's own gates. */

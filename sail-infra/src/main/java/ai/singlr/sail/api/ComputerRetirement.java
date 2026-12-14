@@ -136,6 +136,7 @@ final class ComputerRetirement implements ComputerMaker.Ends {
       workspaces.whileLookedAt(
           place.project(),
           place.workspace(),
+          ComputerRules.REQUEST_WAIT,
           found -> requireStopped(place, found, whose),
           running -> seen.set(look(running, underHome)));
     } catch (Workspaces.Absent absent) {

@@ -14,6 +14,7 @@ import ai.singlr.sail.engine.Workspaces;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.pty.PtyAdmission;
 import ai.singlr.sail.store.ComputerStore;
+import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.Positioned;
@@ -23,6 +24,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -40,6 +42,9 @@ import java.util.function.Supplier;
 final class ComputerStarts {
 
   static final String NOT_OWNER = "Only this thread's owner starts its computer.";
+
+  /** A request that found the thread's computer held by a make, a stop or the lifecycle's pass. */
+  static final String BUSY = "This thread's computer is busy: look again in a moment.";
 
   /** How many locks threads' computers share, a thread's by its id's hash: a bounded set. */
   private static final int LOCKS = 256;
@@ -186,10 +191,21 @@ final class ComputerStarts {
     }
   }
 
-  /** As {@link #exclusive}, answering what {@code work} answers. */
+  /**
+   * As {@link #exclusive}, answering what {@code work} answers, for a request: the lock is waited
+   * for {@link ComputerRules#REQUEST_WAIT} at most (a make may hold it for minutes), and refused as
+   * busy after, so no request outwaits its client.
+   */
   <T> T underLock(String threadId, Supplier<T> work) {
     var lock = lock(threadId);
-    lock.lock();
+    try {
+      if (!lock.tryLock(ComputerRules.REQUEST_WAIT.toMillis(), TimeUnit.MILLISECONDS)) {
+        throw new MessagingConflictException(BUSY);
+      }
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new MessagingConflictException(BUSY);
+    }
     try {
       return work.get();
     } finally {

@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.engine.Workspaces;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.MessagingConflictException;
@@ -205,6 +206,8 @@ final class ComputerEnds {
                 throw new ApiException(ErrorCode.CONFLICT, ThreadComputers.GONE);
               } catch (ComputerMaker.Running running) {
                 throw new ApiException(ErrorCode.CONFLICT, STOP_FIRST);
+              } catch (Workspaces.Busy busy) {
+                throw new ApiException(ErrorCode.CONFLICT, ComputerStarts.BUSY);
               }
             });
     return new Looked(now, asked.shared(), holdings);

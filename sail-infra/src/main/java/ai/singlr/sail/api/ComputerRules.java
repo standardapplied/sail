@@ -49,6 +49,12 @@ final class ComputerRules {
   /** Rule 13: how many computers of their own a person has starting or running at most. */
   static final int RUNNING_CAP = 4;
 
+  /**
+   * How long a request waits for a thread's computer's lock, or its workspace's, before it is
+   * answered busy: well inside a client's own wait for an answer.
+   */
+  static final Duration REQUEST_WAIT = Duration.ofSeconds(5);
+
   /** How often the lifecycle's pass runs. */
   static final Duration PASS = Duration.ofSeconds(60);
 

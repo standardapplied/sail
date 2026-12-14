@@ -51,6 +51,9 @@ final class FakeComputers implements ComputerMaker, ComputerMaker.Ends {
   final List<Place> looked = new ArrayList<>();
   final List<Place> deleted = new ArrayList<>();
 
+  /** What a look throws, while set: the workspace's lock held, say. */
+  volatile Exception lookFailure;
+
   /** Runs as a look or a delete is asked, before it answers: what a test does meanwhile. */
   volatile Runnable onAsked = () -> {};
 
@@ -143,6 +146,9 @@ final class FakeComputers implements ComputerMaker, ComputerMaker.Ends {
   @Override
   public synchronized Holdings holdings(Place place, Whose whose) throws Exception {
     onAsked.run();
+    if (lookFailure != null) {
+      throw lookFailure;
+    }
     requireStopped(place, whose);
     looked.add(place);
     return holdings.getOrDefault(place, new Holdings(List.of(), Optional.empty()));
