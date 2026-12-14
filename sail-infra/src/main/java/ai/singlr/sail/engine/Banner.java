@@ -581,23 +581,18 @@ public final class Banner {
     }
   }
 
+  /**
+   * A project as {@code sail project list} shows it: its name, its channel, its template's current
+   * version and its workspaces, each in words ({@code -} for none).
+   */
+  public record ProjectLine(String name, String channel, String template, String workspaces) {}
+
   /** Prints a bordered project list table. */
-  public static void printProjectTable(
-      List<ContainerManager.ContainerInfo> containers, PrintStream out, Ansi ansi) {
-    var table = new TableFormatter(" Projects ", List.of("NAME", "STATUS", "IP", "CPU", "MEM"));
-    for (var c : containers) {
-      var status =
-          switch (c.state()) {
-            case ContainerState.Running ignored -> "Running";
-            case ContainerState.Stopped ignored -> "Stopped";
-            case ContainerState.Frozen ignored -> "Frozen";
-            case ContainerState.NotCreated ignored -> "Not provisioned";
-            case ContainerState.Error ignored -> "Error";
-          };
-      var ip = c.state() instanceof ContainerState.Running r && r.ipv4() != null ? r.ipv4() : "-";
-      var cpu = c.limits() != null && c.limits().cpu() != null ? c.limits().cpu() : "-";
-      var mem = c.limits() != null && c.limits().memory() != null ? c.limits().memory() : "-";
-      table.addRow(c.name(), status, ip, cpu, mem);
+  public static void printProjectTable(List<ProjectLine> projects, PrintStream out, Ansi ansi) {
+    var table =
+        new TableFormatter(" Projects ", List.of("NAME", "CHANNEL", "TEMPLATE", "WORKSPACES"));
+    for (var project : projects) {
+      table.addRow(project.name(), project.channel(), project.template(), project.workspaces());
     }
     table.render(out, ansi);
   }

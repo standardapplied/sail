@@ -140,7 +140,10 @@ public final class MigrateCommand implements Runnable {
       throw new IllegalStateException("Could not prepare " + dbPath.getParent(), e);
     }
     try (var db = Sqlite.open(dbPath)) {
-      BoxDatabase.prepare(db);
+      BoxDatabase.prepare(db)
+          .ifPresent(
+              copy ->
+                  (jsonOutput ? System.err : System.out).println(Ansi.AUTO.string(copied(copy))));
       if (!jsonOutput) {
         System.out.println(
             Ansi.AUTO.string(
@@ -156,6 +159,16 @@ public final class MigrateCommand implements Runnable {
       }
       host.accept(db, jsonOutput);
     }
+  }
+
+  /**
+   * The line that names the copy of the database taken before its schema moved ({@link
+   * BoxDatabase#prepare}): the way back to the release before.
+   */
+  static String copied(Path copy) {
+    return "  @|green ✓|@ Copied the database to "
+        + copy
+        + " before moving its schema: restored with the release before, it is the way back.";
   }
 
   private static void convergeHost(Sqlite db, boolean jsonOutput, OperatorCommand operator) {

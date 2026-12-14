@@ -1,0 +1,395 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.store;
+
+import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.common.Strings;
+import java.time.InstantSource;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * What the switch to channels has done (V8, rules 6 to 13), recorded beside what it wrote, so the
+ * server's pass that makes it is idempotent: each project becomes a channel once ({@code
+ * switched_projects}), each workspace its owner's private thread once ({@code
+ * switched_workspaces}), and once the pass found nothing left to do it is settled ({@code
+ * switch_settled}). Each step is one {@code BEGIN IMMEDIATE} transaction that writes the channel or
+ * the thread, its events and its record together, so a restart between two steps, or a second pass,
+ * never makes a second channel or thread. Nothing here reads Incus or deletes anything.
+ */
+public final class SwitchStore {
+
+  /**
+   * Migration 1021: where the switch records what it did. A record names a channel or a thread by
+   * id with no reference to it, so a channel or thread deleted later is never made again.
+   */
+  public static final List<String> MIGRATION =
+      List.of(
+          """
+          CREATE TABLE switched_projects (
+              project TEXT PRIMARY KEY,
+              channel_id TEXT NOT NULL,
+              at INTEGER NOT NULL
+          ) WITHOUT ROWID""",
+          """
+          CREATE TABLE switched_workspaces (
+              project TEXT NOT NULL,
+              workspace TEXT NOT NULL,
+              owner_id TEXT NOT NULL,
+              thread_id TEXT NOT NULL,
+              at INTEGER NOT NULL,
+              PRIMARY KEY (project, workspace)
+          ) WITHOUT ROWID""",
+          """
+          CREATE TABLE switch_settled (
+              id INTEGER PRIMARY KEY CHECK (id = 1),
+              at INTEGER NOT NULL
+          )""");
+
+  /** How a project came to be a channel, or why it is not one yet. */
+  public enum Way {
+    /** It was a channel's Environment before the switch: the channel it has. */
+    HELD,
+    /** A channel of its name was left unlinked by migration 1019, and is linked now (rule 6). */
+    LINKED,
+    /** A channel was made for it. */
+    MADE,
+    /** The switch made it a channel before: nothing was written. */
+    SWITCHED,
+    /** Every name it was offered is another channel's: nothing was written. */
+    NO_NAME,
+    /** The person it was to be made by is not active now: nothing was written. */
+    NO_CREATOR
+  }
+
+  /**
+   * Project {@code project} as a channel: {@code channelId} named {@code name} (both null unless
+   * the project is one), how ({@code way}), how many people joined it now ({@code joined}) and how
+   * many could not, the channel full ({@code unjoined}).
+   */
+  public record Channeled(
+      String project, Way way, String channelId, String name, int joined, int unjoined) {
+
+    /** Whether the project is a channel now. */
+    public boolean channel() {
+      return channelId != null;
+    }
+  }
+
+  /**
+   * Workspace {@code workspace} of {@code project}, {@code ownerId}'s, to become its owner's
+   * private thread titled {@code title}, whose first message is Sail's {@code note}, its computer
+   * the workspace in {@code state}, as Incus said it.
+   */
+  public record Conversion(
+      String project,
+      String workspace,
+      String ownerId,
+      String title,
+      String note,
+      ComputerStore.State state) {
+
+    public Conversion {
+      Strings.requireNonBlank(project, "Project");
+      Strings.requireNonBlank(workspace, "Workspace");
+      MessagingLimits.requirePersonId(ownerId, "Owner id");
+      Strings.requireNonBlank(note, "Note");
+      Objects.requireNonNull(state, "state");
+    }
+  }
+
+  /** What a conversion did. */
+  public enum Outcome {
+    /** The thread was made ({@code threadId}). */
+    MADE,
+    /** The switch made its thread before ({@code threadId}): nothing was written. */
+    SWITCHED,
+    /** Its project is not a channel yet: nothing was written. */
+    NO_CHANNEL,
+    /** Its owner is not an active member of its project's channel: nothing was written. */
+    NOT_A_MEMBER
+  }
+
+  /** What a conversion did, and the thread it made or made before (null otherwise). */
+  public record Converted(Outcome outcome, String threadId) {}
+
+  /** A workspace the switch made a thread of. */
+  public record Switched(String project, String workspace) {}
+
+  /**
+   * The channel {@code channelId} the switch made a project, named {@code name}: null once that
+   * channel is gone.
+   */
+  public record Recorded(String channelId, String name) {}
+
+  private record Named(String id, String name) {}
+
+  private record Namesake(String id, String project) {}
+
+  private static final String RECORDED_CHANNEL_SQL =
+      """
+      SELECT s.channel_id, c.name FROM switched_projects s
+      LEFT JOIN channels c ON c.id = s.channel_id
+      WHERE s.project = ?1""";
+
+  private static final String LINKED_SQL =
+      """
+      SELECT c.id, c.name FROM channel_environments e
+      JOIN channels c ON c.id = e.channel_id
+      WHERE e.project = ?1""";
+
+  private static final String NAMESAKE_SQL =
+      """
+      SELECT c.id, e.project FROM channels c
+      LEFT JOIN channel_environments e ON e.channel_id = c.id
+      WHERE c.name = ?1""";
+
+  private static final String LINK_SQL =
+      "INSERT INTO channel_environments (channel_id, project) VALUES (?1, ?2)";
+
+  private static final String MEMBER_SQL =
+      """
+      SELECT 1 FROM channel_members m JOIN fdes f ON f.id = m.member_id
+      WHERE m.channel_id = ?1 AND m.member_id = ?2 AND m.left_at IS NULL
+        AND f.status = 'active'""";
+
+  private static final String COMPUTER_SQL =
+      """
+      INSERT INTO thread_computers (thread_id, project, workspace, state, shared, since)
+      VALUES (?1, ?2, ?3, ?4, 1, ?5)""";
+
+  private final Sqlite db;
+  private final ChannelStore channels;
+  private final ThreadStore threads;
+  private final InstantSource clock;
+
+  public SwitchStore(Sqlite db, StreamLog streamLog, InstantSource clock) {
+    this.db = Objects.requireNonNull(db, "db");
+    this.channels = new ChannelStore(db, Objects.requireNonNull(streamLog, "streamLog"));
+    this.threads = new ThreadStore(db, streamLog);
+    this.clock = Objects.requireNonNull(clock, "clock");
+  }
+
+  /** Whether the switch is done: a pass found nothing left to do twice in a row. */
+  public boolean settled() {
+    return db.read(
+        () -> db.queryOne("SELECT 1 FROM switch_settled", row -> row.integer(0)).isPresent());
+  }
+
+  /** Records the switch done; done again, it changes nothing. */
+  public void settle() {
+    db.transaction(
+        () ->
+            db.execute(
+                "INSERT INTO switch_settled (id, at) VALUES (1, ?1) ON CONFLICT (id) DO NOTHING",
+                clock.instant()));
+  }
+
+  /** The projects the switch made channels of, each with its channel. */
+  public Map<String, Recorded> switchedProjects() {
+    return db.read(
+        () ->
+            db
+                .query(
+                    "SELECT s.project, s.channel_id, c.name FROM switched_projects s"
+                        + " LEFT JOIN channels c ON c.id = s.channel_id",
+                    row -> Map.entry(row.text(0), new Recorded(row.text(1), row.text(2))))
+                .stream()
+                .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue)));
+  }
+
+  /** The workspaces the switch made threads of. */
+  public Set<Switched> switchedWorkspaces() {
+    return db.read(
+        () ->
+            db
+                .query(
+                    "SELECT project, workspace FROM switched_workspaces",
+                    row -> new Switched(row.text(0), row.text(1)))
+                .stream()
+                .collect(Collectors.toUnmodifiableSet()));
+  }
+
+  /**
+   * Makes project {@code project} a channel, in one transaction (rule 6): the channel whose
+   * Environment it is already; else a channel of its own name that migration 1019 left unlinked
+   * ({@code names}' first, when it is the project's name), linked now; else a new one, named the
+   * first of {@code names} no channel holds, made by {@code creatorId} (rule 8). Every one of
+   * {@code memberIds} who is active then and not a member already joins it (rule 7), as far as the
+   * channel holds members. Recorded with it, so done again it writes nothing.
+   */
+  public Channeled channel(
+      String project, List<String> names, String creatorId, List<String> memberIds) {
+    Strings.requireNonBlank(project, "Project");
+    if (names.isEmpty()) {
+      throw new IllegalArgumentException("A channel needs a name.");
+    }
+    return db.transaction(
+        () -> {
+          var recorded =
+              db.queryOne(
+                  RECORDED_CHANNEL_SQL, row -> new Named(row.text(0), row.text(1)), project);
+          if (recorded.isPresent()) {
+            return new Channeled(
+                project, Way.SWITCHED, recorded.get().id(), recorded.get().name(), 0, 0);
+          }
+          var held =
+              db.queryOne(LINKED_SQL, row -> new Named(row.text(0), row.text(1)), project)
+                  .map(named -> new Channeled(project, Way.HELD, named.id(), named.name(), 0, 0))
+                  .orElseGet(() -> found(project, names, creatorId));
+          if (!held.channel()) {
+            return held;
+          }
+          var joined = 0;
+          var unjoined = 0;
+          var now = clock.instant();
+          for (var memberId : memberIds) {
+            var person = activePerson(memberId);
+            if (person.isEmpty()) {
+              continue;
+            }
+            try {
+              if (channels.admit(held.channelId(), held.name(), person.get(), now).created()) {
+                joined++;
+              }
+            } catch (IllegalArgumentException full) {
+              unjoined++;
+            }
+          }
+          db.execute(
+              "INSERT INTO switched_projects (project, channel_id, at) VALUES (?1, ?2, ?3)",
+              project,
+              held.channelId(),
+              now);
+          return new Channeled(
+              project, held.way(), held.channelId(), held.name(), joined, unjoined);
+        });
+  }
+
+  /** Person {@code personId} as the roster names them, while they are active; empty otherwise. */
+  private Optional<ChannelStore.Person> activePerson(String personId) {
+    return db.queryOne(ChannelStore.ACTIVE_PERSON_SQL, ChannelStore::mapPerson, personId);
+  }
+
+  /** The channel {@code project} links to or is made as, in the caller's transaction. */
+  private Channeled found(String project, List<String> names, String creatorId) {
+    for (var name : names) {
+      var namesake = db.queryOne(NAMESAKE_SQL, row -> new Namesake(row.text(0), row.text(1)), name);
+      if (namesake.isEmpty()) {
+        var creator = activePerson(creatorId);
+        if (creator.isEmpty()) {
+          return new Channeled(project, Way.NO_CREATOR, null, null, 0, 0);
+        }
+        var made =
+            channels.open(
+                creator.get(),
+                Ids.named("switch:" + project).toString(),
+                MessagingLimits.requireChannelName(name),
+                clock.instant());
+        db.execute(LINK_SQL, made.id(), project);
+        return new Channeled(project, Way.MADE, made.id(), name, 0, 0);
+      }
+      if (name.equals(project) && namesake.get().project() == null) {
+        db.execute(LINK_SQL, namesake.get().id(), project);
+        return new Channeled(project, Way.LINKED, namesake.get().id(), name, 0, 0);
+      }
+    }
+    return new Channeled(project, Way.NO_NAME, null, null, 0, 0);
+  }
+
+  /**
+   * Why {@code conversion} would write nothing now: made before, its project no channel the switch
+   * made, or its owner no active member of that channel; empty when it would make the thread.
+   */
+  public Optional<Outcome> refusal(Conversion conversion) {
+    Objects.requireNonNull(conversion, "conversion");
+    return db.read(() -> checked(conversion).refused().map(Converted::outcome));
+  }
+
+  /**
+   * Makes {@code conversion}'s workspace its owner's private thread in its project's channel, in
+   * one transaction (rules 9 to 12): restricted, its owner the only participant, Sail's note its
+   * first message, and the workspace its computer, shared ({@code shared = 1}: never stopped or
+   * deleted by the lifecycle, counted in no cap). Recorded with it, so done again it writes
+   * nothing. Refused, writing nothing, as {@link #refusal} says.
+   */
+  public Converted convert(Conversion conversion) {
+    Objects.requireNonNull(conversion, "conversion");
+    return db.transaction(
+        () -> {
+          var checked = checked(conversion);
+          if (checked.refused().isPresent()) {
+            return checked.refused().get();
+          }
+          var now = clock.instant();
+          var thread =
+              threads.openPrivate(
+                  conversion.ownerId(),
+                  checked.channelId(),
+                  conversion.title(),
+                  conversion.note(),
+                  new ThreadStore.Computer(
+                      conversion.project(),
+                      conversion.workspace(),
+                      conversion.state(),
+                      null,
+                      now,
+                      true,
+                      null),
+                  now);
+          db.execute(
+              COMPUTER_SQL,
+              thread.id(),
+              conversion.project(),
+              conversion.workspace(),
+              conversion.state().wire(),
+              now);
+          db.execute(
+              "INSERT INTO switched_workspaces (project, workspace, owner_id, thread_id, at)"
+                  + " VALUES (?1, ?2, ?3, ?4, ?5)",
+              conversion.project(),
+              conversion.workspace(),
+              conversion.ownerId(),
+              thread.id(),
+              now);
+          return new Converted(Outcome.MADE, thread.id());
+        });
+  }
+
+  /** Why a conversion writes nothing, if it does not; else the channel its thread is made in. */
+  private record Checked(Optional<Converted> refused, String channelId) {}
+
+  private Checked checked(Conversion conversion) {
+    var recorded =
+        db.queryOne(
+            "SELECT thread_id FROM switched_workspaces WHERE project = ?1 AND workspace = ?2",
+            row -> row.text(0),
+            conversion.project(),
+            conversion.workspace());
+    if (recorded.isPresent()) {
+      return new Checked(Optional.of(new Converted(Outcome.SWITCHED, recorded.get())), null);
+    }
+    var channel =
+        db.queryOne(
+            "SELECT e.channel_id FROM switched_projects s"
+                + " JOIN channel_environments e ON e.project = s.project"
+                + " WHERE s.project = ?1",
+            row -> row.text(0),
+            conversion.project());
+    if (channel.isEmpty()) {
+      return new Checked(Optional.of(new Converted(Outcome.NO_CHANNEL, null)), null);
+    }
+    if (db.queryOne(MEMBER_SQL, row -> row.integer(0), channel.get(), conversion.ownerId())
+        .isEmpty()) {
+      return new Checked(Optional.of(new Converted(Outcome.NOT_A_MEMBER, null)), null);
+    }
+    return new Checked(Optional.empty(), channel.get());
+  }
+}

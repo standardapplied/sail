@@ -11,17 +11,20 @@ import ai.singlr.sail.api.OperationsFactory;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.Banner;
 import ai.singlr.sail.engine.BoxInstances;
-import ai.singlr.sail.engine.ContainerManager.ContainerInfo;
 import ai.singlr.sail.engine.ContainerState;
 import ai.singlr.sail.engine.OperatorCommand;
+import ai.singlr.sail.engine.SailPaths;
+import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.ShellExecutor;
+import ai.singlr.sail.engine.WorkspaceTemplate;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.ProjectStore;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Supplier;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Help.Ansi;
@@ -29,103 +32,165 @@ import picocli.CommandLine.Option;
 
 @Command(
     name = "list",
-    description = "List all projects in the catalog and their local container status.",
+    description =
+        "List the projects in the catalog: each one's channel, its template's version and its"
+            + " workspaces.",
     mixinStandardHelpOptions = true)
 public final class ProjectListCommand implements Runnable {
 
   @Option(names = "--json", description = "Output in JSON format.")
   private boolean json;
 
+  /** The catalog's projects and the name of each one's channel, by project. */
+  record Catalog(List<String> projects, Map<String, String> channels) {
+    static final Catalog NONE = new Catalog(List.of(), Map.of());
+  }
+
+  /** A project's workspaces on this box: how many, and how many of them run. */
+  record Workspaces(int all, int running) {}
+
+  /**
+   * What Incus holds of the projects: each one's current template version and its workspaces, by
+   * project.
+   */
+  record Box(Map<String, String> templates, Map<String, Workspaces> workspaces) {}
+
+  /**
+   * A project as listed: its channel (null for none), its template's current version (null for
+   * none) and its workspaces, null when Incus did not answer.
+   */
+  record Listed(String name, String channel, String template, Workspaces workspaces) {}
+
   @Override
   public void run() {
     CliCommand.run(this::execute);
   }
 
-  private void execute() throws Exception {
+  private void execute() {
     var operator = OperatorCommand.here();
-    var containers =
-        new BoxInstances(new ShellExecutor(false))
-            .plain().stream().map(BoxInstances.Instance::info).toList();
-    var projects = merge(containers, catalogNames(() -> OperationsFactory.open(operator::warn)));
-
+    var box = box(new ShellExecutor(false));
+    var projects = listed(catalog(() -> OperationsFactory.open(operator::warn)), box);
+    if (box.isEmpty()) {
+      System.err.println(
+          "  Incus did not answer, so no template or workspace is shown: "
+              + operator.sail("host status")
+              + " says why.");
+    }
     if (json) {
       System.out.println(renderJson(projects));
       return;
     }
-
     Banner.printBranding(System.out, Ansi.AUTO);
-
     if (projects.isEmpty()) {
       System.out.println();
       System.out.println(
           Ansi.AUTO.string(
-              "  @|faint No projects found.|@ Create one with: @|bold "
-                  + operator.sail("project apply")
-                  + "|@, or pull a team project with: @|bold "
-                  + operator.sail("sync")
-                  + "|@"));
+              "  @|faint No projects found.|@ New Channel in the app creates one, as does: @|bold "
+                  + operator.sail("project create")
+                  + " <project>|@"));
       System.out.println();
       return;
     }
-
-    Banner.printProjectTable(projects, System.out, Ansi.AUTO);
+    Banner.printProjectTable(
+        projects.stream()
+            .map(
+                project ->
+                    new Banner.ProjectLine(
+                        project.name(),
+                        orDash(project.channel()),
+                        orDash(project.template()),
+                        project.workspaces() == null ? "-" : shown(project.workspaces())))
+            .toList(),
+        System.out,
+        Ansi.AUTO);
   }
 
   /**
-   * The project roster whoever reads sees: every catalogued project plus any container without a
-   * catalog entry, keyed by name so a project that is both catalogued and provisioned shows its
-   * live container state rather than a placeholder, and none outside the reader's scope.
-   * Catalogued-but-unprovisioned projects (e.g. just synced from main) surface as {@link
-   * ContainerState.NotCreated} so they can be found and provisioned.
+   * The catalog's projects whoever reads sees, by name, each with its channel and, when Incus
+   * answered ({@code box}), its template's version and its workspaces.
    */
-  static List<ContainerInfo> merge(List<ContainerInfo> containers, List<String> catalogNames) {
-    var byName = new LinkedHashMap<String, ContainerInfo>();
-    for (var name : catalogNames) {
-      byName.put(name, new ContainerInfo(name, new ContainerState.NotCreated(), null));
+  static List<Listed> listed(Catalog catalog, Optional<Box> box) {
+    var all = new ArrayList<Listed>();
+    for (var name : catalog.projects().stream().sorted().toList()) {
+      all.add(
+          new Listed(
+              name,
+              catalog.channels().get(name),
+              box.map(found -> found.templates().get(name)).orElse(null),
+              box.map(found -> found.workspaces().getOrDefault(name, new Workspaces(0, 0)))
+                  .orElse(null)));
     }
-    for (var container : containers) {
-      byName.put(container.name(), container);
-    }
-    return ReadFilter.readable(
-        Actor.reader(),
-        byName.values().stream().sorted(Comparator.comparing(ContainerInfo::name)).toList(),
-        ContainerInfo::name);
+    return ReadFilter.readable(Actor.reader(), all, Listed::name);
   }
 
   /**
-   * The names of the projects the catalog {@code open} opens holds, or none when it cannot be read:
-   * a box before {@code sail init} has no catalog yet, and lists its containers alone.
+   * The projects the catalog {@code open} opens holds and their channels, or none when it cannot be
+   * read: a box before {@code sail init} has no catalog yet.
    */
-  static List<String> catalogNames(Supplier<HostOperations> open) {
+  static Catalog catalog(Supplier<HostOperations> open) {
     try (var operations = open.get()) {
-      return operations.catalog().projects().stream().map(ProjectStore.ProjectRow::name).toList();
+      return new Catalog(
+          operations.catalog().projects().stream().map(ProjectStore.ProjectRow::name).toList(),
+          operations.catalog().channels());
     } catch (RuntimeException unreadable) {
-      return List.of();
+      return Catalog.NONE;
     }
   }
 
-  /** Renders the project roster as JSON — pure, so the shape is unit-tested. */
-  static String renderJson(List<ContainerInfo> projects) {
+  /**
+   * What {@code shell}'s Incus holds of the projects: their templates' current versions and their
+   * workspaces, each counted once from one list; empty when Incus does not answer.
+   */
+  static Optional<Box> box(ShellExec shell) {
+    try {
+      var templates = new HashMap<String, String>();
+      new WorkspaceTemplate(shell, shell, SailPaths.locksDir())
+          .peekAll()
+          .forEach((project, template) -> templates.put(project, template.version()));
+      var workspaces = new HashMap<String, Workspaces>();
+      for (var instance : new BoxInstances(shell).all()) {
+        if (instance.kind() instanceof BoxInstances.Workspace workspace) {
+          var running = instance.state() instanceof ContainerState.Running ? 1 : 0;
+          workspaces.merge(
+              workspace.project(),
+              new Workspaces(1, running),
+              (held, one) -> new Workspaces(held.all() + 1, held.running() + one.running()));
+        }
+      }
+      return Optional.of(new Box(Map.copyOf(templates), Map.copyOf(workspaces)));
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      return Optional.empty();
+    } catch (Exception unread) {
+      return Optional.empty();
+    }
+  }
+
+  /** The projects as JSON: pure, so its shape is unit-tested. */
+  static String renderJson(List<Listed> projects) {
     var list = new ArrayList<Map<String, Object>>();
-    for (var c : projects) {
+    for (var project : projects) {
       var map = new LinkedHashMap<String, Object>();
-      map.put("name", c.name());
-      map.put("status", statusOf(c.state()));
-      if (c.state() instanceof ContainerState.Running r && r.ipv4() != null) {
-        map.put("ip", r.ipv4());
+      map.put("name", project.name());
+      map.put("channel", project.channel());
+      if (project.workspaces() != null) {
+        map.put("template", project.template());
+        map.put("workspaces", project.workspaces().all());
+        map.put("running", project.workspaces().running());
       }
       list.add(map);
     }
     return YamlUtil.dumpJson(list);
   }
 
-  private static String statusOf(ContainerState state) {
-    return switch (state) {
-      case ContainerState.Running ignored -> "running";
-      case ContainerState.Stopped ignored -> "stopped";
-      case ContainerState.Frozen ignored -> "frozen";
-      case ContainerState.NotCreated ignored -> "not_provisioned";
-      case ContainerState.Error ignored -> "error";
-    };
+  /** "2 (1 running)", or "0". */
+  static String shown(Workspaces workspaces) {
+    return workspaces.all() == 0
+        ? "0"
+        : workspaces.all() + " (" + workspaces.running() + " running)";
+  }
+
+  private static String orDash(String value) {
+    return value == null ? "-" : value;
   }
 }

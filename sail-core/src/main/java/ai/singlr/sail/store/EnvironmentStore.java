@@ -591,6 +591,23 @@ public final class EnvironmentStore {
                 .map(row -> new Seen(null, null, project, row).definition()));
   }
 
+  /**
+   * The name of the channel each project is the Environment of, by project, as {@code db} holds
+   * them: what {@code sail project list} shows beside each project.
+   */
+  public static Map<String, String> channelNames(Sqlite db) {
+    return db.read(
+        () -> {
+          var named = new LinkedHashMap<String, String>();
+          db.query(
+                  "SELECT e.project, c.name FROM channel_environments e"
+                      + " JOIN channels c ON c.id = e.channel_id ORDER BY e.project",
+                  row -> Map.entry(row.text(0), row.text(1)))
+              .forEach(entry -> named.put(entry.getKey(), entry.getValue()));
+          return Map.copyOf(named);
+        });
+  }
+
   /** The channel whose Environment project {@code project} is, if any. */
   public Optional<String> channelOf(String project) {
     return db.read(

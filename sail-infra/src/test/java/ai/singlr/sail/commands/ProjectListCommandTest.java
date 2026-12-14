@@ -6,120 +6,177 @@
 package ai.singlr.sail.commands;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 import ai.singlr.sail.api.OperationsFactory;
 import ai.singlr.sail.api.SessionYield;
 import ai.singlr.sail.api.SyncScheduler;
-import ai.singlr.sail.engine.ContainerManager.ContainerInfo;
-import ai.singlr.sail.engine.ContainerManager.ResourceLimits;
-import ai.singlr.sail.engine.ContainerState;
+import ai.singlr.sail.api.TestWorkspaces;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.ProjectScope;
 import ai.singlr.sail.identity.Role;
+import ai.singlr.sail.store.ChannelStore;
+import ai.singlr.sail.store.EnvironmentStore;
+import ai.singlr.sail.store.FdeStore;
+import ai.singlr.sail.store.HeldProjects;
+import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
+import ai.singlr.sail.store.StreamLog;
+import java.io.IOException;
+import java.time.InstantSource;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
+/**
+ * {@code sail project list} (S20): each catalogued project with its channel, its template's current
+ * version and its workspaces, never a container's state; none of what Incus holds when it does not
+ * answer.
+ */
 class ProjectListCommandTest {
 
-  private static ContainerInfo running(String name) {
-    return new ContainerInfo(
-        name, new ContainerState.Running("10.0.0.5"), new ResourceLimits("4", "8GB"));
-  }
+  private static final ProjectListCommand.Box BOX =
+      new ProjectListCommand.Box(
+          Map.of("acme", "v4"), Map.of("acme", new ProjectListCommand.Workspaces(2, 1)));
 
+  /**
+   * Every catalogued project is listed by name with its channel, its template's version and its
+   * workspaces; one with none of them says so.
+   */
   @Test
-  void cataloguedButUnprovisionedProjectsSurfaceAsNotCreated() {
-    var merged = ProjectListCommand.merge(List.of(running("acme")), List.of("acme", "billing"));
-
-    assertEquals(List.of("acme", "billing"), merged.stream().map(ContainerInfo::name).toList());
-    var billing = merged.stream().filter(c -> c.name().equals("billing")).findFirst().orElseThrow();
-    assertInstanceOf(ContainerState.NotCreated.class, billing.state());
-  }
-
-  @Test
-  void aProvisionedContainerWinsOverItsCatalogPlaceholder() {
-    var merged = ProjectListCommand.merge(List.of(running("acme")), List.of("acme"));
-
-    assertEquals(1, merged.size());
-    assertInstanceOf(ContainerState.Running.class, merged.getFirst().state());
-  }
-
-  @Test
-  void aLocalContainerWithNoCatalogEntryStillShows() {
-    var merged = ProjectListCommand.merge(List.of(running("legacy")), List.of());
-
-    assertEquals(List.of("legacy"), merged.stream().map(ContainerInfo::name).toList());
-  }
-
-  @Test
-  void resultIsSortedByName() {
-    var merged =
-        ProjectListCommand.merge(List.of(running("zeta")), List.of("alpha", "zeta", "mid"));
+  void eachProjectIsListedWithItsChannelTemplateAndWorkspaces() {
+    var listed =
+        ProjectListCommand.listed(
+            new ProjectListCommand.Catalog(List.of("zeta", "acme"), Map.of("acme", "acme")),
+            Optional.of(BOX));
 
     assertEquals(
-        List.of("alpha", "mid", "zeta"), merged.stream().map(ContainerInfo::name).toList());
+        List.of(
+            new ProjectListCommand.Listed(
+                "acme", "acme", "v4", new ProjectListCommand.Workspaces(2, 1)),
+            new ProjectListCommand.Listed(
+                "zeta", null, null, new ProjectListCommand.Workspaces(0, 0))),
+        listed);
+    assertEquals(
+        "[{\"name\": \"acme\", \"channel\": \"acme\", \"template\": \"v4\", \"workspaces\": 2,"
+            + " \"running\": 1}, {\"name\": \"zeta\", \"channel\": null, \"template\": null,"
+            + " \"workspaces\": 0, \"running\": 0}]",
+        ProjectListCommand.renderJson(listed));
+    assertEquals("2 (1 running)", ProjectListCommand.shown(listed.getFirst().workspaces()));
+    assertEquals("0", ProjectListCommand.shown(listed.getLast().workspaces()));
   }
 
+  /** When Incus does not answer, a project is listed with its channel alone. */
   @Test
-  void aScopedOperatorListsOnlyItsProjectsCataloguedOrNot() {
+  void whatIncusHoldsIsLeftOutWhenItDoesNotAnswer() {
+    var listed =
+        ProjectListCommand.listed(
+            new ProjectListCommand.Catalog(List.of("acme"), Map.of("acme", "acme")),
+            Optional.empty());
+
+    assertEquals(List.of(new ProjectListCommand.Listed("acme", "acme", null, null)), listed);
+    assertEquals(
+        "[{\"name\": \"acme\", \"channel\": \"acme\"}]", ProjectListCommand.renderJson(listed));
+    assertEquals("[]", ProjectListCommand.renderJson(List.of()));
+  }
+
+  /** A scoped reader lists only the projects their scope admits. */
+  @Test
+  void aScopedOperatorListsOnlyItsProjects() {
     var scoped =
         new Actor("mady", Role.MEMBER, Actor.Lane.CLI).withScope(ProjectScope.of(List.of("acme")));
 
-    var merged =
+    var listed =
         Actor.call(
             scoped,
             () ->
-                ProjectListCommand.merge(
-                    List.of(running("acme"), running("legacy")), List.of("acme", "beta")));
+                ProjectListCommand.listed(
+                    new ProjectListCommand.Catalog(List.of("acme", "beta"), Map.of()),
+                    Optional.of(BOX)));
 
-    assertEquals(List.of("acme"), merged.stream().map(ContainerInfo::name).toList());
+    assertEquals(List.of("acme"), listed.stream().map(ProjectListCommand.Listed::name).toList());
   }
 
+  /**
+   * The catalog is the box's projects and each one's channel; a box whose catalog cannot be read
+   * lists none.
+   */
   @Test
-  void aBoxWithNoCatalogYetListsItsContainersAlone() {
+  void theCatalogIsTheProjectsAndTheirChannels() {
     try (var db = Sqlite.openMemory()) {
-      assertEquals(
-          List.of(),
-          ProjectListCommand.catalogNames(
+      new SchemaManager(db).migrate();
+      HeldProjects.hold(db, "acme");
+      HeldProjects.hold(db, "beta");
+      var ada = new FdeStore(db).add("ada", "Ada", "ada@example.dev", "admin");
+      var log = new StreamLog(db, StreamLog.Listener.NONE);
+      var channel = new ChannelStore(db, log).createChannel(ada.id(), "ch-1", "acme").value();
+      new EnvironmentStore(db, log, InstantSource.system()).link(channel.id(), "acme");
+
+      var catalog =
+          ProjectListCommand.catalog(
               () ->
                   OperationsFactory.create(
                       db,
                       new ScriptedShellExecutor(),
                       null,
                       SyncScheduler.disabled(),
-                      SessionYield.NONE)));
+                      SessionYield.NONE));
+
+      assertEquals(List.of("acme", "beta"), catalog.projects());
+      assertEquals(Map.of("acme", "acme"), catalog.channels());
     }
+    assertEquals(
+        ProjectListCommand.Catalog.NONE,
+        ProjectListCommand.catalog(
+            () -> {
+              throw new IllegalStateException("no catalog yet");
+            }));
   }
 
+  /**
+   * What Incus holds is read once: each template's current version, and each project's workspaces
+   * counted, the running ones apart; an Incus that does not answer holds nothing to show.
+   */
   @Test
-  void emptyEverywhereIsEmpty() {
-    assertEquals(List.of(), ProjectListCommand.merge(List.of(), List.of()));
-  }
-
-  @Test
-  void jsonRendersStatusAndIpPerProject() {
-    var notProvisioned = new ContainerInfo("billing", new ContainerState.NotCreated(), null);
-    var json = ProjectListCommand.renderJson(List.of(running("acme"), notProvisioned));
+  void theBoxIsEachTemplatesVersionAndEachProjectsWorkspaces() {
+    var shell =
+        new ScriptedShellExecutor()
+            .onOk("incus storage list --format json", TestWorkspaces.POOL)
+            .onOk("incus snapshot list acme--tmpl --format json", TestWorkspaces.V1)
+            .onOk(
+                "incus list --format json",
+                "["
+                    + TestWorkspaces.template("acme", "inputs")
+                    + ", "
+                    + workspace("acme", "one", "Running")
+                    + ", "
+                    + workspace("acme", "two", "Stopped")
+                    + ", "
+                    + workspace("beta", "three", "Stopped")
+                    + ", {\"name\": \"acme\", \"status\": \"Running\", \"config\": {}}]");
 
     assertEquals(
-        "[{\"name\": \"acme\", \"status\": \"running\", \"ip\": \"10.0.0.5\"}, "
-            + "{\"name\": \"billing\", \"status\": \"not_provisioned\"}]",
-        json);
-  }
-
-  @Test
-  void aFrozenContainerListsAsFrozen() {
-    var frozen = new ContainerInfo("acme", new ContainerState.Frozen(), null);
-
+        Optional.of(
+            new ProjectListCommand.Box(
+                Map.of("acme", "v1"),
+                Map.of(
+                    "acme",
+                    new ProjectListCommand.Workspaces(2, 1),
+                    "beta",
+                    new ProjectListCommand.Workspaces(1, 0)))),
+        ProjectListCommand.box(shell));
     assertEquals(
-        "[{\"name\": \"acme\", \"status\": \"frozen\"}]",
-        ProjectListCommand.renderJson(List.of(frozen)));
+        Optional.empty(),
+        ProjectListCommand.box(
+            new ScriptedShellExecutor().onThrow("incus", new IOException("no incus here"))));
   }
 
-  @Test
-  void jsonForNoProjectsIsAnEmptyArray() {
-    assertEquals("[]", ProjectListCommand.renderJson(List.of()));
+  private static String workspace(String project, String name, String status) {
+    return """
+        {"name": "%s-%s", "status": "%s", "type": "container",
+         "config": {"user.sail.project": "%s", "user.sail.workspace": "%s",
+                    "user.sail.ready": "1"}}"""
+        .formatted(project, name, status, project, name);
   }
 }

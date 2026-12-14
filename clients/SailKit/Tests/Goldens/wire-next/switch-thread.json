@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000042"
+  },
+  "response": {
+    "body": {
+      "activity": 12,
+      "channel_id": "00000000-0000-7000-8000-000000000041",
+      "computer": {
+        "kind": "workspace",
+        "since": "2026-11-27T09:00:00.000Z",
+        "state": "running"
+      },
+      "created_at": "2026-11-27T09:00:00.000Z",
+      "id": "00000000-0000-7000-8000-000000000042",
+      "last": {
+        "at": "2026-11-27T09:00:00.000Z",
+        "author": "sail",
+        "seq": 1,
+        "text": "Your workspace try from before channels. Its Terminal and Files are here."
+      },
+      "last_read_seq": 0,
+      "owner": "fde_00000000000000000000000000000001",
+      "participants": [
+        "fde_00000000000000000000000000000001"
+      ],
+      "schema_version": 1,
+      "title": "try",
+      "visibility": "restricted"
+    },
+    "headers": {
+      "seq": "12"
+    },
+    "status": 200
+  }
+}

@@ -9,6 +9,7 @@ import ai.singlr.sail.config.Spec;
 import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.SpecStore;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /** The project catalog and the spec rows a host command reads or reshapes. */
@@ -16,6 +17,9 @@ public interface HostCatalog {
   Optional<ProjectStore.ProjectRow> project(String project);
 
   List<ProjectStore.ProjectRow> projects();
+
+  /** The name of the channel each project is the Environment of, by project. */
+  Map<String, String> channels();
 
   /**
    * The row of {@code project}, when the bound actor reads it; one the catalog does not hold, or

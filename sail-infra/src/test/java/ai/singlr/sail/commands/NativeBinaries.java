@@ -19,6 +19,12 @@ import java.util.List;
  */
 record NativeBinaries(Path candidate, Path released) {
 
+  /**
+   * The schema {@link #released()} makes: the release {@code .github/released-tag} pins, 0.82.8,
+   * the oldest an upgrade is proved from (V8, rule 29).
+   */
+  static final int FLOOR_SCHEMA = 1020;
+
   static NativeBinaries requireOrSkip(String lane) {
     requireOrSkip(lane, unavailable());
     return new NativeBinaries(binary("sail.it.nativeBinary"), binary("sail.it.releasedBinary"));

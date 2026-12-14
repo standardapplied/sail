@@ -610,7 +610,7 @@ jobs:
 
       - name: Run incus integration tests
         run: >
-          ci/check its ${{ matrix.shard }} ${{ strategy.job-total }} NativeFleetIT UpgradeE2EIT -- -Dsail.it.requireNative=true
+          ci/check its ${{ matrix.shard }} ${{ strategy.job-total }} NativeFleetIT UpgradeE2EIT SwitchUpgradeIT -- -Dsail.it.requireNative=true
           2>&1 | tee "$RUNNER_TEMP/maven.log"
 
       # Every shard is on the path to CI's verdict, so one that outgrows its share says so in a
@@ -651,13 +651,14 @@ jobs:
           label: shard-${{ matrix.shard }}
 
   # The upgrade end to end on incus: the release .github/released-tag pins, upgraded to this
-  # commit's native binary.
+  # commit's native binary; and the same upgrade taking a box's projects and workspaces into
+  # channels and private threads (SwitchUpgradeIT).
   native-upgrade:
     name: Native upgrade tests
     needs: [changes, native]
     if: needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
@@ -688,7 +689,7 @@ jobs:
         run: |
           chmod +x "$RUNNER_TEMP/native/sail" "$RUNNER_TEMP/native/sail-linux-amd64"
           mvn -B -Pintegration verify \
-            -Dit.test=UpgradeE2EIT \
+            -Dit.test=UpgradeE2EIT,SwitchUpgradeIT \
             -Dtest=NoUnitTests \
             -Dsurefire.failIfNoSpecifiedTests=false \
             -Dfailsafe.failIfNoSpecifiedTests=false \

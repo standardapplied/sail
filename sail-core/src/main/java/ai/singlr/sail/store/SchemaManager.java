@@ -9,8 +9,10 @@ import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.sync.SyncTransportException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -49,7 +51,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1020;
+  public static final int CURRENT_VERSION = 1021;
 
   /** The version {@link #BASELINE} is: the oldest database this release walks forward. */
   public static final int BASELINE_VERSION = 1008;
@@ -1028,7 +1030,8 @@ public final class SchemaManager {
                       + " FROM threads"
                       + " WHERE computer_project IS NOT NULL AND computer_workspace IS NOT NULL")),
           new Migration(1019, EnvironmentStore.MIGRATION),
-          new Migration(1020, TemplateEdits.MIGRATION));
+          new Migration(1020, TemplateEdits.MIGRATION),
+          new Migration(1021, SwitchStore.MIGRATION));
 
   private final Sqlite db;
 
@@ -1051,14 +1054,21 @@ public final class SchemaManager {
    * since the baseline made to this one, atomically ({@link #MIGRATIONS}); on one this release
    * made, adds only the feed's indexes it lacks ({@link #FEED_INDEXES}). Any other database is
    * refused naming what to do: an older one was made by a release before v1 and is replaced, as is
-   * one holding tables but no version, and a newer one needs a newer binary.
+   * one holding tables but no version, and a newer one needs a newer binary. Before a database file
+   * is walked, a copy of it is taken beside it ({@link DatabaseCopy}), and a walk whose copy cannot
+   * be taken is refused: answers that copy, none when nothing was walked.
    */
-  public void migrate() {
+  public Optional<Path> migrate() {
     db.execute(SCHEMA_VERSION_TABLE);
-    if (currentVersion() == CURRENT_VERSION) {
+    var before = currentVersion();
+    if (before == CURRENT_VERSION) {
       FEED_INDEXES.forEach(db::execute);
-      return;
+      return Optional.empty();
     }
+    var copy =
+        db.path() != null && before >= BASELINE_VERSION && before < CURRENT_VERSION
+            ? Optional.of(DatabaseCopy.take(db, before))
+            : Optional.<Path>empty();
     db.transaction(
         () -> {
           var current = currentVersion();
@@ -1071,6 +1081,7 @@ public final class SchemaManager {
           if (current < BASELINE_VERSION || current > CURRENT_VERSION) throw refused(current);
           walkFrom(current);
         });
+    return copy;
   }
 
   /** Creates this release's schema in a fresh database and stamps it. */

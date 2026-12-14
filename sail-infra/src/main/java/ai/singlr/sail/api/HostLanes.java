@@ -39,6 +39,7 @@ import ai.singlr.sail.store.BlobStore;
 import ai.singlr.sail.store.ChannelComputers;
 import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.DispatchGate;
+import ai.singlr.sail.store.EnvironmentStore;
 import ai.singlr.sail.store.EventStore;
 import ai.singlr.sail.store.FdeSshKeyStore;
 import ai.singlr.sail.store.FdeStore;
@@ -175,6 +176,11 @@ final class HostLanes {
     @Override
     public List<ProjectStore.ProjectRow> projects() {
       return projectStore.list();
+    }
+
+    @Override
+    public Map<String, String> channels() {
+      return EnvironmentStore.channelNames(db);
     }
 
     @Override

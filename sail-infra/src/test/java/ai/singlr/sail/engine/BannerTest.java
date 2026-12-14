@@ -1311,11 +1311,6 @@ class BannerTest {
     var frozen = new ContainerState.Frozen();
     var line = new ByteArrayOutputStream();
     Banner.printContainerStatus("acme", frozen, new PrintStream(line), Ansi.OFF);
-    var table = new ByteArrayOutputStream();
-    Banner.printProjectTable(
-        List.of(new ContainerManager.ContainerInfo("acme", frozen, null)),
-        new PrintStream(table),
-        Ansi.OFF);
     var config = new ByteArrayOutputStream();
     Banner.printProjectConfig(
         new ProjectDefinition(
@@ -1335,11 +1330,8 @@ class BannerTest {
         Ansi.OFF);
 
     assertEquals("  \u25a0 acme is frozen\n", line.toString(StandardCharsets.UTF_8));
-    assertTrue(table.toString(StandardCharsets.UTF_8).contains(" Frozen "), table.toString());
     assertTrue(config.toString(StandardCharsets.UTF_8).contains(" Frozen "), config.toString());
-    assertFalse(
-        (table.toString(StandardCharsets.UTF_8) + config.toString(StandardCharsets.UTF_8))
-            .contains("Error"));
+    assertFalse(config.toString(StandardCharsets.UTF_8).contains("Error"));
   }
 
   @Test
@@ -1561,42 +1553,45 @@ class BannerTest {
     assertTrue(output.isEmpty());
   }
 
+  /**
+   * The project list shows each project's channel, its template's version and its workspaces, not a
+   * container's state.
+   */
   @Test
-  void projectTableShowsResourceColumns() {
-    var containers =
-        List.of(
-            new ContainerManager.ContainerInfo(
-                "acme",
-                new ContainerState.Running("10.0.0.42"),
-                new ContainerManager.ResourceLimits("4", "12GB")),
-            new ContainerManager.ContainerInfo(
-                "fintech",
-                new ContainerState.Stopped(),
-                new ContainerManager.ResourceLimits("2", "8GB")));
+  void projectTableShowsTheChannelTemplateAndWorkspaces() {
     var out = new ByteArrayOutputStream();
-    Banner.printProjectTable(containers, new PrintStream(out), Ansi.OFF);
-    var output = out.toString(StandardCharsets.UTF_8);
+    Banner.printProjectTable(
+        List.of(
+            new Banner.ProjectLine("acme", "acme", "v4", "2 (1 running)"),
+            new Banner.ProjectLine("fintech", "-", "-", "0")),
+        new PrintStream(out),
+        Ansi.OFF);
+    var rows =
+        out.toString(StandardCharsets.UTF_8)
+            .lines()
+            .map(line -> line.replace("\u2502", "").strip().replaceAll(" {2,}", "|"))
+            .filter(
+                line ->
+                    line.startsWith("NAME")
+                        || line.startsWith("acme")
+                        || line.startsWith("fintech"))
+            .toList();
 
-    assertTrue(output.contains("CPU"));
-    assertTrue(output.contains("MEM"));
-    assertTrue(output.contains("12GB"));
-    assertTrue(output.contains("8GB"));
+    assertEquals(
+        List.of("NAME|CHANNEL|TEMPLATE|WORKSPACES", "acme|acme|v4|2 (1 running)", "fintech|-|-|0"),
+        rows);
   }
 
   @Test
   void projectTableAlignsBordersWithLongNames() {
-    var containers =
-        List.of(
-            new ContainerManager.ContainerInfo(
-                "singular-website-blog",
-                new ContainerState.Running("10.145.172.48"),
-                new ContainerManager.ResourceLimits("2", "4GB")),
-            new ContainerManager.ContainerInfo(
-                "manatee",
-                new ContainerState.Running("10.145.172.50"),
-                new ContainerManager.ResourceLimits("4", "16GB")));
     var out = new ByteArrayOutputStream();
-    Banner.printProjectTable(containers, new PrintStream(out), Ansi.OFF);
+    Banner.printProjectTable(
+        List.of(
+            new Banner.ProjectLine(
+                "singular-website-blog", "singular-website-blog", "v12", "3 (3 running)"),
+            new Banner.ProjectLine("manatee", "manatee", "-", "0")),
+        new PrintStream(out),
+        Ansi.OFF);
     var output = out.toString(StandardCharsets.UTF_8);
 
     for (var line : output.split("\n")) {

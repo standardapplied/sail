@@ -115,7 +115,7 @@ class UpgradeE2EIT extends AbstractIncusIT {
       push(binaries.candidate(), STAGED);
       rootOk(PROVISION_MAIN);
       assertEquals(
-          Integer.toString(SchemaManager.BASELINE_VERSION),
+          Integer.toString(NativeBinaries.FLOOR_SCHEMA),
           query("SELECT max(version) FROM schema_version"),
           "the release an upgrade starts from made this database");
       rootOk("sail project create " + PROJECT + " --image ubuntu/24.04");

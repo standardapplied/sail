@@ -253,6 +253,13 @@ public final class ThreadStore {
           last_at = ?4, activity = ?5
       WHERE id = ?6""";
 
+  /** A thread whose first message, {@code seq} 1, is its newest. */
+  private static final String INSERT_THREAD_SQL =
+      "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
+          + " last_seq, last_author_id, last_text, last_at, activity, created_at,"
+          + " agent, direct, agent_handed)"
+          + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 0)";
+
   /** {@code since} is the position at which the person began to take part in the thread. */
   private static final String INSERT_PARTICIPANT_SQL =
       "INSERT INTO thread_participants (thread_id, member_id, since) VALUES (?1, ?2, ?3)";
@@ -452,10 +459,7 @@ public final class ThreadStore {
                   event -> MessagingObjects.messageObject(firstMessage.at(event)),
                   now);
           db.execute(
-              "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
-                  + " last_seq, last_author_id, last_text, last_at, activity, created_at,"
-                  + " agent, direct, agent_handed)"
-                  + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 0)",
+              INSERT_THREAD_SQL,
               threadId,
               channelId,
               cleanTitle,
@@ -494,6 +498,104 @@ public final class ThreadStore {
           InboxItems.mentioned(db, streamLog, firstMessage.at(activity), channelId);
           return new Created<>(draft.withActivity(activity), true, streamLog.position());
         });
+  }
+
+  /**
+   * Opens, in the caller's transaction at {@code now}, a restricted thread of channel {@code
+   * channelId} titled {@code title}, owned by {@code ownerId} as its only participant, whose first
+   * message is Sail's {@code note}, and whose computer is {@code computer}: told to its owner alone
+   * ({@code thread.added}, then {@code message.added}). The note is no one's post, so the thread is
+   * unread for its owner. The caller writes the computer's row.
+   */
+  Thread openPrivate(
+      String ownerId, String channelId, String title, String note, Computer computer, Instant now) {
+    var threadId = Ids.newId().toString();
+    var participants = List.of(ownerId);
+    var preview = MessagingLimits.preview(note);
+    var draft =
+        new Thread(
+            threadId,
+            null,
+            channelId,
+            MessagingLimits.requireTitle(title),
+            Visibility.RESTRICTED,
+            ownerId,
+            participants,
+            null,
+            ThreadAgents.Direct.OF_A_NEW_THREAD,
+            0L,
+            null,
+            null,
+            null,
+            computer,
+            null,
+            new LastMessage(1L, MessageStore.SAIL_AUTHOR, preview, now),
+            0L,
+            0L,
+            now);
+    var audience = StreamLog.Audience.thread(channelId, threadId, participants);
+    var added =
+        streamLog.appendMoving(
+            audience,
+            StreamLog.EventType.THREAD_ADDED,
+            seq -> MessagingObjects.threadObject(draft.withActivity(seq), false),
+            now);
+    var first =
+        new ThreadMessages.Message(
+            new MessageId(threadId, 1L),
+            Ids.newId().toString(),
+            threadId,
+            1L,
+            MessageStore.SAIL_AUTHOR,
+            now,
+            ThreadMessages.MessageKind.NOTE,
+            note,
+            List.of(),
+            null,
+            null,
+            null,
+            null,
+            null,
+            0L);
+    var activity =
+        streamLog.appendMoving(
+            audience,
+            StreamLog.EventType.MESSAGE_ADDED,
+            event -> MessagingObjects.messageObject(first.at(event)),
+            now);
+    db.execute(
+        INSERT_THREAD_SQL,
+        threadId,
+        channelId,
+        draft.title(),
+        Visibility.RESTRICTED.wire(),
+        ownerId,
+        null,
+        MessageStore.SAIL_AUTHOR,
+        preview,
+        now,
+        activity,
+        now,
+        null,
+        ThreadAgents.Direct.OF_A_NEW_THREAD.wire());
+    db.execute(INSERT_PARTICIPANT_SQL, threadId, ownerId, added);
+    db.execute(
+        ThreadMessages.INSERT_MESSAGE_SQL,
+        threadId,
+        1L,
+        MessageStore.SAIL_AUTHOR,
+        ThreadMessages.MessageKind.NOTE.wire(),
+        note,
+        first.clientId(),
+        null,
+        now,
+        activity,
+        null,
+        null,
+        null,
+        null,
+        null);
+    return draft.withActivity(activity);
   }
 
   public Positioned<Thread> addParticipant(String personId, String threadId, String memberToAddId) {

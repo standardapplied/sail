@@ -7,6 +7,8 @@ package ai.singlr.sail.store;
 
 import ai.singlr.sail.engine.NodeIdentity;
 import ai.singlr.sail.identity.ProjectScope;
+import java.nio.file.Path;
+import java.util.Optional;
 
 /**
  * Prepares this box's database when it is opened: on every {@code sail server start} and by {@code
@@ -24,10 +26,14 @@ public final class BoxDatabase {
 
   private BoxDatabase() {}
 
-  /** Creates or checks {@code db}'s schema, then settles the node scope the box's role names. */
-  public static void prepare(Sqlite db) {
-    new SchemaManager(db).migrate();
+  /**
+   * Creates or checks {@code db}'s schema, then settles the node scope the box's role names:
+   * answers the copy of the database taken before its schema moved, none when it did not move.
+   */
+  public static Optional<Path> prepare(Sqlite db) {
+    var copy = new SchemaManager(db).migrate();
     forgetNodeScope(db);
+    return copy;
   }
 
   private static void forgetNodeScope(Sqlite db) {

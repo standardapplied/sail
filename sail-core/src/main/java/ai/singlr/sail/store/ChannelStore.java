@@ -214,26 +214,34 @@ public final class ChannelStore {
               .isPresent()) {
             throw new MessagingConflictException("Channel name '" + name + "' is already taken.");
           }
-          var channelId = Ids.newId().toString();
-          var now = DateTimeUtils.now();
-          db.execute(
-              "INSERT INTO channels (id, name, created_by, client_id, created_at)"
-                  + " VALUES (?1, ?2, ?3, ?4, ?5)",
-              channelId,
-              name,
-              personId,
-              clientId,
-              now);
-          var channel = new Channel(channelId, name, false, false);
-          var created =
-              streamLog.append(
-                  StreamLog.Audience.person(channelId, null, personId),
-                  StreamLog.EventType.CHANNEL_ADDED,
-                  MessagingObjects.channelObject(channel),
-                  now);
-          join(channelId, personId, creator.name(), now, created);
-          return new Created<>(channel, true, streamLog.position());
+          return new Created<>(
+              open(creator, clientId, name, DateTimeUtils.now()), true, streamLog.position());
         });
+  }
+
+  /**
+   * Makes channel {@code name}, {@code creator}'s at {@code now}, in the caller's transaction: told
+   * to its creator alone ({@code channel.added}), who joins it with what it holds read.
+   */
+  Channel open(Person creator, String clientId, String name, Instant now) {
+    var channelId = Ids.newId().toString();
+    db.execute(
+        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
+            + " VALUES (?1, ?2, ?3, ?4, ?5)",
+        channelId,
+        name,
+        creator.id(),
+        clientId,
+        now);
+    var channel = new Channel(channelId, name, false, false);
+    var created =
+        streamLog.append(
+            StreamLog.Audience.person(channelId, null, creator.id()),
+            StreamLog.EventType.CHANNEL_ADDED,
+            MessagingObjects.channelObject(channel),
+            now);
+    join(channelId, creator.id(), creator.name(), now, created);
+    return channel;
   }
 
   public Positioned<List<Member>> members(String personId, String channelId) {
@@ -276,46 +284,53 @@ public final class ChannelStore {
         () -> {
           var channelAccess = access.requireChannelMember(personId, channelId);
           var target = requireActivePerson(personToAddId, "Person to add");
-          var existing = memberRow(channelId, personToAddId);
-          if (existing.isPresent() && !existing.get().left()) {
-            var current = existing.get();
-            return new Created<>(
-                new Member(channelId, current.kind(), personToAddId, target.name(), false),
-                false,
-                streamLog.position());
-          }
-          MessagingLimits.requireMemberCapacity(activeMembers(channelId));
-          var now = DateTimeUtils.now();
-          var member =
-              new Member(channelId, MemberKind.PERSON, personToAddId, target.name(), false);
-          streamLog.append(
-              StreamLog.Audience.person(channelId, null, personToAddId),
-              StreamLog.EventType.CHANNEL_ADDED,
-              MessagingObjects.channelObject(
-                  new Channel(channelId, channelAccess.channelName(), false, false)),
-              now);
-          var joined =
-              streamLog.append(
-                  StreamLog.Audience.channel(channelId),
-                  existing.isPresent()
-                      ? StreamLog.EventType.MEMBER_CHANGED
-                      : StreamLog.EventType.MEMBER_ADDED,
-                  MessagingObjects.memberObject(member),
-                  now);
-          if (existing.isPresent()) {
-            db.execute(
-                "UPDATE channel_members"
-                    + " SET left_at = NULL, name = ?3, read_through = ?4, unread_above = ?4"
-                    + " WHERE channel_id = ?1 AND member_id = ?2",
-                channelId,
-                personToAddId,
-                target.name(),
-                joined);
-          } else {
-            join(channelId, personToAddId, target.name(), now, joined);
-          }
-          return new Created<>(member, true, streamLog.position());
+          return admit(channelId, channelAccess.channelName(), target, DateTimeUtils.now());
         });
+  }
+
+  /**
+   * Makes active person {@code target} a member of channel {@code channelId}, named {@code
+   * channelName}, at {@code now}, in the caller's transaction, with what it holds read: told to
+   * them ({@code channel.added}) and to the channel ({@code member.added}, or {@code
+   * member.changed} for one who left and comes back). One who is a member already is answered as
+   * they are, nothing written; a full channel is refused.
+   */
+  Created<Member> admit(String channelId, String channelName, Person target, Instant now) {
+    var existing = memberRow(channelId, target.id());
+    if (existing.isPresent() && !existing.get().left()) {
+      return new Created<>(
+          new Member(channelId, existing.get().kind(), target.id(), target.name(), false),
+          false,
+          streamLog.position());
+    }
+    MessagingLimits.requireMemberCapacity(activeMembers(channelId));
+    var member = new Member(channelId, MemberKind.PERSON, target.id(), target.name(), false);
+    streamLog.append(
+        StreamLog.Audience.person(channelId, null, target.id()),
+        StreamLog.EventType.CHANNEL_ADDED,
+        MessagingObjects.channelObject(new Channel(channelId, channelName, false, false)),
+        now);
+    var joined =
+        streamLog.append(
+            StreamLog.Audience.channel(channelId),
+            existing.isPresent()
+                ? StreamLog.EventType.MEMBER_CHANGED
+                : StreamLog.EventType.MEMBER_ADDED,
+            MessagingObjects.memberObject(member),
+            now);
+    if (existing.isPresent()) {
+      db.execute(
+          "UPDATE channel_members"
+              + " SET left_at = NULL, name = ?3, read_through = ?4, unread_above = ?4"
+              + " WHERE channel_id = ?1 AND member_id = ?2",
+          channelId,
+          target.id(),
+          target.name(),
+          joined);
+    } else {
+      join(channelId, target.id(), target.name(), now, joined);
+    }
+    return new Created<>(member, true, streamLog.position());
   }
 
   /** Answers the stream position the removal left. */
@@ -539,7 +554,7 @@ public final class ChannelStore {
         .orElseThrow(() -> new IllegalArgumentException(role + " is not an active person."));
   }
 
-  private static Person mapPerson(Sqlite.Row row) {
+  static Person mapPerson(Sqlite.Row row) {
     return new Person(row.text(0), nameOf(row.text(2), row.text(1)));
   }
 

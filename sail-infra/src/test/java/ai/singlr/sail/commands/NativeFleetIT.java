@@ -75,7 +75,7 @@ class NativeFleetIT {
           });
       mady.sailOk("sync");
       fleet.assertConverged(mady);
-      var floor = Integer.toString(SchemaManager.BASELINE_VERSION);
+      var floor = Integer.toString(NativeBinaries.FLOOR_SCHEMA);
       var current = Integer.toString(SchemaManager.CURRENT_VERSION);
       assertEquals(floor, main.query(SCHEMA_VERSION).strip(), "main starts on the release");
       assertEquals(floor, mady.query(SCHEMA_VERSION).strip(), "the node starts on the release");

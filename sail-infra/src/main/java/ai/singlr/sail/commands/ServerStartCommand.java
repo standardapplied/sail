@@ -27,6 +27,7 @@ import ai.singlr.sail.api.SailOperations;
 import ai.singlr.sail.api.SessionAwareAuth;
 import ai.singlr.sail.api.SlackReactor;
 import ai.singlr.sail.api.SpecStoreAuditPersister;
+import ai.singlr.sail.api.SwitchPass;
 import ai.singlr.sail.api.SyncRequest;
 import ai.singlr.sail.api.SyncScheduler;
 import ai.singlr.sail.api.TerminalTickets;
@@ -180,7 +181,8 @@ public final class ServerStartCommand implements Runnable {
     var db = Sqlite.open(dbPath);
     var shutdown = new GracefulShutdown().register(db);
     Runtime.getRuntime().addShutdownHook(new Thread(shutdown::shutdown, "sail-shutdown"));
-    BoxDatabase.prepare(db);
+    BoxDatabase.prepare(db)
+        .ifPresent(copy -> System.out.println(Ansi.AUTO.string(MigrateCommand.copied(copy))));
 
     var tokenStore = new TokenStore(db);
     var configPath = SailPaths.clientConfigPath();
@@ -272,13 +274,14 @@ public final class ServerStartCommand implements Runnable {
             passkeyService, enrollment, auth, configured ? webauthn.origins() : null);
 
     var messaging = MessagingRouter.Stores.open(db);
+    var machines = operations.threadMachines();
     var threadTurns =
         ThreadTurnsOnTheBox.open(
             messaging,
             operations.chats(),
             db,
             new BoxInstances(new ShellExecutor(false)),
-            operations.threadMachines());
+            machines);
     shutdown.register(threadTurns);
     var environments = Environments.onTheBox(messaging, operations.environmentBox());
     var server =
@@ -399,6 +402,7 @@ public final class ServerStartCommand implements Runnable {
                 "  @|green ✓|@ Refreshed sail helpers in " + refreshed + " running container(s)"));
       }
       shutdown.register(operations.cleanCutTemplateBuilds());
+      shutdown.register(SwitchPass.onTheBox(db, messaging, machines.people()).start());
       shutdown.register(environments.start());
       var rearmed = rearmer.rearm();
       rearmer.start();
