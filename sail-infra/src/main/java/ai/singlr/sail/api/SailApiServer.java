@@ -78,7 +78,8 @@ public final class SailApiServer implements AutoCloseable {
       MessagingRouter.Turns turns,
       Environments environments,
       RunnerRouter.Tunnel tunnel,
-      Automation automation) {
+      Automation automation,
+      PortalsAndDocs portalsAndDocs) {
 
     public Messaging {
       Objects.requireNonNull(stores, "stores");
@@ -86,6 +87,7 @@ public final class SailApiServer implements AutoCloseable {
       Objects.requireNonNull(environments, "environments");
       Objects.requireNonNull(tunnel, "tunnel");
       Objects.requireNonNull(automation, "automation");
+      Objects.requireNonNull(portalsAndDocs, "portalsAndDocs");
     }
 
     public static Messaging of(MessagingRouter.Stores stores) {
@@ -95,7 +97,12 @@ public final class SailApiServer implements AutoCloseable {
     public static Messaging of(
         MessagingRouter.Stores stores, MessagingRouter.Turns turns, Environments environments) {
       return new Messaging(
-          stores, turns, environments, RunnerRouter.Tunnel.none(), Automation.open(stores));
+          stores,
+          turns,
+          environments,
+          RunnerRouter.Tunnel.none(),
+          Automation.open(stores),
+          PortalsAndDocs.of(stores, turns));
     }
 
     public static Messaging of(
@@ -103,7 +110,13 @@ public final class SailApiServer implements AutoCloseable {
         MessagingRouter.Turns turns,
         Environments environments,
         RunnerRouter.Tunnel tunnel) {
-      return new Messaging(stores, turns, environments, tunnel, Automation.open(stores));
+      return new Messaging(
+          stores,
+          turns,
+          environments,
+          tunnel,
+          Automation.open(stores),
+          PortalsAndDocs.of(stores, turns));
     }
 
     public static Messaging of(
@@ -111,7 +124,27 @@ public final class SailApiServer implements AutoCloseable {
         MessagingRouter.Turns turns,
         Environments environments,
         Automation automation) {
-      return new Messaging(stores, turns, environments, RunnerRouter.Tunnel.none(), automation);
+      return new Messaging(
+          stores,
+          turns,
+          environments,
+          RunnerRouter.Tunnel.none(),
+          automation,
+          PortalsAndDocs.of(stores, turns));
+    }
+
+    public static Messaging of(
+        MessagingRouter.Stores stores,
+        MessagingRouter.Turns turns,
+        Environments environments,
+        PortalsAndDocs portalsAndDocs) {
+      return new Messaging(
+          stores,
+          turns,
+          environments,
+          RunnerRouter.Tunnel.none(),
+          Automation.open(stores),
+          portalsAndDocs);
     }
   }
 
@@ -202,7 +235,7 @@ public final class SailApiServer implements AutoCloseable {
               auth,
               rateLimits,
               auto.webhookLimiter());
-      serveMessaging(
+      var messagingRouter =
           new MessagingRouter(
               mounted.stores(),
               mounted.turns(),
@@ -210,7 +243,13 @@ public final class SailApiServer implements AutoCloseable {
               network.terminal(),
               auth,
               rateLimits,
-              capabilities::tryDispatchAuthenticated),
+              capabilities::tryDispatchAuthenticated);
+      var portalsAndDocsRouter =
+          new PortalsAndDocsRouter(
+              mounted.portalsAndDocs(), mounted.stores().fdes(), auth, rateLimits, messagingRouter);
+      serveMessaging(
+          messagingRouter,
+          portalsAndDocsRouter,
           new RunnerRouter(
               mounted.stores().runners(),
               mounted.stores().fdes(),
@@ -235,6 +274,7 @@ public final class SailApiServer implements AutoCloseable {
 
   private void serveMessaging(
       MessagingRouter messaging,
+      PortalsAndDocsRouter portalsAndDocs,
       RunnerRouter runners,
       RoutinesRouter routines,
       CapabilitiesRouter capabilities,
@@ -247,7 +287,7 @@ public final class SailApiServer implements AutoCloseable {
     serve("/v1/running", messaging, UnaryOperator.identity());
     serve("/v1/terminals", messaging, UnaryOperator.identity());
     serve("/v1/channels", messaging, UnaryOperator.identity());
-    serve("/v1/threads", messaging, UnaryOperator.identity());
+    serve("/v1/threads", portalsAndDocs, UnaryOperator.identity());
     serve("/v1/inbox", messaging, UnaryOperator.identity());
     serve("/v1/runners", runners, UnaryOperator.identity());
     serve("/v1/routines", routines, UnaryOperator.identity());

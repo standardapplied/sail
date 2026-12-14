@@ -94,6 +94,7 @@ class SchemaManagerTest {
             "task_waits",
             "template_edits",
             "thread_agents",
+            "thread_checkpoints",
             "thread_computers",
             "thread_participants",
             "thread_reads",
@@ -243,7 +244,7 @@ class SchemaManagerTest {
     assertEquals(Optional.empty(), schema.migrate(), "a database at this release is not copied");
 
     assertEquals(
-        List.of(1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L),
+        List.of(1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -375,7 +376,8 @@ class SchemaManagerTest {
             Map.entry(1023, "f04e1a81efa09ba82a768584accd88a6d52c4addb2999812f584ca179b80b194"),
             Map.entry(1024, "c653b4a672b15f75f86b24e388da7ffeeb715819aed8c078d3325813ceb611f9"),
             Map.entry(1025, "978866f8d1735c78160751c850ac6ab721844906972fedaef5824ce09abcbd4f"),
-            Map.entry(1026, "d67f8304dea057c611d5733a2c4858496d6e9c4b282a9f476fb9bc95889b8e13")),
+            Map.entry(1026, "d67f8304dea057c611d5733a2c4858496d6e9c4b282a9f476fb9bc95889b8e13"),
+            Map.entry(1027, "b433d154bbe92484ee929a6a6270a8be78c3560b056e594727095c6fe814007e")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -596,7 +598,7 @@ class SchemaManagerTest {
 
     new SchemaManager(db).migrate();
 
-    assertEquals(1026, new SchemaManager(db).currentVersion());
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
     assertTrue(columns(db, "channels").contains("agents_paused"));
     assertEquals(
         0L,
@@ -620,6 +622,69 @@ class SchemaManagerTest {
     assertTrue(indexes.contains("idx_routine_runs_thread"));
     assertTrue(indexes.contains("idx_skills_auto_attach"));
     assertTrue(indexes.contains("idx_integrations_auto_attach"));
+  }
+
+  @Test
+  void aV1026DatabaseAddsThreadCheckpointsTableAndIndexes() {
+    stageReleaseThrough(1026);
+
+    new SchemaManager(db).migrate();
+
+    assertEquals(1027, new SchemaManager(db).currentVersion());
+    assertEquals(
+        List.of(
+            "id",
+            "thread_id",
+            "snapshot_name",
+            "kind",
+            "label",
+            "git_head",
+            "turn_id",
+            "created_by",
+            "created_at"),
+        columns(db, "thread_checkpoints"));
+    var indexes =
+        db.query(
+            "SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name",
+            row -> row.text(0));
+    assertTrue(indexes.contains("idx_thread_checkpoints_thread"));
+    assertTrue(indexes.contains("idx_thread_checkpoints_thread_kind"));
+
+    var listPlan =
+        db.query(
+            "EXPLAIN QUERY PLAN SELECT id, thread_id, snapshot_name, kind, label, git_head,"
+                + " turn_id, created_by, created_at FROM thread_checkpoints"
+                + " WHERE thread_id = ?1 ORDER BY created_at DESC, id DESC",
+            row -> row.text(3),
+            "t1");
+    assertTrue(
+        listPlan.stream().noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
+        "list query uses idx_thread_checkpoints_thread without temp sort: " + listPlan);
+
+    var countPlan =
+        db.query(
+            "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM thread_checkpoints"
+                + " WHERE thread_id = ?1 AND kind = ?2",
+            row -> row.text(3),
+            "t1",
+            "manual");
+    assertTrue(
+        countPlan.stream().anyMatch(p -> p.contains("COVERING INDEX")),
+        "countByKind uses covering index: " + countPlan);
+
+    var excessPlan =
+        db.query(
+            "EXPLAIN QUERY PLAN SELECT id, thread_id, snapshot_name, kind, label, git_head,"
+                + " turn_id, created_by, created_at FROM thread_checkpoints"
+                + " WHERE thread_id = ?1 AND kind = ?2"
+                + " ORDER BY created_at DESC, id DESC LIMIT -1 OFFSET ?3",
+            row -> row.text(3),
+            "t1",
+            "auto_pre_turn",
+            20);
+    assertTrue(
+        excessPlan.stream().noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
+        "oldestExcess uses idx_thread_checkpoints_thread_kind without temp sort: " + excessPlan);
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

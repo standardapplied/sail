@@ -146,6 +146,14 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
     /** The owner's doors of a thread's computer ({@link ComputerDoors}). */
     ComputerDoors computers();
 
+    /**
+     * Runs {@code work} serialized under thread {@code threadId}'s computer lock, bounded by the
+     * request lock wait so a long-running computer start fails fast with busy conflict.
+     */
+    default void underLock(String threadId, Runnable work) {
+      work.run();
+    }
+
     static Turns none(Stores stores) {
       return new NoTurns(stores);
     }

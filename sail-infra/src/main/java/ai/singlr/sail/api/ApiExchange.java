@@ -32,32 +32,62 @@ final class ApiExchange {
   private ApiExchange() {}
 
   static void handle(HttpExchange exchange, Dispatch dispatch) throws IOException {
+    var abortStream = false;
     try {
       var response = dispatch.run();
       if (response != null) {
-        write(exchange, response);
+        writeSafely(exchange, response);
       }
     } catch (ApiException e) {
-      write(exchange, ApiResponse.error(e.failure()));
+      abortStream = writeOrAbort(exchange, ApiResponse.error(e.failure()));
     } catch (AccessRefused e) {
-      write(exchange, ApiResponse.error(Refusals.exception(e.refusal()).failure()));
+      abortStream =
+          writeOrAbort(exchange, ApiResponse.error(Refusals.exception(e.refusal()).failure()));
     } catch (IllegalArgumentException e) {
-      write(exchange, ApiResponse.error(ApiException.of(ErrorCode.INVALID_REQUEST, e).failure()));
+      abortStream =
+          writeOrAbort(
+              exchange, ApiResponse.error(ApiException.of(ErrorCode.INVALID_REQUEST, e).failure()));
     } catch (Exception e) {
       ApiLog.unexpected(exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath(), e);
-      write(
-          exchange,
-          ApiResponse.error(
-              e instanceof Remedied
-                  ? ApiException.of(ErrorCode.INTERNAL, e).failure()
-                  : new Result.Failure<>(
-                      ErrorCode.INTERNAL,
-                      "sail API request failed.",
-                      Remedy.of("Check sail API logs."),
-                      null,
-                      e)));
+      abortStream =
+          writeOrAbort(
+              exchange,
+              ApiResponse.error(
+                  e instanceof Remedied
+                      ? ApiException.of(ErrorCode.INTERNAL, e).failure()
+                      : new Result.Failure<>(
+                          ErrorCode.INTERNAL,
+                          "sail API request failed.",
+                          Remedy.of("Check sail API logs."),
+                          null,
+                          e)));
     } finally {
-      exchange.close();
+      if (!abortStream) {
+        exchange.close();
+      }
+    }
+    if (abortStream) {
+      throw new IOException("Aborted response after headers were committed.");
+    }
+  }
+
+  private static boolean writeOrAbort(HttpExchange exchange, ApiResponse response)
+      throws IOException {
+    if (exchange.getResponseCode() != -1) {
+      return true;
+    }
+    writeSafely(exchange, response);
+    return false;
+  }
+
+  private static void writeSafely(HttpExchange exchange, ApiResponse response) throws IOException {
+    var interrupted = Thread.interrupted();
+    try {
+      write(exchange, response);
+    } finally {
+      if (interrupted) {
+        Thread.currentThread().interrupt();
+      }
     }
   }
 

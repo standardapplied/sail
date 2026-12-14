@@ -26,11 +26,21 @@ import java.util.function.Consumer;
  */
 final class TurnComputers implements ComputerDoors {
 
+  /** Soft hook invoked under the thread computer's exclusive lock right before an agent turn. */
+  @FunctionalInterface
+  interface PreTurnHook {
+    PreTurnHook NONE = (threadId, project, workspace, ownerId, turnId) -> {};
+
+    void beforeTurn(
+        String threadId, String project, String workspace, String ownerId, String turnId);
+  }
+
   private final MessagingRouter.Stores stores;
   private final ThreadTurns.WorkspaceHolder holder;
   private final ComputerStarts computers;
   private final ComputerEnds ends;
   private final ComputerLifecycle lifecycle;
+  private final PreTurnHook preTurn;
   private final Map<String, String> said = new ConcurrentHashMap<>();
 
   /**
@@ -60,6 +70,7 @@ final class TurnComputers implements ComputerDoors {
     this.ends =
         new ComputerEnds(
             stores.computers(), machines.maker(), computers, lifecycle, holder, executor);
+    this.preTurn = machines.preTurn();
   }
 
   /** Whether a thread's computer is still its owner's ({@link ThreadTurns#holds}). */
@@ -148,5 +159,23 @@ final class TurnComputers implements ComputerDoors {
    */
   void exclusive(String threadId, Runnable work) {
     computers.exclusive(threadId, work);
+  }
+
+  /**
+   * Runs {@code work} under thread {@code threadId}'s computer's lock with request-bounded waiting
+   * ({@link ComputerStarts#underLock}).
+   */
+  void underLock(String threadId, Runnable work) {
+    computers.underLock(
+        threadId,
+        () -> {
+          work.run();
+          return null;
+        });
+  }
+
+  void beforeTurn(
+      String threadId, String project, String workspace, String ownerId, String turnId) {
+    preTurn.beforeTurn(threadId, project, workspace, ownerId, turnId);
   }
 }

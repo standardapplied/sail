@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1026;
+  public static final int CURRENT_VERSION = 1027;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1270,7 +1270,27 @@ public final class SchemaManager {
                       attached_by TEXT NOT NULL,
                       attached_at INTEGER NOT NULL,
                       PRIMARY KEY (channel_id, integration_id)
-                  ) WITHOUT ROWID""")));
+                  ) WITHOUT ROWID""")),
+          new Migration(
+              1027,
+              List.of(
+                  """
+                  CREATE TABLE thread_checkpoints (
+                      id TEXT PRIMARY KEY,
+                      thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+                      snapshot_name TEXT NOT NULL,
+                      kind TEXT NOT NULL CHECK (kind IN ('manual', 'auto_pre_turn', 'pre_restore')),
+                      label TEXT NOT NULL DEFAULT '',
+                      git_head TEXT,
+                      turn_id TEXT,
+                      created_by TEXT NOT NULL,
+                      created_at INTEGER NOT NULL,
+                      UNIQUE (thread_id, snapshot_name)
+                  )""",
+                  "CREATE INDEX idx_thread_checkpoints_thread"
+                      + " ON thread_checkpoints(thread_id, created_at DESC, id DESC)",
+                  "CREATE INDEX idx_thread_checkpoints_thread_kind"
+                      + " ON thread_checkpoints(thread_id, kind, created_at DESC, id DESC)")));
 
   private final Sqlite db;
 

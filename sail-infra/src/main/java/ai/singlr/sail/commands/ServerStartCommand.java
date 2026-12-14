@@ -9,6 +9,7 @@ import ai.singlr.sail.api.DefaultTemplateWarmer;
 import ai.singlr.sail.api.Environments;
 import ai.singlr.sail.api.MessagingRouter;
 import ai.singlr.sail.api.OperationsFactory;
+import ai.singlr.sail.api.PortalsAndDocs;
 import ai.singlr.sail.api.RateLimitGate;
 import ai.singlr.sail.api.RoutineScheduler;
 import ai.singlr.sail.api.SailApiServer;
@@ -204,6 +205,7 @@ public final class ServerStartCommand implements Runnable {
     wakeThread.set(threadTurns::wake);
     shutdown.register(threadTurns);
     var environments = Environments.onTheBox(messaging, environmentBox, threadTurns::wake);
+    var portalsAndDocs = PortalsAndDocs.onTheBox(messaging, threadTurns, shell, roles);
     RoutineSeeder.seedForDefaultChannel(db, messaging.clock().instant());
     var routineScheduler =
         new RoutineScheduler(
@@ -231,7 +233,12 @@ public final class ServerStartCommand implements Runnable {
                 terminal.map(address -> new TerminalTickets(new PtyHostDoor(), address))),
             Optional.of(
                 new SailApiServer.Messaging(
-                    messaging, threadTurns, environments, serverRunners.tunnel(), automation)));
+                    messaging,
+                    threadTurns,
+                    environments,
+                    serverRunners.tunnel(),
+                    automation,
+                    portalsAndDocs)));
     var sweeper = new ExpiredRowSweeper(dbPath);
     shutdown.register(routineScheduler).register(server).register(sweeper);
     try {

@@ -555,6 +555,9 @@ public final class ComputerStore {
           if (db.changes() == 0) {
             return false;
           }
+          if (to == State.GONE) {
+            db.execute("DELETE FROM thread_checkpoints WHERE thread_id = ?1", threadId);
+          }
           if (note != null) {
             messages.note(threadId, Actor.SYSTEM_HANDLE, note);
           }

@@ -7,17 +7,21 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.CapabilityMaterializer;
+import ai.singlr.sail.engine.IncusDocumentBackend;
 import ai.singlr.sail.engine.ShellExec;
+import ai.singlr.sail.engine.SnapshotManager;
 import ai.singlr.sail.runner.CompositeComputerMaker;
 import ai.singlr.sail.runner.RunnerRegistry;
+import ai.singlr.sail.store.CheckpointStore;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.TurnStore;
 import java.util.Objects;
 
 /**
  * The production {@link ThreadTurns}, wired to this box's chats, database, Incus, unified runner
- * registry ({@link CompositeComputerMaker} + {@link ai.singlr.sail.runner.HybridChatOfThread}), and
- * capability/routine policy ({@link ChannelTurnPolicy} + {@link CapabilityMaterializer}).
+ * registry ({@link CompositeComputerMaker} + {@link ai.singlr.sail.runner.HybridChatOfThread}),
+ * pre-turn auto-checkpoints ({@link CheckpointService#autoHook}), and capability/routine policy
+ * ({@link ChannelTurnPolicy} + {@link CapabilityMaterializer}).
  */
 public final class ThreadTurnsOnTheBox {
 
@@ -25,8 +29,28 @@ public final class ThreadTurnsOnTheBox {
 
   /**
    * Builds and wires a production {@link ThreadTurns} using default runner sinks, default
-   * automation stores, and no container materialization shell.
+   * automation stores, and {@code checkpointShell} for pre-turn auto-checkpoints and container
+   * capability materialization.
    */
+  public static ThreadTurns open(
+      MessagingRouter.Stores stores,
+      ChatHost chats,
+      Sqlite db,
+      BoxInstances instances,
+      ThreadMachines machines,
+      ShellExec checkpointShell) {
+    Objects.requireNonNull(checkpointShell, "checkpointShell");
+    return open(
+        stores,
+        chats,
+        db,
+        instances,
+        machines,
+        RunnerRegistry.defaultSinks(stores.runners()::markOffline),
+        SailApiServer.Automation.open(stores),
+        checkpointShell);
+  }
+
   public static ThreadTurns open(
       MessagingRouter.Stores stores,
       ChatHost chats,
@@ -47,8 +71,8 @@ public final class ThreadTurnsOnTheBox {
   /**
    * Builds and wires a production {@link ThreadTurns}: installs its tap on {@code chats} (call
    * before {@link ChatHost#start}), wires {@code runnerRegistry}, shared {@code automation} stores,
-   * and {@link CapabilityMaterializer} (when {@code shell != null}), and subscribes to {@link
-   * StreamHub#onPersonEnded}.
+   * pre-turn auto-checkpoints and {@link CapabilityMaterializer} (when {@code shell != null}), and
+   * subscribes to {@link StreamHub#onPersonEnded}.
    */
   public static ThreadTurns open(
       MessagingRouter.Stores stores,
@@ -66,12 +90,22 @@ public final class ThreadTurnsOnTheBox {
     Objects.requireNonNull(machines, "machines");
     Objects.requireNonNull(runnerRegistry, "runnerRegistry");
     Objects.requireNonNull(automation, "automation");
+    var withHook =
+        shell != null
+            ? machines.withPreTurn(
+                CheckpointService.autoHook(
+                    new CheckpointStore(db, stores.clock()),
+                    new SnapshotManager(shell),
+                    new IncusDocumentBackend(shell),
+                    stores.clock()))
+            : machines;
     var compositeMachines =
         new ThreadMachines(
-            new CompositeComputerMaker(machines.maker(), stores.runners(), runnerRegistry),
-            machines.people(),
-            machines.runningCap(),
-            machines.defaultTemplateWarming());
+            new CompositeComputerMaker(withHook.maker(), stores.runners(), runnerRegistry),
+            withHook.people(),
+            withHook.runningCap(),
+            withHook.defaultTemplateWarming(),
+            withHook.preTurn());
     var materializer =
         shell != null
             ? new CapabilityMaterializer(automation.skills(), automation.integrations())

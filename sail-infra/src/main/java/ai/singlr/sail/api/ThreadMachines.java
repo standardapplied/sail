@@ -21,13 +21,28 @@ public record ThreadMachines(
     ComputerMaker maker,
     Function<String, Optional<Actor>> people,
     int runningCap,
-    BooleanSupplier defaultTemplateWarming) {
+    BooleanSupplier defaultTemplateWarming,
+    TurnComputers.PreTurnHook preTurn) {
+
+  public ThreadMachines(
+      ComputerMaker maker,
+      Function<String, Optional<Actor>> people,
+      int runningCap,
+      BooleanSupplier defaultTemplateWarming) {
+    this(maker, people, runningCap, defaultTemplateWarming, TurnComputers.PreTurnHook.NONE);
+  }
+
   public ThreadMachines {
     Objects.requireNonNull(maker, "maker");
     Objects.requireNonNull(people, "people");
     Objects.requireNonNull(defaultTemplateWarming, "defaultTemplateWarming");
+    Objects.requireNonNull(preTurn, "preTurn");
     if (runningCap < 1) {
       throw new IllegalArgumentException("A person has at least one computer running.");
     }
+  }
+
+  ThreadMachines withPreTurn(TurnComputers.PreTurnHook hook) {
+    return new ThreadMachines(maker, people, runningCap, defaultTemplateWarming, hook);
   }
 }

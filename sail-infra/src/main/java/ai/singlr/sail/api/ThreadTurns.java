@@ -88,6 +88,11 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
   }
 
   @Override
+  public void underLock(String threadId, Runnable work) {
+    computers.underLock(threadId, work);
+  }
+
+  @Override
   public boolean holds(String ownerId, String project, String workspace, String threadId) {
     return computers.holds(ownerId, project, workspace, threadId);
   }

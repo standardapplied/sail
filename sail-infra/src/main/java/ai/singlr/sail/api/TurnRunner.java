@@ -23,6 +23,8 @@ import java.util.function.Consumer;
  */
 final class TurnRunner {
 
+  private record SessionTarget(String session, ThreadStore.Computer computer) {}
+
   private final MessagingRouter.Stores stores;
   private final TurnStore turnStore;
   private final ChatOfThread seam;
@@ -144,22 +146,26 @@ final class TurnRunner {
     if (tap.policy().isChannelPaused(waiting.channelId())) {
       return;
     }
-    var session = ensureSession(waiting);
-    if (session == null || closing.getAsBoolean()) {
+    var target = ensureSession(waiting);
+    if (target == null || closing.getAsBoolean()) {
       return;
     }
     var handedTo = waiting.messages().getLast().seq();
     var claimedOpt =
-        turnStore.claim(threadId, waiting.agent(), session, waiting.agentHanded(), handedTo);
+        turnStore.claim(
+            threadId, waiting.agent(), target.session(), waiting.agentHanded(), handedTo);
     if (claimedOpt.isEmpty()) {
       return;
     }
     var claimed = claimedOpt.get();
     var clientId = ThreadWorkspaces.clientIdOf(claimed.turnId());
+    var computer = target.computer();
+    computers.beforeTurn(
+        threadId, computer.project(), computer.workspace(), waiting.ownerId(), claimed.turnId());
     try {
-      seam.say(session, ThreadWorkspaces.batch(claimed.handed()), clientId);
+      seam.say(target.session(), ThreadWorkspaces.batch(claimed.handed()), clientId);
     } catch (ApiException | IllegalArgumentException refused) {
-      if (!seam.sent(session, clientId) && turnStore.unclaim(threadId, claimed.turn())) {
+      if (!seam.sent(target.session(), clientId) && turnStore.unclaim(threadId, claimed.turn())) {
         stores.messages().note(threadId, waiting.agent(), refused.getMessage());
         tap.policy().onTurnFailed(threadId, refused.getMessage());
       }
@@ -175,7 +181,7 @@ final class TurnRunner {
    * this once), is kept for when it runs, so the agent resumes it with all it was told; one in
    * another place, or of a computer gone, is ended.
    */
-  private String ensureSession(TurnStore.Waiting waiting) {
+  private SessionTarget ensureSession(TurnStore.Waiting waiting) {
     for (var open : seam.openSessions(waiting.threadId())) {
       if (!open.harness().equals(waiting.agent())
           && !stores.agents().participating(waiting.threadId(), open.harness())) {
@@ -207,7 +213,7 @@ final class TurnRunner {
       return null;
     }
     if (sameBox && !mcpChanged) {
-      return existing.id();
+      return new SessionTarget(existing.id(), computer);
     }
     if (existing != null) {
       seam.end(existing.id());
@@ -222,7 +228,7 @@ final class TurnRunner {
               waiting.agent(),
               ThreadWorkspaces.hasStoredLogin(stores.fdes(), waiting.ownerId(), waiting.agent()));
       tap.track(session);
-      return session;
+      return new SessionTarget(session, computer);
     } catch (ApiException | IllegalArgumentException refused) {
       stores.messages().note(waiting.threadId(), waiting.agent(), refused.getMessage());
       tap.policy().onTurnFailed(waiting.threadId(), refused.getMessage());
