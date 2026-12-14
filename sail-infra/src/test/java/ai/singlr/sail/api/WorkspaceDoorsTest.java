@@ -26,6 +26,7 @@ import ai.singlr.sail.identity.Actors;
 import ai.singlr.sail.identity.ProjectScope;
 import ai.singlr.sail.identity.Role;
 import ai.singlr.sail.identity.RoleRule;
+import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.SchemaManager;
@@ -946,16 +947,27 @@ class WorkspaceDoorsTest {
 
   /**
    * V5 rule 5: a thread's own computer is made and started for its owner, a member of the thread's
-   * channel, whatever their scope, when the store says the thread labelled is theirs; with no such
-   * word, the project's scope decides as for any workspace, and nothing else widens.
+   * channel, whatever their scope, when the store says the thread labelled is theirs (and, for a
+   * start, that its thread began it, rule 13); with no such word, the project's scope decides as
+   * for any workspace, and nothing else widens.
    */
   @Test
   void aThreadsOwnComputerIsMadeAndStartedForItsOwnerInItsChannelWhateverTheirScope()
       throws Exception {
     var scoped = Actors.OWNER_API.withScope(ProjectScope.of(List.of("beta")));
-    WorkspaceDoors.Members theirs =
-        (handle, project, workspace, thread) ->
-            handle.equals("ada") && project.equals("acme") && thread.equals("th-1");
+    var theirs =
+        new WorkspaceDoors.Members() {
+          @Override
+          public boolean owns(String handle, String project, String workspace, String thread) {
+            return handle.equals("ada") && project.equals("acme") && thread.equals("th-1");
+          }
+
+          @Override
+          public Optional<ComputerStore.State> state(
+              String project, String workspace, String thread) {
+            return Optional.of(ComputerStore.State.STARTING).filter(begun -> thread.equals("th-1"));
+          }
+        };
     var labelled =
         workspace(
             "Stopped",

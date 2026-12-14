@@ -81,6 +81,9 @@ final class FakeTemplates implements TemplateBox {
   /** Run after each look at who is at a terminal, for a test to move the box between two. */
   volatile Runnable onLook = () -> {};
 
+  /** Run before each read of the templates, for a test to act between a verb and its telling. */
+  volatile Runnable onRead = () -> {};
+
   private final Map<String, Held> held = new LinkedHashMap<>();
   private final InstantSource clock;
 
@@ -166,6 +169,7 @@ final class FakeTemplates implements TemplateBox {
   /** Reads the templates it holds, as the box's builds keep them. */
   EnvironmentTemplates.Reader reader() {
     return definitions -> {
+      onRead.run();
       synchronized (this) {
         var statuses = new LinkedHashMap<String, TemplateBuildService.Status>();
         for (var definition : definitions) {

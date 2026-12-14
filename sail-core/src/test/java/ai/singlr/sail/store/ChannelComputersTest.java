@@ -5,11 +5,13 @@
 
 package ai.singlr.sail.store;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.InstantSource;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -69,5 +71,29 @@ class ChannelComputersTest {
     db.execute("UPDATE thread_computers SET shared = 0 WHERE thread_id = ?1", thread);
     channels.removeMember(ada, channel, ada);
     assertFalse(computers.owns("ada", "acme", "t-1", null), "once they leave the channel");
+  }
+
+  /** The state of a computer of its own, of that thread alone, as the store holds it. */
+  @Test
+  void aThreadsOwnComputersStateIsTheStoresForThatThreadAlone() {
+    var computers = new ChannelComputers(db);
+    var store =
+        new ComputerStore(db, new StreamLog(db, StreamLog.Listener.NONE), InstantSource.system());
+    var starting = Optional.of(ComputerStore.State.STARTING);
+
+    assertEquals(starting, computers.state("acme", "t-1", thread), "its start begun");
+    assertEquals(Optional.empty(), computers.state("acme", "t-1", "another-thread"));
+    assertEquals(Optional.empty(), computers.state("acme", "t-2", thread), "another workspace");
+    assertEquals(Optional.empty(), computers.state("web", "t-1", thread), "another project");
+    store.ran(thread, 1, "v1");
+    assertEquals(Optional.of(ComputerStore.State.RUNNING), computers.state("acme", "t-1", thread));
+    db.execute("UPDATE thread_computers SET shared = 1 WHERE thread_id = ?1", thread);
+    assertEquals(
+        Optional.empty(),
+        computers.state("acme", "t-1", thread),
+        "a shared workspace is no thread's own");
+    db.execute("UPDATE thread_computers SET shared = 0 WHERE thread_id = ?1", thread);
+    store.moved(thread, ComputerStore.State.RUNNING, ComputerStore.State.STOPPED);
+    assertEquals(Optional.of(ComputerStore.State.STOPPED), computers.state("acme", "t-1", thread));
   }
 }

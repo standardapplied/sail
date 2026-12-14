@@ -92,7 +92,7 @@ class ThreadComputerIncusIT extends AbstractIncusIT {
                     SessionYield.NONE,
                     (p, n) -> {},
                     null,
-                    WorkspaceDoors.Members.NONE),
+                    IncusComputersTest.BEGUN),
             workspaces,
             shell,
             stateDir.resolve("locks"),

@@ -24,6 +24,7 @@ import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.TemplateEdits.Ask;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -122,6 +123,27 @@ class EnvironmentsTemplateTest {
         List.of(
             build.get("step"), build.get("ended_at"), build.get("reason"), build.get("remedy")));
     assertEquals(told, bench.read("ada"), "the build asked is no longer laid over what was read");
+  }
+
+  /**
+   * The build asked is laid over what was read until the template is read again after it: a reader
+   * while the build's end is being read (here, at that very read) still reads it building, never
+   * the template as it was before the build ({@code missing}), and once it is read, its end.
+   */
+  @Test
+  void aBuildThatEndedIsNeverReadAsTheTemplateWasBeforeIt() {
+    start(null);
+    bench.box.failure =
+        Remedied.state("ada stores no token for github.com.", Remedy.of("Add one."));
+    var seen = new ArrayList<Object>();
+    bench.box.onVerb = () -> bench.box.onRead = () -> seen.add(bench.read("ada").get("state"));
+
+    build("ada");
+    bench.executor.quiesce();
+
+    assertEquals(List.of("building"), seen);
+    assertEquals("failed", bench.told().getLast().get("state"));
+    assertEquals(bench.told().getLast(), bench.read("ada"));
   }
 
   @Test

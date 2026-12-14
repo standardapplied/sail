@@ -289,6 +289,10 @@ public final class EnvironmentStore {
       INSERT INTO channel_environments (channel_id, project) VALUES (?1, ?2)
       ON CONFLICT (channel_id) DO UPDATE SET project = excluded.project""";
 
+  /** Whether project {@code ?1} is the Environment of a channel other than {@code ?2}. */
+  private static final String LINKED_ELSEWHERE_SQL =
+      "SELECT 1 FROM channel_environments WHERE project = ?1 AND channel_id <> ?2";
+
   private static final String SHOWN_SQL =
       "UPDATE channel_environments SET shown = ?2, shown_seq = ?3 WHERE channel_id = ?1";
 
@@ -347,7 +351,9 @@ public final class EnvironmentStore {
    * Member {@code personId}'s {@code change} of channel {@code channelId}'s Environment, in one
    * transaction: refused when it changed since its tag was read, and to anyone who may not
    * configure its project (rule 1); a change that changes nothing writes nothing and tells nothing.
-   * On a channel not set up it makes the project named like the channel and links it (rule 3).
+   * On a channel not set up it makes the project named like the channel and links it (rule 3), or
+   * links the one of its name, which is refused while another channel's Environment is that
+   * project: a project is one channel's.
    */
   public Changed change(String personId, String channelId, Change change, Facts facts) {
     return db.transaction(
@@ -411,6 +417,9 @@ public final class EnvironmentStore {
           "This channel's name cannot name a project: " + refused.getMessage(), refused);
     }
     if (projects.findByName(name).isPresent()) {
+      if (linkedElsewhere(name, seen.channelId())) {
+        throw new MessagingConflictException(heldElsewhere(name));
+      }
       db.execute(LINK_SQL, seen.channelId(), name);
       var linked = seenAfter(new Seen(seen.channelId(), name, name, null));
       var environment = render(linked, facts);
@@ -510,8 +519,8 @@ public final class EnvironmentStore {
 
   /**
    * What reader {@code personId} is told beside channel {@code seen}'s Environment {@code
-   * environment}: whether they may change it or set it up, and their own workspaces that kept their
-   * old size by name.
+   * environment}: whether they may change it or set it up (never over a project of its name that
+   * another channel's Environment is), and their own workspaces that kept their old size by name.
    */
   Map<String, Object> personal(
       Seen seen, String personId, Map<String, Object> environment, Facts facts) {
@@ -519,6 +528,7 @@ public final class EnvironmentStore {
       var named = projects.findByName(seen.channelName());
       var setUp =
           NameValidator.isValidProjectName(seen.channelName())
+              && !(named.isPresent() && linkedElsewhere(seen.channelName(), seen.channelId()))
               && configures(
                   seen.channelName(),
                   named.map(ProjectStore.ProjectRow::createdBy).orElse(Actor.current().handle()));
@@ -614,6 +624,22 @@ public final class EnvironmentStore {
     return "A project named "
         + project
         + " already exists, and only someone who may configure it links this channel to it.";
+  }
+
+  /**
+   * Why a channel named like project {@code project}, which another channel's Environment is, is
+   * not set up with it: a project is one channel's ({@code channel_environments.project}).
+   */
+  private static String heldElsewhere(String project) {
+    return "A project named "
+        + project
+        + " already exists and is another channel's Environment, so this channel cannot be set up"
+        + " with it.";
+  }
+
+  /** Whether project {@code project} is the Environment of a channel but {@code channelId}. */
+  private boolean linkedElsewhere(String project, String channelId) {
+    return db.queryOne(LINKED_ELSEWHERE_SQL, row -> row.integer(0), project, channelId).isPresent();
   }
 
   Seen seen(String personId, String channelId) {

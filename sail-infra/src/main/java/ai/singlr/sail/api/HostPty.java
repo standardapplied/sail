@@ -51,8 +51,13 @@ public interface HostPty {
    */
   void admitFiles(String project, String workspace, PtyIdentity.Person who) throws IOException;
 
-  /** As {@link #admitWorkspace}, then readies it: started when stopped, given its owner's. */
-  void enterWorkspace(String project, String workspace, PtyIdentity.Person who) throws IOException;
+  /**
+   * As {@link #admitWorkspace}, then readies it for {@code act} (what is not done when it is
+   * refused, a terminal's or an agent's): started when stopped, given its owner's; a thread's own
+   * computer only when its thread began that start (V5 rule 13).
+   */
+  void enterWorkspace(String project, String workspace, PtyIdentity.Person who, String act)
+      throws IOException;
 
   /**
    * {@link PtyAdmission#entered}: asked once {@code who}'s session runs in the workspace, and

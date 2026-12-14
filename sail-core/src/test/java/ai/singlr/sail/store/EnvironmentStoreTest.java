@@ -662,6 +662,38 @@ class EnvironmentStoreTest extends EnvironmentWorld {
         "a project made again of that name is no channel's");
   }
 
+  /**
+   * A project is one channel's Environment: a channel named like a project another channel's
+   * Environment is already (that project renamed to its name) is not offered Set Up, and one that
+   * asks is refused in words, nothing linked or changed.
+   */
+  @Test
+  void settingUpOverAProjectAnotherChannelHoldsIsRefusedInWordsAndNotOffered() {
+    Acting.as(
+        "ada",
+        () ->
+            projects.rename(
+                "app",
+                "bare",
+                projects.findByName("app").orElseThrow().definition().withName("bare")));
+    var unset = new EnvironmentStore.Change(null, null, EnvironmentObjects.tagOf(null));
+    var events = ChannelStoreTest.eventCount(db);
+
+    var offered = Acting.by(member("ada"), () -> environments.read(ada, bare, facts)).value();
+    var refused =
+        assertThrows(
+            MessagingConflictException.class,
+            () -> Acting.by(member("ada"), () -> environments.change(ada, bare, unset, facts)));
+
+    assertEquals(Map.of("change", false, "set_up", false, "template", false), offered.get("may"));
+    assertEquals(
+        "A project named bare already exists and is another channel's Environment, so this"
+            + " channel cannot be set up with it.",
+        refused.getMessage());
+    assertEquals(Optional.of(app), environments.channelOf("bare"));
+    assertEquals(events, ChannelStoreTest.eventCount(db));
+  }
+
   /** What a box knows of no project: nothing read, no size on its way. */
   static EnvironmentStore.Facts nothingKnown() {
     var facts = new FakeFacts();

@@ -104,7 +104,7 @@ class TemplateEditIncusIT extends AbstractIncusIT {
                     SessionYield.NONE,
                     (p, n) -> {},
                     null,
-                    WorkspaceDoors.Members.NONE),
+                    IncusComputersTest.BEGUN),
             workspaces,
             shell,
             locks,

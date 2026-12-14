@@ -207,9 +207,11 @@ class HostPtyTest {
             PtyAdmission.Absent.class,
             () -> lane.admitWorkspace("acme", "gone", Action.ENTER_WORKSPACE, ada));
     var adminsStart =
-        assertThrows(IOException.class, () -> lane.enterWorkspace("acme", "try", root));
+        assertThrows(
+            IOException.class,
+            () -> lane.enterWorkspace("acme", "try", root, WorkspaceDoors.TERMINAL));
     assertFalse(box.invocations().contains("incus start acme-try"), "refused before it is started");
-    lane.enterWorkspace("acme", "try", ada);
+    lane.enterWorkspace("acme", "try", ada, WorkspaceDoors.TERMINAL);
     lane.admitWorkspace("acme", "try", Action.USE_WORKSPACE, ada);
     var adminsTerminal =
         assertThrows(
@@ -267,7 +269,10 @@ class HostPtyTest {
             box);
     var root = new PtyIdentity.Person(new Actor("root", Role.ADMIN, Actor.Lane.API));
 
-    var refused = assertThrows(IOException.class, () -> lane.enterWorkspace("acme", "try", root));
+    var refused =
+        assertThrows(
+            IOException.class,
+            () -> lane.enterWorkspace("acme", "try", root, WorkspaceDoors.TERMINAL));
 
     assertEquals(
         "Workspace 'try' has no owner, so no one may enter it. Create a workspace of your own; an"
@@ -329,7 +334,10 @@ class HostPtyTest {
         assertThrows(
             Remedied.Io.class,
             () -> lane.admitWorkspace("acme", "gone", Action.ENTER_WORKSPACE, ada));
-    var notStarted = assertThrows(Remedied.Io.class, () -> lane.enterWorkspace("acme", "old", ada));
+    var notStarted =
+        assertThrows(
+            Remedied.Io.class,
+            () -> lane.enterWorkspace("acme", "old", ada, WorkspaceDoors.TERMINAL));
     lane.admitWorkspace("acme", "loose", Action.ENTER_WORKSPACE, ada);
     var bob = new PtyIdentity.Person(new Actor("bob", Role.MEMBER, Actor.Lane.API));
     var bobsOld =
@@ -600,7 +608,9 @@ class HostPtyTest {
             () -> pty.admitWorkspace("acme", "interrupted", Action.ENTER_WORKSPACE, ada));
     assertTrue(Thread.interrupted(), "the interrupt is kept");
     var unstarted =
-        assertThrows(PtyAdmission.Unavailable.class, () -> lane.enterWorkspace("acme", "try", ada));
+        assertThrows(
+            PtyAdmission.Unavailable.class,
+            () -> lane.enterWorkspace("acme", "try", ada, WorkspaceDoors.TERMINAL));
     assertTrue(Thread.interrupted(), "the interrupt is kept");
 
     assertEquals(PtyAdmission.Unavailable.UNREAD, slow.reason());
@@ -645,8 +655,13 @@ class HostPtyTest {
 
     var bob = new PtyIdentity.Person(new Actor("bob", Role.MEMBER, Actor.Lane.API));
     var unstarted =
-        assertThrows(PtyAdmission.Unavailable.class, () -> lane.enterWorkspace("acme", "try", ada));
-    var refused = assertThrows(IOException.class, () -> lane.enterWorkspace("acme", "try", bob));
+        assertThrows(
+            PtyAdmission.Unavailable.class,
+            () -> lane.enterWorkspace("acme", "try", ada, WorkspaceDoors.TERMINAL));
+    var refused =
+        assertThrows(
+            IOException.class,
+            () -> lane.enterWorkspace("acme", "try", bob, WorkspaceDoors.TERMINAL));
 
     assertEquals(
         "Workspace 'try' belongs to 'ada', not you. Ask ada to enter it.",

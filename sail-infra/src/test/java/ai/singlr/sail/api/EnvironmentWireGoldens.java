@@ -27,6 +27,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * under each; a change over a stale tag; a change by a member who may not configure the project,
  * though their scope lets them read it (rule 5); and the event a build's step sends. Then, of the
  * same channel, its template's verbs ({@link TemplateWireGoldens}), read from a recording box.
+ * Last, once its project is renamed like the channel not set up, that channel's Set Up, refused: a
+ * project is one channel's Environment.
  */
 final class EnvironmentWireGoldens {
 
@@ -177,6 +179,22 @@ final class EnvironmentWireGoldens {
                 ada,
                 bob));
       }
+      Acting.as(
+          "ada",
+          () -> {
+            var renamed = new ProjectStore(fixture.db());
+            renamed.rename(
+                "app", "web", renamed.findByName("app").orElseThrow().definition().withName("web"));
+          });
+      var webPath = "/v1/channels/" + web + "/environment";
+      recorder.record(
+          (method, at, token, body) ->
+              fixture.send(method, at, token, body, readTag(fixture, webPath, ada.token())),
+          "refusal-environment-set-up-held",
+          "PUT",
+          webPath,
+          ada.token(),
+          Map.of("repositories", List.of()));
     }
   }
 

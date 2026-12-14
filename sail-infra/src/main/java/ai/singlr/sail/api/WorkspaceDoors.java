@@ -26,6 +26,8 @@ import ai.singlr.sail.harness.Harness;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.pty.PtyAdmission;
+import ai.singlr.sail.store.ChannelComputers;
+import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.LoginStore;
 import ai.singlr.sail.store.ProjectStore;
@@ -51,18 +53,57 @@ import java.util.function.Predicate;
  */
 public final class WorkspaceDoors {
 
-  /**
-   * Whether workspace {@code workspace} of {@code project} is the own computer of thread {@code
-   * threadId}, a thread the person {@code handle} owns in the channel whose Environment the project
-   * is and of which they are still a member, as the store says ({@code ChannelComputers.owns}).
-   */
-  @FunctionalInterface
+  /** What the store says of threads' own computers ({@link ChannelComputers}). */
   public interface Members {
 
-    /** No thread's computer: a door that admits by scope alone (the host's command line). */
-    Members NONE = (handle, project, workspace, threadId) -> false;
+    /**
+     * No thread's computer, nor one started by its thread: a door that admits by scope alone and
+     * starts no thread's computer (the host's command line).
+     */
+    Members NONE =
+        new Members() {
+          @Override
+          public boolean owns(String handle, String project, String workspace, String threadId) {
+            return false;
+          }
 
+          @Override
+          public Optional<ComputerStore.State> state(
+              String project, String workspace, String threadId) {
+            return Optional.empty();
+          }
+        };
+
+    /** What {@code computers} says. */
+    static Members of(ChannelComputers computers) {
+      Objects.requireNonNull(computers, "computers");
+      return new Members() {
+        @Override
+        public boolean owns(String handle, String project, String workspace, String threadId) {
+          return computers.owns(handle, project, workspace, threadId);
+        }
+
+        @Override
+        public Optional<ComputerStore.State> state(
+            String project, String workspace, String threadId) {
+          return computers.state(project, workspace, threadId);
+        }
+      };
+    }
+
+    /**
+     * Whether workspace {@code workspace} of {@code project} is the own computer of thread {@code
+     * threadId}, a thread the person {@code handle} owns in the channel whose Environment the
+     * project is and of which they are still a member ({@link ChannelComputers#owns}).
+     */
     boolean owns(String handle, String project, String workspace, String threadId);
+
+    /**
+     * The state of thread {@code threadId}'s own computer when it is workspace {@code workspace} of
+     * {@code project}; starting or running when its thread began its start, under its owner's cap
+     * ({@link ChannelComputers#state}).
+     */
+    Optional<ComputerStore.State> state(String project, String workspace, String threadId);
   }
 
   private final Workspaces workspaces;
@@ -115,6 +156,54 @@ public final class WorkspaceDoors {
         .filter(thread -> members.owns(actor.handle(), project, name, thread))
         .isPresent();
   }
+
+  /**
+   * Refuses starting {@code found}, workspace {@code name} of {@code project}, for {@code handle}
+   * when it is a thread's own computer that is not running and its thread did not begin this start,
+   * as {@code members} says: a thread's computer is started on one path, its thread's ({@code
+   * computer:start}, its Terminal, its agent's turn), which its owner's cap of computers running
+   * decides (V5 rule 13). A door that names the workspace says so, its thread's last start that
+   * failed as failed, and {@code act} is not done; its owner (by its label) is sent to the thread,
+   * anyone else told only its owner starts it.
+   */
+  static void requireStartedByItsThread(
+      Members members,
+      String handle,
+      String project,
+      String name,
+      BoxInstances.Instance found,
+      String act) {
+    if (found.state() instanceof ContainerState.Running) {
+      return;
+    }
+    var thread = found.key(BoxInstances.THREAD_KEY).filter(Strings::isNotBlank);
+    if (thread.isEmpty()) {
+      return;
+    }
+    var state = members.state(project, name, thread.get());
+    if (state.filter(ComputerStore.State::up).isPresent()) {
+      return;
+    }
+    var failed = state.filter(ComputerStore.State.FAILED::equals).isPresent();
+    var owner = found.key(BoxInstances.OWNER_KEY).equals(Optional.ofNullable(handle));
+    throw new ApiException(
+        ErrorCode.CONFLICT,
+        "Thread computer "
+            + name
+            + (failed ? " could not start" : " is stopped, and only its thread starts it")
+            + ", so "
+            + act
+            + ".",
+        Remedy.of(
+            !owner
+                ? NOT_THE_OWNERS
+                : failed
+                    ? "Start Computer in its thread tries again."
+                    : "Start it in its thread: Start Computer, or open the thread's Terminal."));
+  }
+
+  /** What anyone but its owner is told of a thread's computer a door would not start. */
+  static final String NOT_THE_OWNERS = "Only its thread's owner starts it, from the thread.";
 
   /**
    * Why {@code actor} may not enter workspace {@code name} of {@code project}, owned by {@code
@@ -311,11 +400,16 @@ public final class WorkspaceDoors {
 
   /** Starts workspace {@code name} for a shell, and answers its instance. */
   public String startExisting(ProjectDefinition config, String name) throws Exception {
+    var project = config.name();
     return workspaces.startExisting(
         config,
         name,
         owners,
-        found -> decide(config.name(), name, found, Action.USE_WORKSPACE, TERMINAL));
+        found -> {
+          decide(project, name, found, Action.USE_WORKSPACE, TERMINAL);
+          requireStartedByItsThread(
+              members, Actor.current().handle(), project, name, found, TERMINAL);
+        });
   }
 
   /**
@@ -482,7 +576,8 @@ public final class WorkspaceDoors {
 
   /**
    * As {@link #decide} for starting the workspace, and refused when its owner is no longer active
-   * here, so none is given.
+   * here, so none is given, and when it is a thread's computer its thread did not start ({@link
+   * #requireStartedByItsThread}).
    */
   private void entering(String project, String name, BoxInstances.Instance found) {
     decide(project, name, found, Action.ENTER_WORKSPACE, STARTED);
@@ -491,6 +586,7 @@ public final class WorkspaceDoors {
             gone -> {
               throw goneOwner(project, name, found, gone, STARTED, keeper != null);
             });
+    requireStartedByItsThread(members, Actor.current().handle(), project, name, found, STARTED);
   }
 
   /**

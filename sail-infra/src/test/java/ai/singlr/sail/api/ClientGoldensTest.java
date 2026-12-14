@@ -460,6 +460,13 @@ class ClientGoldensTest {
       box.record(http, "workspaces-thread-other", "GET", workspaces, dana, null);
       assertTrue(http.get("workspaces-thread.json").contains("Build check"));
       assertFalse(http.get("workspaces-thread-other.json").contains("Build check"));
+      box.record(
+          http,
+          "refusal-conflict-thread-computer-start",
+          "POST",
+          workspaces + "/t-00000009/start",
+          box.sessionOf("uday"),
+          null);
       var member = new TreeMap<String, String>();
       box.record(member, "workspaces-thread-member", "GET", workspaces, ana, null);
       assertTrue(member.get("workspaces-thread-member.json").contains("harbor-t-00000009"));

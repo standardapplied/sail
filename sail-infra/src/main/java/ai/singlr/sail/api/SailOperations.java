@@ -1820,7 +1820,7 @@ public final class SailOperations implements HostOperations {
         box.isNode() ? box.handle() : null,
         controlPlane == null
             ? WorkspaceDoors.Members.NONE
-            : new ChannelComputers(controlPlane)::owns);
+            : WorkspaceDoors.Members.of(new ChannelComputers(controlPlane)));
   }
 
   /** Whether a run of spec {@code spec} of {@code project} is live on this box. */

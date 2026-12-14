@@ -135,8 +135,8 @@ class EnvironmentWithoutAnEngineTest {
       assertEquals(
           Map.of("cpu", 2, "memory", "4GB", "disk", "30GB", "pending", true),
           YamlUtil.parseMap(sized.body()).get("computer"));
-      var told = toldWhere(bobs, object -> object.containsKey("computer") && !pending(object));
-      assertEquals(Map.of("cpu", 2, "memory", "4GB", "disk", "30GB"), told.get("computer"));
+      var size = Map.of("cpu", 2, "memory", "4GB", "disk", "30GB");
+      var told = toldWhere(bobs, object -> size.equals(object.get("computer")));
       assertEquals(told, withoutMay(read(bob)));
     }
   }
@@ -168,17 +168,17 @@ class EnvironmentWithoutAnEngineTest {
       assertEquals(
           Map.of("cpu", 4, "memory", "8GB", "disk", "50GB", "pending", true),
           YamlUtil.parseMap(sized.body()).get("computer"));
-      var told = toldWhere(bobs, object -> object.containsKey("computer") && !pending(object));
-      assertEquals(Map.of("cpu", 4, "memory", "8GB", "disk", "50GB"), told.get("computer"));
+      var size = Map.of("cpu", 4, "memory", "8GB", "disk", "50GB");
+      var told = toldWhere(bobs, object -> size.equals(object.get("computer")));
       assertEquals(told, withoutMay(read(bob)));
     }
   }
 
-  private static boolean pending(Map<String, Object> object) {
-    return object.get("computer") instanceof Map<?, ?> computer && computer.containsKey("pending");
-  }
-
-  /** The object of the first {@code environment.changed} on {@code stream} that {@code is}. */
+  /**
+   * The object of the first {@code environment.changed} on {@code stream} that {@code is}. A test
+   * waits for the object its own change makes: a telling of an earlier one (the template a Set Up
+   * left unread, read and told off the request) may reach the stream after it went live.
+   */
   @SuppressWarnings("unchecked")
   private static Map<String, Object> toldWhere(
       MessagingServerFixture.SseStream stream, Predicate<Map<String, Object>> is)

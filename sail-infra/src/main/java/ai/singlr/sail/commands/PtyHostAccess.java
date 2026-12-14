@@ -9,6 +9,7 @@ import ai.singlr.sail.access.Access;
 import ai.singlr.sail.access.Action;
 import ai.singlr.sail.api.HostOperations;
 import ai.singlr.sail.api.OperationsFactory;
+import ai.singlr.sail.api.WorkspaceDoors;
 import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.pty.PtyAdmission;
 import ai.singlr.sail.pty.PtyIdentity;
@@ -109,7 +110,7 @@ final class PtyHostAccess implements PtyIdentity.Resolver, PtyIdentity.Holders, 
   @Override
   public void enter(String project, String workspace, PtyIdentity.Person who) throws IOException {
     try (var opened = operations.get()) {
-      opened.pty().enterWorkspace(project, workspace, who);
+      opened.pty().enterWorkspace(project, workspace, who, WorkspaceDoors.TERMINAL);
     }
   }
 

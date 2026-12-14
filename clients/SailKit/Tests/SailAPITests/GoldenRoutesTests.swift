@@ -56,6 +56,7 @@ let routeCalls: [String: @Sendable (SailClient) async throws -> Void] = [
     "refusal-read-only-credential-workspace": { _ = try await $0.send(.createWorkspace("new", project: "harbor")) },
     "refusal-conflict-workspace-exists": { _ = try await $0.send(.createWorkspace("dock", project: "harbor")) },
     "refusal-forbidden-not-assignee": { _ = try await $0.send(.startWorkspace("dock", project: "harbor")) },
+    "refusal-conflict-thread-computer-start": { _ = try await $0.send(.startWorkspace("t-00000009", project: "harbor")) },
     "workspace-sessions": { _ = try await $0.send(.sessions(workspace: "dock", project: "harbor")) },
     "refusal-not-found-session": { _ = try await $0.send(.terminalTicket(attach: "app-gone")) },
     "workspace-sessions-not-theirs": { _ = try await $0.send(.sessions(workspace: "dock", project: "harbor")) },

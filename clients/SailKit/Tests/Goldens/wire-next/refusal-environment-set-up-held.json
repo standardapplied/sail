@@ -1,0 +1,20 @@
+{
+  "request": {
+    "body": {
+      "repositories": []
+    },
+    "method": "PUT",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000039/environment"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "A project named web already exists and is another channel's Environment, so this channel cannot be set up with it."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

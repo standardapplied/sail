@@ -21,6 +21,7 @@ import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.TestOwners;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.Actors;
+import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.HeldProjects;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
@@ -507,6 +508,25 @@ class IncusComputersTest {
   }
 
   /**
+   * The store's word to the doors as a thread's make or start runs: its computer is starting, begun
+   * by its thread ({@link WorkspaceDoors#requireStartedByItsThread}); whose it is is not asked of a
+   * door the make passes as its owner.
+   */
+  static final WorkspaceDoors.Members BEGUN =
+      new WorkspaceDoors.Members() {
+        @Override
+        public boolean owns(String handle, String project, String workspace, String threadId) {
+          return false;
+        }
+
+        @Override
+        public Optional<ComputerStore.State> state(
+            String project, String workspace, String threadId) {
+          return Optional.of(ComputerStore.State.STARTING);
+        }
+      };
+
+  /**
    * Thread computers on {@code shell}'s Incus, the box's locks in {@code dir}, the terminal host's
    * sessions {@code sessions}, each workspace a retire deletes told to {@code forget}.
    */
@@ -516,13 +536,7 @@ class IncusComputersTest {
     return new IncusComputers(
         () ->
             new WorkspaceDoors(
-                workspaces,
-                shell,
-                TestOwners::of,
-                SessionYield.NONE,
-                forget,
-                null,
-                WorkspaceDoors.Members.NONE),
+                workspaces, shell, TestOwners::of, SessionYield.NONE, forget, null, BEGUN),
         workspaces,
         shell,
         dir,

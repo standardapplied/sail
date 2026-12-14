@@ -209,7 +209,7 @@ final class ChatLaunch {
                     workspace,
                     new PtyMessage.Agent(chat.harness(), chat.mode(), chat.inside(), false),
                     person));
-    act(() -> doors.enterWorkspace(project, workspace, person));
+    act(() -> doors.enterWorkspace(project, workspace, person, WorkspaceDoors.AGENT));
     if (!halted(chat)) {
       throw new ApiException(
           ErrorCode.AGENT_ALREADY_RUNNING,

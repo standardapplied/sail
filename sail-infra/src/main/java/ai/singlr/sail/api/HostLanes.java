@@ -616,7 +616,7 @@ final class HostLanes {
     }
 
     @Override
-    public void enterWorkspace(String project, String workspace, PtyIdentity.Person who)
+    public void enterWorkspace(String project, String workspace, PtyIdentity.Person who, String act)
         throws IOException {
       if (PtyMessage.TEMPLATE_PLACE.equals(workspace)) {
         enterTemplate(project, who);
@@ -627,9 +627,16 @@ final class HostLanes {
             definitions.require(project),
             workspace,
             owners,
-            found ->
-                decide(
-                    project, workspace, found, who, Action.USE_WORKSPACE, WorkspaceDoors.TERMINAL));
+            found -> {
+              decide(project, workspace, found, who, Action.USE_WORKSPACE, act);
+              WorkspaceDoors.requireStartedByItsThread(
+                  WorkspaceDoors.Members.of(new ChannelComputers(db)),
+                  who.actor().handle(),
+                  project,
+                  workspace,
+                  found,
+                  act);
+            });
       } catch (Exception failed) {
         if (failed instanceof InterruptedException) {
           Thread.currentThread().interrupt();
@@ -738,7 +745,7 @@ final class HostLanes {
                       keeper,
                       another.isPresent(),
                       WorkspaceDoors.ownThreadComputer(
-                          new ChannelComputers(db)::owns,
+                          WorkspaceDoors.Members.of(new ChannelComputers(db)),
                           Actor.current(),
                           project,
                           workspace,

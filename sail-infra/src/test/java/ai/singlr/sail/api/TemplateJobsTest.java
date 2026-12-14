@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.Remedied;
@@ -26,6 +27,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -437,6 +441,203 @@ class TemplateJobsTest {
     assertEquals(1, queued.size(), "no job runs this one, so it is run again");
     queued.removeFirst().run();
     assertEquals(Optional.empty(), bench.held());
+  }
+
+  /**
+   * A save asked again while the job of the one that failed before it is still telling its channel
+   * is held by its own job, not let go when the earlier job ends: the pass runs no second job for
+   * it, so what the channel is told, and its editor reads, is the failure the save ended in.
+   */
+  @Test
+  void aVerbAskedAsTheJobBeforeItEndsIsRunOnceAndTheFailureItEndsInStaysSaid() {
+    bench.opened("ada");
+    bench.box.failure = Remedied.state("A token is in /root/.netrc.", Remedy.of("Remove it."));
+    var askedAgain = new AtomicBoolean();
+    bench.box.onRead =
+        () -> {
+          if (bench.box.verbs().contains("save")
+              && bench.held().filter(edit -> edit.phase() == Phase.OPEN).isPresent()
+              && askedAgain.compareAndSet(false, true)) {
+            bench.executor.hold();
+            bench.edit("ada", new Ask.Save("Added jq again."));
+          }
+        };
+
+    bench.edit("ada", new Ask.Save("Added jq."));
+    bench.executor.quiesce();
+    bench.environments.pass();
+
+    assertEquals(1, bench.executor.pendingCount(), "the second save's job alone waits");
+    bench.executor.release();
+
+    assertTrue(askedAgain.get(), "the second save was asked as the first one's job told it");
+    assertEquals(
+        List.of("open", "save", "save"), bench.box.verbs(), "each save asked the box once");
+    assertEquals(
+        Map.of("verb", "save", "by", bench.ada, "at", "2026-12-12T10:00:00.000Z"),
+        bench.told().getLast().get("failed"));
+    assertEquals(
+        Map.of(
+            "verb",
+            "save",
+            "by",
+            bench.ada,
+            "at",
+            "2026-12-12T10:00:00.000Z",
+            "reason",
+            "A token is in /root/.netrc.",
+            "remedy",
+            Remedy.of("Remove it.").toMaps()),
+        bench.read("ada").get("failed"));
+  }
+
+  /**
+   * A pass that reads the edit in the moment a verb is written, before the verb's job is queued,
+   * runs no job of its own for it: the channel is held from before the write.
+   */
+  @Test
+  void aPassBetweenAVerbsWriteAndItsJobRunsNoSecondJob() {
+    var queued = new ArrayList<Runnable>();
+    var held =
+        new TemplateJobs(
+            bench.environments,
+            new TemplateEdits(bench.db),
+            bench.box,
+            notes,
+            tending(),
+            queued::add,
+            bench.clock);
+    var linked = List.of(new EnvironmentStore.Linked(bench.channel, "app"));
+    bench.opened("ada");
+
+    var asked =
+        Actor.call(
+            TemplateBench.admin("ada"),
+            () ->
+                held.asking(
+                    bench.channel,
+                    () -> {
+                      var written = new AtomicReference<EnvironmentStore.Asked>();
+                      bench.cut(() -> written.set(bench.edit("ada", new Ask.Save("Added jq."))));
+                      held.recover(linked);
+                      return written.get();
+                    }));
+
+    assertTrue(asked.began());
+    assertEquals(1, queued.size(), "the verb's own job alone");
+    queued.removeFirst().run();
+    assertEquals(Optional.empty(), bench.held());
+    held.recover(linked);
+    assertEquals(List.of(), queued, "nothing is held once the job ended, and nothing waits");
+    cut("ada", new Ask.Open());
+    held.recover(linked);
+    assertEquals(1, queued.size(), "a verb no job holds is run again");
+  }
+
+  /**
+   * The pass read a verb that then settled, and queued a job for it; a person asks the next verb
+   * before that job runs. The pass's job finds a verb asked since it read and runs nothing: the
+   * person's own job runs theirs, once, as them.
+   */
+  @Test
+  void aPassJobQueuedBeforeAPersonAskedAgainRunsNothingOfTheirs() {
+    var queued = new ArrayList<Runnable>();
+    var held =
+        new TemplateJobs(
+            bench.environments,
+            new TemplateEdits(bench.db),
+            bench.box,
+            notes,
+            tending(),
+            queued::add,
+            bench.clock);
+    bench.opened("ada");
+    cut("ada", new Ask.Save("Added jq."));
+    held.recover(List.of(new EnvironmentStore.Linked(bench.channel, "app")));
+    new TemplateEdits(bench.db).reopened(bench.channel, Phase.SAVING);
+    Actor.call(
+        TemplateBench.admin("ada"),
+        () ->
+            held.asking(
+                bench.channel,
+                () -> {
+                  var written = new AtomicReference<EnvironmentStore.Asked>();
+                  bench.cut(() -> written.set(bench.edit("ada", new Ask.Save("Added jq again."))));
+                  return written.get();
+                }));
+    var asked = calls().size();
+
+    queued.removeFirst().run();
+    assertEquals(asked, calls().size(), "the pass's job runs nothing");
+    assertEquals(Phase.SAVING, bench.held().orElseThrow().phase());
+
+    queued.removeFirst().run();
+    assertEquals(
+        new FakeTemplates.Call("save", "app", "ada", List.of("ada", "Added jq again.")),
+        calls().getLast());
+    assertEquals(asked + 1, calls().size());
+  }
+
+  /** A job the executor would not take holds nothing: the pass runs the verb again. */
+  @Test
+  void aJobTheExecutorRefusedLeavesItsVerbToThePass() {
+    var queued = new ArrayList<Runnable>();
+    var refuse = new AtomicBoolean(true);
+    var held =
+        new TemplateJobs(
+            bench.environments,
+            new TemplateEdits(bench.db),
+            bench.box,
+            notes,
+            tending(),
+            task -> {
+              if (refuse.getAndSet(false)) {
+                throw new RejectedExecutionException("The executor is shut down.");
+              }
+              queued.add(task);
+            },
+            bench.clock);
+    bench.opened("ada");
+    cut("ada", new Ask.Save("Added jq."));
+
+    assertThrows(
+        RejectedExecutionException.class,
+        () -> Actor.run(TemplateBench.admin("ada"), () -> held.run(bench.channel, "app")));
+    held.recover(List.of(new EnvironmentStore.Linked(bench.channel, "app")));
+
+    assertEquals(1, queued.size());
+  }
+
+  /**
+   * A verb the pass runs again that finds its edit no longer waiting on it (settled meanwhile, its
+   * failure said) does nothing: it asks nothing of the box and forgets no failure.
+   */
+  @Test
+  void aVerbRunAgainThatFindsItsEditSettledTouchesNothing() {
+    var queued = new ArrayList<Runnable>();
+    var held =
+        new TemplateJobs(
+            bench.environments,
+            new TemplateEdits(bench.db),
+            bench.box,
+            notes,
+            tending(),
+            queued::add,
+            bench.clock);
+    bench.opened("ada");
+    cut("ada", new Ask.Save("Added jq."));
+    held.recover(List.of(new EnvironmentStore.Linked(bench.channel, "app")));
+    var failure =
+        new EnvironmentStore.Failure("save", bench.ada, AT, "A token is in /root/.netrc.", null);
+    new TemplateEdits(bench.db).reopened(bench.channel, Phase.SAVING);
+    notes.failed("app", failure);
+    var asked = calls().size();
+
+    queued.removeFirst().run();
+
+    assertEquals(asked, calls().size(), "nothing is asked of the box");
+    assertEquals(Optional.of(failure), notes.failure("app"));
+    assertEquals(Optional.of(edit(bench.ada, AT, Phase.OPEN)), bench.held());
   }
 
   /**

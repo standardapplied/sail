@@ -23,6 +23,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.function.Supplier;
 
 /**
  * Runs what a channel's template verb asked of the box, off the request that asked it (V5a2, rule
@@ -54,7 +55,23 @@ final class TemplateJobs {
   private final TemplateTending tending;
   private final Executor executor;
   private final InstantSource clock;
-  private final Set<String> running = ConcurrentHashMap.newKeySet();
+
+  /**
+   * How many hold each channel's verb now, by channel: a verb asked, from before its write until
+   * its job holds it, and each job queued, until it ends. A channel held is one {@link #recover}
+   * leaves.
+   */
+  private final Map<String, Integer> holding = new ConcurrentHashMap<>();
+
+  /**
+   * How many verbs people asked of each channel's edit since this server started, by channel: what
+   * a job the pass queued compares with what it was when the pass read the edit.
+   */
+  private final Map<String, Integer> verbsAsked = new ConcurrentHashMap<>();
+
+  /** What {@link #queue} is given for a verb a person asked, which no pass read. */
+  private static final int ASKED = -1;
+
   private final Set<String> resuming = ConcurrentHashMap.newKeySet();
 
   /** What the last read of each channel's template said that would close its idle edit. */
@@ -87,7 +104,8 @@ final class TemplateJobs {
 
   /**
    * Builds {@code project}'s template as the bound actor, {@code builder} by handle, asked at
-   * {@code at}: a build that cannot begin is recorded as one that ended at once, in its words.
+   * {@code at}: a build that cannot begin is recorded as one that ended at once, in its words. Its
+   * end is read before the build asked stops being laid over it ({@link Environments#built}).
    */
   void build(String project, String builder, Instant at) {
     executor.execute(
@@ -101,51 +119,109 @@ final class TemplateJobs {
                 ComputerStarts.reasonOf(failed);
                 box.neverBegan(project, builder, at, failed);
               } finally {
-                notes.began(project);
-                environments.moved(project);
+                environments.built(project, () -> notes.began(project));
               }
             }));
   }
 
+  /**
+   * Asks {@code verb} of channel {@code channelId}'s edit, which writes it, and runs it when it
+   * began one: the channel is held from before the write until the verb's job holds it, so no pass
+   * finds the verb written and no job holding it ({@link #recover}), and none runs it twice; and it
+   * is counted asked before it is written, so a job the pass queued from an earlier read runs
+   * nothing of it.
+   */
+  EnvironmentStore.Asked asking(String channelId, Supplier<EnvironmentStore.Asked> verb) {
+    hold(channelId);
+    try {
+      verbsAsked.merge(channelId, 1, Integer::sum);
+      var asked = verb.get();
+      if (asked.began()) {
+        run(channelId, asked.project());
+      }
+      return asked;
+    } finally {
+      release(channelId);
+    }
+  }
+
   /** Runs the verb channel {@code channelId}'s edit of {@code project}'s template waits on. */
   void run(String channelId, String project) {
-    queue(channelId, project, false);
+    hold(channelId);
+    queue(channelId, project, ASKED);
   }
 
   /**
-   * Runs again, as this box's machinery, every verb of a channel of {@code linked} that no job of
-   * this server's runs: one a restart cut, and one that ended with nothing written of it.
+   * Runs again, as this box's machinery, every verb of a channel of {@code linked} that nothing of
+   * this server's holds: one a restart cut, and one that ended with nothing written of it. A
+   * channel is held for the job queued here in the one step that finds it free. What people had
+   * asked of each channel is read before the edits are, so a job queued here runs nothing once a
+   * person asked a verb since: what it read may be the verb before, and the person's own job runs
+   * theirs.
    */
   void recover(List<EnvironmentStore.Linked> linked) {
     var projects = TemplateTending.projects(linked);
+    var askedBefore = Map.copyOf(verbsAsked);
     Actor.run(
         Actor.system(),
         () ->
             edits.all().stream()
                 .filter(edit -> edit.phase() != TemplateEdits.Phase.OPEN)
                 .filter(edit -> projects.containsKey(edit.channelId()))
-                .filter(edit -> !running.contains(edit.channelId()))
-                .forEach(edit -> queue(edit.channelId(), projects.get(edit.channelId()), true)));
+                .filter(edit -> holdIfFree(edit.channelId()))
+                .forEach(
+                    edit ->
+                        queue(
+                            edit.channelId(),
+                            projects.get(edit.channelId()),
+                            askedBefore.getOrDefault(edit.channelId(), 0))));
   }
 
   /**
-   * Queues the verb channel {@code channelId}'s edit waits on, the edit read again when its turn
-   * comes: {@code again} for one this server did not see asked, whose end on the box it may have
-   * missed.
+   * Queues the verb channel {@code channelId}'s edit waits on, under the hold its caller took for
+   * it, which its job lets go as it ends: the edit read again when its turn comes, and nothing done
+   * when it waits on no verb then (another job settled it). {@code readAt} is {@link #ASKED} for a
+   * verb a person asked; for one the pass runs again, which this server did not see asked and whose
+   * end on the box it may have missed, how many verbs people had asked of the channel when the pass
+   * read it: the job runs nothing once that moved.
    */
-  private void queue(String channelId, String project, boolean again) {
-    running.add(channelId);
-    executor.execute(
-        Actor.carrying(
-            () -> {
-              try {
-                environments.settled(
-                    project,
-                    () -> edits.find(channelId).ifPresent(edit -> run(edit, project, again)));
-              } finally {
-                running.remove(channelId);
-              }
-            }));
+  private void queue(String channelId, String project, int readAt) {
+    var again = readAt != ASKED;
+    try {
+      executor.execute(
+          Actor.carrying(
+              () -> {
+                try {
+                  environments.settled(
+                      project,
+                      () ->
+                          edits
+                              .find(channelId)
+                              .filter(edit -> edit.phase() != TemplateEdits.Phase.OPEN)
+                              .filter(
+                                  edit -> !again || readAt == verbsAsked.getOrDefault(channelId, 0))
+                              .ifPresent(edit -> run(edit, project, again)));
+                } finally {
+                  release(channelId);
+                }
+              }));
+    } catch (RuntimeException unqueued) {
+      release(channelId);
+      throw unqueued;
+    }
+  }
+
+  private void hold(String channelId) {
+    holding.merge(channelId, 1, Integer::sum);
+  }
+
+  /** Holds channel {@code channelId} when nothing holds it: whether it did. */
+  private boolean holdIfFree(String channelId) {
+    return holding.putIfAbsent(channelId, 1) == null;
+  }
+
+  private void release(String channelId) {
+    holding.computeIfPresent(channelId, (channel, held) -> held == 1 ? null : held - 1);
   }
 
   /**
@@ -275,11 +351,12 @@ final class TemplateJobs {
   }
 
   /**
-   * Runs the verb {@code edit} waits on: an edit a verb runs on is always a person's, the one who
-   * asked it, so its editor is never the nobody an edit adopted from the box may have. A save or a
-   * discard run {@code again} that the box had finished (it holds that edit no more) is only
-   * settled, and a discard of a template gone from the box has nothing to restore: the edit closes.
-   * A verb run {@code again} that ends well is no longer the one that failed, when it was said so.
+   * Runs the verb {@code edit} waits on, never an open edit's, which waits on none: an edit a verb
+   * runs on is always a person's, the one who asked it, so its editor is never the nobody an edit
+   * adopted from the box may have. A save or a discard run {@code again} that the box had finished
+   * (it holds that edit no more) is only settled, and a discard of a template gone from the box has
+   * nothing to restore: the edit closes. A verb run {@code again} that ends well is no longer the
+   * one that failed, when it was said so.
    */
   private void run(TemplateEdits.Edit edit, String project, boolean again) {
     var channel = edit.channelId();
@@ -304,7 +381,6 @@ final class TemplateJobs {
           box.takeOver(project, mark.by(), mark.since(), markOf(edit));
           edits.tookOver(channel, mark);
         }
-        case OPEN -> {}
       }
       if (again) {
         notes.asks(project);

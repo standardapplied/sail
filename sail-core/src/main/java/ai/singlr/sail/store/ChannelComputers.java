@@ -6,6 +6,7 @@
 package ai.singlr.sail.store;
 
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Whose a thread's own computer is, as the store says it: the workspace a thread's computer of its
@@ -14,7 +15,8 @@ import java.util.Objects;
  * member who still acts in the thread ({@link MessagingAccess#OWNER_ACTS}: active on the roster,
  * and seeing the thread). The fact a workspace's door selects before it asks {@code Access} with
  * {@code Resources.throughChannel} (V5 rule 5: membership is the grant), never read from a request
- * or from an instance's label alone.
+ * or from an instance's label alone; and the state of such a computer, which is what a door that
+ * starts a workspace by its name asks before it starts one (V5 rule 13).
  */
 public final class ChannelComputers {
 
@@ -30,6 +32,11 @@ public final class ChannelComputers {
         AND (?4 IS NULL OR h.thread_id = ?4)"""
           + " AND "
           + MessagingAccess.OWNER_ACTS;
+
+  private static final String STATE_SQL =
+      """
+      SELECT state FROM thread_computers
+      WHERE project = ?1 AND workspace = ?2 AND thread_id = ?3 AND shared = 0""";
 
   private final Sqlite db;
 
@@ -51,5 +58,22 @@ public final class ChannelComputers {
         () ->
             db.queryOne(OWNS_SQL, row -> row.integer(0), project, workspace, handle, threadId)
                 .isPresent());
+  }
+
+  /**
+   * The state the store holds of thread {@code threadId}'s own computer when it is workspace {@code
+   * workspace} of {@code project}; empty when it is not. Starting or running ({@link
+   * ComputerStore.State#up}) is a start its thread began ({@link ComputerStore#begin}), which its
+   * owner's cap of running computers decided, or one under way.
+   */
+  public Optional<ComputerStore.State> state(String project, String workspace, String threadId) {
+    return db.read(
+        () ->
+            db.queryOne(
+                STATE_SQL,
+                row -> ComputerStore.State.of(row.text(0)).orElseThrow(),
+                project,
+                workspace,
+                threadId));
   }
 }

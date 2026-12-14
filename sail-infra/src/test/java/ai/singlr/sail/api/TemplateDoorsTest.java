@@ -158,8 +158,8 @@ class TemplateDoorsTest {
     var stopped = incus("Stopped");
     var running = incus("Running");
 
-    lane(stopped).enterWorkspace("app", TEMPLATE, admin("ada"));
-    lane(running).enterWorkspace("app", TEMPLATE, admin("ada"));
+    lane(stopped).enterWorkspace("app", TEMPLATE, admin("ada"), WorkspaceDoors.TERMINAL);
+    lane(running).enterWorkspace("app", TEMPLATE, admin("ada"), WorkspaceDoors.TERMINAL);
 
     assertEquals(List.of("incus start app--tmpl"), writes(stopped));
     assertEquals(List.of(), writes(running));
@@ -167,7 +167,9 @@ class TemplateDoorsTest {
         NOT_THE_EDITOR,
         assertThrows(
                 Remedied.Io.class,
-                () -> lane(stopped).enterWorkspace("app", TEMPLATE, admin("erin")))
+                () ->
+                    lane(stopped)
+                        .enterWorkspace("app", TEMPLATE, admin("erin"), WorkspaceDoors.TERMINAL))
             .reason());
     assertEquals(List.of("incus start app--tmpl"), writes(stopped), "refused before Incus");
   }
@@ -191,7 +193,9 @@ class TemplateDoorsTest {
 
     var refused =
         assertThrows(
-            Remedied.Io.class, () -> lane(taken).enterWorkspace("app", TEMPLATE, admin("ada")));
+            Remedied.Io.class,
+            () ->
+                lane(taken).enterWorkspace("app", TEMPLATE, admin("ada"), WorkspaceDoors.TERMINAL));
 
     assertEquals(NOT_THE_EDITOR, refused.reason());
     assertEquals(List.of(), writes(taken), "erin's template is not started for ada");
@@ -265,12 +269,16 @@ class TemplateDoorsTest {
         "app's template has no edit open.",
         assertThrows(
                 Remedied.Io.class,
-                () -> lane(unmarked).enterWorkspace("app", TEMPLATE, admin("ada")))
+                () ->
+                    lane(unmarked)
+                        .enterWorkspace("app", TEMPLATE, admin("ada"), WorkspaceDoors.TERMINAL))
             .reason());
     var unfinished =
         assertThrows(
             PtyAdmission.Unavailable.class,
-            () -> lane(failing).enterWorkspace("app", TEMPLATE, admin("ada")));
+            () ->
+                lane(failing)
+                    .enterWorkspace("app", TEMPLATE, admin("ada"), WorkspaceDoors.TERMINAL));
     assertEquals("The runner could not finish that.", unfinished.reason());
     assertInstanceOf(Exception.class, unfinished.getCause());
     assertTrue(writes(unmarked).isEmpty());
@@ -314,7 +322,8 @@ class TemplateDoorsTest {
             interrupted);
 
     assertThrows(
-        PtyAdmission.Unavailable.class, () -> lane.enterWorkspace("app", TEMPLATE, admin("ada")));
+        PtyAdmission.Unavailable.class,
+        () -> lane.enterWorkspace("app", TEMPLATE, admin("ada"), WorkspaceDoors.TERMINAL));
 
     assertTrue(Thread.interrupted(), "the interrupt is kept for the host's thread");
   }

@@ -165,11 +165,7 @@ public final class Environments {
    * run off the request.
    */
   EnvironmentStore.Asked edit(String personId, String channelId, TemplateEdits.Ask ask) {
-    var asked = asked(told -> verbs.edit(personId, channelId, ask, told));
-    if (asked.began()) {
-      jobs.run(channelId, asked.project());
-    }
-    return asked;
+    return jobs.asking(channelId, () -> asked(told -> verbs.edit(personId, channelId, ask, told)));
   }
 
   /**
@@ -243,6 +239,24 @@ public final class Environments {
         () -> {
           work.run();
           store.channelOf(project).ifPresent(channel -> readAndTell(project, channel));
+        });
+  }
+
+  /**
+   * A build of {@code project} ended, or never began: its template read again under its lock, and
+   * only then {@code ended} run, which stops laying the build asked over what was read, so no
+   * reader meanwhile reads the template as it was before the build; then its channel told.
+   */
+  void built(String project, Runnable ended) {
+    locks.locked(
+        project,
+        () -> {
+          try {
+            read(project);
+          } finally {
+            ended.run();
+          }
+          store.channelOf(project).ifPresent(channel -> tell(project, channel));
         });
   }
 
@@ -355,7 +369,17 @@ public final class Environments {
    * Under {@code project}'s lock: its template read again, its edit held to it, its channel told.
    */
   private void readAndTell(String project, String channel) {
+    read(project);
+    tell(project, channel);
+  }
+
+  /** Under {@code project}'s lock: its template read again. */
+  private void read(String project) {
     store.definition(project).ifPresent(read -> templates.read(List.of(read)));
+  }
+
+  /** Under {@code project}'s lock: its edit held to its template as read, its channel told. */
+  private void tell(String project, String channel) {
     reconciled(project, channel);
     store.retell(channel, new Told(), templates.answeredUnread(project));
   }
