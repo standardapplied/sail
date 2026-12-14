@@ -5,10 +5,12 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.engine.BoxInstances;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * The box's side of a thread's computer: what it can make now, and making, starting, stopping,
@@ -20,6 +22,31 @@ public interface ComputerMaker {
 
   /** Workspace {@code workspace} of project {@code project}. */
   record Place(String project, String workspace) {}
+
+  /**
+   * Whose computer a workspace must still be to be acted on: thread {@code threadId}'s own, by its
+   * label; or, for one a thread shares with its owner's other threads ({@code threadId} null), the
+   * workspace of person {@code ownerId}, by the id its owner label stores.
+   */
+  record Whose(String threadId, String ownerId) {
+
+    /** Thread {@code threadId}'s own computer. */
+    static Whose thread(String threadId) {
+      return new Whose(Objects.requireNonNull(threadId, "threadId"), null);
+    }
+
+    /** The workspace of {@code ownerId} that a thread shares with their other threads. */
+    static Whose sharedOf(String ownerId) {
+      return new Whose(null, Objects.requireNonNull(ownerId, "ownerId"));
+    }
+
+    /** Whether workspace {@code found} is still this, by its thread label or its owner id label. */
+    boolean holds(BoxInstances.Instance found) {
+      return threadId != null
+          ? found.key(BoxInstances.THREAD_KEY).equals(Optional.of(threadId))
+          : found.key(BoxInstances.OWNER_ID_KEY).equals(Optional.of(ownerId));
+    }
+  }
 
   /** What a project's computers are made from now. */
   sealed interface Readiness {}
@@ -62,6 +89,13 @@ public interface ComputerMaker {
     }
   }
 
+  /** A stopped computer was found running, so what was asked of it stopped is not done. */
+  final class Running extends Exception {
+    Running(Place place) {
+      super("Workspace " + place.workspace() + " of " + place.project() + " is running.");
+    }
+  }
+
   /** Whether the box holds a project named {@code project}. */
   boolean hasProject(String project);
 
@@ -81,10 +115,48 @@ public interface ComputerMaker {
   Seen seen() throws Exception;
 
   /**
-   * Stops {@code place}, as this box's machinery, while it is the computer of {@code threadId}
-   * (null for one shared with its owner's other threads); refused otherwise.
+   * What ends a computer as this box's machinery: its stop, the look at what a delete would lose,
+   * and its delete ({@link Ends}).
    */
-  void stop(Place place, String threadId) throws Exception;
+  Ends ends();
+
+  /** A computer stopped, looked at and deleted on the box, each while it is still {@code whose}. */
+  interface Ends {
+    /**
+     * Stops {@code place}, as this box's machinery, while it is {@code whose}; refused otherwise.
+     */
+    void stop(Place place, Whose whose) throws Exception;
+
+    /**
+     * What deleting stopped {@code place}, {@code whose}, would lose ({@link Holdings}), looked at
+     * as this box's machinery under the workspace's lock: started for the look and stopped again
+     * after. A look that cannot be made answers why; one no longer {@code whose}, or running, is
+     * refused.
+     */
+    Holdings holdings(Place place, Whose whose) throws Exception;
+
+    /**
+     * Deletes stopped {@code place}, {@code whose}, as this box's machinery, once a look at it made
+     * under the workspace's lock, the one the delete holds, is what its owner {@code confirmed}: so
+     * nothing a start or an edit put in it since their look is lost. One running, or no longer
+     * {@code whose}, is refused there and left; one whose look is not confirmed ({@link
+     * Unconfirmed}) is left stopped; a look that cannot be made is a look that reads so ({@link
+     * Holdings#unreadFor}).
+     */
+    void delete(Place place, Whose whose, Predicate<Holdings> confirmed) throws Exception;
+  }
+
+  /** A computer to delete holds what its owner did not confirm losing, so it is left. */
+  final class Unconfirmed extends Exception {
+    Unconfirmed(Place place) {
+      super(
+          "Workspace "
+              + place.workspace()
+              + " of "
+              + place.project()
+              + " holds what its owner did not confirm losing.");
+    }
+  }
 
   /**
    * Stops {@code place} as {@link #stop} does, only while nobody is at it ({@link Presence}), which

@@ -7,7 +7,6 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.store.ChannelStore;
-import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.Created;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.ThreadMessages;
@@ -93,8 +92,8 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
   }
 
   @Override
-  public Positioned<ComputerStore.Begun> startComputer(String personId, String threadId) {
-    return computers.start(personId, threadId);
+  public ComputerDoors computers() {
+    return computers;
   }
 
   ThreadTurnTap tap() {

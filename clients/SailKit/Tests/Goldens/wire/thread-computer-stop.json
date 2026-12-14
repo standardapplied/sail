@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000041/computer:stop"
+  },
+  "response": {
+    "body": {
+      "computer": {
+        "kind": "workspace",
+        "since": "2026-11-27T09:00:00.000Z",
+        "state": "running",
+        "template_version": "v4"
+      },
+      "schema_version": 1,
+      "thread_id": "00000000-0000-7000-8000-000000000041"
+    },
+    "headers": {
+      "seq": "10"
+    },
+    "status": 202
+  }
+}

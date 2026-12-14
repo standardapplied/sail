@@ -779,8 +779,10 @@ class AccessDoorsBaselineTest {
   /**
    * V5 rule 5's two doors of the messaging routes, asked by each person of the roster as the role
    * rule makes them: the Environment of the seated channel read, and a computer started for the
-   * thread of its member granted beta alone that has none. Each rehearsed, so nothing it writes
-   * stays. Then the doors of that channel's template ({@link TemplateDoorRows#ask}).
+   * thread of its member granted beta alone that has none; and V8 rule 16's three of its running
+   * computer: its stop, and once stopped, the look at what it holds and its delete. Each rehearsed,
+   * so nothing it writes stays. Then the doors of that channel's template ({@link
+   * TemplateDoorRows#ask}).
    */
   private static void channelDoors(World world, Seated seated, Corpus corpus) {
     var roles =
@@ -788,14 +790,27 @@ class AccessDoorsBaselineTest {
             () -> new SyncConfig(SyncConfig.ROLE_MAIN, null, Cast.OWNER), new FdeStore(world.db));
     var log = new StreamLog(world.db, StreamLog.Listener.NONE);
     var environments = new EnvironmentStore(world.db, log, InstantSource.system());
+    var computers = new ComputerStore(world.db, log, InstantSource.system());
+    var box = new FakeComputers();
+    var place = new ComputerMaker.Place("acme", seated.computer());
+    box.running.put(place, false);
+    box.threads.put(place, seated.thread());
     var starts =
         new ComputerStarts(
-            new ComputerStore(world.db, log, InstantSource.system()),
-            new FakeComputers(),
+            computers,
+            box,
             id -> Optional.empty(),
             ComputerRules.RUNNING_CAP,
             task -> {},
             thread -> {});
+    var ends =
+        new ComputerEnds(
+            computers,
+            box,
+            starts,
+            new ComputerLifecycle(computers, box, starts, InstantSource.system()),
+            (o, p, w, t) -> true,
+            task -> {});
     for (var fde :
         List.of(Cast.OWNER, Cast.OTHER, Cast.ADMIN, World.VIEWER_FDE, World.SCOPED_FDE)) {
       var person = new FdeStore(world.db).byHandle(fde).orElseThrow().id();
@@ -819,8 +834,45 @@ class AccessDoorsBaselineTest {
               () ->
                   messaging(
                       () -> "ok begun " + starts.start(person, seated.bare()).value().begun())));
+      corpus.put(
+          "fde " + fde + " stops the computer of the thread of channel lab",
+          world.rehearse(
+              actor,
+              () ->
+                  messaging(
+                      () -> "ok begun " + ends.stop(person, seated.thread()).value().begun())));
+      corpus.put(
+          "fde " + fde + " looks at what the stopped computer of the thread of channel lab holds",
+          world.rehearse(
+              actor,
+              () -> {
+                stopped(world, seated);
+                return messaging(
+                    () ->
+                        "ok holds nothing "
+                            + ends.holdings(person, seated.thread())
+                                .value()
+                                .get("repositories")
+                                .equals(List.of()));
+              }));
+      corpus.put(
+          "fde " + fde + " deletes the stopped computer of the thread of channel lab",
+          world.rehearse(
+              actor,
+              () -> {
+                stopped(world, seated);
+                return messaging(
+                    () -> "ok begun " + ends.delete(person, seated.thread(), null).value().begun());
+              }));
     }
     TemplateDoorRows.ask(world, roles, seated.channel(), corpus);
+  }
+
+  /** The seated thread's running computer told stopped, as a stop leaves it. */
+  private static void stopped(World world, Seated seated) {
+    new ComputerStore(
+            world.db, new StreamLog(world.db, StreamLog.Listener.NONE), InstantSource.system())
+        .moved(seated.thread(), ComputerStore.State.RUNNING, ComputerStore.State.STOPPED);
   }
 
   /**
@@ -881,8 +933,8 @@ class AccessDoorsBaselineTest {
     }
 
     @Override
-    public Positioned<ComputerStore.Begun> startComputer(String personId, String threadId) {
-      return none.startComputer(personId, threadId);
+    public ComputerDoors computers() {
+      return none.computers();
     }
 
     @Override

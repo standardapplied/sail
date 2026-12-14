@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.engine.Child;
@@ -13,6 +14,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -89,6 +92,125 @@ class WorkspaceGitTest {
     git(svc, "tag", "keep");
     git(svc, "switch", "--quiet", "main");
     assertEquals("stash app\ncommits org/team/svc\n", left(BRANCH, REPOS));
+  }
+
+  /**
+   * V8 rule 16: what a place holds is named, each file as git's status gives it (quoted as git
+   * quotes it) and each commit as its short id and subject, newest first, {@link
+   * WorkspaceGit#LISTED} at most of each kind, and counted whole; a stash by its entry.
+   */
+  @Test
+  void whatAPlaceHoldsIsNamedAndCounted() throws Exception {
+    Files.writeString(app.resolve("a file.txt"), "x\n");
+    git(app, "add", "a file.txt");
+    for (var i = 0; i < WorkspaceGit.LISTED + 2; i++) {
+      Files.writeString(svc.resolve("u" + (100 + i)), "y\n");
+    }
+    git(app, "commit", "--quiet", "-m", "First change");
+    git(app, "commit", "--quiet", "--allow-empty", "-m", "Second change");
+    var newest = git(app, "rev-parse", "--short", "HEAD").strip();
+    var older = git(app, "rev-parse", "--short", "HEAD~1").strip();
+    Files.writeString(app.resolve("stashed"), "s\n");
+    git(app, "add", "stashed");
+    git(app, "stash", "--quiet");
+    Files.writeString(app.resolve("a file.txt"), "changed\n");
+
+    var named = named(BRANCH, REPOS);
+
+    var expected = new ArrayList<String>();
+    expected.add("+changes app = \"a file.txt\"");
+    expected.add("#changes app = 1");
+    expected.add("+stash app = stash@{0}: WIP on main: " + newest + " Second change");
+    expected.add("#stash app = 1");
+    expected.add("+commits app = " + newest + " Second change");
+    expected.add("+commits app = " + older + " First change");
+    expected.add("#commits app = 2");
+    for (var i = 0; i < WorkspaceGit.LISTED; i++) {
+      expected.add("+untracked org/team/svc = u" + (100 + i));
+    }
+    expected.add("#untracked org/team/svc = " + (WorkspaceGit.LISTED + 2));
+    assertEquals(expected, named);
+  }
+
+  /**
+   * V8 rule 16: a place that holds anything says a digest of what it holds, which moves when a file
+   * already changed is edited again, or an untracked one, though no name and no count moves.
+   */
+  @Test
+  void aPlacesChangesAreDigestedSoAnEditThatNamesNothingNewReadsOtherwise() throws Exception {
+    Files.writeString(app.resolve("tracked"), "one\n");
+    git(app, "add", "tracked");
+    git(app, "commit", "--quiet", "-m", "tracked");
+    Files.writeString(app.resolve("tracked"), "two\n");
+    Files.writeString(svc.resolve("draft"), "a\n");
+    var first = digests();
+    Files.writeString(app.resolve("tracked"), "three\n");
+    var second = digests();
+    Files.writeString(svc.resolve("draft"), "b\n");
+    var third = digests();
+
+    assertEquals(List.of("=digest app", "=digest org/team/svc"), first.keySet().stream().toList());
+    assertEquals(first.keySet(), second.keySet());
+    assertNotEquals(first.get("=digest app"), second.get("=digest app"), "an edit moves it");
+    assertEquals(first.get("=digest org/team/svc"), second.get("=digest org/team/svc"));
+    assertNotEquals(second.get("=digest org/team/svc"), third.get("=digest org/team/svc"));
+    assertEquals(left(BRANCH, REPOS), "changes app\ncommits app\nuntracked org/team/svc\n");
+  }
+
+  /**
+   * The digest moves too when a stash is replaced by another whose entry reads the same, or a
+   * branch is made, though nothing it names moves; a place holding only a commit says one.
+   */
+  @Test
+  void aStashReplacedOrARefMadeMovesTheDigestThoughItsNamesDoNot() throws Exception {
+    Files.writeString(app.resolve("f"), "one\n");
+    git(app, "add", "f");
+    git(app, "stash", "--quiet");
+    var named = named(BRANCH, REPOS);
+    var first = digests();
+    git(app, "stash", "drop", "--quiet");
+    Files.writeString(app.resolve("f"), "two\n");
+    git(app, "add", "f");
+    git(app, "stash", "--quiet");
+    var second = digests();
+    git(app, "branch", "kept");
+    var third = digests();
+    var namedAfter = named(BRANCH, REPOS);
+    git(svc, "commit", "--quiet", "--allow-empty", "-m", "only a commit");
+
+    assertEquals(named, namedAfter);
+    assertEquals(List.of("=digest app"), first.keySet().stream().toList());
+    assertNotEquals(first.get("=digest app"), second.get("=digest app"), "a stash replaced");
+    assertNotEquals(second.get("=digest app"), third.get("=digest app"), "a branch made");
+    assertEquals(
+        List.of("=digest app", "=digest org/team/svc"), digests().keySet().stream().toList());
+  }
+
+  /**
+   * A file the digest cannot read (an untracked link to nothing, which git's status names) fails
+   * the whole read: no digest is said over less than the place holds.
+   */
+  @Test
+  void aDigestGitCannotTakeFailsTheRead() throws Exception {
+    Files.createSymbolicLink(app.resolve("dangling"), tempDir.resolve("nowhere"));
+
+    var read = exec(command(List.of(BRANCH, "app")), true);
+
+    assertTrue(read.exit() != 0, read.output());
+    assertTrue(read.output().strip().endsWith("git could not read app"), read.output());
+  }
+
+  private Map<String, String> digests() throws Exception {
+    var digests = new LinkedHashMap<String, String>();
+    var entries = entries(BRANCH, REPOS);
+    for (var i = 0; i < entries.size(); i++) {
+      if (entries.get(i).startsWith("=")) {
+        digests.put(entries.get(i), entries.get(++i));
+      } else if (entries.get(i).startsWith("+") || entries.get(i).startsWith("#")) {
+        i++;
+      }
+    }
+    return digests;
   }
 
   /** A commit only the checked-out, detached HEAD holds is said. */
@@ -360,13 +482,43 @@ class WorkspaceGitTest {
     assertTrue(read.exit() != 0, read.output());
   }
 
+  /** What the read says each place holds, a line each, without what it names of each. */
   private String left(String branch, List<String> repos) throws Exception {
+    var said = new StringBuilder();
+    var entries = entries(branch, repos);
+    for (var i = 0; i < entries.size(); i++) {
+      if (entries.get(i).startsWith("+")
+          || entries.get(i).startsWith("#")
+          || entries.get(i).startsWith("=")) {
+        i++;
+      } else {
+        said.append(entries.get(i)).append('\n');
+      }
+    }
+    return said.toString();
+  }
+
+  /** What the read names and counts of each kind a place holds: each entry and its value. */
+  private List<String> named(String branch, List<String> repos) throws Exception {
+    var named = new ArrayList<String>();
+    var entries = entries(branch, repos);
+    for (var i = 0; i < entries.size(); i++) {
+      if (entries.get(i).startsWith("+") || entries.get(i).startsWith("#")) {
+        named.add(entries.get(i) + " = " + entries.get(++i));
+      } else if (entries.get(i).startsWith("=")) {
+        i++;
+      }
+    }
+    return named;
+  }
+
+  private List<String> entries(String branch, List<String> repos) throws Exception {
     var args = new ArrayList<String>();
     args.add(branch);
     args.addAll(repos);
     var read = bash(args);
     assertEquals(0, read.exit(), read.output());
-    return read.output().replace('\0', '\n');
+    return Arrays.stream(read.output().split("\0")).filter(e -> !e.isEmpty()).toList();
   }
 
   /**

@@ -561,7 +561,7 @@ public final class Workspaces {
             .orElseThrow(() -> noTemplate(place.project()));
     var degraded = WorkspaceTemplate.usable(observer, template.pool());
     Optional<BoxInstances.Instance> found;
-    try (var entry = entryLock(place.project(), place.workspace())) {
+    try (var entry = entryLock(place.project(), place.workspace(), CREATE_WAIT)) {
       found = requireTheSpecs(place, held, box.all());
     }
     var space = new IncusStorage(observer).find(template.pool()).flatMap(IncusStorage.Pool::space);
@@ -589,7 +589,7 @@ public final class Workspaces {
       Consumer<Set<String>> room)
       throws Exception {
     var place = check.place();
-    try (var held = entryLock(place.project(), place.workspace())) {
+    try (var held = entryLock(place.project(), place.workspace(), CREATE_WAIT)) {
       var found = requireTheSpecs(place, name -> false, box.all());
       if (found.map(i -> ((BoxInstances.Workspace) i.kind()).ready()).orElse(false)) {
         if (!(found.get().state() instanceof ContainerState.Running)) {
@@ -654,7 +654,7 @@ public final class Workspaces {
       Function<String, WorkspaceOwner> owners,
       Entry enter)
       throws Exception {
-    try (var held = entryLock(place.project(), place.workspace())) {
+    try (var held = entryLock(place.project(), place.workspace(), CREATE_WAIT)) {
       var found =
           requireTheSpecs(place, name -> false, box.all())
               .filter(i -> ((BoxInstances.Workspace) i.kind()).ready())
@@ -1202,7 +1202,7 @@ public final class Workspaces {
    * it, the sweep's stop or delete, holds it, no longer than {@link #CREATE_WAIT} on the create
    * lock's clock: past that the box is {@link Busy}, never a stranger's. None in a dry run.
    */
-  private FileMutex entryLock(String project, String name)
+  private FileMutex entryLock(String project, String name, Duration wait)
       throws IOException, InterruptedException {
     var instance = project + "-" + name;
     if (shell.isDryRun()) {
@@ -1212,8 +1212,7 @@ public final class Workspaces {
     if (free.isPresent()) {
       return free.get();
     }
-    return FileMutex.acquireUntil(
-            nameLockFile(instance), nanos.getAsLong() + CREATE_WAIT.toNanos(), nanos)
+    return FileMutex.acquireUntil(nameLockFile(instance), nanos.getAsLong() + wait.toNanos(), nanos)
         .orElseThrow(() -> Busy.changing(project, name));
   }
 
@@ -1425,7 +1424,7 @@ public final class Workspaces {
       boolean changes)
       throws Exception {
     var project = config.name();
-    try (var held = entryLock(project, name)) {
+    try (var held = entryLock(project, name, CREATE_WAIT)) {
       var found = whole(project, name, projectVerb, changes);
       enter.decide(found);
       if (found.state() instanceof ContainerState.Running) {
@@ -1478,7 +1477,7 @@ public final class Workspaces {
   public Changed stop(
       String project, String name, Predicate<String> live, Entry enter, Entry before)
       throws Exception {
-    try (var held = entryLock(project, name)) {
+    try (var held = entryLock(project, name, CREATE_WAIT)) {
       var found = existing(project, name, "project stop", true);
       enter.decide(found);
       requireNoLiveRun(project, name, found, live);
@@ -1511,7 +1510,7 @@ public final class Workspaces {
   public Changed delete(
       String project, String name, Predicate<String> live, Entry enter, Entry before)
       throws Exception {
-    try (var held = entryLock(project, name)) {
+    try (var held = entryLock(project, name, CREATE_WAIT)) {
       var found = existing(project, name, "project destroy", true);
       enter.decide(found);
       requireNoLiveRun(project, name, found, live);
@@ -1549,7 +1548,7 @@ public final class Workspaces {
         for (var part : partsOf(project)) {
           held.add(
               part.kind() instanceof BoxInstances.Workspace workspace
-                  ? entryLock(project, workspace.workspace())
+                  ? entryLock(project, workspace.workspace(), CREATE_WAIT)
                   : templateLock(project));
         }
         held.add(createLock(nanos.getAsLong()));
@@ -1638,6 +1637,55 @@ public final class Workspaces {
       }
       throw refused;
     }
+  }
+
+  /**
+   * Runs {@code body} on workspace {@code name} of {@code project} under its lock, waited for no
+   * longer than {@code wait} ({@link Busy} after), once {@code enter} decided its instance.
+   */
+  public void whileHeld(String project, String name, Duration wait, Entry enter, Entry body)
+      throws Exception {
+    try (var held = entryLock(project, name, wait)) {
+      var found = existing(project, name, "project start", true);
+      enter.decide(found);
+      body.decide(found);
+    }
+  }
+
+  /** Why a workspace started for a look did not come up, handed on in place of the look. */
+  @FunctionalInterface
+  public interface Unstarted {
+    void failed(Exception why) throws Exception;
+  }
+
+  /**
+   * Runs {@code body} on stopped workspace {@code found}, started for it and stopped again after,
+   * whatever {@code body} does, so a look leaves it as it found it; a start that fails, or one that
+   * does not come up (stopped again), runs {@code unstarted} with why instead. Its caller holds the
+   * workspace's lock and refused it live.
+   */
+  public void whileLookedAt(BoxInstances.Instance found, Entry body, Unstarted unstarted)
+      throws Exception {
+    try {
+      containers.start(found.name());
+    } catch (IOException | TimeoutException failed) {
+      unstarted.failed(failed);
+      return;
+    }
+    try {
+      awaitReady(found.name());
+    } catch (IOException | TimeoutException failed) {
+      stopAgain(found.name(), failed);
+      unstarted.failed(failed);
+      return;
+    }
+    try {
+      body.decide(found);
+    } catch (Exception refused) {
+      stopAgain(found.name(), refused);
+      throw refused;
+    }
+    containers.stop(found.name());
   }
 
   /**

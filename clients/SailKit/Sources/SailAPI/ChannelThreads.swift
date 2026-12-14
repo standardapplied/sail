@@ -375,7 +375,7 @@ public struct ThreadComputer: Codable, Equatable, Sendable {
 
 /// What `POST /v1/threads/{t}/computer:start` answers: the thread and its computer as the start leaves it, `starting` when it began
 /// making or starting it, or as it was when it was already `starting` or `running`.
-public struct StartedComputer: Codable, Equatable, Sendable {
+public struct ComputerAnswer: Codable, Equatable, Sendable {
     public let threadID: String
     public let computer: ChannelThread.Computer
 
@@ -388,6 +388,101 @@ public struct StartedComputer: Codable, Equatable, Sendable {
         case computer
         case threadID = "thread_id"
     }
+}
+
+/// What deleting a thread's stopped computer would lose, as Sail sees it (`GET /v1/threads/{t}/computer/holdings`, its owner's
+/// alone): each repository under its home that holds work no remote has, the work named, or why it could not be looked at; whether
+/// its owner's other threads share it (a workspace from before threads had computers of their own); and `confirm`, the word a delete
+/// sends to say its owner saw this and confirms losing it. Files outside a repository, and ignored files, are not seen.
+public struct ComputerHoldings: Codable, Equatable, Sendable {
+    public let threadID: String
+    public let computer: ChannelThread.Computer
+    public let shared: Bool
+    public let repositories: [Repository]
+    /// Why Sail could not look at what it holds, in words; nil, it looked.
+    public let unread: String?
+    public let confirm: String
+
+    public init(threadID: String, computer: ChannelThread.Computer, shared: Bool, repositories: [Repository], unread: String?, confirm: String) {
+        self.threadID = threadID
+        self.computer = computer
+        self.shared = shared
+        self.repositories = repositories
+        self.unread = unread
+        self.confirm = confirm
+    }
+
+    /// Whether Sail looked and found nothing a delete would lose.
+    public var nothing: Bool {
+        repositories.isEmpty && unread == nil
+    }
+
+    /// One repository by its path under the computer's home (`.` the home itself), a worktree or submodule as its own: missing when
+    /// its Environment names it and it is not there; else its uncommitted changes and untracked files by the paths git's status gives,
+    /// its stashes, and its commits no remote has, each as its short id and subject; a kind it holds none of, nil.
+    public struct Repository: Codable, Equatable, Sendable {
+        public let path: String
+        public let missing: Bool
+        public let uncommitted: Listed?
+        public let untracked: Listed?
+        public let stashes: Listed?
+        public let unpushed: Listed?
+
+        public init(path: String, missing: Bool = false, uncommitted: Listed? = nil, untracked: Listed? = nil, stashes: Listed? = nil, unpushed: Listed? = nil) {
+            self.path = path
+            self.missing = missing
+            self.uncommitted = uncommitted
+            self.untracked = untracked
+            self.stashes = stashes
+            self.unpushed = unpushed
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            path = try container.decode(String.self, forKey: .path)
+            missing = try container.decodeIfPresent(Bool.self, forKey: .missing) ?? false
+            uncommitted = try container.decodeIfPresent(Listed.self, forKey: .uncommitted)
+            untracked = try container.decodeIfPresent(Listed.self, forKey: .untracked)
+            stashes = try container.decodeIfPresent(Listed.self, forKey: .stashes)
+            unpushed = try container.decodeIfPresent(Listed.self, forKey: .unpushed)
+        }
+
+        /// As the server writes it: `missing` only when it is.
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(path, forKey: .path)
+            if missing { try container.encode(true, forKey: .missing) }
+            try container.encodeIfPresent(uncommitted, forKey: .uncommitted)
+            try container.encodeIfPresent(untracked, forKey: .untracked)
+            try container.encodeIfPresent(stashes, forKey: .stashes)
+            try container.encodeIfPresent(unpushed, forKey: .unpushed)
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case path, missing, uncommitted, untracked, stashes, unpushed
+        }
+    }
+
+    /// The first of what there is, by name, and how many there are.
+    public struct Listed: Codable, Equatable, Sendable {
+        public let shown: [String]
+        public let count: Int
+
+        public init(shown: [String], count: Int) {
+            self.shown = shown
+            self.count = count
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case computer, shared, repositories, unread, confirm
+        case threadID = "thread_id"
+    }
+}
+
+/// What a delete of a thread's computer sends: the word of the look its owner confirmed, nil for none.
+struct ComputerDeleteAsked: Encodable {
+    let confirm: String?
 }
 
 /// A ticket to a thread's terminal (`POST /v1/threads/{t}/terminal:ticket`): the ticket, the session the server chose, whether
@@ -463,10 +558,28 @@ extension Endpoint where Response == ThreadComputer {
     }
 }
 
-extension Endpoint where Response == StartedComputer {
+extension Endpoint where Response == ComputerAnswer {
     /// Thread `id`'s computer made or started: its owner's to ask. It names nothing, so asked again it makes nothing twice.
     public static func startComputer(_ id: String) -> Self {
         Self(.post, Route.thread(id) + ["computer"], action: "start")
+    }
+
+    /// Thread `id`'s running computer stopped, off the request: its owner's to ask. Asked again once stopped, it stops nothing.
+    public static func stopComputer(_ id: String) -> Self {
+        Self(.post, Route.thread(id) + ["computer"], action: "stop")
+    }
+
+    /// Thread `id`'s stopped computer deleted, off the request: its owner's to ask, with `confirm`, the word of the look at what it
+    /// holds they confirmed losing; without it, a computer that holds anything is refused, naming it.
+    public static func deleteComputer(_ id: String, confirm: String?) throws(SailError) -> Self {
+        Self(.post, Route.thread(id) + ["computer"], action: "delete", body: try SailJSON.encode(ComputerDeleteAsked(confirm: confirm)))
+    }
+}
+
+extension Endpoint where Response == ComputerHoldings {
+    /// What deleting thread `id`'s stopped computer would lose, looked at now: its owner's to ask.
+    public static func computerHoldings(_ id: String) -> Self {
+        Self(.get, Route.thread(id) + ["computer", "holdings"])
     }
 }
 

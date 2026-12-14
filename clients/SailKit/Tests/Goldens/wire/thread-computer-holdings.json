@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000041/computer/holdings"
+  },
+  "response": {
+    "body": {
+      "computer": {
+        "kind": "workspace",
+        "since": "2026-11-27T09:00:00.000Z",
+        "state": "stopped",
+        "template_version": "v4"
+      },
+      "confirm": "3e4322307d4994c99db1a4a2b26c2767536778519f14f30d96c7431fc269b9c5",
+      "repositories": [
+        {
+          "path": "workspace/app",
+          "uncommitted": {
+            "count": 2,
+            "shown": [
+              "src/upload.ts",
+              "src/upload.test.ts"
+            ]
+          },
+          "unpushed": {
+            "count": 1,
+            "shown": [
+              "4f2a9c1 Retry the upload on a 503"
+            ]
+          },
+          "untracked": {
+            "count": 1,
+            "shown": [
+              "notes.md"
+            ]
+          }
+        },
+        {
+          "missing": true,
+          "path": "workspace/docs"
+        }
+      ],
+      "schema_version": 1,
+      "shared": false,
+      "thread_id": "00000000-0000-7000-8000-000000000041"
+    },
+    "headers": {
+      "seq": "11"
+    },
+    "status": 200
+  }
+}

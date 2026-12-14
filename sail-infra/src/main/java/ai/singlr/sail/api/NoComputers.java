@@ -1,0 +1,39 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.api;
+
+import ai.singlr.sail.store.ComputerStore;
+import ai.singlr.sail.store.Positioned;
+import java.util.Map;
+
+/** No computers: each door refuses all but the thread's owner, and them as a server makes none. */
+record NoComputers(MessagingRouter.Stores stores) implements ComputerDoors {
+  @Override
+  public Positioned<ComputerStore.Begun> start(String personId, String threadId) {
+    throw none(personId, threadId, ComputerStarts.NOT_OWNER);
+  }
+
+  @Override
+  public Positioned<ComputerStore.Begun> stop(String personId, String threadId) {
+    throw none(personId, threadId, ComputerEnds.NOT_OWNER_STOPS);
+  }
+
+  @Override
+  public Positioned<Map<String, Object>> holdings(String personId, String threadId) {
+    throw none(personId, threadId, ComputerEnds.NOT_OWNER_DELETES);
+  }
+
+  @Override
+  public Positioned<ComputerStore.Begun> delete(String personId, String threadId, String confirm) {
+    throw none(personId, threadId, ComputerEnds.NOT_OWNER_DELETES);
+  }
+
+  /** Refused as {@code notOwner} to all but the thread's owner, and to them: none made here. */
+  private ApiException none(String personId, String threadId, String notOwner) {
+    stores.computers().owned(personId, threadId, notOwner);
+    return new ApiException(ErrorCode.CONTAINER_ERROR, "This server makes no computers.");
+  }
+}

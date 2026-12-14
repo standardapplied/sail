@@ -20,14 +20,15 @@ import java.util.function.Consumer;
  * Threads' computers as {@link ThreadTurns} holds them: which computer an agent's turn runs in, for
  * {@link TurnRunner} (the workspace a thread bound before V5 shares with its owner's other threads
  * while it is theirs, rule 9, else the thread's own, asked for as its owner, {@link
- * ComputerStarts#forTurn}, when none runs); their starts ({@link ComputerStarts}) and their
- * lifecycle ({@link ComputerLifecycle}).
+ * ComputerStarts#forTurn}, when none runs); their starts ({@link ComputerStarts}), their owners'
+ * stops and deletes ({@link ComputerEnds}) and their lifecycle ({@link ComputerLifecycle}).
  */
-final class TurnComputers {
+final class TurnComputers implements ComputerDoors {
 
   private final MessagingRouter.Stores stores;
   private final ThreadTurns.WorkspaceHolder holder;
   private final ComputerStarts computers;
+  private final ComputerEnds ends;
   private final ComputerLifecycle lifecycle;
   private final Map<String, String> said = new ConcurrentHashMap<>();
 
@@ -54,6 +55,9 @@ final class TurnComputers {
             wake);
     this.lifecycle =
         new ComputerLifecycle(stores.computers(), machines.maker(), computers, stores.clock());
+    this.ends =
+        new ComputerEnds(
+            stores.computers(), machines.maker(), computers, lifecycle, holder, executor);
   }
 
   /** Whether a thread's computer is still its owner's ({@link ThreadTurns#holds}). */
@@ -61,9 +65,24 @@ final class TurnComputers {
     return holder.holds(ownerId, project, workspace, threadId);
   }
 
-  /** {@link ComputerStarts#start}. */
-  Positioned<ComputerStore.Begun> start(String personId, String threadId) {
+  @Override
+  public Positioned<ComputerStore.Begun> start(String personId, String threadId) {
     return computers.start(personId, threadId);
+  }
+
+  @Override
+  public Positioned<ComputerStore.Begun> stop(String personId, String threadId) {
+    return ends.stop(personId, threadId);
+  }
+
+  @Override
+  public Positioned<Map<String, Object>> holdings(String personId, String threadId) {
+    return ends.holdings(personId, threadId);
+  }
+
+  @Override
+  public Positioned<ComputerStore.Begun> delete(String personId, String threadId, String confirm) {
+    return ends.delete(personId, threadId, confirm);
   }
 
   /** {@link ComputerStarts#recover}. */

@@ -70,7 +70,10 @@ final class ThreadComputers {
             "This thread has no computer yet: start it to open its files.");
   }
 
-  private static final String COULD_NOT_START =
+  /** What a thread's computer, gone since it was made or another person's since, is said to be. */
+  static final String GONE = "This thread's computer is gone: Start Computer creates another.";
+
+  static final String COULD_NOT_START =
       "This thread's computer could not start: Start Computer tries again.";
 
   private final ComputerStore computers;
@@ -121,8 +124,7 @@ final class ThreadComputers {
             computer.project(),
             computer.workspace(),
             computer.shared() ? null : threadId)) {
-      throw new MessagingConflictException(
-          "This thread's computer is gone: Start Computer creates another.");
+      throw new MessagingConflictException(GONE);
     }
     return own;
   }
@@ -142,7 +144,7 @@ final class ThreadComputers {
       case FAILED -> throw new MessagingConflictException(COULD_NOT_START);
       case STOPPED -> {
         Gate.MEMBERSHIP_WRITES.admit(Actor.current());
-        turns.startComputer(personId, threadId);
+        turns.computers().start(personId, threadId);
       }
       default -> {}
     }
