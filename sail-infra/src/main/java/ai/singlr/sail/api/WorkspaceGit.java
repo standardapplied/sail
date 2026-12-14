@@ -40,10 +40,11 @@ final class WorkspaceGit {
    * many there are; and, for a place that holds any of those, one {@code =digest} entry, then a
    * hash of what it holds (the tracked diff, staged and not, each untracked file's content, each
    * stash's commit and every ref), so an edit that names no new file, or a stash or a branch moved
-   * to another commit, still reads otherwise. A missing repo is {@code missing}. A git command that
-   * fails, or a push that does not reach origin, fails the script: what a command substitution
-   * reads is assigned before it is printed, so its failure is the script's. Not read: reflog-only
-   * commits, ignored files, files outside the repos (W13).
+   * to another commit, still reads otherwise. A repository inside the place, which git names
+   * untracked as its folder, is read as its own place, not hashed as a file. A missing repo is
+   * {@code missing}. A git command that fails, or a push that does not reach origin, fails the
+   * script: what a command substitution reads is assigned before it is printed, so its failure is
+   * the script's. Not read: reflog-only commits, ignored files, files outside the repos (W13).
    */
   static final String LEFT =
       """
@@ -74,7 +75,9 @@ final class WorkspaceGit {
           digest=$(cd "$1" && {
             git diff --binary &&
               git diff --cached --binary &&
-              git ls-files -z --others --exclude-standard | xargs -0 git hash-object -- &&
+              git ls-files -z --others --exclude-standard | while IFS= read -r -d '' file; do
+                [[ $file == */ ]] || git hash-object -- "$file" || exit
+              done &&
               git stash list --format=%%H &&
               git for-each-ref
           } | git hash-object --stdin)
