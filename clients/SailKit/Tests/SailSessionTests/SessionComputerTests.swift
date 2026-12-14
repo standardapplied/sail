@@ -92,7 +92,7 @@ private let why = "Incus could not clone the channel's template: the storage poo
         #expect(bench.desk.asked.count == 0, "nothing is sent while a start is on its way")
         refused.answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
         await bench.until { computer(bench)?.start != .underWay }
-        #expect(computer(bench) == ThreadComputerFacts(state: .none, start: .refused("You have 4 computers running: “Build check”, “Build check”, “Build check” and 1 more. Stop one in Workspaces first.")))
+        #expect(computer(bench) == ThreadComputerFacts(state: .none, start: .refused("You have 4 computers running, in “Fix the flaky upload test”, “Docs for the release”, “Bump the SDK” and “Try Postgres 17”. Stop one in its thread first.")))
         bench.store.startComputer(thread: turnThread)
         try await bench.asked("POST /v1/threads/\(turnThread)/computer:start").reply(.failure(.unreachable("cut")))
         await bench.until { computer(bench)?.start != .underWay }
@@ -136,5 +136,127 @@ private let why = "Incus could not clone the channel's template: the storage poo
         })
         await bench.until { bench.store.cursor == Cursor(13) }
         #expect(computer(bench) == nil && bench.desk.asked.count == 0)
+    }
+
+    /// V8 rule 16: its owner's stop is under way until the thread is told its computer after the stop's answer, not by a change told
+    /// below that answer; it is not sent twice meanwhile; and it ends when the stop's answer finds it stopped already.
+    @Test func aStopIsUnderWayUntilTheComputerIsToldAfterItsAnswer() async throws {
+        let (bench, stream) = try await opened()
+        bench.store.stopComputer(thread: turnThread)
+        let stop = try await bench.asked("POST /v1/threads/\(turnThread)/computer:stop")
+        #expect(stop.request.body == nil && bench.store.outcome(ofComputerEnd: turnThread) == .underWay)
+        bench.store.stopComputer(thread: turnThread)
+        #expect(bench.desk.asked.count == 0, "nothing is sent while a stop is on its way")
+        stop.answer(try Wire.answer("thread-computer-stop", seq: 20))
+        await bench.until { bench.store.computerEnds[turnThread]?.answeredAt == Cursor(20) }
+        stream.write(try changed("running", id: 19))
+        await bench.until { bench.store.cursor == Cursor(19) }
+        #expect(bench.store.outcome(ofComputerEnd: turnThread) == .underWay, "a change below the answer is not the stop's")
+        stream.write(try changed("stopped", id: 21))
+        await bench.until { computer(bench) == ThreadComputerFacts(state: .stopped) }
+        #expect(bench.store.outcome(ofComputerEnd: turnThread) == nil)
+
+        bench.store.stopComputer(thread: turnThread)
+        try await bench.asked("POST /v1/threads/\(turnThread)/computer:stop").answer(try Wire.answer("thread-computer-stop", seq: 22) { body in
+            body["computer"] = ["kind": "workspace", "state": "stopped"]
+        })
+        await bench.until { bench.store.computerEnds.isEmpty }
+        #expect(computer(bench) == ThreadComputerFacts(state: .stopped), "stopped already: nothing more is told, nothing waits")
+    }
+
+    /// The computer told before the stop's answer came, above it, ends the stop once the answer comes; one told as it was, a stop
+    /// the server could not do, ends it too and leaves Stop offered again.
+    @Test func theComputerToldBeforeTheAnswerEndsTheStopOnceItComes() async throws {
+        let (bench, stream) = try await opened()
+        bench.store.stopComputer(thread: turnThread)
+        let stop = try await bench.asked("POST /v1/threads/\(turnThread)/computer:stop")
+        stream.write(try changed("running", id: 21))
+        await bench.until { bench.store.computerEnds[turnThread]?.heard == Cursor(21) }
+        stop.answer(try Wire.answer("thread-computer-stop", seq: 20))
+        await bench.until { bench.store.computerEnds.isEmpty }
+        #expect(computer(bench) == ThreadComputerFacts(state: .running))
+    }
+
+    /// A stop refused is said in the server's words until it is let go or asked again, which sends it again as it was; one whose answer
+    /// never came is not confirmed, and the store never sends it again by itself.
+    @Test func aStopRefusedIsSaidUntilLetGoOrAskedAgain() async throws {
+        let (bench, _) = try await opened()
+        bench.store.stopComputer(thread: turnThread)
+        try await bench.asked("POST /v1/threads/\(turnThread)/computer:stop").answer(try Wire.answer("refusal-computer-stop-not-owner", seq: 0))
+        await bench.until { bench.store.outcome(ofComputerEnd: turnThread) != .underWay }
+        #expect(bench.store.outcome(ofComputerEnd: turnThread) == .refused("Only this thread's owner stops its computer."))
+        bench.store.retry(computerEnd: turnThread)
+        try await bench.asked("POST /v1/threads/\(turnThread)/computer:stop").reply(.failure(.unreachable("cut")))
+        await bench.until { bench.store.outcome(ofComputerEnd: turnThread) != .underWay }
+        let unconfirmed = if case .unconfirmed? = bench.store.outcome(ofComputerEnd: turnThread) { true } else { false }
+        #expect(unconfirmed && bench.desk.asked.count == 0)
+        bench.store.discard(computerEnd: turnThread)
+        #expect(bench.store.outcome(ofComputerEnd: turnThread) == nil)
+        bench.store.discard(computerEnd: turnThread)
+        bench.store.retry(computerEnd: turnThread)
+        #expect(bench.desk.asked.count == 0, "nothing failed is held: nothing to let go or ask again")
+    }
+
+    /// The look at what the stopped computer holds is its owner's to ask: its answer, or why it failed, is the newest look's alone, and
+    /// it is let go when they cancel. Their delete sends the word of the look they confirmed, lets the look go, and is under way until
+    /// the thread is told its computer is none.
+    @Test func aLookAnswersForItselfAloneAndTheDeleteSendsTheWordItsOwnerConfirmed() async throws {
+        let (bench, stream) = try await opened(computer: ["kind": "workspace", "state": "stopped"])
+        bench.store.lookAtComputer(thread: turnThread)
+        let first = try await bench.asked("GET /v1/threads/\(turnThread)/computer/holdings")
+        #expect(bench.store.computerLook?.thread == turnThread && bench.store.computerLook?.holdings == nil)
+        bench.store.lookAtComputer(thread: turnThread)
+        let second = try await bench.asked("GET /v1/threads/\(turnThread)/computer/holdings")
+        first.answer(try Wire.answer("thread-computer-holdings", seq: 11) { $0["confirm"] = "older" })
+        second.answer(try Wire.answer("thread-computer-holdings", seq: 11))
+        await bench.until { bench.store.computerLook?.holdings != nil }
+        let looked = try #require(bench.store.computerLook?.holdings)
+        #expect(looked.confirm == "3e4322307d4994c99db1a4a2b26c2767536778519f14f30d96c7431fc269b9c5" && looked.repositories.count == 2)
+        bench.store.endLook()
+        #expect(bench.store.computerLook == nil)
+
+        bench.store.lookAtComputer(thread: turnThread)
+        try await bench.asked("GET /v1/threads/\(turnThread)/computer/holdings").answer(try Wire.answer("refusal-thread-computer-not-owner", seq: 0))
+        await bench.until { bench.store.computerLook?.failed != nil }
+        #expect(bench.store.computerLook?.holdings == nil)
+
+        bench.store.deleteComputer(thread: turnThread, confirm: looked.confirm)
+        #expect(bench.store.computerLook == nil, "the look is let go once the delete is sent")
+        let delete = try await bench.asked("POST /v1/threads/\(turnThread)/computer:delete")
+        #expect(try JSONSerialization.jsonObject(with: delete.request.body ?? Data()) as? [String: String] == ["confirm": looked.confirm])
+        delete.answer(try Wire.answer("thread-computer-delete", seq: 20))
+        await bench.until { bench.store.computerEnds[turnThread]?.answeredAt == Cursor(20) }
+        #expect(bench.store.outcome(ofComputerEnd: turnThread) == .underWay)
+        stream.write(try changed("none", id: 21))
+        await bench.until { computer(bench) == ThreadComputerFacts(state: .none) }
+        #expect(bench.store.outcome(ofComputerEnd: turnThread) == nil)
+    }
+
+    /// A delete refused because what the computer holds changed since its owner looked is said in the server's words, naming what
+    /// it holds now.
+    @Test func aDeleteRefusedNamesWhatTheComputerHoldsNow() async throws {
+        let (bench, _) = try await opened(computer: ["kind": "workspace", "state": "stopped"])
+        bench.store.deleteComputer(thread: turnThread, confirm: "older")
+        try await bench.asked("POST /v1/threads/\(turnThread)/computer:delete").answer(try Wire.answer("refusal-computer-delete-holds-work", seq: 0))
+        await bench.until { bench.store.outcome(ofComputerEnd: turnThread) != .underWay }
+        #expect(bench.store.outcome(ofComputerEnd: turnThread) == .refused(
+            "This thread's computer is not deleted: workspace/app holds 2 uncommitted changes, 1 untracked file and 1 unpushed commit;"
+                + " workspace/docs is not in it. Delete Computer in the thread shows what it holds and deletes it once you confirm."
+        ))
+    }
+
+    /// The store stopped (a sign-out) lets go of a look and a stop under way: an answer after it places nothing.
+    @Test func aStoppedStoreLetsGoOfItsLookAndItsStop() async throws {
+        let (bench, _) = try await opened()
+        bench.store.stopComputer(thread: turnThread)
+        let stop = try await bench.asked("POST /v1/threads/\(turnThread)/computer:stop")
+        bench.store.lookAtComputer(thread: turnThread)
+        let look = try await bench.asked("GET /v1/threads/\(turnThread)/computer/holdings")
+        bench.store.stop()
+        #expect(bench.store.computerEnds.isEmpty && bench.store.computerLook == nil)
+        stop.answer(try Wire.answer("thread-computer-stop", seq: 20))
+        look.answer(try Wire.answer("thread-computer-holdings", seq: 20))
+        await bench.until { bench.desk.asked.count == 0 }
+        #expect(bench.store.computerEnds.isEmpty && bench.store.computerLook == nil, "nothing placed after the store stopped")
     }
 }

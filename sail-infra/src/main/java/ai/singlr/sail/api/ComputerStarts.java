@@ -14,6 +14,7 @@ import ai.singlr.sail.engine.Workspaces;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.pty.PtyAdmission;
 import ai.singlr.sail.store.ComputerStore;
+import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.Positioned;
@@ -23,9 +24,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Begins a thread's computer for its owner, and makes or starts it off the request (rules 6 and 7):
@@ -39,6 +42,9 @@ import java.util.function.Function;
 final class ComputerStarts {
 
   static final String NOT_OWNER = "Only this thread's owner starts its computer.";
+
+  /** A request that found the thread's computer held by a make, a stop or the lifecycle's pass. */
+  static final String BUSY = "This thread's computer is busy: look again in a moment.";
 
   /** How many locks threads' computers share, a thread's by its id's hash: a bounded set. */
   private static final int LOCKS = 256;
@@ -186,6 +192,28 @@ final class ComputerStarts {
   }
 
   /**
+   * As {@link #exclusive}, answering what {@code work} answers, for a request: the lock is waited
+   * for {@link ComputerRules#REQUEST_WAIT} at most (a make may hold it for minutes), and refused as
+   * busy after, so no request outwaits its client.
+   */
+  <T> T underLock(String threadId, Supplier<T> work) {
+    var lock = lock(threadId);
+    try {
+      if (!lock.tryLock(ComputerRules.REQUEST_WAIT.toMillis(), TimeUnit.MILLISECONDS)) {
+        throw new MessagingConflictException(BUSY);
+      }
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new MessagingConflictException(BUSY);
+    }
+    try {
+      return work.get();
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /**
    * As {@link #exclusive}, but only when nothing holds thread {@code threadId}'s lock now (a make
    * may hold it for minutes): whether {@code work} ran.
    */
@@ -219,19 +247,9 @@ final class ComputerStarts {
     if (place.project() == null || !maker.hasProject(place.project())) {
       return Optional.of(new ComputerRefusal.NoEnvironment());
     }
-    var workspace = Resources.workspace(place.workspace(), place.project(), owner.handle());
-    var decided =
-        Access.decide(
-            owner,
-            Action.ENTER_WORKSPACE,
-            place.project().equals(owned.project()) && !(made && held.shared())
-                ? Resources.throughChannel(workspace)
-                : workspace);
-    if (!(decided instanceof Decision.Allowed)) {
-      return Optional.of(
-          decided instanceof Decision.Refused refused
-              ? new ComputerRefusal.NotAllowed(refused.refusal())
-              : new ComputerRefusal.NoEnvironment());
+    var entering = entering(owner, owned, place, made && held.shared());
+    if (entering.isPresent()) {
+      return entering;
     }
     if (made) {
       return Optional.empty();
@@ -244,6 +262,28 @@ final class ComputerStarts {
       case ComputerMaker.NoTemplate none -> Optional.of(new ComputerRefusal.NoTemplate());
       case ComputerMaker.Unavailable unavailable ->
           Optional.of(new ComputerRefusal.Unavailable(unavailable.words()));
+    };
+  }
+
+  /**
+   * Access's word that {@code owner} enters {@code place}, {@code owned}'s thread's computer: as a
+   * member of the channel when it is a workspace of the channel's Environment of its own (rule 5:
+   * membership is the grant), plainly when it is one its owner's threads share ({@code shared}) or
+   * another project's (rule 9). Empty when they may; a project they do not see is no Environment.
+   */
+  static Optional<ComputerRefusal> entering(
+      Actor owner, ComputerStore.Owned owned, ComputerMaker.Place place, boolean shared) {
+    var workspace = Resources.workspace(place.workspace(), place.project(), owner.handle());
+    return switch (Access.decide(
+        owner,
+        Action.ENTER_WORKSPACE,
+        place.project().equals(owned.project()) && !shared
+            ? Resources.throughChannel(workspace)
+            : workspace)) {
+      case Decision.Allowed allowed -> Optional.empty();
+      case Decision.Refused refused ->
+          Optional.of(new ComputerRefusal.NotAllowed(refused.refusal()));
+      case Decision.NotFound notFound -> Optional.of(new ComputerRefusal.NoEnvironment());
     };
   }
 

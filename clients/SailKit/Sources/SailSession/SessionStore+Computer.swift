@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import SailChat
 
 /// A start of a thread's computer its owner asked for (Start Computer, and Try Again after a failure), kept until the server answers
 /// it, or, failed, until the person asks it again. One that failed in words made nothing (``SailError/tookNothing``); any other failure
@@ -12,6 +13,39 @@ public struct ComputerStart: Equatable, Sendable {
     let on: ChannelThread.Computer?
     public internal(set) var failed: SailError?
     public internal(set) var mayBeTaken = false
+}
+
+/// A stop or a delete of a thread's computer its owner asked for (V8 rule 16), kept until the server answers it and then until the
+/// thread is told its computer after that answer (`computer.changed`, which the server sends once the stop or delete is done, or
+/// with the computer as it was when it could not be), or, failed, until the person asks it again or lets it go. A stop answered with
+/// the computer stopped already was nothing to do. A failure in words did nothing (``SailError/tookNothing``); any other may follow
+/// one the server began (`mayBeTaken`). Neither names anything a retry would make twice: a stop of a stopped computer stops nothing,
+/// and a delete sends the word of the look its owner confirmed, which a computer started since, or holding something else since,
+/// refuses.
+public struct ComputerEnd: Equatable, Sendable {
+    public enum Verb: Equatable, Sendable {
+        case stop
+        /// A delete, with the word of the look at what the computer holds its owner confirmed losing.
+        case delete(confirm: String)
+    }
+
+    public let thread: String
+    public let verb: Verb
+    public internal(set) var failed: SailError?
+    public internal(set) var mayBeTaken = false
+    /// The cursor its answer was true at, once answered: the thread's computer told above it ends it.
+    var answeredAt: Cursor?
+    /// The newest cursor the thread's computer was told at before its answer came, which may already be what it waits for.
+    var heard: Cursor?
+}
+
+/// A look at what deleting a thread's stopped computer would lose, its owner's, asked when they choose Delete Computer and shown
+/// until they confirm or cancel: under way, what it found, or why it failed. One asked again answers for itself alone.
+public struct ComputerLook: Equatable, Sendable {
+    public let thread: String
+    let asked: Int
+    public internal(set) var holdings: ComputerHoldings?
+    public internal(set) var failed: SailError?
 }
 
 extension SessionStore {
@@ -38,13 +72,123 @@ extension SessionStore {
         }
     }
 
+    /// Stops thread `id`'s running computer, off the request: nothing is sent while a stop or delete of it is on its way, or unless
+    /// the store ``asks``.
+    public func stopComputer(thread id: String) {
+        end(ComputerEnd(thread: id, verb: .stop))
+    }
+
+    /// Deletes thread `id`'s stopped computer, off the request, its owner having confirmed losing what the look whose word is
+    /// `confirm` found; the look is let go once it is sent.
+    public func deleteComputer(thread id: String, confirm: String) {
+        end(ComputerEnd(thread: id, verb: .delete(confirm: confirm)))
+    }
+
+    /// Sends again, as it was, the stop or delete of thread `id`'s computer that failed.
+    public func retry(computerEnd id: String) {
+        guard asks, var again = computerEnds[id], again.failed != nil else { return }
+        again.failed = nil
+        again.mayBeTaken = false
+        end(again)
+    }
+
+    /// Lets go of the stop or delete of thread `id`'s computer that failed: nothing more is sent for it.
+    public func discard(computerEnd id: String) {
+        guard computerEnds[id]?.failed != nil else { return }
+        computerEnds[id] = nil
+        onChange(.thread)
+    }
+
+    /// Where the stop or delete of thread `id`'s computer stands: under way until the thread is told its computer after the answer;
+    /// nil when none is asked or failed.
+    public func outcome(ofComputerEnd id: String) -> CommandOutcome? {
+        guard let end = computerEnds[id] else { return nil }
+        guard let error = end.failed else { return .underWay }
+        let words = ChatWords.refusal(error) ?? error.description
+        return end.mayBeTaken ? .unconfirmed(words) : .refused(words)
+    }
+
+    /// Looks at what deleting thread `id`'s stopped computer would lose, for its owner to confirm: a look asked before is let go, and
+    /// its answer, should it come, said nowhere.
+    public func lookAtComputer(thread id: String) {
+        guard asks else { return }
+        lookAsked += 1
+        let asked = lookAsked
+        computerLook = ComputerLook(thread: id, asked: asked)
+        onChange(.thread)
+        spawn { [self] in
+            do throws(SailError) {
+                let (holdings, _) = try await answered(.computerHoldings(id))
+                guard computerLook?.asked == asked else { return }
+                computerLook?.holdings = holdings
+            } catch {
+                guard !Task.isCancelled, !ends(error), computerLook?.asked == asked else { return }
+                computerLook?.failed = error
+            }
+            onChange(.thread)
+        }
+    }
+
+    /// The look at what a thread's computer holds let go: its owner cancelled, or confirmed.
+    public func endLook() {
+        guard computerLook != nil else { return }
+        computerLook = nil
+        onChange(.thread)
+    }
+
+    private func end(_ asked: ComputerEnd) {
+        let id = asked.thread
+        guard asks, computerEnds[id].map({ $0.failed != nil }) ?? true else { return }
+        computerEnds[id] = asked
+        if case .delete = asked.verb { computerLook = nil }
+        onChange(.thread)
+        spawn { [self] in
+            do throws(SailError) {
+                let endpoint: Endpoint<ComputerAnswer> = switch asked.verb {
+                case .stop: .stopComputer(id)
+                case let .delete(confirm): try .deleteComputer(id, confirm: confirm)
+                }
+                let (answer, at) = try await answered(endpoint)
+                place(answer.computer, of: id, at: at)
+                if var end = computerEnds[id], end.failed == nil {
+                    let done = asked.verb == .stop && answer.computer.state != .known(.running)
+                    if done || end.heard.map({ $0 > at }) == true {
+                        computerEnds[id] = nil
+                    } else {
+                        end.answeredAt = at
+                        computerEnds[id] = end
+                    }
+                }
+                onChange(.held)
+            } catch {
+                guard !Task.isCancelled, !ends(error), var failing = computerEnds[id] else { return }
+                failing.failed = error
+                failing.mayBeTaken = !error.tookNothing
+                computerEnds[id] = failing
+                onChange(.thread)
+            }
+        }
+    }
+
     /// A `computer.changed`, told alone (WIRE.md section 4i): the computer of the thread it names, in each piece that holds that thread
     /// (a list's row, the open thread, the board's card) and is not newer, the open thread's but where a start's answer above it placed
-    /// its computer. One of a thread held nowhere makes no row.
+    /// its computer. One of a thread held nowhere makes no row. It ends a stop or delete of that computer answered below it, and is
+    /// kept, until that answer comes, for one not answered yet.
     func apply(computer change: Change) throws(SailError) -> Changed {
         let told = try change.object(ChannelThread.Computer.self)
         guard let id = change.threadID, let channel = change.channelID else { return [] }
         var changed: Changed = []
+        if var end = computerEnds[id], end.failed == nil {
+            if let at = end.answeredAt {
+                if change.id > at {
+                    computerEnds[id] = nil
+                    changed.insert(.thread)
+                }
+            } else {
+                end.heard = max(end.heard ?? change.id, change.id)
+                computerEnds[id] = end
+            }
+        }
         if let list = threads[channel], list.contains(where: { $0.id == id }), fresh(&listsAt[channel], change.id, .list(id)) {
             threads[channel] = list.map { $0.id == id ? $0.computed(told) : $0 }
             changed.insert(.threads)

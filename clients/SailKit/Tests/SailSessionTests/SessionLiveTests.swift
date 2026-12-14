@@ -74,7 +74,9 @@ struct SessionLiveTests {
     /// the owner in a channel no project is (409), by a request and by the store's own write, which says the refusal and made
     /// nothing; and the owner's read of a thread with no computer says so (409). Nothing here makes a computer, so no
     /// `computer.changed` is ever sent: a refused start writes nothing, and a server with no Incus has nothing to start, which is
-    /// why the change and the `container_error` of a box with no Incus are not walked.
+    /// why the change and the `container_error` of a box with no Incus are not walked. V8 rule 16's stop, look and delete are
+    /// refused alike: to another member (403), of a thread Bob does not see (404), to the owner of a thread with no computer (409),
+    /// a delete with a field it does not take (422), and the store's stop says the server's words.
     @Test(.timeLimit(.minutes(5))) func aThreadsComputerIsRefusedInTheServersWords() async throws {
         let world = try await LiveWorld.make()
         defer { world.stop() }
@@ -87,7 +89,7 @@ struct SessionLiveTests {
         #expect(other == Refusal(code: .known(.forbidden), message: "Only this thread's owner starts its computer."))
         let unseen = try await Live.refused("computer", "a start of a thread Bob does not see") { _ = try await bob.send(.startComputer(hidden)) }
         #expect(unseen.code == .known(.notFound))
-        let bodied = Endpoint<StartedComputer>(.post, Route.thread(mine) + ["computer"], action: "start", body: Data(#"{"template":"v1"}"#.utf8))
+        let bodied = Endpoint<ComputerAnswer>(.post, Route.thread(mine) + ["computer"], action: "start", body: Data(#"{"template":"v1"}"#.utf8))
         let field = try await Live.refused("computer", "a start with a body") { _ = try await ada.send(bodied) }
         #expect(field.code == .known(.invalidRequest))
         let none = try await Live.refused("computer", "the owner's start in a channel with no project") { _ = try await ada.send(.startComputer(mine)) }
@@ -100,6 +102,28 @@ struct SessionLiveTests {
         try await a.until("hear the store's start refused") { a.store.computerStarts[mine]?.failed != nil }
         let start = try #require(a.store.computerStarts[mine])
         #expect(start.failed == .refused(none) && !start.mayBeTaken, "the store's start says the server's words and made nothing")
+
+        let otherStop = try await Live.refused("computer", "another member's stop") { _ = try await bob.send(.stopComputer(mine)) }
+        #expect(otherStop == Refusal(code: .known(.forbidden), message: "Only this thread's owner stops its computer."))
+        let otherDelete = try await Live.refused("computer", "another member's delete") { _ = try await bob.send(try .deleteComputer(mine, confirm: nil)) }
+        #expect(otherDelete == Refusal(code: .known(.forbidden), message: "Only this thread's owner deletes its computer."))
+        let otherLook = try await Live.refused("computer", "another member's look") { _ = try await bob.send(.computerHoldings(mine)) }
+        #expect(otherLook == otherDelete)
+        let unseenStop = try await Live.refused("computer", "a stop of a thread Bob does not see") { _ = try await bob.send(.stopComputer(hidden)) }
+        #expect(unseenStop.code == .known(.notFound))
+        let noStop = try await Live.refused("computer", "the owner's stop of a thread with no computer") { _ = try await ada.send(.stopComputer(mine)) }
+        #expect(noStop == Refusal(code: .known(.conflict), message: "This thread has no computer to stop."))
+        let noLook = try await Live.refused("computer", "the owner's look at a thread with no computer") { _ = try await ada.send(.computerHoldings(mine)) }
+        let noDelete = Refusal(code: .known(.conflict), message: "This thread has no computer to delete.")
+        #expect(noLook == noDelete)
+        let deleted = try await Live.refused("computer", "the owner's delete of a thread with no computer") { _ = try await ada.send(try .deleteComputer(mine, confirm: "word")) }
+        #expect(deleted == noDelete)
+        let deleteBodied = Endpoint<ComputerAnswer>(.post, Route.thread(mine) + ["computer"], action: "delete", body: Data(#"{"force":true}"#.utf8))
+        let deleteField = try await Live.refused("computer", "a delete with a field it does not take") { _ = try await ada.send(deleteBodied) }
+        #expect(deleteField.code == .known(.invalidRequest))
+        a.store.stopComputer(thread: mine)
+        try await a.until("hear the store's stop refused") { a.store.computerEnds[mine]?.failed != nil }
+        #expect(a.store.outcome(ofComputerEnd: mine) == .refused("This thread has no computer to stop."), "the store's stop says the server's words")
     }
 
     /// Ada's stream is cut, again and again, while Bob's other device posts and starts threads; she reads again and goes on, and

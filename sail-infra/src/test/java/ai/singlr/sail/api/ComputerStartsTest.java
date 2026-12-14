@@ -206,10 +206,10 @@ class ComputerStartsTest {
     }
     assertRefused(
         409,
-        "You have 4 computers running: \u201cT th-cap-0\u201d, \u201cT th-cap-1\u201d, \u201cT"
-            + " th-cap-2\u201d and 1 more. Stop one in Workspaces first.",
+        "You have 4 computers running, in \u201cT th-cap-0\u201d, \u201cT th-cap-1\u201d, \u201cT"
+            + " th-cap-2\u201d and \u201cT th-cap-3\u201d. Stop one in its thread first.",
         start(thread, "sam"),
-        "rule 13: their own threads named, and where to stop one");
+        "rule 13 as V8 rule 16 has it: their own threads named by title, and where to stop one");
   }
 
   /**
@@ -871,11 +871,13 @@ class ComputerStartsTest {
   void aServerWithNoTurnsMakesNoComputer() {
     var thread = plainThread(bench.samId, "th-s8");
     var none = MessagingRouter.Turns.none(bench.stores);
-    assertThrows(MessagingRefusedException.class, () -> none.startComputer(bench.tomId, thread));
+    assertThrows(
+        MessagingRefusedException.class, () -> none.computers().start(bench.tomId, thread));
     assertThrows(
         MessagingNotFoundException.class,
-        () -> none.startComputer(bench.samId, "00000000-0000-7000-8000-00000000dead"));
-    var refused = assertThrows(ApiException.class, () -> none.startComputer(bench.samId, thread));
+        () -> none.computers().start(bench.samId, "00000000-0000-7000-8000-00000000dead"));
+    var refused =
+        assertThrows(ApiException.class, () -> none.computers().start(bench.samId, thread));
     assertEquals("This server makes no computers.", refused.getMessage());
   }
 

@@ -820,13 +820,17 @@ class MessagingRouterTest {
   private static final String ANSWER_ASK = "POST /v1/threads/{thread}/messages/{message}:answer";
 
   /**
-   * A thread's computer, its start and its terminal and files tickets: their cursors are {@code
-   * ThreadComputerTest}'s, {@code ComputerStartsTest}'s and {@code ThreadFilesTest}'s.
+   * A thread's computer, its start, stop, look and delete, and its terminal and files tickets:
+   * their cursors are {@code ThreadComputerTest}'s, {@code ComputerStartsTest}'s, {@code
+   * ComputerEndsTest}'s and {@code ThreadFilesTest}'s.
    */
   private static final List<String> COMPUTER =
       List.of(
           "GET /v1/threads/{thread}/computer",
           "POST /v1/threads/{thread}/computer:start",
+          "POST /v1/threads/{thread}/computer:stop",
+          "GET /v1/threads/{thread}/computer/holdings",
+          "POST /v1/threads/{thread}/computer:delete",
           "POST /v1/threads/{thread}/terminal:ticket",
           "POST /v1/threads/{thread}/files:ticket");
 

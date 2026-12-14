@@ -81,7 +81,12 @@ final class IncusComputers implements ComputerMaker {
     this.presence = Objects.requireNonNull(presence, "presence");
     this.retirement =
         new ComputerRetirement(
-            workspaces, shell, locks, presence, Objects.requireNonNull(forget, "forget"));
+            workspaces,
+            shell,
+            locks,
+            presence,
+            Objects.requireNonNull(forget, "forget"),
+            project -> definition(project).repos());
   }
 
   @Override
@@ -187,13 +192,8 @@ final class IncusComputers implements ComputerMaker {
   }
 
   @Override
-  public void stop(Place place, String threadId) throws Exception {
-    workspaces.stop(
-        place.project(),
-        place.workspace(),
-        NO_LIVE_RUN,
-        found -> requireThe(found, threadId),
-        Workspaces.Entry.ANY);
+  public ComputerRetirement ends() {
+    return retirement;
   }
 
   @Override
@@ -211,12 +211,7 @@ final class IncusComputers implements ComputerMaker {
 
   @Override
   public Optional<Kept> retire(Place place, String threadId) throws Exception {
-    var config = definition(place.project());
-    var declared =
-        Objects.requireNonNullElse(config.repos(), List.<ProjectDefinition.Repo>of()).stream()
-            .map(ProjectDefinition.Repo::path)
-            .toList();
-    return retirement.retire(place, declared, found -> requireThe(found, threadId));
+    return retirement.retire(place, found -> requireThe(found, threadId));
   }
 
   private ProjectDefinition definition(String project) {

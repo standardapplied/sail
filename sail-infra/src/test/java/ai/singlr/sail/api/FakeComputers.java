@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * A box's computers for tests of {@link ComputerStarts}, {@link ComputerLifecycle} and the turns
@@ -23,7 +24,7 @@ import java.util.function.Function;
  * asked, and every call it was asked, with the actor it was asked as. It answers only for what it
  * holds: a shared place it does not hold is {@link ComputerMaker.Gone}.
  */
-final class FakeComputers implements ComputerMaker {
+final class FakeComputers implements ComputerMaker, ComputerMaker.Ends {
 
   /** One call to make or start a computer: where, for which thread, shared, and as whom. */
   record BroughtUp(Place place, String threadId, boolean shared, String as) {}
@@ -43,6 +44,19 @@ final class FakeComputers implements ComputerMaker {
   final List<BroughtUp> broughtUp = new ArrayList<>();
   final List<Place> stopped = new ArrayList<>();
   final List<Place> retired = new ArrayList<>();
+
+  /** What each place holds when looked at; one not here holds nothing. */
+  final Map<Place, Holdings> holdings = new HashMap<>();
+
+  final List<Place> looked = new ArrayList<>();
+  final List<Place> deleted = new ArrayList<>();
+
+  /** What a look throws, while set: the workspace's lock held, say. */
+  volatile Exception lookFailure;
+
+  /** Runs as a look or a delete is asked, before it answers: what a test does meanwhile. */
+  volatile Runnable onAsked = () -> {};
+
   volatile Readiness readiness = new Ready("v1");
   volatile Exception failure;
   volatile Exception unseen;
@@ -116,7 +130,12 @@ final class FakeComputers implements ComputerMaker {
   }
 
   @Override
-  public synchronized void stop(Place place, String threadId) throws Exception {
+  public Ends ends() {
+    return this;
+  }
+
+  @Override
+  public synchronized void stop(Place place, Whose whose) throws Exception {
     if (failure != null) {
       throw failure;
     }
@@ -125,11 +144,52 @@ final class FakeComputers implements ComputerMaker {
   }
 
   @Override
+  public synchronized Holdings holdings(Place place, Whose whose) throws Exception {
+    onAsked.run();
+    if (lookFailure != null) {
+      throw lookFailure;
+    }
+    requireStopped(place, whose);
+    looked.add(place);
+    return holdings.getOrDefault(place, new Holdings(List.of(), Optional.empty()));
+  }
+
+  @Override
+  public synchronized void delete(Place place, Whose whose, Predicate<Holdings> confirmed)
+      throws Exception {
+    onAsked.run();
+    if (failure != null) {
+      throw failure;
+    }
+    requireStopped(place, whose);
+    if (!confirmed.test(holdings.getOrDefault(place, new Holdings(List.of(), Optional.empty())))) {
+      throw new Unconfirmed(place);
+    }
+    deleted.add(place);
+    running.remove(place);
+    threads.remove(place);
+  }
+
+  /**
+   * Refuses {@code place} unless it is held, still {@code whose} (a thread's own by the thread it
+   * is made for), and stopped.
+   */
+  private void requireStopped(Place place, Whose whose) throws Gone, Running {
+    var held = running.get(place);
+    if (held == null || whose.threadId() != null && !whose.threadId().equals(threads.get(place))) {
+      throw new Gone(place);
+    }
+    if (held) {
+      throw new Running(place);
+    }
+  }
+
+  @Override
   public synchronized boolean rest(Place place, String threadId) throws Exception {
     if (attended.contains(place)) {
       return false;
     }
-    stop(place, threadId);
+    stop(place, Whose.thread(threadId));
     return true;
   }
 

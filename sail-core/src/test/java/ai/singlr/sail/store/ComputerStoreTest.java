@@ -224,10 +224,10 @@ class ComputerStoreTest {
             ComputerStore.OverCap.class,
             () -> computers.begin(ada, third, List.of("t-3"), 2, true));
     assertEquals(
-        "You have 2 computers running: \u201cT t1\u201d and \u201cT t2\u201d. Stop one in Workspaces"
-            + " first.",
+        "You have 2 computers running, in \u201cT t1\u201d and \u201cT t2\u201d. Stop one in its"
+            + " thread first.",
         refused.getMessage(),
-        "their own threads named to them");
+        "their own threads named to them by title, never bob's");
     assertEquals(2L, refused.running());
     assertEquals(events, ChannelStoreTest.eventCount(db));
 
@@ -385,34 +385,50 @@ class ComputerStoreTest {
     assertEquals(List.of(first), computers.waitingOf(ada));
   }
 
-  /** The cap's refusal names at most three of the owner's threads, the rest counted. */
+  /**
+   * V8 rule 16: the cap's refusal names every one of the owner's threads whose computer runs, by
+   * title, so they know which thread to stop one in, up to {@code OverCap.NAMED}, the rest counted;
+   * an untitled one is said so; one computer running is "it".
+   */
   @Test
-  void theCapNamesThreeThreadsAndCountsTheRest() {
-    var titles = new ArrayList<String>();
+  void theCapNamesTheOwnersRunningThreadsByTitleAndCountsPastEight() {
+    var threads = new ArrayList<String>();
+    for (var i = 0; i < 10; i++) {
+      threads.add(thread(ada, "c" + i, ThreadStore.Visibility.CHANNEL));
+    }
     for (var i = 0; i < 4; i++) {
-      var thread = thread(ada, "c" + i, ThreadStore.Visibility.CHANNEL);
-      titles.add("T c" + i);
-      computers.begin(ada, thread, List.of("t-c" + i), 9, true);
+      computers.begin(ada, threads.get(i), List.of("t-c" + i), 10, true);
     }
     db.execute("UPDATE threads SET title = '' WHERE client_id = 'c3'");
-    var one = thread(ada, "c4", ThreadStore.Visibility.CHANNEL);
-
-    var refused =
-        assertThrows(
-            ComputerStore.OverCap.class, () -> computers.begin(ada, one, List.of("t-c4"), 4, true));
+    var last = threads.getLast();
 
     assertEquals(
-        "You have 4 computers running: \u201cT c0\u201d, \u201cT c1\u201d, \u201cT c2\u201d and 1"
-            + " more. Stop one in Workspaces first.",
-        refused.getMessage());
-    db.execute("UPDATE threads SET title = '' WHERE client_id = 'c0'");
+        "You have 4 computers running, in \u201cT c0\u201d, \u201cT c1\u201d, \u201cT c2\u201d and"
+            + " an untitled thread. Stop one in its thread first.",
+        overCap(last, 4));
+
+    for (var i = 4; i < 9; i++) {
+      computers.begin(ada, threads.get(i), List.of("t-c" + i), 10, true);
+    }
     assertEquals(
-        "You have 4 computers running: an untitled thread, \u201cT c1\u201d, \u201cT c2\u201d and 1"
-            + " more. Stop one in Workspaces first.",
-        assertThrows(
-                ComputerStore.OverCap.class,
-                () -> computers.begin(ada, one, List.of("t-c4"), 4, true))
-            .getMessage());
+        "You have 9 computers running, in \u201cT c0\u201d, \u201cT c1\u201d, \u201cT c2\u201d, an"
+            + " untitled thread, \u201cT c4\u201d, \u201cT c5\u201d, \u201cT c6\u201d, \u201cT c7\u201d"
+            + " and 1 more. Stop one in its thread first.",
+        overCap(last, 9));
+
+    for (var i = 1; i < 9; i++) {
+      computers.moved(threads.get(i), ComputerStore.State.STARTING, ComputerStore.State.FAILED);
+    }
+    assertEquals(
+        "You have 1 computer running, in \u201cT c0\u201d. Stop it in its thread first.",
+        overCap(last, 1));
+  }
+
+  private String overCap(String thread, int cap) {
+    return assertThrows(
+            ComputerStore.OverCap.class,
+            () -> computers.begin(ada, thread, List.of("t-last"), cap, true))
+        .getMessage();
   }
 
   /**
@@ -641,6 +657,72 @@ class ComputerStoreTest {
     var event = ChannelStoreTest.readEvents(db).getLast();
     assertEquals("computer.changed", event.get("type"));
     return (Map<?, ?>) YamlUtil.parseMap((String) event.get("payload")).get("object");
+  }
+
+  /**
+   * A stop or delete that ended with the computer as it was tells the thread its computer again,
+   * unchanged, in one shared {@code computer.changed}; a thread that never had one is told nothing.
+   */
+  @Test
+  void aComputerIsToldAgainAsItStands() {
+    var thread = thread(ada, "t-told", ThreadStore.Visibility.CHANNEL);
+    var bare = thread(ada, "t-bare", ThreadStore.Visibility.CHANNEL);
+    computers.begin(ada, thread, List.of("t-told"), 4, true);
+    computers.ran(thread, 1L, "v1");
+    var events = ChannelStoreTest.eventCount(db);
+    var activity = threads.thread(ada, thread).value().activity();
+
+    computers.told(thread);
+    computers.told(bare);
+
+    assertEquals(events + 1, ChannelStoreTest.eventCount(db));
+    var event = ChannelStoreTest.readEvents(db).getLast();
+    assertEquals(
+        List.of("computer.changed", thread), List.of(event.get("type"), event.get("thread_id")));
+    assertEquals(
+        Map.of(
+            "kind",
+            "workspace",
+            "state",
+            "running",
+            "template_version",
+            "v1",
+            "since",
+            DateTimeUtils.format(AT)),
+        YamlUtil.parseMap((String) event.get("payload")).get("object"));
+    assertEquals(activity, threads.thread(ada, thread).value().activity());
+  }
+
+  /**
+   * Whether an agent's turn is open in a computer, whichever thread's: a thread's own, or a
+   * workspace its owner's threads share; one ended, or a computer gone, is none.
+   */
+  @Test
+  void aTurnInAComputerIsAnyOpenTurnOfAThreadItIs() {
+    var own = thread(ada, "t-own", ThreadStore.Visibility.CHANNEL);
+    var sharing = thread(ada, "t-share", ThreadStore.Visibility.CHANNEL);
+    computers.begin(ada, own, List.of("t-own"), 4, true);
+    db.execute(
+        "INSERT INTO thread_computers (thread_id, project, workspace, state, shared, since)"
+            + " VALUES (?1, 'app', 'try', 'running', 1, 0)",
+        sharing);
+    assertFalse(computers.turnIn("app", "t-own"));
+    assertFalse(computers.turnIn("app", "try"));
+
+    for (var thread : List.of(own, sharing)) {
+      db.execute(
+          "INSERT INTO thread_turns (thread_id, turn, agent, session, handed_from, handed_to,"
+              + " since) VALUES (?1, 1, 'claude-code', 's1', 0, 0, 0)",
+          thread);
+    }
+    assertTrue(computers.turnIn("app", "t-own"));
+    assertTrue(computers.turnIn("app", "try"));
+    assertFalse(computers.turnIn("app", "other"));
+
+    db.execute("UPDATE thread_turns SET ended_at = 1 WHERE thread_id = ?1", own);
+    db.execute("UPDATE thread_computers SET state = 'gone' WHERE thread_id = ?1", sharing);
+    assertFalse(computers.turnIn("app", "t-own"));
+    assertFalse(computers.turnIn("app", "try"));
   }
 
   private String thread(String owner, String clientId, ThreadStore.Visibility visibility) {
