@@ -361,6 +361,40 @@ import Testing
         #expect(side.tabs.chosen == .terminal && chose == [.files], "told its part, it passes nothing on")
     }
 
+    /// The pane beside the conversation's header says, a group's gap after its tabs in the task's quiet words, the template version
+    /// its thread's computer was made from while a newer one is current, what that means on hover; nothing on the current version
+    /// or with none known; and gives the words way whole where they do not fit before Close, mirrored right to left.
+    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
+    func thePaneBesidesHeaderSaysAComputerMadeFromAnOlderVersion(_ direction: NSUserInterfaceLayoutDirection) throws {
+        let side = ThreadSideHeader([.terminal, .files], part: .files, look: .light)
+        side.userInterfaceLayoutDirection = direction
+        side.frame = NSRect(x: 0, y: 0, width: 360, height: ThreadHeaderMeasure.height)
+        side.layoutSubtreeIfNeeded()
+        let words = side.standingWords, rightToLeft = direction == .rightToLeft
+        #expect(words.isHidden && words.stringValue.isEmpty && words.tip == nil, "a header told nothing says \(words.stringValue)")
+        side.standing = .behind(own: "v4", current: "v5")
+        side.layoutSubtreeIfNeeded()
+        #expect(!words.isHidden && words.stringValue == "v4 · v5 is current" && words.tip == "This thread’s computer was made from v4. New threads start from v5.")
+        #expect(words.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(Look.light.textSecondary))
+        let gap = rightToLeft ? side.tabs.frame.minX - words.frame.maxX : words.frame.minX - side.tabs.frame.maxX
+        #expect(near(gap, ThreadHeaderMeasure.gap) && near(words.frame.midY, ThreadHeaderMeasure.height / 2), "the words at \(words.frame), the tabs at \(side.tabs.frame)")
+        let close = side.close.alignmentRect(forFrame: side.close.frame)
+        #expect(rightToLeft ? words.frame.minX >= close.maxX + ThreadHeaderMeasure.gap : words.frame.maxX <= close.minX - ThreadHeaderMeasure.gap, "the words \(words.frame) run into Close \(close)")
+        for standing: TemplateStanding? in [.current("v5"), nil] {
+            side.standing = standing
+            side.layoutSubtreeIfNeeded()
+            #expect(words.isHidden && words.tip == nil, "\(String(describing: standing)) says \(words.stringValue)")
+        }
+        side.standing = .behind(own: "v4", current: "v5")
+        side.inPlace = true
+        side.layoutSubtreeIfNeeded()
+        #expect(!words.isHidden, "in the conversation's place, with no Close, the words gave way")
+        side.inPlace = false
+        side.setFrameSize(NSSize(width: Double(side.arrangement.tabs.maxX) + ThreadHeaderMeasure.gap + Double(words.frame.width) + ThreadHeaderMeasure.gap + ThreadHeaderMeasure.control.height + ThreadHeaderMeasure.sideInset - 1, height: ThreadHeaderMeasure.height))
+        side.layoutSubtreeIfNeeded()
+        #expect(words.isHidden, "the words stand at \(words.frame) where they do not fit before Close")
+    }
+
     static func row(_ facts: MessageFacts, width: Double = 520, direction: NSUserInterfaceLayoutDirection = .leftToRight) throws -> MessageRow {
         let row = MessageRow(facts, look: .light, mono: try ControlsTests.mono())
         row.userInterfaceLayoutDirection = direction

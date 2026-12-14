@@ -15,7 +15,8 @@ import SailTerminalWire
 /// The thread is marked read to its newest message while it is shown, the window is key and that message is in sight, and again as
 /// newer ones come while that holds. The owner's Terminal and Files open in a pane beside the conversation, from the header's
 /// buttons or View ▸ Show Terminal and Show Files, which close it again, as its own header's Close does (``ThreadSideHeader``);
-/// its tabs switch between them. Where the thread is narrower than ``besideLeast`` the pane takes the conversation's place, and
+/// its tabs switch between them, and after them it says the template version the computer was made from while a newer one is
+/// current, live as the thread is told it (``standing``). Where the thread is narrower than ``besideLeast`` the pane takes the conversation's place, and
 /// its header's Back closes it. Opening Terminal gives it the keys; closing the pane, or switching it to Files, gives them to the
 /// composer where they were held in the pane or by no view, and leaves them where they were elsewhere; nothing hidden holds them.
 /// Opening Files gives the keys to their tree, or the file in front of it (kept on no view until the first ticket is answered).
@@ -217,6 +218,7 @@ package final class ThreadPane: NSView {
         }
         if fresh || !changed.isDisjoint(with: [.thread, .messages, .connection]) { offer(screen) }
         self.screen = screen
+        sideHeader?.standing = standing
         showComputer()
         showFiles()
         say(screen.head == nil ? screen.failed.map { .failed($0) } : partSaid)
@@ -457,6 +459,7 @@ package final class ThreadPane: NSView {
             sideHeader.inPlace = inPlace
         } else if let header {
             let made = ThreadSideHeader(header.facts.beside, part: part, inPlace: inPlace, look: look)
+            made.standing = standing
             made.onChoose = { [weak self] part in self?.choose(part) }
             made.onClose = { [weak self] in self?.choose(.conversation) }
             made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
@@ -468,6 +471,14 @@ package final class ThreadPane: NSView {
         needsLayout = true
         needsDisplay = true
         superview?.needsLayout = true
+    }
+
+    /// Where the open thread's computer stands beside its channel's template, as the thread last told it (`template_current`, told
+    /// again by `computer.changed`), for the pane beside the conversation's header to say: to the thread's owner alone, whose
+    /// computer it is; nil for anyone else.
+    package var standing: TemplateStanding? {
+        guard let screen, let store, let thread = store.thread, thread.id == screen.id, thread.owner == store.me?.person.id else { return nil }
+        return thread.computer.standing
     }
 
     /// Nothing beside the conversation: the pane's header let go, and the threads beside the thread given back their width.

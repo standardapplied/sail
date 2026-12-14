@@ -1189,6 +1189,9 @@ struct Step: Decodable {
     /// The pane beside the conversation is this within `seconds`: `closed`, or where it stands and what it holds (`beside
     /// terminal`, `in place files`).
     var threadSideIs: String?
+    /// The header of the pane beside the conversation says these words after its tabs within `seconds`, and what they mean on
+    /// hover after " / " ("v2 · v3 is current / This thread’s computer was made from v2. …"); "" for none.
+    var threadSideSays: String?
     /// The open thread's header's buttons say these, in order (``Driver/buttons(_:)``), within `seconds`.
     var threadButtons: [String]?
     /// The window made exactly as wide as the section needs for the thread to hold its Terminal and Files beside its conversation,

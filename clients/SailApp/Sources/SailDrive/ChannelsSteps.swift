@@ -635,6 +635,14 @@ extension Driver {
         return "\(pane.inPlace ? "in place" : "beside") \(pane.part)"
     }
 
+    /// What the header of the pane beside the open thread's conversation says after its tabs, as a step says it: its words in sight
+    /// and what they mean on hover after " / "; "" while it says nothing, or no pane is open.
+    static func sideSays(_ pane: ThreadPane) -> String {
+        pane.layoutSubtreeIfNeeded()
+        guard let words = pane.sideHeader?.standingWords, !words.isHiddenOrHasHiddenAncestor else { return "" }
+        return [words.stringValue, words.tip].compactMap(\.self).joined(separator: " / ")
+    }
+
     /// The open thread's header's buttons as a step says them, in order: each its words, `on` or `off`, `held` while its part is
     /// open, and why it is off: "Terminal off: Terminal: signed out", "More on".
     static func buttons(_ pane: ThreadPane) -> [String] {
@@ -699,6 +707,11 @@ extension Driver {
         if let wanted = step.threadSideIs {
             let says = await waitUntil(step.seconds ?? 5) { Self.side(pane) == wanted }
             return (says, "the pane beside the conversation is \(Self.side(pane)); \(wanted) wanted")
+        }
+        if let wanted = step.threadSideSays {
+            let said = { Self.sideSays(pane) }
+            let says = await waitUntil(step.seconds ?? 5) { said() == wanted }
+            return (says, "the pane beside the conversation's header says \"\(said())\"; \"\(wanted)\" wanted")
         }
         if let wanted = step.threadButtons {
             let says = await waitUntil(step.seconds ?? 10) { Self.buttons(pane) == wanted }

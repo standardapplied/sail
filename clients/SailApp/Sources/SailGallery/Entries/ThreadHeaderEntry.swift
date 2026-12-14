@@ -7,8 +7,8 @@ import SailLook
 /// owner's Terminal and Files and ⋯, in every state of the approved sheet (off the board; on it, unclaimed; in progress with Ada's
 /// agent working; needing the person; waiting on Grace; done; someone else's thread; its owner's with no computer yet, its buttons on; narrow; right
 /// to left); then restricted, a long title, at its least, a write of the task under way, Files open and its button under the
-/// pointer, signed out, its channel's agents paused; and the header of the pane beside the conversation, beside it with Close and in its place with Back, and the two headers
-/// side by side as the thread lays them.
+/// pointer, signed out, its channel's agents paused; and the header of the pane beside the conversation, beside it with Close and in its place with Back, its
+/// thread's computer made from v4 while v5 is current (rule 16), and the two headers side by side as the thread lays them.
 @MainActor
 extension GalleryEntry {
     static let threadHeader = GalleryEntry(name: "thread-header", title: "Thread header", columns: 2, specimens: threadHeaders)
@@ -44,8 +44,9 @@ extension GalleryEntry {
                 put(made)
             }
         }
-        func side(_ label: String, _ part: ThreadPart, inPlace: Bool, pose: Pose = Pose()) -> Specimen {
+        func side(_ label: String, _ part: ThreadPart, inPlace: Bool, standing: TemplateStanding? = nil, pose: Pose = Pose()) -> Specimen {
             let made = ThreadSideHeader(ThreadPart.offered(owner: true).filter { $0 != .conversation }, part: part, inPlace: inPlace, look: look)
+            made.standing = standing
             let size = NSSize(width: pose.width ?? 360, height: ThreadHeaderMeasure.height)
             made.frame = NSRect(origin: .zero, size: size)
             return Specimen(label: label, view: made, size: size, rightToLeft: pose.rightToLeft) { _ in made.layoutSubtreeIfNeeded() }
@@ -86,6 +87,8 @@ extension GalleryEntry {
             side("in the conversation's place: Terminal, with Back", .terminal, inPlace: true),
             side("the pane beside, right to left", .files, inPlace: false, pose: Pose(rightToLeft: true)),
             side("in its place, right to left", .terminal, inPlace: true, pose: Pose(rightToLeft: true)),
+            side("its computer made from v4, v5 current", .files, inPlace: false, standing: .behind(own: "v4", current: "v5")),
+            side("made from v4, in its place, right to left", .terminal, inPlace: true, standing: .behind(own: "v4", current: "v5"), pose: Pose(rightToLeft: true)),
             both("the thread's header and the pane's, side by side"),
             both("side by side, right to left", rightToLeft: true),
         ]

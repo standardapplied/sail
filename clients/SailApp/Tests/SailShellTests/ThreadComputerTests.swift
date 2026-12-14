@@ -267,6 +267,68 @@ import Testing
         #expect(!Self.requests(bench).contains { $0.hasSuffix("/terminal:ticket") || $0.hasSuffix("/files:ticket") || $0.hasSuffix("/computer") || $0.contains("/terminal/") })
     }
 
+    /// A `computer.changed` of the working thread at `id`, its computer stopped, made from `own` and told `current` (rule 16), each
+    /// absent where nil.
+    static func versions(_ own: String?, current: String?, id: Int) throws -> [UInt8] {
+        try Wire.frame("computer-changed-template-current", id: id) { frame in
+            (frame["thread_id"], frame["channel_id"]) = (ThreadPaneTests.turn, ThreadPaneTests.agents)
+            var object: [String: Any] = ["kind": "workspace", "state": "stopped", "since": "2026-11-27T09:00:00.000Z"]
+            (object["template_version"], object["template_current"]) = (own, current)
+            frame["object"] = object
+        }
+    }
+
+    /// What the pane beside the conversation's header says after its tabs, laid out: its words, and what they mean on hover; nil,
+    /// nothing.
+    static func standing(_ bench: Bench) -> String? {
+        bench.view.layoutSubtreeIfNeeded()
+        guard let words = bench.view.pane.sideHeader?.standingWords, !words.isHidden else { return nil }
+        return words.stringValue + " / " + (words.tip ?? "")
+    }
+
+    /// To its owner, the pane beside the conversation says the template version the thread's computer was made from while a newer
+    /// one is current, as the thread says it, and as each `computer.changed` tells it again, asking nothing: hidden once the two are
+    /// the same, and while either is not known.
+    @Test func theOwnerIsToldTheirComputerWasMadeFromAnOlderVersionAsTheThreadTellsIt() async throws {
+        let (bench, _, stream) = try await Self.opened()
+        try await Self.turn(bench, computer: ["kind": "workspace", "state": "stopped", "template_version": "v4", "template_current": "v5"])
+        try Self.press(bench, .files)
+        let before = Self.requests(bench).count, behind = "v4 · v5 is current / This thread’s computer was made from v4. New threads start from v5."
+        #expect(bench.view.pane.standing == .behind(own: "v4", current: "v5") && Self.standing(bench) == behind)
+        let told: [(own: String?, current: String?, said: String?)] = [
+            ("v4", "v4", nil), ("v4", "v6", "v4 · v6 is current / This thread’s computer was made from v4. New threads start from v6."),
+            ("v4", nil, nil), ("v4", "v5", behind), (nil, "v5", nil),
+        ]
+        for (index, (own, current, said)) in told.enumerated() {
+            stream.write(try Self.versions(own, current: current, id: 24 + index))
+            await bench.until { bench.store.thread?.computer.templateVersion == own && bench.store.thread?.computer.templateCurrent == current }
+            #expect(Self.standing(bench) == said, "made from \(own ?? "none"), \(current ?? "none") current: it says \(Self.standing(bench) ?? "nothing")")
+        }
+        #expect(Self.requests(bench).count == before, "the versions moving asked \(Self.requests(bench).dropFirst(before))")
+    }
+
+    /// The versions the same, or either not known, the pane beside the conversation says nothing of them, Terminal or Files.
+    @Test(arguments: [["template_version": "v5", "template_current": "v5"], ["template_current": "v5"], ["template_version": "v4"]])
+    func theOwnerIsToldNothingOfTheVersionWhereItIsCurrentOrNotKnown(_ versions: [String: String]) async throws {
+        let (bench, _, _) = try await Self.opened()
+        try await Self.turn(bench, computer: ["kind": "workspace", "state": "stopped"].merging(versions) { $1 })
+        try Self.press(bench, .files)
+        #expect(bench.view.pane.sideHeader != nil && Self.standing(bench) == nil, "\(versions): it says \(Self.standing(bench) ?? "")")
+        try Self.tab(bench, .terminal)
+        #expect(bench.view.pane.part == .terminal && Self.standing(bench) == nil)
+    }
+
+    /// Someone who does not own the thread is never told which version its computer was made from, though the thread names both.
+    @Test func aNonOwnerIsToldNothingOfTheVersion() async throws {
+        let (bench, _, stream) = try await Self.opened(as: ThreadPaneTests.bob)
+        try await Self.turn(bench, computer: ["kind": "workspace", "state": "stopped", "template_version": "v4", "template_current": "v5"])
+        #expect(bench.store.thread?.computer.standing == .behind(own: "v4", current: "v5"))
+        #expect(bench.view.pane.standing == nil && bench.view.pane.sideHeader == nil && !bench.view.pane.toggle(.files))
+        stream.write(try Self.versions("v4", current: "v6", id: 24))
+        await bench.until { bench.store.thread?.computer.templateCurrent == "v6" }
+        #expect(bench.view.pane.standing == nil && bench.view.pane.sideHeader == nil)
+    }
+
     /// Once the store no longer asks (stopped, signed out) the thread's terminal is ended, its open place says Sail is not connected,
     /// never that there is no computer, though its computer runs, and asks nothing; closed, it cannot be opened again while Sail is
     /// not connected, and asks nothing.
