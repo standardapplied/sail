@@ -5,6 +5,8 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.store.MessagingObjects;
+import ai.singlr.sail.store.ThreadStore;
 import com.sun.net.httpserver.HttpExchange;
 import java.io.IOException;
 import java.util.Map;
@@ -21,6 +23,7 @@ import java.util.Set;
 final class ComputerEndpoints {
 
   private final MessagingRouter.Turns turns;
+  private final ThreadStore threads;
   private final ThreadComputers computers;
 
   ComputerEndpoints(
@@ -28,7 +31,35 @@ final class ComputerEndpoints {
       MessagingRouter.Turns turns,
       Optional<TerminalTickets> terminal) {
     this.turns = Objects.requireNonNull(turns, "turns");
+    this.threads = stores.threads();
     this.computers = new ThreadComputers(stores.computers(), stores.fdes(), terminal, turns);
+  }
+
+  /**
+   * {@code GET /v1/running}: caller's own threads with a starting or running computer, plus visible
+   * threads whose agent turn is open.
+   */
+  ApiResponse running(String personId, HttpExchange exchange, Map<String, String> params) {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    var listed = threads.running(personId);
+    return MessagingViews.positioned(
+        Map.of(
+            "threads",
+            listed.value().stream()
+                .map(thread -> MessagingObjects.threadObject(thread, true))
+                .toList()),
+        listed.seq());
+  }
+
+  /**
+   * {@code GET /v1/terminals}: caller's own running thread computers with their live terminal
+   * sessions.
+   */
+  ApiResponse terminals(String personId, HttpExchange exchange, Map<String, String> params) {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    var listed =
+        computers.terminals(personId, ApiAuth.credentialOf(exchange), threads.running(personId));
+    return MessagingViews.positioned(Map.of("terminals", listed.value()), listed.seq());
   }
 
   /**

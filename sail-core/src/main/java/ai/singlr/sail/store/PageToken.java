@@ -55,7 +55,8 @@ public final class PageToken {
    */
   public enum Scope {
     BOARD("", 3L),
-    INBOX("inbox.", 1L);
+    INBOX("inbox.", 1L),
+    TASKS("tasks.", 3L);
 
     private final String tag;
     private final long maxOrder;

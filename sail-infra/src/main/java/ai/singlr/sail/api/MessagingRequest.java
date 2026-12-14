@@ -26,6 +26,7 @@ final class MessagingRequest {
   private static final Set<String> CREATE_CHANNEL_FIELDS =
       Set.of("client_id", "name", "default_agent");
   private static final Set<String> UPDATE_CHANNEL_FIELDS = Set.of("default_agent");
+  private static final Set<String> UPDATE_SERVER_FIELDS = Set.of("name");
   private static final Set<String> ID_FIELDS = Set.of("id");
   private static final Set<String> CREATE_THREAD_FIELDS =
       Set.of("client_id", "title", "text", "visibility", "mentions", "agent");
@@ -41,6 +42,8 @@ final class MessagingRequest {
   private static final Set<String> SNOOZE_FIELDS = Set.of("until");
   private static final Set<String> COMPUTER_DELETE_FIELDS = Set.of("confirm");
   private static final String NEXT_REPLY = "next_reply";
+  private static final String INVALID_WHEN = "when must be \"now\" or \"after_this_step\".";
+  private static final String INVALID_DIRECT = "direct must be \"owner\" or \"participants\".";
 
   record CreateChannel(String clientId, String name, String defaultAgent) {}
 
@@ -84,6 +87,14 @@ final class MessagingRequest {
       throw new IllegalArgumentException("default_agent is required.");
     }
     return new UpdateChannel(optionalString(body, "default_agent"));
+  }
+
+  static String updateServer(Map<String, Object> body) {
+    rejectUnknown(body, UPDATE_SERVER_FIELDS);
+    if (!body.containsKey("name")) {
+      throw new IllegalArgumentException("name is required.");
+    }
+    return optionalString(body, "name");
   }
 
   static void requireEmpty(Map<String, Object> body) {
@@ -157,9 +168,11 @@ final class MessagingRequest {
     var text = requireString(body, "text");
     var whenRaw = body.get("when");
     if (!(whenRaw instanceof String word)) {
-      throw invalidWhen();
+      throw new IllegalArgumentException(INVALID_WHEN);
     }
-    var when = ThreadMessages.ReplyWhen.of(word).orElseThrow(MessagingRequest::invalidWhen);
+    var when =
+        ThreadMessages.ReplyWhen.of(word)
+            .orElseThrow(() -> new IllegalArgumentException(INVALID_WHEN));
     return new PostMessage(clientId, text, when, optionalStringList(body, "mentions"));
   }
 
@@ -189,9 +202,10 @@ final class MessagingRequest {
     rejectUnknown(body, DIRECT_FIELDS);
     var raw = body.get("direct");
     if (!(raw instanceof String word)) {
-      throw invalidDirect();
+      throw new IllegalArgumentException(INVALID_DIRECT);
     }
-    return ThreadAgents.Direct.of(word).orElseThrow(MessagingRequest::invalidDirect);
+    return ThreadAgents.Direct.of(word)
+        .orElseThrow(() -> new IllegalArgumentException(INVALID_DIRECT));
   }
 
   static Integer limit(Map<String, String> query) {
@@ -300,13 +314,5 @@ final class MessagingRequest {
       return ((Number) raw).longValue();
     }
     throw new IllegalArgumentException(field + " must be an integer.");
-  }
-
-  private static IllegalArgumentException invalidWhen() {
-    return new IllegalArgumentException("when must be \"now\" or \"after_this_step\".");
-  }
-
-  private static IllegalArgumentException invalidDirect() {
-    return new IllegalArgumentException("direct must be \"owner\" or \"participants\".");
   }
 }

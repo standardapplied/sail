@@ -16,6 +16,8 @@ import java.util.Set;
 /** Validation, resolution and storage encoding for message mentions. */
 final class Mentions {
 
+  static final String UNKNOWN_MENTION_MESSAGE = "That person or agent is not available here.";
+
   static final String ACTIVE_MENTIONED_MEMBERS_SQL =
       "SELECT member_id FROM channel_members"
           + " WHERE channel_id = ?1 AND left_at IS NULL"
@@ -35,7 +37,7 @@ final class Mentions {
     var seen = new HashSet<String>(mentions.size());
     for (var id : mentions) {
       if (id == null || !MessagingLimits.PERSON_ID.matcher(id).matches()) {
-        throw new MessagingMentionException(Why.UNKNOWN, "Mention '" + id + "' is unknown.");
+        throw new MessagingMentionException(Why.UNKNOWN, UNKNOWN_MENTION_MESSAGE);
       }
       if (!seen.add(id)) {
         throw new MessagingMentionException(
@@ -76,7 +78,7 @@ final class Mentions {
         throw new MessagingMentionException(
             Why.NOT_IN_CHANNEL, "Mention '" + id + "' is not in this channel.");
       } else {
-        throw new MessagingMentionException(Why.UNKNOWN, "Mention '" + id + "' is unknown.");
+        throw new MessagingMentionException(Why.UNKNOWN, UNKNOWN_MENTION_MESSAGE);
       }
     }
     return List.copyOf(agents);

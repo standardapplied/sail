@@ -957,6 +957,13 @@ class MessagingRouterTest {
         null);
     positioned(asked, "DELETE", inChannel + "/members/{id}", members + "/" + bob.id(), ada, null);
     positioned(asked, "PATCH", inChannel, channel, ada, Map.of("default_agent", "claude-code"));
+    var renamed = fixture.send("PATCH", "/v1/server", admin.token(), Map.of("name", "Acme"));
+    assertEquals(200, renamed.statusCode());
+    assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(renamed));
+    asked.add("PATCH /v1/server");
+    positioned(asked, "GET", "/v1/tasks", "/v1/tasks", ada, null);
+    positioned(asked, "GET", "/v1/running", "/v1/running", ada, null);
+    positioned(asked, "GET", "/v1/terminals", "/v1/terminals", ada, null);
 
     var noAsk =
         fixture.send(
@@ -1349,8 +1356,12 @@ class MessagingRouterTest {
                 "claude-code",
                 "name",
                 "Claude Code",
+                "handle",
+                "claude-code",
                 "harness",
                 "claude-code",
+                "asks_first",
+                true,
                 "left",
                 false),
             Map.of(
@@ -1362,8 +1373,12 @@ class MessagingRouterTest {
                 "codex",
                 "name",
                 "Codex CLI",
+                "handle",
+                "codex",
                 "harness",
                 "codex",
+                "asks_first",
+                false,
                 "left",
                 false)),
         agentMembers);

@@ -82,4 +82,28 @@ class DatabaseCatalogTest {
       assertEquals(Optional.empty(), catalog.main());
     }
   }
+
+  @Test
+  void displayNameStartsEmptyTrimsClearsAndRefusesInvalidNames() {
+    try (var db = migrated(dir.resolve("named.db"))) {
+      var catalog = new DatabaseCatalog(db);
+      assertEquals(Optional.empty(), catalog.name());
+
+      assertEquals(Optional.of("Standard Applied"), catalog.rename("  Standard Applied  "));
+      assertEquals(Optional.of("Standard Applied"), catalog.name());
+
+      assertEquals(Optional.empty(), catalog.rename(null));
+      assertEquals(Optional.empty(), catalog.name());
+
+      assertThrows(IllegalArgumentException.class, () -> catalog.rename("   "));
+      assertThrows(IllegalArgumentException.class, () -> catalog.rename("\u3000"));
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> catalog.rename("a".repeat(DatabaseCatalog.NAME_MAX + 1)));
+      assertThrows(IllegalArgumentException.class, () -> catalog.rename("Bad\nName"));
+      assertThrows(IllegalArgumentException.class, () -> catalog.rename("Acme\n"));
+      assertThrows(IllegalArgumentException.class, () -> catalog.rename("\u0000Acme"));
+      assertThrows(IllegalArgumentException.class, () -> catalog.rename("Bad\0Name"));
+    }
+  }
 }

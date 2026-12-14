@@ -507,10 +507,22 @@ class MessagingLimitsTest {
         encodedCodexThread.get("computer"),
         "a thread with a computer says its state to everyone, naming no workspace");
     assertEquals(
-        List.of("kind", "state", "template_version", "since", "project", "workspace", "reason"),
+        List.of(
+            "kind",
+            "state",
+            "template_version",
+            "since",
+            "project",
+            "workspace",
+            "reason",
+            "ended"),
         List.copyOf(
-            MessagingObjects.ownComputerObject(threadWithCodex.computer(), "no pool").keySet()),
-        "its owner is told which workspace it is, and why it failed");
+            MessagingObjects.ownComputerObject(
+                    threadWithCodex.computer(),
+                    "no pool",
+                    new ComputerEnd(ComputerEnd.Verb.STOP, "busy"))
+                .keySet()),
+        "its owner is told which workspace it is, why it failed, and why an end left it unchanged");
     assertEquals(
         Map.of(
             "kind",
@@ -525,7 +537,7 @@ class MessagingLimitsTest {
             "acme",
             "workspace",
             "t-00000009"),
-        MessagingObjects.ownComputerObject(threadWithCodex.computer(), null),
+        MessagingObjects.ownComputerObject(threadWithCodex.computer(), null, null),
         "with no reason while it has none");
     var behind =
         new ThreadStore.Computer(
@@ -549,7 +561,7 @@ class MessagingLimitsTest {
             "acme",
             "workspace",
             "t-00000009"),
-        MessagingObjects.ownComputerObject(behind, null),
+        MessagingObjects.ownComputerObject(behind, null, null),
         "one cloned from an older version than its channel's current one says both");
     var gone =
         new ThreadStore.Computer(
@@ -571,13 +583,27 @@ class MessagingLimitsTest {
     var personMember =
         MessagingObjects.memberObject(
             new ChannelStore.Member(
-                channelId, ChannelStore.MemberKind.PERSON, "fde_a", "Ada", false));
+                channelId, ChannelStore.MemberKind.PERSON, "fde_a", "Ada", "ada", false));
     assertEquals(false, personMember.containsKey("harness"));
+    assertEquals(false, personMember.containsKey("asks_first"));
+    assertEquals("ada", personMember.get("handle"));
     var agentMember =
         MessagingObjects.memberObject(
             new ChannelStore.Member(
-                channelId, ChannelStore.MemberKind.AGENT, "claude-code", "Claude Code", false));
+                channelId,
+                ChannelStore.MemberKind.AGENT,
+                "claude-code",
+                "Claude Code",
+                "claude-code",
+                false));
     assertEquals("claude-code", agentMember.get("harness"));
+    assertEquals("claude-code", agentMember.get("handle"));
+    assertEquals(true, agentMember.get("asks_first"));
+    var codexMember =
+        MessagingObjects.memberObject(
+            new ChannelStore.Member(
+                channelId, ChannelStore.MemberKind.AGENT, "codex", "Codex CLI", "codex", false));
+    assertEquals(false, codexMember.get("asks_first"));
 
     var waitId = Ids.newId().toString();
     var withTask =

@@ -18,6 +18,9 @@ import java.util.Optional;
  */
 public final class DatabaseCatalog {
 
+  /** Maximum length of the company/box display name. */
+  public static final int NAME_MAX = 64;
+
   private final Sqlite db;
 
   public DatabaseCatalog(Sqlite db) {
@@ -27,6 +30,34 @@ public final class DatabaseCatalog {
   /** This database's own catalog id. */
   public String id() {
     return db.queryOne("SELECT id FROM catalog", row -> row.text(0)).orElseThrow();
+  }
+
+  /** Optional display name of this company/box; empty until an admin sets one. */
+  public Optional<String> name() {
+    return db.queryOne("SELECT COALESCE(name, '') FROM catalog", row -> row.text(0))
+        .filter(name -> !name.isBlank());
+  }
+
+  /**
+   * Sets or clears ({@code null}) this box's display name (1–64 printable characters once trimmed).
+   */
+  public Optional<String> rename(String raw) {
+    if (raw == null) {
+      db.execute("UPDATE catalog SET name = NULL");
+      return Optional.empty();
+    }
+    for (var i = 0; i < raw.length(); i++) {
+      if (Character.isISOControl(raw.charAt(i))) {
+        throw new IllegalArgumentException("Server name must not contain control characters.");
+      }
+    }
+    var trimmed = raw.strip();
+    if (trimmed.isEmpty() || trimmed.length() > NAME_MAX) {
+      throw new IllegalArgumentException(
+          "Server name must be between 1 and " + NAME_MAX + " characters.");
+    }
+    db.execute("UPDATE catalog SET name = ?", trimmed);
+    return Optional.of(trimmed);
   }
 
   /** The catalog of the main database this node syncs with; empty until a round records one. */

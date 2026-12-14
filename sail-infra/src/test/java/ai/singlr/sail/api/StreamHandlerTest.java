@@ -623,6 +623,8 @@ class StreamHandlerTest {
                   bob.id(),
                   "name",
                   "Bob",
+                  "handle",
+                  "bob",
                   "left",
                   true),
               left.json().get("object"));

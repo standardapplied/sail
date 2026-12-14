@@ -148,6 +148,10 @@ public final class SailApiServer implements AutoCloseable {
   private void serveMessaging(MessagingRouter messaging, StreamHandler stream, ApiRouter api) {
     serve("/v1/me/", api, UnaryOperator.identity());
     serve("/v1/me", messaging, UnaryOperator.identity());
+    serve("/v1/server", messaging, UnaryOperator.identity());
+    serve("/v1/tasks", messaging, UnaryOperator.identity());
+    serve("/v1/running", messaging, UnaryOperator.identity());
+    serve("/v1/terminals", messaging, UnaryOperator.identity());
     serve("/v1/channels", messaging, UnaryOperator.identity());
     serve("/v1/threads", messaging, UnaryOperator.identity());
     serve("/v1/inbox", messaging, UnaryOperator.identity());

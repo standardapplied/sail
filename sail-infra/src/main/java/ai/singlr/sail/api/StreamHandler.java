@@ -136,7 +136,10 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
         writeBatch(
             out,
             List.of(
-                StreamConnection.Delivery.hello(stores.channels().serverId(), opened.cursor())));
+                StreamConnection.Delivery.hello(
+                    stores.channels().serverId(),
+                    stores.channels().serverName(),
+                    opened.cursor())));
         while (true) {
           var next = opened.connection().next();
           if (next.isEmpty()) {

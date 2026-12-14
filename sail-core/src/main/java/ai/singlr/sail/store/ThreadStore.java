@@ -11,6 +11,7 @@ import ai.singlr.sail.identity.Actor;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -258,6 +259,19 @@ public final class ThreadStore {
       MessagingAccess.threadsSeen(
           "t.channel_id = ?1 AND t.activity < ?3", "ORDER BY t.activity DESC LIMIT ?4");
 
+  static final String RUNNING_THREADS_SQL = MessagingAccess.runningSeen();
+
+  /** Count of threads active for person {@code ?1}, matching {@link #running(String)}. */
+  static final String RUNNING_COUNT_SQL =
+      "SELECT COUNT(*) FROM "
+          + MessagingAccess.runningActive("?1")
+          + " active"
+          + " CROSS JOIN threads t ON t.id = active.thread_id"
+          + " JOIN channel_members m"
+          + "   ON m.channel_id = t.channel_id AND m.member_id = ?1 AND m.left_at IS NULL"
+          + " WHERE "
+          + MessagingAccess.visible("?1");
+
   static final String UPDATE_THREAD_LAST_SQL =
       """
       UPDATE threads
@@ -357,6 +371,28 @@ public final class ThreadStore {
                   ? Optional.of(PageToken.encode(page.getLast().activity()))
                   : Optional.<String>empty();
           return new Positioned<>(new ThreadPage(List.copyOf(page), next), position);
+        });
+  }
+
+  /**
+   * Running threads across all channels {@code personId} is an active member of: their own threads
+   * with a starting or running computer, plus visible threads with an open agent turn, newest
+   * activity first.
+   */
+  public Positioned<List<Thread>> running(String personId) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    return db.read(
+        () -> {
+          var position = streamLog.position();
+          var rows = db.query(RUNNING_THREADS_SQL, ThreadStore::mapThread, null, personId);
+          var sorted =
+              rows.stream()
+                  .sorted(
+                      Comparator.comparingLong(Thread::activity)
+                          .reversed()
+                          .thenComparing(Thread::id))
+                  .toList();
+          return new Positioned<>(sorted, position);
         });
   }
 

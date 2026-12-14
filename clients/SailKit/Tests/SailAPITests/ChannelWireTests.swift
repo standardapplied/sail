@@ -154,7 +154,7 @@ private func the(_ thread: ChannelThread.Last, read: Int, participants: [String]
     ChannelThread(
         id: "00000000-0000-7000-8000-000000000002", clientID: ClientID(rawValue: "th-1"), channelID: channel, title: "Launch checklist",
         visibility: .known(.channel), owner: ada, participants: participants, last: thread, activity: activity, lastReadSeq: read,
-        computer: .init(kind: .known(.none), state: .known(.none)), createdAt: instant, channel: unread
+        computer: .init(kind: .known(.none), state: .known(.none)), createdAt: instant, direct: .known(.owner), channel: unread
     )
 }
 
@@ -238,7 +238,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         let (me, cursor) = try await client.read(.me)
         #expect(me == Me(
             person: .init(id: bob, name: "Bob"), server: .init(id: "00000000000000000000000000000001"),
-            channels: [Channel(id: channel, name: "app", agentsPaused: false, unread: true)], inboxOpen: 0
+            channels: [Channel(id: channel, name: "app", agentsPaused: false, unread: true)], inboxOpen: 0, tasksOpen: 0, running: 0
         ))
         #expect(cursor == Cursor(7))
     }
@@ -257,8 +257,8 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         let (_, client) = served(try recorded("channel-members"))
         let (members, cursor) = try await client.read(.members(channel: channel))
         #expect(members == MemberList(members: [
-            Member(channelID: channel, kind: .known(.person), id: ada, name: "Ada Lovelace", left: false),
-            Member(channelID: channel, kind: .known(.person), id: bob, name: "Bob", left: false),
+            Member(channelID: channel, kind: .known(.person), id: ada, name: "Ada Lovelace", handle: "ada", left: false),
+            Member(channelID: channel, kind: .known(.person), id: bob, name: "Bob", handle: "bob", left: false),
         ]))
         #expect(cursor == Cursor(3))
     }
@@ -273,7 +273,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
     @Test func anAddedMemberIsTheMember() async throws {
         let (_, client) = served(try recorded("channel-member-added"))
         let member = try await client.send(.addMember(bob, channel: channel))
-        #expect(member == Member(channelID: channel, kind: .known(.person), id: bob, name: "Bob", left: false))
+        #expect(member == Member(channelID: channel, kind: .known(.person), id: bob, name: "Bob", handle: "bob", left: false))
     }
 
     @Test func aRemovedMemberAnswersNothing() async throws {

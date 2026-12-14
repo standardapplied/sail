@@ -19,8 +19,12 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
     public let lastReadSeq: Int?
     public let computer: Computer
     public let createdAt: Date
-    /// The agent that takes part, present only while one does.
+    /// Who may direct an agent in this thread, present even before any agent joins.
+    public let direct: Open<Agent.Direct>?
+    /// The active agent that takes part, present only while one does.
     public let agent: Agent?
+    /// All agents taking part when more than one has joined.
+    public let agents: [Agent]?
     /// The thread's channel as the caller's own reading leaves it: carried by the answer to a thread read and by a personal
     /// `thread.read` and `thread.removed`, where the channel's `unread` may go false with no channel read.
     public let channel: ChannelUnread?
@@ -35,8 +39,9 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
 
     public init(
         id: String, clientID: ClientID? = nil, channelID: String, title: String, visibility: Open<Visibility>, owner: String,
-        participants: [String], last: Last, activity: Int? = nil, lastReadSeq: Int?, computer: Computer, createdAt: Date, agent: Agent? = nil, channel: ChannelUnread? = nil, turn: Turn? = nil,
-        ask: Ask? = nil, task: BoardTask? = nil
+        participants: [String], last: Last, activity: Int? = nil, lastReadSeq: Int?, computer: Computer, createdAt: Date,
+        direct: Open<Agent.Direct>? = nil, agent: Agent? = nil, agents: [Agent]? = nil, channel: ChannelUnread? = nil,
+        turn: Turn? = nil, ask: Ask? = nil, task: BoardTask? = nil
     ) {
         self.id = id
         self.clientID = clientID
@@ -50,7 +55,9 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         self.lastReadSeq = lastReadSeq
         self.computer = computer
         self.createdAt = createdAt
+        self.direct = direct
         self.agent = agent
+        self.agents = agents
         self.channel = channel
         self.turn = turn
         self.ask = ask
@@ -247,7 +254,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, visibility, owner, participants, last, activity, computer, agent, channel, turn, ask, task
+        case id, title, visibility, owner, participants, last, activity, computer, direct, agent, agents, channel, turn, ask, task
         case clientID = "client_id"
         case channelID = "channel_id"
         case lastReadSeq = "last_read_seq"
@@ -361,13 +368,24 @@ public struct ThreadComputer: Codable, Equatable, Sendable {
     public let project: String
     public let workspace: String
     public let reason: String?
+    public let ended: Ended?
+
+    public struct Ended: Codable, Equatable, Sendable {
+        public let verb: String
+        public let reason: String
+
+        public init(verb: String, reason: String) {
+            self.verb = verb
+            self.reason = reason
+        }
+    }
 
     public var place: ThreadPlace {
         ThreadPlace(project: project, workspace: workspace)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, state, since, project, workspace, reason
+        case kind, state, since, project, workspace, reason, ended
         case templateVersion = "template_version"
         case templateCurrent = "template_current"
     }

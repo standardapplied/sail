@@ -205,6 +205,21 @@ class ComputerEndsTest {
     assertEquals(List.of("running"), states(deliveries, failing));
     assertEquals(List.of("running"), states(deliveries, turning));
     assertEquals(List.of(), bench.computers.stopped);
+    for (var delivery : deliveries) {
+      var obj = (Map<?, ?>) YamlUtil.parseMap(delivery.event().payload()).get("object");
+      assertFalse(obj.containsKey("ended"), "shared computer.changed never carries ended");
+    }
+    var failingRead = YamlUtil.parseMap(readComputer(failing, "sam").body());
+    assertEquals(Map.of("verb", "stop", "reason", "incus stop failed"), failingRead.get("ended"));
+    var turningRead = YamlUtil.parseMap(readComputer(turning, "sam").body());
+    assertEquals(
+        Map.of("verb", "stop", "reason", ComputerEnds.TURN_OPEN), turningRead.get("ended"));
+
+    assertEquals(202, stop(failing, "sam").statusCode());
+    bench.executor.quiesce();
+    assertFalse(
+        YamlUtil.parseMap(readComputer(failing, "sam").body()).containsKey("ended"),
+        "stopping clears the previous ended reason");
   }
 
   /**
@@ -471,6 +486,12 @@ class ComputerEndsTest {
     assertEquals(List.of("starting", "starting", "running"), states(deliveries, started));
     assertEquals(List.of("stopped"), states(deliveries, failing));
     assertEquals(List.of(), bench.computers.deleted);
+    var failingRead = YamlUtil.parseMap(readComputer(failing, "sam").body());
+    assertEquals(
+        Map.of("verb", "delete", "reason", "incus delete failed"), failingRead.get("ended"));
+    assertFalse(
+        YamlUtil.parseMap(readComputer(started, "sam").body()).containsKey("ended"),
+        "a computer that moved to running clears ended");
   }
 
   /**
@@ -985,6 +1006,10 @@ class ComputerEndsTest {
     bench.executor.quiesce();
     bench.computers.stopped.clear();
     return thread;
+  }
+
+  private HttpResponse<String> readComputer(String thread, String handle) throws Exception {
+    return http.send("GET", path(thread, ""), http.tokenFor(handle), null);
   }
 
   private void start(String thread) throws Exception {

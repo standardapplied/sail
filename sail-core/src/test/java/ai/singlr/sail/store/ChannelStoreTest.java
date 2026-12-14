@@ -65,13 +65,15 @@ class ChannelStoreTest {
   void meReturnsPersonServerIdJoinedChannelsAndStreamPosition() {
     var empty = channels.me(ada);
     assertEquals(0L, empty.seq());
-    assertEquals(new ChannelStore.Person(ada, "Ada Lovelace"), empty.value().person());
+    assertEquals(new ChannelStore.Person(ada, "Ada Lovelace", "ada"), empty.value().person());
     assertEquals(new DatabaseCatalog(db).id(), empty.value().serverId());
     assertEquals(List.of(), empty.value().channels());
     assertEquals(0, empty.value().inboxOpen());
+    assertEquals(0, empty.value().tasksOpen());
+    assertEquals(0, empty.value().running());
 
     var bobMe = channels.me(bob);
-    assertEquals(new ChannelStore.Person(bob, "bob"), bobMe.value().person());
+    assertEquals(new ChannelStore.Person(bob, "bob", "bob"), bobMe.value().person());
 
     var ops = channels.createChannel(ada, "cl-ops", "ops").value();
     var app = channels.createChannel(ada, "cl-app", "app").value();
@@ -183,7 +185,8 @@ class ChannelStoreTest {
     assertTrue(addedResult.created());
     var added = addedResult.value();
     assertEquals(
-        new ChannelStore.Member(channel.id(), ChannelStore.MemberKind.PERSON, bob, "bob", false),
+        new ChannelStore.Member(
+            channel.id(), ChannelStore.MemberKind.PERSON, bob, "bob", "bob", false),
         added);
     assertEquals(beforeAdd + 2, eventCount());
 
@@ -214,9 +217,14 @@ class ChannelStoreTest {
     var expectedMembers =
         Stream.of(
                 new ChannelStore.Member(
-                    channel.id(), ChannelStore.MemberKind.PERSON, ada, "Ada Lovelace", false),
+                    channel.id(),
+                    ChannelStore.MemberKind.PERSON,
+                    ada,
+                    "Ada Lovelace",
+                    "ada",
+                    false),
                 new ChannelStore.Member(
-                    channel.id(), ChannelStore.MemberKind.PERSON, bob, "bob", true))
+                    channel.id(), ChannelStore.MemberKind.PERSON, bob, "bob", "bob", true))
             .sorted(Comparator.comparing(ChannelStore.Member::id))
             .toList();
     assertEquals(expectedMembers, membersAfterRemove);
@@ -578,23 +586,33 @@ class ChannelStoreTest {
     assertEquals(
         List.of(
             new ChannelStore.Member(
-                app.id(), ChannelStore.MemberKind.PERSON, ada, "Ada Lovelace", false),
+                app.id(), ChannelStore.MemberKind.PERSON, ada, "Ada Lovelace", "ada", false),
             new ChannelStore.Member(
-                app.id(), ChannelStore.MemberKind.AGENT, "codex", "Codex CLI", false),
+                app.id(), ChannelStore.MemberKind.AGENT, "codex", "Codex CLI", "codex", false),
             new ChannelStore.Member(
-                app.id(), ChannelStore.MemberKind.AGENT, "claude-code", "Claude Code", false),
+                app.id(),
+                ChannelStore.MemberKind.AGENT,
+                "claude-code",
+                "Claude Code",
+                "claude-code",
+                false),
             new ChannelStore.Member(
-                app.id(), ChannelStore.MemberKind.AGENT, "antigravity", "Antigravity CLI", false)),
+                app.id(),
+                ChannelStore.MemberKind.AGENT,
+                "antigravity",
+                "Antigravity CLI",
+                "antigravity",
+                false)),
         appMembers);
     assertEquals(
         List.of(
             new ChannelStore.Member(
-                plain.id(), ChannelStore.MemberKind.PERSON, ada, "Ada Lovelace", false)),
+                plain.id(), ChannelStore.MemberKind.PERSON, ada, "Ada Lovelace", "ada", false)),
         channels.members(ada, plain.id()).value());
     assertEquals(
         List.of(
             new ChannelStore.Member(
-                broken.id(), ChannelStore.MemberKind.PERSON, ada, "Ada Lovelace", false)),
+                broken.id(), ChannelStore.MemberKind.PERSON, ada, "Ada Lovelace", "ada", false)),
         channels.members(ada, broken.id()).value());
     assertEquals(
         eventsBefore, eventCount(), "listing offered agents stores nothing and emits none");

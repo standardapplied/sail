@@ -45,16 +45,27 @@ public final class ChannelStore {
     }
   }
 
-  public record Person(String id, String name) {}
+  public record Person(String id, String name, String handle) {}
 
   public record Channel(
       String id, String name, boolean agentsPaused, boolean unread, String defaultAgent) {}
 
-  public record Member(String channelId, MemberKind kind, String id, String name, boolean left) {}
+  public record Member(
+      String channelId, MemberKind kind, String id, String name, String handle, boolean left) {}
 
-  public record Me(Person person, String serverId, List<Channel> channels, long inboxOpen) {}
+  public record Me(
+      Person person,
+      String serverId,
+      String serverName,
+      List<Channel> channels,
+      long inboxOpen,
+      long tasksOpen,
+      long running) {}
 
-  private record ExistingMember(MemberKind kind, String name, long readThrough, boolean left) {}
+  private record MeSummary(String serverName, long inboxOpen, long tasksOpen, long running) {}
+
+  private record ExistingMember(
+      MemberKind kind, String name, String handle, long readThrough, boolean left) {}
 
   static final String ACTIVE_PERSON_SQL =
       "SELECT id, handle, display_name FROM fdes WHERE id = ?1 AND status = 'active'";
@@ -113,7 +124,7 @@ public final class ChannelStore {
   static final String LIST_MEMBERS_SQL =
       """
       SELECT m.channel_id, m.kind, m.member_id,
-             COALESCE(NULLIF(f.display_name, ''), f.handle, m.name), m.left_at
+             COALESCE(NULLIF(f.display_name, ''), f.handle, m.name), m.left_at, f.handle
       FROM channel_members m
       LEFT JOIN fdes f ON f.id = m.member_id
       WHERE m.channel_id = ?1
@@ -122,11 +133,26 @@ public final class ChannelStore {
   /** The active memberships of the person {@code ?1}, each named as the roster names them now. */
   static final String ACTIVE_MEMBERSHIPS_SQL =
       """
-      SELECT m.channel_id, m.kind, COALESCE(NULLIF(f.display_name, ''), f.handle)
+      SELECT m.channel_id, m.kind, COALESCE(NULLIF(f.display_name, ''), f.handle), f.handle
       FROM channel_members m
       JOIN fdes f ON f.id = m.member_id
       WHERE m.member_id = ?1 AND m.left_at IS NULL
       ORDER BY m.channel_id ASC""";
+
+  /**
+   * Single-statement scalar summary for {@link #me(String)}: server name plus open/running counts.
+   */
+  static final String ME_SUMMARY_SQL =
+      "SELECT (SELECT name FROM catalog),"
+          + " ("
+          + InboxItems.OPEN_COUNT_SQL
+          + "),"
+          + " ("
+          + TaskBoard.OPEN_COUNT_SQL
+          + "),"
+          + " ("
+          + ThreadStore.RUNNING_COUNT_SQL
+          + ")";
 
   /**
    * Raises the member's mark to {@code ?3}, and their search bound with it: the unread check takes
@@ -172,6 +198,19 @@ public final class ChannelStore {
     return serverId;
   }
 
+  /** Optional display name of this company/box, or {@code null} until set. */
+  public String serverName() {
+    return new DatabaseCatalog(db).name().orElse(null);
+  }
+
+  /**
+   * Sets or clears this box's optional display name, returning the stored value and stream cursor.
+   */
+  public Positioned<Optional<String>> renameServer(String name) {
+    return db.transaction(
+        () -> new Positioned<>(new DatabaseCatalog(db).rename(name), streamLog.position()));
+  }
+
   public Positioned<Me> me(String personId) {
     MessagingLimits.requirePersonId(personId, "Person id");
     return db.read(
@@ -187,8 +226,27 @@ public final class ChannelStore {
                       new Channel(
                           row.text(0), row.text(1), false, row.integer(2) != 0, row.text(3)),
                   personId);
+          var summary =
+              db.queryOne(
+                      ME_SUMMARY_SQL,
+                      row ->
+                          new MeSummary(
+                              Strings.isBlank(row.text(0)) ? null : row.text(0),
+                              row.integer(1),
+                              row.integer(2),
+                              row.integer(3)),
+                      personId)
+                  .orElseThrow();
           return new Positioned<>(
-              new Me(person, serverId, channels, InboxItems.openCount(db, personId)), position);
+              new Me(
+                  person,
+                  serverId,
+                  summary.serverName(),
+                  channels,
+                  summary.inboxOpen(),
+                  summary.tasksOpen(),
+                  summary.running()),
+              position);
         });
   }
 
@@ -309,6 +367,7 @@ public final class ChannelStore {
                           MemberKind.of(row.text(1)).orElseThrow(),
                           row.text(2),
                           row.text(3),
+                          row.text(5),
                           !row.isNull(4)),
                   channelId);
           return new Positioned<>(ChannelAgents.members(db, channelId, people), position);
@@ -344,12 +403,15 @@ public final class ChannelStore {
     var existing = memberRow(channelId, target.id());
     if (existing.isPresent() && !existing.get().left()) {
       return new Created<>(
-          new Member(channelId, existing.get().kind(), target.id(), target.name(), false),
+          new Member(
+              channelId, existing.get().kind(), target.id(), target.name(), target.handle(), false),
           false,
           streamLog.position());
     }
     MessagingLimits.requireMemberCapacity(activeMembers(channelId));
-    var member = new Member(channelId, MemberKind.PERSON, target.id(), target.name(), false);
+    var member =
+        new Member(
+            channelId, MemberKind.PERSON, target.id(), target.name(), target.handle(), false);
     streamLog.append(
         StreamLog.Audience.person(channelId, null, target.id()),
         StreamLog.EventType.CHANNEL_ADDED,
@@ -414,7 +476,12 @@ public final class ChannelStore {
               channelId);
           var leftMember =
               new Member(
-                  channelId, existing.get().kind(), memberToRemoveId, existing.get().name(), true);
+                  channelId,
+                  existing.get().kind(),
+                  memberToRemoveId,
+                  existing.get().name(),
+                  existing.get().handle(),
+                  true);
           streamLog.append(
               StreamLog.Audience.person(channelId, null, memberToRemoveId),
               StreamLog.EventType.CHANNEL_REMOVED,
@@ -561,6 +628,7 @@ public final class ChannelStore {
                     MemberKind.of(row.text(1)).orElseThrow(),
                     personId,
                     row.text(2),
+                    row.text(3),
                     true),
             personId)
         .forEach(
@@ -574,14 +642,16 @@ public final class ChannelStore {
 
   private Optional<ExistingMember> memberRow(String channelId, String memberId) {
     return db.queryOne(
-        "SELECT kind, name, read_through, left_at FROM channel_members"
-            + " WHERE channel_id = ?1 AND member_id = ?2",
+        "SELECT m.kind, m.name, f.handle, m.read_through, m.left_at FROM channel_members m"
+            + " LEFT JOIN fdes f ON f.id = m.member_id"
+            + " WHERE m.channel_id = ?1 AND m.member_id = ?2",
         row ->
             new ExistingMember(
                 MemberKind.of(row.text(0)).orElseThrow(),
                 row.text(1),
-                row.integer(2),
-                !row.isNull(3)),
+                row.text(2),
+                row.integer(3),
+                !row.isNull(4)),
         channelId,
         memberId);
   }
@@ -617,7 +687,7 @@ public final class ChannelStore {
   }
 
   static Person mapPerson(Sqlite.Row row) {
-    return new Person(row.text(0), nameOf(row.text(2), row.text(1)));
+    return new Person(row.text(0), nameOf(row.text(2), row.text(1)), row.text(1));
   }
 
   /** What a person is called: their display name, or their handle when they have none. */

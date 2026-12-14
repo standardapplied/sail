@@ -8,6 +8,7 @@
       "members": [
         {
           "channel_id": "00000000-0000-7000-8000-000000000005",
+          "handle": "ada",
           "id": "fde_00000000000000000000000000000001",
           "kind": "person",
           "left": false,
@@ -15,13 +16,16 @@
         },
         {
           "channel_id": "00000000-0000-7000-8000-000000000005",
+          "handle": "bob",
           "id": "fde_00000000000000000000000000000002",
           "kind": "person",
           "left": false,
           "name": "Bob"
         },
         {
+          "asks_first": true,
           "channel_id": "00000000-0000-7000-8000-000000000005",
+          "handle": "claude-code",
           "harness": "claude-code",
           "id": "claude-code",
           "kind": "agent",
@@ -29,7 +33,9 @@
           "name": "Claude Code"
         },
         {
+          "asks_first": false,
           "channel_id": "00000000-0000-7000-8000-000000000005",
+          "handle": "codex",
           "harness": "codex",
           "id": "codex",
           "kind": "agent",
@@ -37,7 +43,9 @@
           "name": "Codex CLI"
         },
         {
+          "asks_first": true,
           "channel_id": "00000000-0000-7000-8000-000000000005",
+          "handle": "antigravity",
           "harness": "antigravity",
           "id": "antigravity",
           "kind": "agent",

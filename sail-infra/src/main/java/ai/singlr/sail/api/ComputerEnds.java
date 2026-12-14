@@ -5,8 +5,10 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.engine.Workspaces;
 import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.store.ComputerEnd;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingObjects;
@@ -230,14 +232,19 @@ final class ComputerEnds {
 
   /**
    * Stops {@code asked}, owner {@code ownerId}'s, when it is still as it was asked and no turn is
-   * in it; the thread is told it stopped, or, when nothing changed, its computer as it is.
+   * in it; the thread is told it stopped, or, when nothing changed, its computer as it is with the
+   * reason recorded for its owner.
    */
   private void stopNow(String threadId, String ownerId, ThreadStore.Computer asked) {
     ended(
         threadId,
+        ComputerEnd.Verb.STOP,
         () -> {
-          if (!still(threadId, asked) || store.turnIn(asked.project(), asked.workspace())) {
-            return false;
+          if (!still(threadId, asked)) {
+            return "This thread's computer changed before it could be stopped.";
+          }
+          if (store.turnIn(asked.project(), asked.workspace())) {
+            return TURN_OPEN;
           }
           maker.ends().stop(placeOf(asked), whose(ownerId, threadId, asked));
           var moved =
@@ -245,7 +252,7 @@ final class ComputerEnds {
           if (moved && !asked.shared()) {
             starts.freed(ownerId);
           }
-          return moved;
+          return moved ? null : "This thread's computer changed before it could be stopped.";
         });
   }
 
@@ -253,54 +260,65 @@ final class ComputerEnds {
    * Deletes {@code asked}, owner {@code ownerId}'s, when it is still as it was when it was looked
    * at, stopped, and a look made again under the workspace's lock the delete holds finds nothing,
    * or what {@code word} confirmed; the thread is told it is gone, or, when nothing changed, its
-   * computer as it is.
+   * computer as it is with the reason recorded for its owner.
    */
   private void deleteNow(String threadId, String ownerId, ThreadStore.Computer asked, String word) {
     ended(
         threadId,
+        ComputerEnd.Verb.DELETE,
         () -> {
           if (!still(threadId, asked)) {
-            return false;
+            return "This thread's computer changed before it could be deleted.";
           }
-          return lifecycle.looking(
-              placeOf(asked),
-              () -> {
-                maker
-                    .ends()
-                    .delete(
-                        placeOf(asked),
-                        whose(ownerId, threadId, asked),
-                        found -> found.nothing() || found.confirm(asked.since()).equals(word));
-                return store.moved(threadId, ComputerStore.State.STOPPED, ComputerStore.State.GONE);
-              });
+          var moved =
+              lifecycle.looking(
+                  placeOf(asked),
+                  () -> {
+                    maker
+                        .ends()
+                        .delete(
+                            placeOf(asked),
+                            whose(ownerId, threadId, asked),
+                            found -> found.nothing() || found.confirm(asked.since()).equals(word));
+                    return store.moved(
+                        threadId, ComputerStore.State.STOPPED, ComputerStore.State.GONE);
+                  });
+          return moved ? null : "This thread's computer changed before it could be deleted.";
         });
   }
 
-  /** A stop or delete off the request: whether it changed the computer, which told the thread. */
+  /**
+   * A stop or delete off the request: {@code null} when it changed the computer (which told the
+   * thread), or the reason it left the computer unchanged.
+   */
   @FunctionalInterface
   private interface End {
-    boolean done() throws Exception;
+    String unchanged() throws Exception;
   }
 
   /**
-   * Runs {@code end}; unless it changed thread {@code threadId}'s computer, the thread is told its
-   * computer as it is, whatever ended it: changed meanwhile, found running or gone, holding what
-   * was not confirmed, or failing (said on the server's log).
+   * Runs {@code end}; unless it changed thread {@code threadId}'s computer, records why for the
+   * owner and tells the thread its computer as it is, whatever ended it: changed meanwhile, found
+   * running or gone, holding what was not confirmed, or failing (said on the server's log).
    */
-  private void ended(String threadId, End end) {
-    var done = false;
+  private void ended(String threadId, ComputerEnd.Verb verb, End end) {
+    String reason = null;
     try {
-      done = end.done();
+      reason = end.unchanged();
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
+      reason = "This thread's computer was interrupted before it could finish.";
     } catch (ComputerMaker.Gone | ComputerMaker.Running | ComputerMaker.Unconfirmed left) {
       System.err.println(
           "  [thread-computers] " + threadId + ": left as it is: " + left.getMessage());
+      reason = left.getMessage();
     } catch (Exception failed) {
       ApiLog.unexpected("a thread's computer left as it is", failed);
+      var text = failed.getMessage();
+      reason = Strings.isBlank(text) ? "This thread's computer could not finish." : text;
     } finally {
-      if (!done) {
-        store.told(threadId);
+      if (reason != null) {
+        store.told(threadId, new ComputerEnd(verb, reason));
       }
     }
   }

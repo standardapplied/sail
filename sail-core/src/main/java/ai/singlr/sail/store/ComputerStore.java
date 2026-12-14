@@ -57,8 +57,9 @@ public final class ComputerStore {
    * A thread its owner reads for its computer: the project its channel's Environment is ({@link
    * EnvironmentStore}; null while it has none), which a new computer is a workspace of, and the
    * current version of that project's template as the box last read it ({@code templateCurrent},
-   * null when none is known), its computer (null while it never had one) and why its last make or
-   * start failed (null unless it is {@code failed}).
+   * null when none is known), its computer (null while it never had one), why its last make or
+   * start failed (null unless it is {@code failed}), and why its last stop or delete left it
+   * unchanged (null until one does, cleared on the next state change).
    */
   public record Owned(
       String threadId,
@@ -66,7 +67,8 @@ public final class ComputerStore {
       String templateCurrent,
       String ownerId,
       ThreadStore.Computer computer,
-      String reason) {}
+      String reason,
+      ComputerEnd ended) {}
 
   /**
    * What {@link #begin} found or did: the thread's computer after it, and whether it began a make
@@ -167,7 +169,12 @@ public final class ComputerStore {
     }
   }
 
-  private record Found(String project, String current, String reason) {}
+  private record Found(
+      String project, String current, String reason, String endedVerb, String endedReason) {
+    ComputerEnd ended() {
+      return ComputerEnd.of(endedVerb, endedReason);
+    }
+  }
 
   private static final String FOUND_SQL =
       """
@@ -175,7 +182,7 @@ public final class ComputerStore {
              COALESCE(
                  e.template_current,
                  CASE WHEN e.channel_id IS NULL THEN dt.template_current END),
-             h.reason
+             h.reason, h.ended_verb, h.ended_reason
       FROM threads t
       LEFT JOIN channel_environments e ON e.channel_id = t.channel_id
       LEFT JOIN default_template dt ON dt.id = 1 AND e.channel_id IS NULL
@@ -222,7 +229,8 @@ public final class ComputerStore {
       VALUES (?1, ?2, ?3, 'starting', ?4, NULL, ?5, ?6, 1)
       ON CONFLICT (thread_id) DO UPDATE SET
           project = excluded.project, workspace = excluded.workspace, state = 'starting',
-          template_version = excluded.template_version, reason = NULL, shared = excluded.shared,
+          template_version = excluded.template_version, reason = NULL,
+          ended_verb = NULL, ended_reason = NULL, shared = excluded.shared,
           since = excluded.since, attempt = thread_computers.attempt + 1, kept_told = NULL
       RETURNING attempt""";
 
@@ -239,9 +247,13 @@ public final class ComputerStore {
   private static final String MOVE_SQL =
       """
       UPDATE thread_computers
-      SET state = ?3, since = ?4, reason = ?5, template_version = COALESCE(?6, template_version),
+      SET state = ?3, since = ?4, reason = ?5, ended_verb = NULL, ended_reason = NULL,
+          template_version = COALESCE(?6, template_version),
           kept_told = CASE WHEN ?3 IN ('starting', 'running') THEN NULL ELSE kept_told END
       WHERE thread_id = ?1 AND state = ?2 AND (?7 IS NULL OR attempt = ?7)""";
+
+  private static final String RECORD_ENDED_SQL =
+      "UPDATE thread_computers SET ended_verb = ?2, ended_reason = ?3 WHERE thread_id = ?1";
 
   private static final String KEPT_TOLD_SQL =
       """
@@ -484,15 +496,20 @@ public final class ComputerStore {
 
   /**
    * Thread {@code threadId}'s computer told again as it stands ({@code computer.changed}), nothing
-   * changed: a stop or a delete asked of it ended with it as it was, so whoever waits on that is
-   * told. Nothing is told of one it never had.
+   * changed: records why ({@code ended}) for the owner's read until the computer next changes
+   * state, and emits the shared event (which carries no reason). Nothing is told of one it never
+   * had.
    */
-  public void told(String threadId) {
+  public void told(String threadId, ComputerEnd ended) {
     MessagingLimits.requireThreadId(threadId);
+    Objects.requireNonNull(ended, "ended");
+    var stored = MessagingLimits.truncateChars(ended.reason(), MessagingLimits.AGENT_TEXT_MAX);
     db.transaction(
-        () ->
-            db.queryOne(ROW_SQL, row -> ThreadStore.Computer.map(row, 0), threadId)
-                .ifPresent(computer -> tell(threadId, computer, clock.instant())));
+        () -> {
+          db.execute(RECORD_ENDED_SQL, threadId, ended.verb().wire(), stored);
+          db.queryOne(ROW_SQL, row -> ThreadStore.Computer.map(row, 0), threadId)
+              .ifPresent(computer -> tell(threadId, computer, clock.instant()));
+        });
   }
 
   /**
@@ -548,7 +565,10 @@ public final class ComputerStore {
       throw new MessagingRefusedException(notOwner);
     }
     var found =
-        db.queryOne(FOUND_SQL, row -> new Found(row.text(0), row.text(1), row.text(2)), threadId)
+        db.queryOne(
+                FOUND_SQL,
+                row -> new Found(row.text(0), row.text(1), row.text(2), row.text(3), row.text(4)),
+                threadId)
             .orElseThrow(MessagingNotFoundException::thread);
     var computer = thread.computer();
     var failed = computer != null && computer.state() == State.FAILED;
@@ -558,7 +578,8 @@ public final class ComputerStore {
         found.current(),
         thread.ownerId(),
         computer,
-        withReason && failed ? found.reason() : null);
+        withReason && failed ? found.reason() : null,
+        withReason ? found.ended() : null);
   }
 
   private void requireUnder(String ownerId, String threadId, int cap) {

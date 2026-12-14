@@ -87,7 +87,7 @@ class LegacyArchiveTest {
             "only chat_items belonging to legacy workspace chats are archived");
       }
 
-      assertEquals(1023, new SchemaManager(db).currentVersion());
+      assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
       assertEquals(
           List.of("thread-chat"),
           db.query("SELECT id FROM chat_sessions", row -> row.text(0)),
@@ -203,7 +203,7 @@ class LegacyArchiveTest {
       }
 
       new SchemaManager(db).migrate();
-      assertEquals(1023, new SchemaManager(db).currentVersion());
+      assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
       assertTrue(Files.isRegularFile(dir.resolve("archive-20261214-3.db")));
 
       new SchemaManager(db).migrate();

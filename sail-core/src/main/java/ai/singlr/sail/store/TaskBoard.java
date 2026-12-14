@@ -35,16 +35,55 @@ public final class TaskBoard {
 
   private static final String ON_THE_BOARD = "k.channel_id = ?1 AND k.board_order IS NOT NULL";
 
+  private static final String ALL_ON_BOARD = "k.board_order >= ?1";
+
+  private static final String MINE_ON_BOARD =
+      ALL_ON_BOARD + " AND (k.accountable = ?2 OR k.claimant = ?2)";
+
   private static final String BOARD_ORDER =
       "ORDER BY k.board_order DESC, k.stage_at DESC, k.thread_id DESC";
+
+  private static final String BEFORE_KEY =
+      " AND (k.board_order, k.stage_at, k.thread_id) < (?3, ?4, ?5)";
 
   static final String BOARD_FIRST_PAGE_SQL =
       MessagingAccess.boardSeen(ON_THE_BOARD, BOARD_ORDER + " LIMIT ?3");
 
   static final String BOARD_BEFORE_PAGE_SQL =
-      MessagingAccess.boardSeen(
-          ON_THE_BOARD + " AND (k.board_order, k.stage_at, k.thread_id) < (?3, ?4, ?5)",
-          BOARD_ORDER + " LIMIT ?6");
+      MessagingAccess.boardSeen(ON_THE_BOARD + BEFORE_KEY, BOARD_ORDER + " LIMIT ?6");
+
+  static final String ALL_TASKS_FIRST_PAGE_SQL =
+      MessagingAccess.boardSeen(ALL_ON_BOARD, BOARD_ORDER + " LIMIT ?3");
+
+  static final String ALL_TASKS_BEFORE_PAGE_SQL =
+      MessagingAccess.boardSeen(ALL_ON_BOARD + BEFORE_KEY, BOARD_ORDER + " LIMIT ?6");
+
+  static final String MINE_TASKS_FIRST_PAGE_SQL =
+      MessagingAccess.boardSeen(MINE_ON_BOARD, BOARD_ORDER + " LIMIT ?3");
+
+  static final String MINE_TASKS_BEFORE_PAGE_SQL =
+      MessagingAccess.boardSeen(MINE_ON_BOARD + BEFORE_KEY, BOARD_ORDER + " LIMIT ?6");
+
+  /**
+   * Count of open tasks ({@code board_order > 0}) visible to person {@code ?1} where they are
+   * accountable or the current claimant, driving from the two open-task partial indexes.
+   */
+  static final String OPEN_COUNT_SQL =
+      """
+      SELECT COUNT(*) FROM (
+          SELECT k.thread_id
+          FROM thread_tasks k
+          WHERE k.accountable = ?1 AND k.board_order > 0
+          UNION ALL
+          SELECT k.thread_id
+          FROM thread_tasks k
+          WHERE k.claimant = ?1 AND k.accountable <> ?1 AND k.board_order > 0
+      ) open_tasks
+      CROSS JOIN threads t ON t.id = open_tasks.thread_id
+      JOIN channel_members m
+        ON m.channel_id = t.channel_id AND m.member_id = ?1 AND m.left_at IS NULL
+      WHERE """
+          + MessagingAccess.visible("?1");
 
   private final Sqlite db;
   private final StreamLog streamLog;
@@ -80,16 +119,49 @@ public final class TaskBoard {
                       before.millis(),
                       before.id(),
                       pageLimit + 1);
-          var hasMore = rows.size() > pageLimit;
-          var page = hasMore ? rows.subList(0, pageLimit) : rows;
-          var next =
-              hasMore
-                  ? Optional.of(
-                      PageToken.encodePosition(PageToken.Scope.BOARD, page.getLast().position()))
-                  : Optional.<String>empty();
-          return new Positioned<>(
-              new BoardPage(page.stream().map(Placed::card).toList(), next), position);
+          return new Positioned<>(pageOf(rows, pageLimit, PageToken.Scope.BOARD), position);
         });
+  }
+
+  /**
+   * Tasks across all channels {@code personId} is an active member of, optionally filtered to those
+   * where {@code personId} is accountable or the current claimant.
+   */
+  public Positioned<BoardPage> tasks(
+      String personId, String beforeToken, Integer limit, boolean mine) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    var pageLimit = MessagingLimits.requirePageLimit(limit);
+    var before =
+        beforeToken == null ? null : PageToken.decodePosition(PageToken.Scope.TASKS, beforeToken);
+    var firstSql = mine ? MINE_TASKS_FIRST_PAGE_SQL : ALL_TASKS_FIRST_PAGE_SQL;
+    var beforeSql = mine ? MINE_TASKS_BEFORE_PAGE_SQL : ALL_TASKS_BEFORE_PAGE_SQL;
+    return db.read(
+        () -> {
+          var position = streamLog.position();
+          var rows =
+              before == null
+                  ? db.query(firstSql, TaskBoard::mapCard, 0L, personId, pageLimit + 1)
+                  : db.query(
+                      beforeSql,
+                      TaskBoard::mapCard,
+                      0L,
+                      personId,
+                      before.order(),
+                      before.millis(),
+                      before.id(),
+                      pageLimit + 1);
+          return new Positioned<>(pageOf(rows, pageLimit, PageToken.Scope.TASKS), position);
+        });
+  }
+
+  private static BoardPage pageOf(List<Placed> rows, int pageLimit, PageToken.Scope scope) {
+    var hasMore = rows.size() > pageLimit;
+    var page = hasMore ? rows.subList(0, pageLimit) : rows;
+    var next =
+        hasMore
+            ? Optional.of(PageToken.encodePosition(scope, page.getLast().position()))
+            : Optional.<String>empty();
+    return new BoardPage(page.stream().map(Placed::card).toList(), next);
   }
 
   private static Placed mapCard(Sqlite.Row row) {

@@ -292,6 +292,10 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
     var writes = Gate.MEMBERSHIP_WRITES;
     return List.of(
         route(GET, "/v1/me", membership, endpoints::me),
+        route(PATCH, "/v1/server", Gate.PEOPLE, endpoints::updateServer),
+        route(GET, "/v1/tasks", membership, taskEndpoints::tasks),
+        route(GET, "/v1/running", membership, computerEndpoints::running),
+        route(GET, "/v1/terminals", membership, computerEndpoints::terminals),
         route(POST, "/v1/channels", writes, endpoints::createChannel),
         route(POST, CHANNEL + ":read", membership, endpoints::readChannel),
         route(PATCH, CHANNEL, writes, endpoints::updateChannel),

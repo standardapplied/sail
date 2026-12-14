@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingConflictException;
@@ -14,7 +15,9 @@ import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.ThreadStore;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -99,8 +102,71 @@ final class ThreadComputers {
   Positioned<Map<String, Object>> computer(String personId, String threadId) {
     var own = held(personId, threadId, Words.TERMINAL);
     return new Positioned<>(
-        MessagingObjects.ownComputerObject(own.value().computer(), own.value().reason()),
+        MessagingObjects.ownComputerObject(
+            own.value().computer(), own.value().reason(), own.value().ended()),
         own.seq());
+  }
+
+  /**
+   * Caller {@code personId}'s own running thread computers (filtered from {@code active}) paired
+   * with their live shell sessions on the terminal host (empty session list when no terminal door
+   * is offered).
+   */
+  Positioned<List<Map<String, Object>>> terminals(
+      String personId, String credential, Positioned<List<ThreadStore.Thread>> active) {
+    var owned =
+        active.value().stream()
+            .filter(
+                thread ->
+                    thread.ownerId().equals(personId)
+                        && thread.computer() != null
+                        && thread.computer().state() == ComputerStore.State.RUNNING)
+            .sorted(
+                Comparator.comparing((ThreadStore.Thread t) -> t.computer().since())
+                    .reversed()
+                    .thenComparing(ThreadStore.Thread::id))
+            .toList();
+    if (owned.isEmpty()) {
+      return new Positioned<>(List.of(), active.seq());
+    }
+    var handle = fdes.byId(personId).map(FdeStore.Fde::handle).orElse(personId);
+    var liveMine =
+        terminal.map(door -> door.allSessions(credential)).orElse(List.of()).stream()
+            .filter(info -> info.live() && info.agent().none() && info.opener().equals(handle))
+            .toList();
+    var items = owned.stream().map(thread -> terminalEntry(thread, liveMine)).toList();
+    return new Positioned<>(items, active.seq());
+  }
+
+  private static Map<String, Object> terminalEntry(
+      ThreadStore.Thread thread, List<PtyMessage.SessionInfo> liveMine) {
+    var computer = thread.computer();
+    var entry = new LinkedHashMap<String, Object>();
+    entry.put("thread_id", thread.id());
+    entry.put("channel_id", thread.channelId());
+    entry.put("title", thread.title());
+    entry.put("computer", Map.of("state", computer.state().wire()));
+    var sessions =
+        liveMine.stream()
+            .filter(
+                info ->
+                    info.project().equals(computer.project())
+                        && info.workspace().equals(computer.workspace()))
+            .sorted(
+                Comparator.comparingLong(PtyMessage.SessionInfo::createdAtMillis)
+                    .reversed()
+                    .thenComparing(PtyMessage.SessionInfo::name))
+            .map(ThreadComputers::sessionEntry)
+            .toList();
+    entry.put("sessions", sessions);
+    return entry;
+  }
+
+  private static Map<String, Object> sessionEntry(PtyMessage.SessionInfo info) {
+    var session = new LinkedHashMap<String, Object>();
+    session.put("name", info.name());
+    session.put("attached", info.attached());
+    return session;
   }
 
   /**

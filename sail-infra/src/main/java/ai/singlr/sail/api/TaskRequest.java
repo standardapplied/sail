@@ -53,6 +53,20 @@ final class TaskRequest {
         MessagingRequest.optionalString(body, "claim_token"));
   }
 
+  static boolean mine(Map<String, String> query) {
+    if (!query.containsKey("mine")) {
+      return false;
+    }
+    var raw = query.get("mine");
+    if ("true".equals(raw)) {
+      return true;
+    }
+    if ("false".equals(raw)) {
+      return false;
+    }
+    throw new IllegalArgumentException("mine must be \"true\" or \"false\".");
+  }
+
   private static boolean optionalBoolean(Map<String, Object> body, String field) {
     var raw = body.get(field);
     if (raw == null) {

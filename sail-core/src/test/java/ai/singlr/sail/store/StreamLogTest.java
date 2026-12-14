@@ -603,7 +603,7 @@ class StreamLogTest {
     return db.inScope() ? "" : "told outside the connection's lock: ";
   }
 
-  private static String left(String channelId, String id, String name) {
+  private static String left(String channelId, String id, String name, String handle) {
     return "member.changed "
         + channelId
         + " {channel_id="
@@ -612,6 +612,8 @@ class StreamLogTest {
         + id
         + ", name="
         + name
+        + ", handle="
+        + handle
         + ", left=true}";
   }
 
@@ -644,7 +646,10 @@ class StreamLogTest {
 
     var first = Stream.of(alpha, beta).sorted().toList();
     assertEquals(
-        List.of("person " + bob, left(first.get(0), bob, "Bob"), left(first.get(1), bob, "Bob")),
+        List.of(
+            "person " + bob,
+            left(first.get(0), bob, "Bob", "bob"),
+            left(first.get(1), bob, "Bob", "bob")),
         heard,
         "the person ends first, so their streams are closed before the events are offered");
     assertEquals(position + 2, log.position());
@@ -654,11 +659,12 @@ class StreamLogTest {
             .findFirst()
             .orElseThrow();
     assertEquals(
-        new ChannelStore.Member(alpha, ChannelStore.MemberKind.PERSON, bob, "Bob", true), listed);
+        new ChannelStore.Member(alpha, ChannelStore.MemberKind.PERSON, bob, "Bob", null, true),
+        listed);
 
     heard.clear();
     fdes.remove(nameless);
-    assertEquals(List.of("person " + nameless, left(alpha, nameless, "dee")), heard);
+    assertEquals(List.of("person " + nameless, left(alpha, nameless, "dee", "dee")), heard);
 
     heard.clear();
     fdes.remove(carol);
@@ -686,7 +692,7 @@ class StreamLogTest {
     heard.clear();
 
     assertEquals(List.of("lee"), fdes.removeUndescribed(List.of("main-kim"), "ada"));
-    assertEquals(List.of("person " + lee, left(channel, lee, "Lee")), heard);
+    assertEquals(List.of("person " + lee, left(channel, lee, "Lee", "lee")), heard);
     heard.clear();
 
     fdes.moveAside("bob");

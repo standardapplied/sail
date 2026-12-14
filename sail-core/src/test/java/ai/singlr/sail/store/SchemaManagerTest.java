@@ -235,7 +235,7 @@ class SchemaManagerTest {
     assertEquals(Optional.empty(), schema.migrate(), "a database at this release is not copied");
 
     assertEquals(
-        List.of(1020L, 1021L, 1022L, 1023L),
+        List.of(1020L, 1021L, 1022L, 1023L, 1024L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -364,7 +364,8 @@ class SchemaManagerTest {
             Map.entry(1020, "f592b2717f4c1ee578b08cbc47e83cbce45d2fff2bc823904274285ecf29bcd7"),
             Map.entry(1021, "ca651340afffa651fae6cf46e6e6b065d1f37414fd4b271cb85c633860f51c4e"),
             Map.entry(1022, "ddeef3db37d26790d63f36f938be69bf7771ee8dc6c68de27bfaeefbfe482be2"),
-            Map.entry(1023, "f04e1a81efa09ba82a768584accd88a6d52c4addb2999812f584ca179b80b194")),
+            Map.entry(1023, "f04e1a81efa09ba82a768584accd88a6d52c4addb2999812f584ca179b80b194"),
+            Map.entry(1024, "c653b4a672b15f75f86b24e388da7ffeeb715819aed8c078d3325813ceb611f9")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -467,7 +468,7 @@ class SchemaManagerTest {
 
     new SchemaManager(db).migrate();
 
-    assertEquals(1023, new SchemaManager(db).currentVersion());
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
     assertEquals(
         List.of("t1|claude-code|2|15"),
         db.query(
@@ -483,6 +484,29 @@ class SchemaManagerTest {
     assertFalse(indexes.contains("idx_chat_sessions_thread"));
     assertTrue(indexes.contains("idx_chat_sessions_thread_harness"));
     assertTrue(indexes.contains("idx_thread_turns_open"));
+  }
+
+  @Test
+  void aV1023DatabaseAddsCatalogNameAndShellIndexes() {
+    stageReleaseThrough(1023);
+    var idBefore = new DatabaseCatalog(db).id();
+
+    new SchemaManager(db).migrate();
+
+    assertEquals(1024, new SchemaManager(db).currentVersion());
+    assertEquals(idBefore, new DatabaseCatalog(db).id());
+    assertEquals(Optional.empty(), new DatabaseCatalog(db).name());
+    assertTrue(columns(db, "catalog").contains("name"));
+    assertTrue(columns(db, "thread_computers").contains("ended_verb"));
+    assertTrue(columns(db, "thread_computers").contains("ended_reason"));
+    var indexes =
+        db.query(
+            "SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name",
+            row -> row.text(0));
+    assertTrue(indexes.contains("idx_thread_tasks_global_board"));
+    assertTrue(indexes.contains("idx_thread_tasks_open_accountable"));
+    assertTrue(indexes.contains("idx_thread_tasks_open_claimant"));
+    assertTrue(indexes.contains("idx_thread_computers_up"));
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

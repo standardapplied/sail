@@ -20,6 +20,7 @@ import java.util.Set;
 final class TaskEndpoints {
 
   private static final Set<String> BOARD_QUERY = Set.of("before", "limit");
+  private static final Set<String> TASKS_QUERY = Set.of("before", "limit", "mine");
 
   private final TaskStore tasks;
   private final TaskBoard taskBoard;
@@ -75,5 +76,16 @@ final class TaskEndpoints {
             params.get("channel"),
             MessagingRequest.before(query),
             MessagingRequest.limit(query)));
+  }
+
+  ApiResponse tasks(String personId, HttpExchange exchange, Map<String, String> params) {
+    var query = ApiExchange.query(exchange.getRequestURI());
+    MessagingRequest.rejectUnknownQuery(query, TASKS_QUERY);
+    return TaskViews.board(
+        taskBoard.tasks(
+            personId,
+            MessagingRequest.before(query),
+            MessagingRequest.limit(query),
+            TaskRequest.mine(query)));
   }
 }

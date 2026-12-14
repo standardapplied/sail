@@ -1664,6 +1664,72 @@ class MessagingCeilingsTest {
     }
   }
 
+  @Test
+  void crossChannelTasksRunningTerminalsAndMeSummaryPlansNeverScanOrTempSort() {
+    var ch = channels.createChannel(ada, "c-shell", "shell").value();
+    var th =
+        threads
+            .createThread(
+                ada, ch.id(), "t-shell", "Shell", "hi", ThreadStore.Visibility.CHANNEL, List.of())
+            .value();
+
+    var allFirst = explain(TaskBoard.ALL_TASKS_FIRST_PAGE_SQL, 0L, ada, 51);
+    assertTrue(allFirst.contains("idx_thread_tasks_global_board"), allFirst);
+    assertFalse(allFirst.contains("SCAN"), allFirst);
+    assertFalse(allFirst.contains("USE TEMP B-TREE"), allFirst);
+
+    var allBefore = explain(TaskBoard.ALL_TASKS_BEFORE_PAGE_SQL, 0L, ada, 3L, 1_000L, th.id(), 51);
+    assertTrue(allBefore.contains("idx_thread_tasks_global_board"), allBefore);
+    assertFalse(allBefore.contains("SCAN"), allBefore);
+    assertFalse(allBefore.contains("USE TEMP B-TREE"), allBefore);
+
+    var mineFirst = explain(TaskBoard.MINE_TASKS_FIRST_PAGE_SQL, 0L, ada, 51);
+    assertTrue(mineFirst.contains("idx_thread_tasks_global_board"), mineFirst);
+    assertFalse(mineFirst.contains("SCAN"), mineFirst);
+    assertFalse(mineFirst.contains("USE TEMP B-TREE"), mineFirst);
+
+    var mineBefore =
+        explain(TaskBoard.MINE_TASKS_BEFORE_PAGE_SQL, 0L, ada, 3L, 1_000L, th.id(), 51);
+    assertTrue(mineBefore.contains("idx_thread_tasks_global_board"), mineBefore);
+    assertFalse(mineBefore.contains("SCAN"), mineBefore);
+    assertFalse(mineBefore.contains("USE TEMP B-TREE"), mineBefore);
+
+    var openTasks = explain(TaskBoard.OPEN_COUNT_SQL, ada).replace("SCAN open_tasks", "");
+    assertTrue(openTasks.contains("idx_thread_tasks_open_accountable"), openTasks);
+    assertTrue(openTasks.contains("idx_thread_tasks_open_claimant"), openTasks);
+    assertFalse(openTasks.contains("SCAN"), openTasks);
+    assertFalse(openTasks.contains("USE TEMP B-TREE"), openTasks);
+    assertFalse(openTasks.contains("AUTOMATIC"), openTasks);
+    assertFalse(openTasks.contains("idx_threads_channel_activity"), openTasks);
+
+    var running = explain(ThreadStore.RUNNING_THREADS_SQL, null, ada).replace("SCAN active", "");
+    assertTrue(running.contains("idx_thread_computers_up"), running);
+    assertTrue(running.contains("idx_thread_turns_open"), running);
+    assertFalse(running.contains("SCAN"), running);
+    assertFalse(running.contains("USE TEMP B-TREE"), running);
+    assertFalse(running.contains("AUTOMATIC"), running);
+    assertFalse(running.contains("idx_threads_channel_activity"), running);
+
+    var runningCount = explain(ThreadStore.RUNNING_COUNT_SQL, ada).replace("SCAN active", "");
+    assertTrue(runningCount.contains("idx_thread_computers_up"), runningCount);
+    assertTrue(runningCount.contains("idx_thread_turns_open"), runningCount);
+    assertFalse(runningCount.contains("SCAN"), runningCount);
+    assertFalse(runningCount.contains("USE TEMP B-TREE"), runningCount);
+    assertFalse(runningCount.contains("AUTOMATIC"), runningCount);
+    assertFalse(runningCount.contains("idx_threads_channel_activity"), runningCount);
+
+    var summary =
+        explain(ChannelStore.ME_SUMMARY_SQL, ada)
+            .replace("SCAN CONSTANT ROW", "")
+            .replace("SCAN catalog", "")
+            .replace("SCAN open_tasks", "")
+            .replace("SCAN active", "");
+    assertFalse(summary.contains("SCAN"), summary);
+    assertFalse(summary.contains("USE TEMP B-TREE"), summary);
+    assertFalse(summary.contains("AUTOMATIC"), summary);
+    assertFalse(summary.contains("idx_threads_channel_activity"), summary);
+  }
+
   /** The plan of {@code sql}: never empty, so a check that it holds no scan is of a plan. */
   private String explain(String sql, Object... params) {
     var plan =

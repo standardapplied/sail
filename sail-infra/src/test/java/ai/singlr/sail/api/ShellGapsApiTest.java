@@ -1,0 +1,778 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.api;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.pty.PtyMessage;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.InstantSource;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class ShellGapsApiTest {
+
+  private MessagingServerFixture fixture;
+  private MessagingServerFixture.Caller ada;
+  private MessagingServerFixture.Caller bob;
+  private MessagingServerFixture.Caller admin;
+
+  @BeforeEach
+  void setUp() throws Exception {
+    fixture = MessagingServerFixture.start();
+    ada = fixture.addPerson("ada", "Ada Lovelace", "member");
+    bob = fixture.addPerson("bob", "Bob Builder", "member");
+    admin = fixture.addPerson("boss", "Boss Admin", "admin");
+  }
+
+  @AfterEach
+  void tearDown() {
+    fixture.close();
+  }
+
+  @Test
+  void companyNameIsAdminManagedAppearsInMeAndStreamHelloAndOmitsWhenUnset() throws Exception {
+    var wait = Duration.ofSeconds(10);
+    var beforeMe = body(fixture.send("GET", "/v1/me", ada.token(), null));
+    @SuppressWarnings("unchecked")
+    var beforeServer = (Map<String, Object>) beforeMe.get("server");
+    assertFalse(beforeServer.containsKey("name"));
+
+    try (var stream = fixture.openStream("/v1/stream", ada.token())) {
+      var hello = stream.live(wait).json();
+      assertFalse(hello.containsKey("server_name"));
+    }
+
+    var forbidden =
+        fixture.send("PATCH", "/v1/server", ada.token(), Map.of("name", "Standard Applied"));
+    assertEquals(403, forbidden.statusCode());
+    var viewer = fixture.addPerson("vic", "Vic Viewer", "viewer");
+    assertEquals(
+        403,
+        fixture
+            .send("PATCH", "/v1/server", viewer.token(), Map.of("name", "Standard Applied"))
+            .statusCode());
+
+    assertEquals(
+        422,
+        fixture
+            .send("PATCH", "/v1/server?extra=1", admin.token(), Map.of("name", "X"))
+            .statusCode());
+    assertEquals(422, fixture.send("PATCH", "/v1/server", admin.token(), Map.of()).statusCode());
+    assertEquals(
+        422, fixture.send("PATCH", "/v1/server", admin.token(), Map.of("other", "x")).statusCode());
+    assertEquals(
+        422, fixture.send("PATCH", "/v1/server", admin.token(), Map.of("name", 123)).statusCode());
+    assertEquals(
+        422,
+        fixture.send("PATCH", "/v1/server", admin.token(), Map.of("name", "   ")).statusCode());
+    assertEquals(
+        422,
+        fixture.send("PATCH", "/v1/server", admin.token(), Map.of("name", "\u3000")).statusCode());
+    assertEquals(
+        422,
+        fixture
+            .send("PATCH", "/v1/server", admin.token(), Map.of("name", "\u0000Acme"))
+            .statusCode());
+    assertEquals(
+        422,
+        fixture.send("PATCH", "/v1/server", admin.token(), Map.of("name", "Acme\n")).statusCode());
+
+    var patched =
+        fixture.send("PATCH", "/v1/server", admin.token(), Map.of("name", "  Standard Applied  "));
+    assertEquals(200, patched.statusCode());
+    assertEquals(
+        Map.of("id", beforeServer.get("id"), "name", "Standard Applied", "schema_version", 1),
+        body(patched));
+
+    var afterMe = body(fixture.send("GET", "/v1/me", ada.token(), null));
+    @SuppressWarnings("unchecked")
+    var afterServer = (Map<String, Object>) afterMe.get("server");
+    assertEquals("Standard Applied", afterServer.get("name"));
+
+    try (var stream = fixture.openStream("/v1/stream", ada.token())) {
+      var hello = stream.live(wait).json();
+      assertEquals("Standard Applied", hello.get("server_name"));
+    }
+
+    var clearedBody = new LinkedHashMap<String, Object>();
+    clearedBody.put("name", null);
+    var cleared = fixture.send("PATCH", "/v1/server", admin.token(), clearedBody);
+    assertEquals(200, cleared.statusCode());
+    assertFalse(body(cleared).containsKey("name"));
+  }
+
+  @Test
+  void membersCarryHandleAndAsksFirstAndThreadsAlwaysExposeTopLevelDirect() throws Exception {
+    fixture.addProject("studio", List.of("claude-code", "codex", "antigravity"));
+    var chId = createChannel(ada, "c1", "studio");
+    fixture.link(chId, "studio");
+    var addedRes =
+        fixture.send(
+            "POST", "/v1/channels/" + chId + "/members", ada.token(), Map.of("id", bob.id()));
+    assertEquals(201, addedRes.statusCode());
+    assertEquals("bob", body(addedRes).get("handle"));
+    assertFalse(body(addedRes).containsKey("asks_first"));
+
+    @SuppressWarnings("unchecked")
+    var members =
+        (List<Map<String, Object>>)
+            body(fixture.send("GET", "/v1/channels/" + chId + "/members", ada.token(), null))
+                .get("members");
+    var byId = new HashMap<String, Map<String, Object>>();
+    for (var m : members) {
+      byId.put(m.get("id").toString(), m);
+    }
+    assertEquals("ada", byId.get(ada.id()).get("handle"));
+    assertFalse(byId.get(ada.id()).containsKey("asks_first"));
+    assertEquals("bob", byId.get(bob.id()).get("handle"));
+    assertEquals("claude-code", byId.get("claude-code").get("handle"));
+    assertEquals(true, byId.get("claude-code").get("asks_first"));
+    assertEquals("codex", byId.get("codex").get("handle"));
+    assertEquals(false, byId.get("codex").get("asks_first"));
+    assertEquals("antigravity", byId.get("antigravity").get("handle"));
+    assertEquals(true, byId.get("antigravity").get("asks_first"));
+
+    var threadRes =
+        fixture.send(
+            "POST",
+            "/v1/channels/" + chId + "/threads",
+            ada.token(),
+            Map.of(
+                "client_id",
+                "t1",
+                "title",
+                "No agent yet",
+                "text",
+                "Hello",
+                "visibility",
+                "channel"));
+    assertEquals(201, threadRes.statusCode());
+    var thread = body(threadRes);
+    assertNull(thread.get("agent"));
+    assertEquals("owner", thread.get("direct"));
+    var threadId = thread.get("id").toString();
+
+    var updated =
+        fixture.send(
+            "PUT",
+            "/v1/threads/" + threadId + "/direct",
+            ada.token(),
+            Map.of("direct", "participants"));
+    assertEquals(200, updated.statusCode());
+    assertEquals("participants", body(updated).get("direct"));
+    assertNull(body(updated).get("agent"));
+
+    var badMention =
+        fixture.send(
+            "POST",
+            "/v1/threads/" + threadId + "/messages",
+            ada.token(),
+            Map.of(
+                "client_id",
+                "m-bad",
+                "text",
+                "Hi?",
+                "when",
+                "now",
+                "mentions",
+                List.of("fde_unknown")));
+    assertEquals(422, badMention.statusCode());
+    @SuppressWarnings("unchecked")
+    var error = (Map<String, Object>) body(badMention).get("error");
+    assertEquals("That person or agent is not available here.", error.get("message"));
+    assertEquals(
+        List.of(Map.of("field", "mentions", "message", "unknown")), error.get("field_errors"));
+  }
+
+  @Test
+  void crossChannelTasksPaginateFilterMineRespectVisibilityAndMatchMeTasksOpen() throws Exception {
+    var alpha = createChannel(ada, "c-alpha", "alpha");
+    var beta = createChannel(ada, "c-beta", "beta");
+    var gamma = createChannel(bob, "c-gamma", "gamma");
+    fixture.send("POST", "/v1/channels/" + alpha + "/members", ada.token(), Map.of("id", bob.id()));
+    fixture.send("POST", "/v1/channels/" + beta + "/members", ada.token(), Map.of("id", bob.id()));
+
+    var tAlpha = createThread(ada, alpha, "t1", "Alpha ready", "channel");
+    var tBeta = createThread(bob, beta, "t2", "Beta claimed by ada", "channel");
+    var tDone = createThread(ada, alpha, "t3", "Done task", "channel");
+    var tDropped = createThread(ada, alpha, "t4", "Dropped task", "channel");
+    var tSecret = createThread(bob, beta, "t5", "Restricted to bob", "restricted");
+    var tOutside = createThread(bob, gamma, "t6", "Outside channel", "channel");
+
+    putTask(ada, tAlpha, Map.of("stage", "ready", "accountable", ada.id()));
+    putTask(bob, tBeta, Map.of("stage", "ready", "accountable", bob.id()));
+    claimTask(ada, tBeta, "claim-1");
+    putTask(ada, tDone, Map.of("stage", "ready", "accountable", ada.id()));
+    claimTask(ada, tDone, "claim-done");
+    putTask(ada, tDone, Map.of("stage", "in_review"));
+    putTask(ada, tDone, Map.of("stage", "done"));
+    putTask(ada, tDropped, Map.of("stage", "ready", "accountable", ada.id()));
+    putTask(ada, tDropped, Map.of("stage", "dropped"));
+    putTask(bob, tSecret, Map.of("stage", "ready", "accountable", bob.id()));
+    putTask(bob, tOutside, Map.of("stage", "ready", "accountable", bob.id()));
+
+    var adaMe = body(fixture.send("GET", "/v1/me", ada.token(), null));
+    assertEquals(2, adaMe.get("tasks_open"));
+    var bobMe = body(fixture.send("GET", "/v1/me", bob.token(), null));
+    assertEquals(3, bobMe.get("tasks_open"));
+
+    var allAda = body(fixture.send("GET", "/v1/tasks", ada.token(), null));
+    assertEquals(List.of(tAlpha, tBeta, tDone), cardThreadIds(allAda));
+
+    var falseMine = body(fixture.send("GET", "/v1/tasks?mine=false", ada.token(), null));
+    assertEquals(List.of(tAlpha, tBeta, tDone), cardThreadIds(falseMine));
+
+    var mineBob = body(fixture.send("GET", "/v1/tasks?mine=true", bob.token(), null));
+    assertEquals(List.of(tOutside, tSecret, tBeta), cardThreadIds(mineBob));
+
+    var page1 = body(fixture.send("GET", "/v1/tasks?limit=1", ada.token(), null));
+    assertEquals(List.of(tAlpha), cardThreadIds(page1));
+    var next1 = page1.get("next").toString();
+    var page2 = body(fixture.send("GET", "/v1/tasks?limit=2&before=" + next1, ada.token(), null));
+    assertEquals(List.of(tBeta, tDone), cardThreadIds(page2));
+    assertNull(page2.get("next"));
+
+    var minePage1 = body(fixture.send("GET", "/v1/tasks?mine=true&limit=1", bob.token(), null));
+    var minePage2 =
+        body(
+            fixture.send(
+                "GET",
+                "/v1/tasks?mine=true&limit=2&before=" + minePage1.get("next"),
+                bob.token(),
+                null));
+    assertEquals(2, cardThreadIds(minePage2).size());
+
+    assertEquals(422, fixture.send("GET", "/v1/tasks?mine=maybe", ada.token(), null).statusCode());
+    assertEquals(422, fixture.send("GET", "/v1/tasks?bogus=1", ada.token(), null).statusCode());
+  }
+
+  @Test
+  void runningListsOwnStartingOrRunningComputersAndVisibleOpenTurnsWithoutDuplicates()
+      throws Exception {
+    var alpha = createChannel(ada, "c-alpha", "alpha");
+    var beta = createChannel(ada, "c-beta", "beta");
+    fixture.send("POST", "/v1/channels/" + alpha + "/members", ada.token(), Map.of("id", bob.id()));
+    fixture.send("POST", "/v1/channels/" + beta + "/members", ada.token(), Map.of("id", bob.id()));
+
+    var tRunning = createThread(ada, alpha, "t-run", "Ada running", "channel");
+    var tStarting = createThread(ada, beta, "t-start", "Ada starting", "channel");
+    var tStopped = createThread(ada, alpha, "t-stop", "Ada stopped", "channel");
+    var tBoth = createThread(ada, alpha, "t-both", "Ada computer and turn", "channel");
+    var tBobComp = createThread(bob, alpha, "t-bob-c", "Bob running computer", "channel");
+    var tBobTurn = createThread(bob, beta, "t-bob-t", "Bob open turn", "channel");
+    var tSecretTurn = createThread(bob, beta, "t-bob-sec", "Bob secret turn", "restricted");
+
+    seedComputer(tRunning, "app", "ws-run", "running", 100);
+    seedComputer(tStarting, "app", "ws-start", "starting", 200);
+    seedComputer(tStopped, "app", "ws-stop", "stopped", 300);
+    seedComputer(tBoth, "app", "ws-both", "running", 400);
+    seedComputer(tBobComp, "app", "ws-bob", "running", 500);
+    seedOpenTurn(tBoth, 1, "claude-code", "sess-both", 400);
+    seedOpenTurn(tBobTurn, 1, "claude-code", "sess-bobt", 600);
+    seedOpenTurn(tSecretTurn, 1, "claude-code", "sess-sec", 700);
+
+    var adaRunning = body(fixture.send("GET", "/v1/running", ada.token(), null));
+    var adaIds = threadIds(adaRunning);
+    assertEquals(4, adaIds.size());
+    assertTrue(adaIds.containsAll(List.of(tRunning, tStarting, tBoth, tBobTurn)));
+    assertFalse(adaIds.contains(tStopped));
+    assertFalse(adaIds.contains(tBobComp));
+    assertFalse(adaIds.contains(tSecretTurn));
+
+    var adaMe = body(fixture.send("GET", "/v1/me", ada.token(), null));
+    assertEquals(4, adaMe.get("running"));
+
+    var bobRunning = body(fixture.send("GET", "/v1/running", bob.token(), null));
+    var bobIds = threadIds(bobRunning);
+    assertEquals(4, bobIds.size());
+    assertTrue(bobIds.containsAll(List.of(tBoth, tBobComp, tBobTurn, tSecretTurn)));
+    assertFalse(bobIds.contains(tRunning));
+    assertFalse(bobIds.contains(tStarting));
+    assertEquals(4, body(fixture.send("GET", "/v1/me", bob.token(), null)).get("running"));
+
+    assertEquals(422, fixture.send("GET", "/v1/running?extra=1", ada.token(), null).statusCode());
+  }
+
+  @Test
+  void terminalsListsOwnRunningComputersAndLiveShellSessions() throws Exception {
+    var empty = body(fixture.send("GET", "/v1/terminals", ada.token(), null));
+    assertEquals(List.of(), empty.get("terminals"));
+    assertEquals(422, fixture.send("GET", "/v1/terminals?bad=1", ada.token(), null).statusCode());
+
+    var calls = new AtomicInteger();
+    TerminalTickets.Host fakeHost =
+        new TerminalTickets.Host() {
+          @Override
+          public PtyMessage ticket(
+              String credential, PtyMessage.TicketAction action, String target, String workspace) {
+            return new PtyMessage.Ticket("tok");
+          }
+
+          @Override
+          public PtyMessage sessions(String credential) {
+            calls.incrementAndGet();
+            return new PtyMessage.Sessions(
+                List.of(
+                    new PtyMessage.SessionInfo(
+                        "shell-old",
+                        "i1",
+                        true,
+                        0,
+                        "",
+                        "",
+                        List.of("bash"),
+                        "app",
+                        "ws-1",
+                        "ada",
+                        1000L,
+                        "",
+                        PtyMessage.Agent.NONE),
+                    new PtyMessage.SessionInfo(
+                        "shell-new",
+                        "i1",
+                        true,
+                        2,
+                        "ada",
+                        "",
+                        List.of("bash"),
+                        "app",
+                        "ws-1",
+                        "ada",
+                        2000L,
+                        "",
+                        PtyMessage.Agent.NONE),
+                    new PtyMessage.SessionInfo(
+                        "shell-ended",
+                        "i1",
+                        false,
+                        0,
+                        "",
+                        "",
+                        List.of("bash"),
+                        "app",
+                        "ws-1",
+                        "ada",
+                        3000L,
+                        "exited",
+                        PtyMessage.Agent.NONE),
+                    new PtyMessage.SessionInfo(
+                        "agent-1",
+                        "i1",
+                        true,
+                        0,
+                        "",
+                        "",
+                        List.of("claude"),
+                        "app",
+                        "ws-1",
+                        "ada",
+                        4000L,
+                        "",
+                        new PtyMessage.Agent("claude-code", "Claude Code", true, false)),
+                    new PtyMessage.SessionInfo(
+                        "bobs-shell",
+                        "i1",
+                        true,
+                        1,
+                        "bob",
+                        "",
+                        List.of("bash"),
+                        "app",
+                        "ws-1",
+                        "bob",
+                        5000L,
+                        "",
+                        PtyMessage.Agent.NONE),
+                    new PtyMessage.SessionInfo(
+                        "other-ws",
+                        "i1",
+                        true,
+                        1,
+                        "ada",
+                        "",
+                        List.of("bash"),
+                        "app",
+                        "ws-stopped",
+                        "ada",
+                        6000L,
+                        "",
+                        PtyMessage.Agent.NONE)),
+                "");
+          }
+        };
+    var door = new TerminalTickets(fakeHost, new InetSocketAddress("127.0.0.1", 7000));
+    try (var withDoor =
+        MessagingServerFixture.start(
+            InstantSource.system(),
+            new SailApiServer.PrivateNetwork(Optional.empty(), Optional.of(door)),
+            Environments::withoutEngine)) {
+      var a = withDoor.addPerson("ada", "Ada", "member");
+      var b = withDoor.addPerson("bob", "Bob", "member");
+      var boss = withDoor.addPerson("boss", "Boss", "admin");
+      var chId =
+          body(withDoor.send(
+                  "POST", "/v1/channels", a.token(), Map.of("client_id", "c1", "name", "app")))
+              .get("id")
+              .toString();
+      withDoor.send("POST", "/v1/channels/" + chId + "/members", a.token(), Map.of("id", b.id()));
+      withDoor.send(
+          "POST", "/v1/channels/" + chId + "/members", a.token(), Map.of("id", boss.id()));
+      var t1 =
+          body(withDoor.send(
+                  "POST",
+                  "/v1/channels/" + chId + "/threads",
+                  a.token(),
+                  Map.of(
+                      "client_id",
+                      "t1",
+                      "title",
+                      "Build box",
+                      "text",
+                      "Go",
+                      "visibility",
+                      "channel")))
+              .get("id")
+              .toString();
+      var t2 =
+          body(withDoor.send(
+                  "POST",
+                  "/v1/channels/" + chId + "/threads",
+                  a.token(),
+                  Map.of(
+                      "client_id",
+                      "t2",
+                      "title",
+                      "Starting box",
+                      "text",
+                      "Go",
+                      "visibility",
+                      "channel")))
+              .get("id")
+              .toString();
+      var tStopped =
+          body(withDoor.send(
+                  "POST",
+                  "/v1/channels/" + chId + "/threads",
+                  a.token(),
+                  Map.of(
+                      "client_id",
+                      "t-stop",
+                      "title",
+                      "Stopped box",
+                      "text",
+                      "Go",
+                      "visibility",
+                      "channel")))
+              .get("id")
+              .toString();
+      var tGone =
+          body(withDoor.send(
+                  "POST",
+                  "/v1/channels/" + chId + "/threads",
+                  a.token(),
+                  Map.of(
+                      "client_id",
+                      "t-gone",
+                      "title",
+                      "Gone box",
+                      "text",
+                      "Go",
+                      "visibility",
+                      "channel")))
+              .get("id")
+              .toString();
+      var t3 =
+          body(withDoor.send(
+                  "POST",
+                  "/v1/channels/" + chId + "/threads",
+                  b.token(),
+                  Map.of(
+                      "client_id",
+                      "t3",
+                      "title",
+                      "Bobs box",
+                      "text",
+                      "Go",
+                      "visibility",
+                      "channel")))
+              .get("id")
+              .toString();
+
+      assertEquals(
+          List.of(), body(withDoor.send("GET", "/v1/terminals", a.token(), null)).get("terminals"));
+      assertEquals(0, calls.get(), "empty running list does not hit terminal host");
+
+      withDoor
+          .db()
+          .execute(
+              "INSERT INTO thread_computers (thread_id, project, workspace, state, shared, since)"
+                  + " VALUES (?1, 'app', 'ws-1', 'running', 0, 100)",
+              t1);
+      withDoor
+          .db()
+          .execute(
+              "INSERT INTO thread_computers (thread_id, project, workspace, state, shared, since)"
+                  + " VALUES (?1, 'app', 'ws-2', 'starting', 0, 200)",
+              t2);
+      withDoor
+          .db()
+          .execute(
+              "INSERT INTO thread_computers (thread_id, project, workspace, state, shared, since)"
+                  + " VALUES (?1, 'app', 'ws-stopped', 'stopped', 0, 210)",
+              tStopped);
+      withDoor
+          .db()
+          .execute(
+              "INSERT INTO thread_computers (thread_id, project, workspace, state, shared, since)"
+                  + " VALUES (?1, 'app', 'ws-gone', 'gone', 0, 220)",
+              tGone);
+      withDoor
+          .db()
+          .execute(
+              "INSERT INTO thread_computers (thread_id, project, workspace, state, shared, since)"
+                  + " VALUES (?1, 'app', 'ws-3', 'running', 0, 300)",
+              t3);
+
+      var listed = body(withDoor.send("GET", "/v1/terminals", a.token(), null));
+      assertEquals(1, calls.get());
+      assertEquals(
+          List.of(
+              Map.of(
+                  "thread_id",
+                  t1,
+                  "channel_id",
+                  chId,
+                  "title",
+                  "Build box",
+                  "computer",
+                  Map.of("state", "running"),
+                  "sessions",
+                  List.of(
+                      Map.of("name", "shell-new", "attached", 2),
+                      Map.of("name", "shell-old", "attached", 0)))),
+          listed.get("terminals"));
+      assertEquals(
+          List.of(),
+          body(withDoor.send("GET", "/v1/terminals", boss.token(), null)).get("terminals"),
+          "an admin never sees another person's running computers or terminal sessions");
+
+      withDoor
+          .db()
+          .execute("UPDATE thread_computers SET state = 'running' WHERE thread_id = ?1", t2);
+      var ordered = body(withDoor.send("GET", "/v1/terminals", a.token(), null));
+      assertEquals(
+          List.of(t2, t1),
+          ((List<Map<String, Object>>) ordered.get("terminals"))
+              .stream().map(entry -> entry.get("thread_id")).toList());
+    }
+
+    var failingDoor =
+        new TerminalTickets(
+            new TerminalTickets.Host() {
+              @Override
+              public PtyMessage ticket(
+                  String credential,
+                  PtyMessage.TicketAction action,
+                  String target,
+                  String workspace) {
+                return new PtyMessage.Ticket("tok");
+              }
+
+              @Override
+              public PtyMessage sessions(String credential) throws IOException {
+                throw new IOException("host down");
+              }
+            },
+            new InetSocketAddress("127.0.0.1", 7000));
+    try (var failing =
+        MessagingServerFixture.start(
+            InstantSource.system(),
+            new SailApiServer.PrivateNetwork(Optional.empty(), Optional.of(failingDoor)),
+            Environments::withoutEngine)) {
+      var a = failing.addPerson("ada", "Ada", "member");
+      var chId =
+          body(failing.send(
+                  "POST", "/v1/channels", a.token(), Map.of("client_id", "c1", "name", "app")))
+              .get("id")
+              .toString();
+      var t1 =
+          body(failing.send(
+                  "POST",
+                  "/v1/channels/" + chId + "/threads",
+                  a.token(),
+                  Map.of(
+                      "client_id", "t1", "title", "Down", "text", "Go", "visibility", "channel")))
+              .get("id")
+              .toString();
+      failing
+          .db()
+          .execute(
+              "INSERT INTO thread_computers (thread_id, project, workspace, state, shared, since)"
+                  + " VALUES (?1, 'app', 'ws-1', 'running', 0, 100)",
+              t1);
+      var down = failing.send("GET", "/v1/terminals", a.token(), null);
+      assertEquals(503, down.statusCode());
+      assertNotNull(body(down).get("error"));
+    }
+  }
+
+  @Test
+  void leavingChannelOrRestrictedThreadDropsItemsFromTasksRunningTerminalsAndMe() throws Exception {
+    var ch = createChannel(ada, "c-leave", "leave");
+    fixture.send("POST", "/v1/channels/" + ch + "/members", ada.token(), Map.of("id", bob.id()));
+
+    var secret = createThread(ada, ch, "t-sec", "Restricted work", "restricted");
+    fixture.send(
+        "POST", "/v1/threads/" + secret + "/participants", ada.token(), Map.of("id", bob.id()));
+    putTask(ada, secret, Map.of("stage", "ready", "accountable", bob.id()));
+    seedOpenTurn(secret, 1, "claude-code", "sess-sec-drop", 100);
+
+    var bobsOwn = createThread(bob, ch, "t-bob-own", "Bobs box", "channel");
+    putTask(bob, bobsOwn, Map.of("stage", "ready", "accountable", bob.id()));
+    seedComputer(bobsOwn, "app", "ws-bob-drop", "running", 200);
+
+    assertEquals(
+        2, cardThreadIds(body(fixture.send("GET", "/v1/tasks", bob.token(), null))).size());
+    assertEquals(2, body(fixture.send("GET", "/v1/me", bob.token(), null)).get("tasks_open"));
+    assertEquals(2, threadIds(body(fixture.send("GET", "/v1/running", bob.token(), null))).size());
+    assertEquals(2, body(fixture.send("GET", "/v1/me", bob.token(), null)).get("running"));
+    assertEquals(
+        1,
+        ((List<?>) body(fixture.send("GET", "/v1/terminals", bob.token(), null)).get("terminals"))
+            .size());
+
+    assertEquals(
+        200,
+        fixture
+            .send(
+                "DELETE", "/v1/threads/" + secret + "/participants/" + bob.id(), ada.token(), null)
+            .statusCode());
+    assertEquals(
+        List.of(bobsOwn), cardThreadIds(body(fixture.send("GET", "/v1/tasks", bob.token(), null))));
+    assertEquals(1, body(fixture.send("GET", "/v1/me", bob.token(), null)).get("tasks_open"));
+    assertEquals(
+        List.of(bobsOwn), threadIds(body(fixture.send("GET", "/v1/running", bob.token(), null))));
+    assertEquals(1, body(fixture.send("GET", "/v1/me", bob.token(), null)).get("running"));
+
+    assertEquals(
+        204,
+        fixture
+            .send("DELETE", "/v1/channels/" + ch + "/members/" + bob.id(), bob.token(), null)
+            .statusCode());
+    assertEquals(
+        List.of(), cardThreadIds(body(fixture.send("GET", "/v1/tasks", bob.token(), null))));
+    assertEquals(0, body(fixture.send("GET", "/v1/me", bob.token(), null)).get("tasks_open"));
+    assertEquals(List.of(), threadIds(body(fixture.send("GET", "/v1/running", bob.token(), null))));
+    assertEquals(0, body(fixture.send("GET", "/v1/me", bob.token(), null)).get("running"));
+    assertEquals(
+        List.of(), body(fixture.send("GET", "/v1/terminals", bob.token(), null)).get("terminals"));
+  }
+
+  private String createChannel(MessagingServerFixture.Caller caller, String clientId, String name)
+      throws Exception {
+    return body(fixture.send(
+            "POST", "/v1/channels", caller.token(), Map.of("client_id", clientId, "name", name)))
+        .get("id")
+        .toString();
+  }
+
+  private String createThread(
+      MessagingServerFixture.Caller caller,
+      String channelId,
+      String clientId,
+      String title,
+      String visibility)
+      throws Exception {
+    return body(fixture.send(
+            "POST",
+            "/v1/channels/" + channelId + "/threads",
+            caller.token(),
+            Map.of(
+                "client_id", clientId, "title", title, "text", "hello", "visibility", visibility)))
+        .get("id")
+        .toString();
+  }
+
+  private void putTask(
+      MessagingServerFixture.Caller caller, String threadId, Map<String, Object> change)
+      throws Exception {
+    var res = fixture.send("PUT", "/v1/threads/" + threadId + "/task", caller.token(), change);
+    assertTrue(res.statusCode() == 200 || res.statusCode() == 201, res.body());
+  }
+
+  private void claimTask(MessagingServerFixture.Caller caller, String threadId, String clientId)
+      throws Exception {
+    var res =
+        fixture.send(
+            "POST",
+            "/v1/threads/" + threadId + "/task:claim",
+            caller.token(),
+            Map.of("client_id", clientId));
+    assertEquals(201, res.statusCode(), res.body());
+  }
+
+  private void seedComputer(
+      String threadId, String project, String workspace, String state, long since) {
+    fixture
+        .db()
+        .execute(
+            "INSERT INTO thread_computers (thread_id, project, workspace, state, shared, since)"
+                + " VALUES (?1, ?2, ?3, ?4, 0, ?5)",
+            threadId,
+            project,
+            workspace,
+            state,
+            since);
+  }
+
+  private void seedOpenTurn(String threadId, long turn, String agent, String session, long since) {
+    fixture
+        .db()
+        .execute(
+            "INSERT INTO thread_turns"
+                + " (thread_id, turn, agent, session, handed_from, handed_to, since)"
+                + " VALUES (?1, ?2, ?3, ?4, 0, 1, ?5)",
+            threadId,
+            turn,
+            agent,
+            session,
+            since);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static List<String> cardThreadIds(Map<String, Object> response) {
+    var cards = (List<Map<String, Object>>) response.get("cards");
+    return cards.stream()
+        .map(card -> ((Map<String, Object>) card.get("thread")).get("id").toString())
+        .toList();
+  }
+
+  @SuppressWarnings("unchecked")
+  private static List<String> threadIds(Map<String, Object> response) {
+    var threads = (List<Map<String, Object>>) response.get("threads");
+    return threads.stream().map(thread -> thread.get("id").toString()).toList();
+  }
+
+  private static Map<String, Object> body(HttpResponse<String> response) {
+    return YamlUtil.parseMap(response.body());
+  }
+}

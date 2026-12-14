@@ -127,7 +127,7 @@ class MentionsTest {
 
     assertMentionRefused(
         Why.UNKNOWN,
-        "Mention 'bad/id' is unknown.",
+        "That person or agent is not available here.",
         () ->
             threadMessages.postMessage(
                 ada,
@@ -140,7 +140,7 @@ class MentionsTest {
     for (var malformed : List.of("a".repeat(65), bob + "," + carol, bob + "\0", "", " " + bob)) {
       assertMentionRefused(
           Why.UNKNOWN,
-          "Mention '" + malformed + "' is unknown.",
+          "That person or agent is not available here.",
           () ->
               threadMessages.postMessage(
                   ada,
@@ -174,7 +174,7 @@ class MentionsTest {
 
     assertMentionRefused(
         Why.UNKNOWN,
-        "Mention '" + disabled + "' is unknown.",
+        "That person or agent is not available here.",
         () ->
             threadMessages.postMessage(
                 ada,
@@ -198,7 +198,7 @@ class MentionsTest {
 
     assertMentionRefused(
         Why.UNKNOWN,
-        "Mention 'fde_nobody' is unknown.",
+        "That person or agent is not available here.",
         () ->
             threadMessages.postMessage(
                 ada,

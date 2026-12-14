@@ -21,7 +21,7 @@
             "message": "unknown"
           }
         ],
-        "message": "Mention 'fde_unknown' is unknown."
+        "message": "That person or agent is not available here."
       },
       "schema_version": 1
     },

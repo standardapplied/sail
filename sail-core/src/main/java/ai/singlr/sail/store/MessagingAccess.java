@@ -192,6 +192,56 @@ public final class MessagingAccess {
   }
 
   /**
+   * The disjoint set of thread ids active for {@code person} — either their own computer starting
+   * or running, or any thread with an open agent turn (not already emitted by the first branch).
+   * Drives from {@code idx_thread_computers_up} and {@code idx_thread_turns_open} with no scans or
+   * temp B-trees.
+   */
+  static String runningActive(String person) {
+    return """
+        (SELECT h0.thread_id
+         FROM thread_computers h0
+         CROSS JOIN threads t0 ON t0.id = h0.thread_id
+         WHERE h0.state IN ('starting', 'running') AND t0.owner_id = %1$s
+         UNION ALL
+         SELECT u0.thread_id
+         FROM thread_turns u0
+         CROSS JOIN threads t0 ON t0.id = u0.thread_id
+         LEFT JOIN thread_computers h0 ON h0.thread_id = u0.thread_id
+         WHERE u0.ended_at IS NULL AND u0.thread_id > ''
+           AND (t0.owner_id <> %1$s OR h0.state IS NULL
+                OR h0.state NOT IN ('starting', 'running')))"""
+        .formatted(person);
+  }
+
+  /**
+   * The running threads seen by {@code ?2}: caller's own starting/running computers plus visible
+   * threads with an open agent turn, mapped through {@link ThreadStore#mapThread}.
+   */
+  static String runningSeen() {
+    return threadsQuery(
+        "FROM "
+            + runningActive("?2")
+            + " active"
+            + """
+             CROSS JOIN threads t ON t.id = active.thread_id
+            JOIN channel_members m
+              ON m.channel_id = t.channel_id AND m.member_id = ?2 AND m.left_at IS NULL
+            LEFT JOIN thread_turns u
+              ON u.thread_id = t.id AND u.ended_at IS NULL
+            LEFT JOIN thread_tasks k
+              ON k.thread_id = t.id
+            LEFT JOIN thread_computers h
+              ON h.thread_id = t.id
+            """
+            + TemplateCurrent.OF_A_COMPUTER,
+        "",
+        "",
+        "1 = 1",
+        "");
+  }
+
+  /**
    * The tasks the person {@code ?2} names sees on a channel's board, driving from {@code
    * thread_tasks} through {@code idx_thread_tasks_board} and carrying the same columns as {@link
    * #threadsSeen} plus column 38 ({@code task_blocked_by}) and column 39 ({@code

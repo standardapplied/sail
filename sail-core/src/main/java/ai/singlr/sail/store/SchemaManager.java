@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1023;
+  public static final int CURRENT_VERSION = 1024;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1106,7 +1106,26 @@ public final class SchemaManager {
                   "DROP TABLE IF EXISTS main_limits",
                   "DROP TABLE IF EXISTS fde_pairings",
                   "DROP TABLE IF EXISTS box_credential",
-                  "DELETE FROM chat_sessions WHERE thread_id IS NULL")));
+                  "DELETE FROM chat_sessions WHERE thread_id IS NULL")),
+          new Migration(
+              1024,
+              List.of(
+                  "ALTER TABLE catalog ADD COLUMN name TEXT",
+                  "ALTER TABLE thread_computers ADD COLUMN ended_verb TEXT"
+                      + " CHECK (ended_verb IS NULL OR ended_verb IN ('stop', 'delete'))",
+                  "ALTER TABLE thread_computers ADD COLUMN ended_reason TEXT",
+                  "CREATE INDEX idx_thread_tasks_global_board"
+                      + " ON thread_tasks(board_order, stage_at, thread_id)"
+                      + " WHERE board_order IS NOT NULL",
+                  "CREATE INDEX idx_thread_tasks_open_accountable"
+                      + " ON thread_tasks(accountable, thread_id)"
+                      + " WHERE board_order > 0",
+                  "CREATE INDEX idx_thread_tasks_open_claimant"
+                      + " ON thread_tasks(claimant, thread_id)"
+                      + " WHERE claimant IS NOT NULL AND board_order > 0",
+                  "CREATE INDEX idx_thread_computers_up"
+                      + " ON thread_computers(state, thread_id)"
+                      + " WHERE state IN ('starting', 'running')")));
 
   private final Sqlite db;
 

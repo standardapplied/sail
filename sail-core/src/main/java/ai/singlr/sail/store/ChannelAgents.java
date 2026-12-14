@@ -6,6 +6,7 @@
 package ai.singlr.sail.store;
 
 import ai.singlr.sail.harness.Harness;
+import ai.singlr.sail.harness.HarnessChat;
 import ai.singlr.sail.harness.Harnesses;
 import java.util.List;
 import java.util.stream.Stream;
@@ -41,6 +42,7 @@ final class ChannelAgents {
                         ChannelStore.MemberKind.AGENT,
                         agent,
                         Harnesses.displayName(agent),
+                        agent,
                         false));
     return Stream.concat(people.stream(), agents).toList();
   }
@@ -86,17 +88,22 @@ final class ChannelAgents {
     return raw;
   }
 
+  /** Whether {@code agent}'s harness asks a person before an action it was not pre-approved for. */
+  static boolean asksFirst(String agent) {
+    return Harnesses.all().stream()
+        .filter(harness -> harness.yamlName().equals(agent))
+        .findFirst()
+        .flatMap(Harness::chat)
+        .map(HarnessChat::asks)
+        .orElse(true);
+  }
+
   /**
    * Whether {@code agent}'s harness never asks a person before a call it was not allowed, so only
    * the thread's owner may direct it.
    */
   static boolean ownerDirectsAlone(String agent) {
-    return Harnesses.all().stream()
-        .filter(harness -> harness.yamlName().equals(agent))
-        .findFirst()
-        .flatMap(Harness::chat)
-        .map(chat -> !chat.asks())
-        .orElse(false);
+    return !asksFirst(agent);
   }
 
   private static boolean hasOwnEnvironment(Sqlite db, String channelId) {

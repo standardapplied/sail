@@ -123,6 +123,29 @@ public final class TerminalTickets {
   }
 
   /**
+   * Every session the terminal host lists for the holder of {@code credential}, translating host
+   * errors and refusals identically to {@link #sessions}.
+   */
+  List<PtyMessage.SessionInfo> allSessions(String credential) {
+    PtyMessage answer;
+    try {
+      answer = host.sessions(credential);
+    } catch (IOException unreachable) {
+      throw ApiException.of(ErrorCode.TERMINAL_UNAVAILABLE, unreachable);
+    }
+    return switch (answer) {
+      case PtyMessage.Sessions(var sessions, var next) -> sessions;
+      case PtyMessage.TicketRefused(var kind, var reason, var remedy) ->
+          throw new ApiException(code(kind), reason, remedy);
+      case PtyMessage.Err(var reason, var remedy, _) ->
+          throw new ApiException(ErrorCode.TERMINAL_UNAVAILABLE, reason, remedy);
+      default ->
+          throw new ApiException(
+              ErrorCode.TERMINAL_UNAVAILABLE, "The terminal host listed no sessions.");
+    };
+  }
+
+  /**
    * The sessions in {@code workspace} of {@code project} ({@code main} for the project's own
    * container) the holder of {@code credential} may attach to, live or ended within the host's
    * keeping, newest first, no ended one made before {@code since}, the workspace's own start (a
@@ -135,23 +158,7 @@ public final class TerminalTickets {
     NameValidator.requireValidProjectName(project);
     PtyMessage.requireValidPlace(workspace);
     var place = workspace.equals("main") ? "" : workspace;
-    PtyMessage answer;
-    try {
-      answer = host.sessions(credential);
-    } catch (IOException unreachable) {
-      throw ApiException.of(ErrorCode.TERMINAL_UNAVAILABLE, unreachable);
-    }
-    var listed =
-        switch (answer) {
-          case PtyMessage.Sessions(var sessions, var next) -> sessions;
-          case PtyMessage.TicketRefused(var kind, var reason, var remedy) ->
-              throw new ApiException(code(kind), reason, remedy);
-          case PtyMessage.Err(var reason, var remedy, _) ->
-              throw new ApiException(ErrorCode.TERMINAL_UNAVAILABLE, reason, remedy);
-          default ->
-              throw new ApiException(
-                  ErrorCode.TERMINAL_UNAVAILABLE, "The terminal host listed no sessions.");
-        };
+    var listed = allSessions(credential);
     return new WorkspaceSessionsResponse(
         listed.stream()
             .filter(info -> info.project().equals(project) && info.workspace().equals(place))

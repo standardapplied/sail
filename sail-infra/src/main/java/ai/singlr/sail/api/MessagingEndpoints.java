@@ -77,6 +77,15 @@ final class MessagingEndpoints {
     return MessagingViews.me(channels.me(personId));
   }
 
+  ApiResponse updateServer(String personId, HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    var renamed = channels.renameServer(MessagingRequest.updateServer(JsonBody.readMap(exchange)));
+    return MessagingViews.positioned(
+        MessagingObjects.serverObject(channels.serverId(), renamed.value().orElse(null)),
+        renamed.seq());
+  }
+
   ApiResponse createChannel(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
     var body = MessagingRequest.createChannel(JsonBody.readMap(exchange));

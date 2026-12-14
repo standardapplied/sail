@@ -7,12 +7,18 @@ public struct Me: Codable, Equatable, Sendable {
     public let server: Server
     public let channels: [Channel]
     public let inboxOpen: Int
+    public let tasksOpen: Int?
+    public let running: Int?
 
-    public init(person: Person, server: Server, channels: [Channel], inboxOpen: Int) {
+    public init(
+        person: Person, server: Server, channels: [Channel], inboxOpen: Int, tasksOpen: Int? = nil, running: Int? = nil
+    ) {
         self.person = person
         self.server = server
         self.channels = channels
         self.inboxOpen = inboxOpen
+        self.tasksOpen = tasksOpen
+        self.running = running
     }
 
     public struct Person: Codable, Equatable, Sendable {
@@ -29,15 +35,18 @@ public struct Me: Codable, Equatable, Sendable {
     /// copy is of another server.
     public struct Server: Codable, Equatable, Sendable {
         public let id: String
+        public let name: String?
 
-        public init(id: String) {
+        public init(id: String, name: String? = nil) {
             self.id = id
+            self.name = name
         }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case person, server, channels
+        case person, server, channels, running
         case inboxOpen = "inbox_open"
+        case tasksOpen = "tasks_open"
     }
 }
 
@@ -47,14 +56,18 @@ public struct Channel: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public let name: String
     public let agentsPaused: Bool
+    public let defaultAgent: String?
     public let unread: Bool?
     /// The cursor the caller's own read mark of the channel stands at, in what is told to them alone and absent from what goes to everyone.
     public let readUpTo: Int?
 
-    public init(id: String, name: String, agentsPaused: Bool, unread: Bool?, readUpTo: Int? = nil) {
+    public init(
+        id: String, name: String, agentsPaused: Bool, defaultAgent: String? = nil, unread: Bool?, readUpTo: Int? = nil
+    ) {
         self.id = id
         self.name = name
         self.agentsPaused = agentsPaused
+        self.defaultAgent = defaultAgent
         self.unread = unread
         self.readUpTo = readUpTo
     }
@@ -62,6 +75,7 @@ public struct Channel: Codable, Equatable, Sendable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, name, unread
         case agentsPaused = "agents_paused"
+        case defaultAgent = "default_agent"
         case readUpTo = "read_up_to"
     }
 }
@@ -102,22 +116,26 @@ public struct Member: Codable, Equatable, Sendable {
     public let kind: Open<Kind>
     public let id: String
     public let name: String
+    public let handle: String?
     public let left: Bool
     /// The person an agent acts for.
     public let forPerson: String?
     public let harness: Open<Harness>?
+    public let asksFirst: Bool?
 
     public init(
-        channelID: String, kind: Open<Kind>, id: String, name: String, left: Bool, forPerson: String? = nil,
-        harness: Open<Harness>? = nil
+        channelID: String, kind: Open<Kind>, id: String, name: String, handle: String? = nil, left: Bool,
+        forPerson: String? = nil, harness: Open<Harness>? = nil, asksFirst: Bool? = nil
     ) {
         self.channelID = channelID
         self.kind = kind
         self.id = id
         self.name = name
+        self.handle = handle
         self.left = left
         self.forPerson = forPerson
         self.harness = harness
+        self.asksFirst = asksFirst
     }
 
     public enum Kind: String, CaseIterable, Sendable {
@@ -130,9 +148,10 @@ public struct Member: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, id, name, left, harness
+        case kind, id, name, handle, left, harness
         case channelID = "channel_id"
         case forPerson = "for_person"
+        case asksFirst = "asks_first"
     }
 }
 

@@ -673,10 +673,12 @@ class ComputerStoreTest {
     var events = ChannelStoreTest.eventCount(db);
     var activity = threads.thread(ada, thread).value().activity();
 
-    computers.told(thread);
-    computers.told(bare);
+    computers.told(thread, new ComputerEnd(ComputerEnd.Verb.STOP, "incus stop failed"));
+    computers.told(bare, new ComputerEnd(ComputerEnd.Verb.DELETE, "nothing there"));
 
     assertEquals(events + 1, ChannelStoreTest.eventCount(db));
+    var owned = computers.owned(ada, thread, "not owner").value();
+    assertEquals(new ComputerEnd(ComputerEnd.Verb.STOP, "incus stop failed"), owned.ended());
     var event = ChannelStoreTest.readEvents(db).getLast();
     assertEquals(
         List.of("computer.changed", thread), List.of(event.get("type"), event.get("thread_id")));
@@ -690,8 +692,15 @@ class ComputerStoreTest {
             "v1",
             "since",
             DateTimeUtils.format(AT)),
-        YamlUtil.parseMap((String) event.get("payload")).get("object"));
+        YamlUtil.parseMap((String) event.get("payload")).get("object"),
+        "shared computer.changed never carries ended");
     assertEquals(activity, threads.thread(ada, thread).value().activity());
+
+    computers.moved(thread, ComputerStore.State.RUNNING, ComputerStore.State.STOPPED);
+    assertEquals(
+        null,
+        computers.owned(ada, thread, "not owner").value().ended(),
+        "next state change clears ended");
   }
 
   /**

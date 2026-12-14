@@ -18,6 +18,15 @@ public final class MessagingObjects {
 
   private MessagingObjects() {}
 
+  public static Map<String, Object> serverObject(String serverId, String serverName) {
+    var server = new LinkedHashMap<String, Object>();
+    server.put("id", serverId);
+    if (serverName != null) {
+      server.put("name", serverName);
+    }
+    return server;
+  }
+
   public static Map<String, Object> channelObject(ChannelStore.Channel channel) {
     var map = sharedChannelObject(channel);
     map.put("unread", channel.unread());
@@ -55,8 +64,12 @@ public final class MessagingObjects {
     map.put("kind", member.kind().wire());
     map.put("id", member.id());
     map.put("name", member.name());
+    if (member.handle() != null) {
+      map.put("handle", member.handle());
+    }
     if (member.kind() == ChannelStore.MemberKind.AGENT) {
       map.put("harness", member.id());
+      map.put("asks_first", ChannelAgents.asksFirst(member.id()));
     }
     map.put("left", member.left());
     return map;
@@ -82,6 +95,7 @@ public final class MessagingObjects {
     map.put("visibility", thread.visibility().wire());
     map.put("owner", thread.ownerId());
     map.put("participants", thread.participants());
+    map.put("direct", thread.direct().wire());
     if (thread.agent() != null) {
       map.put("agent", agentObject(thread.agent(), thread.ownerId(), thread.direct()));
     }
@@ -151,16 +165,20 @@ public final class MessagingObjects {
   }
 
   /**
-   * A thread's computer as its owner is told it: which workspace of which project it is, and, while
-   * it is failed, why ({@code reason}, null otherwise).
+   * A thread's computer as its owner is told it: which workspace of which project it is, while it
+   * is failed why ({@code reason}, null otherwise), and when its last stop or delete left it
+   * unchanged why ({@code ended}, null otherwise).
    */
   public static Map<String, Object> ownComputerObject(
-      ThreadStore.Computer computer, String reason) {
+      ThreadStore.Computer computer, String reason, ComputerEnd ended) {
     var map = computerObject(computer);
     map.put("project", computer.project());
     map.put("workspace", computer.workspace());
     if (reason != null) {
       map.put("reason", reason);
+    }
+    if (ended != null) {
+      map.put("ended", Map.of("verb", ended.verb().wire(), "reason", ended.reason()));
     }
     return map;
   }
