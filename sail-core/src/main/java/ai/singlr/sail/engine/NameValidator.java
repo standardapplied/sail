@@ -50,6 +50,9 @@ public final class NameValidator {
 
   private static final String TEMPLATE_SUFFIX = "--tmpl";
 
+  /** Reserved project name for Sail's pre-warmed default company template. */
+  public static final String DEFAULT_TEMPLATE_PROJECT = "sail-default";
+
   private NameValidator() {}
 
   /** Returns whether the given name is a valid project name. */
@@ -70,8 +73,19 @@ public final class NameValidator {
   }
 
   /**
+   * Whether {@code name} may be used for a new user project: valid project name, not ending {@code
+   * --tmpl}, and not reserved for Sail's default company template.
+   */
+  public static boolean isNewProjectName(String name) {
+    return isValidProjectName(name)
+        && !name.endsWith(TEMPLATE_SUFFIX)
+        && !DEFAULT_TEMPLATE_PROJECT.equals(name);
+  }
+
+  /**
    * {@code name}, refused when no new project may take it: one that breaks the project-name rule,
-   * or one ending {@code --tmpl}, which names a project's template instance.
+   * one ending {@code --tmpl} (which names a project's template instance), or the reserved default
+   * company template name.
    */
   public static String requireNewProjectName(String name) {
     requireValidProjectName(name);
@@ -82,6 +96,14 @@ public final class NameValidator {
               + "'. A name ending '"
               + TEMPLATE_SUFFIX
               + "' is kept for a project's template; give the project another name.");
+    }
+    if (DEFAULT_TEMPLATE_PROJECT.equals(name)) {
+      throw new IllegalArgumentException(
+          "Invalid project name: '"
+              + name
+              + "'. '"
+              + DEFAULT_TEMPLATE_PROJECT
+              + "' is reserved for Sail's default company template; give the project another name.");
     }
     return name;
   }

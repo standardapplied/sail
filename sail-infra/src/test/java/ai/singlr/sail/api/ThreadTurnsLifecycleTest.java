@@ -267,7 +267,7 @@ class ThreadTurnsLifecycleTest {
     bench.executor.quiesce();
     var first = bench.chat.says(INIT, ENDS);
     bench.executor.quiesce();
-    var old = bench.chat.store.openForThread(thread.id()).orElseThrow().id();
+    var old = ThreadChatSessions.openOf(bench, thread.id()).id();
     bench.chat.db.execute("UPDATE chat_sessions SET harness = 'codex' WHERE id = ?", old);
 
     bench.post(
@@ -281,7 +281,7 @@ class ThreadTurnsLifecycleTest {
 
     over(first);
     assertTrue(bench.chat.store.find(old).orElseThrow().ended());
-    var current = bench.chat.store.openForThread(thread.id()).orElseThrow();
+    var current = ThreadChatSessions.openOf(bench, thread.id());
     assertEquals("claude-code", current.harness());
     assertEquals(2, bench.chat.processes.starts.size());
     assertEquals(
@@ -304,7 +304,7 @@ class ThreadTurnsLifecycleTest {
             "First",
             List.of("claude-code"));
     bench.executor.quiesce();
-    var firstSession = bench.chat.store.openForThread(thread.id()).orElseThrow().id();
+    var firstSession = ThreadChatSessions.openOf(bench, thread.id()).id();
     var firstFake = bench.chat.says(INIT, TEXT_STARTS, TEXT);
 
     bench.stores.agents().removeAgent(bench.samId, thread.id(), "claude-code");
@@ -336,7 +336,7 @@ class ThreadTurnsLifecycleTest {
     bench.executor.quiesce();
 
     assertEquals(2, bench.chat.processes.starts.size());
-    var secondSession = bench.chat.store.openForThread(thread.id()).orElseThrow().id();
+    var secondSession = ThreadChatSessions.openOf(bench, thread.id()).id();
     assertNotEquals(firstSession, secondSession, "re-adding starts a NEW conversation");
     assertEquals(
         List.of(LiveStream.userMessage("@sam (Sam): After re-add")),
@@ -546,7 +546,7 @@ class ThreadTurnsLifecycleTest {
             List.of("claude-code"),
             "try");
     bench.executor.quiesce();
-    var old = bench.chat.store.openForThread(thread.id()).orElseThrow();
+    var old = ThreadChatSessions.openOf(bench, thread.id());
     bench.chat.says(INIT, ENDS).settle();
     bench.executor.quiesce();
     var other = ChatBench.workspace("other", "sam", bench.samId);
@@ -578,7 +578,7 @@ class ThreadTurnsLifecycleTest {
 
     assertEquals("try", old.workspace());
     assertTrue(bench.chat.store.find(old.id()).orElseThrow().ended());
-    var current = bench.chat.store.openForThread(thread.id()).orElseThrow();
+    var current = ThreadChatSessions.openOf(bench, thread.id());
     assertEquals(ThreadBench.computerOf(thread.id()), current.workspace());
     assertEquals(2, bench.chat.processes.starts.size());
   }
@@ -659,7 +659,7 @@ class ThreadTurnsLifecycleTest {
   @Test
   void aSharedWorkspaceThatCannotBeLookedUpLeavesTheOpenConversationAloneAndSaysSo() {
     var thread = idleSharedConversation("th-find-fails");
-    var open = bench.chat.store.openForThread(thread.id()).orElseThrow();
+    var open = ThreadChatSessions.openOf(bench, thread.id());
     assertEquals("try", open.workspace());
     var written = bench.chat.processes.latest().written.size();
 
@@ -679,13 +679,13 @@ class ThreadTurnsLifecycleTest {
   @Test
   void aConversationOfAnotherProjectIsEndedAndStartedAgain() {
     var thread = idleConversation("th-project");
-    var old = bench.chat.store.openForThread(thread.id()).orElseThrow();
+    var old = ThreadChatSessions.openOf(bench, thread.id());
     bench.chat.db.execute("UPDATE chat_sessions SET project = ? WHERE id = ?", "beta", old.id());
 
     postsAfter(thread, (owner, project, workspace, threadId) -> true);
 
     assertTrue(bench.chat.store.find(old.id()).orElseThrow().ended());
-    var current = bench.chat.store.openForThread(thread.id()).orElseThrow();
+    var current = ThreadChatSessions.openOf(bench, thread.id());
     assertNotEquals(old.id(), current.id());
     assertEquals("acme", current.project());
     assertEquals(ThreadBench.computerOf(thread.id()), current.workspace());
@@ -699,7 +699,7 @@ class ThreadTurnsLifecycleTest {
   @Test
   void aSharedWorkspaceGoneEndsTheConversationAndTheThreadGetsItsOwn() {
     var thread = idleSharedConversation("th-none");
-    var old = bench.chat.store.openForThread(thread.id()).orElseThrow();
+    var old = ThreadChatSessions.openOf(bench, thread.id());
 
     postsAfter(thread, (owner, project, workspace, threadId) -> false);
 
@@ -724,7 +724,7 @@ class ThreadTurnsLifecycleTest {
     bench.executor.quiesce();
 
     assertTrue(bench.chat.store.find(old.id()).orElseThrow().ended());
-    var current = bench.chat.store.openForThread(thread.id()).orElseThrow();
+    var current = ThreadChatSessions.openOf(bench, thread.id());
     assertEquals(ThreadBench.computerOf(thread.id()), current.workspace());
     var computer = bench.stores.threads().thread(bench.samId, thread.id()).value().computer();
     assertFalse(computer.shared());
@@ -1011,7 +1011,7 @@ class ThreadTurnsLifecycleTest {
             "First",
             List.of("claude-code"));
     bench.executor.quiesce();
-    var oldSession = bench.chat.store.openForThread(thread.id()).orElseThrow().id();
+    var oldSession = ThreadChatSessions.openOf(bench, thread.id()).id();
     var oldFake = bench.chat.says(INIT, TEXT_STARTS, TEXT);
 
     bench.chat.host.forgetWorkspace("acme", ThreadBench.computerOf(thread.id()));
@@ -1030,7 +1030,7 @@ class ThreadTurnsLifecycleTest {
         ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
         List.of());
     bench.executor.quiesce();
-    var newSession = bench.chat.store.openForThread(thread.id()).orElseThrow().id();
+    var newSession = ThreadChatSessions.openOf(bench, thread.id()).id();
     assertNotEquals(oldSession, newSession);
     assertEquals(
         List.of(LiveStream.userMessage("@sam (Sam): Fresh start")),

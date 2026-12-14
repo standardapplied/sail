@@ -525,7 +525,8 @@ class ComputerStartsTest {
             noTom,
             ComputerRules.RUNNING_CAP,
             bench.executor,
-            woken::add);
+            woken::add,
+            () -> false);
 
     restarted.recover();
     bench.executor.quiesce();
@@ -718,7 +719,7 @@ class ComputerStartsTest {
     bench.executor.quiesce();
     bench.chat.says(INIT, ENDS).settle();
     bench.executor.quiesce();
-    var old = bench.chat.store.openForThread(shared.id()).orElseThrow();
+    var old = ThreadChatSessions.openOf(bench, shared.id());
     var other = ChatBench.workspace("other", "sam", bench.samId);
     bench.chat.incus.onOk("incus list ^acme-other$", "[" + other + "]");
     bench.chat.incus.onOk(
@@ -738,7 +739,7 @@ class ComputerStartsTest {
     bench.executor.quiesce();
 
     assertTrue(bench.chat.store.find(old.id()).orElseThrow().ended());
-    assertEquals("other", bench.chat.store.openForThread(shared.id()).orElseThrow().workspace());
+    assertEquals("other", ThreadChatSessions.openOf(bench, shared.id()).workspace());
   }
 
   /**
@@ -753,7 +754,7 @@ class ComputerStartsTest {
     bench.executor.quiesce();
     bench.chat.says(INIT, ENDS).settle();
     bench.executor.quiesce();
-    var conversation = bench.chat.store.openForThread(thread.id()).orElseThrow();
+    var conversation = ThreadChatSessions.openOf(bench, thread.id());
     bench
         .stores
         .computers()
@@ -771,7 +772,7 @@ class ComputerStartsTest {
     bench.executor.quiesce();
 
     assertFalse(bench.chat.store.find(conversation.id()).orElseThrow().ended());
-    assertEquals(conversation.id(), bench.chat.store.openForThread(thread.id()).orElseThrow().id());
+    assertEquals(conversation.id(), ThreadChatSessions.openOf(bench, thread.id()).id());
     assertEquals(2, bench.computers.broughtUp.size(), "started again");
     var written = bench.chat.processes.latest().written;
     assertEquals(
@@ -945,7 +946,8 @@ class ComputerStartsTest {
         people,
         ComputerRules.RUNNING_CAP,
         bench.executor,
-        bench.turns::wake);
+        bench.turns::wake,
+        () -> false);
   }
 
   private String plainThread(String owner, String clientId) {

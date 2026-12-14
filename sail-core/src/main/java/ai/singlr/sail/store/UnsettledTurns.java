@@ -25,7 +25,10 @@ public final class UnsettledTurns {
       "SELECT u.session, u.thread_id FROM thread_turns u"
           + " JOIN threads t ON t.id = u.thread_id"
           + " WHERE u.ended_at IS NULL"
-          + " AND (t.agent IS NULL OR t.agent != u.agent OR NOT "
+          + " AND (NOT EXISTS ("
+          + "     SELECT 1 FROM thread_agents ta"
+          + "     WHERE ta.thread_id = t.id AND ta.agent = u.agent)"
+          + " OR NOT "
           + MessagingAccess.OWNER_ACTS
           + ")";
 
@@ -33,7 +36,10 @@ public final class UnsettledTurns {
       "SELECT s.id, s.thread_id FROM chat_sessions s"
           + " LEFT JOIN threads t ON t.id = s.thread_id"
           + " WHERE s.thread_id IS NOT NULL AND s.ended_at IS NULL"
-          + " AND (t.id IS NULL OR t.agent IS NULL OR t.agent != s.harness OR NOT "
+          + " AND (t.id IS NULL OR NOT EXISTS ("
+          + "     SELECT 1 FROM thread_agents ta"
+          + "     WHERE ta.thread_id = t.id AND ta.agent = s.harness)"
+          + " OR NOT "
           + MessagingAccess.OWNER_ACTS
           + ")";
 
@@ -57,16 +63,19 @@ public final class UnsettledTurns {
       SELECT t.id
       FROM threads t
       WHERE t.agent IS NOT NULL
-        AND t.last_seq > t.agent_handed
         AND NOT EXISTS (
-            SELECT 1 FROM thread_turns u
-            WHERE u.thread_id = t.id AND u.ended_at IS NULL)
+              SELECT 1 FROM thread_turns u
+              WHERE u.thread_id = t.id AND u.ended_at IS NULL)
         AND EXISTS (
-            SELECT 1 FROM messages m
-            WHERE m.thread_id = t.id
-              AND m.seq > t.agent_handed
-              AND m.kind = 'text'
-              AND m.turn IS NULL)""";
+              SELECT 1 FROM thread_agents ta
+              WHERE ta.thread_id = t.id
+                AND t.last_seq > ta.handed
+                AND EXISTS (
+                    SELECT 1 FROM messages m
+                    WHERE m.thread_id = t.id
+                      AND m.seq > ta.handed
+                      AND m.kind = 'text'
+                      AND m.turn IS NULL))""";
 
   private final Sqlite db;
 

@@ -58,13 +58,14 @@ public final class EnvironmentObjects {
       ProjectDefinition definition,
       EnvironmentStore.Facts facts,
       Optional<TemplateEdits.Edit> edit,
+      Optional<DefaultCompanyTemplate.Fallback> fallback,
       Function<Set<String>, Map<String, String>> ids) {
     var map = new LinkedHashMap<String, Object>();
     map.put("channel_id", channelId);
     map.put("set_up", definition != null);
     map.put("repositories", repositories(definition));
     if (definition == null) {
-      map.put("agents_found", List.of());
+      DefaultCompanyTemplate.applyFallback(map, fallback, facts);
       map.put("tag", tagOf(null));
       return map;
     }

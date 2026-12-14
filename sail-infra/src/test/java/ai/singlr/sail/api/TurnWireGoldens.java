@@ -138,7 +138,7 @@ final class TurnWireGoldens {
             tom,
             null);
 
-        var session = bench.chat.store.openForThread(threadId).orElseThrow().id();
+        var session = ThreadChatSessions.openOf(bench, threadId).id();
         bench.chat.says(INIT, TEXT_STARTS, TEXT, CALLS, RETURNS);
         bench.turns.tap().ending(session);
 

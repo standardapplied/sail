@@ -14,6 +14,7 @@ import ai.singlr.sail.engine.TemplateEdit;
 import ai.singlr.sail.engine.TemplateRecord;
 import ai.singlr.sail.engine.WorkspaceTemplate;
 import ai.singlr.sail.store.EnvironmentStore;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -32,6 +33,9 @@ import java.util.stream.Stream;
  * Incus does not answer, or that has none, keeps its templates as unavailable.
  */
 final class EnvironmentTemplates {
+
+  /** How often every channel's Environment is read again for what changed out of band. */
+  static final Duration EVERY = Duration.ofSeconds(30);
 
   /** Reads projects' templates from this box's Incus, listed once, and their builds' records. */
   @FunctionalInterface
@@ -116,6 +120,13 @@ final class EnvironmentTemplates {
   /** {@code project}'s template as last read; empty while unread or when Incus could not say. */
   Optional<TemplateBuildService.Status> status(String project) {
     return Optional.ofNullable(known.get(project)).map(Known::status);
+  }
+
+  /** The current version of {@code project}'s template as last read, or empty when none. */
+  Optional<String> currentVersion(String project) {
+    return status(project)
+        .flatMap(TemplateBuildService.Status::current)
+        .map(WorkspaceTemplate.Template::version);
   }
 
   /** Whether {@code project}'s template ran when it was last read. */

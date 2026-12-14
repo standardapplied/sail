@@ -289,13 +289,14 @@ class MessagingLimitsTest {
             StreamLog.Audience.person(channelId, null, "fde_a"),
             StreamLog.EventType.CHANNEL_ADDED,
             MessagingObjects.channelObject(
-                new ChannelStore.Channel(channelId, "app", false, false)),
+                new ChannelStore.Channel(channelId, "app", false, false, null)),
             at);
     var second =
         log.append(
             StreamLog.Audience.person(channelId, null, "fde_a"),
             StreamLog.EventType.CHANNEL_CHANGED,
-            MessagingObjects.channelObject(new ChannelStore.Channel(channelId, "app", false, true)),
+            MessagingObjects.channelObject(
+                new ChannelStore.Channel(channelId, "app", false, true, null)),
             at);
     assertEquals(1L, first);
     assertEquals(2L, second);
@@ -421,6 +422,7 @@ class MessagingLimitsTest {
             "fde_a",
             List.of("fde_a"),
             null,
+            List.of(),
             ThreadAgents.Direct.PARTICIPANTS,
             0L,
             null,
@@ -454,6 +456,7 @@ class MessagingLimitsTest {
             "fde_a",
             List.of("fde_a"),
             "codex",
+            List.of("codex"),
             ThreadAgents.Direct.PARTICIPANTS,
             2L,
             "codex",

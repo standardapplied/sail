@@ -956,6 +956,7 @@ class MessagingRouterTest {
         ada,
         null);
     positioned(asked, "DELETE", inChannel + "/members/{id}", members + "/" + bob.id(), ada, null);
+    positioned(asked, "PATCH", inChannel, channel, ada, Map.of("default_agent", "claude-code"));
 
     var noAsk =
         fixture.send(
@@ -1469,8 +1470,7 @@ class MessagingRouterTest {
                 "now",
                 "mentions",
                 List.of(admin.id()))));
-    assertMentionFieldError(
-        "too_many",
+    var twoAgents =
         fixture.send(
             "POST",
             "/v1/threads/" + threadId + "/messages",
@@ -1483,13 +1483,21 @@ class MessagingRouterTest {
                 "when",
                 "now",
                 "mentions",
-                List.of("claude-code", "codex"))));
+                List.of("claude-code", "codex")));
+    assertEquals(201, twoAgents.statusCode());
+    var removeCodex =
+        fixture.send("DELETE", "/v1/threads/" + threadId + "/agents/codex", ada.token(), null);
+    assertEquals(200, removeCodex.statusCode());
 
-    var addConflict =
+    var addSecond =
         fixture.send(
             "POST", "/v1/threads/" + threadId + "/agents", ada.token(), Map.of("id", "codex"));
-    assertEquals(409, addConflict.statusCode());
-    assertEquals("conflict", errorCode(addConflict));
+    assertEquals(200, addSecond.statusCode());
+    assertEquals(
+        200,
+        fixture
+            .send("DELETE", "/v1/threads/" + threadId + "/agents/codex", ada.token(), null)
+            .statusCode());
 
     var addNotOffered =
         fixture.send(

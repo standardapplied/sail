@@ -321,10 +321,13 @@ class ChatStoreTest {
     chats.append("person-1", "message", "{\"text\":\"personal chat\"}", AT);
     chats.append("thread-1", "message", "{\"text\":\"thread chat\"}", AT);
 
-    var found = chats.openForThread(threadId).orElseThrow();
+    var found = ChatStore.ThreadSessions.openFor(chats, threadId, "claude-code").orElseThrow();
     assertEquals("thread-1", found.id());
     assertEquals(threadId, found.thread());
-    assertEquals(Optional.empty(), chats.openForThread("00000000-0000-7000-8000-000000000099"));
+    assertEquals(
+        Optional.empty(),
+        ChatStore.ThreadSessions.openFor(
+            chats, "00000000-0000-7000-8000-000000000099", "claude-code"));
 
     assertThrows(SqliteException.class, () -> open("thread-dup", sam, "acme", "try", threadId));
 
@@ -333,9 +336,11 @@ class ChatStoreTest {
     assertEquals("personal chat", listed.getFirst().opening());
 
     chats.ended("thread-1", AT.plusSeconds(10));
-    assertEquals(Optional.empty(), chats.openForThread(threadId));
+    assertEquals(List.of(), ChatStore.ThreadSessions.openAll(chats, threadId));
     open("thread-2", sam, "acme", "try", threadId);
-    assertEquals("thread-2", chats.openForThread(threadId).orElseThrow().id());
+    assertEquals(
+        "thread-2",
+        ChatStore.ThreadSessions.openFor(chats, threadId, "claude-code").orElseThrow().id());
   }
 
   @Test

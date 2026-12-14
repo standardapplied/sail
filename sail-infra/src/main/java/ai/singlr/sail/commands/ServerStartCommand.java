@@ -6,6 +6,7 @@
 package ai.singlr.sail.commands;
 
 import ai.singlr.sail.api.CatalogNotificationsResolver;
+import ai.singlr.sail.api.DefaultTemplateWarmer;
 import ai.singlr.sail.api.Environments;
 import ai.singlr.sail.api.Event;
 import ai.singlr.sail.api.EventBus;
@@ -87,7 +88,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Help.Ansi;
@@ -274,7 +277,12 @@ public final class ServerStartCommand implements Runnable {
             passkeyService, enrollment, auth, configured ? webauthn.origins() : null);
 
     var messaging = MessagingRouter.Stores.open(db);
-    var machines = operations.threadMachines();
+    var environmentBox = operations.environmentBox();
+    var wakeThread = new AtomicReference<Consumer<String>>(id -> {});
+    var defaultWarmer =
+        DefaultTemplateWarmer.onTheBox(
+            db, messaging, projectStore, environmentBox, id -> wakeThread.get().accept(id));
+    var machines = operations.threadMachines(defaultWarmer::isWarming);
     var threadTurns =
         ThreadTurnsOnTheBox.open(
             messaging,
@@ -282,8 +290,9 @@ public final class ServerStartCommand implements Runnable {
             db,
             new BoxInstances(new ShellExecutor(false)),
             machines);
+    wakeThread.set(threadTurns::wake);
     shutdown.register(threadTurns);
-    var environments = Environments.onTheBox(messaging, operations.environmentBox());
+    var environments = Environments.onTheBox(messaging, environmentBox, threadTurns::wake);
     var server =
         new SailApiServer(
             host,
@@ -404,6 +413,8 @@ public final class ServerStartCommand implements Runnable {
       shutdown.register(operations.cleanCutTemplateBuilds());
       shutdown.register(SwitchPass.onTheBox(db, messaging, machines.people()).start());
       shutdown.register(environments.start());
+      shutdown.register(defaultWarmer);
+      defaultWarmer.start();
       var rearmed = rearmer.rearm();
       rearmer.start();
       presenceEmitter.start();

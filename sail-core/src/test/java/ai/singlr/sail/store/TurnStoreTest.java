@@ -144,6 +144,7 @@ class TurnStoreTest {
         List.of(new TurnStore.WaitingMessage(1L, ada, "ada", "Ada", "start")),
         turns.waiting(thread.id()).orElseThrow().messages());
     db.execute("UPDATE threads SET agent_handed = 1 WHERE id = ?", thread.id());
+    db.execute("UPDATE thread_agents SET handed = 1 WHERE thread_id = ?", thread.id());
     assertEquals(
         Optional.empty(), turns.waiting(thread.id()), "comments alone are nothing to hand");
   }
@@ -439,6 +440,7 @@ class TurnStoreTest {
   void claimRefusesParticipantWhenOwnerOnlyDirectionOrCodex() {
     var claude = createAgentThread("t-owner-only", "claude-code", ThreadStore.Visibility.CHANNEL);
     db.execute("UPDATE threads SET agent_handed = 1 WHERE id = ?", claude.id());
+    db.execute("UPDATE thread_agents SET handed = 1 WHERE thread_id = ?", claude.id());
     threadMessages.postMessage(
         bob, claude.id(), "m2", "bob asks", ThreadMessages.ReplyWhen.NOW, List.of());
     openThreadChat("s1", claude.id(), "claude-code");
@@ -449,6 +451,7 @@ class TurnStoreTest {
 
     var codex = createAgentThread("t-codex", "codex", ThreadStore.Visibility.CHANNEL);
     db.execute("UPDATE threads SET agent_handed = 1 WHERE id = ?", codex.id());
+    db.execute("UPDATE thread_agents SET handed = 1 WHERE thread_id = ?", codex.id());
     threadMessages.postMessage(
         bob, codex.id(), "m2", "bob asks codex", ThreadMessages.ReplyWhen.NOW, List.of());
     openThreadChat("s2", codex.id(), "codex");
@@ -510,6 +513,7 @@ class TurnStoreTest {
   void aClaimHandsOnlyWhatIsStillHandedWhenItIsMade() {
     var thread = createAgentThread("t-mix", "claude-code", ThreadStore.Visibility.CHANNEL);
     db.execute("UPDATE threads SET agent_handed = 1 WHERE id = ?", thread.id());
+    db.execute("UPDATE thread_agents SET handed = 1 WHERE thread_id = ?", thread.id());
     threadMessages.postMessage(
         bob, thread.id(), "m2", "a comment", ThreadMessages.ReplyWhen.NOW, List.of());
     threadAgents.setDirect(ada, thread.id(), ThreadAgents.Direct.PARTICIPANTS);
@@ -568,7 +572,7 @@ class TurnStoreTest {
                                 access
                                     .threadDirect(msg.authorId(), thread.id())
                                     .orElseThrow()
-                                    .hands(msg.seq()))
+                                    .handsFor(agent, msg.seq()))
                         .map(ThreadMessages.Message::seq)
                         .sorted()
                         .toList());
@@ -639,15 +643,59 @@ class TurnStoreTest {
   }
 
   @Test
-  void aTurnAConversationBeginsItselfIsItsOwnHarnesssWhateverAgentTheThreadNowHas() {
+  void aTurnAConversationBeginsItselfIsItsOwnHarnesssWhileParticipatingAndRefusedOnceRemoved() {
     var thread = createAgentThread("t-swap", "claude-code", ThreadStore.Visibility.CHANNEL);
     var session = openThreadChat("s-swap", thread.id(), "claude-code");
-    threadAgents.removeAgent(ada, thread.id(), "claude-code");
     threadAgents.addAgent(ada, thread.id(), "codex");
+    assertEquals("codex", threads.thread(ada, thread.id()).value().agent());
 
     assertEquals(
         new TurnStore.Open(thread.id(), 1L, "claude-code"),
         turns.opened(session, 2L, AT.plusSeconds(1)).orElseThrow());
+    var end = chats.append(session, "turn_ended", "{}", AT.plusSeconds(2));
+    turns.closed(session, end, null, AT.plusSeconds(2), null);
+
+    threadAgents.removeAgent(ada, thread.id(), "claude-code");
+    assertEquals(
+        Optional.empty(),
+        turns.opened(session, 4L, AT.plusSeconds(3)),
+        "a removed agent's stale session must not insert a self-started turn");
+  }
+
+  @Test
+  void hugePriorAgentReplyNeverDropsHumanDirectingPromptFromSecondAgentBatch() {
+    var thread =
+        threads
+            .createThread(
+                ada,
+                channelId,
+                "t-huge-ctx",
+                "Huge context",
+                "Human prompt that must survive",
+                ThreadStore.Visibility.CHANNEL,
+                List.of("claude-code", "codex"))
+            .value();
+    var claudeSession = openThreadChat("s-huge-claude", thread.id(), "claude-code");
+    var claim = turns.claim(thread.id(), "claude-code", claudeSession, 0L, 1L);
+    assertTrue(claim.isPresent());
+    var item = chats.append(claudeSession, "message", "{\"text\":\"go\"}", AT.plusSeconds(1));
+    turns.opened(claudeSession, item, AT.plusSeconds(1));
+    var hugeReply = "x".repeat(MessagingLimits.TURN_TEXT_MAX);
+    chats.append(
+        claudeSession,
+        "text",
+        "{\"text\":\"" + hugeReply + "\",\"new_paragraph\":false}",
+        AT.plusSeconds(2));
+    var end = chats.append(claudeSession, "turn_ended", "{}", AT.plusSeconds(3));
+    turns.closed(claudeSession, end, null, AT.plusSeconds(3), null);
+
+    var waiting = turns.waiting(thread.id()).orElseThrow();
+    assertEquals("codex", waiting.agent());
+    assertEquals(
+        List.of(1L),
+        waiting.messages().stream().map(TurnStore.WaitingMessage::seq).toList(),
+        "directing human prompt must be preserved even when prior agent reply exceeds TURN_TEXT_MAX");
+    assertEquals("Human prompt that must survive", waiting.messages().getFirst().text());
   }
 
   @Test

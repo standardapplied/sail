@@ -64,9 +64,14 @@ final class ChatOfThread {
     this.answers = Objects.requireNonNull(answers, "answers");
   }
 
-  /** Thread {@code thread}'s open conversation, if it has one. */
-  Optional<ChatStore.Chat> openSession(String thread) {
-    return store.openForThread(thread);
+  /** Thread {@code thread}'s open conversation with {@code harness}, if it has one. */
+  Optional<ChatStore.Chat> openSession(String thread, String harness) {
+    return ChatStore.ThreadSessions.openFor(store, thread, harness);
+  }
+
+  /** All open conversations of thread {@code thread}. */
+  List<ChatStore.Chat> openSessions(String thread) {
+    return ChatStore.ThreadSessions.openAll(store, thread);
   }
 
   /**
@@ -154,9 +159,9 @@ final class ChatOfThread {
     launch.asPerson(chat.opener(), () -> answers.answerThread(session, requestId, reply));
   }
 
-  /** Stops thread {@code thread}'s open conversation, if one is open and has a live process. */
-  void stopThread(String thread) {
-    openSession(thread).map(ChatStore.Chat::id).ifPresent(this::stop);
+  /** Stops thread {@code thread}'s open conversation with {@code harness}, if one is live. */
+  void stopThread(String thread, String harness) {
+    openSession(thread, harness).map(ChatStore.Chat::id).ifPresent(this::stop);
   }
 
   private ChatStore.Chat threadChat(String session) {

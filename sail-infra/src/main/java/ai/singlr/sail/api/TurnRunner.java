@@ -38,14 +38,15 @@ final class TurnRunner {
       ChatOfThread seam,
       TurnComputers computers,
       ThreadTurnTap tap,
-      BooleanSupplier closing) {
+      BooleanSupplier closing,
+      Consumer<String> wake) {
     this.stores = Objects.requireNonNull(stores, "stores");
     this.turnStore = Objects.requireNonNull(turnStore, "turnStore");
     this.seam = Objects.requireNonNull(seam, "seam");
     this.computers = Objects.requireNonNull(computers, "computers");
     this.tap = Objects.requireNonNull(tap, "tap");
     this.closing = Objects.requireNonNull(closing, "closing");
-    this.settling = new TurnSettling(stores, turnStore, seam, tap, this::threadLock);
+    this.settling = new TurnSettling(stores, turnStore, seam, tap, this::threadLock, wake);
   }
 
   void settle() {
@@ -100,7 +101,8 @@ final class TurnRunner {
   static Positioned<ThreadStore.Thread> authorizeInterrupt(
       MessagingRouter.Stores stores, String personId, String threadId) {
     var thread = stores.threads().thread(personId, threadId);
-    if (thread.value().agent() != null && !stores.agents().mayDirect(personId, threadId)) {
+    var target = thread.value().turnOpen() ? thread.value().turnAgent() : thread.value().agent();
+    if (target != null && !stores.agents().mayDirect(personId, threadId, target)) {
       throw new MessagingRefusedException(
           stores.agents().ownerActs(personId, threadId)
               ? "Only this thread's owner directs its agent. Ask them to stop it, or start a thread"
@@ -112,13 +114,15 @@ final class TurnRunner {
   }
 
   /**
-   * Stops the thread's open turn for {@code personId}, asked again here whether they may direct:
-   * what was true when they asked may not be by the time the thread's lock is theirs.
+   * Stops the thread's open turn for {@code personId}, asked again here whether they may direct the
+   * open turn's agent: what was true when they asked may not be by the time the thread's lock is
+   * theirs.
    */
   private void stopFor(String personId, String threadId) {
-    if (stores.agents().mayDirect(personId, threadId)) {
-      seam.stopThread(threadId);
-    }
+    stores
+        .agents()
+        .directableOpenTurnAgent(personId, threadId)
+        .ifPresent(agent -> seam.stopThread(threadId, agent));
   }
 
   /**
@@ -168,7 +172,13 @@ final class TurnRunner {
    * another place, or of a computer gone, is ended.
    */
   private String ensureSession(TurnStore.Waiting waiting) {
-    var existing = seam.openSession(waiting.threadId()).orElse(null);
+    for (var open : seam.openSessions(waiting.threadId())) {
+      if (!open.harness().equals(waiting.agent())
+          && !stores.agents().participating(waiting.threadId(), open.harness())) {
+        seam.end(open.id());
+      }
+    }
+    var existing = seam.openSession(waiting.threadId(), waiting.agent()).orElse(null);
     ThreadStore.Computer computer;
     try {
       computer = computers.of(waiting);

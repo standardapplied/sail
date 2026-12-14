@@ -298,9 +298,9 @@ public final class EnvironmentStore {
 
   final Sqlite db;
   final StreamLog streamLog;
+  final InstantSource clock;
   private final MessagingAccess access;
   private final ProjectStore projects;
-  private final InstantSource clock;
 
   public EnvironmentStore(Sqlite db, StreamLog streamLog, InstantSource clock) {
     this.db = Objects.requireNonNull(db, "db");
@@ -527,7 +527,7 @@ public final class EnvironmentStore {
     if (seen.definition() == null) {
       var named = projects.findByName(seen.channelName());
       var setUp =
-          NameValidator.isValidProjectName(seen.channelName())
+          NameValidator.isNewProjectName(seen.channelName())
               && !(named.isPresent() && linkedElsewhere(seen.channelName(), seen.channelId()))
               && configures(
                   seen.channelName(),
@@ -568,9 +568,10 @@ public final class EnvironmentStore {
                 SELECT c.name FROM channels c
                 JOIN projects p ON p.name = c.name
                 LEFT JOIN channel_environments e ON e.channel_id = c.id
-                WHERE e.channel_id IS NULL
+                WHERE e.channel_id IS NULL AND p.name <> ?1
                 ORDER BY c.name""",
-                row -> row.text(0)));
+                row -> row.text(0),
+                DefaultCompanyTemplate.PROJECT));
   }
 
   /** Every channel whose Environment is a project, and that project. */
@@ -701,6 +702,10 @@ public final class EnvironmentStore {
   }
 
   Map<String, Object> render(Seen seen, Facts facts) {
+    var fallback =
+        seen.definition() != null
+            ? Optional.<DefaultCompanyTemplate.Fallback>empty()
+            : DefaultCompanyTemplate.fallback(db, projects);
     return EnvironmentObjects.environment(
         seen.channelId(),
         seen.project(),
@@ -708,6 +713,7 @@ public final class EnvironmentStore {
         seen.definition(),
         facts,
         seen.definition() == null ? Optional.empty() : TemplateEdits.find(db, seen.channelId()),
+        fallback,
         this::ids);
   }
 

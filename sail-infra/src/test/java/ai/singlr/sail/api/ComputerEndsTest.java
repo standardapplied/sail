@@ -919,7 +919,8 @@ class ComputerEndsTest {
         bench.computers.machines().people(),
         ComputerRules.RUNNING_CAP,
         bench.executor,
-        bench.turns::wake);
+        bench.turns::wake,
+        () -> false);
   }
 
   private Actor sam() {

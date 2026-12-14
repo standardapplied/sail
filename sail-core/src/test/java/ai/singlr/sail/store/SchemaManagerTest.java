@@ -76,6 +76,7 @@ class SchemaManagerTest {
             "commit_emails",
             "compacted_entries",
             "container_leases",
+            "default_template",
             "enrollment_tickets",
             "erase_requests",
             "events",
@@ -123,6 +124,7 @@ class SchemaManagerTest {
             "sync_state",
             "task_waits",
             "template_edits",
+            "thread_agents",
             "thread_computers",
             "thread_participants",
             "thread_reads",
@@ -278,7 +280,7 @@ class SchemaManagerTest {
     assertEquals(Optional.empty(), schema.migrate(), "a database at this release is not copied");
 
     assertEquals(
-        List.of(1020L, 1021L),
+        List.of(1020L, 1021L, 1022L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -405,7 +407,8 @@ class SchemaManagerTest {
             Map.entry(1018, "519fe552431ab7c030e1533069544c4a9a3c79ceaf206c489cb4b36cfef37c93"),
             Map.entry(1019, "e42e4ff63fd6608920bfc3b5678de14e5acfbd449b0b673df63dae1f5de8d8dd"),
             Map.entry(1020, "f592b2717f4c1ee578b08cbc47e83cbce45d2fff2bc823904274285ecf29bcd7"),
-            Map.entry(1021, "ca651340afffa651fae6cf46e6e6b065d1f37414fd4b271cb85c633860f51c4e")),
+            Map.entry(1021, "ca651340afffa651fae6cf46e6e6b065d1f37414fd4b271cb85c633860f51c4e"),
+            Map.entry(1022, "ddeef3db37d26790d63f36f938be69bf7771ee8dc6c68de27bfaeefbfe482be2")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -798,6 +801,48 @@ class SchemaManagerTest {
         db.queryOne("SELECT baseline FROM room_guard WHERE run_id = 'r9'", r -> r.text(0))
             .isEmpty(),
         "a deleted run takes its guard baseline with it");
+  }
+
+  @Test
+  void aV1021DatabaseBackfillsThreadAgentsAndReplacesChatSessionIndex() {
+    stageReleaseThrough(1021);
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, created_at)"
+            + " VALUES ('fde_ada', 'ada', 'Ada', 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
+            + " VALUES ('c1', 'app', 'fde_ada', 'cl1', 10)");
+    db.execute(
+        "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
+            + " last_seq, last_author_id, last_text, last_at, activity, created_at,"
+            + " agent, direct, agent_handed)"
+            + " VALUES ('t1', 'c1', 'With agent', 'channel', 'fde_ada', 'tc1', 3, 'fde_ada',"
+            + " 'hi', 20, 2, 15, 'claude-code', 'owner', 2)");
+    db.execute(
+        "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
+            + " last_seq, last_author_id, last_text, last_at, activity, created_at,"
+            + " agent, direct, agent_handed)"
+            + " VALUES ('t2', 'c1', 'Plain', 'channel', 'fde_ada', 'tc2', 1, 'fde_ada',"
+            + " 'yo', 25, 3, 25, NULL, 'owner', 0)");
+
+    new SchemaManager(db).migrate();
+
+    assertEquals(1022, new SchemaManager(db).currentVersion());
+    assertEquals(
+        List.of("t1|claude-code|2|15"),
+        db.query(
+            "SELECT thread_id, agent, handed, joined_at FROM thread_agents",
+            row -> row.text(0) + "|" + row.text(1) + "|" + row.integer(2) + "|" + row.integer(3)));
+    assertTrue(columns(db, "channels").contains("default_agent"));
+    assertTrue(columns(db, "messages").contains("target_agents"));
+    assertEquals(List.of("id", "project", "template_current"), columns(db, "default_template"));
+    var indexes =
+        db.query(
+            "SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name",
+            row -> row.text(0));
+    assertFalse(indexes.contains("idx_chat_sessions_thread"));
+    assertTrue(indexes.contains("idx_chat_sessions_thread_harness"));
+    assertTrue(indexes.contains("idx_thread_turns_open"));
   }
 
   private Instant since(String column) {

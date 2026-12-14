@@ -5,10 +5,6 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.access.Access;
-import ai.singlr.sail.access.Action;
-import ai.singlr.sail.access.Decision;
-import ai.singlr.sail.access.Resources;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.engine.Workspaces;
 import ai.singlr.sail.identity.Actor;
@@ -26,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -54,6 +51,7 @@ final class ComputerStarts {
   private final Function<String, Optional<Actor>> people;
   private final Executor executor;
   private final Consumer<String> wake;
+  private final BooleanSupplier defaultTemplateWarming;
   private final int runningCap;
   private final ReentrantLock[] locks = new ReentrantLock[LOCKS];
   private final Map<String, String> lastFailure = new ConcurrentHashMap<>();
@@ -62,6 +60,7 @@ final class ComputerStarts {
    * @param people the actor each person acts as, by id, while they may act on this box
    * @param runningCap how many computers of their own a person has starting or running at most
    * @param wake wakes a thread's waiting turn once its computer's make or start has ended
+   * @param defaultTemplateWarming whether the default company template is currently warming
    */
   ComputerStarts(
       ComputerStore store,
@@ -69,13 +68,16 @@ final class ComputerStarts {
       Function<String, Optional<Actor>> people,
       int runningCap,
       Executor executor,
-      Consumer<String> wake) {
+      Consumer<String> wake,
+      BooleanSupplier defaultTemplateWarming) {
     this.store = Objects.requireNonNull(store, "store");
     this.maker = Objects.requireNonNull(maker, "maker");
     this.people = Objects.requireNonNull(people, "people");
     this.runningCap = runningCap;
     this.executor = Objects.requireNonNull(executor, "executor");
     this.wake = Objects.requireNonNull(wake, "wake");
+    this.defaultTemplateWarming =
+        Objects.requireNonNull(defaultTemplateWarming, "defaultTemplateWarming");
     for (var i = 0; i < LOCKS; i++) {
       locks[i] = new ReentrantLock();
     }
@@ -247,7 +249,7 @@ final class ComputerStarts {
     if (place.project() == null || !maker.hasProject(place.project())) {
       return Optional.of(new ComputerRefusal.NoEnvironment());
     }
-    var entering = entering(owner, owned, place, made && held.shared());
+    var entering = ComputerRefusal.entering(owner, owned, place, made && held.shared());
     if (entering.isPresent()) {
       return entering;
     }
@@ -257,34 +259,11 @@ final class ComputerStarts {
     if (ComputerRules.namesOf(place.project(), owned.threadId()).isEmpty()) {
       return Optional.of(new ComputerRefusal.NameTooLong());
     }
-    return switch (maker.readiness(place.project())) {
-      case ComputerMaker.Ready ready -> Optional.empty();
-      case ComputerMaker.NoTemplate none -> Optional.of(new ComputerRefusal.NoTemplate());
-      case ComputerMaker.Unavailable unavailable ->
-          Optional.of(new ComputerRefusal.Unavailable(unavailable.words()));
-    };
-  }
-
-  /**
-   * Access's word that {@code owner} enters {@code place}, {@code owned}'s thread's computer: as a
-   * member of the channel when it is a workspace of the channel's Environment of its own (rule 5:
-   * membership is the grant), plainly when it is one its owner's threads share ({@code shared}) or
-   * another project's (rule 9). Empty when they may; a project they do not see is no Environment.
-   */
-  static Optional<ComputerRefusal> entering(
-      Actor owner, ComputerStore.Owned owned, ComputerMaker.Place place, boolean shared) {
-    var workspace = Resources.workspace(place.workspace(), place.project(), owner.handle());
-    return switch (Access.decide(
-        owner,
-        Action.ENTER_WORKSPACE,
-        place.project().equals(owned.project()) && !shared
-            ? Resources.throughChannel(workspace)
-            : workspace)) {
-      case Decision.Allowed allowed -> Optional.empty();
-      case Decision.Refused refused ->
-          Optional.of(new ComputerRefusal.NotAllowed(refused.refusal()));
-      case Decision.NotFound notFound -> Optional.of(new ComputerRefusal.NoEnvironment());
-    };
+    return ComputerRefusal.forReadiness(
+        maker.readiness(place.project()),
+        place.project(),
+        owned.templateCurrent(),
+        defaultTemplateWarming.getAsBoolean());
   }
 
   /**

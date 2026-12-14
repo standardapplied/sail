@@ -54,7 +54,8 @@ class ComputerLifecycleTest {
             bench.computers.machines().people(),
             ComputerRules.RUNNING_CAP,
             bench.executor,
-            woken -> {});
+            woken -> {},
+            () -> false);
     lifecycle =
         new ComputerLifecycle(bench.stores.computers(), bench.computers, starts, bench.chat.clock);
   }
@@ -668,7 +669,8 @@ class ComputerLifecycleTest {
             bench.computers.machines().people(),
             ComputerRules.RUNNING_CAP,
             bench.executor,
-            woken -> {});
+            woken -> {},
+            () -> false);
     return new Resting(
         new ComputerLifecycle(bench.stores.computers(), computers, over, bench.chat.clock),
         box,

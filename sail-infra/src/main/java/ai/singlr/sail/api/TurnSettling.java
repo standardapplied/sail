@@ -10,6 +10,7 @@ import ai.singlr.sail.store.TurnStore;
 import ai.singlr.sail.store.UnsettledTurns;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -30,18 +31,20 @@ final class TurnSettling {
   private final ThreadTurnTap tap;
   private final Supplier<Instant> clock;
   private final Function<String, Object> lockOf;
+  private final Consumer<String> wake;
 
   /**
    * Settles the turns {@code turnStore} holds, over the conversations {@code seam} reaches, on
    * {@code stores}' clock; a turn is undone under its thread's lock ({@code lockOf}), the one a
-   * start of its turn holds.
+   * start of its turn holds, and {@code wake} wakes the thread when an unclaimed turn frees it.
    */
   TurnSettling(
       MessagingRouter.Stores stores,
       TurnStore turnStore,
       ChatOfThread seam,
       ThreadTurnTap tap,
-      Function<String, Object> lockOf) {
+      Function<String, Object> lockOf,
+      Consumer<String> wake) {
     this.turnStore = Objects.requireNonNull(turnStore, "turnStore");
     this.unsettled = turnStore.unsettled();
     this.messages = Objects.requireNonNull(stores, "stores").messages();
@@ -49,6 +52,7 @@ final class TurnSettling {
     this.tap = Objects.requireNonNull(tap, "tap");
     this.clock = stores.clock()::instant;
     this.lockOf = Objects.requireNonNull(lockOf, "lockOf");
+    this.wake = Objects.requireNonNull(wake, "wake");
   }
 
   /**
@@ -101,6 +105,7 @@ final class TurnSettling {
         if (turnStore.unclaim(claimed.threadId(), claimed.turn())) {
           messages.note(
               claimed.threadId(), claimed.agent(), ThreadWorkspaces.neverTaken(claimed.agent()));
+          wake.accept(claimed.threadId());
         }
       }
     }

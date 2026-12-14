@@ -56,7 +56,7 @@ class ThreadMachinesTest {
                       target -> {
                         throw new IOException("main unavailable");
                       }))) {
-        var machines = operations.threadMachines();
+        var machines = operations.threadMachines(() -> false);
 
         assertTrue(machines.maker().hasProject("acme"));
         assertFalse(machines.maker().hasProject("beta"));
@@ -67,7 +67,7 @@ class ThreadMachinesTest {
             "A person has at least one computer running.",
             assertThrows(
                     IllegalArgumentException.class,
-                    () -> new ThreadMachines(machines.maker(), machines.people(), 0))
+                    () -> new ThreadMachines(machines.maker(), machines.people(), 0, () -> false))
                 .getMessage());
       }
     }

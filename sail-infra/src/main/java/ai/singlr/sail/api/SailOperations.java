@@ -97,6 +97,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.Callable;
 import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -850,7 +851,7 @@ public final class SailOperations implements HostOperations {
    * The box's side of threads' computers: made and started through each owner's workspace doors on
    * this box, as the person the role rule says they act as.
    */
-  public ThreadMachines threadMachines() {
+  public ThreadMachines threadMachines(BooleanSupplier defaultTemplateWarming) {
     requireHost(controlPlane);
     var roles = roles();
     return new ThreadMachines(
@@ -870,7 +871,8 @@ public final class SailOperations implements HostOperations {
                 .flatMap(
                     fde ->
                         roles.principal(RoleRule.Credential.person(fde.handle(), Actor.Lane.API))),
-        ComputerConfig.load().perPerson(ComputerRules.RUNNING_CAP));
+        ComputerConfig.load().perPerson(ComputerRules.RUNNING_CAP),
+        defaultTemplateWarming);
   }
 
   /** The live members of this box's rooms — see {@link DispatchOperations#liveMembers}. */

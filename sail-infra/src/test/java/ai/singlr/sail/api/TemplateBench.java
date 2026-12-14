@@ -100,7 +100,8 @@ final class TemplateBench implements AutoCloseable {
         new EnvironmentTemplates(box.reader()),
         new EnvironmentSizes(definition -> List.of()),
         box,
-        offRequest());
+        offRequest(),
+        id -> {});
   }
 
   /** Where work off the request runs: the held executor, or nowhere while a restart cuts it. */

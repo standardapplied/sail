@@ -58,7 +58,8 @@ final class EnvironmentWireGoldens {
                                   : Map.of("app", template.get())),
                       new EnvironmentSizes(definition -> List.of()),
                       box,
-                      Runnable::run));
+                      Runnable::run,
+                      id -> {}));
               return environments.get();
             })) {
       var ada = fixture.addPinnedPerson(adaPin, "ada", "Ada Lovelace", "member");

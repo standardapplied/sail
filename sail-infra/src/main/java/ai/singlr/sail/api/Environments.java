@@ -8,12 +8,13 @@ package ai.singlr.sail.api;
 import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.engine.TemplateBuild;
 import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.store.DefaultCompanyTemplate;
 import ai.singlr.sail.store.EnvironmentStore;
 import ai.singlr.sail.store.EnvironmentTemplate;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.TemplateEdits;
-import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -38,14 +40,12 @@ import java.util.function.Function;
  */
 public final class Environments {
 
-  /** How often every channel's Environment is read again for what changed out of band. */
-  static final Duration EVERY = Duration.ofSeconds(30);
-
   private final EnvironmentStore store;
   private final EnvironmentTemplate verbs;
   private final EnvironmentTemplates templates;
   private final EnvironmentSizes sizes;
   private final Executor executor;
+  private final Consumer<String> wake;
   private final TemplateNotes notes = new TemplateNotes();
   private final TemplateJobs jobs;
   private final Set<String> asked = ConcurrentHashMap.newKeySet();
@@ -55,18 +55,21 @@ public final class Environments {
    * @param box runs a channel's template verbs
    * @param executor where a template moved is read again and told, and a template verb run, off the
    *     caller's thread
+   * @param wake wakes threads waiting on the default company template when its version advances
    */
   Environments(
       MessagingRouter.Stores stores,
       EnvironmentTemplates templates,
       EnvironmentSizes sizes,
       TemplateBox box,
-      Executor executor) {
+      Executor executor,
+      Consumer<String> wake) {
     this.store = stores.environments();
     this.verbs = new EnvironmentTemplate(store, stores.clock());
     this.templates = Objects.requireNonNull(templates, "templates");
     this.sizes = Objects.requireNonNull(sizes, "sizes");
     this.executor = Objects.requireNonNull(executor, "executor");
+    this.wake = wake;
     this.jobs =
         new TemplateJobs(
             this,
@@ -88,7 +91,8 @@ public final class Environments {
         EnvironmentTemplates.unavailable(),
         new EnvironmentSizes(definition -> List.of()),
         TemplateBox.NONE,
-        Runnable::run);
+        Runnable::run,
+        null);
   }
 
   /**
@@ -96,7 +100,8 @@ public final class Environments {
    * project's containers, each on a virtual thread, and each move of a template its builds and
    * doors make told ({@code box}'s moves).
    */
-  public static Environments onTheBox(MessagingRouter.Stores stores, EnvironmentBox box) {
+  public static Environments onTheBox(
+      MessagingRouter.Stores stores, EnvironmentBox box, Consumer<String> wake) {
     Executor offRequest = task -> Thread.ofVirtual().name("sail-environment").start(task);
     var environments =
         new Environments(
@@ -104,7 +109,8 @@ public final class Environments {
             new EnvironmentTemplates(box.templates()),
             new EnvironmentSizes(box.resizer()),
             box.verbs(),
-            offRequest);
+            offRequest,
+            wake);
     box.moves().listen(environments::moved);
     return environments;
   }
@@ -277,8 +283,12 @@ public final class Environments {
    */
   void pass() {
     var linked = store.linked();
-    templates.read(
-        linked.stream().flatMap(each -> store.definition(each.project()).stream()).toList());
+    var definitions =
+        new ArrayList<>(
+            linked.stream().flatMap(each -> store.definition(each.project()).stream()).toList());
+    store.definition(DefaultCompanyTemplate.PROJECT).ifPresent(definitions::add);
+    templates.read(definitions);
+    syncDefaultTemplate();
     for (var each : linked) {
       try {
         reconciled(each.project(), each.channelId());
@@ -326,7 +336,7 @@ public final class Environments {
     jobs.recover(store.linked());
     var passes = new PeriodicPass("environments", this::pass);
     passes.runIfIdle();
-    passes.start(EVERY);
+    passes.start(EnvironmentTemplates.EVERY);
     return passes;
   }
 
@@ -354,7 +364,17 @@ public final class Environments {
   private void refresh(String project, Runnable reading) {
     var channel = store.channelOf(project);
     if (channel.isEmpty()) {
-      reading.run();
+      if (DefaultCompanyTemplate.PROJECT.equals(project)) {
+        locks.locked(
+            project,
+            () -> {
+              reading.run();
+              read(project);
+              syncDefaultTemplate();
+            });
+      } else {
+        reading.run();
+      }
       return;
     }
     locks.locked(
@@ -376,6 +396,18 @@ public final class Environments {
   /** Under {@code project}'s lock: its template read again. */
   private void read(String project) {
     store.definition(project).ifPresent(read -> templates.read(List.of(read)));
+  }
+
+  private void syncDefaultTemplate() {
+    templates
+        .currentVersion(DefaultCompanyTemplate.PROJECT)
+        .ifPresent(
+            version -> {
+              var waiting = DefaultCompanyTemplate.syncCurrent(store, version);
+              if (wake != null) {
+                waiting.forEach(wake);
+              }
+            });
   }
 
   /** Under {@code project}'s lock: its edit held to its template as read, its channel told. */

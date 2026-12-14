@@ -90,7 +90,8 @@ final class TemplateHttp implements AutoCloseable {
                       new EnvironmentTemplates(box.reader()),
                       new EnvironmentSizes(definition -> List.of()),
                       box,
-                      executor));
+                      executor,
+                      id -> {}));
               return made.getFirst();
             });
     ada = fixture.addPerson("ada", "Ada", "admin");

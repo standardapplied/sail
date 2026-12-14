@@ -49,7 +49,8 @@ class EnvironmentWithoutAnEngineTest {
             },
             new TemplateMoves(),
             TemplateBox.NONE);
-    fixture = MessagingServerFixture.start(stores -> Environments.onTheBox(stores, noEngine));
+    fixture =
+        MessagingServerFixture.start(stores -> Environments.onTheBox(stores, noEngine, id -> {}));
     ada = fixture.addPerson("ada", "Ada", "member");
     bob = fixture.addPerson("bob", "Bob", "member");
     walk =

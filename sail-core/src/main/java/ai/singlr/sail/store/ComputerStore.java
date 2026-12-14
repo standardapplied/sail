@@ -170,9 +170,14 @@ public final class ComputerStore {
 
   private static final String FOUND_SQL =
       """
-      SELECT e.project, e.template_current, h.reason
+      SELECT COALESCE(e.project, dt.project),
+             COALESCE(
+                 e.template_current,
+                 CASE WHEN e.channel_id IS NULL THEN dt.template_current END),
+             h.reason
       FROM threads t
       LEFT JOIN channel_environments e ON e.channel_id = t.channel_id
+      LEFT JOIN default_template dt ON dt.id = 1 AND e.channel_id IS NULL
       LEFT JOIN thread_computers h ON h.thread_id = t.id
       WHERE t.id = ?1""";
 
@@ -202,12 +207,12 @@ public final class ComputerStore {
       WHERE project = ?1 AND workspace = ?2 AND shared = 0 AND state <> 'gone'
         AND thread_id <> ?3""";
 
-  private static final String WAITING_OF_SQL =
+  static final String WAITING_OF_SQL =
       """
       SELECT t.id FROM threads t
-      WHERE t.owner_id = ?1 AND t.agent IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM thread_turns u WHERE u.thread_id = t.id AND u.ended_at IS NULL)
-      ORDER BY t.id""";
+      WHERE t.owner_id = ?1
+        AND t.agent IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM thread_turns u WHERE u.thread_id = t.id AND u.ended_at IS NULL)""";
 
   private static final String BEGIN_SQL =
       """
@@ -223,12 +228,12 @@ public final class ComputerStore {
   private static final String ROW_SQL =
       """
       SELECT h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
-             e.template_current, t.owner_id, h.attempt, t.title
+             %s, t.owner_id, h.attempt, t.title
       FROM thread_computers h
       JOIN threads t ON t.id = h.thread_id
       %s
       WHERE h.thread_id = ?1"""
-          .formatted(TemplateCurrent.OF_A_COMPUTER);
+          .formatted(TemplateCurrent.COLUMN, TemplateCurrent.OF_A_COMPUTER);
 
   private static final String MOVE_SQL =
       """
@@ -260,7 +265,7 @@ public final class ComputerStore {
       """
       SELECT h.thread_id, t.owner_id,
              h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
-             e.template_current,
+             %s,
              EXISTS (SELECT 1 FROM thread_turns u
                      WHERE u.thread_id = h.thread_id AND u.ended_at IS NULL),
              (SELECT MAX(u.ended_at) FROM thread_turns u WHERE u.thread_id = h.thread_id),
@@ -272,7 +277,8 @@ public final class ComputerStore {
       LEFT JOIN thread_tasks k ON k.thread_id = h.thread_id
       WHERE h.state IN ('running', 'stopped') AND (?1 IS NULL OR h.thread_id = ?1)
       ORDER BY h.thread_id"""
-          .formatted(MessagingAccess.OWNER_ACTS, TemplateCurrent.OF_A_COMPUTER);
+          .formatted(
+              TemplateCurrent.COLUMN, MessagingAccess.OWNER_ACTS, TemplateCurrent.OF_A_COMPUTER);
 
   /**
    * Every computer of its own a thread of channel {@code ?1} has, but one gone: the columns {@link
@@ -283,13 +289,16 @@ public final class ComputerStore {
   private static final String OF_A_CHANNEL_SQL =
       """
       SELECT h.thread_id, h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
-             e.template_current, t.channel_id, t.visibility, %s
+             %s, t.channel_id, t.visibility, %s
       FROM thread_computers h
       JOIN threads t ON t.id = h.thread_id
       %s
-      WHERE t.channel_id = ?1 AND e.channel_id IS NOT NULL AND h.state <> 'gone'
+      WHERE t.channel_id = ?1 AND e.project = h.project AND h.shared = 0 AND h.state <> 'gone'
       ORDER BY h.thread_id"""
-          .formatted(MessagingAccess.RESTRICTED_PARTICIPANTS_SQL, TemplateCurrent.OF_A_COMPUTER);
+          .formatted(
+              TemplateCurrent.COLUMN,
+              MessagingAccess.RESTRICTED_PARTICIPANTS_SQL,
+              TemplateCurrent.OF_A_COMPUTER);
 
   private final Sqlite db;
   private final StreamLog streamLog;

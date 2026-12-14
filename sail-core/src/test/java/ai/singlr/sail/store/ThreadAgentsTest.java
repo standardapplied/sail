@@ -114,12 +114,12 @@ class ThreadAgentsTest {
         ChannelStoreTest.eventCount(db),
         "adding the agent already present writes nothing");
 
-    assertEquals(
-        "The thread already has Claude Code taking part; its owner takes it out first.",
-        assertThrows(
-                MessagingConflictException.class,
-                () -> threadAgents.addAgent(ada, thread.id(), "codex"))
-            .getMessage());
+    var addedSecond = threadAgents.addAgent(ada, thread.id(), "codex");
+    assertEquals("codex", addedSecond.value().agent());
+    assertEquals(List.of("claude-code", "codex"), addedSecond.value().agents());
+    var removedCodex = threadAgents.removeAgent(ada, thread.id(), "codex");
+    assertEquals("claude-code", removedCodex.value().agent());
+    assertEquals(List.of("claude-code"), removedCodex.value().agents());
 
     assertEquals(
         "Only the thread's owner takes its agent out.",
@@ -256,17 +256,29 @@ class ThreadAgentsTest {
     for (var thread : List.of(mentioned, joined)) {
       assertEquals(ThreadAgents.Direct.OWNER, thread.direct(), thread.title());
       assertEquals(ThreadAgents.Direct.OWNER, threads.thread(bob, thread.id()).value().direct());
-      assertTrue(threadAgents.mayDirect(ada, thread.id()), thread.title() + ": its owner");
-      assertFalse(threadAgents.mayDirect(bob, thread.id()), thread.title() + ": a member");
-      assertFalse(threadAgents.mayDirect(admin, thread.id()), thread.title() + ": an admin");
+      assertTrue(
+          threadAgents.directableOpenTurnAgent(ada, thread.id()).isPresent(),
+          thread.title() + ": its owner");
+      assertFalse(
+          threadAgents.directableOpenTurnAgent(bob, thread.id()).isPresent(),
+          thread.title() + ": a member");
+      assertFalse(
+          threadAgents.directableOpenTurnAgent(admin, thread.id()).isPresent(),
+          thread.title() + ": an admin");
 
       threadAgents.setDirect(ada, thread.id(), ThreadAgents.Direct.PARTICIPANTS);
 
-      assertTrue(threadAgents.mayDirect(ada, thread.id()), thread.title() + ": its owner still");
-      assertTrue(threadAgents.mayDirect(bob, thread.id()), thread.title() + ": a member let in");
-      assertTrue(threadAgents.mayDirect(admin, thread.id()), thread.title() + ": an admin let in");
+      assertTrue(
+          threadAgents.directableOpenTurnAgent(ada, thread.id()).isPresent(),
+          thread.title() + ": its owner still");
+      assertTrue(
+          threadAgents.directableOpenTurnAgent(bob, thread.id()).isPresent(),
+          thread.title() + ": a member let in");
+      assertTrue(
+          threadAgents.directableOpenTurnAgent(admin, thread.id()).isPresent(),
+          thread.title() + ": an admin let in");
       assertFalse(
-          threadAgents.mayDirect(outsider, thread.id()),
+          threadAgents.directableOpenTurnAgent(outsider, thread.id()).isPresent(),
           thread.title() + ": no member of the channel");
     }
 
@@ -306,7 +318,7 @@ class ThreadAgentsTest {
             .id();
     threads.addParticipant(ada, secret, bob);
 
-    assertFalse(threadAgents.mayDirect(ada, Ids.newId().toString()));
+    assertFalse(threadAgents.directableOpenTurnAgent(ada, Ids.newId().toString()).isPresent());
 
     for (var agent : List.of("none", "claude-code", "codex")) {
       for (var threadId : List.of(open, secret)) {
@@ -326,25 +338,31 @@ class ThreadAgentsTest {
             "claude-code".equals(agent) && setting == ThreadAgents.Direct.PARTICIPANTS;
 
         assertEquals(
-            hasAgent, threadAgents.mayDirect(ada, open), agent + " " + setting + " ada open");
+            hasAgent,
+            threadAgents.directableOpenTurnAgent(ada, open).isPresent(),
+            agent + " " + setting + " ada open");
         assertEquals(
             effectiveParticipants,
-            threadAgents.mayDirect(bob, open),
+            threadAgents.directableOpenTurnAgent(bob, open).isPresent(),
             agent + " " + setting + " bob open");
         assertFalse(
-            threadAgents.mayDirect(outsider, open), agent + " " + setting + " outsider open");
+            threadAgents.directableOpenTurnAgent(outsider, open).isPresent(),
+            agent + " " + setting + " outsider open");
 
         assertEquals(
-            hasAgent, threadAgents.mayDirect(ada, secret), agent + " " + setting + " ada secret");
+            hasAgent,
+            threadAgents.directableOpenTurnAgent(ada, secret).isPresent(),
+            agent + " " + setting + " ada secret");
         assertEquals(
             effectiveParticipants,
-            threadAgents.mayDirect(bob, secret),
+            threadAgents.directableOpenTurnAgent(bob, secret).isPresent(),
             agent + " " + setting + " bob secret");
         assertFalse(
-            threadAgents.mayDirect(carol, secret),
+            threadAgents.directableOpenTurnAgent(carol, secret).isPresent(),
             agent + " " + setting + " non-participant carol secret");
         assertFalse(
-            threadAgents.mayDirect(outsider, secret), agent + " " + setting + " outsider secret");
+            threadAgents.directableOpenTurnAgent(outsider, secret).isPresent(),
+            agent + " " + setting + " outsider secret");
       }
     }
 
@@ -354,36 +372,39 @@ class ThreadAgentsTest {
     threadAgents.removeAgent(ada, secret, "codex");
     threadAgents.addAgent(ada, secret, "claude-code");
     threadAgents.setDirect(ada, secret, ThreadAgents.Direct.PARTICIPANTS);
-    assertTrue(threadAgents.mayDirect(bob, secret));
-    assertTrue(threadAgents.mayDirect(ada, open));
-    assertTrue(threadAgents.mayDirect(bob, open));
+    assertTrue(threadAgents.mayDirect(bob, secret, "claude-code"));
+    assertTrue(threadAgents.mayDirect(ada, open, "claude-code"));
+    assertTrue(threadAgents.mayDirect(bob, open, "claude-code"));
 
     channels.removeMember(ada, channelId, ada);
-    assertFalse(threadAgents.mayDirect(ada, open), "owner left channel");
-    assertFalse(threadAgents.mayDirect(bob, open), "nobody directs once owner left channel");
+    assertFalse(threadAgents.mayDirect(ada, open, "claude-code"), "owner left channel");
+    assertFalse(
+        threadAgents.mayDirect(bob, open, "claude-code"), "nobody directs once owner left channel");
 
     channels.addMember(bob, channelId, ada);
-    assertTrue(threadAgents.mayDirect(ada, open));
-    assertTrue(threadAgents.mayDirect(bob, open));
+    assertTrue(threadAgents.mayDirect(ada, open, "claude-code"));
+    assertTrue(threadAgents.mayDirect(bob, open, "claude-code"));
     assertEquals("claude-code", threads.thread(bob, secret).value().agent());
     assertFalse(
-        threadAgents.mayDirect(bob, secret),
+        threadAgents.mayDirect(bob, secret, "claude-code"),
         "an owner who left and came back takes no part in their restricted thread: nobody directs"
             + " an agent whose owner cannot see what it is told");
-    assertFalse(threadAgents.mayDirect(ada, secret));
+    assertFalse(threadAgents.mayDirect(ada, secret, "claude-code"));
 
     db.execute("UPDATE fdes SET status = 'disabled' WHERE id = ?", ada);
-    assertFalse(threadAgents.mayDirect(ada, open), "disabled owner cannot direct");
+    assertFalse(threadAgents.mayDirect(ada, open, "claude-code"), "disabled owner cannot direct");
     assertFalse(
-        threadAgents.mayDirect(bob, open), "nobody directs once owner is disabled on roster");
+        threadAgents.mayDirect(bob, open, "claude-code"),
+        "nobody directs once owner is disabled on roster");
 
     db.execute("UPDATE fdes SET status = 'active' WHERE id = ?", ada);
-    assertTrue(threadAgents.mayDirect(bob, open));
+    assertTrue(threadAgents.mayDirect(bob, open, "claude-code"));
 
     fdes.remove(ada);
-    assertFalse(threadAgents.mayDirect(ada, open), "removed owner cannot direct");
+    assertFalse(threadAgents.mayDirect(ada, open, "claude-code"), "removed owner cannot direct");
     assertFalse(
-        threadAgents.mayDirect(bob, open), "nobody directs once owner is removed from roster");
+        threadAgents.mayDirect(bob, open, "claude-code"),
+        "nobody directs once owner is removed from roster");
   }
 
   @Test
@@ -454,6 +475,57 @@ class ThreadAgentsTest {
 
     threadAgents.removeAgent(ada, viaAdd.id(), "claude-code");
     assertEquals(0L, agentHandedOf(viaAdd.id()), "removeAgent clears agent and agent_handed");
+  }
+
+  @Test
+  void removeNonActiveAgentLeavesActiveAgentIntactAcrossThreeAgents() {
+    Acting.as(
+        "ada",
+        () ->
+            new ProjectStore(db)
+                .upsert(
+                    TestDefinitions.yaml(
+                        """
+                        name: app
+                        agent:
+                          type: claude-code
+                          install: [claude-code, codex, antigravity]
+                        """)));
+    var thread =
+        threads
+            .createThread(
+                ada,
+                channelId,
+                "t-three",
+                "Three",
+                "start",
+                ThreadStore.Visibility.CHANNEL,
+                List.of("claude-code"))
+            .value();
+    threadAgents.addAgent(ada, thread.id(), "codex");
+    threadAgents.addAgent(ada, thread.id(), "antigravity");
+    threadMessages.postMessage(
+        ada,
+        thread.id(),
+        "m-pin-claude",
+        "back to claude",
+        ThreadMessages.ReplyWhen.NOW,
+        List.of("claude-code"));
+    assertEquals("claude-code", threads.thread(ada, thread.id()).value().agent());
+
+    var afterNonActiveRemoved = threadAgents.removeAgent(ada, thread.id(), "codex").value();
+    assertEquals(
+        "claude-code",
+        afterNonActiveRemoved.agent(),
+        "removing a non-active agent must not overwrite threads.agent");
+    assertEquals(List.of("claude-code", "antigravity"), afterNonActiveRemoved.agents());
+
+    var afterActiveRemoved = threadAgents.removeAgent(ada, thread.id(), "claude-code").value();
+    assertEquals(
+        "antigravity",
+        afterActiveRemoved.agent(),
+        "removing the active agent falls back to the latest remaining agent");
+    assertEquals(List.of("antigravity"), afterActiveRemoved.agents());
   }
 
   private long agentHandedOf(String threadId) {

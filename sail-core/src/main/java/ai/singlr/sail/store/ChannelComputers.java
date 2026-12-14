@@ -25,9 +25,11 @@ public final class ChannelComputers {
       SELECT 1
       FROM thread_computers h
       JOIN threads t ON t.id = h.thread_id
-      JOIN channel_environments e ON e.channel_id = t.channel_id AND e.project = h.project
+      LEFT JOIN channel_environments e ON e.channel_id = t.channel_id
+      LEFT JOIN default_template dt ON dt.id = 1
       JOIN fdes owner ON owner.id = t.owner_id
       WHERE h.project = ?1 AND h.workspace = ?2 AND owner.handle = ?3
+        AND (e.project = h.project OR dt.project = h.project)
         AND h.shared = 0 AND h.state <> 'gone'
         AND (?4 IS NULL OR h.thread_id = ?4)"""
           + " AND "

@@ -83,7 +83,8 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
             Objects.requireNonNull(machines, "machines"),
             executor,
             this::wake);
-    this.runner = new TurnRunner(stores, turnStore, seam, computers, tap, () -> closing);
+    this.runner =
+        new TurnRunner(stores, turnStore, seam, computers, tap, () -> closing, this::wake);
   }
 
   @Override
@@ -159,7 +160,7 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
   @Override
   public Positioned<ThreadStore.Thread> interrupt(String personId, String threadId) {
     var thread = TurnRunner.authorizeInterrupt(stores, personId, threadId);
-    if (thread.value().agent() != null) {
+    if (thread.value().turnOpen() || !thread.value().agents().isEmpty()) {
       executor.execute(() -> runner.stop(personId, threadId));
     }
     return thread;

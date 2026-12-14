@@ -80,7 +80,7 @@ final class TaskLapse {
             null,
             null,
             0L);
-    MessageWrite.into(db, streamLog, audience, note);
+    MessageWrite.into(db, streamLog, audience, note, List.of());
     var ready = task.movedTo(Task.Stage.READY, now, null, null);
     streamLog.append(
         audience, StreamLog.EventType.TASK_CHANGED, MessagingObjects.taskObject(ready), now);

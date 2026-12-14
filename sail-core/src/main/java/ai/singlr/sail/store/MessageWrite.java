@@ -6,6 +6,7 @@
 package ai.singlr.sail.store;
 
 import java.time.Instant;
+import java.util.List;
 
 /**
  * The one way a message is written into a thread that exists: a person's post ({@link
@@ -26,7 +27,11 @@ final class MessageWrite {
    * for a person writes that person's read state beside it; an agent has none.
    */
   static ThreadMessages.Message into(
-      Sqlite db, StreamLog streamLog, StreamLog.Audience audience, ThreadMessages.Message message) {
+      Sqlite db,
+      StreamLog streamLog,
+      StreamLog.Audience audience,
+      ThreadMessages.Message message,
+      List<String> targetAgents) {
     var preview = message.text() == null ? null : MessagingLimits.preview(message.text());
     var activity =
         streamLog.appendMoving(
@@ -57,7 +62,8 @@ final class MessageWrite {
         message.turn(),
         message.steps(),
         message.seconds(),
-        message.detail());
+        message.detail(),
+        Mentions.encode(targetAgents));
     if (message.kind() != ThreadMessages.MessageKind.NOTE) {
       InboxItems.replied(db, streamLog, message.threadId(), message.authorId(), message.at());
     }

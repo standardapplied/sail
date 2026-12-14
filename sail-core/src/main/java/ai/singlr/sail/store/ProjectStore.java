@@ -9,6 +9,7 @@ import ai.singlr.sail.access.Action;
 import ai.singlr.sail.access.ReadFilter;
 import ai.singlr.sail.access.Refusal;
 import ai.singlr.sail.access.Resources;
+import ai.singlr.sail.access.SystemOnly;
 import ai.singlr.sail.authority.WriteAuthority;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.FieldsRefused;
@@ -102,6 +103,7 @@ public final class ProjectStore implements ConflictResolver, SyncedStore {
    * revision that converges.
    */
   public void upsert(ProjectDefinition definition) {
+    requireWritable(definition.name());
     var document =
         ProjectDefinitionJson.write(
             ProjectDefinitionJson.validated(definition).requireNoUserInAddresses());
@@ -159,6 +161,7 @@ public final class ProjectStore implements ConflictResolver, SyncedStore {
    */
   public ProjectRow writeSections(
       String name, Map<Section, String> values, Map<Section, String> expected) {
+    requireWritable(name);
     return db.transaction(
         () -> {
           journal.admit(name, Map.of());
@@ -202,6 +205,7 @@ public final class ProjectStore implements ConflictResolver, SyncedStore {
 
   /** Tombstones a project so the deletion propagates; a no-op if it is already absent. */
   public boolean delete(String name) {
+    requireWritable(name);
     return db.transaction(
         () -> {
           if (findByName(name).isEmpty()) {
@@ -224,6 +228,8 @@ public final class ProjectStore implements ConflictResolver, SyncedStore {
    * a rename onto a name that is still live here.
    */
   public void rename(String old, String renamed, ProjectDefinition newDefinition) {
+    requireWritable(old);
+    requireWritable(renamed);
     var canonical = ProjectDefinitionJson.write(ProjectDefinitionJson.validated(newDefinition));
     db.transaction(
         () -> {
@@ -242,6 +248,14 @@ public final class ProjectStore implements ConflictResolver, SyncedStore {
           SwitchStore.RENAMED.forEach(statement -> db.execute(statement, old, renamed));
           journal.recordRevision(renamed, ChangeLog.Entry.LOCAL, false);
         });
+  }
+
+  private static void requireWritable(String name) {
+    if (DefaultCompanyTemplate.PROJECT.equals(name)) {
+      SystemOnly.requireSail(
+          Actor.current(),
+          "Project '" + name + "' is reserved for Sail's default company template.");
+    }
   }
 
   public Optional<ProjectRow> findByName(String name) {

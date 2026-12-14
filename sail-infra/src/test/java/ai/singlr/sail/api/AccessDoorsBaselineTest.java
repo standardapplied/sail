@@ -802,7 +802,8 @@ class AccessDoorsBaselineTest {
             id -> Optional.empty(),
             ComputerRules.RUNNING_CAP,
             task -> {},
-            thread -> {});
+            thread -> {},
+            () -> false);
     var ends =
         new ComputerEnds(
             computers,

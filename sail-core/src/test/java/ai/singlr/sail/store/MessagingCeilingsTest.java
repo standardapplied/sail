@@ -50,10 +50,10 @@ class MessagingCeilingsTest {
   static final long ADD_RESTRICTED_PARTICIPANT_STATEMENTS = 11L;
   static final long ADD_PARTICIPANT_STATEMENTS = 7L;
   static final long POST_MENTION_MEMBERS_STATEMENTS = 19L;
-  static final long POST_AGENT_JOIN_STATEMENTS = 20L;
+  static final long POST_AGENT_JOIN_STATEMENTS = 21L;
   static final long POST_AGENT_PRESENT_STATEMENTS = 16L;
-  static final long ADD_AGENT_STATEMENTS = 10L;
-  static final long REMOVE_AGENT_STATEMENTS = 7L;
+  static final long ADD_AGENT_STATEMENTS = 11L;
+  static final long REMOVE_AGENT_STATEMENTS = 9L;
   static final long SET_DIRECT_STATEMENTS = 7L;
   static final long MAY_DIRECT_STATEMENTS = 3L;
   static final long WHO_READS_STATEMENTS = 3L;
@@ -65,7 +65,7 @@ class MessagingCeilingsTest {
   static final long READ_CHANNEL_STATEMENTS = 10L;
   static final long REMOVE_PERSON_STATEMENTS = 12L;
   static final long TURN_WAITING_STATEMENTS = 5L;
-  static final long TURN_CLAIM_STATEMENTS = 9L;
+  static final long TURN_CLAIM_STATEMENTS = 10L;
   static final long TURN_OPENED_STATEMENTS = 4L;
   static final long TURN_CLOSED_TEXT_AND_STEPS_STATEMENTS = 22L;
   static final long TURN_UNOWNED_STATEMENTS = 4L;
@@ -163,6 +163,7 @@ class MessagingCeilingsTest {
                 null,
                 Instant.ofEpochMilli(seq),
                 seq,
+                null,
                 null,
                 null,
                 null,
@@ -730,6 +731,7 @@ class MessagingCeilingsTest {
                 null,
                 null,
                 null,
+                null,
                 null);
           }
           db.execute(
@@ -931,6 +933,7 @@ class MessagingCeilingsTest {
 
     bulk(thread.id(), 5L, 5_000L);
     db.execute("UPDATE threads SET agent_handed = 5000 WHERE id = ?", thread.id());
+    db.execute("UPDATE thread_agents SET handed = 5000 WHERE thread_id = ?", thread.id());
     threadMessages.postMessage(
         ada, thread.id(), "m-5001", "latest", ThreadMessages.ReplyWhen.NOW, List.of());
     db.transaction(
@@ -1010,6 +1013,19 @@ class MessagingCeilingsTest {
     assertTrue(waitingThreadsPlan.contains("idx_thread_turns_open"), waitingThreadsPlan);
     assertTrue(waitingThreadsPlan.contains("SEARCH m USING PRIMARY KEY"), waitingThreadsPlan);
     assertFalse(waitingThreadsPlan.contains("USE TEMP B-TREE"), waitingThreadsPlan);
+
+    var computerWaitingOfPlan = explain(ComputerStore.WAITING_OF_SQL, ada);
+    assertTrue(
+        computerWaitingOfPlan.contains("USING INDEX idx_threads_agent"), computerWaitingOfPlan);
+    assertFalse(computerWaitingOfPlan.contains("SCAN t\n"), computerWaitingOfPlan);
+    assertFalse(computerWaitingOfPlan.contains("USE TEMP B-TREE"), computerWaitingOfPlan);
+
+    var defaultWaitingPlan = explain(DefaultCompanyTemplate.WAITING_THREADS_SQL);
+    assertTrue(defaultWaitingPlan.contains("USING INDEX idx_threads_agent"), defaultWaitingPlan);
+    assertFalse(defaultWaitingPlan.contains("SCAN t\n"), defaultWaitingPlan);
+    assertTrue(defaultWaitingPlan.contains("idx_thread_turns_open"), defaultWaitingPlan);
+    assertTrue(defaultWaitingPlan.contains("SEARCH m USING PRIMARY KEY"), defaultWaitingPlan);
+    assertFalse(defaultWaitingPlan.contains("USE TEMP B-TREE"), defaultWaitingPlan);
   }
 
   @Test
@@ -1066,6 +1082,7 @@ class MessagingCeilingsTest {
 
     bulk(thread.id(), threads.thread(ada, thread.id()).value().last().seq() + 1L, 5_000L);
     db.execute("UPDATE threads SET agent_handed = 5000 WHERE id = ?", thread.id());
+    db.execute("UPDATE thread_agents SET handed = 5000 WHERE thread_id = ?", thread.id());
     threadMessages.postMessage(
         ada, thread.id(), "m-5001", "latest", ThreadMessages.ReplyWhen.NOW, List.of());
 
@@ -1576,7 +1593,7 @@ class MessagingCeilingsTest {
     assertEquals(SET_DIRECT_STATEMENTS, db.statements() - beforeSetDirect, tag);
 
     var beforeMayDirect = db.statements();
-    assertTrue(threadAgents.mayDirect(bob, openId));
+    assertTrue(threadAgents.mayDirect(bob, openId, "claude-code"));
     assertEquals(MAY_DIRECT_STATEMENTS, db.statements() - beforeMayDirect, tag);
 
     var beforeRemove = db.statements();

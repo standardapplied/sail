@@ -8,8 +8,6 @@ package ai.singlr.sail.store;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Strings;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -84,14 +82,18 @@ public final class TurnStore {
       String threadId,
       String channelId,
       String ownerId,
-      String agent,
-      long agentHanded,
+      String activeAgent,
+      List<TurnRouting.AgentHanded> agents,
       ThreadStore.Computer computer) {}
 
   private record Unclaimed(String agent, long handedFrom, long handedTo) {}
 
   private record ClaimState(
-      String agent, long agentHanded, boolean hasOpenTurn, long maxTurn, boolean conversation) {}
+      long agentHanded,
+      boolean hasOpenTurn,
+      long maxTurn,
+      boolean conversation,
+      String activeAgent) {}
 
   private record OpenedRow(
       String threadId,
@@ -118,28 +120,32 @@ public final class TurnStore {
 
   static final String WAITING_THREAD_SQL =
       """
-      SELECT t.id, t.channel_id, t.owner_id, t.agent, t.agent_handed,
+      SELECT t.id, t.channel_id, t.owner_id, t.agent,
+             (SELECT group_concat(ta.agent || ':' || ta.handed || ':' || ta.joined_at)
+              FROM thread_agents ta
+              WHERE ta.thread_id = t.id),
              h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
-             e.template_current
+             %s
       FROM threads t
       LEFT JOIN thread_computers h ON h.thread_id = t.id
       %s
       WHERE t.id = ?1
-        AND t.agent IS NOT NULL
+        AND EXISTS (SELECT 1 FROM thread_agents ta WHERE ta.thread_id = t.id)
         AND NOT EXISTS (
             SELECT 1 FROM thread_turns u
             WHERE u.thread_id = t.id AND u.ended_at IS NULL)"""
-          .formatted(TemplateCurrent.OF_A_COMPUTER);
+          .formatted(TemplateCurrent.COLUMN, TemplateCurrent.OF_A_COMPUTER);
 
   /**
-   * The newest {@code ?4} human text messages of thread {@code ?1} in {@code (?2, ?3]} that may be
-   * handed ({@link MessagingAccess#MAY_BE_HANDED}), each with its author's handle and name as the
-   * roster has them now.
+   * The newest {@code ?4} human text messages that may be handed ({@link
+   * MessagingAccess#MAY_BE_HANDED}) and prior agent text replies of thread {@code ?1} in {@code
+   * (?2, ?3]}, each with its author's handle and name as the roster has them now.
    */
   static final String WAITING_MESSAGES_SQL =
       """
       SELECT m.seq, m.author_id, COALESCE(f.handle, m.author_id),
-             COALESCE(NULLIF(f.display_name, ''), f.handle, m.author_id), m.text
+             COALESCE(NULLIF(f.display_name, ''), f.handle, m.author_id), m.text,
+             m.turn, m.target_agents
       FROM messages m
       JOIN threads t ON t.id = m.thread_id
       LEFT JOIN fdes f ON f.id = m.author_id
@@ -147,15 +153,14 @@ public final class TurnStore {
         AND m.seq > ?2
         AND m.seq <= ?3
         AND m.kind = 'text'
-        AND m.turn IS NULL
-        AND %s
+        AND (m.turn IS NOT NULL OR %s)
       ORDER BY m.seq DESC
       LIMIT ?4"""
           .formatted(MessagingAccess.MAY_BE_HANDED);
 
   static final String CLAIM_THREAD_SQL =
       """
-      SELECT t.agent, t.agent_handed,
+      SELECT ta.handed,
              EXISTS (
                  SELECT 1 FROM thread_turns u
                  WHERE u.thread_id = t.id AND u.ended_at IS NULL),
@@ -164,21 +169,30 @@ public final class TurnStore {
              EXISTS (
                  SELECT 1 FROM chat_sessions s
                  WHERE s.id = ?2 AND s.thread_id = t.id AND s.harness = ?3
-                   AND s.ended_at IS NULL)
+                   AND s.ended_at IS NULL),
+             t.agent
       FROM threads t
+      JOIN thread_agents ta ON ta.thread_id = t.id AND ta.agent = ?3
       WHERE t.id = ?1""";
 
-  /** Hands the claimed turn its messages. */
-  static final String CLAIM_HAND_SQL = "UPDATE threads SET agent_handed = ?1 WHERE id = ?2";
+  /** Hands the claimed turn its messages on the agent's watermark. */
+  static final String CLAIM_HAND_AGENT_SQL =
+      "UPDATE thread_agents SET handed = ?1 WHERE thread_id = ?2 AND agent = ?3";
+
+  /** Mirrors the active agent's watermark onto {@code threads.agent_handed}. */
+  static final String CLAIM_HAND_SQL =
+      "UPDATE threads SET agent_handed = ?1 WHERE id = ?2 AND agent = ?3";
 
   static final String OPENED_LOOKUP_SQL =
       """
-      SELECT s.thread_id, s.harness, s.ended_at IS NOT NULL, t.agent_handed,
+      SELECT s.thread_id, s.harness, s.ended_at IS NOT NULL,
+             ta.handed,
              u.turn, u.session, u.agent, u.first_item,
              COALESCE(
                  (SELECT MAX(u2.turn) FROM thread_turns u2 WHERE u2.thread_id = t.id), 0)
       FROM chat_sessions s
       LEFT JOIN threads t ON t.id = s.thread_id
+      LEFT JOIN thread_agents ta ON ta.thread_id = s.thread_id AND ta.agent = s.harness
       LEFT JOIN thread_turns u ON u.thread_id = t.id AND u.ended_at IS NULL
       WHERE s.id = ?1""";
 
@@ -265,26 +279,31 @@ public final class TurnStore {
                           row.text(1),
                           row.text(2),
                           row.text(3),
-                          row.integer(4),
+                          TurnRouting.parseAgentHanded(row.text(4)),
                           ThreadStore.Computer.map(row, 5)),
                   threadId);
-          if (header.isEmpty()) {
+          if (header.isEmpty() || header.get().agents().isEmpty()) {
             return Optional.empty();
           }
           var h = header.get();
-          var messages = handed(threadId, h.agentHanded(), Long.MAX_VALUE);
-          if (messages.isEmpty()) {
+          var minHanded =
+              h.agents().stream().mapToLong(TurnRouting.AgentHanded::handed).min().orElse(0L);
+          var candidates = queryCandidates(threadId, minHanded, Long.MAX_VALUE);
+          if (candidates.isEmpty()) {
             return Optional.empty();
           }
-          return Optional.of(
-              new Waiting(
-                  h.threadId(),
-                  h.channelId(),
-                  h.ownerId(),
-                  h.agent(),
-                  h.agentHanded(),
-                  h.computer(),
-                  messages));
+          return TurnRouting.selectWaiting(
+                  access, threadId, h.activeAgent(), h.agents(), candidates)
+              .map(
+                  selected ->
+                      new Waiting(
+                          h.threadId(),
+                          h.channelId(),
+                          h.ownerId(),
+                          selected.agent().agent(),
+                          selected.agent().handed(),
+                          h.computer(),
+                          selected.messages()));
         });
   }
 
@@ -314,23 +333,22 @@ public final class TurnStore {
                       CLAIM_THREAD_SQL,
                       row ->
                           new ClaimState(
-                              row.text(0),
-                              row.integer(1),
-                              row.integer(2) != 0,
-                              row.integer(3),
-                              row.integer(4) != 0),
+                              row.integer(0),
+                              row.integer(1) != 0,
+                              row.integer(2),
+                              row.integer(3) != 0,
+                              row.text(4)),
                       threadId,
                       session,
                       agent)
                   .orElse(null);
           if (state == null
-              || !agent.equals(state.agent())
               || state.agentHanded() != handedFrom
               || state.hasOpenTurn()
               || !state.conversation()) {
             return Optional.empty();
           }
-          var handed = handed(threadId, handedFrom, handedTo);
+          var handed = handed(threadId, agent, state.activeAgent(), handedFrom, handedTo);
           if (handed.isEmpty()) {
             return Optional.empty();
           }
@@ -338,7 +356,8 @@ public final class TurnStore {
           var now = DateTimeUtils.now();
           db.execute(
               INSERT_TURN_SQL, threadId, turn, agent, session, handedFrom, handedTo, null, now);
-          db.execute(CLAIM_HAND_SQL, handedTo, threadId);
+          db.execute(CLAIM_HAND_AGENT_SQL, handedTo, threadId, agent);
+          db.execute(CLAIM_HAND_SQL, handedTo, threadId, agent);
           announceThreadChanged(db, streamLog, threadId, now);
           return Optional.of(
               new Claimed(threadId, turn, agent, session, handedFrom, handedTo, now, handed));
@@ -372,13 +391,20 @@ public final class TurnStore {
           asks.withdrawAsksOf(
               threadId, turn, claimed.get().handedTo(), claimed.get().agent(), DateTimeUtils.now());
           db.execute(
+              "UPDATE thread_agents SET handed = ?1"
+                  + " WHERE thread_id = ?2 AND agent = ?3 AND handed = ?4",
+              claimed.get().handedFrom(),
+              threadId,
+              claimed.get().agent(),
+              claimed.get().handedTo());
+          var waitAgain = db.changes() > 0;
+          db.execute(
               "UPDATE threads SET agent_handed = ?1"
                   + " WHERE id = ?2 AND agent = ?3 AND agent_handed = ?4",
               claimed.get().handedFrom(),
               threadId,
               claimed.get().agent(),
               claimed.get().handedTo());
-          var waitAgain = db.changes() > 0;
           announceThreadChanged(db, streamLog, threadId, DateTimeUtils.now());
           return waitAgain;
         });
@@ -417,7 +443,7 @@ public final class TurnStore {
                               row.integer(8)),
                       session)
                   .orElse(null);
-          if (found == null || found.threadId() == null || found.agentHanded() == null) {
+          if (found == null || found.threadId() == null) {
             return Optional.empty();
           }
           if (found.openTurn() != null) {
@@ -434,7 +460,7 @@ public final class TurnStore {
             }
             return Optional.of(new Open(found.threadId(), found.openTurn(), found.openAgent()));
           }
-          if (found.ended()) {
+          if (found.ended() || found.agentHanded() == null) {
             return Optional.empty();
           }
           var turn = found.maxTurn() + 1L;
@@ -593,30 +619,33 @@ public final class TurnStore {
   }
 
   /**
-   * The messages of thread {@code threadId} in {@code (after, upTo]} its agent is handed now,
-   * oldest first, within a turn's bounds: each author's direction is read once.
+   * The messages of thread {@code threadId} in {@code (after, upTo]} handed to {@code agent} now,
+   * oldest first, within a turn's bounds: includes directing human messages targeting {@code agent}
+   * plus prior other agents' text replies for cross-agent context, returning empty when no
+   * directing human message triggers {@code agent}.
    */
-  private List<WaitingMessage> handed(String threadId, long after, long upTo) {
-    var mayBeHanded =
-        db.query(
-            WAITING_MESSAGES_SQL,
-            row ->
-                new WaitingMessage(
-                    row.integer(0), row.text(1), row.text(2), row.text(3), row.text(4)),
-            threadId,
-            after,
-            upTo,
-            MessagingLimits.TURN_WAITING_MAX);
-    var byAuthor = new HashMap<String, Optional<MessagingAccess.DirectAccess>>();
-    return batchByTextLimit(
-        mayBeHanded.stream()
-            .filter(
-                msg ->
-                    byAuthor
-                        .computeIfAbsent(msg.authorId(), id -> access.threadDirect(id, threadId))
-                        .filter(direct -> direct.hands(msg.seq()))
-                        .isPresent())
-            .toList());
+  private List<WaitingMessage> handed(
+      String threadId, String agent, String activeAgent, long after, long upTo) {
+    return TurnRouting.filterHanded(
+        access, queryCandidates(threadId, after, upTo), threadId, agent, activeAgent, after);
+  }
+
+  private List<TurnRouting.Candidate> queryCandidates(String threadId, long after, long upTo) {
+    return db.query(
+        WAITING_MESSAGES_SQL,
+        row ->
+            new TurnRouting.Candidate(
+                row.integer(0),
+                row.text(1),
+                row.text(2),
+                row.text(3),
+                row.text(4),
+                row.isNull(5) ? null : row.integer(5),
+                Mentions.decode(row.text(6))),
+        threadId,
+        after,
+        upTo,
+        MessagingLimits.TURN_WAITING_MAX);
   }
 
   /**
@@ -639,25 +668,5 @@ public final class TurnStore {
                   MessagingObjects.threadObject(updated, false),
                   at);
             });
-  }
-
-  /**
-   * The newest of {@code newestFirst} whose text together fits {@link
-   * MessagingLimits#TURN_TEXT_MAX} (always one), oldest first: when more waits than a turn is
-   * handed, the oldest are left out, so the newest message, the one that asked for the turn, is
-   * always in it.
-   */
-  private static List<WaitingMessage> batchByTextLimit(List<WaitingMessage> newestFirst) {
-    var taken = new ArrayList<WaitingMessage>(newestFirst.size());
-    var chars = 0;
-    for (var msg : newestFirst) {
-      var len = msg.text() == null ? 0 : msg.text().length();
-      if (!taken.isEmpty() && chars + len > MessagingLimits.TURN_TEXT_MAX) {
-        break;
-      }
-      taken.add(msg);
-      chars += len;
-    }
-    return taken.reversed();
   }
 }

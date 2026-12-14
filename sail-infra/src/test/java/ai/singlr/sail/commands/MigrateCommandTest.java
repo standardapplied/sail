@@ -208,12 +208,15 @@ class MigrateCommandTest {
     var path = Files.createDirectories(tempDir.resolve("before")).resolve("sail.db");
     try (var before = Sqlite.open(path)) {
       new SchemaManager(before).migrate();
-      before.execute("DROP TABLE switch_settled");
-      before.execute("DROP TABLE switch_projects");
-      before.execute("DROP TABLE switch_crossing");
-      before.execute("DROP TABLE switched_workspaces");
-      before.execute("DROP TABLE switched_projects");
-      before.execute("UPDATE schema_version SET version = 1020");
+      before.execute("DROP TABLE default_template");
+      before.execute("DROP INDEX idx_chat_sessions_thread_harness");
+      before.execute(
+          "CREATE UNIQUE INDEX idx_chat_sessions_thread"
+              + " ON chat_sessions(thread_id) WHERE thread_id IS NOT NULL AND ended_at IS NULL");
+      before.execute("ALTER TABLE messages DROP COLUMN target_agents");
+      before.execute("DROP TABLE thread_agents");
+      before.execute("ALTER TABLE channels DROP COLUMN default_agent");
+      before.execute("UPDATE schema_version SET version = 1021");
     }
 
     var out =
@@ -226,7 +229,7 @@ class MigrateCommandTest {
     try (var listed = Files.list(path.getParent())) {
       copies =
           listed
-              .filter(file -> file.getFileName().toString().startsWith("sail-schema-1020-"))
+              .filter(file -> file.getFileName().toString().startsWith("sail-schema-1021-"))
               .toList();
     }
     assertEquals(1, copies.size(), copies::toString);
@@ -238,7 +241,7 @@ class MigrateCommandTest {
             + " before moving its schema: restored with the release before, it is the way back.",
         MigrateCommand.copied(copies.getFirst()));
     try (var copy = Sqlite.open(copies.getFirst())) {
-      assertEquals(1020, new SchemaManager(copy).currentVersion());
+      assertEquals(1021, new SchemaManager(copy).currentVersion());
     }
   }
 

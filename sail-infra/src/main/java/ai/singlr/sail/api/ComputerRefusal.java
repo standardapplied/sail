@@ -5,8 +5,15 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.access.Access;
+import ai.singlr.sail.access.Action;
+import ai.singlr.sail.access.Decision;
 import ai.singlr.sail.access.Refusal;
+import ai.singlr.sail.access.Resources;
+import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.ComputerStore;
+import ai.singlr.sail.store.DefaultCompanyTemplate;
+import java.util.Optional;
 
 /**
  * Why a thread's computer is not begun, in the words of the two who are told: its owner, who asked
@@ -14,6 +21,47 @@ import ai.singlr.sail.store.ComputerStore;
  * ({@link #inThread}), which never names what only the owner is told.
  */
 sealed interface ComputerRefusal {
+
+  /**
+   * Access's word that {@code owner} enters {@code place}, {@code owned}'s thread's computer: as a
+   * member of the channel when it is a workspace of the channel's Environment of its own (rule 5:
+   * membership is the grant), plainly when it is one its owner's threads share ({@code shared}) or
+   * another project's (rule 9). Empty when they may; a project they do not see is no Environment.
+   */
+  static Optional<ComputerRefusal> entering(
+      Actor owner, ComputerStore.Owned owned, ComputerMaker.Place place, boolean shared) {
+    var workspace = Resources.workspace(place.workspace(), place.project(), owner.handle());
+    return switch (Access.decide(
+        owner,
+        Action.ENTER_WORKSPACE,
+        place.project().equals(owned.project()) && !shared
+            ? Resources.throughChannel(workspace)
+            : workspace)) {
+      case Decision.Allowed allowed -> Optional.empty();
+      case Decision.Refused refused -> Optional.of(new NotAllowed(refused.refusal()));
+      case Decision.NotFound notFound -> Optional.of(new NoEnvironment());
+    };
+  }
+
+  /** Maps a box's template readiness for {@code project} into its refusal, or empty when ready. */
+  static Optional<ComputerRefusal> forReadiness(
+      ComputerMaker.Readiness readiness,
+      String project,
+      String templateCurrent,
+      boolean defaultTemplateWarming) {
+    return switch (readiness) {
+      case ComputerMaker.Ready ready -> Optional.empty();
+      case ComputerMaker.NoTemplate none ->
+          Optional.of(
+              DefaultCompanyTemplate.PROJECT.equals(project)
+                      && templateCurrent == null
+                      && defaultTemplateWarming
+                  ? new DefaultTemplateWarming()
+                  : new NoTemplate());
+      case ComputerMaker.Unavailable unavailable ->
+          Optional.of(new Unavailable(unavailable.words()));
+    };
+  }
 
   /** The refusal of the owner's own request, as the route answers it. */
   RuntimeException toOwner();
@@ -101,6 +149,23 @@ sealed interface ComputerRefusal {
       return agent
           + " cannot work in this thread yet: this channel's template has no version, and an admin"
           + " builds it in Environment. The next message here tries again.";
+    }
+  }
+
+  /** The default company template is still building, so computers wait for it. */
+  record DefaultTemplateWarming() implements ComputerRefusal {
+    @Override
+    public RuntimeException toOwner() {
+      return new ApiException(
+          ErrorCode.CONFLICT,
+          "The default environment template is still warming up: try again in a moment.");
+    }
+
+    @Override
+    public String inThread(String agent, String owner) {
+      return agent
+          + " cannot work in this thread yet: the default environment template is still warming up."
+          + " It starts automatically once ready.";
     }
   }
 

@@ -90,7 +90,7 @@ final class FakeComputers implements ComputerMaker, ComputerMaker.Ends {
 
   /** The box's side of threads' computers: these, each person acting as {@code people} says. */
   ThreadMachines machines() {
-    return new ThreadMachines(this, people, ComputerRules.RUNNING_CAP);
+    return new ThreadMachines(this, people, ComputerRules.RUNNING_CAP, () -> false);
   }
 
   @Override

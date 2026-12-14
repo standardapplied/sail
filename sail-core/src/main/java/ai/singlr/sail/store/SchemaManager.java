@@ -51,7 +51,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1021;
+  public static final int CURRENT_VERSION = 1022;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1044,7 +1044,33 @@ public final class SchemaManager {
                       + " WHERE computer_project IS NOT NULL AND computer_workspace IS NOT NULL")),
           new Migration(1019, EnvironmentStore.MIGRATION),
           new Migration(1020, TemplateEdits.MIGRATION),
-          new Migration(1021, SwitchStore.MIGRATION));
+          new Migration(1021, SwitchStore.MIGRATION),
+          new Migration(
+              1022,
+              List.of(
+                  "ALTER TABLE channels ADD COLUMN default_agent TEXT",
+                  """
+                  CREATE TABLE thread_agents (
+                      thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+                      agent TEXT NOT NULL,
+                      handed INTEGER NOT NULL DEFAULT 0,
+                      joined_at INTEGER NOT NULL,
+                      PRIMARY KEY (thread_id, agent)
+                  ) WITHOUT ROWID""",
+                  "INSERT INTO thread_agents (thread_id, agent, handed, joined_at)"
+                      + " SELECT id, agent, agent_handed, created_at"
+                      + " FROM threads WHERE agent IS NOT NULL",
+                  "ALTER TABLE messages ADD COLUMN target_agents TEXT",
+                  "DROP INDEX idx_chat_sessions_thread",
+                  "CREATE UNIQUE INDEX idx_chat_sessions_thread_harness"
+                      + " ON chat_sessions(thread_id, harness)"
+                      + " WHERE thread_id IS NOT NULL AND ended_at IS NULL",
+                  """
+                  CREATE TABLE default_template (
+                      id INTEGER PRIMARY KEY CHECK (id = 1),
+                      project TEXT NOT NULL,
+                      template_current TEXT
+                  ) WITHOUT ROWID""")));
 
   private final Sqlite db;
 

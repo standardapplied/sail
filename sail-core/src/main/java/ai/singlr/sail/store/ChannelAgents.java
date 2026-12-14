@@ -8,37 +8,82 @@ package ai.singlr.sail.store;
 import ai.singlr.sail.harness.Harness;
 import ai.singlr.sail.harness.Harnesses;
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * Resolves which chat-capable agents a channel offers from the project its Environment is ({@link
- * EnvironmentStore}), and whether a harness takes direction from the thread's owner alone.
+ * EnvironmentStore}) or the default company template fallback ({@link DefaultCompanyTemplate}), and
+ * whether a harness takes direction from the thread's owner alone.
  */
 final class ChannelAgents {
 
+  /** Sentinel wire value clearing a channel default agent or opting out of it on a new thread. */
+  static final String NONE = "none";
+
+  private static final String CHANNEL_PROJECT_SQL =
+      "SELECT project FROM ("
+          + "SELECT COALESCE("
+          + "(SELECT project FROM channel_environments WHERE channel_id = ?1), "
+          + "(SELECT project FROM default_template WHERE id = 1)) AS project"
+          + ") WHERE project IS NOT NULL";
+
   private ChannelAgents() {}
 
+  /** Channel {@code channelId}'s people together with its offered agents as channel members. */
+  static List<ChannelStore.Member> members(
+      Sqlite db, String channelId, List<ChannelStore.Member> people) {
+    var agents =
+        offered(db, channelId).stream()
+            .map(
+                agent ->
+                    new ChannelStore.Member(
+                        channelId,
+                        ChannelStore.MemberKind.AGENT,
+                        agent,
+                        Harnesses.displayName(agent),
+                        false));
+    return Stream.concat(people.stream(), agents).toList();
+  }
+
   /**
-   * The chat-capable harnesses the project of the channel's Environment installs, in the order the
-   * definition names them. No Environment, a project the catalog no longer holds, an unset agent
-   * section, or an unreadable definition yields an empty list so a channel's people and posts never
-   * fail on a broken project definition.
+   * The chat-capable harnesses the project of the channel's Environment (or the default company
+   * template when the channel has no Environment of its own) installs, in the order the definition
+   * names them. No Environment and no default template, a project the catalog no longer holds, an
+   * unset agent section, or an unreadable definition yields an empty list so a channel's people and
+   * posts never fail on a broken project definition.
    */
   static List<String> offered(Sqlite db, String channelId) {
-    var row =
-        db.queryOne(
-                "SELECT project FROM channel_environments WHERE channel_id = ?1",
-                found -> found.text(0),
-                channelId)
-            .flatMap(project -> new ProjectStore(db).findByName(project))
-            .orElse(null);
-    if (row == null) {
-      return List.of();
+    var project = db.queryOne(CHANNEL_PROJECT_SQL, found -> found.text(0), channelId).orElse(null);
+    return offeredForProject(db, project);
+  }
+
+  /**
+   * Validates and normalizes an optional {@code default_agent} value for channel creation ({@code
+   * channelId == null}) or update ({@code channelId != null}): {@code null} and {@code "none"}
+   * normalize to {@code null}; otherwise the harness must be offered in the channel when it has its
+   * own Environment or a default template, else one of {@link EnvironmentObjects#CHATTING}.
+   */
+  static String normalizeDefaultAgent(Sqlite db, String channelId, String raw) {
+    if (raw == null || NONE.equals(raw)) {
+      return null;
     }
-    try {
-      return EnvironmentObjects.offeredBy(row.definition());
-    } catch (IllegalArgumentException broken) {
-      return List.of();
+    MessagingLimits.requirePersonId(raw, "Default agent");
+    if (channelId != null && hasOwnEnvironment(db, channelId)) {
+      if (!offered(db, channelId).contains(raw)) {
+        throw new IllegalArgumentException("Agent '" + raw + "' is not offered in this channel.");
+      }
+      return raw;
     }
+    var fallback =
+        DefaultCompanyTemplate.findInScope(db)
+            .map(state -> offeredForProject(db, state.project()))
+            .filter(list -> !list.isEmpty())
+            .orElse(EnvironmentObjects.CHATTING);
+    if (!fallback.contains(raw)) {
+      throw new IllegalArgumentException(
+          "Default agent '" + raw + "' is not an available chatting harness.");
+    }
+    return raw;
   }
 
   /**
@@ -54,10 +99,26 @@ final class ChannelAgents {
         .orElse(false);
   }
 
-  static MessagingConflictException alreadyHas(String existingAgent) {
-    return new MessagingConflictException(
-        "The thread already has "
-            + Harnesses.displayName(existingAgent)
-            + " taking part; its owner takes it out first.");
+  private static boolean hasOwnEnvironment(Sqlite db, String channelId) {
+    return db.queryOne(
+            "SELECT 1 FROM channel_environments WHERE channel_id = ?1",
+            row -> row.integer(0),
+            channelId)
+        .isPresent();
+  }
+
+  private static List<String> offeredForProject(Sqlite db, String project) {
+    if (project == null) {
+      return List.of();
+    }
+    var row = new ProjectStore(db).findByName(project).orElse(null);
+    if (row == null) {
+      return List.of();
+    }
+    try {
+      return EnvironmentObjects.offeredBy(row.definition());
+    } catch (IllegalArgumentException broken) {
+      return List.of();
+    }
   }
 }

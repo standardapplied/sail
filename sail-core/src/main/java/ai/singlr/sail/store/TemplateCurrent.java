@@ -27,16 +27,26 @@ final class TemplateCurrent {
       "ALTER TABLE channel_environments ADD COLUMN template_current TEXT";
 
   /**
-   * Joins, to thread {@code t} and its computer {@code h}, the Environment {@code e} whose {@code
+   * Joins, to thread {@code t} and its computer {@code h}, the Environment {@code e} (or the
+   * default company template {@code dt} when the channel has no own Environment) whose {@code
    * template_current} that computer is told beside: its channel's, while the computer is the
    * thread's own (never the workspace it shares with its owner's other threads, which was cloned
-   * from no version of it) and a workspace of the project the Environment still is. A join on the
-   * Environment's key, so the query that reads the thread reads it.
+   * from no version of it) and a workspace of the project the Environment still is.
    */
   static final String OF_A_COMPUTER =
       """
       LEFT JOIN channel_environments e
-        ON e.channel_id = t.channel_id AND e.project = h.project AND h.shared = 0""";
+        ON e.channel_id = t.channel_id
+      LEFT JOIN default_template dt
+        ON dt.id = 1 AND e.channel_id IS NULL AND dt.project = h.project AND h.shared = 0""";
+
+  /**
+   * The SQL expression selecting the computer's current template version across {@link
+   * #OF_A_COMPUTER}.
+   */
+  static final String COLUMN =
+      "CASE WHEN h.shared = 0 AND e.project = h.project THEN e.template_current"
+          + " WHEN h.shared = 0 AND e.channel_id IS NULL THEN dt.template_current END";
 
   private static final String MOVED_SQL =
       """

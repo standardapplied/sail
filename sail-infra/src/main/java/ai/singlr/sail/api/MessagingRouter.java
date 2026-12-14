@@ -46,6 +46,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
   private static final String GET = "GET";
   private static final String POST = "POST";
   private static final String PUT = "PUT";
+  private static final String PATCH = "PATCH";
   private static final String DELETE = "DELETE";
 
   private static final String CHANNEL = "/v1/channels/{channel}";
@@ -293,6 +294,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
         route(GET, "/v1/me", membership, endpoints::me),
         route(POST, "/v1/channels", writes, endpoints::createChannel),
         route(POST, CHANNEL + ":read", membership, endpoints::readChannel),
+        route(PATCH, CHANNEL, writes, endpoints::updateChannel),
         route(GET, CHANNEL + "/members", membership, endpoints::members),
         route(GET, CHANNEL + "/candidates", writes, endpoints::candidates),
         route(POST, CHANNEL + "/members", writes, endpoints::addMember),

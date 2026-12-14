@@ -596,7 +596,7 @@ class StreamModelTest {
                 .filter(t -> t.channelId().equals(c.id()))
                 .anyMatch(t -> t.last().seq() > t.lastReadSeq());
         actualChannels.put(
-            c.id(), new ChannelStore.Channel(c.id(), c.name(), c.agentsPaused(), unread));
+            c.id(), new ChannelStore.Channel(c.id(), c.name(), c.agentsPaused(), unread, null));
       }
       assertEquals(expectedChannels, actualChannels, label + " channels & derived unread");
       assertEquals(me.inboxOpen(), inboxOpen, label + " inbox_open as the stream told it");

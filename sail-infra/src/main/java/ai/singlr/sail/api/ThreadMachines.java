@@ -8,6 +8,7 @@ package ai.singlr.sail.api;
 import ai.singlr.sail.identity.Actor;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /**
@@ -17,10 +18,14 @@ import java.util.function.Function;
  * ComputerRules#RUNNING_CAP} unless {@code host.yaml} says otherwise).
  */
 public record ThreadMachines(
-    ComputerMaker maker, Function<String, Optional<Actor>> people, int runningCap) {
+    ComputerMaker maker,
+    Function<String, Optional<Actor>> people,
+    int runningCap,
+    BooleanSupplier defaultTemplateWarming) {
   public ThreadMachines {
     Objects.requireNonNull(maker, "maker");
     Objects.requireNonNull(people, "people");
+    Objects.requireNonNull(defaultTemplateWarming, "defaultTemplateWarming");
     if (runningCap < 1) {
       throw new IllegalArgumentException("A person has at least one computer running.");
     }

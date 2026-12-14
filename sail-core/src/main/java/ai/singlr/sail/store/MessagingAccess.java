@@ -6,6 +6,7 @@
 package ai.singlr.sail.store;
 
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -17,14 +18,24 @@ import java.util.Optional;
  */
 public final class MessagingAccess {
 
-  record ChannelAccess(String channelId, String channelName, long readThrough, String createdBy) {}
+  record ChannelAccess(
+      String channelId,
+      String channelName,
+      long readThrough,
+      String createdBy,
+      String defaultAgent) {}
 
   /**
    * What a post needs of the thread it is made in. {@code unread} is whether the caller has yet to
    * read the thread to its end.
    */
   record ThreadAccess(
-      String channelId, long lastSeq, List<String> restrictedTo, String agent, boolean unread) {}
+      String channelId,
+      long lastSeq,
+      List<String> restrictedTo,
+      String agent,
+      List<String> agents,
+      boolean unread) {}
 
   /**
    * What deciding who directs a thread's agent needs. {@code directSince} is the thread's newest
@@ -52,16 +63,9 @@ public final class MessagingAccess {
       return new DirectAccess(offered, direct, callerIsOwner, ownerActs, directSince).mayDirect();
     }
 
-    /**
-     * Whether the caller's message {@code seq} is handed to the agent: they may direct it, and
-     * anyone but the owner wrote it after the owner last changed who directs, so what was posted as
-     * a comment stays one when its author is let in. {@link #MAY_BE_HANDED} is the part of this a
-     * query decides. It reads who directs now, not when the message was posted: a reply made while
-     * the owner was out of the channel is handed once the owner is back, where the owner had let
-     * the others direct.
-     */
-    boolean hands(long seq) {
-      return mayDirect() && (callerIsOwner || seq > directSince);
+    /** Whether the caller's message {@code seq} is handed to participating agent {@code target}. */
+    boolean handsFor(String target, long seq) {
+      return wouldDirect(target) && (callerIsOwner || seq > directSince);
     }
   }
 
@@ -190,7 +194,7 @@ public final class MessagingAccess {
   /**
    * The tasks the person {@code ?2} names sees on a channel's board, driving from {@code
    * thread_tasks} through {@code idx_thread_tasks_board} and carrying the same columns as {@link
-   * #threadsSeen} plus column 37 ({@code task_blocked_by}) and column 38 ({@code
+   * #threadsSeen} plus column 38 ({@code task_blocked_by}) and column 39 ({@code
    * task_board_order}), so {@link ThreadStore#mapThread} maps both under the one {@link #VISIBLE}
    * predicate.
    */
@@ -241,7 +245,8 @@ public final class MessagingAccess {
                s.computer_template_version, s.computer_since, s.computer_shared,
                s.computer_template_current,
                s.task_stage, s.task_stage_at, s.task_accountable, s.task_needs, s.task_claimant,
-               s.task_claimed_at, s.task_limit_cents, s.task_limit_seconds, s.task_waits_for%s
+               s.task_claimed_at, s.task_limit_cents, s.task_limit_seconds, s.task_waits_for,
+               s.agents%s
         FROM (SELECT t.id, t.client_id, t.channel_id, t.title, t.visibility, t.owner_id,
                      t.last_seq, t.last_author_id, t.last_text, t.last_at, t.activity,
                      t.created_at,
@@ -262,7 +267,7 @@ public final class MessagingAccess {
                      h.project AS computer_project, h.workspace AS computer_workspace,
                      h.state AS computer_state, h.template_version AS computer_template_version,
                      h.since AS computer_since, h.shared AS computer_shared,
-                     e.template_current AS computer_template_current,
+                     %s AS computer_template_current,
                      k.stage AS task_stage, k.stage_at AS task_stage_at,
                      k.accountable AS task_accountable,
                      k.needs AS task_needs, k.claimant AS task_claimant,
@@ -270,7 +275,10 @@ public final class MessagingAccess {
                      k.limit_seconds AS task_limit_seconds,
                      (SELECT group_concat(w.waits_for)
                       FROM task_waits w
-                      WHERE w.thread_id = t.id) AS task_waits_for%s
+                      WHERE w.thread_id = t.id) AS task_waits_for,
+                     (SELECT group_concat(ta.agent || ':' || ta.joined_at)
+                      FROM thread_agents ta
+                      WHERE ta.thread_id = t.id) AS agents%s
               %s
               %s
               WHERE %s AND %s
@@ -279,6 +287,7 @@ public final class MessagingAccess {
             extraOuter,
             ownRead("?2"),
             OPEN_ASK_COLUMNS,
+            TemplateCurrent.COLUMN,
             extraInner,
             fromClause,
             OPEN_ASK,
@@ -312,7 +321,7 @@ public final class MessagingAccess {
 
   static final String CHANNEL_ACCESS_SQL =
       """
-      SELECT c.id, c.name, m.read_through, c.created_by
+      SELECT c.id, c.name, m.read_through, c.created_by, c.default_agent
       FROM channel_members m
       JOIN channels c ON c.id = m.channel_id
       WHERE m.channel_id = ?1 AND m.member_id = ?2 AND m.left_at IS NULL""";
@@ -330,7 +339,9 @@ public final class MessagingAccess {
   static final String THREAD_ACCESS_SQL =
       "SELECT t.channel_id, t.last_seq, "
           + RESTRICTED_PARTICIPANTS_SQL
-          + ", t.agent, (t.activity > m.read_through AND "
+          + ", t.agent, (SELECT group_concat(ta.agent || ':' || ta.joined_at)"
+          + " FROM thread_agents ta WHERE ta.thread_id = t.id)"
+          + ", (t.activity > m.read_through AND "
           + unread("?2", "m.read_through")
           + ") "
           + MEMBER_OF_THREADS_CHANNEL;
@@ -387,12 +398,15 @@ public final class MessagingAccess {
              u.turn, u.agent, u.since,
              %s,
              h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
-             e.template_current,
+             %s,
              k.stage, k.stage_at, k.accountable, k.needs, k.claimant, k.claimed_at,
              k.limit_cents, k.limit_seconds,
              (SELECT group_concat(w.waits_for)
               FROM task_waits w
-              WHERE w.thread_id = t.id)
+              WHERE w.thread_id = t.id),
+             (SELECT group_concat(ta.agent || ':' || ta.joined_at)
+              FROM thread_agents ta
+              WHERE ta.thread_id = t.id)
       FROM threads t
       LEFT JOIN thread_turns u
         ON u.thread_id = t.id AND u.ended_at IS NULL
@@ -403,7 +417,8 @@ public final class MessagingAccess {
       %s
       %s
       WHERE t.id = ?1"""
-          .formatted(OPEN_ASK_COLUMNS, TemplateCurrent.OF_A_COMPUTER, OPEN_ASK);
+          .formatted(
+              OPEN_ASK_COLUMNS, TemplateCurrent.COLUMN, TemplateCurrent.OF_A_COMPUTER, OPEN_ASK);
 
   static final String THREAD_DETAIL_SQL = threadsSeen("t.id = ?1", "");
 
@@ -417,7 +432,9 @@ public final class MessagingAccess {
     requireInScope();
     return db.queryOne(
             CHANNEL_ACCESS_SQL,
-            row -> new ChannelAccess(row.text(0), row.text(1), row.integer(2), row.text(3)),
+            row ->
+                new ChannelAccess(
+                    row.text(0), row.text(1), row.integer(2), row.text(3), row.text(4)),
             channelId,
             personId)
         .orElseThrow(MessagingNotFoundException::channel);
@@ -433,7 +450,8 @@ public final class MessagingAccess {
                     row.integer(1),
                     parseRestrictedTo(row.text(2)),
                     row.text(3),
-                    row.integer(4) != 0),
+                    parseAgents(row.text(4)),
+                    row.integer(5) != 0),
             threadId,
             personId)
         .orElseThrow(MessagingNotFoundException::thread);
@@ -454,12 +472,7 @@ public final class MessagingAccess {
         personId);
   }
 
-  /** Whether {@code personId} may direct thread {@code threadId}'s agent: the one rule. */
-  boolean mayDirect(String personId, String threadId) {
-    return threadDirect(personId, threadId).map(DirectAccess::mayDirect).orElse(false);
-  }
-
-  /** Whether {@code personId} may put {@code agent} in thread {@code threadId}. */
+  /** Whether {@code personId} may put {@code agent} in thread {@code threadId}, or direct it. */
   boolean mayAdd(String personId, String threadId, String agent) {
     return threadDirect(personId, threadId).map(direct -> direct.wouldDirect(agent)).orElse(false);
   }
@@ -468,6 +481,26 @@ public final class MessagingAccess {
     return raw == null || raw.isEmpty()
         ? List.of()
         : Arrays.stream(raw.split(",")).sorted().toList();
+  }
+
+  /**
+   * Parses {@code group_concat(agent || ':' || joined_at)} from {@code thread_agents} into harness
+   * names ordered by {@code joined_at ASC, agent ASC}.
+   */
+  static List<String> parseAgents(String raw) {
+    if (raw == null || raw.isEmpty()) {
+      return List.of();
+    }
+    record Entry(String agent, long joinedAt) {}
+    return Arrays.stream(raw.split(","))
+        .map(
+            pair -> {
+              var sep = pair.lastIndexOf(':');
+              return new Entry(pair.substring(0, sep), Long.parseLong(pair.substring(sep + 1)));
+            })
+        .sorted(Comparator.comparingLong(Entry::joinedAt).thenComparing(Entry::agent))
+        .map(Entry::agent)
+        .toList();
   }
 
   private static List<String> parseRestrictedTo(String raw) {

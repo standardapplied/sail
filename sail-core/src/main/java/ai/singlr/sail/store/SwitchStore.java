@@ -335,6 +335,12 @@ public final class SwitchStore {
           if (!held.channel()) {
             return held;
           }
+          var defaultAgent =
+              db.queryOne(
+                      "SELECT default_agent FROM channels WHERE id = ?1 AND default_agent IS NOT NULL",
+                      row -> row.text(0),
+                      held.channelId())
+                  .orElse(null);
           var joined = 0;
           var unjoined = 0;
           var now = clock.instant();
@@ -344,7 +350,9 @@ public final class SwitchStore {
               continue;
             }
             try {
-              if (channels.admit(held.channelId(), held.name(), person.get(), now).created()) {
+              if (channels
+                  .admit(held.channelId(), held.name(), defaultAgent, person.get(), now)
+                  .created()) {
                 joined++;
               }
             } catch (IllegalArgumentException full) {
@@ -380,6 +388,7 @@ public final class SwitchStore {
                 creator.get(),
                 Ids.named("switch:" + project).toString(),
                 MessagingLimits.requireChannelName(name),
+                null,
                 clock.instant());
         db.execute(LINK_SQL, made.id(), project);
         return new Channeled(project, Way.MADE, made.id(), name, 0, 0);

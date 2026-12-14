@@ -225,6 +225,7 @@ class RouteGateSweepTest {
               "GET /v1/me the caller's own membership decides",
               "POST /v1/channels membership decides, of a credential that may write",
               "POST /v1/channels/{channel}:read the caller's own membership decides",
+              "PATCH /v1/channels/{channel} membership decides, of a credential that may write",
               "GET /v1/channels/{channel}/members the caller's own membership decides",
               "GET /v1/channels/{channel}/candidates membership decides, of a credential that may write",
               "POST /v1/channels/{channel}/members membership decides, of a credential that may write",

@@ -102,7 +102,7 @@ class ThreadAsksTest {
       drainEvents(tomStream, 3);
 
       var fake = bench.chat.says(INIT, ASKS);
-      var session = bench.chat.store.openForThread(threadId).orElseThrow().id();
+      var session = ThreadChatSessions.openOf(bench, threadId).id();
 
       var samFrame = samStream.nextFrame(WAIT);
       var tomFrame = tomStream.nextFrame(WAIT);
@@ -134,7 +134,7 @@ class ThreadAsksTest {
 
       var alwaysThread = startAgentThread("t-always");
       bench.chat.says(INIT, ALWAYS);
-      var alwaysSession = bench.chat.store.openForThread(alwaysThread).orElseThrow().id();
+      var alwaysSession = ThreadChatSessions.openOf(bench, alwaysThread).id();
       var alwaysMsg = latestMessage(alwaysThread, "sam");
       var alwaysAsk = mapOf(alwaysMsg, "ask");
       assertEquals(List.of("allow", "allow_always", "deny"), alwaysAsk.get("options"));
@@ -147,7 +147,7 @@ class ThreadAsksTest {
       throws Exception {
     var qThread = startAgentThread("t-q");
     bench.chat.says(INIT, QUESTION);
-    var qSession = bench.chat.store.openForThread(qThread).orElseThrow().id();
+    var qSession = ThreadChatSessions.openOf(bench, qThread).id();
     var qAsk = mapOf(latestMessage(qThread, "sam"), "ask");
     assertEquals(List.of("answer"), qAsk.get("options"));
     assertEquals("Which colors?\nWhich size?", qAsk.get("question"));
@@ -155,7 +155,7 @@ class ThreadAsksTest {
 
     var pThread = startAgentThread("t-plan");
     bench.chat.says(INIT, PLAN_REJECT);
-    var pSession = bench.chat.store.openForThread(pThread).orElseThrow().id();
+    var pSession = ThreadChatSessions.openOf(bench, pThread).id();
     var pAsk = mapOf(latestMessage(pThread, "sam"), "ask");
     assertEquals(List.of("allow", "deny"), pAsk.get("options"));
     assertEquals(chatItemFields(pSession, "plan"), pAsk.get("request"));
@@ -208,7 +208,7 @@ class ThreadAsksTest {
     var agyFake = bench.chat.processes.latest();
     agyFake.settle();
 
-    var agySession = bench.chat.store.openForThread(agyThread).orElseThrow().id();
+    var agySession = ThreadChatSessions.openOf(bench, agyThread).id();
     var agyAskMsg = latestMessage(agyThread, "sam");
     assertEquals("antigravity", agyAskMsg.get("author"));
     var agyAsk = mapOf(agyAskMsg, "ask");
@@ -742,7 +742,7 @@ class ThreadAsksTest {
 
     var threadId = startAgentThread("t-iso");
     bench.chat.says(INIT, ASKS);
-    var threadSession = bench.chat.store.openForThread(threadId).orElseThrow().id();
+    var threadSession = ThreadChatSessions.openOf(bench, threadId).id();
     var threadOnChatRoute =
         http.send(
             "POST",

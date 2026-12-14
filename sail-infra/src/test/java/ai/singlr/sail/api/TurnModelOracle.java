@@ -104,13 +104,14 @@ final class TurnModelOracle {
   private final Set<String> people;
   private final Set<String> channelMembers = new HashSet<>();
   private final Map<String, Set<String>> participants = new HashMap<>();
+  private final Map<String, List<String>> modelAgents = new HashMap<>();
   private final Map<String, String> modelAgent = new HashMap<>();
   private final Map<String, ThreadAgents.Direct> modelDirect = new HashMap<>();
   private final Map<String, Long> modelDirectSince = new HashMap<>();
-  private final Map<String, Long> modelJoinedAt = new HashMap<>();
+  private final Map<String, Map<String, Long>> modelJoinedAt = new HashMap<>();
   private final Map<String, List<PostedHuman>> humanMessages = new HashMap<>();
-  private final Map<String, Set<Long>> handedWithoutRestart = new HashMap<>();
-  private final Map<String, Long> lastHandedSeq = new HashMap<>();
+  private final Map<String, Map<String, Set<Long>>> handedWithoutRestart = new HashMap<>();
+  private final Map<String, Map<String, Long>> lastHandedSeq = new HashMap<>();
   private final Map<FakeAgentProcess.Fake, ProcessTrack> tracks = new HashMap<>();
   private final Map<String, Integer> linesWhileStopped = new HashMap<>();
   private final Map<String, Integer> startsWhileStopped = new HashMap<>();
@@ -131,11 +132,12 @@ final class TurnModelOracle {
     this.people = Set.copyOf(everyone);
     channelMembers.addAll(everyone);
     for (var tid : threadIds) {
+      modelAgents.put(tid, new ArrayList<>());
       modelDirect.put(tid, ThreadAgents.Direct.OWNER);
       modelDirectSince.put(tid, 0L);
-      modelJoinedAt.put(tid, Long.MAX_VALUE);
-      handedWithoutRestart.put(tid, new HashSet<>());
-      lastHandedSeq.put(tid, 0L);
+      modelJoinedAt.put(tid, new HashMap<>());
+      handedWithoutRestart.put(tid, new HashMap<>());
+      lastHandedSeq.put(tid, new HashMap<>());
       humanMessages.put(tid, new ArrayList<>());
     }
     participants.put(openThread, new HashSet<>(Set.of(ownerId)));
@@ -189,13 +191,37 @@ final class TurnModelOracle {
     return modelAgent.get(tid);
   }
 
-  void setAgent(String tid, String agent, long joinedAt) {
-    if (agent == null) {
-      modelAgent.remove(tid);
-      modelJoinedAt.put(tid, Long.MAX_VALUE);
-    } else {
-      modelAgent.put(tid, agent);
-      modelJoinedAt.put(tid, joinedAt);
+  List<String> agents(String tid) {
+    return List.copyOf(modelAgents.get(tid));
+  }
+
+  void addAgent(String tid, String agent, long joinedAt) {
+    var list = modelAgents.get(tid);
+    if (!list.contains(agent)) {
+      list.add(agent);
+      modelJoinedAt.get(tid).put(agent, joinedAt);
+      handedWithoutRestart.get(tid).put(agent, new HashSet<>());
+      lastHandedSeq.get(tid).put(agent, 0L);
+    }
+    modelAgent.put(tid, agent);
+  }
+
+  void setActiveAgent(String tid, String agent) {
+    modelAgent.put(tid, agent);
+  }
+
+  void removeAgent(String tid, String agent) {
+    var list = modelAgents.get(tid);
+    list.remove(agent);
+    modelJoinedAt.get(tid).remove(agent);
+    handedWithoutRestart.get(tid).remove(agent);
+    lastHandedSeq.get(tid).remove(agent);
+    if (agent.equals(modelAgent.get(tid))) {
+      if (list.isEmpty()) {
+        modelAgent.remove(tid);
+      } else {
+        modelAgent.put(tid, list.getLast());
+      }
     }
   }
 
@@ -225,15 +251,16 @@ final class TurnModelOracle {
   }
 
   void onRestart() {
-    handedWithoutRestart.values().forEach(Set::clear);
-    lastHandedSeq.replaceAll((k, v) -> 0L);
+    handedWithoutRestart.values().forEach(perAgent -> perAgent.values().forEach(Set::clear));
+    lastHandedSeq.values().forEach(perAgent -> perAgent.replaceAll((k, v) -> 0L));
   }
 
   ProcessTrack track(FakeAgentProcess.Fake fake) {
     return tracks.get(fake);
   }
 
-  void registerProcesses(ChatBench chat, Map<String, FakeAgentProcess.Fake> activeProcess) {
+  void registerProcesses(
+      ChatBench chat, Map<String, Map<String, FakeAgentProcess.Fake>> activeProcesses) {
     for (var i = 0; i < chat.processes.processes.size(); i++) {
       var fake = chat.processes.processes.get(i);
       if (tracks.containsKey(fake)) {
@@ -244,7 +271,9 @@ final class TurnModelOracle {
       var found = chat.store.find(session).orElseThrow();
       tracks.put(fake, new ProcessTrack(found.thread(), session, found.harness()));
       if (!fake.stdinClosed() && chat.processes.container().alive(fake.runId)) {
-        activeProcess.put(found.thread(), fake);
+        activeProcesses
+            .computeIfAbsent(found.thread(), ignored -> new HashMap<>())
+            .put(found.harness(), fake);
       }
     }
   }
@@ -260,13 +289,9 @@ final class TurnModelOracle {
     return ownerActive && seesThread(ownerId, tid);
   }
 
-  /** Independent reading of the direction rule, written without touching store SQL. */
-  boolean mayDirect(String person, String tid) {
-    if (!seesThread(person, tid)) {
-      return false;
-    }
-    var agent = modelAgent.get(tid);
-    if (agent == null || !ownerActs(tid)) {
+  /** Independent reading of the direction rule for a specific agent. */
+  boolean mayDirect(String person, String tid, String agent) {
+    if (!seesThread(person, tid) || agent == null || !ownerActs(tid)) {
       return false;
     }
     if (person.equals(ownerId)) {
@@ -277,18 +302,15 @@ final class TurnModelOracle {
 
   /** Independent reading of who puts an agent in a thread: only someone who would direct it. */
   boolean mayAdd(String person, String tid, String agent) {
-    return seesThread(person, tid)
-        && ownerActs(tid)
-        && (person.equals(ownerId)
-            || (asks(agent) && modelDirect.get(tid) == ThreadAgents.Direct.PARTICIPANTS));
+    return mayDirect(person, tid, agent);
   }
 
   /**
-   * Independent reading of what the agent is handed: a message of someone who directs it, and of
-   * anyone but the owner only one written after the owner last changed who directs.
+   * Independent reading of what {@code agent} is handed: a message of someone who directs it, and
+   * of anyone but the owner only one written after the owner last changed who directs.
    */
-  private boolean hands(PostedHuman msg, String tid) {
-    return mayDirect(msg.authorId(), tid)
+  private boolean hands(PostedHuman msg, String tid, String agent) {
+    return mayDirect(msg.authorId(), tid, agent)
         && (msg.authorId().equals(ownerId) || msg.seq() > modelDirectSince.get(tid));
   }
 
@@ -404,15 +426,25 @@ final class TurnModelOracle {
   void verifyStoreAndProcessInvariants(String when, ChatBench chat) {
     for (var tid : threadIds) {
       TurnModelStoreChecks.verifyThread(when, chat.db, tid, thName(tid), ownerId, people);
-      var liveProcesses =
-          tracks.entrySet().stream()
-              .filter(e -> e.getValue().threadId.equals(tid))
-              .filter(
-                  e ->
-                      !e.getKey().stdinClosed()
-                          && chat.processes.container().alive(e.getKey().runId))
-              .count();
-      assertTrue(liveProcesses <= 1L, when + ": more than one live fake process on " + thName(tid));
+      var liveByHarness = new HashMap<String, Integer>();
+      for (var entry : tracks.entrySet()) {
+        if (!entry.getValue().threadId.equals(tid)) {
+          continue;
+        }
+        if (!entry.getKey().stdinClosed()
+            && chat.processes.container().alive(entry.getKey().runId)) {
+          liveByHarness.merge(entry.getValue().agent, 1, Integer::sum);
+        }
+      }
+      for (var count : liveByHarness.entrySet()) {
+        assertTrue(
+            count.getValue() <= 1,
+            when
+                + ": more than one live fake process for "
+                + count.getKey()
+                + " on "
+                + thName(tid));
+      }
     }
   }
 
@@ -421,17 +453,26 @@ final class TurnModelOracle {
         ownerActs(tid),
         when + ": batch written to " + thName(tid) + " while owner cannot act: " + content);
     var parts = content.split("\n\n");
-    var prevSeq = lastHandedSeq.get(tid);
-    var joinedAt = modelJoinedAt.get(tid);
+    var prevSeq = lastHandedSeq.get(tid).getOrDefault(agent, 0L);
+    var joinedAt = modelJoinedAt.get(tid).getOrDefault(agent, Long.MAX_VALUE);
+    var handedSet =
+        handedWithoutRestart.get(tid).computeIfAbsent(agent, ignored -> new HashSet<>());
+    var humanPieces = 0;
     for (var part : parts) {
       var matched = matchHumanMessage(tid, part);
-      assertTrue(
-          matched != null,
-          when
-              + ": batch piece did not match '@<handle> (<name>): <text>' on "
-              + thName(tid)
-              + ": "
-              + part);
+      if (matched == null) {
+        assertTrue(
+            isOtherAgentReply(agent, part),
+            when
+                + ": batch piece did not match human or other-agent format on "
+                + thName(tid)
+                + " for "
+                + agent
+                + ": "
+                + part);
+        continue;
+      }
+      humanPieces++;
       assertTrue(
           matched.seq() > joinedAt,
           when + ": message seq " + matched.seq() + " predates agent join " + joinedAt);
@@ -445,26 +486,46 @@ final class TurnModelOracle {
               + ") content="
               + content);
       assertTrue(
-          handedWithoutRestart.get(tid).add(matched.seq()),
+          handedSet.add(matched.seq()),
           when
               + ": message seq "
               + matched.seq()
-              + " handed twice without restart on "
+              + " handed twice without restart to "
+              + agent
+              + " on "
               + thName(tid));
       prevSeq = matched.seq();
       assertTrue(
-          hands(matched, tid),
+          hands(matched, tid, agent),
           when
               + ": batch on "
               + thName(tid)
+              + " for "
+              + agent
               + " held a message of someone who does not direct the agent, or a comment made"
               + " before its author did: "
               + part);
     }
+    assertTrue(
+        humanPieces > 0,
+        when + ": batch to " + agent + " on " + thName(tid) + " had no directing human message");
     if ("codex".equals(agent)) {
       codexOwnerTurns++;
     }
-    lastHandedSeq.put(tid, prevSeq);
+    lastHandedSeq.get(tid).put(agent, prevSeq);
+  }
+
+  private static boolean isOtherAgentReply(String recipientAgent, String formatted) {
+    for (var other : List.of("claude-code", "codex")) {
+      if (other.equals(recipientAgent)) {
+        continue;
+      }
+      var prefix = "@" + other + " (" + Harnesses.displayName(other) + "): ";
+      if (formatted.startsWith(prefix)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private PostedHuman matchHumanMessage(String tid, String formatted) {

@@ -97,7 +97,8 @@ final class TurnItems {
               null,
               null,
               folded.clipped() ? CLIPPED_DETAIL : null,
-              0L));
+              0L),
+          List.of());
     }
     if (folded.steps() > 0L) {
       nextSeq++;
@@ -124,7 +125,8 @@ final class TurnItems {
               folded.steps(),
               seconds,
               null,
-              0L));
+              0L),
+          List.of());
     }
     for (var noteText : folded.notes()) {
       nextSeq++;
@@ -147,7 +149,8 @@ final class TurnItems {
               null,
               null,
               null,
-              0L));
+              0L),
+          List.of());
     }
   }
 

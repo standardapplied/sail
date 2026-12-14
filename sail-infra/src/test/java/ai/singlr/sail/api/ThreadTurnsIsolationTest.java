@@ -101,7 +101,7 @@ class ThreadTurnsIsolationTest {
             "Hello",
             List.of("claude-code"));
     bench.executor.quiesce();
-    var session = bench.chat.store.openForThread(thread.id()).orElseThrow().id();
+    var session = ThreadChatSessions.openOf(bench, thread.id()).id();
     var expectedMessage = "There is no chat " + session + " of yours here.";
 
     for (Runnable route :

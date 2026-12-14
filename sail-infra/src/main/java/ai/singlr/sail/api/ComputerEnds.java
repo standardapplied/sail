@@ -333,7 +333,7 @@ final class ComputerEnds {
         personId, held.project(), held.workspace(), held.shared() ? null : owned.threadId())) {
       throw new MessagingConflictException(ThreadComputers.GONE);
     }
-    ComputerStarts.entering(Actor.current(), owned, placeOf(held), held.shared())
+    ComputerRefusal.entering(Actor.current(), owned, placeOf(held), held.shared())
         .ifPresent(
             refusal -> {
               throw refusal.toOwner();

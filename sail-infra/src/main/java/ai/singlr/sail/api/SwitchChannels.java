@@ -11,6 +11,7 @@ import ai.singlr.sail.access.Decision;
 import ai.singlr.sail.access.Resource;
 import ai.singlr.sail.access.Resources;
 import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.store.DefaultCompanyTemplate;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.SwitchStore;
@@ -86,6 +87,9 @@ final class SwitchChannels {
     var standings = new LinkedHashMap<String, Standing>();
     var wrote = false;
     for (var project : projects) {
+      if (DefaultCompanyTemplate.PROJECT.equals(project.name())) {
+        continue;
+      }
       var recorded = switched.get(project.name());
       var standing =
           recorded == null

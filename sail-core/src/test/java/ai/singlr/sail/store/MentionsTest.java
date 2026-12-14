@@ -208,18 +208,6 @@ class MentionsTest {
                 ThreadMessages.ReplyWhen.NOW,
                 List.of("fde_nobody")));
 
-    assertMentionRefused(
-        Why.TOO_MANY,
-        "A message mentions at most one agent.",
-        () ->
-            threadMessages.postMessage(
-                ada,
-                thread.id(),
-                "m-two-agents",
-                "hi",
-                ThreadMessages.ReplyWhen.NOW,
-                List.of("claude-code", "codex")));
-
     assertEquals("unknown", Why.UNKNOWN.wire());
     assertEquals("duplicate", Why.DUPLICATE.wire());
     assertEquals("not_in_channel", Why.NOT_IN_CHANNEL.wire());
@@ -228,6 +216,19 @@ class MentionsTest {
     assertEquals(eventsBefore, ChannelStoreTest.eventCount(db));
     assertEquals(
         1, threadMessages.messages(ada, thread.id(), null, null).value().messages().size());
+
+    var twoAgents =
+        threadMessages.postMessage(
+            ada,
+            thread.id(),
+            "m-two-agents",
+            "hi both",
+            ThreadMessages.ReplyWhen.NOW,
+            List.of("claude-code", "codex"));
+    assertEquals(List.of("claude-code", "codex"), twoAgents.value().mentions());
+    var withBoth = threads.thread(ada, thread.id()).value();
+    assertEquals("codex", withBoth.agent());
+    assertEquals(List.of("claude-code", "codex"), withBoth.agents());
   }
 
   @Test
@@ -340,24 +341,23 @@ class MentionsTest {
         ChannelStoreTest.eventCount(db),
         "mentioning the agent already in the thread emits message.added only");
 
-    var eventsBeforeConflict = ChannelStoreTest.eventCount(db);
+    var secondAgentPost =
+        threadMessages.postMessage(
+            ada,
+            thread.id(),
+            "m-second-agent",
+            "bring codex",
+            ThreadMessages.ReplyWhen.NOW,
+            List.of("codex"));
+    assertTrue(secondAgentPost.created());
     assertEquals(
-        "The thread already has Claude Code taking part; its owner takes it out first.",
-        assertThrows(
-                MessagingConflictException.class,
-                () ->
-                    threadMessages.postMessage(
-                        ada,
-                        thread.id(),
-                        "m-conflict",
-                        "bring codex",
-                        ThreadMessages.ReplyWhen.NOW,
-                        List.of("codex")))
-            .getMessage());
-    assertEquals(eventsBeforeConflict, ChannelStoreTest.eventCount(db));
+        List.of("claude-code", "codex"), threads.thread(ada, thread.id()).value().agents());
+    assertEquals("codex", threads.thread(ada, thread.id()).value().agent());
     assertEquals(
-        3, threadMessages.messages(ada, thread.id(), null, null).value().messages().size());
+        4, threadMessages.messages(ada, thread.id(), null, null).value().messages().size());
 
+    threadAgents.removeAgent(ada, thread.id(), "codex");
+    assertEquals("claude-code", threads.thread(ada, thread.id()).value().agent());
     threadAgents.removeAgent(ada, thread.id(), "claude-code");
     assertNull(threads.thread(ada, thread.id()).value().agent());
     var eventsBeforeRetry = ChannelStoreTest.eventCount(db);

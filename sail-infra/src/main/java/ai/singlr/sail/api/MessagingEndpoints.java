@@ -13,6 +13,7 @@ import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingMentionException;
 import ai.singlr.sail.store.MessagingNotFoundException;
+import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.ThreadAgents;
 import ai.singlr.sail.store.ThreadMessages;
@@ -79,7 +80,16 @@ final class MessagingEndpoints {
   ApiResponse createChannel(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
     var body = MessagingRequest.createChannel(JsonBody.readMap(exchange));
-    return MessagingViews.channel(channels.createChannel(personId, body.clientId(), body.name()));
+    return MessagingViews.channel(
+        channels.createChannel(personId, body.clientId(), body.name(), body.defaultAgent()));
+  }
+
+  ApiResponse updateChannel(String personId, HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    var body = MessagingRequest.updateChannel(JsonBody.readMap(exchange));
+    var updated = channels.updateChannel(personId, params.get("channel"), body.defaultAgent());
+    return MessagingViews.positioned(
+        MessagingObjects.channelObject(updated.value()), updated.seq());
   }
 
   ApiResponse readChannel(String personId, HttpExchange exchange, Map<String, String> params)
@@ -144,10 +154,11 @@ final class MessagingEndpoints {
                     body.title(),
                     body.text(),
                     body.visibility(),
-                    body.mentions()),
+                    body.mentions(),
+                    body.agent()),
             made -> made.value().id());
     var result = started.answer();
-    if (result.value().agent() != null) {
+    if (!result.value().agents().isEmpty()) {
       turns.posted(result.value().id(), personId, false);
     }
     return MessagingViews.thread(started);

@@ -8,6 +8,7 @@ package ai.singlr.sail.store;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.store.MessagingMentionException.Why;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -46,11 +47,12 @@ final class Mentions {
 
   /**
    * Resolves {@code mentions} against {@code channelId} inside the write transaction, returning the
-   * one offered agent mentioned or {@code null} when every mention is an active channel member.
+   * offered agents mentioned in mention order, or an empty list when every mention is an active
+   * channel member.
    */
-  static String resolveAgent(Sqlite db, String channelId, List<String> mentions) {
+  static List<String> resolveAgents(Sqlite db, String channelId, List<String> mentions) {
     if (mentions.isEmpty()) {
-      return null;
+      return List.of();
     }
     var members =
         Set.copyOf(
@@ -60,20 +62,16 @@ final class Mentions {
                 channelId,
                 YamlUtil.dumpJson(mentions)));
     if (members.size() == mentions.size()) {
-      return null;
+      return List.of();
     }
     var offered = ChannelAgents.offered(db, channelId);
-    String agent = null;
+    var agents = new ArrayList<String>();
     for (var id : mentions) {
       if (members.contains(id)) {
         continue;
       }
       if (offered.contains(id)) {
-        if (agent != null) {
-          throw new MessagingMentionException(
-              Why.TOO_MANY, "A message mentions at most one agent.");
-        }
-        agent = id;
+        agents.add(id);
       } else if (isKnownPersonOrHarness(db, id)) {
         throw new MessagingMentionException(
             Why.NOT_IN_CHANNEL, "Mention '" + id + "' is not in this channel.");
@@ -81,7 +79,7 @@ final class Mentions {
         throw new MessagingMentionException(Why.UNKNOWN, "Mention '" + id + "' is unknown.");
       }
     }
-    return agent;
+    return List.copyOf(agents);
   }
 
   private static boolean isKnownPersonOrHarness(Sqlite db, String id) {

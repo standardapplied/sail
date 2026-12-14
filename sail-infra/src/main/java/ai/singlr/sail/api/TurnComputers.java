@@ -52,7 +52,8 @@ final class TurnComputers implements ComputerDoors {
             machines.people(),
             machines.runningCap(),
             executor,
-            wake);
+            wake,
+            machines.defaultTemplateWarming());
     this.lifecycle =
         new ComputerLifecycle(stores.computers(), machines.maker(), computers, stores.clock());
     this.ends =

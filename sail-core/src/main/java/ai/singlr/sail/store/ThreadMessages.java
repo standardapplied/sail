@@ -9,7 +9,9 @@ import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Strings;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -134,8 +136,8 @@ public final class ThreadMessages {
       """
       INSERT INTO messages
           (thread_id, seq, author_id, kind, text, client_id, reply_when, at, event, mentions,
-           turn, steps, seconds, detail)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)""";
+           turn, steps, seconds, detail, target_agents)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)""";
 
   private static final String NOTE_THREAD_SQL =
       """
@@ -218,13 +220,41 @@ public final class ThreadMessages {
             throw new MessagingConflictException(
                 "Client id '" + clientId + "' was already used for another message.");
           }
-          var mentionedAgent = Mentions.resolveAgent(db, threadAccess.channelId(), cleanMentions);
-          var joining =
-              mentionedAgent != null
-                  && !mentionedAgent.equals(threadAccess.agent())
-                  && access.mayAdd(personId, threadId, mentionedAgent);
-          if (joining && threadAccess.agent() != null) {
-            throw ChannelAgents.alreadyHas(threadAccess.agent());
+          var mentionedAgents = Mentions.resolveAgents(db, threadAccess.channelId(), cleanMentions);
+          var needsDirectCheck =
+              mentionedAgents.stream()
+                  .anyMatch(
+                      agent ->
+                          !threadAccess.agents().contains(agent)
+                              || !agent.equals(threadAccess.agent()));
+          var direct =
+              needsDirectCheck
+                  ? access.threadDirect(personId, threadId)
+                  : Optional.<MessagingAccess.DirectAccess>empty();
+          var joiningAgents = new ArrayList<String>();
+          for (var mentioned : mentionedAgents) {
+            if (!threadAccess.agents().contains(mentioned)
+                && direct.map(d -> d.wouldDirect(mentioned)).orElse(false)) {
+              joiningAgents.add(mentioned);
+            }
+          }
+          var participating = new LinkedHashSet<String>(threadAccess.agents());
+          participating.addAll(joiningAgents);
+          var mentionedParticipating =
+              mentionedAgents.stream().filter(participating::contains).toList();
+          var directableMentioned =
+              needsDirectCheck
+                  ? mentionedParticipating.stream()
+                      .filter(agent -> direct.map(d -> d.wouldDirect(agent)).orElse(false))
+                      .toList()
+                  : mentionedParticipating;
+          List<String> targetAgents;
+          if (!mentionedParticipating.isEmpty()) {
+            targetAgents = mentionedParticipating;
+          } else if (threadAccess.agent() != null) {
+            targetAgents = List.of(threadAccess.agent());
+          } else {
+            targetAgents = List.of();
           }
           var nextSeq = threadAccess.lastSeq() + 1;
           var now = DateTimeUtils.now();
@@ -248,10 +278,29 @@ public final class ThreadMessages {
           var audience =
               StreamLog.Audience.thread(
                   threadAccess.channelId(), threadId, threadAccess.restrictedTo());
-          var message = MessageWrite.into(db, streamLog, audience, draft);
+          var message = MessageWrite.into(db, streamLog, audience, draft, targetAgents);
           MessageWrite.markReadByAuthor(db, streamLog, threadAccess.channelId(), message);
-          if (joining) {
-            db.execute(ThreadAgents.SET_AGENT_SQL, mentionedAgent, nextSeq - 1L, threadId);
+          if (!joiningAgents.isEmpty()) {
+            var baseJoinedAt = now.toEpochMilli();
+            for (var i = 0; i < joiningAgents.size(); i++) {
+              db.execute(
+                  ThreadAgents.INSERT_THREAD_AGENT_SQL,
+                  threadId,
+                  joiningAgents.get(i),
+                  nextSeq - 1L,
+                  baseJoinedAt + i);
+            }
+          }
+          var newActive = directableMentioned.isEmpty() ? null : directableMentioned.getLast();
+          var activeChanged = newActive != null && !newActive.equals(threadAccess.agent());
+          if (!joiningAgents.isEmpty() || activeChanged) {
+            if (activeChanged) {
+              var newHanded =
+                  joiningAgents.contains(newActive)
+                      ? nextSeq - 1L
+                      : ThreadAgents.handedOf(db, threadId, newActive);
+              db.execute(ThreadAgents.SET_AGENT_SQL, newActive, newHanded, threadId);
+            }
             var updated = access.requireThread(personId, threadId);
             streamLog.append(
                 audience,
@@ -314,7 +363,7 @@ public final class ThreadMessages {
                   0L);
           var audience =
               StreamLog.Audience.thread(thread.channelId(), threadId, thread.restrictedTo());
-          return Optional.of(MessageWrite.into(db, streamLog, audience, message));
+          return Optional.of(MessageWrite.into(db, streamLog, audience, message, List.of()));
         });
   }
 

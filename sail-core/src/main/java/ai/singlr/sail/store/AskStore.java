@@ -224,7 +224,7 @@ public final class AskStore {
                   null,
                   detail,
                   0L);
-          var written = MessageWrite.into(db, streamLog, audience, message);
+          var written = MessageWrite.into(db, streamLog, audience, message, List.of());
           TurnStore.announceThreadChanged(db, streamLog, open.threadId(), at);
           InboxItems.asked(
               db, streamLog, written, open.channelId(), open.ownerId(), question, options);
@@ -471,7 +471,7 @@ public final class AskStore {
           var audience =
               StreamLog.Audience.thread(
                   threadAccess.channelId(), threadId, threadAccess.restrictedTo());
-          var written = MessageWrite.into(db, streamLog, audience, answerMessage);
+          var written = MessageWrite.into(db, streamLog, audience, answerMessage, List.of());
           MessageWrite.markReadByAuthor(db, streamLog, threadAccess.channelId(), written);
           var updatedDetail =
               AskDetail.withAnswered(row.message().detail(), personId, reply, answerId);

@@ -600,7 +600,7 @@ class ReadStateModelTest {
                           && directs.get(thread) == ThreadAgents.Direct.PARTICIPANTS));
           assertEquals(
               expectedDirect,
-              threadAgents.mayDirect(person, thread),
+              threadAgents.directableOpenTurnAgent(person, thread).isPresent(),
               when + ": mayDirect for " + name(person) + " on thread " + order.indexOf(thread));
         }
       }

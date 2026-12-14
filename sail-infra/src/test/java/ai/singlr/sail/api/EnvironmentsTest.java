@@ -348,7 +348,8 @@ class EnvironmentsTest {
                 }),
             new EnvironmentSizes(definition -> List.of()),
             TemplateBox.NONE,
-            executor);
+            executor,
+            id -> {});
     var bare = stores.channels().createChannel(ada, "c-bare", "bare").value().id();
 
     var setUp =
@@ -386,7 +387,7 @@ class EnvironmentsTest {
             definition -> List.of(),
             moves,
             TemplateBox.NONE);
-    var onTheBox = Environments.onTheBox(stores, box);
+    var onTheBox = Environments.onTheBox(stores, box, id -> {});
     Acting.as("ada", () -> projects.upsert(TestDefinitions.named("web")));
     stores.channels().createChannel(ada, "c-web", "web");
 
@@ -414,7 +415,8 @@ class EnvironmentsTest {
               return List.copyOf(sized);
             }),
         TemplateBox.NONE,
-        executor);
+        executor,
+        id -> {});
   }
 
   private ProjectDefinition definition() {

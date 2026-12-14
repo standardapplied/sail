@@ -23,10 +23,12 @@ import java.util.Set;
 /** Strict request-body and query parsers for {@link MessagingRouter}. */
 final class MessagingRequest {
 
-  private static final Set<String> CREATE_CHANNEL_FIELDS = Set.of("client_id", "name");
+  private static final Set<String> CREATE_CHANNEL_FIELDS =
+      Set.of("client_id", "name", "default_agent");
+  private static final Set<String> UPDATE_CHANNEL_FIELDS = Set.of("default_agent");
   private static final Set<String> ID_FIELDS = Set.of("id");
   private static final Set<String> CREATE_THREAD_FIELDS =
-      Set.of("client_id", "title", "text", "visibility", "mentions");
+      Set.of("client_id", "title", "text", "visibility", "mentions", "agent");
   private static final Set<String> READ_CHANNEL_FIELDS = Set.of("up_to");
   private static final Set<String> READ_THREAD_FIELDS = Set.of("seq");
   private static final Set<String> POST_MESSAGE_FIELDS =
@@ -40,7 +42,9 @@ final class MessagingRequest {
   private static final Set<String> COMPUTER_DELETE_FIELDS = Set.of("confirm");
   private static final String NEXT_REPLY = "next_reply";
 
-  record CreateChannel(String clientId, String name) {}
+  record CreateChannel(String clientId, String name, String defaultAgent) {}
+
+  record UpdateChannel(String defaultAgent) {}
 
   record MemberId(String id) {}
 
@@ -49,7 +53,8 @@ final class MessagingRequest {
       String title,
       String text,
       ThreadStore.Visibility visibility,
-      List<String> mentions) {}
+      List<String> mentions,
+      String agent) {}
 
   record ReadChannel(long upTo) {}
 
@@ -67,7 +72,18 @@ final class MessagingRequest {
 
   static CreateChannel createChannel(Map<String, Object> body) {
     rejectUnknown(body, CREATE_CHANNEL_FIELDS);
-    return new CreateChannel(requireString(body, "client_id"), requireString(body, "name"));
+    return new CreateChannel(
+        requireString(body, "client_id"),
+        requireString(body, "name"),
+        optionalString(body, "default_agent"));
+  }
+
+  static UpdateChannel updateChannel(Map<String, Object> body) {
+    rejectUnknown(body, UPDATE_CHANNEL_FIELDS);
+    if (!body.containsKey("default_agent")) {
+      throw new IllegalArgumentException("default_agent is required.");
+    }
+    return new UpdateChannel(optionalString(body, "default_agent"));
   }
 
   static void requireEmpty(Map<String, Object> body) {
@@ -100,7 +116,8 @@ final class MessagingRequest {
         optionalString(body, "title"),
         requireString(body, "text"),
         visibility,
-        optionalStringList(body, "mentions"));
+        optionalStringList(body, "mentions"),
+        optionalString(body, "agent"));
   }
 
   /**

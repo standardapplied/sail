@@ -19,11 +19,23 @@ public final class MessagingObjects {
   private MessagingObjects() {}
 
   public static Map<String, Object> channelObject(ChannelStore.Channel channel) {
+    var map = sharedChannelObject(channel);
+    map.put("unread", channel.unread());
+    return map;
+  }
+
+  /**
+   * Shared channel representation for broadcast events such as {@code channel.changed}: omits
+   * per-person {@code unread} and omits {@code default_agent} when null.
+   */
+  public static Map<String, Object> sharedChannelObject(ChannelStore.Channel channel) {
     var map = new LinkedHashMap<String, Object>();
     map.put("id", channel.id());
     map.put("name", channel.name());
     map.put("agents_paused", channel.agentsPaused());
-    map.put("unread", channel.unread());
+    if (channel.defaultAgent() != null) {
+      map.put("default_agent", channel.defaultAgent());
+    }
     return map;
   }
 
@@ -71,12 +83,14 @@ public final class MessagingObjects {
     map.put("owner", thread.ownerId());
     map.put("participants", thread.participants());
     if (thread.agent() != null) {
-      var agent = new LinkedHashMap<String, Object>();
-      agent.put("id", thread.agent());
-      agent.put("for_person", thread.ownerId());
-      agent.put("direct", thread.direct().wire());
-      agent.put("direct_effective", thread.direct().effective(thread.agent()).wire());
-      map.put("agent", agent);
+      map.put("agent", agentObject(thread.agent(), thread.ownerId(), thread.direct()));
+    }
+    if (thread.agents().size() > 1) {
+      map.put(
+          "agents",
+          thread.agents().stream()
+              .map(agent -> agentObject(agent, thread.ownerId(), thread.direct()))
+              .toList());
     }
     if (thread.turnOpen()) {
       var turn = new LinkedHashMap<String, Object>();
@@ -233,6 +247,16 @@ public final class MessagingObjects {
   public static Map<String, Object> withInboxOpen(Map<String, Object> object, long open) {
     object.put("inbox_open", open);
     return object;
+  }
+
+  private static Map<String, Object> agentObject(
+      String agentId, String ownerId, ThreadAgents.Direct direct) {
+    var agent = new LinkedHashMap<String, Object>();
+    agent.put("id", agentId);
+    agent.put("for_person", ownerId);
+    agent.put("direct", direct.wire());
+    agent.put("direct_effective", direct.effective(agentId).wire());
+    return agent;
   }
 
   public static Map<String, Object> messageObject(ThreadMessages.Message message) {

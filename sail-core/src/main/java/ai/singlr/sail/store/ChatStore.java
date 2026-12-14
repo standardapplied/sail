@@ -150,6 +150,12 @@ public final class ChatStore {
           + COLUMNS
           + " FROM chat_sessions WHERE thread_id = ? AND thread_id IS NOT NULL AND ended_at IS NULL";
 
+  static final String OPEN_FOR_THREAD_HARNESS_SQL =
+      "SELECT "
+          + COLUMNS
+          + " FROM chat_sessions"
+          + " WHERE thread_id = ? AND harness = ? AND thread_id IS NOT NULL AND ended_at IS NULL";
+
   private final Sqlite db;
   private final Items items;
 
@@ -189,9 +195,20 @@ public final class ChatStore {
     return db.queryOne("SELECT " + COLUMNS + " FROM chat_sessions WHERE id = ?", Chat::from, id);
   }
 
-  /** The open conversation holding thread {@code threadId}, or empty when none is open. */
-  public Optional<Chat> openForThread(String threadId) {
-    return db.queryOne(OPEN_FOR_THREAD_SQL, Chat::from, threadId);
+  /** Thread-scoped chat session lookups sharing a {@link ChatStore}'s database. */
+  public static final class ThreadSessions {
+
+    private ThreadSessions() {}
+
+    /** The open conversation holding {@code (threadId, harness)}, or empty when none is open. */
+    public static Optional<Chat> openFor(ChatStore store, String threadId, String harness) {
+      return store.db.queryOne(OPEN_FOR_THREAD_HARNESS_SQL, Chat::from, threadId, harness);
+    }
+
+    /** All open conversations holding thread {@code threadId}. */
+    public static List<Chat> openAll(ChatStore store, String threadId) {
+      return store.db.query(OPEN_FOR_THREAD_SQL, Chat::from, threadId);
+    }
   }
 
   /**

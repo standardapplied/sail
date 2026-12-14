@@ -168,7 +168,7 @@ class ThreadTurnsModelTest {
     private final String channelId;
     private final List<String> threadIds;
     private final List<TurnModelDevice> devices = new ArrayList<>();
-    private final Map<String, FakeAgentProcess.Fake> activeProcess = new HashMap<>();
+    private final Map<String, Map<String, FakeAgentProcess.Fake>> activeProcesses = new HashMap<>();
     private final Map<String, List<String>> openRequests = new HashMap<>();
     private final Map<String, List<AnswerAttempt>> priorAnswers = new HashMap<>();
     private final TurnModelOracle oracle;
@@ -360,11 +360,14 @@ class ThreadTurnsModelTest {
       var mentions = mentioned != null ? List.of(mentioned) : List.<String>of();
       var cid = "m" + (++opCounter);
       var text = "msg-" + opCounter + " by " + names.get(author);
-      var mayDirectBefore = oracle.mayDirect(author, tid);
+      var openAgentBefore = openTurnAgent(tid);
+      var mayDirectOpenBefore =
+          oracle.mayDirect(
+              author, tid, openAgentBefore != null ? openAgentBefore : oracle.agent(tid));
       var interruptsBefore = oracle.interruptsFor(tid);
       var startsBefore = oracle.totalStartsFor(tid);
       var writtenBefore = oracle.totalWrittenFor(tid);
-      var openBefore = hasOpenTurn(tid);
+      var openBefore = openAgentBefore != null;
       var ownerWaitsBefore = ownerWaits(tid);
       ops.add(
           names.get(author)
@@ -376,17 +379,10 @@ class ThreadTurnsModelTest {
               + mentioned
               + " on "
               + oracle.thName(tid));
-      var currentAgent = oracle.agent(tid);
       var joins =
           mentioned != null
-              && !mentioned.equals(currentAgent)
+              && !oracle.agents(tid).contains(mentioned)
               && oracle.mayAdd(author, tid, mentioned);
-      if (joins && currentAgent != null) {
-        assertThrows(
-            MessagingConflictException.class,
-            () -> stores.messages().postMessage(author, tid, cid, text, when, mentions));
-        return;
-      }
       var posted = stores.messages().postMessage(author, tid, cid, text, when, mentions);
       assertTrue(posted.created());
       var msg = posted.value();
@@ -395,23 +391,34 @@ class ThreadTurnsModelTest {
           new TurnModelOracle.PostedHuman(
               msg.seq(), author, names.get(author), cid, text, when, mentions));
       if (joins) {
-        oracle.setAgent(tid, mentioned, msg.seq() - 1L);
+        oracle.addAgent(tid, mentioned, msg.seq() - 1L);
+      } else if (mentioned != null
+          && oracle.agents(tid).contains(mentioned)
+          && oracle.mayDirect(author, tid, mentioned)) {
+        oracle.setActiveAgent(tid, mentioned);
       }
-      var mayDirectNow = oracle.mayDirect(author, tid);
+      var targetAgentNow =
+          mentioned != null && oracle.agents(tid).contains(mentioned)
+              ? mentioned
+              : oracle.agent(tid);
+      var mayDirectTargetNow = oracle.mayDirect(author, tid, targetAgentNow);
+      var mayDirectOpenNow =
+          oracle.mayDirect(
+              author, tid, openAgentBefore != null ? openAgentBefore : oracle.agent(tid));
       turns.posted(tid, author, when == ThreadMessages.ReplyWhen.NOW);
       settleAll();
-      if (when == ThreadMessages.ReplyWhen.NOW && !mayDirectBefore && !mayDirectNow) {
+      if (when == ThreadMessages.ReplyWhen.NOW && !mayDirectOpenBefore && !mayDirectOpenNow) {
         assertEquals(
             interruptsBefore,
             oracle.interruptsFor(tid),
             "when:now by one who may not direct must write no interrupt");
       }
       if (!author.equals(ownerId)
-          && "codex".equals(oracle.agent(tid))
+          && "codex".equals(targetAgentNow)
           && oracle.ownerActs(tid)
           && !openBefore
           && !ownerWaitsBefore) {
-        assertFalse(mayDirectNow, "non-owner must never direct Codex");
+        assertFalse(mayDirectTargetNow, "non-owner must never direct Codex");
         assertEquals(
             startsBefore,
             oracle.totalStartsFor(tid),
@@ -444,7 +451,9 @@ class ThreadTurnsModelTest {
 
     private void addAgent(Random random) {
       var tid = pick(random, threadIds);
-      if (oracle.agent(tid) != null) {
+      var available =
+          AGENTS.stream().filter(candidate -> !oracle.agents(tid).contains(candidate)).toList();
+      if (available.isEmpty()) {
         return;
       }
       var visible = activeVisiblePeople(tid);
@@ -452,7 +461,7 @@ class ThreadTurnsModelTest {
         return;
       }
       var actor = pick(random, visible);
-      var agent = pick(random, AGENTS);
+      var agent = pick(random, available);
       ops.add(names.get(actor) + " addAgent " + agent + " on " + oracle.thName(tid));
       if (!oracle.mayAdd(actor, tid, agent)) {
         assertThrows(
@@ -460,18 +469,19 @@ class ThreadTurnsModelTest {
         return;
       }
       var updated = stores.agents().addAgent(actor, tid, agent);
-      oracle.setAgent(tid, agent, updated.value().last().seq());
+      oracle.addAgent(tid, agent, updated.value().last().seq());
     }
 
     private void removeAgent(Random random) {
       var tid = pick(random, threadIds);
-      var current = oracle.agent(tid);
-      if (current == null || !oracle.ownerActs(tid)) {
+      var currentAgents = oracle.agents(tid);
+      if (currentAgents.isEmpty() || !oracle.ownerActs(tid)) {
         return;
       }
-      ops.add("Sam removeAgent " + current + " on " + oracle.thName(tid));
-      stores.agents().removeAgent(ownerId, tid, current);
-      oracle.setAgent(tid, null, Long.MAX_VALUE);
+      var target = pick(random, currentAgents);
+      ops.add("Sam removeAgent " + target + " on " + oracle.thName(tid));
+      stores.agents().removeAgent(ownerId, tid, target);
+      oracle.removeAgent(tid, target);
       turns.settle();
     }
 
@@ -484,11 +494,11 @@ class ThreadTurnsModelTest {
       var other = "claude-code".equals(current) ? "codex" : "claude-code";
       ops.add("Sam swapAgent " + current + "->" + other + " on " + oracle.thName(tid));
       stores.agents().removeAgent(ownerId, tid, current);
-      oracle.setAgent(tid, null, Long.MAX_VALUE);
+      oracle.removeAgent(tid, current);
       turns.settle();
       settleAll();
       var updated = stores.agents().addAgent(ownerId, tid, other);
-      oracle.setAgent(tid, other, updated.value().last().seq());
+      oracle.addAgent(tid, other, updated.value().last().seq());
     }
 
     private void setDirect(Random random) {
@@ -593,7 +603,9 @@ class ThreadTurnsModelTest {
 
     private void harnessText(Random random) {
       var tid = pickOpenTurnThread(random);
-      var fake = tid == null ? null : activeProcess.get(tid);
+      var openAgent = tid == null ? null : openTurnAgent(tid);
+      var fake =
+          openAgent == null ? null : activeProcesses.getOrDefault(tid, Map.of()).get(openAgent);
       if (fake == null) {
         return;
       }
@@ -614,7 +626,9 @@ class ThreadTurnsModelTest {
 
     private void harnessTool(Random random) {
       var tid = pickOpenTurnThread(random);
-      var fake = tid == null ? null : activeProcess.get(tid);
+      var openAgent = tid == null ? null : openTurnAgent(tid);
+      var fake =
+          openAgent == null ? null : activeProcesses.getOrDefault(tid, Map.of()).get(openAgent);
       if (fake == null) {
         return;
       }
@@ -633,7 +647,9 @@ class ThreadTurnsModelTest {
 
     private void harnessEnd(Random random) {
       var tid = pickOpenTurnThread(random);
-      var fake = tid == null ? null : activeProcess.get(tid);
+      var openAgent = tid == null ? null : openTurnAgent(tid);
+      var fake =
+          openAgent == null ? null : activeProcesses.getOrDefault(tid, Map.of()).get(openAgent);
       if (fake == null) {
         return;
       }
@@ -653,7 +669,9 @@ class ThreadTurnsModelTest {
 
     private void harnessAsk(Random random) {
       var tid = pickOpenTurnThread(random);
-      var fake = tid == null ? null : activeProcess.get(tid);
+      var openAgent = tid == null ? null : openTurnAgent(tid);
+      var fake =
+          openAgent == null ? null : activeProcesses.getOrDefault(tid, Map.of()).get(openAgent);
       if (fake == null) {
         return;
       }
@@ -678,15 +696,18 @@ class ThreadTurnsModelTest {
       var withAsk =
           threadIds.stream()
               .filter(
-                  tid ->
-                      activeProcess.get(tid) != null
-                          && !openRequests.getOrDefault(tid, List.of()).isEmpty())
+                  tid -> {
+                    var openAgent = openTurnAgent(tid);
+                    return openAgent != null
+                        && activeProcesses.getOrDefault(tid, Map.of()).get(openAgent) != null
+                        && !openRequests.getOrDefault(tid, List.of()).isEmpty();
+                  })
               .toList();
       if (withAsk.isEmpty()) {
         return;
       }
       var tid = pick(random, withAsk);
-      var fake = activeProcess.get(tid);
+      var fake = activeProcesses.getOrDefault(tid, Map.of()).get(openTurnAgent(tid));
       var list = openRequests.get(tid);
       var reqId = list.remove(random.nextInt(list.size()));
       var cancelLine = CANCELS.replace("dc0b76a9-43c6-4484-a47b-1b7c1e5a4b10", reqId);
@@ -776,21 +797,31 @@ class ThreadTurnsModelTest {
     }
 
     private void harnessDie(Random random) {
-      var liveThreads =
-          threadIds.stream()
-              .filter(
-                  tid -> activeProcess.get(tid) != null && !activeProcess.get(tid).stdinClosed())
-              .toList();
+      var liveThreads = new ArrayList<String>();
+      var liveHarnesses = new ArrayList<String>();
+      for (var tid : threadIds) {
+        var byHarness = activeProcesses.getOrDefault(tid, Map.of());
+        for (var harness : byHarness.keySet()) {
+          if (!byHarness.get(harness).stdinClosed()) {
+            liveThreads.add(tid);
+            liveHarnesses.add(harness);
+          }
+        }
+      }
       if (liveThreads.isEmpty()) {
         return;
       }
-      var tid = pick(random, liveThreads);
-      var fake = activeProcess.get(tid);
-      ops.add("harness die on " + oracle.thName(tid));
+      var idx = random.nextInt(liveThreads.size());
+      var tid = liveThreads.get(idx);
+      var harness = liveHarnesses.get(idx);
+      var fake = activeProcesses.get(tid).get(harness);
+      ops.add("harness die (" + harness + ") on " + oracle.thName(tid));
       fake.exits(1);
       over(fake);
-      activeProcess.remove(tid);
-      openRequests.remove(tid);
+      activeProcesses.get(tid).remove(harness);
+      if ("claude-code".equals(harness)) {
+        openRequests.remove(tid);
+      }
     }
 
     private void interruptThread(Random random) {
@@ -805,7 +836,9 @@ class ThreadTurnsModelTest {
         assertEquals(interruptsBefore, oracle.interruptsFor(tid));
         return;
       }
-      if (oracle.agent(tid) != null && !oracle.mayDirect(actor, tid)) {
+      var openAgent = openTurnAgent(tid);
+      var interruptTarget = openAgent != null ? openAgent : oracle.agent(tid);
+      if (interruptTarget != null && !oracle.mayDirect(actor, tid, interruptTarget)) {
         assertThrows(MessagingRefusedException.class, () -> turns.interrupt(actor, tid));
         settleAll();
         assertEquals(interruptsBefore, oracle.interruptsFor(tid));
@@ -828,7 +861,7 @@ class ThreadTurnsModelTest {
     private void restartServer() {
       ops.add("restart server");
       turns.close();
-      activeProcess.clear();
+      activeProcesses.clear();
       openRequests.clear();
       oracle.onRestart();
       var nextHost = chat.restarted();
@@ -850,19 +883,22 @@ class ThreadTurnsModelTest {
       var settledCount = -1;
       while (true) {
         executor.quiesce();
-        oracle.registerProcesses(chat, activeProcess);
-        for (var tid : List.copyOf(activeProcess.keySet())) {
-          var fake = activeProcess.get(tid);
-          if (fake.stdinClosed() || !chat.processes.container().alive(fake.runId)) {
-            over(fake);
-            activeProcess.remove(tid);
-          } else {
-            codex.awaitReady(fake, chat.processes.container());
-            fake.settle();
+        oracle.registerProcesses(chat, activeProcesses);
+        for (var tid : List.copyOf(activeProcesses.keySet())) {
+          var byHarness = activeProcesses.get(tid);
+          for (var harness : List.copyOf(byHarness.keySet())) {
+            var fake = byHarness.get(harness);
+            if (fake.stdinClosed() || !chat.processes.container().alive(fake.runId)) {
+              over(fake);
+              byHarness.remove(harness);
+            } else {
+              codex.awaitReady(fake, chat.processes.container());
+              fake.settle();
+            }
           }
         }
         executor.quiesce();
-        oracle.registerProcesses(chat, activeProcess);
+        oracle.registerProcesses(chat, activeProcesses);
         if (chat.processes.processes.size() == settledCount && executor.pendingCount() == 0) {
           return;
         }
@@ -895,9 +931,10 @@ class ThreadTurnsModelTest {
     private boolean ownerWaits(String tid) {
       return chat.db
               .queryOne(
-                  "SELECT COUNT(*) FROM messages m JOIN threads t ON t.id = m.thread_id"
+                  "SELECT COUNT(*) FROM messages m JOIN thread_agents ta"
+                      + " ON ta.thread_id = m.thread_id"
                       + " WHERE m.thread_id = ? AND m.author_id = ? AND m.kind = 'text'"
-                      + " AND m.turn IS NULL AND m.seq > t.agent_handed",
+                      + " AND m.turn IS NULL AND m.seq > ta.handed",
                   row -> row.integer(0),
                   tid,
                   ownerId)
@@ -905,14 +942,17 @@ class ThreadTurnsModelTest {
           > 0L;
     }
 
-    private boolean hasOpenTurn(String tid) {
+    private String openTurnAgent(String tid) {
       return chat.db
-              .queryOne(
-                  "SELECT COUNT(*) FROM thread_turns WHERE thread_id = ? AND ended_at IS NULL",
-                  row -> row.integer(0),
-                  tid)
-              .orElse(0L)
-          > 0L;
+          .queryOne(
+              "SELECT agent FROM thread_turns WHERE thread_id = ? AND ended_at IS NULL",
+              row -> row.text(0),
+              tid)
+          .orElse(null);
+    }
+
+    private boolean hasOpenTurn(String tid) {
+      return openTurnAgent(tid) != null;
     }
 
     private String pickOpenTurnThread(Random random) {

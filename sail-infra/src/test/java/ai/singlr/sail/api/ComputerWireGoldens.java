@@ -113,7 +113,8 @@ final class ComputerWireGoldens {
                     bench.computers.machines().people(),
                     ComputerRules.RUNNING_CAP,
                     bench.executor,
-                    woken -> {}),
+                    woken -> {},
+                    () -> false),
                 bench.chat.clock);
         lifecycle.sweep();
         lifecycle.sweep();

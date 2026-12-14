@@ -281,7 +281,7 @@ class ThreadTurnsTest {
       bench.drain(conn);
 
       bench.chat.says(INIT, TEXT_STARTS, TEXT);
-      var midSession = bench.chat.store.openForThread(thread.id()).orElseThrow().id();
+      var midSession = ThreadChatSessions.openOf(bench, thread.id()).id();
       bench.turns.tap().said(midSession, new ChatItem.Text("sub-1", "subagent-only", false, true));
       bench.turns.tap().ending(midSession);
       var firstWords = bench.drainWords(conn).getFirst();
@@ -914,7 +914,7 @@ class ThreadTurnsTest {
           "That message is not an agent's steps in this thread.",
           ((Map<?, ?>) YamlUtil.parseMap(malformed.body()).get("error")).get("message"));
 
-      var session = bench.chat.store.openForThread(thread.id()).orElseThrow().id();
+      var session = ThreadChatSessions.openOf(bench, thread.id()).id();
       var bigPayload = "{\"text\":\"" + "x".repeat(600_000) + "\"}";
       var seqA = bench.chat.store.append(session, "text", bigPayload, bench.chat.clock.instant());
       var seqB = bench.chat.store.append(session, "text", bigPayload, bench.chat.clock.instant());
