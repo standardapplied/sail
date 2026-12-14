@@ -142,6 +142,20 @@ import Testing
         #expect(bench.store.environmentWrite == nil && after.repositories.count == 2)
     }
 
+    /// Change Environment, a window of its own, is fitted again as its window is made narrower under it.
+    @Test func theChangeSheetFitsTheWindowAsItNarrows() async throws {
+        let bench = try Bench()
+        try await Self.onTheEnvironment(bench)
+        bench.view.environment.page.onChange()
+        let sheet = try #require(bench.view.environment.sheet)
+        let wide = Double(sheet.frame.width), narrow = 420.0
+        bench.window.setContentSize(NSSize(width: narrow, height: 640))
+        bench.view.layoutSubtreeIfNeeded()
+        let fits = narrow - 2 * ChangeEnvironmentSheet.inset
+        #expect(wide > fits && abs(Double(sheet.frame.width) - fits) < 0.5, "the sheet stayed \(sheet.frame.width) wide in a window \(narrow) wide")
+        sheet.withdraw()
+    }
+
     /// A refusal naming a field stands under it; the Environment changed since it was read is said with who changed it and when, and
     /// Save Changes then sends the edits over theirs, or Start Over takes theirs.
     @Test func aRefusalStandsUnderItsFieldAndAStaleOneOffersStartOver() async throws {

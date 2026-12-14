@@ -77,6 +77,27 @@ import Testing
         #expect(last == NSColor(Look.light.text) && line.accessibilityValue() as? String == line.said.string)
     }
 
+    /// While it is the jump field the place line is no element of its own to VoiceOver, which reads the field, and says nothing on
+    /// hover; back, it is the button saying Jump to Place again.
+    @Test func thePlaceLineStandsAsideWhileItIsTheField() throws {
+        let line = PlaceLine(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        #expect(line.isAccessibilityElement() && line.tip == ShellWords.jump)
+        line.editing = true
+        #expect(!line.isAccessibilityElement() && line.tip == nil, "the line stands as a button over the field being typed in")
+        line.editing = false
+        #expect(line.isAccessibilityElement() && line.tip == ShellWords.jump && line.accessibilityHelp() == ShellWords.jump)
+    }
+
+    /// The rail's Inbox says its open items to VoiceOver as the sidebar's row does, and nothing while none is open.
+    @Test func theRailsInboxSaysItsCountToVoiceOver() throws {
+        let rail = Rail(look: .light, items: Rail.Item.shown(channels: true))
+        let inbox = try #require(rail.button(.inbox))
+        rail.inboxOpen = 3
+        #expect(inbox.accessibilityValue() as? String == InboxWords.open(3))
+        rail.inboxOpen = 0
+        #expect(inbox.accessibilityValue() as? String == nil)
+    }
+
     /// Sections visited as the rail chooses them, settled, are the history; Back and Forward walk
     /// them through the rail and the tab's own selection, the tab gone is passed; neither is offered
     /// at its end; a sheet stops both.
@@ -159,9 +180,10 @@ import Testing
         }
     }
 
-    /// ⌘[ reaches what shows whichever item AppKit matched it to: Go ▸ Back by its key in Sessions
-    /// selects the previous split, as Window's item does; Window's item while Sessions is hidden goes
-    /// back. The band's Back in Sessions still goes back.
+    /// ⌘[ reaches what shows: Go ▸ Back by its key in Sessions selects the previous split, as Window's
+    /// item does; outside Sessions Window's Select Previous and Next Split are off and let their keys go
+    /// to Go ▸ Back and Forward, and select nothing, go nowhere. The band's Back in Sessions still goes
+    /// back.
     @Test func theSquareBracketsReachWhatShowsWhicheverItemTookThem() throws {
         let shell = try WorkbenchLookTests.shell(.light)
         shell.flow.show(AccountPaneTests.someone)
@@ -188,10 +210,13 @@ import Testing
         shell.select(.account)
         shell.settle()
         let previous = NSMenuItem(title: "", action: #selector(WorkbenchView.selectPreviousSplit(_:)), keyEquivalent: "[")
-        #expect(bench.validateMenuItem(previous), "Window's ⌘[ is off while Back has somewhere to go")
+        let next = NSMenuItem(title: "", action: #selector(WorkbenchView.selectNextSplit(_:)), keyEquivalent: "]")
+        #expect(!bench.validateMenuItem(previous) && previous.keyEquivalent.isEmpty && !bench.validateMenuItem(next) && next.keyEquivalent.isEmpty, "Window's splits keep ⌘[ or ⌘] outside Sessions")
         bench.selectPreviousSplit(previous)
         shell.settle()
-        #expect(shell.section == .sessions, "Window's ⌘[ outside Sessions did not go back")
+        #expect(shell.section == .account, "Window's Select Previous Split outside Sessions went back")
+        shell.select(.sessions)
+        #expect(bench.validateMenuItem(previous) && previous.keyEquivalent == "[" && bench.validateMenuItem(next) && next.keyEquivalent == "]", "in Sessions the splits lost their keys")
     }
 
     /// The band moving into full screen, or out, while the jump field is open leaves the field
@@ -206,6 +231,54 @@ import Testing
         shell.band.line.field.isEnabled = false
         shell.jump(nil)
         #expect(!shell.jumpField.isOpen && !shell.band.line.editing, "a field that cannot take the keys was left open")
+    }
+
+    /// With nothing visited the jump field opens with no list, and still watches what leaves it, while it is open and only then:
+    /// the window giving up the keys, and a press outside the line; ended, it holds the keys from no terminal.
+    @Test func theJumpFieldWithNoListStillLeaves() async throws {
+        let shell = try WorkbenchLookTests.shell(.light)
+        shell.placeTheBand()
+        let left = Notification.Name("jump-\(UUID().uuidString)")
+        shell.jumpField.keysLeft = left
+        shell.jump(nil)
+        try #require(shell.jumpField.isOpen && !shell.jumpField.picker.isOpen, "⌘K opened no field, or a list with nothing visited")
+        #expect(shell.jumpField.watching && shell.thisMac.keysElsewhere())
+        NotificationCenter.default.post(name: left, object: shell.window)
+        #expect(await RunnerTabTests.until { !shell.jumpField.isOpen }, "the window gave up the keys and the field stayed open")
+        #expect(!shell.jumpField.watching && !shell.band.line.editing && !shell.thisMac.keysElsewhere())
+        shell.jump(nil)
+        let outside = try #require(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: NSPoint(x: 5, y: 5), modifierFlags: [], timestamp: 0, windowNumber: shell.window.windowNumber, context: nil, eventNumber: 0,
+            clickCount: 1, pressure: 1
+        ))
+        shell.jumpField.clickedAnywhere(outside)
+        #expect(await RunnerTabTests.until { !shell.jumpField.isOpen }, "a press outside the line left the field open")
+        #expect(!shell.jumpField.watching && !shell.thisMac.keysElsewhere())
+    }
+
+    /// The window moving on while the jump field is open shuts it, so nothing is left editing and the terminals take the keys
+    /// again: another section from the rail, Account (⌘,), View ▸ Show Inbox (⇧⌘I), View ▸ Show Board (⌥⌘2), the sidebar toggle
+    /// (⌃⌘S), and signing out, from Channels or from Sessions, which signing out leaves shown.
+    @Test(arguments: ["sessions", "account", "inbox", "board", "sidebar", "signOut", "signOutInSessions"])
+    func theWindowMovingOnShutsTheJumpField(_ move: String) throws {
+        let (shell, _, _) = try ChannelsViewTests.shell(channels: true)
+        shell.flow.show(AccountPaneTests.someone)
+        shell.select(move == "signOutInSessions" ? .sessions : .channels)
+        shell.placeTheBand()
+        shell.jump(nil)
+        try #require(shell.jumpField.isOpen && shell.thisMac.keysElsewhere())
+        switch move {
+        case "sessions": shell.rail.onSelect(.sessions)
+        case "account": shell.showAccount(nil)
+        case "inbox": shell.showInbox(nil)
+        case "board":
+            let board = NSMenuItem()
+            board.tag = try #require(ChannelPart.allCases.firstIndex(of: .board))
+            shell.showChannelPart(board)
+        case "sidebar": shell.toggleSidebar(nil)
+        default: shell.flow.show(nil)
+        }
+        #expect(!shell.jumpField.isOpen && !shell.band.line.editing && !shell.thisMac.keysElsewhere(), "\(move) left the jump field open")
     }
 
     /// Into full screen and out twice: each time back, the band's controls stand where its place

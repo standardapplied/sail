@@ -81,6 +81,19 @@ import Testing
         #expect(history.entries == [Self.app, Self.flaky, .inbox], "a guard's own place is a visit")
     }
 
+    /// Back kept by a guard's question goes nowhere later: the place it was going to, visited after, is pushed as any visit is.
+    @Test func aCancelledWayIsNoLongerPending() throws {
+        var history = Self.walked([Self.app, Self.flaky])
+        _ = try Self.went(&history, -1, Self.all)
+        history.cancelPending(1)
+        #expect(history.pending == 0, "a going other than the one cancelled was forgotten")
+        history.cancelPending(0)
+        history.visit(Self.flaky)
+        #expect(history.pending == nil && history.current == Self.flaky)
+        history.visit(Self.app)
+        #expect(history.entries == [Self.app, Self.flaky, Self.app] && history.cursor == 2, "the cancelled way rewound to \(String(describing: history.cursor))")
+    }
+
     @Test func goneOnTheWayAreDroppedAndAThreadGoneIsItsChannel() throws {
         var history = Self.walked([Self.tab, Self.app, Self.tide, Self.flaky, .inbox])
         let restorable: (WindowPlace) -> WindowPlace? = { place in

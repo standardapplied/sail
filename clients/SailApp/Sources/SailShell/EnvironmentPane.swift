@@ -131,8 +131,7 @@ package final class EnvironmentPane: NSView {
     private func askChange() {
         guard sheet == nil, let store, let channel, let environment = store.environment?.environment, store.environment?.channel == channel, changes(environment), let window
         else { return }
-        let content = window.contentLayoutRect
-        let width = min(ChangeEnvironmentSheet.width, Double(content.width) - 2 * ChangeEnvironmentSheet.inset), room = Double(content.height) - ChangeEnvironmentSheet.inset
+        let (width, room) = Self.sheetRoom(in: window)
         let made = ChangeEnvironmentSheet(
             ChangeEnvironment(environment), width: width, room: room, direction: userInterfaceLayoutDirection, address: "",
             named: { [weak self] changed in
@@ -150,6 +149,12 @@ package final class EnvironmentPane: NSView {
         window.beginSheet(made) { _ in }
     }
 
+    /// How wide Change Environment stands over `window`, and how tall it may grow, as the window is now.
+    private static func sheetRoom(in window: NSWindow) -> (width: Double, room: Double) {
+        let content = window.contentLayoutRect
+        return (min(ChangeEnvironmentSheet.width, Double(content.width) - 2 * ChangeEnvironmentSheet.inset), Double(content.height) - ChangeEnvironmentSheet.inset)
+    }
+
     /// Out of its window, or hidden with its section, the template's edit session ends as when another channel is shown: shown
     /// again, the page offers Continue Editing, and nothing asked before is taken up unasked.
     override package func viewDidMoveToWindow() {
@@ -159,14 +164,24 @@ package final class EnvironmentPane: NSView {
 
     override package func viewDidHide() {
         super.viewDidHide()
-        edit.leave()
+        if !keptBehind { edit.leave() }
     }
 
+    /// Hidden behind the thread a question about its unsaved file shows: it keeps its channel, its edit session, its terminal and
+    /// its sheets, so shown again it stands as it was.
+    var keptBehind = false
+
+    /// The page and the edit session fill it, and Change Environment, a window of its own, is fitted again to what its window now
+    /// leaves it.
     override package func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
         page.frame = bounds
         edit.session?.frame = bounds
+        if let window, let sheet {
+            let (width, room) = Self.sheetRoom(in: window)
+            sheet.fit(width: width, room: room)
+        }
     }
 }
 

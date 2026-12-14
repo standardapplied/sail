@@ -369,7 +369,7 @@ package final class LeftPanel: SidePanel {
             list.choose(project)
             return true
         case (36, .workspace(let project, let workspace)), (76, .workspace(let project, let workspace)):
-            if workspace.primary != nil { onOpen(project, workspace.name) }
+            if workspace.primary == .open || workspace.primary == .startAndOpen && !WorkspacesModel.isThreadComputer(workspace.name) { onOpen(project, workspace.name) }
             return true
         default:
             return false

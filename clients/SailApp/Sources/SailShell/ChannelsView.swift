@@ -12,7 +12,7 @@ import SailSession
 /// The store holds the board and the Environment open only while each shows. Each channel's view is the one chosen for it last this launch, its threads
 /// at first. Clicking a card opens its thread in the threads, where the switch goes back to the
 /// board. A board or an Environment the store let go (its read refused after a break) is opened again while it shows, its first
-/// read then saying why. Each is let go while the section is hidden or its window closed, and opened again when it shows. The Inbox, chosen in
+/// read then saying why. Each is let go while the section is hidden or its window is off screen (``away(_:)``), and opened again when it shows. The Inbox, chosen in
 /// the sidebar, shows the person's inbox (``InboxPane``) in place of the channel's header and view, held open in the store as the
 /// board is, while it shows; clicking an item opens its thread in its channel's threads, and choosing a channel leaves it. The
 /// sidebar's Inbox counts the open items whether it shows or not. The first channel is
@@ -31,7 +31,7 @@ import SailSession
 /// members, asks who to add to the channel shown (``AddPeopleSheet``), which ends when another channel
 /// is chosen or its channel is no longer the person's.
 /// The rows' times, the threads' and the inbox's, are said again every ``Look/Timing/ages`` while the section is shown and in its
-/// window. Its three columns are laid by arithmetic (``columns(_:sidebar:beside:)``), so the threads and
+/// window, its window on screen. Its three columns are laid by arithmetic (``columns(_:sidebar:beside:)``), so the threads and
 /// the thread keep their least widths at the window's least size.
 @MainActor
 public final class ChannelsView: NSView {
@@ -208,12 +208,18 @@ public final class ChannelsView: NSView {
         true
     }
 
-    /// The section shown: its channel opened, and its rows' times said again while it shows. A
+    /// The section shown: its channel opened, and its rows' times said again while it shows, its window on screen. A
     /// timer whose section is gone ends at its next tick.
     func shown() {
+        openTheMade()
         openTheChosen()
         drawThreads()
         pane.cameIntoSight()
+        if !offScreen { tellAges() }
+    }
+
+    /// The rows' times said again every ``Look/Timing/ages``.
+    private func tellAges() {
         ages = Timer.scheduledTimer(withTimeInterval: Look.Timing.ages, repeats: true) { [weak self] timer in
             guard let self else { return timer.invalidate() }
             MainActor.assumeIsolated {
@@ -223,44 +229,41 @@ public final class ChannelsView: NSView {
         }
     }
 
-    /// Its window becoming key, which the thread is read in, and closing, which lets the board go; watched only while it is in a
-    /// window.
+    /// Its window becoming key, which the thread is read in; watched only while it is in a window.
     package private(set) var keyWatch: (any NSObjectProtocol)?
-    private var closeWatch: (any NSObjectProtocol)?
-    /// Its window was closed and has not been key since: closing a window hides none of its views, so the board and the inbox are let
-    /// go here, and opened again when the window is key again.
-    private var closed = false
+    /// Its window is off screen (closed, which only hides it; in the Dock; the app hidden), which hides none of its views.
+    package private(set) var offScreen = false
+
+    /// Its window off screen, or back (`away` false): off screen, the board, the Environment and the inbox are let go, as hidden,
+    /// the rows' times and the build card's time no longer said; back, each is opened again where it shows and the times said, as
+    /// when the section shows. The Environment's edit session, whose terminal stays attached as every terminal does, keeps the
+    /// Environment held, so it stands on its return as it was; the thread and its Files, and a file's unsaved text, are untouched.
+    func away(_ away: Bool) {
+        guard away != offScreen else { return }
+        offScreen = away
+        environment.page.buildCard.away = away
+        if away {
+            ages = nil
+            store?.closeBoard()
+            if environment.edit.session == nil { store?.closeEnvironment() }
+            store?.closeInbox()
+        } else if !isHiddenOrHasHiddenAncestor {
+            showThePart()
+            drawThreads()
+            pane.cameIntoSight()
+            if window != nil { tellAges() }
+        }
+    }
 
     override public func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { ages = nil }
-        for watch in [keyWatch, closeWatch].compactMap(\.self) {
-            NotificationCenter.default.removeObserver(watch)
-        }
+        if let keyWatch { NotificationCenter.default.removeObserver(keyWatch) }
         keyWatch = window.map { window in
             NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: nil) { [weak self] _ in
-                MainActor.assumeIsolated { self?.becameKey() }
+                MainActor.assumeIsolated { self?.pane.cameIntoSight() }
             }
         }
-        closeWatch = window.map { window in
-            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: nil) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.closed = true
-                    self?.store?.closeBoard()
-                    self?.store?.closeEnvironment()
-                    self?.store?.closeInbox()
-                }
-            }
-        }
-    }
-
-    /// The window key: what is in sight is read, and the board, the Environment or the inbox shown again after the window was closed.
-    private func becameKey() {
-        if closed, !isHiddenOrHasHiddenAncestor {
-            closed = false
-            showThePart()
-        }
-        pane.cameIntoSight()
     }
 
     /// The channel's members the board last named its cards' people by, and the Environment its people by: a change of a channel's
@@ -268,19 +271,19 @@ public final class ChannelsView: NSView {
     private var boardNamed: [Member]?
     private var environmentNamed: [Member]?
 
-    /// Whether the board shows: chosen, in a section shown, in a window not closed.
+    /// Whether the board shows: chosen, in a section shown, its window on screen.
     private var boardShows: Bool {
-        !inboxChosen && part == .board && !isHiddenOrHasHiddenAncestor && !closed
+        !inboxChosen && part == .board && !isHiddenOrHasHiddenAncestor && !offScreen
     }
 
-    /// Whether the Environment shows: chosen, in a section shown, in a window not closed.
+    /// Whether the Environment shows: chosen, in a section shown, its window on screen.
     private var environmentShows: Bool {
-        !inboxChosen && part == .environment && !isHiddenOrHasHiddenAncestor && !closed
+        !inboxChosen && part == .environment && !isHiddenOrHasHiddenAncestor && !offScreen
     }
 
-    /// Whether the inbox shows: chosen, in a section shown, in a window not closed.
+    /// Whether the inbox shows: chosen, in a section shown, its window on screen.
     private var inboxShows: Bool {
-        inboxChosen && !isHiddenOrHasHiddenAncestor && !closed
+        inboxChosen && !isHiddenOrHasHiddenAncestor && !offScreen
     }
 
     /// Hidden, the section lets the board, the Environment and the inbox go: the store holds each open only while it shows, and
@@ -354,18 +357,62 @@ public final class ChannelsView: NSView {
     private func leaving(unless stays: Bool, _ go: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void = {}) {
         guard !stays else { return go() }
         guard !askingToLeave else { return otherwise() }
+        askToLeave(then: go, otherwise: otherwise)
+    }
+
+    /// The thread's unsaved file asked about (``ThreadPane/askToLeave(then:otherwise:)``) where the person sees it: the inbox, the
+    /// board or the Environment shown in the thread's place gives way to the channel's threads while it asks, and is shown again,
+    /// the keys where they were, when the person keeps the file (`otherwise`); the Environment, kept behind, stands as it was, its
+    /// edit session and sheets with it, and is let go only when the person goes on. `then` once the file is saved or discarded, at
+    /// once with none. A kept file shown to no one is asked about where it stands.
+    func askToLeave(then go: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void) {
         askingToLeave = true
+        let before = (inbox: inboxChosen, part: part), held = window.flatMap { KeyHolder.of($0.firstResponder) as? NSView }
+        let reveals = pane.unsavedFile != nil && (pane.kept == nil || pane.keptShows) && (before.inbox || before.part != .threads)
+        environment.keptBehind = reveals && !before.inbox && before.part == .environment
+        if reveals { show(inbox: false, part: .threads) }
         pane.askToLeave(then: { [weak self] in
-            self?.askingToLeave = false
+            guard let self else { return go() }
+            askingToLeave = false
+            if environment.keptBehind {
+                environment.keptBehind = false
+                showThePart()
+            }
             go()
         }, otherwise: { [weak self] in
-            self?.askingToLeave = false
+            guard let self else { return otherwise() }
+            askingToLeave = false
+            if reveals {
+                show(inbox: before.inbox, part: before.part)
+                environment.keptBehind = false
+                if let held, held.window === window, !held.isHiddenOrHasHiddenAncestor { window?.makeFirstResponder(held) } else { giveKeys() }
+            }
             otherwise()
         })
     }
 
-    /// The thread's unsaved file is being asked about: another leaving meanwhile is the person's Cancel.
-    private(set) var askingToLeave = false
+    /// The thread's unsaved file is being asked about: another leaving meanwhile is the person's Cancel. Told as a change of
+    /// place, so the band's Back and Forward are off while it asks.
+    private(set) var askingToLeave = false {
+        didSet { if askingToLeave != oldValue { onPlace() } }
+    }
+
+    /// The inbox, or the chosen channel's view `part`, shown in place of what shows, the thread kept: what a question about the
+    /// thread's file shows it by, and puts back.
+    private func show(inbox: Bool, part: ChannelPart) {
+        guard let chosen else { return }
+        inboxChosen = inbox
+        parts[chosen] = part == .threads ? nil : part
+        header?.parts?.chosen = part
+        showThePart()
+        drawSidebar()
+        drawHeader()
+        if !inbox, part == .threads {
+            drawThreads()
+            pane.cameIntoSight()
+        }
+        onPlace()
+    }
 
     /// The channel chosen this launch, else the first, opened while the section shows: whether it
     /// was opened now, which draws its threads.
@@ -393,7 +440,8 @@ public final class ChannelsView: NSView {
     }
 
     /// The inbox while it is chosen, else the chosen channel's header and view shown: the board, the Environment and the inbox each
-    /// held open in the store while it shows (chosen, in a section shown, in a window not closed), and let go otherwise.
+    /// held open in the store while it shows (chosen, in a section shown, its window on screen), and let go otherwise; the Environment
+    /// also while its edit session stands off screen (``away(_:)``).
     private func showThePart() {
         let onBoard = !inboxChosen && part == .board, onEnvironment = !inboxChosen && part == .environment
         header?.isHidden = inboxChosen
@@ -403,9 +451,9 @@ public final class ChannelsView: NSView {
         environment.isHidden = !onEnvironment
         inbox.isHidden = !inboxChosen
         board.channel = onBoard ? chosen : nil
-        environment.channel = onEnvironment ? chosen : nil
+        if !environment.keptBehind { environment.channel = onEnvironment ? chosen : nil }
         guard let store else { return }
-        let shows = !isHiddenOrHasHiddenAncestor && !closed
+        let shows = !isHiddenOrHasHiddenAncestor && !offScreen
         if onBoard, shows, let chosen, store.board?.channel != chosen {
             store.open(board: chosen)
         } else if !(onBoard && shows), store.board != nil {
@@ -413,7 +461,7 @@ public final class ChannelsView: NSView {
         }
         if onEnvironment, shows, let chosen, store.environment?.channel != chosen {
             store.open(environment: chosen)
-        } else if !(onEnvironment && shows), store.environment != nil {
+        } else if !(onEnvironment && (shows || environment.edit.session != nil)), !environment.keptBehind, store.environment != nil {
             store.closeEnvironment()
         }
         if inboxChosen, shows, store.inbox == nil {
@@ -574,9 +622,11 @@ public final class ChannelsView: NSView {
     }
 
     /// The channel the person made chosen, while their channels hold it and it is not: once the thread's unsaved file is saved or
-    /// discarded; kept, the channel is not chosen.
+    /// discarded; kept, the channel is not chosen. Not while the section is hidden, where its question would stand over another
+    /// section, nor while a question is already up: it waits, the channel still to be chosen, until the section shows or the
+    /// person's channels are read again.
     private func openTheMade() {
-        guard let made, chosen != made, store?.me?.channels.contains(where: { $0.id == made }) == true else { return }
+        guard let made, chosen != made, store?.me?.channels.contains(where: { $0.id == made }) == true, !isHiddenOrHasHiddenAncestor, !askingToLeave else { return }
         leaving(unless: false, { [weak self] in
             guard let self, self.made == made else { return }
             choose(made)
@@ -720,12 +770,25 @@ public final class ChannelsView: NSView {
 
     /// Goes to channel `id`, its view `part` and, in its threads, `thread`, by the paths a click
     /// takes, once the thread shown lets go (its Files' unsaved file saved or discarded, as any click
-    /// that leaves it asks; kept, nothing moves): the sidebar's row (the inbox left, the thread of
+    /// that leaves it asks; kept, nothing moves and `kept` is told): the sidebar's row (the inbox left, the thread of
     /// another channel let go), the header's switch, then the threads' row (the thread shown before let
     /// go first); no thread, the one open let go as another channel's choice lets it go.
-    package func go(to id: String, part: ChannelPart, thread: String?) {
-        let keeps = store?.openThread == nil && pane.starting == nil || !inboxChosen && id == chosen && (part != .threads || thread == store?.openThread)
-        leaving(unless: keeps, { [weak self] in self?.goNow(to: id, part: part, thread: thread) }, otherwise: { [weak self] in self?.drawSidebar() })
+    package func go(to id: String, part: ChannelPart, thread: String?, otherwise kept: @escaping @MainActor () -> Void = {}) {
+        leaving(unless: keeps(id, part: part, thread: thread), { [weak self] in self?.goNow(to: id, part: part, thread: thread) }, otherwise: { [weak self] in
+            self?.drawSidebar()
+            kept()
+        })
+    }
+
+    /// Whether going to channel `id`, its view `part` and `thread` keeps what the thread's pane holds, as ``goNow(to:part:thread:)``
+    /// leaves it: the thread open stays open where it is of channel `id`, the one chosen, and `part` is not the threads or `thread` is
+    /// it, the inbox left or not; with no thread open, a kept file or a new thread written stays only in the channel chosen, where
+    /// no other thread is opened over it.
+    private func keeps(_ id: String, part: ChannelPart, thread: String?) -> Bool {
+        guard let open = store?.openThread else {
+            return pane.kept == nil && pane.starting == nil || id == chosen && (part != .threads || thread == nil)
+        }
+        return id == chosen && store?.thread.map({ $0.channelID == id }) != false && (part != .threads || thread == open)
     }
 
     private func goNow(to id: String, part: ChannelPart, thread: String?) {

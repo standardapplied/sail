@@ -76,6 +76,22 @@ import Testing
         #expect(bench.view.sidebar.rows.map(\.id) == [Wire.channel, Self.made, ChannelsSidebar.thisMac] && bench.view.sidebar.list.chosen == Self.made)
     }
 
+    /// The create answered while the section is hidden (another section shown) chooses nothing there, where a question about the
+    /// thread's file would stand over that section; shown again, the channel made is chosen.
+    @Test func aChannelMadeWhileHiddenIsChosenOnceShown() async throws {
+        let (bench, asking) = try await Self.asked()
+        try Self.type("design", in: asking)
+        CreateProjectSheetTests.press(asking.sheet.confirm)
+        let create = try await bench.asked("POST /v1/channels")
+        bench.view.isHidden = true
+        create.answer(try Wire.answer("channel-created", seq: 7) { $0["id"] = Self.made; $0["name"] = "design" })
+        await bench.until { bench.view.newChannel == nil && bench.store.me?.channels.contains { $0.id == Self.made } == true }
+        #expect(bench.view.chosen == Wire.channel, "a hidden section chose the channel made")
+        bench.view.isHidden = false
+        bench.view.shown()
+        #expect(bench.view.chosen == Self.made)
+    }
+
     /// The create answered while the person is read again after a break: the channel is chosen, and chosen again once the person's
     /// channels hold it, though a read of the person older than the answer let it go a moment (passes whether or not the store's read
     /// lets it go).

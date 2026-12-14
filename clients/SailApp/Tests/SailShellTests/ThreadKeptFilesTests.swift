@@ -251,6 +251,33 @@ import Testing
         #expect(bench.window.attachedSheet == nil && bench.view.pane.files === files && bench.store.openThread == ThreadPaneTests.asking)
     }
 
+    /// Back or a jump from the inbox to the thread it left keeps the thread and asks nothing, as choosing its channel again does.
+    @Test func goingFromTheInboxToTheThreadItLeftAsksNothing() async throws {
+        let (bench, _, _, files, _) = try await Files.unsaved()
+        bench.view.showInbox(movingKeys: false)
+        bench.view.go(to: ThreadPaneTests.agents, part: .threads, thread: ThreadPaneTests.asking)
+        #expect(bench.window.attachedSheet == nil, "going back to the thread asked about its file")
+        #expect(!bench.view.inboxChosen && bench.view.pane.files === files && bench.store.openThread == ThreadPaneTests.asking)
+    }
+
+    /// With its thread gone, a kept file asks before Back or a jump opens another thread under it, as a click on that thread's row
+    /// does; Cancel keeps it, and nothing is opened.
+    @Test func goingToAnotherThreadUnderAKeptFileAsks() async throws {
+        let (bench, _, stream, files, pane) = try await Files.unsaved()
+        stream.write(try Wire.frame("thread-removed", id: 24) { data in
+            var object = data["object"] as? [String: Any] ?? [:]
+            object["id"] = ThreadPaneTests.asking
+            data["object"] = object
+            (data["thread_id"], data["channel_id"]) = (ThreadPaneTests.asking, ThreadPaneTests.agents)
+        })
+        await bench.until { bench.store.openThread == nil }
+        bench.view.go(to: ThreadPaneTests.agents, part: .threads, thread: ThreadPaneTests.turn)
+        let sheet = try #require(bench.window.attachedSheet, "a thread was opened under the kept file unasked")
+        #expect(Files.button("Save", in: sheet.contentView) == nil && bench.store.openThread == nil)
+        try Files.answer("Cancel", in: bench)
+        #expect(await RunnerTabTests.until { bench.window.attachedSheet == nil } && bench.view.pane.files === files && pane.unsaved && bench.store.openThread == nil)
+    }
+
     /// Sign Out asks about a workspace tab's unsaved file as well, as quitting does: Cancel keeps it and signs nothing out.
     @Test func signingOutAsksAboutATabsUnsavedFile() async throws {
         let (_, shell, _, _, pane) = try await FilePaneTests.opened(Array("one\n".utf8))

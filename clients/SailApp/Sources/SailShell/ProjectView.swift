@@ -390,6 +390,7 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         let held = event.modifierFlags.intersection([.command, .option, .control, .shift])
         guard held == [.command, .option], event.charactersIgnoringModifiers?.lowercased() == "t" else { return false }
         guard let name = list.chosen, ![Self.createID, Self.creatingID].contains(name) else { return true }
+        if let line = drawnTable.flatMap({ ($0.table.yours + $0.table.others).first { $0.name == name } }), WorkspacesModel.startsElsewhere(line) { return true }
         on(.newSession(name))
         return true
     }
@@ -410,7 +411,8 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
 
     private func item(_ line: WorkspacesModel.Line) -> SailList.Item {
         let narrow = narrow, look = look, mono = mono
-        let actions: [SailList.Action] = line.menu.map { entry in
+        let offered = WorkspacesModel.offered(line), startsElsewhere = offered.count < line.menu.count
+        let actions: [SailList.Action] = offered.map { entry in
             switch entry {
             case .open: SailList.Action("Open") { [weak self] in self?.on(.open(line.name)) }
             case .startAndOpen: SailList.Action("Start and Open") { [weak self] in self?.on(.startAndOpen(line.name)) }
@@ -423,7 +425,7 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
             case .start: SailList.Action("Start", onRow: false, startsGroup: true) { [weak self] in self?.on(.start(line.name)) }
             case .stop: SailList.Action("Stop", onRow: false, startsGroup: true) { [weak self] in self?.on(.stop(line.name)) }
             case .delete:
-                SailList.Action("Delete", key: "\u{8}", modifiers: .command, onRow: false, startsGroup: !line.menu.contains(.stop) && !line.menu.contains(.start), destructive: true) { [weak self] in
+                SailList.Action("Delete", key: "\u{8}", modifiers: .command, onRow: false, startsGroup: !offered.contains(.stop) && !offered.contains(.start), destructive: true) { [weak self] in
                     self?.on(.delete(line.name))
                 }
             }
@@ -431,9 +433,10 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         var said = [line.named, WorkspaceLine.state(line).label.lowercased()]
         if let owner = line.owner { said.append(WorkspaceLine.said(owner)) }
         if let sessions = line.sessionsSaid { said.append(sessions) }
-        if let why = line.why { said.append(why) }
+        let note = line.why ?? (startsElsewhere ? ThreadWords.startFromItsThread : nil)
+        if let note { said.append(note) }
         return SailList.Item(
-            id: line.name, name: line.named, voice: said.joined(separator: ", "), content: WorkspaceLine(line, narrow: narrow, look: look, mono: mono), actions: actions, note: line.why
+            id: line.name, name: line.named, voice: said.joined(separator: ", "), content: WorkspaceLine(line, narrow: narrow, look: look, mono: mono), actions: actions, note: note
         )
     }
 

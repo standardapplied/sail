@@ -38,6 +38,8 @@ final class FilesPanel: NSView {
     let edge = DividerLine(between: "the terminals and the files", lined: false)
     /// Starts the workspace, answering nil once started or what refused it.
     var onStart: @MainActor (_ project: String, _ name: String) async -> [String]? = { _, _ in nil }
+    /// Whether its line offers Start where the connection finds the workspace stopped; off, it says what starts it instead.
+    var starts = true
     /// Opens the system's settings at a pane: the Mac's; a test's own.
     var openSettings: @MainActor (URL) -> Void = { _ = NSWorkspace.shared.open($0) }
     /// A file row opened (⏎, a double click): the tab's file pane shows it.
@@ -525,8 +527,9 @@ final class FilesPanel: NSView {
     private func sayLine(at now: Double) {
         let standing = FilesLine(tree: tree, phase: phase, workspace: workspace, at: now, treeHoldsKeys: list.holdsKeys) { [clock] at in Self.timeOfDay(at, now: clock()) }
         let refusal = refused.map { FilesLine(words: $0, mark: .bad) }
-        let said = startRefusal.map { FilesLine(words: $0.joined(separator: " "), mark: .bad, action: .start) }
+        let found = startRefusal.map { FilesLine(words: $0.joined(separator: " "), mark: .bad, action: .start) }
             ?? (FilesLine.state(of: phase, workspace: workspace) == nil ? refusal ?? standing : standing ?? refusal)
+        let said = starts || found?.action != .start ? found : found.map { FilesLine(words: $0.words + " " + ThreadWords.startFromItsThread, mark: $0.mark, dims: $0.dims) }
         guard said != shownLine else { return }
         shownLine = said
         line.show(said, starting: starting)

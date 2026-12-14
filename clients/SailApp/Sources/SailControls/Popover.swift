@@ -65,6 +65,14 @@ package final class Popover: NSObject {
         panel.contentView = host
     }
 
+    /// Let go while open (its owner gone with it), it leaves nothing behind: no press or key watch, and no panel in its window.
+    isolated deinit {
+        if let mouseWatch { NSEvent.removeMonitor(mouseWatch) }
+        if let resignWatch { NotificationCenter.default.removeObserver(resignWatch) }
+        panel.parent?.removeChildWindow(panel)
+        panel.orderOut(nil)
+    }
+
     /// The box's ground, edge and corner, as painted.
     package var ground: (fill: CGColor?, edge: CGColor?, corner: Double) {
         box.ground

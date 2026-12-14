@@ -31,9 +31,10 @@ package enum WindowPlace: Hashable, Sendable {
 /// or forward names the nearest place that way the window can still show (``restorable``), drops
 /// the ones on the way it cannot, and leaves it ``pending``: the window is moved there through the
 /// paths a click takes, and when it settles there the place in force moves to it with nothing
-/// pushed. Settling anywhere else is a visit like any other; settling nowhere new (a guard said no,
-/// or a question is still open, whose answer may move the window there later) keeps it pending.
-/// Going never goes again, so it cannot loop.
+/// pushed. Settling anywhere else is a visit like any other; settling nowhere new while a question is
+/// still open, whose answer may move the window there later, keeps it pending, and the question
+/// answered by keeping the place in force ends it (``cancelPending(_:)``). Going never goes again, so
+/// it cannot loop.
 package struct History: Equatable, Sendable {
     package static let cap = 50
 
@@ -97,6 +98,13 @@ package struct History: Equatable, Sendable {
             }
         }
         return nil
+    }
+
+    /// The place being gone to, at index `going`, is no longer: a guard's question it met was answered by keeping the place in
+    /// force. Another going since is left as it is.
+    package mutating func cancelPending(_ going: Int?) {
+        guard pending == going else { return }
+        pending = nil
     }
 
     /// The places newest first, the one in force left out, each once: what the jump field offers

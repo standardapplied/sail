@@ -317,6 +317,22 @@ import Testing
         #expect(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane } == nil && header.superview == nil && bar.fileHeader == nil, "Close left the file or its header")
     }
 
+    /// A double-click on the divider between the terminals and the file, which a drag moved, gives the file its own width again.
+    @Test func aDoubleClickOnTheDividerGivesTheFileItsWidthAgain() async throws {
+        let (_, _, bench, _, pane) = try await Self.opened(Array("one\n".utf8))
+        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        let view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] })
+        #expect(await RunnerTabTests.until { view.stage.slide == nil }, "the file never ended its slide")
+        bench.layoutSubtreeIfNeeded()
+        let own = Double(pane.frame.width)
+        view.stage.divider.onDrag(-120)
+        bench.layoutSubtreeIfNeeded()
+        try #require(abs(Double(pane.frame.width) - own - 120) < 1, "the drag left the file \(pane.frame.width) wide, from \(own)")
+        view.stage.divider.onReset()
+        bench.layoutSubtreeIfNeeded()
+        #expect(abs(Double(pane.frame.width) - own) < 0.5, "the double-click left the file \(pane.frame.width) wide, not \(own)")
+    }
+
     /// The bar's row narrowed: the session's line is cut first, at its end, whole on hover; then
     /// the file's folder, at its head; the file's name last; Close is whole at every width.
     @Test func aNarrowRowCutsTheLineThenTheFoldersThenTheName() throws {

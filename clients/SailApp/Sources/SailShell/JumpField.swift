@@ -9,11 +9,14 @@ import SailLook
 /// and as wide, the keys left with the field. Before anything is typed it lists the places visited
 /// most recently (``recent``); typed words matching nothing are said so, with that searching all of
 /// Sail comes later, as no search of the server exists. ↑ ↓ move, Return goes, Escape leaves; a click
-/// on a row goes, one anywhere else leaves.
+/// on a row goes, one anywhere else leaves, and so does the window giving up the keys, whether or not
+/// the list shows: the field watches both itself while it is open.
 ///
 /// Leaving, the keys go back to what held them before, where it still shows in the window, else to
 /// the section's own (``resting``), else to the window. Going, the place is shown first (``onGo``),
-/// then the keys are given back so, unless the way there gave them to something shown.
+/// then the keys are given back so, unless the way there gave them to something shown. Shut as the
+/// window moves on (``shut()``), it gives the keys to nothing, leaving them to what the move gives
+/// them to.
 @MainActor
 package final class JumpField: NSObject, NSTextFieldDelegate {
     let line: PlaceLine
@@ -41,6 +44,16 @@ package final class JumpField: NSObject, NSTextFieldDelegate {
     package private(set) var isOpen = false
     /// The list is being closed on purpose, the field staying.
     private var relisting = false
+    /// A press anywhere, and its window giving up the keys, watched while it is open.
+    private var clickWatch: Any?
+    private var resignWatch: (any NSObjectProtocol)?
+    /// What tells it its window gave up the keys: the window's own notice; a test names one of its own.
+    var keysLeft = NSWindow.didResignKeyNotification
+
+    /// Whether it watches presses and its window's keys: while it is open, and only then.
+    package var watching: Bool {
+        clickWatch != nil && resignWatch != nil
+    }
 
     init(line: PlaceLine, look: Look, mono: LabelFont) {
         self.line = line
@@ -67,6 +80,7 @@ package final class JumpField: NSObject, NSTextFieldDelegate {
             line.editing = true
             line.field.stringValue = ""
             line.layoutSubtreeIfNeeded()
+            watch(window)
         }
         if line.field.currentEditor() == nil { window.makeFirstResponder(line.field) }
         guard line.field.currentEditor() != nil else { return leave() }
@@ -133,12 +147,51 @@ package final class JumpField: NSObject, NSTextFieldDelegate {
     /// it was no row chosen, whose choice the picker tells after it closes.
     private func listClosed() {
         guard isOpen, !relisting else { return }
+        leaveSoon()
+    }
+
+    /// Leaves on the next turn, once what this turn does is done, unless it has ended or its list shows by then.
+    private func leaveSoon() {
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.isOpen, !self.picker.isOpen else { return }
                 self.leave()
             }
         }
+    }
+
+    /// Presses anywhere and `window` giving up the keys watched, as the list watches them while it shows: the field may be open
+    /// with no list (nothing visited yet), whose watch would be missing.
+    private func watch(_ window: NSWindow) {
+        clickWatch = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            MainActor.assumeIsolated { self?.clickedAnywhere(event) }
+            return event
+        }
+        resignWatch = NotificationCenter.default.addObserver(forName: keysLeft, object: window, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.leaveSoon() }
+        }
+    }
+
+    private func unwatch() {
+        if let clickWatch { NSEvent.removeMonitor(clickWatch) }
+        if let resignWatch { NotificationCenter.default.removeObserver(resignWatch) }
+        (clickWatch, resignWatch) = (nil, nil)
+    }
+
+    /// A press while it is open: one outside the line and its list leaves it, once the press has done what it does (a row of the
+    /// list chosen is the list's, a press on the line the field's own).
+    package func clickedAnywhere(_ event: NSEvent) {
+        guard isOpen else { return }
+        if let panel = event.window, panel === picker.popover.panel || panel.parent === picker.popover.panel { return }
+        if event.window === line.window, line.bounds.contains(line.convert(event.locationInWindow, from: nil)) { return }
+        leaveSoon()
+    }
+
+    /// The list hung under the line again where the line now stands, as wide: the window resized.
+    package func place() {
+        guard isOpen, picker.isOpen else { return }
+        picker.width = Double(line.bounds.width)
+        picker.place()
     }
 
     /// Goes to `target`; one gone since it was listed (a channel left, a thread removed, a tab
@@ -151,18 +204,28 @@ package final class JumpField: NSObject, NSTextFieldDelegate {
         giveKeysBack(in: window)
     }
 
-    /// Escape, or a click away that took no keys: the field left, the keys given back.
+    /// Escape, or a click away that took no keys: the field left, the keys given back; nothing while it is not open.
     package func leave() {
+        guard isOpen else { return }
         let window = line.window
         end()
         giveKeysBack(in: window)
     }
 
+    /// The window moves on while it is open (another section, another person signed in or none): the field ends, the keys taken
+    /// from it and given to nothing, for what the move gives them to.
+    package func shut() {
+        guard isOpen else { return }
+        end()
+        (held, heldSelection) = (nil, nil)
+    }
+
     /// The field gone and its list closed, the keys first taken from it by the window, so hiding it
-    /// hands them to no other view; nothing given them yet.
+    /// hands them to no other view; nothing given them yet, and nothing watched.
     private func end() {
         guard isOpen else { return }
         isOpen = false
+        unwatch()
         if let window = line.window, KeyHolder.of(window.firstResponder) === line.field { window.makeFirstResponder(nil) }
         line.editing = false
         picker.close()

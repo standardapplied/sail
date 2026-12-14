@@ -185,12 +185,15 @@ package final class PlaceLine: NSView {
     package let field = NSTextField()
     package var onPress: @MainActor () -> Void = {}
 
-    /// It is the jump field: the field shown and the words and keycap not.
+    /// It is the jump field: the field shown and the words and keycap not, the line no element of its own to VoiceOver, which
+    /// reads the field, and saying nothing on hover.
     package var editing = false {
         didSet {
             guard editing != oldValue else { return }
             field.isHidden = !editing
             key.isHidden = editing
+            setAccessibilityElement(!editing)
+            tip = editing ? nil : ShellWords.jump
             needsLayout = true
             needsDisplay = true
         }

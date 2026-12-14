@@ -6,7 +6,8 @@ import SailTerminalWire
 import SailWorkbench
 
 /// A workspace tab's file pane (``FilePane``, its ``FilesStage``'s): one a tab, at the terminals'
-/// trailing side behind a divider that drags, its width remembered per workspace on this Mac. Where
+/// trailing side behind a divider that drags, its width remembered per workspace on this Mac, and a
+/// double-click on which gives the pane its own width again, half the room. Where
 /// the tab cannot give both sides their least, the pane takes the terminals' place; moving the keys
 /// to a terminal puts it back behind, its text kept, and moving them to the pane brings it forward.
 /// The keys move between the tree, the terminals and the pane by the commands that move them
@@ -114,6 +115,11 @@ extension WorkbenchView {
             guard let self, let view, let tab = self.model.tabs.first(where: { self.tabViews[$0.id] === view }), let key = self.workspace(of: tab)?.key else { return }
             let now = Double(view.stage.pane?.frame.width ?? 0)
             self.filePaneWidths[key] = now + (rightToLeft ? delta : -delta)
+            self.apply()
+        }
+        stage.divider.onReset = { [weak self, weak view] in
+            guard let self, let view, let tab = self.model.tabs.first(where: { self.tabViews[$0.id] === view }), let key = self.workspace(of: tab)?.key else { return }
+            self.filePaneWidths[key] = nil
             self.apply()
         }
     }

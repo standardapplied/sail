@@ -485,6 +485,7 @@ public final class WorkspacesView: NSView {
             if act == .checkAgain || act == .listAgain { desk.askProjects() }
             return
         }
+        if let name = act.starts, let line = model.screen.line(name), WorkspacesModel.startsElsewhere(line) { return }
         switch act {
         case let .open(name), let .startAndOpen(name): onOpen(projectName, name)
         case let .newSession(name): askAgents(name, project: projectName, client, again: false)
@@ -645,6 +646,7 @@ public final class WorkspacesView: NSView {
     /// press's by then; one that fails leaves the quick answer. It opens where `placement` says, and
     /// only while what it hangs from is shown when the answer lands.
     private func askAgents(_ name: String, project projectName: String, _ client: SailClient, again: Bool, from placement: Placement = .row) {
+        if projectName == model.chosen, let line = model.screen.line(name), WorkspacesModel.startsElsewhere(line) { return }
         let asked = startingIn.map { $0.project == projectName && $0.name == name } ?? false
         if newSession.isOpen {
             newSession.close()
@@ -1374,6 +1376,16 @@ public final class WorkspacesView: NSView {
         } else {
             contentLeading.isActive = false
             contentFull.isActive = true
+        }
+    }
+}
+
+extension ProjectView.Act {
+    /// The workspace it would start, or start a session in, which a thread's computer not running refuses outside its thread.
+    var starts: String? {
+        switch self {
+        case let .startAndOpen(name), let .newSession(name), let .startLast(name), let .start(name): name
+        default: nil
         }
     }
 }

@@ -217,6 +217,11 @@ extension WorkbenchView {
 /// Each tab's stage stands in its tab's view, placed by the workbench beside the tab's terminals or
 /// over them; its drops are said by the workbench's toasts (``showDrops()``).
 extension WorkbenchView: FilesStageHost {
+    /// A tab's Files start their workspace, but a thread's computer, which its thread alone starts.
+    func starts(_ name: String) -> Bool {
+        !WorkspacesModel.isThreadComputer(name)
+    }
+
     var filesTickets: (any TicketSource)? {
         signedIn().map { SignedInTickets(for: $0.handle, current: signedIn) }
     }

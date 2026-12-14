@@ -218,11 +218,12 @@ final class ThreadFiles: NSView {
         stage?.pane.flatMap { $0.unsaved ? $0 : nil }
     }
 
-    /// Before it goes: the file's unsaved text asks first (Save, Discard, Cancel); `leave` runs once it is saved or discarded, the
-    /// file then closed so nothing asks again, `otherwise` on Cancel or a save that did not land.
-    func askToLeave(then leave: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void) {
+    /// Before it goes: the file's unsaved text asks first (Save, Discard, Cancel; Discard or Cancel where it `cannotSave`, saying
+    /// why); `leave` runs once it is saved or discarded, the file then closed so nothing asks again, `otherwise` on Cancel or a save
+    /// that did not land.
+    func askToLeave(cannotSave why: String? = nil, then leave: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void) {
         guard let pane = unsavedFile else { return leave() }
-        pane.askToLeave(then: { [weak self, weak pane] in
+        pane.askToLeave(cannotSave: why, then: { [weak self, weak pane] in
             pane?.finishClosing(replaced: true)
             if let self, let stage { host?.filesGaveUpKeys(in: stage) }
             leave()
@@ -389,11 +390,12 @@ extension ThreadPane {
     }
 
     /// Before the thread's Files are let go (another thread or channel chosen or made, a new thread, a sign-out, a quit): an unsaved
-    /// file is brought into sight in the Files part and asks Save, Discard, Cancel, the part put back on Cancel; a kept file asks
-    /// Discard or Cancel where it stands, shown only to its owner, the part of the thread shown left alone. `leave` runs once it is
-    /// saved or discarded, at once with nothing unsaved, and `otherwise` on Cancel or a save that did not land. Closing the pane
-    /// beside the conversation, or switching it to Terminal, leaves the Files as they are, their file and its text kept, so it asks
-    /// nothing.
+    /// file is brought into sight in the Files part, even while the header's buttons are off or the computer is said in its place
+    /// (``revealing``), and asks Save, Discard, Cancel, or Discard or Cancel where it cannot be saved now (``cannotSave``), the part
+    /// put back on Cancel; a kept file asks Discard or Cancel where it stands, shown only to its owner, the part of the thread shown
+    /// left alone. `leave` runs once it is saved or discarded, at once with nothing unsaved, and `otherwise` on Cancel or a save that
+    /// did not land. Closing the pane beside the conversation, or switching it to Terminal, leaves the Files as they are, their file
+    /// and its text kept, so it asks nothing.
     func askToLeave(then leave: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void = {}) {
         guard let files, files.unsavedFile != nil else { return leave() }
         if kept != nil {
@@ -401,13 +403,36 @@ extension ThreadPane {
             return files.askToLeave(then: leave, otherwise: otherwise)
         }
         let was = part
-        if part != .files { _ = toggle(.files) }
+        reveal(true)
+        if part != .files { choose(.files) }
         if !files.isHiddenOrHasHiddenAncestor { files.stage?.focusPane() }
-        files.askToLeave(then: leave, otherwise: { [weak self] in
-            if let self, part != was { choose(was) }
+        files.askToLeave(cannotSave: cannotSave, then: { [weak self] in
+            self?.reveal(false)
+            leave()
+        }, otherwise: { [weak self] in
+            if let self {
+                if part != was { choose(was, pressed: false) }
+                reveal(false)
+            }
             otherwise()
         })
     }
+
+    /// Why the file asked about cannot be saved now though its thread holds it: its computer is not running, or its Files are not
+    /// connected to it; nil, it can.
+    private var cannotSave: String? {
+        guard screen?.computer?.state == .running else { return ThreadWords.unsaveableNotRunning }
+        return files?.stage?.panel?.phase == .connected ? nil : ThreadWords.unsaveableNotConnected
+    }
+}
+
+extension ThreadWords {
+    /// Why a thread's file with unsaved text cannot be saved as it is asked about, its thread still holding it: its computer is not
+    /// running, or its Files are not connected to it.
+    static let unsaveableNotRunning = "This thread’s computer is not running. Cancel to keep them and save once it runs."
+    static let unsaveableNotConnected = "Not connected to this thread’s computer. Cancel to keep them and save once it connects."
+    /// What a stopped thread's computer offers in place of Start outside its thread, whose Start Computer alone starts it.
+    static let startFromItsThread = "Start it from its thread."
 }
 
 /// The thread's stage stands in its Files beside the conversation (or in its place), the thread's pane its host: what the app gives
@@ -449,6 +474,11 @@ extension ThreadPane: FilesStageHost {
 
     var showInFinder: @MainActor ([String]) -> Void {
         supply.showInFinder
+    }
+
+    /// A thread's Files start its own computer.
+    func starts(_: String) -> Bool {
+        true
     }
 
     /// The thread's terminal, while it has a connection to paste over: pasted into, then shown with the keys.

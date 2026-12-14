@@ -451,11 +451,12 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     /// quit): an unsaved pane asks Save, Discard, Cancel, Save being the checked save. `leave` runs
     /// on Discard, or once the text is saved; `otherwise` on Cancel, and on a save that does not
     /// land (a conflict, a refusal, no connection, the connection lost), which cancels what was
-    /// asked (M52).
-    func askToLeave(then leave: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void = {}) {
+    /// asked (M52). Text that cannot be saved now, as its holder says (`cannotSave`) or as it was
+    /// told (``cannotSave(_:)``), asks Discard or Cancel, saying why.
+    func askToLeave(cannotSave why: String? = nil, then leave: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void = {}) {
         guard unsaved, let window else { return leave() }
         let alert = NSAlert()
-        if let unsaveable {
+        if let unsaveable = why ?? unsaveable {
             alert.messageText = "Discard the changes to \(file.name)?"
             alert.informativeText = "They cannot be saved now. \(unsaveable)"
             alert.addButton(withTitle: "Discard")

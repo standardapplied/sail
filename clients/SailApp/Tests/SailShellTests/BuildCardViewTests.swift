@@ -148,17 +148,23 @@ import Testing
     @Test func theShellTellsWorkspacesTheWindow() async throws {
         let desk = try Desk(["whoami"])
         let shell = try WelcomeViewTests.shell(desk, defaults: WelcomeViewTests.reached(), vault: OneSession(fde: "uday", lasts: AccountPaneTests.month))
-        defer { shell.window.orderOut(nil) }
+        var brought = 0, shows = false
+        shell.bringForward = { _ in brought += 1 }
+        shell.shown = { _ in shows }
         _ = shell.windowShouldClose(shell.window)
         #expect(shell.workspaces.away, "the window closed")
         _ = shell.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: false)
-        #expect(!shell.workspaces.away, "the window open again")
+        #expect(!shell.workspaces.away && brought == 1, "the window open again")
         shell.windowDidMiniaturize(Notification(name: NSWindow.didMiniaturizeNotification))
         #expect(shell.workspaces.away, "the window in the Dock")
         shell.windowDidDeminiaturize(Notification(name: NSWindow.didDeminiaturizeNotification))
         #expect(!shell.workspaces.away, "the window back from the Dock")
         shell.applicationDidHide(Notification(name: NSApplication.didHideNotification))
         #expect(shell.workspaces.away, "the app hidden")
+        shell.applicationDidUnhide(Notification(name: NSApplication.didUnhideNotification))
+        #expect(shell.workspaces.away, "the app shown again with its window closed")
+        shows = true
+        shell.applicationDidHide(Notification(name: NSApplication.didHideNotification))
         shell.applicationDidUnhide(Notification(name: NSApplication.didUnhideNotification))
         #expect(!shell.workspaces.away, "the app shown again")
         await shell.checking?.value

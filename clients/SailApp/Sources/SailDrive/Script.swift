@@ -79,6 +79,17 @@ struct Step: Decodable {
     var jumpHas: [String]?
     /// The jump field's row of this title clicked with real mouse events.
     var jumpChoose: String?
+    /// The jump field's list shows hung under the place line and as wide, where the line stands now, within `seconds` (5 by default).
+    var jumpUnderLine: Bool?
+    /// The rail's item of this name clicked with real mouse events.
+    var railClick: String?
+    /// The window taken off screen or brought back as a person does it: "close" (its close button's action, which hides it),
+    /// "reopen" (the Dock icon's), "key" (brought forward as a sheet's tell or the Window menu brings it), "hide" (⌘H's, the app
+    /// hidden) or "unhide"; or "front", the app made active and its window key, as the steps after expect.
+    var windowAway: String?
+    /// Whether Channels is off screen, its board, Environment and inbox let go and its rows' times stopped; or back, its times said
+    /// again; within `seconds` (5 by default).
+    var channelsOffScreen: Bool?
     /// Whether the section shown shows its left panel beside its content, within `seconds` (5 by default).
     var sidebarShown: Bool?
     /// What holds the window's keys, within `seconds` (5 by default): `terminal` (a terminal), `jump` (the jump field), `threads`

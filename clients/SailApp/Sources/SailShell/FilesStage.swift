@@ -28,6 +28,9 @@ protocol FilesStageHost: AnyObject {
     var windowSeen: @MainActor (NSWindow?) -> Bool { get }
     /// Starts a workspace for the panel's Start, answering nil once started or what refused it.
     var startWorkspace: @MainActor (_ project: String, _ name: String) async -> [String]? { get }
+    /// Whether the panel of workspace `name` offers Start where its connection finds it stopped: not where only another way
+    /// starts it (a thread's computer, outside its thread).
+    func starts(_ name: String) -> Bool
     /// Shows files of this Mac, by path, chosen in Finder.
     var showInFinder: @MainActor ([String]) -> Void { get }
 
@@ -185,6 +188,7 @@ final class FilesStage {
             host?.filesHeadChanged(in: self)
         }
         panel.onStart = { [weak self] project, name in await self?.host?.startWorkspace(project, name) }
+        if case let .runner(_, name) = place { panel.starts = host?.starts(name) ?? true }
         panel.pasteInTerminal = { [weak self] in
             guard let self else { return nil }
             return host?.pasteTarget(beside: self)

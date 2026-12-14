@@ -101,6 +101,9 @@ package final class ThreadPane: NSView {
     var files: ThreadFiles?
     /// The Files kept past their thread with unsaved text (``letGoFiles(gone:)``).
     var kept: KeptFiles?
+    /// The Files' file is being asked about: they show in their part whatever would be said in its place, and their part opens
+    /// while the header's buttons are off.
+    private(set) var revealing = false
     /// The folder each workspace's tree was rooted at, by its key, while the app runs.
     var filesRoots: [String: FileName] = [:]
     var now: @MainActor () -> Date = { Date() }
@@ -347,20 +350,28 @@ package final class ThreadPane: NSView {
     /// whose terminal is made starts it, as a ticket would for one not made (``showComputer(pressed:)``). Terminal, on a computer a
     /// terminal comes from, keeps the keys for it, and Files on a running computer for them (``keepKeysForPart()``); anything else
     /// gives them to the composer where they were held in the pane beside the conversation or by no view, and leaves them where they
-    /// were elsewhere. Only a part the header offers opens, and only while Sail asks the server, from its button, the menu or the
-    /// pane's tabs alike.
-    func choose(_ part: ThreadPart) {
-        guard part != self.part, part == .conversation || header.map({ $0.facts.beside.contains(part) && $0.off == nil }) == true else { return }
+    /// were elsewhere. Only a part the header offers opens, and only while Sail asks the server or its Files' file is asked about
+    /// (``revealing``), from its button, the menu or the pane's tabs alike. Not `pressed`, it is no person's gesture (the part a
+    /// question showed the Files over, put back): it starts nothing, and keys held in the side go to the part where it shows, else
+    /// to the composer.
+    func choose(_ part: ThreadPart, pressed: Bool = true) {
+        guard part != self.part, part == .conversation || header.map({ $0.facts.beside.contains(part) && ($0.off == nil || revealing) }) == true else { return }
         let keysInSide = keysInTheSide
         (keysOwed, keysKept) = (false, false)
         self.part = part
         placeSide()
-        if showComputer(pressed: part == .terminal), case let .thread(id) = showing {
+        if showComputer(pressed: pressed && part == .terminal), case let .thread(id) = showing {
             store?.startComputer(thread: id)
             computer?.terminal?.openOnceRunning()
         }
         showFiles()
         say(partSaid)
+        guard pressed else {
+            if keysInSide {
+                if part == .terminal, let terminal = computer?.terminal, !terminal.isHiddenOrHasHiddenAncestor { terminal.focus() } else { _ = focusComposer() }
+            }
+            return markRead()
+        }
         switch part {
         case .terminal: if screen?.computer.map({ Self.keepsTerminal($0.state) }) == true { keepKeysForPart() }
         case .files: if screen?.computer?.state == .running { keepKeysForPart() } else if keysInSide { _ = focusComposer() }
@@ -427,6 +438,15 @@ package final class ThreadPane: NSView {
         guard part != .conversation, case .thread = showing, let header, header.facts.beside.contains(part) else { return (false, false, nil) }
         let open = self.part == part, free = open || header.off == nil
         return (free, open, free ? nil : header.off?.said(part))
+    }
+
+    /// The Files shown in their part over what would be said in its place while their file is asked about (``revealing``), or no
+    /// longer.
+    func reveal(_ on: Bool) {
+        guard revealing != on else { return }
+        revealing = on
+        say(partSaid)
+        showFiles()
     }
 
     /// The keys are held in the pane beside the conversation, or by no view of the window: they then go to the composer as the
@@ -525,7 +545,7 @@ package final class ThreadPane: NSView {
     }
 
     private var partSaid: Said? {
-        guard part != .conversation else { return nil }
+        guard part != .conversation, !(revealing && part == .files) else { return nil }
         guard let store, store.asks else { return .notConnected(store.flatMap { ChannelConnection($0.connection).said }, in: part) }
         guard let held = screen?.computer, machine != nil else { return .noComputer }
         switch held.state {

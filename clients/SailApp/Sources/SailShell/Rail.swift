@@ -88,11 +88,12 @@ public final class Rail: NSView {
         didSet { show(selected) }
     }
 
-    /// How many items of the person's inbox are open, said on the Inbox; nil or none, nothing.
+    /// How many items of the person's inbox are open, said on the Inbox, and to VoiceOver as its value; nil or none, nothing.
     package var inboxOpen: Int? {
         didSet {
             guard inboxOpen != oldValue else { return }
             buttons[.inbox]?.badge = inboxOpen.flatMap { $0 > 0 ? String($0) : nil }
+            buttons[.inbox]?.setAccessibilityValue(inboxOpen.flatMap { $0 > 0 ? InboxWords.open($0) : nil })
         }
     }
 

@@ -47,6 +47,45 @@ extension Driver {
             let clicked = await click(found)
             return (clicked, "clicked \(title) in the jump field; the place line says \(band.line.parts)")
         }
+        if step.jumpUnderLine == true {
+            let under = { () -> Bool in
+                let picker = self.shell.jumpField.picker, line = band.line
+                guard picker.isOpen, let window = line.window else { return false }
+                let box = picker.popover.frame, at = window.convertToScreen(line.convert(line.bounds, to: nil))
+                return abs(Double(box.minX - at.minX)) < 1 && abs(Double(box.width - at.width)) < 1 && box.maxY <= at.minY
+            }
+            let says = await waitUntil(step.seconds ?? 5) { under() }
+            return (says, "the list stands at \(shell.jumpField.picker.popover.frame), the line at \(band.line.window.map { $0.convertToScreen(band.line.convert(band.line.bounds, to: nil)) } ?? .zero)")
+        }
+        if let name = step.railClick {
+            guard let item = Rail.Item(rawValue: name), let button = shell.rail.button(item) else { return (false, "no rail item \(name)") }
+            let clicked = await click(button)
+            return (clicked, "clicked the rail's \(name); the rail shows \(shell.rail.selected?.rawValue ?? "nothing")")
+        }
+        if let away = step.windowAway {
+            switch away {
+            case "close": shell.window.performClose(nil)
+            case "reopen": _ = shell.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+            case "key": shell.window.makeKeyAndOrderFront(nil)
+            case "hide": NSApp.hide(nil)
+            case "unhide": NSApp.unhide(nil)
+            case "front":
+                NSApp.activate(ignoringOtherApps: true)
+                shell.window.makeKeyAndOrderFront(nil)
+                let says = await waitUntil(step.seconds ?? 5) { NSApp.isActive && self.shell.window.isKeyWindow }
+                return (says, "the app is \(NSApp.isActive ? "" : "not ")active, its window \(shell.window.isKeyWindow ? "" : "not ")key")
+            default: return (false, "no way \(away) off screen or back")
+            }
+            let visible = away == "reopen" || away == "unhide" || away == "key"
+            let says = await waitUntil(step.seconds ?? 5) { self.shell.window.isVisible == visible }
+            return (says, "the window is \(shell.window.isVisible ? "on" : "off") screen after \(away)")
+        }
+        if let off = step.channelsOffScreen {
+            let channels = shell.channels
+            let holds = { channels.offScreen == off && (channels.ages == nil) == off && (!off || self.shell.sessions?.board == nil && self.shell.sessions?.inbox == nil) }
+            let says = await waitUntil(step.seconds ?? 5) { holds() }
+            return (says, "Channels is \(channels.offScreen ? "off" : "on") screen, its times \(channels.ages == nil ? "stopped" : "said"), its board \(shell.sessions?.board == nil ? "let go" : "held")")
+        }
         if let shown = step.sidebarShown {
             let beside = { () -> Bool in
                 switch self.shell.section {

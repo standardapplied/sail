@@ -222,6 +222,27 @@ import Testing
         #expect(colour(.inProgress, at: NSPoint(x: middle - 1.5, y: middle + 0.5)).near(white), "in progress is filled on its left")
     }
 
+    /// A spinner turns only while it can be seen: in a window, neither it nor what holds it hidden.
+    @Test func theSpinnerTurnsOnlyWhileItCanBeSeen() {
+        let motion = Motion.shared, was = motion.reduced
+        defer { motion.reduced = was }
+        motion.reduced = false
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 40, height: 40), styleMask: [.borderless], backing: .buffered, defer: true)
+        let holder = NSView(frame: NSRect(x: 0, y: 0, width: 40, height: 40)), spinner = Spinner(look: .light)
+        holder.addSubview(spinner)
+        #expect(!spinner.ring.isTurning, "it turns in no window")
+        window.contentView?.addSubview(holder)
+        #expect(spinner.ring.isTurning)
+        holder.isHidden = true
+        #expect(!spinner.ring.isTurning, "what holds it hidden, as a page is")
+        holder.isHidden = false
+        #expect(spinner.ring.isTurning)
+        spinner.isHidden = true
+        #expect(!spinner.ring.isTurning, "hidden itself")
+        spinner.isHidden = false
+        #expect(spinner.ring.isTurning)
+    }
+
     /// Working turns its arc on a layer of its own only while it can be seen: in a window on screen, neither it nor what holds it
     /// hidden, and motion not reduced; else it holds it still, drawn with the rest, its layer gone. No other glyph turns.
     @Test func workingTurnsOnlyWhileItCanBeSeen() throws {

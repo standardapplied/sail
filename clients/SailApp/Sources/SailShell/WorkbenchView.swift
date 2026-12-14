@@ -1298,21 +1298,15 @@ public final class WorkbenchView: NSView {
         if filePaneHoldingKeys != nil || model.selectedTab?.zoomed != nil, let terminal = focused { window?.makeFirstResponder(terminal.terminal) }
     }
 
-    /// While the workbench is hidden ⌘[ and ⌘] are the window's Back and Forward (``ShellApp``'s
-    /// Go menu): whichever of the two items AppKit matches the chord to, it reaches what shows. Told
-    /// the step (−1, +1), these go, and say whether they can.
-    var stepWhileHidden: @MainActor (Int) -> Void = { _ in }
-    var canStepWhileHidden: @MainActor (Int) -> Bool = { _ in false }
-
+    /// Window ▸ Select Previous Split (⌘[ in Sessions alone, where Go ▸ Back lets the key go).
     @objc public func selectPreviousSplit(_: Any?) {
-        guard !isHidden else { return stepWhileHidden(-1) }
-        guard !moveKeysAmongSides(next: false) else { return }
+        guard !isHidden, !moveKeysAmongSides(next: false) else { return }
         change { $0.focusNeighbour(next: false) }
     }
 
+    /// Window ▸ Select Next Split (⌘] in Sessions alone).
     @objc public func selectNextSplit(_: Any?) {
-        guard !isHidden else { return stepWhileHidden(1) }
-        guard !moveKeysAmongSides(next: true) else { return }
+        guard !isHidden, !moveKeysAmongSides(next: true) else { return }
         change { $0.focusNeighbour(next: true) }
     }
 
@@ -1492,16 +1486,21 @@ public final class WorkbenchView: NSView {
 }
 
 extension WorkbenchView: NSMenuItemValidation {
-    /// Every workbench command waits while a sheet is on the window.
+    /// Every workbench command waits while a sheet is on the window. Select Previous and Next Split hold ⌘[ and ⌘] only in
+    /// Sessions, and are off elsewhere, where the keys are Go ▸ Back's and Forward's (``ShellApp``'s, which let them go in Sessions):
+    /// AppKit asks the menu bar for its items' state before it matches a key, and an item that is off but keeps its key takes the
+    /// chord and does nothing.
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(selectNextSplit(_:)) || item.action == #selector(selectPreviousSplit(_:)) {
+            item.keyEquivalent = isHidden ? "" : item.action == #selector(selectNextSplit(_:)) ? "]" : "["
+        }
         guard window?.attachedSheet == nil else { return false }
         let panes = model.selectedTab?.layout.leaves.count ?? 0
         switch item.action {
         case #selector(newTab(_:)), #selector(selectTab(_:)): return true
         case #selector(closeOtherTabs(_:)): return !isHidden && model.tabs.count > 1
         case #selector(selectNextSplit(_:)), #selector(selectPreviousSplit(_:)):
-            guard !isHidden else { return canStepWhileHidden(item.action == #selector(selectNextSplit(_:)) ? 1 : -1) }
-            return panes > 1
+            return !isHidden && panes > 1
         case #selector(zoomSplit(_:)), #selector(equalizeSplits(_:)):
             return !isHidden && panes > 1
         default: return !isHidden && panes > 0

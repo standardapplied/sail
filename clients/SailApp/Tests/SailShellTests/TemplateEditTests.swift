@@ -259,6 +259,93 @@ import Testing
         #expect(bench.view.place == .channel(Wire.channel, part: .environment, thread: nil), "an open edit is no part of the place")
     }
 
+    /// Off screen, a build's card no longer says its time and the Environment is let go; back, the Environment is read again and
+    /// the card says its time again.
+    @Test func offScreenTheBuildCardStopsTickingUntilBack() async throws {
+        let (bench, _, _) = try await Self.opened { $0["stale"] = true }
+        try Self.press(bench, "Build")
+        try await bench.asked(Self.verb("build")).answer(try Wire.answer("environment-template-build", seq: 9) { $0["channel_id"] = Wire.channel })
+        await bench.until { (try? Self.template(bench))?.build?.stage == .building }
+        let card = bench.view.environment.page.buildCard
+        bench.view.layoutSubtreeIfNeeded()
+        try #require(card.ticks != nil, "a building card in its window does not tick")
+        bench.view.away(true)
+        #expect(card.ticks == nil && bench.store.environment == nil)
+        bench.view.away(false)
+        try await bench.asked(Self.read).answer(try Wire.answer("environment-template-build", seq: 10) { $0["channel_id"] = Wire.channel })
+        await bench.until { (try? Self.template(bench))?.build?.stage == .building }
+        bench.view.layoutSubtreeIfNeeded()
+        #expect(card.ticks != nil, "back on screen, the building card does not tick")
+    }
+
+    /// Off screen with the template's edit session open, the Environment stays held, so the session and its terminal stand on the
+    /// return as they were, nothing asked again.
+    @Test func offScreenTheEditSessionStandsAsItWas() async throws {
+        let (bench, _, _, terminal) = try await Self.inTheSession()
+        let edit = bench.view.environment.edit, session = try #require(edit.session), shows = session.shows, before = Self.requests(bench)
+        bench.view.away(true)
+        bench.view.changed([.me])
+        #expect(bench.store.environment?.channel == Wire.channel && edit.session === session, "off screen let the edit's Environment go")
+        bench.view.away(false)
+        #expect(edit.session === session && edit.terminal === terminal && session.shows == shows && bench.view.environment.page.isHidden)
+        #expect(Self.requests(bench) == before, "back on screen asked \(Self.requests(bench).dropFirst(before.count))")
+    }
+
+    /// The asking thread's README unsaved in the agents channel, its Environment then shown with Ada's own edit open and its session
+    /// standing, its terminal asked at `door`.
+    static func sessionOverAnUnsavedFile(view: ChannelsView? = nil) async throws -> (bench: Bench, files: ThreadFiles, pane: FilePane, session: TemplateSession) {
+        let (bench, door, _, files, pane) = try await ThreadFilesTests.unsaved(view: view)
+        bench.view.environment.machine = bench.view.pane.machine
+        try #require(bench.view.pick(.environment))
+        let made = try Wire.answer("environment", seq: 30) { body in
+            body["channel_id"] = ThreadPaneTests.agents
+            body["may"] = ["change": true, "set_up": false, "template": true]
+            var template = body["template"] as? [String: Any] ?? [:]
+            template["editing"] = Self.editing(Self.ada)
+            body["template"] = template
+        }
+        try await bench.asked("GET /v1/channels/\(ThreadPaneTests.agents)/environment").answer(made)
+        await bench.until { bench.view.environment.shows != .reading }
+        bench.view.layoutSubtreeIfNeeded()
+        try Self.press(bench, "Continue Editing")
+        Self.answer(try await bench.asked("POST /v1/channels/\(ThreadPaneTests.agents)/environment/template/terminal:ticket"), at: door)
+        let session = try #require(bench.view.environment.edit.session)
+        return (bench, files, pane, session)
+    }
+
+    /// The thread's unsaved file asked about from the Environment shows the file over it and keeps the Environment behind: Cancel
+    /// shows it again with the same edit session and terminal, nothing read again.
+    @Test func askedFromTheEnvironmentItStandsAsItWasOnCancel() async throws {
+        let (bench, files, pane, session) = try await Self.sessionOverAnUnsavedFile()
+        let terminal = bench.view.environment.edit.terminal, before = Self.requests(bench)
+        bench.view.askToLeave(then: {}, otherwise: {})
+        #expect(bench.view.part == .threads && !files.isHiddenOrHasHiddenAncestor && bench.window.attachedSheet != nil, "the file asked about is hidden")
+        try ThreadFilesTests.answer("Cancel", in: bench)
+        #expect(await RunnerTabTests.until { bench.window.attachedSheet == nil })
+        let edit = bench.view.environment.edit
+        #expect(bench.view.part == .environment && edit.session === session && edit.terminal === terminal && terminal != nil, "Cancel came back without the session")
+        #expect(pane.unsaved && Self.requests(bench) == before, "Cancel asked \(Self.requests(bench).dropFirst(before.count))")
+    }
+
+    /// Quitting while the template's Save asks for its note, a thread's file unsaved, asks nothing and quits nothing: the sheet and
+    /// the note typed stay.
+    @Test func quittingUnderTheSaveSheetKeepsItsNote() async throws {
+        let (shell, _, _) = try ChannelsViewTests.shell(channels: true)
+        shell.flow.show(AccountPaneTests.someone)
+        shell.select(.channels)
+        let (bench, _, pane, session) = try await Self.sessionOverAnUnsavedFile(view: shell.channels)
+        var replies: [Bool] = []
+        shell.answerTerminate = { replies.append($0) }
+        CreateProjectSheetTests.press(session.save)
+        let edit = bench.view.environment.edit, sheet = try #require(edit.saveSheet), field = try #require(sheet.field)
+        field.field.stringValue = "Added the toolchain."
+        #expect(shell.applicationShouldTerminate(NSApp) == .terminateLater)
+        #expect(await RunnerTabTests.until { replies == [false] }, "the quit was answered \(replies)")
+        #expect(edit.saveSheet === sheet && bench.window.attachedSheet === sheet.window && field.field.stringValue == "Added the toolchain." && edit.session === session)
+        #expect(bench.view.part == .environment && pane.unsaved)
+        sheet.withdraw()
+    }
+
     /// An Edit the server refuses says its words on the card, where it was pressed, and opens nothing.
     @Test func anEditRefusedIsSaidOnTheCard() async throws {
         let (bench, _, _) = try await Self.opened()

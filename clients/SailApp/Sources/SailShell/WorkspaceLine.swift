@@ -3,6 +3,32 @@ import SailAPI
 import SailControls
 import SailLook
 
+extension WorkspacesModel {
+    /// Whether workspace `name` is a thread's own computer: the server keeps names starting `t-` for those alone, and starts a
+    /// stopped one only from its thread.
+    static func isThreadComputer(_ name: String) -> Bool {
+        name.hasPrefix("t-")
+    }
+
+    /// Whether `line` is a thread's computer that is not running, which its thread alone starts: one its title names (its owner's
+    /// row) or whose name is kept for threads' computers (anyone's).
+    static func startsElsewhere(_ line: Line) -> Bool {
+        (line.title != nil || isThreadComputer(line.name)) && line.state != .known(.running)
+    }
+
+    /// What a row of `line` offers: all its menu, but what would start a thread's computer that is not running (Start, Start and
+    /// Open, a session started in it), which its thread alone starts.
+    static func offered(_ line: Line) -> [Entry] {
+        guard startsElsewhere(line) else { return line.menu }
+        return line.menu.filter { entry in
+            switch entry {
+            case .start, .startAndOpen, .startLast, .newSession: false
+            case .open, .copyName, .stop, .delete: true
+            }
+        }
+    }
+}
+
 /// A workspace row's words as the approved list sets them: the name in 14 medium (a thread's
 /// computer's thread's title, its instance under it naming it) over its instance in `code`, in a column that takes what is left; the state in words in a 112 pt column, only when
 /// it is not running; and a 104 pt

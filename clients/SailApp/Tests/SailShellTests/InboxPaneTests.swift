@@ -362,15 +362,15 @@ import Testing
         #expect(!view.inboxChosen && window.firstResponder !== view.threads.list)
     }
 
-    /// Shown while the window is closed, the inbox is not read: the store holds it only while it shows, and the window key again
+    /// Shown while the window is off screen, the inbox is not read: the store holds it only while it shows, and the window back
     /// reads it.
-    @Test func theInboxIsNotReadWhileTheWindowIsClosed() async throws {
+    @Test func theInboxIsNotReadWhileTheWindowIsOffScreen() async throws {
         let bench = try Bench()
         try await ThreadPaneTests.launch(bench, as: Self.bob)
-        NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: bench.window)
+        bench.view.away(true)
         bench.view.showInbox()
         #expect(bench.view.inboxChosen && bench.store.inbox == nil && bench.desk.asked.count == 0)
-        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: bench.window)
+        bench.view.away(false)
         _ = try await bench.asked(Self.first)
     }
 

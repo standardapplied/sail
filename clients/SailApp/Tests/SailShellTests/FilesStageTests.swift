@@ -17,6 +17,10 @@ final class StageHost: FilesStageHost {
 
     var filesRoots: [String: FileName] = [:]
     var told: [Told] = []
+
+    func starts(_: String) -> Bool {
+        true
+    }
     var waitsAsked = 0, foldersAsked = 0
     var filesTickets: (any TicketSource)? {
         nil

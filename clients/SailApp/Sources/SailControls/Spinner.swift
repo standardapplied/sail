@@ -75,7 +75,8 @@ package final class SpinnerRing {
     static let turnKey = "turn"
 }
 
-/// A spinner on its own, in the working ink (``SpinnerInk/working(_:)``).
+/// A spinner on its own, in the working ink (``SpinnerInk/working(_:)``), turning only while it can be seen: in a window, neither it
+/// nor what holds it hidden.
 @MainActor
 public final class Spinner: NSView {
     public var look: Look {
@@ -113,10 +114,25 @@ public final class Spinner: NSView {
 
     override public func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        ring.turn(window != nil)
+        keepTurning()
+    }
+
+    override public func viewDidHide() {
+        super.viewDidHide()
+        keepTurning()
+    }
+
+    override public func viewDidUnhide() {
+        super.viewDidUnhide()
+        keepTurning()
     }
 
     @objc private func motionChanged() {
-        ring.turn(window != nil)
+        keepTurning()
+    }
+
+    /// It turns while it can be seen: in a window, neither it nor what holds it hidden.
+    private func keepTurning() {
+        ring.turn(window != nil && !isHiddenOrHasHiddenAncestor)
     }
 }

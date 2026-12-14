@@ -282,27 +282,59 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     public func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows visible: Bool) -> Bool {
         if !visible {
-            window.makeKeyAndOrderFront(nil)
+            bringForward(window)
             away(false)
         }
         return true
     }
 
-    /// Hidden (⌘H), the window is not on screen, as from the Dock; shown again, it is while the
-    /// window is up.
+    /// Hidden (⌘H), the window is not on screen, as from the Dock; shown again, it is while it
+    /// shows.
     public func applicationDidHide(_: Notification) {
         away(true)
     }
 
+    /// Unhidden, AppKit has shown the window again before it tells, where it was up: that it shows decides at once, never left to
+    /// a change of its occlusion that may have come first, or not at all.
     public func applicationDidUnhide(_: Notification) {
-        away(!window.isVisible)
+        away(!shown(window))
     }
 
-    /// The window off screen or back: a workspace's files are followed, the sessions swept, and a
-    /// template being built read and its time ticking, only while it is on screen.
+    /// The window shown on screen or no longer, by any way: closed (ordered out), in the Dock, the
+    /// app hidden, wholly covered, or back. Showing is what counts, never being key: a window of an
+    /// app in the background shows, and what it holds goes on.
+    public func windowDidChangeOcclusionState(_: Notification) {
+        away(!onScreen(window))
+    }
+
+    /// Whether the window shows on screen now, in part at least: what a test, which orders no
+    /// window in, says in its place.
+    package var onScreen: @MainActor (NSWindow) -> Bool = { $0.occlusionState.contains(.visible) }
+
+    /// The window off screen or back: a workspace's files are followed, the sessions swept, a
+    /// template being built read and its time ticking, and Channels' board, Environment and inbox
+    /// held and its times said, only while it is on screen.
     private func away(_ away: Bool) {
+        guard away != offScreen else { return }
+        offScreen = away
         thisMac.away(away)
         workspaces.away = away
+        channels.away(away)
+    }
+
+    /// The window is off screen (closed, which hides it; in the Dock; the app hidden; wholly covered).
+    package private(set) var offScreen = false
+
+    /// The window key is on screen, however it came back, should its showing be told after it is key.
+    public func windowDidBecomeKey(_: Notification) {
+        if offScreen { away(false) }
+    }
+
+    /// Brings the window forward, as the Dock's reopen does and a question about unsaved text asked while it is off screen must be
+    /// seen: what a test, which orders no window in, does in its place.
+    package var bringForward: @MainActor (NSWindow) -> Void = { window in
+        NSApp.unhide(nil)
+        window.makeKeyAndOrderFront(nil)
     }
 
     /// Answers AppKit's deferred terminate, and asks it again: what the quit question ends in.
@@ -342,16 +374,28 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private var askingAboutUnsaved = false
 
-    /// Each file pane's unsaved text asked about in turn, Save, Discard or Cancel, the tabs' first, each shown, then the open
-    /// thread's Files' (one that cannot be saved now, Discard or Cancel, shown only to its owner); `then` once none is left,
-    /// `otherwise` at the first kept or not saved. What quitting and signing out both ask.
+    /// Each file pane's unsaved text asked about in turn, over the window brought forward where it was off screen (a quit from the
+    /// Dock with the window closed), Save, Discard or Cancel, the tabs' first, each shown, then the open
+    /// thread's Files', shown in Channels' threads, the section shown before shown again on Cancel (one that cannot be saved now,
+    /// Discard or Cancel, shown only to its owner); `then` once none is left, `otherwise` at the first kept or not saved. What
+    /// quitting and signing out both ask. With unsaved text and a sheet asking over the window (a template's Save with its note),
+    /// nothing is asked and `otherwise` is told at once: the question would wait behind the sheet, whose words the quit would lose.
     func askAboutUnsaved(then: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void) {
+        let unsaved = !thisMac.unsavedFilePanes.isEmpty || channels.pane.unsavedFile != nil
+        if unsaved, [window, channels.window].contains(where: { $0?.attachedSheet != nil }) { return otherwise() }
+        if offScreen, unsaved {
+            bringForward(window)
+            away(false)
+        }
         askingAboutUnsaved = true
+        showTheBand()
         ask(then: { [weak self] in
             self?.askingAboutUnsaved = false
+            self?.showTheBand()
             then()
         }, otherwise: { [weak self] in
             self?.askingAboutUnsaved = false
+            self?.showTheBand()
             otherwise()
         })
     }
@@ -365,8 +409,12 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }, otherwise: otherwise)
         }
         guard channels.pane.unsavedFile != nil else { return then() }
-        if channels.pane.kept == nil || channels.pane.keptShows { select(.channels) }
-        channels.pane.askToLeave(then: then, otherwise: otherwise)
+        let before = rail.selected
+        if channels.pane.kept == nil || channels.pane.keptShows { select(channels.inboxChosen ? .inbox : .channels) }
+        channels.askToLeave(then: then, otherwise: { [weak self] in
+            if let self, let before, before.section != section { select(before) }
+            otherwise()
+        })
     }
 
     /// Quitting detaches every terminal, this Mac's and the runner's, and asks nothing: each
@@ -528,9 +576,11 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Shows `item`'s pane; the account, the channels and the inbox, with no one signed in, are the
     /// welcome on Workspaces. The Inbox shows Channels with the person's inbox in place of a channel,
     /// as View ▸ Show Inbox does; Channels, while the inbox shows there, the channel chosen in its
-    /// place.
+    /// place. Another item than the one shown shuts the jump field first, so the section shown takes
+    /// the keys as it would.
     public func select(_ item: Rail.Item) {
         let item = [.account, .channels, .inbox].contains(item) && flow.standing == nil ? .workspaces : item
+        if item != rail.selected { jumpField.shut() }
         let section = item.section
         thisMac.isHidden = section != .sessions
         channels.isHidden = section != .channels
@@ -592,11 +642,13 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// The place shown visited (``History/visit(_:)``), its words kept, and the band told where the
-    /// window is and where it can go.
+    /// window is and where it can go. While a question about unsaved text is up over the window, what
+    /// it shows to ask is no visit: its answer moves the window on, or puts back what showed; a save it
+    /// began, still under way with the question gone, leaves the person moving the window as ever.
     package func settle() {
         settling = false
         if let place = currentPlace {
-            history.visit(place)
+            if !(asking && (channels.window ?? window).attachedSheet != nil) { history.visit(place) }
             called[place] = Called(words: words(of: place), restricted: restricted(place))
         }
         called = called.filter { place, _ in history.entries.contains(place) && !gone(place) }
@@ -676,11 +728,17 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Shows `place` by the paths a click takes: the rail's, then the section's own (a channel's
     /// row, its switch and its thread's row; a project's or folder's row; a tab), with their guards.
-    package func show(_ place: WindowPlace) {
+    /// A guard's question answered by keeping what is shown moves nothing, the section shown before
+    /// shown again, and tells `kept`.
+    package func show(_ place: WindowPlace, otherwise kept: @escaping @MainActor () -> Void = {}) {
         switch place {
         case let .channel(id, part, thread):
+            let before = rail.selected
             if section != .channels { select(channels.inboxChosen ? .inbox : .channels) }
-            channels.go(to: id, part: part, thread: thread)
+            channels.go(to: id, part: part, thread: thread, otherwise: { [weak self] in
+                if let self, let before, before.section != section { select(before) }
+                kept()
+            })
         case .inbox:
             select(.inbox)
         case let .workspaces(name):
@@ -717,11 +775,13 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// The nearest place `step` away the window can show, shown, once what was shown last has
-    /// settled; nothing while a sheet asks.
+    /// settled; nothing while a sheet asks or a question about unsaved text is not yet answered (a
+    /// save it began still under way). Kept by a guard's question, it is gone to no longer.
     private func go(_ step: Int) {
         if settling { settle() }
-        guard window.attachedSheet == nil, let place = history.go(step, restorable) else { return }
-        show(place)
+        guard window.attachedSheet == nil, !asking, let place = history.go(step, restorable) else { return }
+        let going = history.pending
+        show(place, otherwise: { [weak self] in self?.history.cancelPending(going) })
         settleSoon()
     }
 
@@ -752,8 +812,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// sidebar toggle as ⌃⌘S would act; ⌘[ and ⌘] are named only where they go back and forward.
     private func showTheBand() {
         band.line.parts = currentPlace.map(words(of:)) ?? []
-        band.back.isEnabled = history.can(-1, restorable)
-        band.forward.isEnabled = history.can(1, restorable)
+        band.back.isEnabled = !asking && history.can(-1, restorable)
+        band.forward.isEnabled = !asking && history.can(1, restorable)
         let keys = section != .sessions
         band.back.says(menuKey: keys ? Self.backKey : nil, mono: labels)
         band.forward.says(menuKey: keys ? Self.forwardKey : nil, mono: labels)
@@ -959,6 +1019,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let person = WorkspacesModel.Person(signedIn), whoami = signedIn.flatMap { try? $0.whoami.get() }
         let whose = "\(person.controlPlane) \(person.handle)"
         if whose != historyOf {
+            jumpField.shut()
             historyOf = whose
             history.clear()
             called = [:]
@@ -1193,8 +1254,12 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         away(false)
     }
 
+    /// The band fitted to the window's new width, and the jump field's list hung under the line where it now stands.
     public func windowDidResize(_: Notification) {
         fitTheBand(fullScreen: window.styleMask.contains(.fullScreen))
+        guard jumpField.isOpen else { return }
+        band.layoutSubtreeIfNeeded()
+        jumpField.place()
     }
 
     /// The row the window buttons and the band's controls are centred in: the compact unified title
@@ -1258,7 +1323,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// and which way its controls run read.
     func placeTheBand(fullScreen: Bool? = nil) {
         let full = fullScreen ?? window.styleMask.contains(.fullScreen)
-        if jumpField.isOpen { jumpField.leave() }
+        jumpField.leave()
         if let index = window.titlebarAccessoryViewControllers.firstIndex(of: titleBarRow) { window.removeTitlebarAccessoryViewController(at: index) }
         band.removeFromSuperview()
         NSLayoutConstraint.deactivate(bandInTheWindow)
@@ -1473,11 +1538,6 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         jumpField.onGo = { [weak self] target in self?.jump(to: target) }
         jumpField.shows = { [weak self] target in self?.shows(target) == true }
         thisMac.keysElsewhere = { [weak self] in self?.jumpField.isOpen == true }
-        thisMac.stepWhileHidden = { [weak self] step in self?.go(step) }
-        thisMac.canStepWhileHidden = { [weak self] step in
-            guard let self else { return false }
-            return window.attachedSheet == nil && history.can(step, restorable)
-        }
         for panel in [channels.sidebar, workspaces.panel] as [NSView] {
             panel.postsFrameChangedNotifications = true
             panelWatches.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: panel, queue: nil) { [weak self] _ in
@@ -1674,6 +1734,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// ⌥⌘1 and ⌥⌘2 (a view a digit, in the switch's order), View ▸ Show Threads and Show Board: the channel shown switches to that view, as its header's switch does.
     @objc func showChannelPart(_ sender: Any?) {
         guard let part = Self.channelPart(of: sender as? NSMenuItem) else { return }
+        if part != channels.part { jumpField.shut() }
         _ = channels.pick(part)
     }
 
@@ -1693,8 +1754,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         item.flatMap { ThreadPart.allCases.indices.contains($0.tag) ? ThreadPart.allCases[$0.tag] : nil }
     }
 
-    /// ⇧⌘I, View ▸ Show Inbox: Channels shows the person's inbox, as its row in the sidebar does.
+    /// ⇧⌘I, View ▸ Show Inbox: Channels shows the person's inbox, as its row in the sidebar does, the jump field shut first.
     @objc func showInbox(_: Any?) {
+        if !channels.inboxChosen { jumpField.shut() }
         channels.showInbox()
     }
 
@@ -1705,7 +1767,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// ⌃⌘S, one View item for what is in front, and the band's sidebar toggle: a workspace's tab
     /// shows or hides its files; the Workspaces section, its projects sidebar; Channels, its sidebar.
+    /// The jump field, whose line moves with the content beside the sidebar, is left first.
     @objc func toggleSidebar(_ sender: Any?) {
+        jumpField.leave()
         switch section {
         case .sessions: thisMac.toggleFiles(sender)
         case .workspaces: workspaces.toggleSidebar(sender)
@@ -1769,7 +1833,7 @@ extension ShellApp: NSMenuItemValidation {
         if item.action == #selector(goBack(_:)) || item.action == #selector(goForward(_:)) {
             let back = item.action == #selector(goBack(_:))
             item.keyEquivalent = section == .sessions ? "" : back ? "[" : "]"
-            return window.attachedSheet == nil && history.can(back ? -1 : 1, restorable)
+            return window.attachedSheet == nil && !asking && history.can(back ? -1 : 1, restorable)
         }
         if item.action == #selector(jump(_:)) {
             return shown(window) && window.attachedSheet == nil
