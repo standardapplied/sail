@@ -14,6 +14,7 @@ import ai.singlr.sail.engine.ContainerExec;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.Workspaces;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -40,10 +41,10 @@ final class ComputerRetirement {
     }
   }
 
-  /** Incus runs a command in the computer: not deleted, nor kept, but left for the next pass. */
+  /** Someone is at the computer: not deleted, nor kept, but left for the next pass. */
   private static final class InUse extends IllegalStateException {
     InUse() {
-      super("Incus runs a command in it, so it is left for the next pass");
+      super("someone is at it, so it is left for the next pass");
     }
   }
 
@@ -57,22 +58,23 @@ final class ComputerRetirement {
   private final Workspaces workspaces;
   private final WorkspaceGit git;
   private final ContainerConfig labels;
-  private final BoxInstances box;
+  private final Presence presence;
   private final BiConsumer<String, String> forget;
 
   /**
+   * @param locks the box's lock directory, which a kept mark is written under
    * @param forget erases what this box keeps of a workspace it deleted, by project and name
    */
   ComputerRetirement(
       Workspaces workspaces,
       ShellExec shell,
-      ContainerConfig labels,
-      BoxInstances box,
+      Path locks,
+      Presence presence,
       BiConsumer<String, String> forget) {
     this.workspaces = Objects.requireNonNull(workspaces, "workspaces");
     this.git = new WorkspaceGit(shell);
-    this.labels = Objects.requireNonNull(labels, "labels");
-    this.box = Objects.requireNonNull(box, "box");
+    this.labels = new ContainerConfig(shell, locks);
+    this.presence = Objects.requireNonNull(presence, "presence");
     this.forget = Objects.requireNonNull(forget, "forget");
   }
 
@@ -90,7 +92,7 @@ final class ComputerRetirement {
           place.workspace(),
           NO_LIVE_RUN,
           enter,
-          found -> looked(found, underHome));
+          found -> looked(place, found, underHome));
     } catch (Keeping kept) {
       var instance = place.project() + "-" + place.workspace();
       var written = labels.set(instance, List.of(BoxInstances.KEPT_KEY + "=" + kept.getMessage()));
@@ -105,12 +107,28 @@ final class ComputerRetirement {
   }
 
   /**
+   * Clears the kept mark of {@code instance}, started again: the next retire looks at once. One
+   * that cannot be cleared is logged and left, which only holds that look back a day.
+   */
+  void unkept(String instance) throws InterruptedException {
+    try {
+      var cleared = labels.set(instance, List.of(BoxInstances.KEPT_KEY + "="));
+      if (!cleared.ok()) {
+        throw new IOException(cleared.reason());
+      }
+    } catch (IOException | TimeoutException unwritten) {
+      ApiLog.unexpected("clearing the kept mark of " + instance, unwritten);
+    }
+  }
+
+  /**
    * {@link #requireNothingIn} {@code found}, started for the look when stopped and stopped again
    * after: a look that cannot be made, the start included, keeps it ({@link Why#UNREAD}).
    */
-  private void looked(BoxInstances.Instance found, List<String> declared) throws Exception {
+  private void looked(Place place, BoxInstances.Instance found, List<String> declared)
+      throws Exception {
     try {
-      workspaces.whileRunning(found, running -> requireNothingIn(running, declared));
+      workspaces.whileRunning(found, running -> requireNothingIn(place, running, declared));
     } catch (IOException | TimeoutException unread) {
       throw new Keeping(Why.UNREAD, "could not look at what it holds: " + unread.getMessage());
     }
@@ -121,9 +139,10 @@ final class ComputerRetirement {
    * user's home ({@link WorkspaceGit#REPOS}), its definition's or one made by hand, uncommitted
    * changes (staged or not), untracked files (ignored ones are not work: build output,
    * dependencies), a stash, or commits no remote has ({@link Why#UNSAVED}); else a definition's
-   * repository missing ({@link Why#MISSING}). An exec in it refuses it for now ({@link InUse}).
+   * repository missing ({@link Why#MISSING}). Someone at it ({@link Presence}) refuses it for now
+   * ({@link InUse}); a session whose window was closed does not.
    */
-  private void requireNothingIn(BoxInstances.Instance running, List<String> declared)
+  private void requireNothingIn(Place place, BoxInstances.Instance running, List<String> declared)
       throws Exception {
     var repos = new LinkedHashSet<>(declared);
     repos.addAll(git.reposIn(running.name(), ContainerExec.DEV_HOME));
@@ -131,8 +150,22 @@ final class ComputerRetirement {
     if (held.isPresent()) {
       throw new Keeping(held.get().unsaved() ? Why.UNSAVED : Why.MISSING, held.get().said());
     }
-    if (box.inUse().contains(running.name())) {
+    if (attended(place, running)) {
       throw new InUse();
+    }
+  }
+
+  /**
+   * Whether someone is at {@code running}, {@code place}'s workspace. One nobody can say that of is
+   * left as it is for the next pass, never kept as one whose look failed.
+   */
+  private boolean attended(Place place, BoxInstances.Instance running) throws InterruptedException {
+    try {
+      return presence.at(place, running.name());
+    } catch (IOException | TimeoutException unread) {
+      throw new IllegalStateException(
+          "who is at it could not be read, so it is left for the next pass: " + unread.getMessage(),
+          unread);
     }
   }
 }

@@ -862,7 +862,8 @@ public final class SailOperations implements HostOperations {
             projectCatalog(),
             ProjectReader.ofCatalog(projectStore),
             SailPaths::projectFilesDir,
-            chats()::forgetWorkspace),
+            chats()::forgetWorkspace,
+            new Presence(sessionYield, new BoxInstances(shell))),
         id ->
             fdeStore
                 .byId(id)
@@ -1704,8 +1705,7 @@ public final class SailOperations implements HostOperations {
             this::templateBuild,
             new BoxTemplates.Reads(
                 handle -> TemplateTokens.of(fdeStore, handle),
-                new BoxInstances(shell.observer()),
-                sessionYield,
+                new Presence(sessionYield, new BoxInstances(shell.observer())),
                 handle -> roles().principal(RoleRule.Credential.person(handle, Actor.Lane.API)))));
   }
 

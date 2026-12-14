@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.TestOwners;
@@ -29,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -50,6 +52,7 @@ class IncusComputersTest {
 
   @TempDir Path dir;
   private final List<String> forgotten = new ArrayList<>();
+  private final FakeHost host = new FakeHost();
 
   /** Whether a project is the box's is the catalog's word. */
   @Test
@@ -223,7 +226,7 @@ class IncusComputersTest {
   }
 
   /**
-   * One read of the box: each workspace and whether it runs, those an exec acts in, those kept; an
+   * One read of the box: each workspace and whether it runs, those someone is at, those kept; an
    * instance that is no workspace is none of them.
    */
   @Test
@@ -251,9 +254,72 @@ class IncusComputersTest {
     var seen = computers(box).seen();
 
     assertEquals(Map.of(TRY, true, new ComputerMaker.Place("acme", "old"), false), seen.running());
-    assertEquals(Set.of(TRY), seen.inUse());
+    assertEquals(Set.of(TRY), seen.attended());
+    assertEquals(Optional.empty(), seen.unattended());
     assertEquals(Set.of(TRY), seen.kept());
     assertEquals(Map.of(TRY, "th-1"), seen.threads());
+  }
+
+  /**
+   * Who is at each computer is the terminal host's word and Incus's together ({@link Presence}):
+   * the one exec in acme-try is a shell held open outside the host, someone; the same exec as a
+   * host session whose window was closed, nobody; with a client attached to it, someone. A host
+   * that cannot be asked leaves who is at them unsaid, saying why, and the rest of the read stands.
+   */
+  @Test
+  void whoIsAtEachComputerIsTheHostsWordAndIncussTogether() throws Exception {
+    var box =
+        box(workspace("Running", ADAS), first -> first.onOk("incus operation list", EXEC_IN_IT));
+    var computers = computers(box);
+
+    assertEquals(Set.of(TRY), computers.seen().attended(), "a shell held open outside the host");
+    host.at(TRY, 1, 0);
+    assertEquals(Set.of(), computers.seen().attended(), "a session whose window was closed");
+    host.at(TRY, 1, 1);
+    assertEquals(Set.of(TRY), computers.seen().attended(), "a client attached to it");
+
+    host.unread = new IOException("the host does not answer");
+    var unread = computers.seen();
+    assertEquals(Optional.of("java.io.IOException: the host does not answer"), unread.unattended());
+    assertEquals(Set.of(), unread.attended());
+    assertEquals(Map.of(TRY, true), unread.running());
+  }
+
+  /**
+   * A rest asks who is at the computer again under the workspace's lock, with its stop: nobody, and
+   * it stops; someone who came since the pass read the box, and it is left running; a host that
+   * cannot say then leaves it running and says so. One stopped already is stopped, asking nothing;
+   * one no longer the thread's is refused.
+   */
+  @Test
+  void aRestAsksWhoIsAtItUnderTheLockWithItsStop() throws Exception {
+    var own = ADAS + ", \"user.sail.thread\": \"th-1\"";
+    var box =
+        box(workspace("Running", own), first -> first.onOk("incus operation list", EXEC_IN_IT));
+    var computers = computers(box);
+
+    host.at(TRY, 1, 1);
+    assertFalse(computers.rest(TRY, "th-1"), "a client is attached");
+    host.unread = new IOException("the host does not answer");
+    var unread = assertThrows(IOException.class, () -> computers.rest(TRY, "th-1"));
+    assertEquals("the host does not answer", unread.getMessage());
+    assertFalse(box.invocations().contains("incus stop acme-try"));
+
+    host.unread = null;
+    host.at(TRY, 1, 0);
+    assertTrue(computers.rest(TRY, "th-1"), "nobody: its one exec is a session nobody is at");
+    assertTrue(box.invocations().contains("incus stop acme-try"));
+
+    var stopped = box(workspace("Stopped", own));
+    host.unread = new IOException("never asked");
+    assertTrue(computers(stopped).rest(TRY, "th-1"));
+    assertFalse(stopped.invocations().contains("incus stop acme-try"));
+
+    var anothers = box(workspace("Running", ADAS + ", \"user.sail.thread\": \"th-2\""));
+    var refused =
+        assertThrows(IllegalStateException.class, () -> computers(anothers).rest(TRY, "th-1"));
+    assertEquals("acme-try is no longer this thread's computer.", refused.getMessage());
+    assertFalse(anothers.invocations().contains("incus stop acme-try"));
   }
 
   /** A stop is the workspace's stop, as the box's machinery. */
@@ -275,8 +341,9 @@ class IncusComputersTest {
 
   /**
    * A retire deletes a workspace that holds nothing and forgets its chats; one that holds work, or
-   * misses a repository its definition names, is marked kept with why and stopped; one something
-   * runs in is left as it is, neither deleted nor kept; a mark that cannot be written fails.
+   * misses a repository its definition names, is marked kept with why and stopped; one someone is
+   * at is left as it is, neither deleted nor kept, but not for a session whose window was closed; a
+   * mark that cannot be written fails.
    */
   @Test
   void aRetireDeletesWhatHoldsNothingAndKeepsTheRest() throws Exception {
@@ -336,6 +403,25 @@ class IncusComputersTest {
     var failed = assertThrows(IOException.class, () -> computers(unmarked).retire(TRY, null));
     assertTrue(failed.getMessage().startsWith("could not mark acme-try kept"), failed.getMessage());
     assertEquals(List.of("acme/try"), forgotten, "nothing kept is forgotten");
+
+    host.at(TRY, 1, 0);
+    var detached =
+        box(workspace("Running", ADAS), first -> first.onOk("incus operation list", EXEC_IN_IT));
+    assertEquals(
+        Optional.empty(),
+        computers(detached).retire(TRY, null),
+        "a session whose window was closed holds nothing back");
+    assertTrue(detached.invocations().stream().anyMatch(c -> c.startsWith("incus delete")));
+
+    host.unread = new IOException("the host does not answer");
+    var unread =
+        box(workspace("Running", ADAS), first -> first.onOk("incus operation list", EXEC_IN_IT));
+    var left = assertThrows(IllegalStateException.class, () -> computers(unread).retire(TRY, null));
+    assertEquals(
+        "who is at it could not be read, so it is left for the next pass: the host does not answer",
+        left.getMessage());
+    assertFalse(unread.invocations().stream().anyMatch(c -> c.contains("user.sail.kept")));
+    assertFalse(unread.invocations().stream().anyMatch(c -> c.startsWith("incus delete")));
   }
 
   /** {@code box(workspace)}, answering Incus's query for it as one instance too. */
@@ -417,6 +503,15 @@ class IncusComputersTest {
   }
 
   private IncusComputers computers(ShellExec shell) {
+    return over(shell, dir, host, (project, name) -> forgotten.add(project + "/" + name));
+  }
+
+  /**
+   * Thread computers on {@code shell}'s Incus, the box's locks in {@code dir}, the terminal host's
+   * sessions {@code sessions}, each workspace a retire deletes told to {@code forget}.
+   */
+  static IncusComputers over(
+      ShellExec shell, Path dir, SessionYield sessions, BiConsumer<String, String> forget) {
     var workspaces = TestWorkspaces.over(shell, System::nanoTime, dir);
     return new IncusComputers(
         () ->
@@ -425,7 +520,7 @@ class IncusComputersTest {
                 shell,
                 TestOwners::of,
                 SessionYield.NONE,
-                (project, name) -> forgotten.add(project + "/" + name),
+                forget,
                 null,
                 WorkspaceDoors.Members.NONE),
         workspaces,
@@ -434,6 +529,7 @@ class IncusComputersTest {
         HeldProjects.catalog("acme"),
         project -> project.equals("acme") ? Optional.of(ACME) : Optional.empty(),
         project -> dir.resolve(project),
-        (project, name) -> forgotten.add(project + "/" + name));
+        forget,
+        new Presence(sessions, new BoxInstances(shell)));
   }
 }

@@ -20,11 +20,13 @@ import ai.singlr.sail.engine.TemplateEdit;
 import ai.singlr.sail.engine.TemplateRecord;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.Role;
+import ai.singlr.sail.pty.PtyMessage;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -45,32 +47,11 @@ class BoxTemplatesTest {
 
   private final List<String> built = new ArrayList<>();
   private final List<String> tokensAsked = new ArrayList<>();
-  private final List<String> attendanceAsked = new ArrayList<>();
-  private SessionYield.Attendance attendance = SessionYield.Attendance.NONE;
+  private static final ComputerMaker.Place ACMES_TEMPLATE =
+      new ComputerMaker.Place("acme", PtyMessage.TEMPLATE_PLACE);
 
-  /** What asking the host who is at the template's sessions throws, while it does. */
-  private IOException unread;
-
-  /** The terminal host, which says who is at the sessions of a place as the test sets it. */
-  private final SessionYield sessions =
-      new SessionYield() {
-        @Override
-        public Hold lock(String project) {
-          return NO_HOLD;
-        }
-
-        @Override
-        public void end(List<String> ended, Ending ending) {}
-
-        @Override
-        public Attendance attendance(String project, String workspace) throws IOException {
-          attendanceAsked.add(project + "/" + workspace);
-          if (unread != null) {
-            throw unread;
-          }
-          return attendance;
-        }
-      };
+  /** The terminal host, which says who is at the sessions of each place as the test sets it. */
+  private final FakeHost sessions = new FakeHost();
 
   private Result<TemplateResponse> building = Result.failure(ErrorCode.NOT_FOUND, "unset");
 
@@ -204,7 +185,7 @@ class BoxTemplatesTest {
    * Rule 18's measure. The scripted box runs one operation in acme's template: someone is at a
    * terminal there while the host counts a client attached, or while that operation is none of the
    * host's sessions (a shell the command line holds open); a host session nobody is attached to is
-   * that one operation, and nobody.
+   * that one operation, and nobody; a client at another place's session is not at this one.
    */
   @Test
   void someoneIsAtATerminalWhileAClientIsAttachedOrMoreRunsThereThanTheHostsSessions()
@@ -212,13 +193,19 @@ class BoxTemplatesTest {
     var box = box(edited("Running"));
 
     assertTrue(box.attended("acme"), "one operation, no host session: the command line's shell");
-    attendance = new SessionYield.Attendance(1, 0);
+    sessions.at(ACMES_TEMPLATE, 1, 0);
     assertFalse(box.attended("acme"), "the one operation is a session whose window was closed");
-    attendance = new SessionYield.Attendance(1, 1);
+    sessions.at(ACMES_TEMPLATE, 1, 1);
     assertTrue(box.attended("acme"), "a client is attached to it");
-    attendance = SessionYield.Attendance.NONE;
+    sessions.attendance =
+        Map.of(
+            ACMES_TEMPLATE,
+            new SessionYield.Attendance(1, 0),
+            new ComputerMaker.Place("acme", "try"),
+            new SessionYield.Attendance(1, 1));
+    assertFalse(box.attended("acme"), "the client is at a session of another place");
+    sessions.attendance = Map.of();
     assertFalse(box.attended("web"), "the operation names acme's template alone");
-    assertEquals(List.of("acme/-tmpl", "acme/-tmpl", "acme/-tmpl", "web/-tmpl"), attendanceAsked);
   }
 
   /**
@@ -229,14 +216,14 @@ class BoxTemplatesTest {
   void aStopWhileAloneAsksWhoIsThereUnderTheLockAndStopsOnlyANobodysTemplate() throws Exception {
     var shell = edited("Running");
     var box = box(shell);
-    attendance = new SessionYield.Attendance(1, 1);
+    sessions.at(ACMES_TEMPLATE, 1, 1);
 
     assertFalse(box.rest("acme", DANAS, true), "a client is attached");
     assertFalse(shell.invocations().contains("incus stop acme--tmpl"));
-    unread = new IOException("the host does not answer");
+    sessions.unread = new IOException("the host does not answer");
     assertFalse(box.rest("acme", DANAS, true), "nobody can say who is at it");
-    unread = null;
-    attendance = new SessionYield.Attendance(1, 0);
+    sessions.unread = null;
+    sessions.at(ACMES_TEMPLATE, 1, 0);
     assertTrue(box.rest("acme", DANAS, true), "nobody is at it");
     assertTrue(shell.invocations().contains("incus stop acme--tmpl"));
   }
@@ -274,8 +261,7 @@ class BoxTemplatesTest {
               tokensAsked.add(handle);
               return List.of();
             },
-            new BoxInstances(shell),
-            sessions,
+            new Presence(sessions, new BoxInstances(shell)),
             handle ->
                 Optional.of(handle)
                     .filter("erin"::equals)

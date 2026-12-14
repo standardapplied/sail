@@ -30,7 +30,10 @@ final class FakeComputers implements ComputerMaker {
 
   final Set<String> projects = new HashSet<>(Set.of("acme", "beta"));
   final Map<Place, Boolean> running = new LinkedHashMap<>();
-  final Set<Place> inUse = new HashSet<>();
+
+  /** The places someone is at, as the pass reads them and as a rest asks again under its lock. */
+  final Set<Place> attended = new HashSet<>();
+
   final Set<Place> kept = new HashSet<>();
 
   /** Why each place is kept when retired; one not here is deleted. */
@@ -43,6 +46,10 @@ final class FakeComputers implements ComputerMaker {
   volatile Readiness readiness = new Ready("v1");
   volatile Exception failure;
   volatile Exception unseen;
+
+  /** Why who is at the places cannot be read, while it cannot. */
+  volatile String unattended;
+
   volatile Runnable onSeen = () -> {};
   volatile Runnable onHasProject = () -> {};
 
@@ -103,7 +110,7 @@ final class FakeComputers implements ComputerMaker {
     if (unseen != null) {
       throw unseen;
     }
-    var seen = new Seen(running, inUse, kept, threads);
+    var seen = new Seen(running, attended, kept, threads, Optional.ofNullable(unattended));
     onSeen.run();
     return seen;
   }
@@ -115,6 +122,15 @@ final class FakeComputers implements ComputerMaker {
     }
     stopped.add(place);
     running.put(place, false);
+  }
+
+  @Override
+  public synchronized boolean rest(Place place, String threadId) throws Exception {
+    if (attended.contains(place)) {
+      return false;
+    }
+    stop(place, threadId);
+    return true;
   }
 
   @Override

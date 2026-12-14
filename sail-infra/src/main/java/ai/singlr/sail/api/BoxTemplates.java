@@ -5,7 +5,6 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.TemplateBuild;
 import ai.singlr.sail.engine.TemplateEdit;
 import ai.singlr.sail.engine.WorkspaceTemplate;
@@ -28,18 +27,16 @@ final class BoxTemplates implements TemplateBox {
 
   /**
    * What this box reads beside its engine: {@code tokensOf} the git tokens a person, by handle,
-   * stores, which a save searches the template for; {@code instances} what runs on this box; {@code
-   * sessions} the terminal host's sessions; {@code acting} whom a person, by handle, acts as here.
+   * stores, which a save searches the template for; {@code presence} who is at a terminal in a
+   * template; {@code acting} whom a person, by handle, acts as here.
    */
   record Reads(
       Function<String, Collection<String>> tokensOf,
-      BoxInstances instances,
-      SessionYield sessions,
+      Presence presence,
       Function<String, Optional<Actor>> acting) {
     Reads {
       Objects.requireNonNull(tokensOf, "tokensOf");
-      Objects.requireNonNull(instances, "instances");
-      Objects.requireNonNull(sessions, "sessions");
+      Objects.requireNonNull(presence, "presence");
       Objects.requireNonNull(acting, "acting");
     }
   }
@@ -111,17 +108,17 @@ final class BoxTemplates implements TemplateBox {
   }
 
   /**
-   * Someone is at a terminal while a client is attached to one of the host's sessions in the
-   * template, or while more runs in it than those sessions: each of them is one running Incus
-   * operation, attached or not, and so is a shell the command line holds open ({@code sail project
+   * Someone is at a terminal in the template as {@link Presence} tells it: a client attached to one
+   * of the host's sessions there, or a shell the command line holds open ({@code sail project
    * template edit}), which ends with its terminal.
    */
   @Override
   public boolean attended(String project) throws Exception {
-    var host = reads.sessions().attendance(project, PtyMessage.TEMPLATE_PLACE);
-    return host.attached() > 0
-        || reads.instances().operations().getOrDefault(WorkspaceTemplate.nameOf(project), 0)
-            > host.live();
+    return reads
+        .presence()
+        .at(
+            new ComputerMaker.Place(project, PtyMessage.TEMPLATE_PLACE),
+            WorkspaceTemplate.nameOf(project));
   }
 
   /**

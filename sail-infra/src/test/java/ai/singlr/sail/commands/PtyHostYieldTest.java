@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.api.ComputerMaker;
 import ai.singlr.sail.api.SessionYield;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.Role;
@@ -94,15 +95,15 @@ class PtyHostYieldTest {
   }
 
   /**
-   * Who is at the sessions of a place, as the host counts them for its dispatch authority: a
-   * session nobody is attached to is live and unattended, an ended one is none, and a host that is
-   * not there has no session at all.
+   * Who is at the sessions of each place, as the host counts them for its dispatch authority: a
+   * session nobody is attached to is live and unattended, an ended one is none, a place with no
+   * live session is not listed, and a host that is not there has no session at all.
    */
   @Test
   void theSessionsOfAPlaceAreCountedLiveAndAttachedWhoeverOpenedThem() throws Exception {
     assertEquals(
-        SessionYield.Attendance.NONE,
-        new PtyHostYield(dir.resolve("absent.sock")).attendance("", ""),
+        Map.of(),
+        new PtyHostYield(dir.resolve("absent.sock")).attendance(),
         "no socket means no host and no sessions");
 
     try (var host =
@@ -115,18 +116,16 @@ class PtyHostYieldTest {
       var yield = new PtyHostYield(dir.resolve("h.sock"));
       try (var mady = SessionClient.connect(dir.resolve("h.sock"), "tok-mady")) {
         mady.create("left", List.of("sh", "-c", "read a"), "/tmp", "", "", 80, 24);
+        mady.create("also", List.of("sh", "-c", "read a"), "/tmp", "", "", 80, 24);
         mady.create("gone", List.of("sh", "-c", "read a"), "/tmp", "", "", 80, 24);
       }
       yield.end(List.of("gone"), new SessionYield.Ending("r", ""));
 
       assertEquals(
-          new SessionYield.Attendance(1, 0),
-          yield.attendance("", ""),
-          "one lives with no client at it; the ended one is none");
-      assertEquals(
-          SessionYield.Attendance.NONE,
-          yield.attendance("acme", "-tmpl"),
-          "and none of them is in acme's template");
+          Map.of(new ComputerMaker.Place("", ""), new SessionYield.Attendance(2, 0)),
+          yield.attendance(),
+          "two live with no client at them, in no workspace, counted together; the ended one is"
+              + " none");
     }
   }
 

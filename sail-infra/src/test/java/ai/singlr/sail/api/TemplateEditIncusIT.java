@@ -111,7 +111,8 @@ class TemplateEditIncusIT extends AbstractIncusIT {
             HeldProjects.catalog(PROJECT),
             definitions,
             project -> stateDir.resolve("files"),
-            (project, name) -> {});
+            (project, name) -> {},
+            new Presence(SessionYield.NONE, new BoxInstances(shell)));
     var builds = new TemplateBuild(locks, projects, DateTimeUtils::now);
     var box =
         new BoxTemplates(
@@ -122,8 +123,7 @@ class TemplateEditIncusIT extends AbstractIncusIT {
             () -> builds,
             new BoxTemplates.Reads(
                 handle -> "ana".equals(handle) ? List.of(ANAS_MARKER) : List.of(),
-                new BoxInstances(shell),
-                SessionYield.NONE,
+                new Presence(SessionYield.NONE, new BoxInstances(shell)),
                 handle -> Optional.empty()));
     var mark = new AtomicReference<TemplateEdit.Editing>();
     var service =

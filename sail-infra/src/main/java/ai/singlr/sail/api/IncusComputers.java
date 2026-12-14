@@ -8,7 +8,6 @@ package ai.singlr.sail.api;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.engine.BoxInstances;
-import ai.singlr.sail.engine.ContainerConfig;
 import ai.singlr.sail.engine.ContainerState;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.WorkspaceTemplate;
@@ -46,12 +45,12 @@ final class IncusComputers implements ComputerMaker {
   private final Workspaces workspaces;
   private final ShellExec shell;
   private final BoxInstances box;
-  private final ContainerConfig labels;
   private final ComputerRetirement retirement;
   private final WorkspaceTemplate templates;
   private final ProjectStore catalog;
   private final ProjectReader definitions;
   private final Function<String, Path> files;
+  private final Presence presence;
 
   /**
    * @param doors a person's doors to their workspaces, as the box now is
@@ -59,6 +58,7 @@ final class IncusComputers implements ComputerMaker {
    * @param locks the box's lock directory
    * @param files where a project's shared files are, by project
    * @param forget erases what this box keeps of a workspace it deleted, by project and name
+   * @param presence who is at a computer, as the terminal host and Incus say together
    */
   IncusComputers(
       Supplier<WorkspaceDoors> doors,
@@ -68,19 +68,20 @@ final class IncusComputers implements ComputerMaker {
       ProjectStore catalog,
       ProjectReader definitions,
       Function<String, Path> files,
-      BiConsumer<String, String> forget) {
+      BiConsumer<String, String> forget,
+      Presence presence) {
     this.doors = Objects.requireNonNull(doors, "doors");
     this.workspaces = Objects.requireNonNull(workspaces, "workspaces");
     this.shell = Objects.requireNonNull(shell, "shell");
     this.box = new BoxInstances(shell);
-    this.labels = new ContainerConfig(shell, locks);
     this.templates = new WorkspaceTemplate(shell, shell, locks);
     this.catalog = Objects.requireNonNull(catalog, "catalog");
     this.definitions = Objects.requireNonNull(definitions, "definitions");
     this.files = Objects.requireNonNull(files, "files");
+    this.presence = Objects.requireNonNull(presence, "presence");
     this.retirement =
         new ComputerRetirement(
-            workspaces, shell, labels, box, Objects.requireNonNull(forget, "forget"));
+            workspaces, shell, locks, presence, Objects.requireNonNull(forget, "forget"));
   }
 
   @Override
@@ -139,24 +140,9 @@ final class IncusComputers implements ComputerMaker {
     }
     doors.get().start(config, place.workspace());
     if (found.get().key(BoxInstances.KEPT_KEY).filter(Strings::isNotBlank).isPresent()) {
-      unkept(found.get().name());
+      retirement.unkept(found.get().name());
     }
     return found.get().key(Workspaces.TEMPLATE_KEY).orElse(null);
-  }
-
-  /**
-   * Clears the kept mark of {@code instance}, started again: the next retire looks at once. One
-   * that cannot be cleared is logged and left, which only holds that look back a day.
-   */
-  private void unkept(String instance) throws InterruptedException {
-    try {
-      var cleared = labels.set(instance, List.of(BoxInstances.KEPT_KEY + "="));
-      if (!cleared.ok()) {
-        throw new IOException(cleared.reason());
-      }
-    } catch (IOException | TimeoutException unwritten) {
-      ApiLog.unexpected("clearing the kept mark of " + instance, unwritten);
-    }
   }
 
   private String made(ProjectDefinition config, Place place, String threadId, String title)
@@ -190,11 +176,14 @@ final class IncusComputers implements ComputerMaker {
         instance.key(BoxInstances.THREAD_KEY).ifPresent(thread -> threads.put(place, thread));
       }
     }
-    var inUse = new HashSet<Place>();
-    for (var name : box.inUse()) {
-      Optional.ofNullable(named.get(name)).ifPresent(inUse::add);
+    var attended = new HashSet<Place>();
+    var unattended = Optional.<String>empty();
+    try {
+      attended.addAll(presence.attended(named));
+    } catch (IOException | TimeoutException unread) {
+      unattended = Optional.of(unread.toString());
     }
-    return new Seen(running, inUse, kept, threads);
+    return new Seen(running, attended, kept, threads, unattended);
   }
 
   @Override
@@ -205,6 +194,19 @@ final class IncusComputers implements ComputerMaker {
         NO_LIVE_RUN,
         found -> requireThe(found, threadId),
         Workspaces.Entry.ANY);
+  }
+
+  @Override
+  public boolean rest(Place place, String threadId) throws Exception {
+    return presence.unlessAttended(
+        place,
+        nobody ->
+            workspaces.stop(
+                place.project(),
+                place.workspace(),
+                NO_LIVE_RUN,
+                found -> requireThe(found, threadId),
+                nobody));
   }
 
   @Override

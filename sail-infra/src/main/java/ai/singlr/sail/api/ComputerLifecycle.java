@@ -22,11 +22,14 @@ import java.util.stream.Collectors;
  * labels it for its thread); then stops a computer whose owner no longer acts in its thread (rule
  * 11), deletes one whose task was done or dropped {@link ComputerRules#DONE_KEPT} ago when it holds
  * nothing unpushed, else keeps it and looks again each {@link ComputerRules#KEPT_RECHECK} (rule
- * 10), and stops one idle {@link ComputerRules#IDLE} (rule 12). A computer that shares its owner's
- * workspace is only told. Each thread is decided under the lock its make takes, when free ({@link
- * ComputerStarts#tryExclusive}): one a make holds waits for the next pass. A computer that goes, or
- * stops counting to its owner's cap, wakes the threads waiting on it. A failure decides nothing and
- * is said on the server's log, again each {@link ComputerRules#LOG_AGAIN} while it lasts.
+ * 10), and stops one idle {@link ComputerRules#IDLE} (rule 12): no turn open and nobody at it
+ * ({@link Presence}), asked again under the workspace's lock with the stop. When who is at the
+ * computers cannot be read, none is stopped idle or retired, and no idle time starts again for it.
+ * A computer that shares its owner's workspace is only told. Each thread is decided under the lock
+ * its make takes, when free ({@link ComputerStarts#tryExclusive}): one a make holds waits for the
+ * next pass. A computer that goes, or stops counting to its owner's cap, wakes the threads waiting
+ * on it. A failure decides nothing and is said on the server's log, again each {@link
+ * ComputerRules#LOG_AGAIN} while it lasts.
  */
 final class ComputerLifecycle {
 
@@ -94,6 +97,14 @@ final class ComputerLifecycle {
     }
     memory.forgetAllBut(
         listed.stream().map(ComputerStore.Tended::threadId).collect(Collectors.toSet()));
+    seen.unattended()
+        .ifPresent(
+            why ->
+                memory.logAgain(
+                    "",
+                    "could not read who is at the computers, so none is stopped idle or"
+                        + " retired: "
+                        + why));
     for (var each : listed) {
       starts.tryExclusive(each.threadId(), () -> tend(each, seen, now));
     }
@@ -157,20 +168,34 @@ final class ComputerLifecycle {
       ComputerMaker.Seen seen,
       Instant now)
       throws Exception {
-    var busy = tended.turnOpen() || seen.inUse().contains(place);
+    var busy = tended.turnOpen() || seen.attended().contains(place);
     if (busy) {
       memory.held(tended.threadId(), now);
     }
+    var free = !busy && seen.unattended().isEmpty();
     if (running && !tended.ownerActs()) {
       stop(tended, place);
-    } else if (!busy
+    } else if (free
         && done(tended, now)
         && memory.mayRetire(tended.threadId(), seen.kept().contains(place), now)) {
       retire(tended, place, running, now);
     } else if (running
-        && !busy
+        && free
         && memory.idleSince(tended).plus(ComputerRules.IDLE).compareTo(now) <= 0) {
-      stop(tended, place);
+      rest(tended, place, now);
+    }
+  }
+
+  /**
+   * Stops {@code tended}'s idle computer unless someone came to it since the pass read the box
+   * ({@link ComputerMaker#rest}), which holds it from {@code now} on as finding them would.
+   */
+  private void rest(ComputerStore.Tended tended, ComputerMaker.Place place, Instant now)
+      throws Exception {
+    if (maker.rest(place, tended.threadId())) {
+      stopped(tended);
+    } else {
+      memory.held(tended.threadId(), now);
     }
   }
 
@@ -190,6 +215,11 @@ final class ComputerLifecycle {
 
   private void stop(ComputerStore.Tended tended, ComputerMaker.Place place) throws Exception {
     maker.stop(place, tended.threadId());
+    stopped(tended);
+  }
+
+  /** Says {@code tended}'s running computer stopped, which frees a place under its owner's cap. */
+  private void stopped(ComputerStore.Tended tended) {
     if (store.moved(tended.threadId(), ComputerStore.State.RUNNING, ComputerStore.State.STOPPED)) {
       starts.freed(tended.ownerId());
     }

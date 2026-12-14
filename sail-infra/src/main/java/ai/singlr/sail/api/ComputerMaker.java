@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -33,17 +34,24 @@ public interface ComputerMaker {
   record Unavailable(String words) implements Readiness {}
 
   /**
-   * Every workspace on the box as one read of Incus says it: whether each runs, those something
-   * acts in now (an exec: a terminal, a file read, an agent), those kept with what they hold, and
-   * the thread each is the computer of, by its label.
+   * Every workspace on the box as one read of Incus says it: whether each runs, those someone is at
+   * now ({@link Presence}: a terminal attached, a files connection, a shell or a process of its
+   * own, never a session whose window was closed), those kept with what they hold, and the thread
+   * each is the computer of, by its label. {@code unattended} says why who is at them could not be
+   * read, when it could not: {@code attended} is then empty, and says nothing.
    */
   record Seen(
-      Map<Place, Boolean> running, Set<Place> inUse, Set<Place> kept, Map<Place, String> threads) {
+      Map<Place, Boolean> running,
+      Set<Place> attended,
+      Set<Place> kept,
+      Map<Place, String> threads,
+      Optional<String> unattended) {
     public Seen {
       running = Map.copyOf(running);
-      inUse = Set.copyOf(inUse);
+      attended = Set.copyOf(attended);
       kept = Set.copyOf(kept);
       threads = Map.copyOf(threads);
+      Objects.requireNonNull(unattended, "unattended");
     }
   }
 
@@ -79,10 +87,20 @@ public interface ComputerMaker {
   void stop(Place place, String threadId) throws Exception;
 
   /**
+   * Stops {@code place} as {@link #stop} does, only while nobody is at it ({@link Presence}), which
+   * is asked under the workspace's lock with the stop: whoever is at it by then is seen, and a new
+   * terminal or a turn that enters it after waits for that lock and starts it again. A client that
+   * attaches to a session already there while it stops takes no lock, and loses that session with
+   * the stop. Whether it is stopped now; when who is at it cannot be read it is left running, and
+   * that is thrown.
+   */
+  boolean rest(Place place, String threadId) throws Exception;
+
+  /**
    * Deletes {@code place}, thread {@code threadId}'s computer, as this box's machinery, when its
    * repositories hold nothing unpushed; otherwise marks it kept and leaves it stopped, as it does
    * when they could not be looked at. Answers why it was kept, or empty once it is deleted; one
-   * something acts in is refused, left as it is.
+   * someone is at ({@link Presence}) is refused, left as it is.
    */
   Optional<Kept> retire(Place place, String threadId) throws Exception;
 

@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The reservation's door onto host-owned terminal sessions. A resumed agent conversation lives in
@@ -96,11 +97,11 @@ public interface SessionYield {
   }
 
   /**
-   * Who is at the sessions in workspace {@code workspace} of {@code project} now ({@code -tmpl} for
-   * its template), as the host counts them. A seam with no host has no session there; a host that
-   * is there and could not be asked throws.
+   * Who is at the host's sessions now, in one asking, by the place each runs in (a template's
+   * workspace is {@code -tmpl}): a place with no live session is not among them. A seam with no
+   * host has no session anywhere; a host that is there and could not be asked throws.
    */
-  default Attendance attendance(String project, String workspace) throws IOException {
-    return Attendance.NONE;
+  default Map<ComputerMaker.Place, Attendance> attendance() throws IOException {
+    return Map.of();
   }
 }

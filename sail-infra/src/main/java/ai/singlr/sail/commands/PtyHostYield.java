@@ -5,18 +5,20 @@
 
 package ai.singlr.sail.commands;
 
+import ai.singlr.sail.api.ComputerMaker;
 import ai.singlr.sail.api.SessionYield;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.engine.FileMutex;
 import ai.singlr.sail.engine.SailPaths;
-import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.pty.PtySessionHost;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The production {@link SessionYield}: the box's own sail process speaks to its pty session host as
@@ -93,18 +95,22 @@ final class PtyHostYield implements SessionYield {
   }
 
   @Override
-  public Attendance attendance(String project, String workspace) throws IOException {
+  public Map<ComputerMaker.Place, Attendance> attendance() throws IOException {
     if (!Files.exists(socket)) {
-      return Attendance.NONE;
+      return Map.of();
     }
     try (var client = SessionClient.connect(socket, dispatchCredential(socket))) {
-      var there =
-          client.list().stream()
-              .filter(info -> info.live())
-              .filter(info -> project.equals(info.project()) && workspace.equals(info.workspace()))
-              .toList();
-      return new Attendance(
-          there.size(), there.stream().mapToInt(PtyMessage.SessionInfo::attached).sum());
+      var attendance = new HashMap<ComputerMaker.Place, Attendance>();
+      for (var info : client.list()) {
+        if (info.live()) {
+          attendance.merge(
+              new ComputerMaker.Place(info.project(), info.workspace()),
+              new Attendance(1, info.attached()),
+              (was, more) ->
+                  new Attendance(was.live() + more.live(), was.attached() + more.attached()));
+        }
+      }
+      return Map.copyOf(attendance);
     }
   }
 

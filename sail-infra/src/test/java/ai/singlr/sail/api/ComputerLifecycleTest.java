@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
@@ -20,6 +21,8 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,6 +40,9 @@ class ComputerLifecycleTest {
   private ThreadBench bench;
   private ComputerStarts starts;
   private ComputerLifecycle lifecycle;
+
+  /** The terminal host a lifecycle over a scripted Incus asks who is at its computers. */
+  private final FakeHost host = new FakeHost();
 
   @BeforeEach
   void setUp() {
@@ -101,12 +107,12 @@ class ComputerLifecycleTest {
     var held = running("th-2");
     var shared = thread("th-3");
     bench.share(shared, "try");
-    bench.computers.inUse.add(place(held));
+    bench.computers.attended.add(place(held));
 
     bench.chat.clock.advance(ComputerRules.IDLE.minusMinutes(1));
     lifecycle.sweep();
     assertEquals(List.of(), bench.computers.stopped);
-    bench.computers.inUse.clear();
+    bench.computers.attended.clear();
 
     bench.chat.clock.advance(Duration.ofMinutes(1));
     lifecycle.sweep();
@@ -436,10 +442,10 @@ class ComputerLifecycleTest {
     bench.computers.holdsWork.put(place(holding), ComputerMaker.Why.UNSAVED);
 
     bench.chat.clock.advance(ComputerRules.DONE_KEPT.minusMinutes(1));
-    bench.computers.inUse.add(place(done));
+    bench.computers.attended.add(place(done));
     lifecycle.sweep();
     assertEquals(List.of(), bench.computers.retired);
-    bench.computers.inUse.clear();
+    bench.computers.attended.clear();
 
     bench.chat.clock.advance(Duration.ofMinutes(1));
     lifecycle.sweep();
@@ -449,6 +455,125 @@ class ComputerLifecycleTest {
     assertEquals(ComputerStore.State.GONE, state(done));
     assertEquals(ComputerStore.State.GONE, state(dropped));
     assertEquals(ComputerStore.State.STOPPED, state(holding), "kept, stopped");
+  }
+
+  /**
+   * Rule 12 on the measure itself ({@link Presence}): a computer whose one exec is a terminal
+   * session whose window was closed, a shell that runs on, is nobody's, and rests 2 h after its
+   * start, as any idle one does.
+   */
+  @Test
+  void aComputerWithOnlyAClosedTerminalsShellRestsAfterTwoHours() throws Exception {
+    var thread = running("th-1");
+    host.at(place(thread), 1, 0);
+    var resting = restingOver(thread, 1);
+
+    bench.chat.clock.advance(ComputerRules.IDLE.minusMinutes(1));
+    resting.lifecycle().sweep();
+    assertFalse(resting.stopped(), "not idle 2 h yet");
+
+    bench.chat.clock.advance(Duration.ofMinutes(1));
+    resting.lifecycle().sweep();
+    assertTrue(resting.stopped());
+    assertEquals(ComputerStore.State.STOPPED, state(thread));
+  }
+
+  /**
+   * Someone at a computer, as the terminal host and Incus count them together, keeps it running
+   * however long: a client attached to its session, a files connection's watch beside a shell whose
+   * window was closed (two execs, one session), a shell the command line holds open (an exec that
+   * is no session), and its thread's turn open beside a closed terminal's shell.
+   */
+  @Test
+  void someoneAtAComputerKeepsItRunning() throws Exception {
+    record Case(String client, String why, int live, int attached, int operations) {}
+    var cases =
+        List.of(
+            new Case("attached", "a client attached to its session", 1, 1, 1),
+            new Case("files", "a files connection beside a closed terminal's shell", 1, 0, 2),
+            new Case("cli", "a shell the command line holds open", 0, 0, 1));
+    for (var each : cases) {
+      var thread = running(each.client());
+      host.at(place(thread), each.live(), each.attached());
+      var resting = restingOver(thread, each.operations());
+      bench.chat.clock.advance(ComputerRules.IDLE.multipliedBy(3));
+      resting.lifecycle().sweep();
+      assertFalse(resting.stopped(), each.why());
+      assertEquals(ComputerStore.State.RUNNING, state(thread), each.why());
+    }
+
+    var turning = running("turning");
+    bench.chat.db.execute(
+        "INSERT INTO thread_turns (thread_id, turn, agent, session, handed_from, handed_to, since)"
+            + " VALUES (?1, 1, 'claude-code', 's1', 0, 1, 0)",
+        turning);
+    host.at(place(turning), 1, 0);
+    var resting = restingOver(turning, 1);
+    bench.chat.clock.advance(ComputerRules.IDLE.multipliedBy(3));
+    resting.lifecycle().sweep();
+    assertFalse(resting.stopped(), "its turn is open");
+  }
+
+  /**
+   * Who is at a computer that cannot be read keeps it running: when the pass reads the box, though
+   * the rest would find nobody, and when the rest asks again under the workspace's lock.
+   */
+  @Test
+  void aComputerNobodyCanSayWhoIsAtIsNotStopped() throws Exception {
+    var thread = running("th-1");
+    host.at(place(thread), 1, 0);
+    host.unread = new IOException("the host does not answer");
+    host.onAsked = () -> host.unread = null;
+    var resting = restingOver(thread, 1);
+    bench.chat.clock.advance(ComputerRules.IDLE);
+    resting.lifecycle().sweep();
+    assertFalse(resting.stopped(), "unread as the pass reads the box");
+
+    host.onAsked = () -> host.unread = new IOException("the host went away");
+    resting.lifecycle().sweep();
+    assertFalse(resting.stopped(), "unread as the rest asks again");
+    assertEquals(ComputerStore.State.RUNNING, state(thread));
+  }
+
+  /**
+   * A pass that cannot read who is at a computer neither stops it nor starts its idle time again:
+   * once the next pass can, a computer idle 2 h is stopped then.
+   */
+  @Test
+  void aPassThatCannotReadWhoIsAtAComputerStartsNoIdleTimeAgain() {
+    var thread = running("th-1");
+    bench.computers.unattended = "the host does not answer";
+    bench.chat.clock.advance(ComputerRules.IDLE);
+    lifecycle.sweep();
+    assertEquals(List.of(), bench.computers.stopped);
+
+    bench.computers.unattended = null;
+    lifecycle.sweep();
+    assertEquals(List.of(place(thread)), bench.computers.stopped);
+  }
+
+  /**
+   * A person who attaches between the pass's read and the stop is seen by the rest, which asks
+   * again under the workspace's lock: the computer is left running, and its 2 h count from then.
+   */
+  @Test
+  void aPersonWhoAttachesBetweenThePassAndTheStopKeepsItRunning() throws Exception {
+    var thread = running("th-1");
+    host.at(place(thread), 1, 0);
+    host.onAsked = () -> host.at(place(thread), 1, 1);
+    var resting = restingOver(thread, 1);
+    bench.chat.clock.advance(ComputerRules.IDLE);
+    resting.lifecycle().sweep();
+    assertFalse(resting.stopped(), "attached by the time the rest asked");
+
+    host.onAsked = () -> {};
+    host.at(place(thread), 1, 0);
+    bench.chat.clock.advance(ComputerRules.IDLE.minusMinutes(1));
+    resting.lifecycle().sweep();
+    assertFalse(resting.stopped(), "2 h from when they were found at it");
+    bench.chat.clock.advance(Duration.ofMinutes(1));
+    resting.lifecycle().sweep();
+    assertTrue(resting.stopped());
   }
 
   /** A box that cannot be read, or a stop that fails, decides nothing. */
@@ -498,6 +623,56 @@ class ComputerLifecycleTest {
     broken.sweep();
 
     assertEquals(List.of(), bench.computers.stopped);
+  }
+
+  /** A lifecycle over a scripted Incus, and that Incus. */
+  private record Resting(ComputerLifecycle lifecycle, ScriptedShellExecutor box, String instance) {
+    boolean stopped() {
+      return box.invocations().contains("incus stop " + instance);
+    }
+  }
+
+  /**
+   * A lifecycle that decides on the real measure: thread {@code thread}'s running computer on a
+   * scripted Incus that runs {@code operations} execs in it and stops it when asked, {@link #host}
+   * the terminal host.
+   */
+  private Resting restingOver(String thread, int operations) {
+    var name = ThreadBench.computerOf(thread);
+    var instance = "acme-" + name;
+    var running =
+        WorkspaceDoorsTest.workspace("Running", ", \"user.sail.thread\": \"" + thread + "\"")
+            .replace("acme-try", instance)
+            .replace(
+                "\"user.sail.workspace\": \"try\"", "\"user.sail.workspace\": \"" + name + "\"");
+    var execs =
+        Stream.generate(
+                () ->
+                    "{\"status\": \"Running\", \"resources\": {\"instances\":"
+                        + " [\"/1.0/instances/"
+                        + instance
+                        + "?project=default\"]}}")
+            .limit(operations)
+            .collect(Collectors.joining(", ", "[", "]"));
+    var box =
+        new ScriptedShellExecutor()
+            .onOk("incus storage list --format json", TestWorkspaces.POOL)
+            .onOk("incus list --format json", "[" + running + "]")
+            .onOk("incus operation list --format json", execs)
+            .onOk("incus stop " + instance);
+    var computers = IncusComputersTest.over(box, dir, host, (project, workspace) -> {});
+    var over =
+        new ComputerStarts(
+            bench.stores.computers(),
+            computers,
+            bench.computers.machines().people(),
+            ComputerRules.RUNNING_CAP,
+            bench.executor,
+            woken -> {});
+    return new Resting(
+        new ComputerLifecycle(bench.stores.computers(), computers, over, bench.chat.clock),
+        box,
+        instance);
   }
 
   private List<String> notes(String thread) {
