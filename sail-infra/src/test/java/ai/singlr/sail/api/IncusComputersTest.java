@@ -46,6 +46,13 @@ class IncusComputersTest {
   private static final ComputerMaker.Place TRY = new ComputerMaker.Place("acme", "try");
   private static final String ADAS =
       ", \"user.sail.owner\": \"ada\", \"user.sail.owner_id\": \"fde_ada\"";
+
+  /** Ada's workspace, the computer of thread {@code th-1}. */
+  private static final String OWN = ADAS + ", \"user.sail.thread\": \"th-1\"";
+
+  /** What Incus says of a computer that will not start for the look, as the look says it. */
+  private static final String UNSTARTED = "Failed to start container 'acme-try': no room";
+
   private static final String EXEC_IN_IT =
       "[{\"status\": \"Running\", \"description\": \"Executing command\","
           + " \"resources\": {\"instances\": [\"/1.0/instances/acme-try?project=default\","
@@ -294,9 +301,8 @@ class IncusComputersTest {
    */
   @Test
   void aRestAsksWhoIsAtItUnderTheLockWithItsStop() throws Exception {
-    var own = ADAS + ", \"user.sail.thread\": \"th-1\"";
     var box =
-        box(workspace("Running", own), first -> first.onOk("incus operation list", EXEC_IN_IT));
+        box(workspace("Running", OWN), first -> first.onOk("incus operation list", EXEC_IN_IT));
     var computers = computers(box);
 
     host.at(TRY, 1, 1);
@@ -311,15 +317,15 @@ class IncusComputersTest {
     assertTrue(computers.rest(TRY, "th-1"), "nobody: its one exec is a session nobody is at");
     assertTrue(box.invocations().contains("incus stop acme-try"));
 
-    var stopped = box(workspace("Stopped", own));
+    var stopped = box(workspace("Stopped", OWN));
     host.unread = new IOException("never asked");
     assertTrue(computers(stopped).rest(TRY, "th-1"));
     assertFalse(stopped.invocations().contains("incus stop acme-try"));
 
     var anothers = box(workspace("Running", ADAS + ", \"user.sail.thread\": \"th-2\""));
     var refused =
-        assertThrows(IllegalStateException.class, () -> computers(anothers).rest(TRY, "th-1"));
-    assertEquals("acme-try is no longer this thread's computer.", refused.getMessage());
+        assertThrows(ComputerMaker.Gone.class, () -> computers(anothers).rest(TRY, "th-1"));
+    assertEquals("Workspace try of acme is gone.", refused.getMessage());
     assertFalse(anothers.invocations().contains("incus stop acme-try"));
   }
 
@@ -343,7 +349,7 @@ class IncusComputersTest {
         () -> computers(bobs).ends().stop(TRY, ComputerMaker.Whose.sharedOf("fde_bob")));
     assertFalse(anothers.invocations().contains("incus stop acme-try"));
     assertFalse(bobs.invocations().contains("incus stop acme-try"));
-    var own = box(workspace("Running", ADAS + ", \"user.sail.thread\": \"th-1\""));
+    var own = box(workspace("Running", OWN));
     computers(own).ends().stop(TRY, ComputerMaker.Whose.thread("th-1"));
     assertTrue(own.invocations().contains("incus stop acme-try"));
   }
@@ -357,10 +363,9 @@ class IncusComputersTest {
    */
   @Test
   void aLookStartsAStoppedComputerReadsWhatItHoldsAndStopsItAgain() throws Exception {
-    var own = ADAS + ", \"user.sail.thread\": \"th-1\"";
     var box =
         box(
-            workspace("Stopped", own),
+            workspace("Stopped", OWN),
             first ->
                 first
                     .onOk("sail-repos", "./workspace/app/.git\0")
@@ -406,7 +411,7 @@ class IncusComputersTest {
 
     var unread =
         box(
-            workspace("Stopped", own),
+            workspace("Stopped", OWN),
             first -> first.on("sail-repos", new ShellExec.Result(1, "", "find: timed out")));
     assertEquals(
         Optional.of("The workspace's repositories could not be listed: find: timed out"),
@@ -415,20 +420,33 @@ class IncusComputersTest {
 
     var unstarted =
         box(
-            workspace("Stopped", own),
+            workspace("Stopped", OWN),
             first -> first.on("start acme-try", new ShellExec.Result(1, "", "no room")));
-    assertTrue(
-        computers(unstarted)
-            .ends()
-            .holdings(TRY, ComputerMaker.Whose.thread("th-1"))
-            .unread()
-            .isPresent(),
+    assertEquals(
+        Holdings.unreadFor(UNSTARTED),
+        computers(unstarted).ends().holdings(TRY, ComputerMaker.Whose.thread("th-1")),
         "a computer that will not start for the look is a look that could not be made");
+    assertFalse(unstarted.invocations().contains("incus stop acme-try"), "nothing to stop");
+    var unready =
+        box(
+            workspace("Stopped", OWN),
+            first -> first.on("run/user/1000/bus", new ShellExec.Result(1, "", "no bus")));
+    assertEquals(
+        Holdings.unreadFor("Workspace 'acme-try' did not come up: no bus"),
+        computers(unready).ends().holdings(TRY, ComputerMaker.Whose.thread("th-1")));
+    assertTrue(
+        unready.invocations().contains("incus stop acme-try"),
+        "one that started and did not come up is stopped again");
 
-    var running = box(workspace("Running", own));
+    var running = box(workspace("Running", OWN));
     assertThrows(
         ComputerMaker.Running.class,
         () -> computers(running).ends().holdings(TRY, ComputerMaker.Whose.thread("th-1")));
+    var frozen = box(workspace("Frozen", OWN));
+    assertThrows(
+        ComputerMaker.Running.class,
+        () -> computers(frozen).ends().holdings(TRY, ComputerMaker.Whose.thread("th-1")),
+        "a paused computer's processes live: a look would end them");
     var anothers = box(workspace("Stopped", ADAS + ", \"user.sail.thread\": \"th-2\""));
     assertThrows(
         ComputerMaker.Gone.class,
@@ -440,9 +458,53 @@ class IncusComputersTest {
     assertThrows(
         ComputerMaker.Gone.class,
         () -> computers(gone).ends().holdings(TRY, ComputerMaker.Whose.thread("th-1")));
-    for (var refused : List.of(running, anothers, gone)) {
+    for (var refused : List.of(running, frozen, anothers, gone)) {
       assertFalse(refused.invocations().contains("incus start acme-try"));
     }
+  }
+
+  /**
+   * A computer that will not start for the look a delete makes again is a look that could not be
+   * made, as the owner's look said it: a delete confirmed as that deletes it, unstarted; one not
+   * confirmed leaves it, started for nothing. A paused computer is refused as running.
+   */
+  @Test
+  void aDeleteOfAComputerThatWillNotStartIsConfirmedAsALookThatCouldNotBeMade() throws Exception {
+    var confirmed =
+        box(
+            workspace("Stopped", OWN),
+            first -> first.on("start acme-try", new ShellExec.Result(1, "", "no room")));
+    var looked = new ArrayList<Holdings>();
+
+    computers(confirmed).ends().delete(TRY, ComputerMaker.Whose.thread("th-1"), looked::add);
+
+    assertEquals(List.of(Holdings.unreadFor(UNSTARTED)), looked);
+    assertTrue(
+        confirmed.invocations().stream().anyMatch(c -> c.startsWith("incus delete acme-try")));
+    assertEquals(List.of("acme/try"), forgotten);
+
+    var unconfirmed =
+        box(
+            workspace("Stopped", OWN),
+            first -> first.on("start acme-try", new ShellExec.Result(1, "", "no room")));
+    assertThrows(
+        ComputerMaker.Unconfirmed.class,
+        () ->
+            computers(unconfirmed)
+                .ends()
+                .delete(TRY, ComputerMaker.Whose.thread("th-1"), found -> false));
+    var frozen = box(workspace("Frozen", OWN), IncusComputersTest::holdsNothing);
+    assertThrows(
+        ComputerMaker.Running.class,
+        () ->
+            computers(frozen)
+                .ends()
+                .delete(TRY, ComputerMaker.Whose.thread("th-1"), found -> true));
+    for (var left : List.of(unconfirmed, frozen)) {
+      assertFalse(left.invocations().stream().anyMatch(c -> c.startsWith("incus delete")));
+      assertFalse(left.invocations().contains("incus stop acme-try"));
+    }
+    assertEquals(List.of("acme/try"), forgotten, "nothing left is forgotten");
   }
 
   /**
@@ -452,8 +514,7 @@ class IncusComputersTest {
    */
   @Test
   void aDeleteDeletesAStoppedComputerStillWhoseItWas() throws Exception {
-    var own = ADAS + ", \"user.sail.thread\": \"th-1\"";
-    var box = box(workspace("Stopped", own), IncusComputersTest::holdsNothing);
+    var box = box(workspace("Stopped", OWN), IncusComputersTest::holdsNothing);
     var looked = new ArrayList<Holdings>();
     computers(box)
         .ends()
@@ -466,7 +527,7 @@ class IncusComputersTest {
 
     var unconfirmed =
         box(
-            workspace("Stopped", own),
+            workspace("Stopped", OWN),
             first ->
                 first
                     .onOk("sail-repos", "./workspace/app/.git\0")
@@ -491,7 +552,7 @@ class IncusComputersTest {
         "the look again reads what changed since, its content's digest among it");
     assertTrue(unconfirmed.invocations().contains("incus stop acme-try"), "stopped again");
 
-    var running = box(workspace("Running", own));
+    var running = box(workspace("Running", OWN));
     assertThrows(
         ComputerMaker.Running.class,
         () ->
@@ -555,19 +616,19 @@ class IncusComputersTest {
    */
   @Test
   void aRetireDeletesWhatHoldsNothingAndKeepsTheRest() throws Exception {
-    var empty = box(workspace("Running", ADAS));
-    assertEquals(Optional.empty(), computers(empty).retire(TRY, null));
+    var empty = box(workspace("Running", OWN));
+    assertEquals(Optional.empty(), computers(empty).retire(TRY, "th-1"));
     assertTrue(empty.invocations().stream().anyMatch(c -> c.startsWith("incus delete acme-try")));
     assertEquals(List.of("acme/try"), forgotten);
 
     var holding =
         box(
-            workspace("Stopped", ADAS),
+            workspace("Stopped", OWN),
             first ->
                 first
                     .onOk("sail-left", "changes workspace/app\0untracked workspace/app\0")
                     .onOk("incus config set acme-try user.sail.kept"));
-    var kept = computers(holding).retire(TRY, null);
+    var kept = computers(holding).retire(TRY, "th-1");
     assertEquals(
         Optional.of(
             new ComputerMaker.Kept(
@@ -582,7 +643,7 @@ class IncusComputersTest {
 
     var missing =
         box(
-            workspace("Running", ADAS),
+            workspace("Running", OWN),
             first ->
                 first
                     .onOk("sail-left", "missing workspace/app\0")
@@ -591,40 +652,41 @@ class IncusComputersTest {
         Optional.of(
             new ComputerMaker.Kept(
                 ComputerMaker.Why.MISSING, "workspace/app is not in the workspace")),
-        computers(missing).retire(TRY, null));
+        computers(missing).retire(TRY, "th-1"));
 
     var busy =
-        box(workspace("Running", ADAS), first -> first.onOk("incus operation list", EXEC_IN_IT));
-    assertThrows(IllegalStateException.class, () -> computers(busy).retire(TRY, null));
+        box(workspace("Running", OWN), first -> first.onOk("incus operation list", EXEC_IN_IT));
+    assertThrows(IllegalStateException.class, () -> computers(busy).retire(TRY, "th-1"));
     assertFalse(busy.invocations().stream().anyMatch(c -> c.contains("user.sail.kept")));
     assertFalse(busy.invocations().stream().anyMatch(c -> c.startsWith("incus delete")));
 
     var unmarked =
         box(
-            workspace("Running", ADAS),
+            workspace("Running", OWN),
             first ->
                 first
                     .onOk("sail-left", "stash workspace/app\0")
                     .on(
                         "incus config set acme-try user.sail.kept",
                         new ShellExec.Result(1, "", "denied")));
-    var failed = assertThrows(IOException.class, () -> computers(unmarked).retire(TRY, null));
+    var failed = assertThrows(IOException.class, () -> computers(unmarked).retire(TRY, "th-1"));
     assertTrue(failed.getMessage().startsWith("could not mark acme-try kept"), failed.getMessage());
     assertEquals(List.of("acme/try"), forgotten, "nothing kept is forgotten");
 
     host.at(TRY, 1, 0);
     var detached =
-        box(workspace("Running", ADAS), first -> first.onOk("incus operation list", EXEC_IN_IT));
+        box(workspace("Running", OWN), first -> first.onOk("incus operation list", EXEC_IN_IT));
     assertEquals(
         Optional.empty(),
-        computers(detached).retire(TRY, null),
+        computers(detached).retire(TRY, "th-1"),
         "a session whose window was closed holds nothing back");
     assertTrue(detached.invocations().stream().anyMatch(c -> c.startsWith("incus delete")));
 
     host.unread = new IOException("the host does not answer");
     var unread =
-        box(workspace("Running", ADAS), first -> first.onOk("incus operation list", EXEC_IN_IT));
-    var left = assertThrows(IllegalStateException.class, () -> computers(unread).retire(TRY, null));
+        box(workspace("Running", OWN), first -> first.onOk("incus operation list", EXEC_IN_IT));
+    var left =
+        assertThrows(IllegalStateException.class, () -> computers(unread).retire(TRY, "th-1"));
     assertEquals(
         "who is at it could not be read, so it is left for the next pass: the host does not answer",
         left.getMessage());
@@ -648,7 +710,7 @@ class IncusComputersTest {
   void aRetireReadsEveryRepositoryAndALookThatFailsKeepsIt() throws Exception {
     var box =
         box(
-            workspace("Running", ADAS),
+            workspace("Running", OWN),
             first ->
                 first
                     .onOk(
@@ -656,7 +718,7 @@ class IncusComputersTest {
                         "./workspace/notes/.git\0./workspace/app/vendor/lib/.git\0./workspace/app/.git\0"
                             + "./.git\0")
                     .onOk("sail-left", ""));
-    assertEquals(Optional.empty(), computers(box).retire(TRY, null));
+    assertEquals(Optional.empty(), computers(box).retire(TRY, "th-1"));
     var listed =
         box.invocations().stream().filter(c -> c.contains("sail-repos")).findFirst().orElseThrow();
     assertTrue(listed.startsWith("incus exec acme-try -- timeout -k 5 165 bash -c"), listed);
@@ -675,12 +737,12 @@ class IncusComputersTest {
             first -> first.onThrow("sail-repos", new IOException("incus is down")))) {
       var unread =
           box(
-              workspace("Running", ADAS),
+              workspace("Running", OWN),
               first -> {
                 failing.accept(first);
                 first.onOk("incus config set acme-try user.sail.kept");
               });
-      var kept = computers(unread).retire(TRY, null).orElseThrow();
+      var kept = computers(unread).retire(TRY, "th-1").orElseThrow();
       assertEquals(ComputerMaker.Why.UNREAD, kept.why());
       assertTrue(kept.detail().startsWith("could not look at what it holds: "), kept.detail());
       assertTrue(
@@ -690,13 +752,13 @@ class IncusComputersTest {
 
     var unstarted =
         box(
-            workspace("Stopped", ADAS),
+            workspace("Stopped", OWN),
             first ->
                 first
                     .on("start acme-try", new ShellExec.Result(1, "", "no room"))
                     .onOk("incus config set acme-try user.sail.kept"));
     assertEquals(
-        ComputerMaker.Why.UNREAD, computers(unstarted).retire(TRY, null).orElseThrow().why());
+        ComputerMaker.Why.UNREAD, computers(unstarted).retire(TRY, "th-1").orElseThrow().why());
   }
 
   /** An untitled thread's computer carries no title label: the list shows its name. */

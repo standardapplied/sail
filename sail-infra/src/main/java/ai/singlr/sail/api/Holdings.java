@@ -31,9 +31,9 @@ public record Holdings(List<Repository> repositories, Optional<String> unread) {
    * One repository by its path under the home ({@code .} the home itself), a worktree or a
    * submodule as its own: missing when its Environment names it and it is not there, else its
    * uncommitted changes and untracked files by the paths git's status gives, its stashes, and the
-   * commits no remote has, each as its short id and subject; and {@code digest}, a hash of the
-   * content of its changes and untracked files (empty when it has none), which only {@link
-   * #confirm} reads.
+   * commits no remote has, each as its short id and subject; and {@code digest}, a hash of what it
+   * holds (the content of its changes and untracked files, its stashes' commits and its refs; empty
+   * when it is missing), which only {@link #confirm} reads.
    */
   public record Repository(
       String path,

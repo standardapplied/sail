@@ -803,7 +803,14 @@ class AccessDoorsBaselineTest {
             ComputerRules.RUNNING_CAP,
             task -> {},
             thread -> {});
-    var ends = new ComputerEnds(computers, box, starts, (o, p, w, t) -> true, task -> {});
+    var ends =
+        new ComputerEnds(
+            computers,
+            box,
+            starts,
+            new ComputerLifecycle(computers, box, starts, InstantSource.system()),
+            (o, p, w, t) -> true,
+            task -> {});
     for (var fde :
         List.of(Cast.OWNER, Cast.OTHER, Cast.ADMIN, World.VIEWER_FDE, World.SCOPED_FDE)) {
       var person = new FdeStore(world.db).byHandle(fde).orElseThrow().id();

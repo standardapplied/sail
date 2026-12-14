@@ -135,7 +135,7 @@ final class IncusComputers implements ComputerMaker {
               + place.project()
               + " is still being created: start this thread's computer again once it is.");
     }
-    if (!shared && !theThreads(found.get(), threadId)) {
+    if (!shared && !Whose.thread(threadId).holds(found.get())) {
       throw new IllegalArgumentException(
           "Workspace "
               + place.workspace()
@@ -205,13 +205,14 @@ final class IncusComputers implements ComputerMaker {
                 place.project(),
                 place.workspace(),
                 NO_LIVE_RUN,
-                found -> requireThe(found, threadId),
+                found -> ComputerRetirement.requireWhose(place, found, Whose.thread(threadId)),
                 nobody));
   }
 
   @Override
   public Optional<Kept> retire(Place place, String threadId) throws Exception {
-    return retirement.retire(place, found -> requireThe(found, threadId));
+    return retirement.retire(
+        place, found -> ComputerRetirement.requireWhose(place, found, Whose.thread(threadId)));
   }
 
   private ProjectDefinition definition(String project) {
@@ -232,17 +233,6 @@ final class IncusComputers implements ComputerMaker {
     return oneLine.isEmpty()
         ? List.of(BoxInstances.THREAD_KEY + "=" + threadId)
         : List.of(BoxInstances.THREAD_KEY + "=" + threadId, BoxInstances.TITLE_KEY + "=" + oneLine);
-  }
-
-  /** Refuses {@code found} unless it is thread {@code threadId}'s computer (any, for null). */
-  private static void requireThe(BoxInstances.Instance found, String threadId) {
-    if (threadId != null && !theThreads(found, threadId)) {
-      throw new IllegalStateException(found.name() + " is no longer this thread's computer.");
-    }
-  }
-
-  private static boolean theThreads(BoxInstances.Instance found, String threadId) {
-    return found.key(BoxInstances.THREAD_KEY).equals(Optional.of(threadId));
   }
 
   /** Whether {@code found} is labelled for the bound actor, its owner. */

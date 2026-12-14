@@ -33,7 +33,8 @@ extension SessionStore {
 
     /// The person, the open channel's threads, the open thread, the open board, the open Environment and the open inbox, read again, each held in place of what was when its
     /// answer comes. A stop or delete of a computer answered below the person's read is done as far as the app can tell: what told
-    /// it so may have come in the break, and the reads say the computer as it is.
+    /// it so may have come in the break, and the reads say the computer as it is; one not answered yet is held as told at that
+    /// read, so its answer, should it come from below it, ends it too (``ComputerEnd/readAgain(at:)``).
     /// One the server refuses now (gone, or no longer the person's) is let go, not asked for again and again; one whose read fails
     /// stays as it was, at no cursor, its failure said, and a failure of its next page with it is let go: that page is asked again
     /// only of a first page held. One a screen opened meanwhile whose own read holds it already stays as that read holds it, the
@@ -45,7 +46,7 @@ extension SessionStore {
         case let .success((me, at))?:
             hold(me, at: at)
             (meAt, cursor) = (at, at)
-            computerEnds = computerEnds.filter { $0.value.answeredAt.map { $0 >= at } ?? true }
+            computerEnds = computerEnds.compactMapValues { $0.readAgain(at: at) }
         case let .failure(error)?:
             failed[.me] = error
             onChange(.me)

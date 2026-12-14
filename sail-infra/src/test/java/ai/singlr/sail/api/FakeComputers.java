@@ -54,7 +54,10 @@ final class FakeComputers implements ComputerMaker, ComputerMaker.Ends {
   /** What a look throws, while set: the workspace's lock held, say. */
   volatile Exception lookFailure;
 
-  /** Runs as a look or a delete is asked, before it answers: what a test does meanwhile. */
+  /**
+   * Runs as a look or a delete is asked, before it answers and outside this box's lock: what a test
+   * does meanwhile, a pass of the lifecycle among it.
+   */
   volatile Runnable onAsked = () -> {};
 
   volatile Readiness readiness = new Ready("v1");
@@ -64,7 +67,9 @@ final class FakeComputers implements ComputerMaker, ComputerMaker.Ends {
   /** Why who is at the places cannot be read, while it cannot. */
   volatile String unattended;
 
+  /** Runs once a pass read the box, outside this box's lock: what happens before it decides. */
   volatile Runnable onSeen = () -> {};
+
   volatile Runnable onHasProject = () -> {};
 
   private final BiConsumer<Place, String> made;
@@ -120,11 +125,14 @@ final class FakeComputers implements ComputerMaker, ComputerMaker.Ends {
   }
 
   @Override
-  public synchronized Seen seen() throws Exception {
-    if (unseen != null) {
-      throw unseen;
+  public Seen seen() throws Exception {
+    Seen seen;
+    synchronized (this) {
+      if (unseen != null) {
+        throw unseen;
+      }
+      seen = new Seen(running, attended, kept, threads, Optional.ofNullable(unattended));
     }
-    var seen = new Seen(running, attended, kept, threads, Optional.ofNullable(unattended));
     onSeen.run();
     return seen;
   }
@@ -144,30 +152,34 @@ final class FakeComputers implements ComputerMaker, ComputerMaker.Ends {
   }
 
   @Override
-  public synchronized Holdings holdings(Place place, Whose whose) throws Exception {
+  public Holdings holdings(Place place, Whose whose) throws Exception {
     onAsked.run();
-    if (lookFailure != null) {
-      throw lookFailure;
+    synchronized (this) {
+      if (lookFailure != null) {
+        throw lookFailure;
+      }
+      requireStopped(place, whose);
+      looked.add(place);
+      return holdings.getOrDefault(place, new Holdings(List.of(), Optional.empty()));
     }
-    requireStopped(place, whose);
-    looked.add(place);
-    return holdings.getOrDefault(place, new Holdings(List.of(), Optional.empty()));
   }
 
   @Override
-  public synchronized void delete(Place place, Whose whose, Predicate<Holdings> confirmed)
-      throws Exception {
+  public void delete(Place place, Whose whose, Predicate<Holdings> confirmed) throws Exception {
     onAsked.run();
-    if (failure != null) {
-      throw failure;
+    synchronized (this) {
+      if (failure != null) {
+        throw failure;
+      }
+      requireStopped(place, whose);
+      if (!confirmed.test(
+          holdings.getOrDefault(place, new Holdings(List.of(), Optional.empty())))) {
+        throw new Unconfirmed(place);
+      }
+      deleted.add(place);
+      running.remove(place);
+      threads.remove(place);
     }
-    requireStopped(place, whose);
-    if (!confirmed.test(holdings.getOrDefault(place, new Holdings(List.of(), Optional.empty())))) {
-      throw new Unconfirmed(place);
-    }
-    deleted.add(place);
-    running.remove(place);
-    threads.remove(place);
   }
 
   /**

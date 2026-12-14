@@ -133,9 +133,8 @@ class WorkspaceGitTest {
   }
 
   /**
-   * V8 rule 16: a place with changes or untracked files says a digest of their content, which moves
-   * when a file already changed is edited again, or an untracked one, though no name and no count
-   * moves; a place holding only commits says none.
+   * V8 rule 16: a place that holds anything says a digest of what it holds, which moves when a file
+   * already changed is edited again, or an untracked one, though no name and no count moves.
    */
   @Test
   void aPlacesChangesAreDigestedSoAnEditThatNamesNothingNewReadsOtherwise() throws Exception {
@@ -156,6 +155,49 @@ class WorkspaceGitTest {
     assertEquals(first.get("=digest org/team/svc"), second.get("=digest org/team/svc"));
     assertNotEquals(second.get("=digest org/team/svc"), third.get("=digest org/team/svc"));
     assertEquals(left(BRANCH, REPOS), "changes app\ncommits app\nuntracked org/team/svc\n");
+  }
+
+  /**
+   * The digest moves too when a stash is replaced by another whose entry reads the same, or a
+   * branch is made, though nothing it names moves; a place holding only a commit says one.
+   */
+  @Test
+  void aStashReplacedOrARefMadeMovesTheDigestThoughItsNamesDoNot() throws Exception {
+    Files.writeString(app.resolve("f"), "one\n");
+    git(app, "add", "f");
+    git(app, "stash", "--quiet");
+    var named = named(BRANCH, REPOS);
+    var first = digests();
+    git(app, "stash", "drop", "--quiet");
+    Files.writeString(app.resolve("f"), "two\n");
+    git(app, "add", "f");
+    git(app, "stash", "--quiet");
+    var second = digests();
+    git(app, "branch", "kept");
+    var third = digests();
+    var namedAfter = named(BRANCH, REPOS);
+    git(svc, "commit", "--quiet", "--allow-empty", "-m", "only a commit");
+
+    assertEquals(named, namedAfter);
+    assertEquals(List.of("=digest app"), first.keySet().stream().toList());
+    assertNotEquals(first.get("=digest app"), second.get("=digest app"), "a stash replaced");
+    assertNotEquals(second.get("=digest app"), third.get("=digest app"), "a branch made");
+    assertEquals(
+        List.of("=digest app", "=digest org/team/svc"), digests().keySet().stream().toList());
+  }
+
+  /**
+   * A file the digest cannot read (an untracked link to nothing, which git's status names) fails
+   * the whole read: no digest is said over less than the place holds.
+   */
+  @Test
+  void aDigestGitCannotTakeFailsTheRead() throws Exception {
+    Files.createSymbolicLink(app.resolve("dangling"), tempDir.resolve("nowhere"));
+
+    var read = exec(command(List.of(BRANCH, "app")), true);
+
+    assertTrue(read.exit() != 0, read.output());
+    assertTrue(read.output().strip().endsWith("git could not read app"), read.output());
   }
 
   private Map<String, String> digests() throws Exception {

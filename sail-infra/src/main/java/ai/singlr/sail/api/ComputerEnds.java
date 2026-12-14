@@ -49,18 +49,24 @@ final class ComputerEnds {
   private final ComputerStore store;
   private final ComputerMaker maker;
   private final ComputerStarts starts;
+  private final ComputerLifecycle lifecycle;
   private final ThreadTurns.WorkspaceHolder holder;
   private final Executor executor;
 
+  /**
+   * @param lifecycle the pass that keeps computers, told of each look, which starts a stopped one
+   */
   ComputerEnds(
       ComputerStore store,
       ComputerMaker maker,
       ComputerStarts starts,
+      ComputerLifecycle lifecycle,
       ThreadTurns.WorkspaceHolder holder,
       Executor executor) {
     this.store = Objects.requireNonNull(store, "store");
     this.maker = Objects.requireNonNull(maker, "maker");
     this.starts = Objects.requireNonNull(starts, "starts");
+    this.lifecycle = Objects.requireNonNull(lifecycle, "lifecycle");
     this.holder = Objects.requireNonNull(holder, "holder");
     this.executor = Objects.requireNonNull(executor, "executor");
   }
@@ -174,6 +180,13 @@ final class ComputerEnds {
   /** Thread {@code threadId}'s stopped computer as its owner {@code personId} may delete it. */
   private Positioned<ThreadStore.Computer> deletable(String personId, String threadId) {
     var owned = store.owned(personId, threadId, NOT_OWNER_DELETES);
+    var held = stopped(owned);
+    requireTheirs(personId, owned.value(), held);
+    return new Positioned<>(held, owned.seq());
+  }
+
+  /** {@code owned}'s computer, refused unless it is stopped. */
+  private static ThreadStore.Computer stopped(Positioned<ComputerStore.Owned> owned) {
     var held = present(owned.value(), "This thread has no computer to delete.");
     switch (held.state()) {
       case RUNNING -> throw new MessagingConflictException(STOP_FIRST);
@@ -183,16 +196,17 @@ final class ComputerEnds {
       case FAILED -> throw new MessagingConflictException(ThreadComputers.COULD_NOT_START);
       default -> {}
     }
-    requireTheirs(personId, owned.value(), held);
-    return new Positioned<>(held, owned.seq());
+    return held;
   }
 
   /**
-   * The look at {@code asked}, under the thread's lock: read again there first, and refused as
-   * changed when it is not as it was, so no look is made of a computer started meanwhile.
+   * The look at {@code asked}, under the thread's lock: its row read again there first, and refused
+   * as changed when it is not as it was, so no look is made of a computer started meanwhile. Whose
+   * it is and whether its owner may enter it were decided as it was asked.
    */
   private Looked look(String personId, String threadId, ThreadStore.Computer asked) {
-    var now = deletable(personId, threadId);
+    var owned = store.owned(personId, threadId, NOT_OWNER_DELETES);
+    var now = new Positioned<>(stopped(owned), owned.seq());
     if (!same(now.value(), asked)) {
       throw new ComputerStore.Changed();
     }
@@ -201,7 +215,8 @@ final class ComputerEnds {
         WorkspaceDoors.answered(
             () -> {
               try {
-                return maker.ends().holdings(placeOf(asked), whose);
+                return lifecycle.looking(
+                    placeOf(asked), () -> maker.ends().holdings(placeOf(asked), whose));
               } catch (ComputerMaker.Gone gone) {
                 throw new ApiException(ErrorCode.CONFLICT, ThreadComputers.GONE);
               } catch (ComputerMaker.Running running) {
@@ -247,13 +262,17 @@ final class ComputerEnds {
           if (!still(threadId, asked)) {
             return false;
           }
-          maker
-              .ends()
-              .delete(
-                  placeOf(asked),
-                  whose(ownerId, threadId, asked),
-                  found -> found.nothing() || found.confirm(asked.since()).equals(word));
-          return store.moved(threadId, ComputerStore.State.STOPPED, ComputerStore.State.GONE);
+          return lifecycle.looking(
+              placeOf(asked),
+              () -> {
+                maker
+                    .ends()
+                    .delete(
+                        placeOf(asked),
+                        whose(ownerId, threadId, asked),
+                        found -> found.nothing() || found.confirm(asked.since()).equals(word));
+                return store.moved(threadId, ComputerStore.State.STOPPED, ComputerStore.State.GONE);
+              });
         });
   }
 
@@ -274,6 +293,9 @@ final class ComputerEnds {
       done = end.done();
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
+    } catch (ComputerMaker.Gone | ComputerMaker.Running | ComputerMaker.Unconfirmed left) {
+      System.err.println(
+          "  [thread-computers] " + threadId + ": left as it is: " + left.getMessage());
     } catch (Exception failed) {
       ApiLog.unexpected("a thread's computer left as it is", failed);
     } finally {

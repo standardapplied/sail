@@ -1641,20 +1641,51 @@ public final class Workspaces {
 
   /**
    * Runs {@code body} on workspace {@code name} of {@code project} under its lock, waited for no
-   * longer than {@code wait} ({@link Busy} after), once {@code enter} decided its instance: started
-   * for it when stopped, and stopped again after, whatever {@code body} does, so a look leaves it
-   * as it found it.
+   * longer than {@code wait} ({@link Busy} after), once {@code enter} decided its instance.
    */
-  public void whileLookedAt(String project, String name, Duration wait, Entry enter, Entry body)
+  public void whileHeld(String project, String name, Duration wait, Entry enter, Entry body)
       throws Exception {
     try (var held = entryLock(project, name, wait)) {
       var found = existing(project, name, "project start", true);
       enter.decide(found);
-      whileRunning(found, body);
-      if (!(found.state() instanceof ContainerState.Running)) {
-        containers.stop(found.name());
-      }
+      body.decide(found);
     }
+  }
+
+  /** Why a workspace started for a look did not come up, handed on in place of the look. */
+  @FunctionalInterface
+  public interface Unstarted {
+    void failed(Exception why) throws Exception;
+  }
+
+  /**
+   * Runs {@code body} on stopped workspace {@code found}, started for it and stopped again after,
+   * whatever {@code body} does, so a look leaves it as it found it; a start that fails, or one that
+   * does not come up (stopped again), runs {@code unstarted} with why instead. Its caller holds the
+   * workspace's lock and refused it live.
+   */
+  public void whileLookedAt(BoxInstances.Instance found, Entry body, Unstarted unstarted)
+      throws Exception {
+    try {
+      containers.start(found.name());
+    } catch (IOException | TimeoutException failed) {
+      unstarted.failed(failed);
+      return;
+    }
+    try {
+      awaitReady(found.name());
+    } catch (IOException | TimeoutException failed) {
+      stopAgain(found.name(), failed);
+      unstarted.failed(failed);
+      return;
+    }
+    try {
+      body.decide(found);
+    } catch (Exception refused) {
+      stopAgain(found.name(), refused);
+      throw refused;
+    }
+    containers.stop(found.name());
   }
 
   /**

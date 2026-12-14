@@ -12,7 +12,6 @@ import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.ContainerConfig;
 import ai.singlr.sail.engine.ContainerExec;
-import ai.singlr.sail.engine.ContainerState;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.Workspaces;
 import java.io.IOException;
@@ -113,11 +112,6 @@ final class ComputerRetirement implements ComputerMaker.Ends {
     return Optional.empty();
   }
 
-  /**
-   * What deleting stopped {@code place}, still {@code whose}, would lose: its repositories read as
-   * a retire reads them, its definition's among them, started for the look and stopped again after.
-   * A look that cannot be made, its start included, answers why.
-   */
   @Override
   public void stop(Place place, ComputerMaker.Whose whose) throws Exception {
     workspaces.stop(
@@ -128,23 +122,44 @@ final class ComputerRetirement implements ComputerMaker.Ends {
         Workspaces.Entry.ANY);
   }
 
+  /**
+   * What deleting stopped {@code place}, still {@code whose}, would lose, looked at under the
+   * workspace's lock ({@link #lookAt}).
+   */
   @Override
   public Holdings holdings(Place place, ComputerMaker.Whose whose) throws Exception {
-    var underHome = underHome(place);
     var seen = new AtomicReference<Holdings>();
     try {
-      workspaces.whileLookedAt(
+      workspaces.whileHeld(
           place.project(),
           place.workspace(),
           ComputerRules.REQUEST_WAIT,
           found -> requireStopped(place, found, whose),
-          running -> seen.set(look(running, underHome)));
+          found -> lookAt(place, found, seen::set));
     } catch (Workspaces.Absent absent) {
       throw new ComputerMaker.Gone(place);
-    } catch (IOException | TimeoutException unread) {
-      return Holdings.unreadFor(unread.getMessage());
     }
     return seen.get();
+  }
+
+  /** What a look at a computer found, handed on. */
+  @FunctionalInterface
+  private interface Found {
+    void take(Holdings holdings) throws Exception;
+  }
+
+  /**
+   * Hands {@code then} what stopped {@code found}, {@code place}, holds: its repositories read as a
+   * retire reads them, its definition's among them, started for the look and stopped again after
+   * ({@link Workspaces#whileLookedAt}). A look that cannot be made, its start included, is handed
+   * as one that reads so ({@link Holdings#unreadFor}).
+   */
+  private void lookAt(Place place, BoxInstances.Instance found, Found then) throws Exception {
+    var underHome = underHome(place);
+    workspaces.whileLookedAt(
+        found,
+        running -> then.take(look(running, underHome)),
+        unstarted -> then.take(Holdings.unreadFor(unstarted.getMessage())));
   }
 
   /** What {@code running}'s repositories hold, or why that could not be read. */
@@ -160,15 +175,14 @@ final class ComputerRetirement implements ComputerMaker.Ends {
   }
 
   /**
-   * Deletes stopped {@code place}, still {@code whose}, once a look at it, made under the
-   * workspace's lock the delete holds ({@link #holdings}'s read, started for it), is what its owner
-   * {@code confirmed}; otherwise it is stopped again and left ({@link ComputerMaker.Unconfirmed}).
-   * What this box keeps of a deleted one goes too.
+   * Deletes stopped {@code place}, still {@code whose}, once a look at it ({@link #lookAt}), made
+   * under the workspace's lock the delete holds, is what its owner {@code confirmed}; otherwise it
+   * is left stopped ({@link ComputerMaker.Unconfirmed}). What this box keeps of a deleted one goes
+   * too.
    */
   @Override
   public void delete(Place place, ComputerMaker.Whose whose, Predicate<Holdings> confirmed)
       throws Exception {
-    var underHome = underHome(place);
     try {
       workspaces.delete(
           place.project(),
@@ -176,10 +190,11 @@ final class ComputerRetirement implements ComputerMaker.Ends {
           NO_LIVE_RUN,
           found -> requireStopped(place, found, whose),
           found ->
-              workspaces.whileRunning(
+              lookAt(
+                  place,
                   found,
-                  running -> {
-                    if (!confirmed.test(look(running, underHome))) {
+                  held -> {
+                    if (!confirmed.test(held)) {
                       throw new ComputerMaker.Unconfirmed(place);
                     }
                   }));
@@ -193,26 +208,22 @@ final class ComputerRetirement implements ComputerMaker.Ends {
    * Refuses {@code found}, {@code place}, unless it is still {@code whose}: a thread's own by its
    * label, or a shared one by the owner id its label stores ({@link ComputerMaker.Gone} otherwise).
    */
-  private static void requireWhose(
-      Place place, BoxInstances.Instance found, ComputerMaker.Whose whose)
+  static void requireWhose(Place place, BoxInstances.Instance found, ComputerMaker.Whose whose)
       throws ComputerMaker.Gone {
-    var held =
-        whose.threadId() != null
-            ? found.key(BoxInstances.THREAD_KEY).equals(Optional.of(whose.threadId()))
-            : found.key(BoxInstances.OWNER_ID_KEY).equals(Optional.of(whose.ownerId()));
-    if (!held) {
+    if (!whose.holds(found)) {
       throw new ComputerMaker.Gone(place);
     }
   }
 
   /**
-   * As {@link #requireWhose}, and refuses {@code found} running ({@link ComputerMaker.Running}).
+   * As {@link #requireWhose}, and refuses {@code found} running or paused, whose processes live
+   * ({@link ComputerMaker.Running}).
    */
   private static void requireStopped(
       Place place, BoxInstances.Instance found, ComputerMaker.Whose whose)
       throws ComputerMaker.Gone, ComputerMaker.Running {
     requireWhose(place, found, whose);
-    if (found.state() instanceof ContainerState.Running) {
+    if (found.state().live()) {
       throw new ComputerMaker.Running(place);
     }
   }

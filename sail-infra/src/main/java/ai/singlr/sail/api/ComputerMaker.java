@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.engine.BoxInstances;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -37,6 +38,13 @@ public interface ComputerMaker {
     /** The workspace of {@code ownerId} that a thread shares with their other threads. */
     static Whose sharedOf(String ownerId) {
       return new Whose(null, Objects.requireNonNull(ownerId, "ownerId"));
+    }
+
+    /** Whether workspace {@code found} is still this, by its thread label or its owner id label. */
+    boolean holds(BoxInstances.Instance found) {
+      return threadId != null
+          ? found.key(BoxInstances.THREAD_KEY).equals(Optional.of(threadId))
+          : found.key(BoxInstances.OWNER_ID_KEY).equals(Optional.of(ownerId));
     }
   }
 

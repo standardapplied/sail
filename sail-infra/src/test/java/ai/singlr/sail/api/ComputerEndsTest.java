@@ -24,16 +24,22 @@ import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TokenStore;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -470,9 +476,9 @@ class ComputerEndsTest {
   /**
    * The delete off the request looks once more, under the workspace's lock it deletes under: what
    * the computer holds now, changed since the request's look (another thread that shares it ran in
-   * it meanwhile, say), is not what its owner confirmed, so nothing is deleted and the thread is
-   * told its computer as it is. A computer its owner's threads share is deleted, once confirmed, as
-   * their workspace.
+   * it meanwhile, say), is not what its owner confirmed, so nothing is deleted, the thread is told
+   * its computer as it is, and the server's log says why in a line, no unexpected failure. A
+   * computer its owner's threads share is deleted, once confirmed, as their workspace.
    */
   @Test
   void aDeleteLooksAgainAsItDeletesAndASharedComputerIsDeletedAsItsOwnersWorkspace()
@@ -483,9 +489,23 @@ class ComputerEndsTest {
     bench.executor.hold();
     assertEquals(202, delete(thread, "sam", null).statusCode(), "it held nothing when asked");
     bench.computers.holdings.put(place(thread), holdingWork());
-    bench.executor.release();
-    bench.executor.quiesce();
+    var err = new ByteArrayOutputStream();
+    var before = System.err;
+    System.setErr(new PrintStream(err, true, StandardCharsets.UTF_8));
+    try {
+      bench.executor.release();
+      bench.executor.quiesce();
+    } finally {
+      System.setErr(before);
+    }
     assertEquals(List.of(), bench.computers.deleted);
+    assertEquals(
+        "[thread-computers] "
+            + thread
+            + ": left as it is: Workspace "
+            + place(thread).workspace()
+            + " of acme holds what its owner did not confirm losing.",
+        err.toString(StandardCharsets.UTF_8).strip());
     assertEquals(List.of("stopped"), states(bench.drain(tom), thread));
 
     var shared = plainThread("th-e13s");
@@ -502,9 +522,145 @@ class ComputerEndsTest {
   }
 
   /**
+   * A lifecycle pass that read Incus while a look had the stopped computer started for it, and
+   * reached the thread once the look let it go, leaves the computer as it is: the thread is not
+   * told it runs, its state's instant does not move, and the word the look answered still deletes
+   * it.
+   */
+  @Test
+  void aPassThatReadIncusDuringALookLeavesTheComputerItLookedAt() throws Exception {
+    var thread = stoppedThread("th-e16");
+    var since = computer(thread).since();
+    bench.turns.start(Duration.ofMinutes(5));
+    var tom = bench.openStream(bench.tomId);
+    bench.drain(tom);
+    var started = new CountDownLatch(1);
+    var read = new CountDownLatch(1);
+    bench.computers.onAsked = startedFor(place(thread), started, read);
+    var answer = new AtomicReference<HttpResponse<String>>();
+    var look = Thread.ofVirtual().start(() -> answer.set(sent(() -> holdings(thread, "sam"))));
+    started.await();
+    bench.computers.onSeen =
+        () -> {
+          read.countDown();
+          joined(look);
+        };
+
+    bench.computersPass().run();
+
+    assertEquals(ComputerStore.State.STOPPED, computer(thread).state());
+    assertEquals(since, computer(thread).since());
+    assertEquals(List.of(), states(bench.drain(tom), thread), "nothing is told");
+    bench.computers.onAsked = () -> {};
+    var confirm = YamlUtil.parseMap(answer.get().body()).get("confirm").toString();
+    assertEquals(202, delete(thread, "sam", confirm).statusCode());
+    bench.executor.quiesce();
+    assertEquals(List.of(place(thread)), bench.computers.deleted);
+  }
+
+  /**
+   * The same of the look a delete makes again off the request: a pass that read Incus while it had
+   * the computer started, finding it holds what was not confirmed, leaves it stopped.
+   */
+  @Test
+  void aPassThatReadIncusDuringADeletesLookLeavesTheComputerItLeft() throws Exception {
+    var thread = stoppedThread("th-e18");
+    var since = computer(thread).since();
+    bench.turns.start(Duration.ofMinutes(5));
+    bench.executor.hold();
+    assertEquals(202, delete(thread, "sam", null).statusCode(), "it held nothing when asked");
+    bench.computers.holdings.put(place(thread), holdingWork());
+    var started = new CountDownLatch(1);
+    var read = new CountDownLatch(1);
+    bench.computers.onAsked = startedFor(place(thread), started, read);
+    var job = Thread.ofVirtual().start(bench.executor::release);
+    started.await();
+    bench.computers.onSeen =
+        () -> {
+          read.countDown();
+          joined(job);
+        };
+
+    bench.computersPass().run();
+
+    assertEquals(List.of(), bench.computers.deleted);
+    assertEquals(ComputerStore.State.STOPPED, computer(thread).state());
+    assertEquals(since, computer(thread).since());
+  }
+
+  /**
+   * A pass that reads Incus and decides while a look has a shared computer started for one thread
+   * leaves the owner's other threads that use it as they are, whose locks the look does not hold.
+   */
+  @Test
+  void aPassThatReadIncusDuringALookLeavesTheThreadsThatShareIt() throws Exception {
+    var looking = plainThread("th-e17");
+    var other = plainThread("th-e17o");
+    for (var thread : List.of(looking, other)) {
+      bench.share(thread, "try");
+      bench.chat.db.execute(
+          "UPDATE thread_computers SET state = 'stopped' WHERE thread_id = ?1", thread);
+    }
+    var try_ = new ComputerMaker.Place("acme", "try");
+    bench.computers.running.put(try_, false);
+    bench.turns.start(Duration.ofMinutes(5));
+    var started = new CountDownLatch(1);
+    var done = new CountDownLatch(1);
+    bench.computers.onAsked = startedFor(try_, started, done);
+    var look = Thread.ofVirtual().start(() -> sent(() -> holdings(looking, "sam")));
+    started.await();
+
+    bench.computersPass().run();
+    done.countDown();
+    look.join();
+
+    assertEquals(ComputerStore.State.STOPPED, computer(other).state());
+    assertEquals(ComputerStore.State.STOPPED, computer(looking).state());
+  }
+
+  /**
+   * As a look of {@code place} is asked: started for it, said by {@code started}, then stopped
+   * again once {@code done} says what was to happen meanwhile did.
+   */
+  private Runnable startedFor(
+      ComputerMaker.Place place, CountDownLatch started, CountDownLatch done) {
+    return () -> {
+      bench.computers.running.put(place, true);
+      started.countDown();
+      try {
+        done.await();
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+      }
+      bench.computers.running.put(place, false);
+    };
+  }
+
+  private static void joined(Thread thread) {
+    try {
+      thread.join();
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  private static <T> T sent(Callable<T> request) {
+    try {
+      return request.call();
+    } catch (Exception failed) {
+      throw new IllegalStateException(failed);
+    }
+  }
+
+  private ThreadStore.Computer computer(String thread) {
+    return bench.stores.threads().thread(bench.samId, thread).value().computer();
+  }
+
+  /**
    * The look reads the thread's computer again under its lock: one whose state moved since the
    * request read it (a start and a stop meanwhile) is not looked at, and the owner is asked to ask
-   * again. Whether the owner may enter it is Access's word, as their start's.
+   * again; whose it is was decided as it was asked, once a look. Whether the owner may enter it is
+   * Access's word, as their start's.
    */
   @Test
   void theLookReadsTheComputerAgainUnderTheLockAndAccessDecidesIt() throws Exception {
@@ -526,6 +682,9 @@ class ComputerEndsTest {
             () -> Actor.call(sam(), () -> ends.holdings(bench.samId, thread)));
     assertEquals("This thread's computer changed meanwhile: ask again.", changed.getMessage());
     assertEquals(List.of(), bench.computers.looked);
+    Actor.call(sam(), () -> ends.holdings(bench.samId, thread));
+    assertEquals(List.of(place(thread)), bench.computers.looked);
+    assertEquals(2, asked.get(), "one look asks whose the computer is once");
 
     var shared = plainThread("th-e11s");
     bench.share(shared, "try");
@@ -547,16 +706,8 @@ class ComputerEndsTest {
     var thread = runningThread("th-e14");
     var kept = new AtomicBoolean();
     var ends =
-        new ComputerEnds(
-            bench.stores.computers(),
-            bench.computers,
-            new ComputerStarts(
-                bench.stores.computers(),
-                bench.computers,
-                bench.computers.machines().people(),
-                ComputerRules.RUNNING_CAP,
-                bench.executor,
-                bench.turns::wake),
+        ends(
+            starts(),
             (owner, project, workspace, threadId) -> true,
             task -> {
               var off =
@@ -593,21 +744,8 @@ class ComputerEndsTest {
   @Test
   void aLookWithItsLockHeldIsAnsweredBusyAndWaitsNoLonger() throws Exception {
     var thread = stoppedThread("th-e15");
-    var starts =
-        new ComputerStarts(
-            bench.stores.computers(),
-            bench.computers,
-            bench.computers.machines().people(),
-            ComputerRules.RUNNING_CAP,
-            bench.executor,
-            bench.turns::wake);
-    var ends =
-        new ComputerEnds(
-            bench.stores.computers(),
-            bench.computers,
-            starts,
-            (owner, project, workspace, threadId) -> true,
-            bench.executor);
+    var starts = starts();
+    var ends = ends(starts, (owner, project, workspace, threadId) -> true, bench.executor);
     var held = new CountDownLatch(1);
     var release = new CountDownLatch(1);
     var holder =
@@ -759,18 +897,29 @@ class ComputerEndsTest {
   }
 
   private ComputerEnds ends(ThreadTurns.WorkspaceHolder holder) {
+    return ends(starts(), holder, bench.executor);
+  }
+
+  /** Stops and deletes over {@code starts}, their own lifecycle told of each look. */
+  private ComputerEnds ends(
+      ComputerStarts starts, ThreadTurns.WorkspaceHolder holder, Executor executor) {
     return new ComputerEnds(
         bench.stores.computers(),
         bench.computers,
-        new ComputerStarts(
-            bench.stores.computers(),
-            bench.computers,
-            bench.computers.machines().people(),
-            ComputerRules.RUNNING_CAP,
-            bench.executor,
-            bench.turns::wake),
+        starts,
+        new ComputerLifecycle(bench.stores.computers(), bench.computers, starts, bench.chat.clock),
         holder,
-        bench.executor);
+        executor);
+  }
+
+  private ComputerStarts starts() {
+    return new ComputerStarts(
+        bench.stores.computers(),
+        bench.computers,
+        bench.computers.machines().people(),
+        ComputerRules.RUNNING_CAP,
+        bench.executor,
+        bench.turns::wake);
   }
 
   private Actor sam() {

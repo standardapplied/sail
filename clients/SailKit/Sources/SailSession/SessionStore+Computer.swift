@@ -37,6 +37,17 @@ public struct ComputerEnd: Equatable, Sendable {
     var answeredAt: Cursor?
     /// The newest cursor the thread's computer was told at before its answer came, which may already be what it waits for.
     var heard: Cursor?
+
+    /// This stop or delete once everything was read again at `cursor`: done when it was answered below it, the reads saying the
+    /// computer as it is; else kept, one not answered yet as told at that read, so its answer ends it should it come from below it.
+    func readAgain(at cursor: Cursor) -> ComputerEnd? {
+        guard let answeredAt else {
+            var told = self
+            told.heard = max(heard ?? cursor, cursor)
+            return told
+        }
+        return answeredAt >= cursor ? self : nil
+    }
 }
 
 /// A look at what deleting a thread's stopped computer would lose, its owner's, asked when they choose Delete Computer and shown
@@ -79,17 +90,15 @@ extension SessionStore {
     }
 
     /// Deletes thread `id`'s stopped computer, off the request, its owner having confirmed losing what the look whose word is
-    /// `confirm` found; the look is let go once it is sent.
+    /// `confirm` found; that thread's look is let go once it is sent, a look at another thread's computer kept.
     public func deleteComputer(thread id: String, confirm: String) {
         end(ComputerEnd(thread: id, verb: .delete(confirm: confirm)))
     }
 
-    /// Sends again, as it was, the stop or delete of thread `id`'s computer that failed.
+    /// Sends again, as it was, the stop or delete of thread `id`'s computer that failed: a delete with the word its owner confirmed.
     public func retry(computerEnd id: String) {
-        guard asks, var again = computerEnds[id], again.failed != nil else { return }
-        again.failed = nil
-        again.mayBeTaken = false
-        end(again)
+        guard asks, let failed = computerEnds[id], failed.failed != nil else { return }
+        end(ComputerEnd(thread: id, verb: failed.verb))
     }
 
     /// Lets go of the stop or delete of thread `id`'s computer that failed: nothing more is sent for it.
@@ -140,7 +149,7 @@ extension SessionStore {
         let id = asked.thread
         guard asks, computerEnds[id].map({ $0.failed != nil }) ?? true else { return }
         computerEnds[id] = asked
-        if case .delete = asked.verb { computerLook = nil }
+        if case .delete = asked.verb, computerLook?.thread == id { computerLook = nil }
         onChange(.thread)
         spawn { [self] in
             do throws(SailError) {

@@ -11,7 +11,11 @@ import ai.singlr.sail.store.Task;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
 /**
@@ -25,19 +29,29 @@ import java.util.stream.Collectors;
  * 10), and stops one idle {@link ComputerRules#IDLE} (rule 12): no turn open and nobody at it
  * ({@link Presence}), asked again under the workspace's lock with the stop. When who is at the
  * computers cannot be read, none is stopped idle or retired, and no idle time starts again for it.
- * A computer that shares its owner's workspace is only told. Each thread is decided under the lock
- * its make takes, when free ({@link ComputerStarts#tryExclusive}): one a make holds waits for the
- * next pass. A computer that goes, or stops counting to its owner's cap, wakes the threads waiting
- * on it. A failure decides nothing and is said on the server's log, again each {@link
- * ComputerRules#LOG_AGAIN} while it lasts.
+ * A place an owner's look had started while the pass read Incus, or has looked at since ({@link
+ * #looking}), is left for the next pass, with every thread that uses it: Incus's word of it is
+ * older than the look, which wrote nothing. A computer that shares its owner's workspace is only
+ * told. Each thread is decided under the lock its make takes, when free ({@link
+ * ComputerStarts#tryExclusive}): one a make holds waits for the next pass. A computer that goes, or
+ * stops counting to its owner's cap, wakes the threads waiting on it. A failure decides nothing and
+ * is said on the server's log, again each {@link ComputerRules#LOG_AGAIN} while it lasts.
  */
 final class ComputerLifecycle {
+
+  /**
+   * The looks at a place: how many are under way, and the turn the last one ended at ({@link
+   * #lookTurns}).
+   */
+  private record Looks(int underWay, long ended) {}
 
   private final ComputerStore store;
   private final ComputerMaker maker;
   private final ComputerStarts starts;
   private final InstantSource clock;
   private final ComputerMemory memory;
+  private final AtomicLong lookTurns = new AtomicLong();
+  private final Map<ComputerMaker.Place, Looks> looks = new ConcurrentHashMap<>();
 
   /**
    * {@code clock}, the store's own, is read once here as this process's start, which an idle time
@@ -81,8 +95,31 @@ final class ComputerLifecycle {
         });
   }
 
+  /**
+   * Runs {@code look}, which starts stopped {@code place} for an owner's look at it and stops it
+   * again after, holding the workspace's lock but not the lock of every thread that uses it: no
+   * pass decides {@code place} on a read of Incus made while a look of it was under way, which
+   * would take it for running.
+   */
+  <T> T looking(ComputerMaker.Place place, Callable<T> look) throws Exception {
+    looks.merge(place, new Looks(1, 0L), (was, one) -> new Looks(was.underWay() + 1, was.ended()));
+    try {
+      return look.call();
+    } finally {
+      looks.computeIfPresent(
+          place, (at, was) -> new Looks(was.underWay() - 1, lookTurns.incrementAndGet()));
+    }
+  }
+
+  /** Whether a look at {@code place} is under way, or ended after turn {@code read}. */
+  private boolean lookedAt(ComputerMaker.Place place, long read) {
+    var at = looks.get(place);
+    return at != null && (at.underWay() > 0 || at.ended() > read);
+  }
+
   private void sweepAll() {
     var now = clock.instant();
+    var read = lookTurns.get();
     ComputerMaker.Seen seen;
     List<ComputerStore.Tended> listed;
     try {
@@ -106,16 +143,18 @@ final class ComputerLifecycle {
                         + " retired: "
                         + why));
     for (var each : listed) {
-      starts.tryExclusive(each.threadId(), () -> tend(each, seen, now));
+      starts.tryExclusive(each.threadId(), () -> tend(each, seen, read, now));
     }
+    looks.values().removeIf(at -> at.underWay() == 0 && at.ended() <= read);
   }
 
   /**
-   * Decides {@code listed}, listed before Incus was read, by {@code seen}, under its thread's lock:
-   * read again there, and left as it is when it changed since it was listed (a start, a stop or a
-   * make that ended while Incus was read), so no word older than the store's is acted on.
+   * Decides {@code listed}, listed before Incus was read, by {@code seen}, read at look turn {@code
+   * read}, under its thread's lock: read again there, and left as it is when it changed since it
+   * was listed (a start, a stop or a make that ended while Incus was read), or when its place was
+   * looked at since Incus was read, so no word older than the store's, or than a look, is acted on.
    */
-  private void tend(ComputerStore.Tended listed, ComputerMaker.Seen seen, Instant now) {
+  private void tend(ComputerStore.Tended listed, ComputerMaker.Seen seen, long read, Instant now) {
     try {
       var fresh = store.tended(listed.threadId());
       if (fresh.isEmpty() || !fresh.get().computer().equals(listed.computer())) {
@@ -124,6 +163,9 @@ final class ComputerLifecycle {
       var tended = fresh.get();
       var computer = tended.computer();
       var place = new ComputerMaker.Place(computer.project(), computer.workspace());
+      if (lookedAt(place, read)) {
+        return;
+      }
       var running = seen.running().get(place);
       if (running == null
           || !computer.shared() && !tended.threadId().equals(seen.threads().get(place))) {

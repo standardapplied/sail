@@ -37,11 +37,13 @@ final class WorkspaceGit {
    * commits} origin lacks over every ref. Each of those is followed by what it is: {@code +kind}
    * entries, each then its item (a file as git's status names it, a commit as its short id and
    * subject), {@value #LISTED} at most, newest commits first; and one {@code #kind} entry, then how
-   * many there are; and, for a place with changes or untracked files, one {@code =digest} entry,
-   * then a hash of their content (the tracked diff, staged and not, and each untracked file's), so
-   * an edit that names no new file still reads otherwise. A missing repo is {@code missing}. A git
-   * command that fails, or a push that does not reach origin, fails the script. Not read:
-   * reflog-only commits, ignored files, files outside the repos (W13).
+   * many there are; and, for a place that holds any of those, one {@code =digest} entry, then a
+   * hash of what it holds (the tracked diff, staged and not, each untracked file's content, each
+   * stash's commit and every ref), so an edit that names no new file, or a stash or a branch moved
+   * to another commit, still reads otherwise. A missing repo is {@code missing}. A git command that
+   * fails, or a push that does not reach origin, fails the script: what a command substitution
+   * reads is assigned before it is printed, so its failure is the script's. Not read: reflog-only
+   * commits, ignored files, files outside the repos (W13).
    */
   static final String LEFT =
       """
@@ -60,7 +62,7 @@ final class WorkspaceGit {
         printf '#%%s %%s\\0%%s\\0' "$kind" "$label" "${5:-$count}"
       }
       read_place() {
-        local label=${1#"$root"/} status stash commits changes untracked
+        local label=${1#"$root"/} status stash commits changes untracked digest= counted=
         [ "$1" != "$root" ] || label=.
         at=$label
         status=$(git -C "$1" -c core.quotePath=false status --porcelain --untracked-files=all)
@@ -68,6 +70,18 @@ final class WorkspaceGit {
         commits=$(git -C "$1" log --max-count=%d --format='%%h %%s' --exclude=refs/stash --all --not "$2")
         changes=$(printf '%%s\\n' "$status" | grep -v '^??' || true)
         untracked=$(printf '%%s\\n' "$status" | grep '^??' || true)
+        if [ -n "$changes$untracked$stash$commits" ]; then
+          digest=$(cd "$1" && {
+            git diff --binary &&
+              git diff --cached --binary &&
+              git ls-files -z --others --exclude-standard | xargs -0 git hash-object -- &&
+              git stash list --format=%%H &&
+              git for-each-ref
+          } | git hash-object --stdin)
+        fi
+        if [ -n "$commits" ]; then
+          counted=$(git -C "$1" rev-list --count --exclude=refs/stash --all --not "$2")
+        fi
         if [ -n "$changes" ]; then
           printf 'changes %%s\\0' "$label"
           listed changes "$label" 3 "$changes"
@@ -76,22 +90,15 @@ final class WorkspaceGit {
           printf 'untracked %%s\\0' "$label"
           listed untracked "$label" 3 "$untracked"
         fi
-        if [ -n "$changes$untracked" ]; then
-          printf '=digest %%s\\0%%s\\0' "$label" "$(cd "$1" && {
-            git diff --binary
-            git diff --cached --binary
-            git ls-files -z --others --exclude-standard | xargs -0 git hash-object --
-          } | git hash-object --stdin)"
-        fi
         if [ -n "$stash" ]; then
           printf 'stash %%s\\0' "$label"
           listed stash "$label" 0 "$stash"
         fi
         if [ -n "$commits" ]; then
           printf 'commits %%s\\0' "$label"
-          listed commits "$label" 0 "$commits" \\
-            "$(git -C "$1" rev-list --count --exclude=refs/stash --all --not "$2")"
+          listed commits "$label" 0 "$commits" "$counted"
         fi
+        [ -z "$digest" ] || printf '=digest %%s\\0%%s\\0' "$label" "$digest"
       }
       for repo in "$@"; do
         dir=$root/$repo

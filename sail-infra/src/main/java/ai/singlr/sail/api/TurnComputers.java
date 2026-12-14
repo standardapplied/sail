@@ -53,9 +53,11 @@ final class TurnComputers implements ComputerDoors {
             machines.runningCap(),
             executor,
             wake);
-    this.ends = new ComputerEnds(stores.computers(), machines.maker(), computers, holder, executor);
     this.lifecycle =
         new ComputerLifecycle(stores.computers(), machines.maker(), computers, stores.clock());
+    this.ends =
+        new ComputerEnds(
+            stores.computers(), machines.maker(), computers, lifecycle, holder, executor);
   }
 
   /** Whether a thread's computer is still its owner's ({@link ThreadTurns#holds}). */
