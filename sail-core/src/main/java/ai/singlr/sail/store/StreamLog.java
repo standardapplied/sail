@@ -44,7 +44,9 @@ public final class StreamLog {
     ENVIRONMENT_CHANGED("environment.changed"),
     INBOX_ADDED("inbox.added"),
     INBOX_CHANGED("inbox.changed"),
-    INBOX_REMOVED("inbox.removed");
+    INBOX_REMOVED("inbox.removed"),
+    RUNNER_CHANGED("runner.changed"),
+    RUNNER_REMOVED("runner.removed");
 
     private final String wire;
 
@@ -96,6 +98,16 @@ public final class StreamLog {
 
     public static Audience person(String channelId, String threadId, String personId) {
       return new Audience(channelId, threadId, Objects.requireNonNull(personId, "personId"), null);
+    }
+
+    /** Every authenticated user in the company (channel-less shared audience). */
+    public static Audience company() {
+      return new Audience("", null, null, null);
+    }
+
+    /** Strictly one person's devices alone, outside any channel (never visible to admins). */
+    public static Audience personOnly(String personId) {
+      return new Audience("", null, Objects.requireNonNull(personId, "personId"), null);
     }
   }
 
@@ -156,6 +168,7 @@ public final class StreamLog {
       WHERE e.seq > ?1 AND e.seq <= ?2
         AND (e.person_id IS NULL OR e.person_id = ?3)
         AND ((e.person_id = ?3 AND e.type IN ('%s', '%s', '%s'))
+             OR (e.channel_id = '' AND (e.person_id IS NULL OR e.person_id = ?3))
              OR (EXISTS (
                      SELECT 1
                      FROM channel_members m

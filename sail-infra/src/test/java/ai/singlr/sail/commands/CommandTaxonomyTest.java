@@ -54,8 +54,8 @@ class CommandTaxonomyTest {
             .collect(java.util.stream.Collectors.toSet());
     assertEquals(
         Set.of(
-            "init", "client", "host", "git", "project", "server", "fde", "login", "enroll",
-            "session", "agent", "migrate", "upgrade"),
+            "init", "client", "host", "git", "project", "server", "runner", "fde", "login",
+            "enroll", "session", "agent", "migrate", "upgrade"),
         userFacing);
   }
 

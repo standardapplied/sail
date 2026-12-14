@@ -725,6 +725,7 @@ class AccessDoorsBaselineTest {
         new ThreadComputers(
             new ComputerStore(world.db, log, InstantSource.system()),
             new FdeStore(world.db),
+            stores.runners(),
             Optional.of(door),
             new HoldingTurns(turns));
     for (var fde :

@@ -298,6 +298,12 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
       }
       return;
     }
+    if (audience.channelId().isEmpty()) {
+      for (var connections : byPerson.values()) {
+        forEachIn(connections, deliver);
+      }
+      return;
+    }
     forEachIn(byChannel.get(audience.channelId()), deliver);
   }
 

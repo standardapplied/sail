@@ -82,6 +82,13 @@ public final class ServerStartCommand implements Runnable {
   private int port;
 
   @Option(
+      names = "--runner-port",
+      description =
+          "Port for the outbound runner WebSocket reverse tunnel (0 disables the runner tunnel).",
+      defaultValue = "0")
+  private int runnerPort;
+
+  @Option(
       names = "--allow-remote",
       description =
           "Permit binding a non-loopback address. The API is plaintext HTTP; only expose it behind"
@@ -172,6 +179,7 @@ public final class ServerStartCommand implements Runnable {
             passkeyService, enrollment, auth, configured ? webauthn.origins() : null);
 
     var messaging = MessagingRouter.Stores.open(db);
+    var serverRunners = ServerRunners.boot(host, runnerPort, messaging.runners(), shutdown);
     var environmentBox = operations.environmentBox();
     var wakeThread = new AtomicReference<Consumer<String>>(id -> {});
     var defaultWarmer =
@@ -184,7 +192,8 @@ public final class ServerStartCommand implements Runnable {
             operations.chats(),
             db,
             new BoxInstances(new ShellExecutor(false)),
-            machines);
+            machines,
+            serverRunners.registry());
     wakeThread.set(threadTurns::wake);
     shutdown.register(threadTurns);
     var environments = Environments.onTheBox(messaging, environmentBox, threadTurns::wake);
@@ -200,7 +209,9 @@ public final class ServerStartCommand implements Runnable {
             new SailApiServer.PrivateNetwork(
                 privateApi,
                 terminal.map(address -> new TerminalTickets(new PtyHostDoor(), address))),
-            Optional.of(SailApiServer.Messaging.of(messaging, threadTurns, environments)));
+            Optional.of(
+                SailApiServer.Messaging.of(
+                    messaging, threadTurns, environments, serverRunners.tunnel())));
     var sweeper = new ExpiredRowSweeper(dbPath);
     shutdown.register(server).register(sweeper);
     try {
@@ -250,6 +261,12 @@ public final class ServerStartCommand implements Runnable {
                       "    @|faint Terminal tickets are presented at "
                           + ListenConfig.hostPort(address)
                           + "|@")));
+      serverRunners
+          .connectUrl()
+          .ifPresent(
+              url ->
+                  System.out.println(
+                      Ansi.AUTO.string("    @|faint Runner tunnel listening on " + url + "|@")));
       if (webauthn.isConfigured()) {
         System.out.println(
             Ansi.AUTO.string("    @|faint Passkey login enabled for " + webauthn.rpId() + "|@"));

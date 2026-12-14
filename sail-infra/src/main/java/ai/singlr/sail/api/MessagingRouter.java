@@ -17,6 +17,7 @@ import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.InboxStore;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.Positioned;
+import ai.singlr.sail.store.RunnerStore;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.TaskBoard;
@@ -71,6 +72,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       InboxStore inbox,
       ComputerStore computers,
       EnvironmentStore environments,
+      RunnerStore runners,
       InstantSource clock) {
 
     private static final InstantSource SYSTEM_CLOCK = InstantSource.system();
@@ -89,6 +91,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       Objects.requireNonNull(inbox, "inbox");
       Objects.requireNonNull(computers, "computers");
       Objects.requireNonNull(environments, "environments");
+      Objects.requireNonNull(runners, "runners");
       Objects.requireNonNull(clock, "clock");
     }
 
@@ -116,6 +119,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
           new InboxStore(db, log, clock),
           new ComputerStore(db, log, clock),
           new EnvironmentStore(db, log, clock),
+          new RunnerStore(db, log, clock),
           clock);
     }
   }

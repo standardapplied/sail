@@ -74,6 +74,7 @@ class SchemaManagerTest {
             "project_files",
             "project_grants",
             "projects",
+            "runners",
             "schema_version",
             "sessions",
             "sqlite_sequence",
@@ -235,7 +236,7 @@ class SchemaManagerTest {
     assertEquals(Optional.empty(), schema.migrate(), "a database at this release is not copied");
 
     assertEquals(
-        List.of(1020L, 1021L, 1022L, 1023L, 1024L),
+        List.of(1020L, 1021L, 1022L, 1023L, 1024L, 1025L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -365,7 +366,8 @@ class SchemaManagerTest {
             Map.entry(1021, "ca651340afffa651fae6cf46e6e6b065d1f37414fd4b271cb85c633860f51c4e"),
             Map.entry(1022, "ddeef3db37d26790d63f36f938be69bf7771ee8dc6c68de27bfaeefbfe482be2"),
             Map.entry(1023, "f04e1a81efa09ba82a768584accd88a6d52c4addb2999812f584ca179b80b194"),
-            Map.entry(1024, "c653b4a672b15f75f86b24e388da7ffeeb715819aed8c078d3325813ceb611f9")),
+            Map.entry(1024, "c653b4a672b15f75f86b24e388da7ffeeb715819aed8c078d3325813ceb611f9"),
+            Map.entry(1025, "978866f8d1735c78160751c850ac6ab721844906972fedaef5824ce09abcbd4f")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -493,7 +495,7 @@ class SchemaManagerTest {
 
     new SchemaManager(db).migrate();
 
-    assertEquals(1024, new SchemaManager(db).currentVersion());
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
     assertEquals(idBefore, new DatabaseCatalog(db).id());
     assertEquals(Optional.empty(), new DatabaseCatalog(db).name());
     assertTrue(columns(db, "catalog").contains("name"));
@@ -507,6 +509,71 @@ class SchemaManagerTest {
     assertTrue(indexes.contains("idx_thread_tasks_open_accountable"));
     assertTrue(indexes.contains("idx_thread_tasks_open_claimant"));
     assertTrue(indexes.contains("idx_thread_computers_up"));
+  }
+
+  @Test
+  void aV1024DatabaseAddsRunnersTablePartialIndexesAndRunnerIdColumn() {
+    stageReleaseThrough(1024);
+
+    new SchemaManager(db).migrate();
+
+    assertEquals(1025, new SchemaManager(db).currentVersion());
+    assertEquals(
+        List.of(
+            "id",
+            "name",
+            "kind",
+            "owner_id",
+            "token_hash",
+            "os",
+            "arch",
+            "capabilities_json",
+            "status",
+            "last_seen",
+            "active_computers",
+            "max_computers",
+            "created_by",
+            "created_at",
+            "revoked_at"),
+        columns(db, "runners"));
+    assertTrue(columns(db, "thread_computers").contains("runner_id"));
+    var indexes =
+        db.query(
+            "SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name",
+            row -> row.text(0));
+    assertTrue(indexes.contains("idx_runners_kind_status"));
+    assertTrue(indexes.contains("idx_runners_owner"));
+
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, created_at)"
+            + " VALUES ('fde_mac', 'mac', 'Mac', 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
+            + " VALUES ('c_mac', 'mac', 'fde_mac', 'cl_mac', 10)");
+    db.execute(
+        "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
+            + " last_seq, last_author_id, last_text, last_at, activity, created_at)"
+            + " VALUES ('t_mac', 'c_mac', 'Mac', 'channel', 'fde_mac', 'tc_mac', 1, 'fde_mac',"
+            + " 'hi', 10, 1, 10)");
+    db.execute(
+        "INSERT INTO runners (id, name, kind, owner_id, token_hash, created_by, created_at)"
+            + " VALUES ('run_mac', 'Mac', 'personal_mac', 'fde_mac', 'hash_mac', 'fde_mac', 10)");
+    db.execute(
+        "INSERT INTO thread_computers (thread_id, project, workspace, state, shared, since,"
+            + " runner_id) VALUES ('t_mac', 'app', 'ws1', 'running', 0, 10, 'run_mac')");
+
+    db.execute("DELETE FROM fdes WHERE id = 'fde_mac'");
+
+    assertEquals(
+        0L,
+        db.queryOne("SELECT COUNT(*) FROM runners WHERE id = 'run_mac'", row -> row.integer(0))
+            .orElseThrow());
+    assertTrue(
+        db.queryOne(
+                "SELECT runner_id FROM thread_computers WHERE thread_id = 't_mac'",
+                row -> row.isNull(0))
+            .orElseThrow(),
+        "deleting an FDE cascades personal_mac runner deletion and sets runner_id NULL");
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

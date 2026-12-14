@@ -378,7 +378,9 @@ class ComputerStartsTest {
     var computers = bench.stores.computers();
     computers.moved(thread, ComputerStore.State.RUNNING, ComputerStore.State.STOPPED);
 
-    var noDoor = new ThreadComputers(computers, bench.chat.fdes, Optional.empty(), bench.turns);
+    var noDoor =
+        new ThreadComputers(
+            computers, bench.chat.fdes, bench.stores.runners(), Optional.empty(), bench.turns);
     assertThrows(
         ApiException.class,
         () -> Actor.call(sam, () -> noDoor.terminal(bench.samId, "tok", thread, null, false)));
@@ -478,7 +480,11 @@ class ComputerStartsTest {
             },
             new InetSocketAddress("127.0.0.1", 7900));
     return new ThreadComputers(
-        bench.stores.computers(), bench.chat.fdes, Optional.of(door), bench.turns);
+        bench.stores.computers(),
+        bench.chat.fdes,
+        bench.stores.runners(),
+        Optional.of(door),
+        bench.turns);
   }
 
   /** A thread that shares a workspace that is gone has no computer: a start then makes its own. */

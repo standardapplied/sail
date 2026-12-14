@@ -8,12 +8,14 @@ package ai.singlr.sail.api;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.pty.PtyMessage;
+import ai.singlr.sail.runner.HybridChatOfThread;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.Positioned;
+import ai.singlr.sail.store.RunnerStore;
 import ai.singlr.sail.store.ThreadStore;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -81,16 +83,19 @@ final class ThreadComputers {
 
   private final ComputerStore computers;
   private final FdeStore fdes;
+  private final RunnerStore runners;
   private final Optional<TerminalTickets> terminal;
   private final MessagingRouter.Turns turns;
 
   ThreadComputers(
       ComputerStore computers,
       FdeStore fdes,
+      RunnerStore runners,
       Optional<TerminalTickets> terminal,
       MessagingRouter.Turns turns) {
     this.computers = Objects.requireNonNull(computers, "computers");
     this.fdes = Objects.requireNonNull(fdes, "fdes");
+    this.runners = Objects.requireNonNull(runners, "runners");
     this.terminal = Objects.requireNonNull(terminal, "terminal");
     this.turns = Objects.requireNonNull(turns, "turns");
   }
@@ -177,6 +182,14 @@ final class ThreadComputers {
    */
   private Positioned<ComputerStore.Owned> held(String personId, String threadId, Words words) {
     var own = computers.owned(personId, threadId, words.notOwner());
+    if (own.value().runnerId() != null) {
+      runners
+          .findById(own.value().runnerId())
+          .ifPresent(
+              runner ->
+                  HybridChatOfThread.enforceTerminalAccess(
+                      runner, own.value().ownerId(), personId));
+    }
     var computer = own.value().computer();
     if (computer == null || !computer.present()) {
       throw new MessagingConflictException(words.none());

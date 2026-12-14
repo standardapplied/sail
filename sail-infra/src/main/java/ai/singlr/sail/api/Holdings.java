@@ -54,7 +54,7 @@ public record Holdings(List<Repository> repositories, Optional<String> unread) {
   }
 
   /** A look that could not be made, for {@code why}: what it holds is not known. */
-  static Holdings unreadFor(String why) {
+  public static Holdings unreadFor(String why) {
     var said = Strings.oneLine(Objects.requireNonNullElse(why, "")).strip();
     return new Holdings(
         List.of(), Optional.of(said.endsWith(".") ? said.substring(0, said.length() - 1) : said));

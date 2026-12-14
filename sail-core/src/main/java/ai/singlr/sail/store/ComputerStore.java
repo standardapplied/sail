@@ -68,7 +68,8 @@ public final class ComputerStore {
       String ownerId,
       ThreadStore.Computer computer,
       String reason,
-      ComputerEnd ended) {}
+      ComputerEnd ended,
+      String runnerId) {}
 
   /**
    * What {@link #begin} found or did: the thread's computer after it, and whether it began a make
@@ -170,7 +171,12 @@ public final class ComputerStore {
   }
 
   private record Found(
-      String project, String current, String reason, String endedVerb, String endedReason) {
+      String project,
+      String current,
+      String reason,
+      String endedVerb,
+      String endedReason,
+      String runnerId) {
     ComputerEnd ended() {
       return ComputerEnd.of(endedVerb, endedReason);
     }
@@ -182,7 +188,7 @@ public final class ComputerStore {
              COALESCE(
                  e.template_current,
                  CASE WHEN e.channel_id IS NULL THEN dt.template_current END),
-             h.reason, h.ended_verb, h.ended_reason
+             h.reason, h.ended_verb, h.ended_reason, h.runner_id
       FROM threads t
       LEFT JOIN channel_environments e ON e.channel_id = t.channel_id
       LEFT JOIN default_template dt ON dt.id = 1 AND e.channel_id IS NULL
@@ -567,7 +573,14 @@ public final class ComputerStore {
     var found =
         db.queryOne(
                 FOUND_SQL,
-                row -> new Found(row.text(0), row.text(1), row.text(2), row.text(3), row.text(4)),
+                row ->
+                    new Found(
+                        row.text(0),
+                        row.text(1),
+                        row.text(2),
+                        row.text(3),
+                        row.text(4),
+                        row.text(5)),
                 threadId)
             .orElseThrow(MessagingNotFoundException::thread);
     var computer = thread.computer();
@@ -579,7 +592,8 @@ public final class ComputerStore {
         thread.ownerId(),
         computer,
         withReason && failed ? found.reason() : null,
-        withReason ? found.ended() : null);
+        withReason ? found.ended() : null,
+        found.runnerId());
   }
 
   private void requireUnder(String ownerId, String threadId, int cap) {

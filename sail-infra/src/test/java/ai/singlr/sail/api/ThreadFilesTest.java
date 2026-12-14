@@ -377,7 +377,11 @@ class ThreadFilesTest {
             new InetSocketAddress("127.0.0.1", 7900));
     var computers =
         new ThreadComputers(
-            bench.stores.computers(), bench.chat.fdes, Optional.of(door), bench.turns);
+            bench.stores.computers(),
+            bench.chat.fdes,
+            bench.stores.runners(),
+            Optional.of(door),
+            bench.turns);
     var sam = new Actor("sam", Role.MEMBER, Actor.Lane.API);
     var events = bench.stores.streamLog().position();
     var before = bench.chat.db.statements();

@@ -323,7 +323,11 @@ class ThreadComputerTest {
             new InetSocketAddress("127.0.0.1", 7900));
     var computers =
         new ThreadComputers(
-            bench.stores.computers(), bench.chat.fdes, Optional.of(door), bench.turns);
+            bench.stores.computers(),
+            bench.chat.fdes,
+            bench.stores.runners(),
+            Optional.of(door),
+            bench.turns);
     var name = ThreadBench.computerOf(thread.id());
     var agent = new PtyMessage.Agent("claude-code", "default", false, false);
     listed.set(

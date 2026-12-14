@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1024;
+  public static final int CURRENT_VERSION = 1025;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1125,7 +1125,37 @@ public final class SchemaManager {
                       + " WHERE claimant IS NOT NULL AND board_order > 0",
                   "CREATE INDEX idx_thread_computers_up"
                       + " ON thread_computers(state, thread_id)"
-                      + " WHERE state IN ('starting', 'running')")));
+                      + " WHERE state IN ('starting', 'running')")),
+          new Migration(
+              1025,
+              List.of(
+                  """
+                  CREATE TABLE runners (
+                      id TEXT PRIMARY KEY,
+                      name TEXT NOT NULL,
+                      kind TEXT NOT NULL CHECK (kind IN ('cloud_incus', 'personal_mac')),
+                      owner_id TEXT REFERENCES fdes(id) ON DELETE CASCADE,
+                      token_hash TEXT NOT NULL UNIQUE,
+                      os TEXT NOT NULL DEFAULT '',
+                      arch TEXT NOT NULL DEFAULT '',
+                      capabilities_json TEXT NOT NULL DEFAULT '{}',
+                      status TEXT NOT NULL DEFAULT 'offline'
+                          CHECK (status IN ('online', 'offline', 'draining')),
+                      last_seen INTEGER,
+                      active_computers INTEGER NOT NULL DEFAULT 0,
+                      max_computers INTEGER NOT NULL DEFAULT 16,
+                      created_by TEXT NOT NULL,
+                      created_at INTEGER NOT NULL,
+                      revoked_at INTEGER,
+                      CHECK ((kind = 'personal_mac' AND owner_id IS NOT NULL)
+                          OR (kind = 'cloud_incus' AND owner_id IS NULL))
+                  )""",
+                  "CREATE INDEX idx_runners_kind_status ON runners(kind, status)"
+                      + " WHERE revoked_at IS NULL",
+                  "CREATE INDEX idx_runners_owner ON runners(owner_id)"
+                      + " WHERE owner_id IS NOT NULL AND revoked_at IS NULL",
+                  "ALTER TABLE thread_computers ADD COLUMN runner_id TEXT"
+                      + " REFERENCES runners(id) ON DELETE SET NULL")));
 
   private final Sqlite db;
 

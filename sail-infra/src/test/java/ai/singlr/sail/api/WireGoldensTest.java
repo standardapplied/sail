@@ -496,7 +496,8 @@ class WireGoldensTest {
           || type == StreamLog.EventType.TASK_REMOVED
           || type == StreamLog.EventType.COMPUTER_CHANGED
           || type == StreamLog.EventType.ENVIRONMENT_CHANGED
-          || type.wire().startsWith("inbox.")) {
+          || type.wire().startsWith("inbox.")
+          || type.wire().startsWith("runner.")) {
         continue;
       }
       var frame = recorded.get(type.wire());

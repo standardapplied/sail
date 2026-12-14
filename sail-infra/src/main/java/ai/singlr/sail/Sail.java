@@ -19,6 +19,7 @@ import ai.singlr.sail.commands.ProjectCommand;
 import ai.singlr.sail.commands.PtyChildCommand;
 import ai.singlr.sail.commands.PtyHostCommand;
 import ai.singlr.sail.commands.PtySelfTestCommand;
+import ai.singlr.sail.commands.RunnerCommand;
 import ai.singlr.sail.commands.ServerCommand;
 import ai.singlr.sail.commands.SessionCommand;
 import ai.singlr.sail.commands.UpgradeCommand;
@@ -38,6 +39,7 @@ import picocli.CommandLine.Help.Ansi;
       HostCommand.class,
       ProjectCommand.class,
       ServerCommand.class,
+      RunnerCommand.class,
       FdeCommand.class,
       LoginCommand.class,
       EnrollCommand.class,

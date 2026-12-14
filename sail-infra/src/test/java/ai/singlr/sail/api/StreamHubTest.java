@@ -17,6 +17,7 @@ import ai.singlr.sail.store.AuthSessionStore;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingLimits;
+import ai.singlr.sail.store.RunnerStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
@@ -26,6 +27,7 @@ import ai.singlr.sail.store.TokenStore;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -881,6 +883,40 @@ class StreamHubTest {
     assertEquals(List.of(position + 1), seqsOf(next(conn).orElseThrow()));
     assertEquals(false, conn.pending());
     hub.unregister(conn);
+  }
+
+  @Test
+  void companyEventsReachEveryoneWhilePersonOnlyRunnerEventsReachOnlyTheirOwner() {
+    var admin = fdes.add("admin", "Admin", "admin@example.com", "admin").id();
+    var runners = new RunnerStore(db, log, InstantSource.system());
+    var adaConn = live(hub.open(log, ada, CREDENTIAL, Optional.empty()));
+    var bobConn = live(hub.open(log, bob, CREDENTIAL, Optional.empty()));
+    var adminConn = live(hub.open(log, admin, CREDENTIAL, Optional.empty()));
+
+    var cloud =
+        runners.enroll("hetzner-1", RunnerStore.Kind.CLOUD_INCUS, null, 16, admin).value().runner();
+    var mac =
+        runners.enroll("ada-mac", RunnerStore.Kind.PERSONAL_MAC, ada, 4, ada).value().runner();
+
+    assertEquals(
+        List.of(StreamLog.EventType.RUNNER_CHANGED, StreamLog.EventType.RUNNER_CHANGED),
+        drainTypes(adaConn));
+    assertEquals(List.of(StreamLog.EventType.RUNNER_CHANGED), drainTypes(bobConn));
+    assertEquals(List.of(StreamLog.EventType.RUNNER_CHANGED), drainTypes(adminConn));
+
+    runners.revoke(mac.id());
+    assertEquals(List.of(StreamLog.EventType.RUNNER_REMOVED), drainTypes(adaConn));
+    assertFalse(bobConn.pending(), "bob never sees ada's personal_mac removal");
+    assertFalse(adminConn.pending(), "admin never sees ada's personal_mac removal");
+
+    runners.revoke(cloud.id());
+    assertEquals(List.of(StreamLog.EventType.RUNNER_REMOVED), drainTypes(adaConn));
+    assertEquals(List.of(StreamLog.EventType.RUNNER_REMOVED), drainTypes(bobConn));
+    assertEquals(List.of(StreamLog.EventType.RUNNER_REMOVED), drainTypes(adminConn));
+
+    hub.unregister(adaConn);
+    hub.unregister(bobConn);
+    hub.unregister(adminConn);
   }
 
   private static List<StreamLog.EventType> drainTypes(StreamConnection conn) {

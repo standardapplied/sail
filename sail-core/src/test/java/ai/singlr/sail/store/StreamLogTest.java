@@ -422,6 +422,13 @@ class StreamLogTest {
     Acting.as("ada", () -> new ProjectStore(db).upsert(TestDefinitions.named("app")));
     new EnvironmentStore(db, log, InstantSource.system())
         .retell(ch.id(), EnvironmentStoreTest.nothingKnown());
+    var runnerStore = new RunnerStore(db, log, InstantSource.system());
+    var cloudRunner =
+        runnerStore.enroll("node-1", RunnerStore.Kind.CLOUD_INCUS, null, 8, ada).value().runner();
+    runnerStore.revoke(cloudRunner.id());
+    var macRunner =
+        runnerStore.enroll("ada-mac", RunnerStore.Kind.PERSONAL_MAC, ada, 4, ada).value().runner();
+    runnerStore.revoke(macRunner.id());
     db.transaction(
         () ->
             log.append(

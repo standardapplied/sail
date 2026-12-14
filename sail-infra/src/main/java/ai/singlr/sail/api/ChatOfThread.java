@@ -7,7 +7,11 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.engine.ChatWire;
+import ai.singlr.sail.runner.HybridChatOfThread;
+import ai.singlr.sail.runner.RunnerRegistry;
 import ai.singlr.sail.store.ChatStore;
+import ai.singlr.sail.store.RunnerStore;
+import ai.singlr.sail.store.ThreadAgents;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -18,9 +22,9 @@ import java.util.function.Predicate;
 /**
  * A thread's conversation, as the thread's host reaches it: a chat of its owner's, in the owner's
  * workspace, that {@link ChatHost} holds as it holds any chat (one process, one lock, the same
- * admission and start) and that none of a person's own chat routes answers for. It is opened and
- * spoken to as its owner, so nothing is admitted here that the owner's own chat would not be; it is
- * stopped and ended by Sail, since the owner may no longer be there to act.
+ * admission and start) and that none of a person's own chat routes answers for. When wired with
+ * {@link #withRemote}, threads assigned to a remote runner route through {@link
+ * HybridChatOfThread}.
  */
 final class ChatOfThread {
 
@@ -29,6 +33,11 @@ final class ChatOfThread {
   interface Hand {
     ChatHost.Sent to(
         String session, String said, String clientId, List<String> attachments, ApiException ended);
+  }
+
+  @FunctionalInterface
+  private interface RemoteCall<T> {
+    T run() throws Exception;
   }
 
   /** One page of a turn's items, and the seq to read on from when more remain, else null. */
@@ -41,12 +50,9 @@ final class ChatOfThread {
   private final Predicate<String> stop;
   private final Consumer<String> finish;
   private final ChatAnswers answers;
+  private final RunnerStore runners;
+  private final HybridChatOfThread hybrid;
 
-  /**
-   * The conversations among the chats {@code store} holds, admitted through {@code launch}, handed
-   * a message by {@code hand}, their turn stopped by {@code stop}, ended by {@code finish} and
-   * requests answered through {@code answers}: each the host's own way for any chat.
-   */
   ChatOfThread(
       ChatStore store,
       ChatLaunch launch,
@@ -55,6 +61,19 @@ final class ChatOfThread {
       Predicate<String> stop,
       Consumer<String> finish,
       ChatAnswers answers) {
+    this(store, launch, timing, hand, stop, finish, answers, null, null);
+  }
+
+  private ChatOfThread(
+      ChatStore store,
+      ChatLaunch launch,
+      ChatTiming timing,
+      Hand hand,
+      Predicate<String> stop,
+      Consumer<String> finish,
+      ChatAnswers answers,
+      RunnerStore runners,
+      RunnerRegistry registry) {
     this.store = Objects.requireNonNull(store, "store");
     this.launch = Objects.requireNonNull(launch, "launch");
     this.timing = Objects.requireNonNull(timing, "timing");
@@ -62,6 +81,28 @@ final class ChatOfThread {
     this.stop = Objects.requireNonNull(stop, "stop");
     this.finish = Objects.requireNonNull(finish, "finish");
     this.answers = Objects.requireNonNull(answers, "answers");
+    this.runners = runners;
+    this.hybrid =
+        runners != null && registry != null
+            ? new HybridChatOfThread(
+                HybridChatOfThread.LocalDelegate.REMOTE_ONLY, runners, registry)
+            : null;
+  }
+
+  /**
+   * Returns a view of this seam that routes runner-assigned threads via {@link HybridChatOfThread}.
+   */
+  ChatOfThread withRemote(RunnerStore runners, RunnerRegistry registry) {
+    return new ChatOfThread(
+        store,
+        launch,
+        timing,
+        hand,
+        stop,
+        finish,
+        answers,
+        Objects.requireNonNull(runners, "runners"),
+        Objects.requireNonNull(registry, "registry"));
   }
 
   /** Thread {@code thread}'s open conversation with {@code harness}, if it has one. */
@@ -82,17 +123,6 @@ final class ChatOfThread {
     return store.find(session).filter(chat -> !chat.launched() && !chat.turnOpen()).isPresent();
   }
 
-  /**
-   * Opens thread {@code thread}'s conversation with {@code harness} in its owner {@code owner}'s
-   * workspace {@code workspace} of {@code project}: admitted, as the owner, exactly as a chat they
-   * open there is ({@link ChatLaunch#admit}), in the harness's first chat mode, on its own model.
-   * It signs in with the owner's stored login when they have one for the harness ({@code stored}),
-   * else with the harness's own sign-in in the workspace where its chat takes that, else with
-   * neither, which the admission refuses as it refuses any chat with no stored login. No process
-   * starts until it is said something. Returns its session.
-   *
-   * @throws ApiException or IllegalArgumentException as {@link ChatHost#open} refuses
-   */
   String open(
       String thread,
       String owner,
@@ -100,6 +130,30 @@ final class ChatOfThread {
       String workspace,
       String harness,
       boolean stored) {
+    if (isRemote(thread)) {
+      var session =
+          callRemote(
+              () ->
+                  hybrid.open(
+                      remoteContext(thread, owner, owner), project, workspace, harness, stored));
+      store.open(
+          new ChatStore.Chat(
+              session,
+              owner,
+              project,
+              workspace,
+              harness,
+              launch.firstMode(harness),
+              false,
+              null,
+              false,
+              false,
+              0,
+              timing.clock().get(),
+              null,
+              thread));
+      return session;
+    }
     return launch.asPerson(
         owner,
         () -> {
@@ -127,15 +181,20 @@ final class ChatOfThread {
         });
   }
 
-  /**
-   * Says {@code text} to conversation {@code session} under {@code clientId}, as its owner: handed
-   * as {@link ChatHost#send} hands a person's message, so a process is started for it as its owner
-   * starts one, and the same id sent again is taken once.
-   *
-   * @throws ApiException as a chat's start is refused, or when the conversation has ended
-   */
   void say(String session, String text, String clientId) {
     var chat = threadChat(session);
+    if (isRemote(chat.thread())) {
+      callRemote(
+          () -> {
+            hybrid.say(
+                remoteContext(chat.thread(), chat.opener(), chat.opener()),
+                session,
+                text,
+                clientId);
+            return null;
+          });
+      return;
+    }
     launch.asPerson(
         chat.opener(),
         () ->
@@ -147,15 +206,20 @@ final class ChatOfThread {
                 ChatAnswers.ended(chat, "message")));
   }
 
-  /**
-   * Answers request {@code requestId} of thread conversation {@code session} with {@code reply}, as
-   * its owner, through {@link ChatAnswers#answerThread}.
-   *
-   * @throws ApiException when the conversation is gone or ended, or the harness no longer waits
-   * @throws IllegalArgumentException when {@code reply} is not a decision the request takes
-   */
   void answer(String session, String requestId, ChatWire.Reply reply) {
     var chat = threadChat(session);
+    if (isRemote(chat.thread())) {
+      callRemote(
+          () -> {
+            hybrid.answer(
+                remoteContext(chat.thread(), chat.opener(), chat.opener()),
+                session,
+                requestId,
+                reply);
+            return null;
+          });
+      return;
+    }
     launch.asPerson(chat.opener(), () -> answers.answerThread(session, requestId, reply));
   }
 
@@ -178,11 +242,27 @@ final class ChatOfThread {
 
   /** Stops conversation {@code session}'s open turn; whether one is stopping. */
   boolean stop(String session) {
+    var remote = remoteChat(session);
+    if (remote.isPresent()) {
+      var chat = remote.get();
+      return callRemote(
+          () -> hybrid.stop(remoteContext(chat.thread(), chat.opener(), null), session));
+    }
     return stop.test(session);
   }
 
   /** Ends conversation {@code session} and its process: Sail's own doing, no person's. */
   void end(String session) {
+    var remote = remoteChat(session);
+    if (remote.isPresent()) {
+      var chat = remote.get();
+      callRemote(
+          () -> {
+            hybrid.end(remoteContext(chat.thread(), chat.opener(), null), session);
+            return null;
+          });
+      return;
+    }
     finish.accept(session);
   }
 
@@ -191,11 +271,6 @@ final class ChatOfThread {
     return store.byClientId(session, ChatLog.MESSAGE, clientId).isPresent();
   }
 
-  /**
-   * The items {@code from} to {@code to} of conversation {@code session} after {@code after}, as a
-   * reader of a chat is given them and within a read's bounds ({@link ChatHost#PAGE}, {@link
-   * ChatHost#PAGE_CHARS}); none when the chat's log is gone.
-   */
   Optional<Page> items(String session, long from, long to, long after) {
     if (store.find(session).isEmpty()) {
       return Optional.empty();
@@ -207,5 +282,33 @@ final class ChatOfThread {
     var page = ChatLog.page(held.subList(0, Math.min(held.size(), ChatHost.PAGE)));
     var next = held.size() > page.size() ? page.getLast().seq() : null;
     return Optional.of(new Page(page.stream().map(ChatLog::wire).toList(), next));
+  }
+
+  private boolean isRemote(String threadId) {
+    return hybrid != null && runners.runnerOfThread(threadId).isPresent();
+  }
+
+  private Optional<ChatStore.Chat> remoteChat(String session) {
+    if (hybrid == null) {
+      return Optional.empty();
+    }
+    return store
+        .find(session)
+        .filter(chat -> chat.thread() != null && runners.runnerOfThread(chat.thread()).isPresent());
+  }
+
+  private HybridChatOfThread.Context remoteContext(String thread, String owner, String actor) {
+    var direct = runners.threadDirect(thread).orElse(ThreadAgents.Direct.OWNER);
+    return new HybridChatOfThread.Context(thread, owner, actor, direct);
+  }
+
+  private static <T> T callRemote(RemoteCall<T> call) {
+    try {
+      return call.run();
+    } catch (RuntimeException e) {
+      throw e;
+    } catch (Exception e) {
+      throw new ApiException(ErrorCode.INTERNAL, e.getMessage());
+    }
   }
 }

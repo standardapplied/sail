@@ -148,7 +148,7 @@ public interface ComputerMaker {
 
   /** A computer to delete holds what its owner did not confirm losing, so it is left. */
   final class Unconfirmed extends Exception {
-    Unconfirmed(Place place) {
+    public Unconfirmed(Place place) {
       super(
           "Workspace "
               + place.workspace()

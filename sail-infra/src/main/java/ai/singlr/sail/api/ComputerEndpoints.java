@@ -32,7 +32,8 @@ final class ComputerEndpoints {
       Optional<TerminalTickets> terminal) {
     this.turns = Objects.requireNonNull(turns, "turns");
     this.threads = stores.threads();
-    this.computers = new ThreadComputers(stores.computers(), stores.fdes(), terminal, turns);
+    this.computers =
+        new ThreadComputers(stores.computers(), stores.fdes(), stores.runners(), terminal, turns);
   }
 
   /**
