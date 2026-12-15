@@ -12,7 +12,7 @@ public enum LineIcon: String, CaseIterable, Sendable {
     /// Back to where one came from, a thread's conversation from the pane that took its place: the
     /// shut disclosure turned to point against the line, mirrored right to left.
     case back
-    /// A terminal: the Terminals row of the side panel, a thread's Terminal.
+    /// A terminal: the rail's Terminals, a thread's Terminal.
     case terminal
     /// The bar's Files button: a window with its panel at the trailing side (SF's `sidebar.right`,
     /// the design's `i-side`), mirrored right to left.
@@ -38,7 +38,7 @@ public enum LineIcon: String, CaseIterable, Sendable {
     /// shackle over its middle; every straight line on an odd number of sevenths of six units, so a
     /// 14 pt mark draws each crisp, on a pixel's middle at one pixel a point and on whole pixels at two.
     case lock
-    /// The inbox, leading its row in the sidebar: a tray, its sides sloping out from its top to its
+    /// The inbox, the rail's Inbox: a tray, its sides sloping out from its top to its
     /// walls, its foot's corners round, and the shelf across it at the walls' tops dipping to a notch
     /// in its middle; every line across or up an odd number of 0.8 units into the box, so the
     /// sidebar's 15 pt mark draws each crisp, on a pixel's middle at one pixel a point and on whole
@@ -56,8 +56,8 @@ public enum LineIcon: String, CaseIterable, Sendable {
     case expand, collapse
     /// The Company Rail's Configure: three rules, each with its knob, as a mixer's sliders.
     case sliders
-    /// The Company Rail's Theme: a disc halved, its one half ruled across as ink would fill it.
-    case theme
+    /// The rail's Home: a house, its roof a peak over its walls and a door in its middle.
+    case home
     /// The side panel's New Thread: a sheet and the pen writing on it.
     case compose
 
@@ -179,7 +179,7 @@ public enum LineIcon: String, CaseIterable, Sendable {
                 line((4, 12), (13, 12)), .circle(Point(15, 12), radius: 2), line((17, 12), (20, 12)),
                 line((4, 18), (5, 18)), .circle(Point(7, 18), radius: 2), line((9, 18), (20, 18)),
             ]
-        case .theme: return [.circle(Point(12, 12), radius: 8.5), line((12, 3.5), (12, 20.5)), line((12, 8), (19.3, 8)), line((12, 12), (20.5, 12)), line((12, 16), (19.3, 16))]
+        case .home: return [line((3.5, 11), (12, 4), (20.5, 11)), line((6, 9), (6, 20), (18, 20), (18, 9)), line((10, 20), (10, 14.5), (14, 14.5), (14, 20))]
         case .compose:
             return Self.box(4, 6, 13, 14, corner: 2.5).filter { $0 != .lines([Point(6.5, 6), Point(14.5, 6)], closed: false) }
                 + [line((6.5, 6), (10, 6)), line((19, 4.5), (11.5, 12), (10.5, 14.5), (13, 13.5), (20.5, 6), closed: true)]

@@ -68,12 +68,14 @@ public extension TextStyle where Face == TextFace.Sans {
     static var labelStrong: Self { label.weighted(.semibold) }
     /// Detail lines, help under a field, small buttons, metadata: the design's `small`.
     static var small: Self { Self(12, .regular, lineHeight: 18) }
-    /// Counts and times beside something else: `small`, as the design has nothing smaller.
+    /// Counts and times beside something else: `small`, as the design has nothing smaller in a page.
     static var micro: Self { Self(12, .regular, lineHeight: 18) }
+    /// A destination's name under its icon on the rail, the one word the shell's ruling sets at 10 pt (DESIGN-SYSTEM.md section 4).
+    static var railLabel: Self { Self(10, .medium, lineHeight: 12) }
 
     /// Every interface style under the name the design gives it, largest first.
     static var named: [(name: String, style: Self)] {
-        [("title", panelTitle), ("body", body), ("label", label), ("label-strong", labelStrong), ("small", small), ("micro", micro)]
+        [("title", panelTitle), ("body", body), ("label", label), ("label-strong", labelStrong), ("small", small), ("micro", micro), ("rail-label", railLabel)]
     }
 }
 

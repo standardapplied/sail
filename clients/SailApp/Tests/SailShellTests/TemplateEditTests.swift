@@ -236,7 +236,7 @@ import Testing
     @Test func editOpensTheSessionAndItsTerminalOnce() async throws {
         let (bench, door, stream) = try await Self.opened()
         let pane = bench.view.environment
-        #expect(bench.window.makeFirstResponder(bench.view.sidebar.list))
+        #expect(bench.window.makeFirstResponder(bench.view.homePanel.list))
         try Self.press(bench, "Edit")
         let asked = try await bench.asked(Self.verb("edit"))
         #expect(pane.page.templateAction?.busyWord == "Opening" && pane.edit.session == nil)
@@ -473,11 +473,11 @@ import Testing
         try Self.press(bench, "Continue editing")
         let asked = try await bench.asked(Self.ticket)
         #expect(bench.view.environment.edit.terminal?.saidTitle == "Connecting to the template")
-        #expect(bench.window.makeFirstResponder(bench.view.sidebar.list))
+        #expect(bench.window.makeFirstResponder(bench.view.homePanel.list))
         Self.answer(asked, at: door)
         let terminal = try #require(bench.view.environment.edit.terminal)
         try #require(await Support.until { terminal.pane?.attachedOnce == true })
-        #expect(bench.window.firstResponder === bench.view.sidebar.list)
+        #expect(bench.window.firstResponder === bench.view.homePanel.list)
     }
 
     /// A ticket the server refuses is said in its words in the terminal's place, with Try Again, which asks once more.

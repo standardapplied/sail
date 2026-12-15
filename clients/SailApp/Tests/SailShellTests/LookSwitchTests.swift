@@ -324,14 +324,14 @@ import Testing
         let channels = ["demo", "harbor", "quarry"].enumerated().map { index, name in
             SidebarEntry.channel(SidebarChannel(id: "c\(index)", name: name, unread: index == 1, agentsPaused: false))
         }
-        let panel = ChannelsSidebar(look: .light, mono: try LabelFont(directory: LookTests.fonts), defaults: Support.defaults())
+        let panel = HomePanel(look: .light, mono: try LabelFont(directory: LookTests.fonts), defaults: Support.defaults())
         let window = Self.window(panel, NSSize(width: 300, height: 600))
         defer { window.orderOut(nil) }
-        panel.show(.channels(channels), inbox: 2, chosen: "c0")
+        panel.show(channels, chosen: "c0")
         panel.layoutSubtreeIfNeeded()
         func cells() -> [SidebarRowCell] { RecolourWatch.views(under: panel).compactMap { $0 as? SidebarRowCell } }
         let rows = cells(), fills = panel.list.fills, made = panel.list.rowsMade
-        try #require(rows.count >= 5, "the panel shows \(rows.count) rows")
+        try #require(rows.count >= 3, "the panel shows \(rows.count) rows")
         let found = try Self.laidOut(by: { panel.look = $0 }, in: window, from: .light)
         #expect(found.isEmpty, "\(found.joined(separator: "; "))")
         #expect(panel.list.fills == fills && panel.list.rowsMade == made, "changes of look filled the list \(panel.list.fills - fills) times and made \(panel.list.rowsMade - made) rows")

@@ -1,5 +1,5 @@
 {"steps": [
-  {"name": "kit-the-rail-signed-out", "rail": ["theme", "account"]},
+  {"name": "kit-the-rail-signed-out", "rail": ["terminals", "account"]},
   {"name": "kit-the-designs-size", "window": [1024, 684]},
   {"name": "kit-welcome-welcome", "welcomeShows": "welcome"},
   {"name": "kit-welcome-welcome-shot", "shot": "kit-welcome-welcome"},
@@ -57,7 +57,7 @@
   {"name": "kit-the-welcome-this-mac-chooses", "welcomeShows": "none"},
   {"name": "kit-back-to-the-designs-size", "window": [1024, 684]},
   {"name": "kit-the-user-menu-by-the-keys", "menu": "keys"},
-  {"name": "kit-the-user-menu-highlights-its-first", "menuSays": "open: Not signed in; Sign in highlighted"},
+  {"name": "kit-the-user-menu-highlights-the-theme-in-force", "menuSays": "open: Not signed in; System highlighted"},
   {"name": "kit-the-user-menu-shown", "shotScreen": "user-menu-keys"},
   {"name": "kit-escape-closes-the-user-menu", "press": "escape"},
   {"name": "kit-the-keys-back-on-the-button", "menuSays": "closed, the keys on its button"},

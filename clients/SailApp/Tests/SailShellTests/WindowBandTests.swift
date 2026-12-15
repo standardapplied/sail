@@ -7,7 +7,7 @@ import SailLook
 import Testing
 
 /// The window's band in a window never shown: where its controls stand at widths and right to left,
-/// what the place line says, the places the shell visits and Back and Forward walk through the
+/// what the search line says, the places the shell visits and Back and Forward walk through the
 /// paths a click takes, the sidebar toggle in each section, the Go menu and its keys, and what the
 /// jump field lists. Terminals are opened on a ``FakeRunnerDoor`` playing this Mac's host.
 @MainActor @Suite struct WindowBandTests {
@@ -17,12 +17,12 @@ import Testing
 
     static let side = Look.Size.controlSmall
 
-    /// DESIGN.md's window: the band the title row, its first control 12 pt after the buttons, the
-    /// place line no narrower than 160 pt; the Company Rail 52 pt with its company's 30 pt tile, the 28 pt avatar and a 2 pt bar
-    /// beside the company shown; the side panel's navigation rows 30 pt.
+    /// DESIGN-SYSTEM.md section 4's window: the band 40 pt over AppKit's title row, its first control 12 pt after the buttons, the
+    /// search line no narrower than 160 pt; the rail 64 pt with its company's 32 pt tile at the tile's corner, 48 pt destinations
+    /// and the 28 pt avatar.
     @Test func theWindowsMeasuresAreDesignsOwn() {
-        #expect(ShellApp.titleRow == NSWindow.titleRow && WindowBand.gap == Look.Space.m && PlaceLine.least == 160 && PlaceLine.height == Look.Size.controlSmall)
-        #expect(Rail.width == 52 && ShellMeasure.tile == 30 && ShellMeasure.avatar == 28 && ShellMeasure.indicator == 2 && ShellMeasure.navRow == 30)
+        #expect(ShellApp.titleRow == NSWindow.titleRow && ShellApp.bandHeight == 40 && WindowBand.gap == Look.Space.m && SearchLine.least == 160 && SearchLine.height == Look.Size.controlSmall)
+        #expect(Rail.width == 64 && ShellMeasure.tile == 32 && Look.Corner.tile == 8 && ShellMeasure.destination == 48 && ShellMeasure.avatar == 28)
     }
 
     /// The shell signed in on a host the door plays, its terminals listed and `count` opened by File ▸ New Terminal, each
@@ -40,22 +40,36 @@ import Testing
         return (shell, terminals.model.terminals.map(\.session))
     }
 
-    /// At the usual window the place line is as wide as reads well, centred over the content, Back
-    /// and Forward just before it; narrow, it gives way to its least and never meets the toggle or
-    /// passes the band's end.
-    @Test(arguments: [(1100.0, 200.0 ... 1100.0), (900, 300 ... 900), (420, 0 ... 420), (300, 0 ... 300)])
-    func theControlsStandApartAtEveryWidth(_ width: Double, _ over: ClosedRange<Double>) {
-        let laid = WindowBand.laid(width: width, leading: WindowBand.gap, over: over, button: Self.side)
-        let line = laid.line, wanted = min(Look.readableWidth, over.upperBound - over.lowerBound - 2 * Look.Space.x3l)
+    /// The search line is as wide as reads well, centred on the window's middle wherever the band starts in it, Back and Forward
+    /// just before it; narrow, it gives way, then moves along, and never meets the toggle or passes the band's end.
+    @Test(arguments: [(1100.0, 550.0), (1100, 470), (900, 380), (420, 210), (300, 150)])
+    func theControlsStandApartAtEveryWidth(_ width: Double, _ middle: Double) {
+        let laid = WindowBand.laid(width: width, leading: WindowBand.gap, middle: middle, button: Self.side)
+        let line = laid.line
         #expect(laid.sidebar == WindowBand.gap)
         #expect(laid.back >= laid.sidebar + Self.side + WindowBand.gap - 0.01, "\(width): Back at \(laid.back) meets the toggle")
         #expect(abs(laid.forward - (laid.back + Self.side + WindowBand.navGap)) < 0.01 && abs(line.lowerBound - (laid.forward + Self.side + WindowBand.lineGap)) < 0.01)
         #expect(line.upperBound <= width - WindowBand.gap + 0.01, "\(width): the line \(line) passes the band's end")
-        if wanted >= PlaceLine.least, line.upperBound - line.lowerBound >= wanted - 0.01 {
-            #expect(abs((line.lowerBound + line.upperBound) / 2 - (over.lowerBound + over.upperBound) / 2) < 0.5, "\(width): the line \(line) is not centred over \(over)")
-        } else {
-            #expect(line.upperBound - line.lowerBound <= max(wanted, PlaceLine.least) + 0.01, "\(width): the line \(line) grew past what it wants")
+        #expect(line.upperBound - line.lowerBound <= Look.readableWidth + 0.01, "\(width): the line \(line) grew past what reads well")
+        if laid.back > laid.sidebar + Self.side + WindowBand.gap + 0.5, line.upperBound < width - WindowBand.gap - 0.5 {
+            #expect(abs((line.lowerBound + line.upperBound) / 2 - middle) < 0.5, "\(width): the line \(line) is not centred on \(middle)")
         }
+    }
+
+    /// Wherever the band starts in the window, the search line's middle is the window's: AppKit starts the band after the window
+    /// buttons, so the band's own middle is not it.
+    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
+    func theSearchLineIsCentredOnTheWindow(_ direction: NSUserInterfaceLayoutDirection) throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 400), styleMask: [.borderless], backing: .buffered, defer: true)
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 1180, height: 400))
+        window.contentView = root
+        let band = WindowBand(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        band.userInterfaceLayoutDirection = direction
+        band.frame = direction == .rightToLeft ? NSRect(x: 0, y: 0, width: 1100, height: ShellApp.titleRow) : NSRect(x: 80, y: 0, width: 1100, height: ShellApp.titleRow)
+        root.addSubview(band)
+        band.layoutSubtreeIfNeeded()
+        let line = band.line.convert(band.line.bounds, to: nil)
+        #expect(abs(Double(line.midX) - 590) < 0.5 && near(line.width, Look.readableWidth), "\(direction): the line \(line)")
     }
 
     /// Laid in a band, its controls stand where ``WindowBand/laid`` says, centred in the row, and
@@ -67,7 +81,7 @@ import Testing
         band.userInterfaceLayoutDirection = direction
         band.frame = NSRect(x: 0, y: 0, width: 900, height: ShellApp.titleRow)
         band.layoutSubtreeIfNeeded()
-        let laid = WindowBand.laid(width: 900, leading: WindowBand.gap, over: nil, button: Self.side)
+        let laid = WindowBand.laid(width: 900, leading: WindowBand.gap, middle: 450, button: Self.side)
         let rightToLeft = direction == .rightToLeft
         func leadingX(_ view: NSView) -> Double {
             let box = (view as? SailButton).map { $0.alignmentRect(forFrame: $0.frame) } ?? view.frame
@@ -81,89 +95,26 @@ import Testing
         #expect(band.sidebar.tip != nil && band.back.tip != nil && band.forward.tip != nil && band.line.tip != nil, "an icon button has no tooltip")
     }
 
-    /// The section's controls stand at the band's trailing end, `gap` in from it and a cluster's gap apart, at every width and with
-    /// none to three of them; the place line ends a group's gap before the first, giving way to them before they give way to it, and
-    /// never meets Back.
-    @Test func theSectionsControlsStandAtTheEndAndThePlaceLineGivesWay() {
-        for count in 0 ... 3 {
-            for width in stride(from: 300.0, through: 1600, by: 25) {
-                let over = (width / 4) ... width
-                let laid = WindowBand.laid(width: width, leading: WindowBand.gap, over: over, button: Self.side, trailing: count), plain = WindowBand.laid(width: width, leading: WindowBand.gap, over: over, button: Self.side)
-                #expect(laid.trailing.count == count, "\(width) \(count)")
-                for (index, x) in laid.trailing.enumerated() {
-                    #expect(abs(x - (width - WindowBand.gap - Double(count - index) * Self.side - Double(count - 1 - index) * WindowBand.controlsGap)) < 0.01, "\(width) \(count): \(laid.trailing)")
-                }
-                if let first = laid.trailing.first {
-                    #expect(laid.line.upperBound <= first - WindowBand.lineGap + 0.01, "\(width) \(count): the line \(laid.line) meets the controls at \(first)")
-                } else {
-                    #expect(laid.line == plain.line && laid.back == plain.back, "\(width): with none it lays as before")
-                }
-                #expect(laid.back >= laid.sidebar + Self.side + WindowBand.gap - 0.01 || laid.line.upperBound - laid.line.lowerBound <= 0.01, "\(width) \(count): Back at \(laid.back) meets the toggle")
-                #expect(laid.line.upperBound - laid.line.lowerBound <= plain.line.upperBound - plain.line.lowerBound + 0.01, "\(width) \(count): the line grew")
-            }
-        }
-        let laid = WindowBand.laid(width: 1200, leading: WindowBand.gap, over: 300 ... 1200, button: Self.side, trailing: 3)
-        #expect(laid.trailing == [1096.0, 1128, 1160] && WindowBand.controlsGap == Look.Space.xs)
+    /// The search line says Search and the company, as a field's placeholder in the tertiary ink, and says it to VoiceOver; the
+    /// jump field it turns into has the same words as its placeholder.
+    @Test func theSearchLineSaysTheCompany() throws {
+        let line = SearchLine(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        #expect(line.words == "Search Sail" && line.accessibilityLabel() == ShellWords.searchLine)
+        line.company = "Harbor Works"
+        #expect(line.said.string == "Search Harbor Works" && line.accessibilityValue() as? String == "Search Harbor Works")
+        let ink = line.said.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+        #expect(ink == NSColor(Look.light.textTertiary) && line.field.placeholderAttributedString?.string == "Search Harbor Works")
     }
 
-    /// The controls a section sets are the band's, laid where ``WindowBand/laid`` says, those hidden left out, mirrored right to
-    /// left; set again, those no longer set leave it.
-    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
-    func theBandLaysTheSectionsControls(_ direction: NSUserInterfaceLayoutDirection) throws {
-        let mono = try LabelFont(directory: LookTests.fonts)
-        let band = WindowBand(look: .light, mono: mono), actions = ThreadActions(look: .light, mono: mono)
-        actions.drawers = [.terminal, .files]
-        actions.task = ThreadTask(said: nil, offers: [.addToBoard])
-        band.userInterfaceLayoutDirection = direction
-        band.frame = NSRect(x: 0, y: 0, width: 900, height: ShellApp.titleRow)
-        band.trailing = actions.buttons
-        band.layoutSubtreeIfNeeded()
-        let laid = WindowBand.laid(width: 900, leading: WindowBand.gap, over: nil, button: Self.side, trailing: 3), rightToLeft = direction == .rightToLeft
-        for (button, x) in zip(actions.buttons, laid.trailing) {
-            let box = button.alignmentRect(forFrame: button.frame)
-            #expect(button.superview === band && abs((rightToLeft ? 900 - Double(box.maxX) : Double(box.minX)) - x) < 0.5 && abs(Double(box.midY) - ShellApp.titleRow / 2) < 0.5, "\(button.title) at \(box)")
-            #expect(button.userInterfaceLayoutDirection == direction && band.hitTest(NSPoint(x: box.midX, y: box.midY)) === button)
-        }
-        let line = band.line.frame
-        #expect(rightToLeft ? Double(line.minX) >= 900 - laid.trailing[0] + WindowBand.lineGap - 0.5 : Double(line.maxX) <= laid.trailing[0] - WindowBand.lineGap + 0.5, "the line \(line)")
-        let more = actions.more
-        actions.drawers = []
-        band.trailing = actions.buttons
-        #expect(actions.files.superview == nil && actions.terminal.superview == nil && more.superview === band)
-        band.trailing = []
-        #expect(more.superview == nil && band.subviews.allSatisfy { !($0 === more) })
-    }
-
-    /// The place line says the place's parts, the last in full ink, a chevron between.
-    @Test func thePlaceLineSaysThePartsTheLastStrong() throws {
-        let line = PlaceLine(look: .light, mono: try LabelFont(directory: LookTests.fonts))
-        line.parts = ["# app", "Fix the flaky upload test"]
-        #expect(line.said.string == "# app \(ShellWords.between) Fix the flaky upload test")
-        let last = line.said.attribute(.foregroundColor, at: line.said.length - 1, effectiveRange: nil) as? NSColor
-        #expect(last == NSColor(Look.light.text) && line.accessibilityValue() as? String == line.said.string)
-    }
-
-    /// While it is the jump field the place line is no element of its own to VoiceOver, which reads the field, and says nothing on
+    /// While it is the jump field the search line is no element of its own to VoiceOver, which reads the field, and says nothing on
     /// hover; back, it is the button saying Jump to Place again.
-    @Test func thePlaceLineStandsAsideWhileItIsTheField() throws {
-        let line = PlaceLine(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+    @Test func theSearchLineStandsAsideWhileItIsTheField() throws {
+        let line = SearchLine(look: .light, mono: try LabelFont(directory: LookTests.fonts))
         #expect(line.isAccessibilityElement() && line.tip == ShellWords.jump)
         line.editing = true
         #expect(!line.isAccessibilityElement() && line.tip == nil, "the line stands as a button over the field being typed in")
         line.editing = false
         #expect(line.isAccessibilityElement() && line.tip == ShellWords.jump && line.accessibilityHelp() == ShellWords.jump)
-    }
-
-    /// The side panel's Inbox says its open items to VoiceOver, and nothing more while none is open.
-    @Test func theInboxRowSaysItsCountToVoiceOver() throws {
-        let sidebar = ChannelsSidebar(look: .light, mono: try LabelFont(directory: LookTests.fonts), defaults: Support.defaults())
-        func voice() -> String? {
-            sidebar.list.entries.lazy.compactMap { if case let .item(item) = $0, item.id == ChannelsSidebar.inbox { item.voice } else { nil } }.first
-        }
-        sidebar.show(.channels([]), inbox: 3, chosen: nil)
-        #expect(voice() == "\(InboxWords.inbox), \(InboxWords.open(3))")
-        sidebar.show(.channels([]), inbox: 0, chosen: nil)
-        #expect(voice() == InboxWords.inbox)
     }
 
     /// Places visited, settled, are the history: Terminals with each terminal chosen, then the Account; Back and Forward walk them
@@ -174,17 +125,18 @@ import Testing
         let (shell, sessions) = try await Self.terminals(2, at: door)
         shell.show(.terminals(sessions[1]))
         shell.settle()
-        shell.channels.sidebar.onTerminal(sessions[0], false)
+        shell.channels.terminalsPanel.onTerminal(sessions[0], false)
         shell.settle()
         shell.show(.account)
         shell.settle()
         #expect(shell.history.entries.suffix(3) == [.terminals(sessions[1]), .terminals(sessions[0]), .account], "\(shell.history.entries)")
         #expect(shell.band.back.isEnabled && !shell.band.forward.isEnabled)
-        #expect(shell.band.line.parts == [Rail.Item.account.title])
+        #expect(shell.words(of: shell.currentPlace ?? .inbox) == [Rail.Item.account.title] && shell.rail.facts.chosen == nil)
         shell.goBack(nil)
         shell.settle()
         let first = try #require(shell.terminals.rows.first { $0.session == sessions[0] }).title
-        #expect(shell.section == .work && shell.terminals.model.chosen == sessions[0] && shell.band.line.parts == [TerminalsWords.terminals, first])
+        #expect(shell.section == .work && shell.terminals.model.chosen == sessions[0] && shell.words(of: shell.currentPlace ?? .inbox) == [TerminalsWords.terminals, first])
+        #expect(shell.rail.facts.chosen == .terminals && shell.channels.sidePanel === shell.channels.terminalsPanel && !shell.channels.terminalsPanel.isHidden)
         shell.goBack(nil)
         shell.settle()
         #expect(shell.terminals.model.chosen == sessions[1] && shell.band.forward.isEnabled)
@@ -313,8 +265,8 @@ import Testing
             shell.placeTheBand(fullScreen: false)
             shell.fitTheBand(fullScreen: false)
             band.layoutSubtreeIfNeeded()
-            let start = Double(band.convert(NSPoint.zero, to: nil).x), width = Double(band.bounds.width), span = shell.contentSpan()
-            let laid = WindowBand.laid(width: width, leading: band.leading, over: (span.lowerBound - start) ... (span.upperBound - start), button: Self.side)
+            let start = Double(band.convert(NSPoint.zero, to: nil).x), width = Double(band.bounds.width)
+            let laid = WindowBand.laid(width: width, leading: band.leading, middle: band.windowMiddle, button: Self.side)
             let toggle = band.sidebar.alignmentRect(forFrame: band.sidebar.frame), line = band.line.frame
             #expect(abs(Double(toggle.minX) - laid.sidebar) < 0.5 && abs(Double(line.minX) - laid.line.lowerBound) < 0.5,
                     "round \(round): the toggle at \(toggle.minX), the line at \(line.minX), not \(laid.sidebar) and \(laid.line.lowerBound), the band from \(start)")
@@ -353,9 +305,9 @@ import Testing
         #expect(shell.section == .account && !shell.validateMenuItem(back) && shell.validateMenuItem(forward))
     }
 
-    /// The band's sidebar toggle is ⌘\'s: Channels hides its sidebar and shows it again, the threads
-    /// taking its room, the toggle saying what it will do; in the account it is off with why.
-    @Test func theSidebarToggleHidesChannelsSidebarAndSaysWhatItWillDo() throws {
+    /// The band's sidebar toggle is ⌘\'s: Home hides its side panel and shows it again, the threads taking its room, the toggle
+    /// saying what it will do; in the Inbox, which has none, and in the account it is off with why.
+    @Test func theSidebarToggleHidesTheSidePanelAndSaysWhatItWillDo() throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
         shell.flow.show(AccountPaneTests.someone)
         shell.showWork()
@@ -366,11 +318,14 @@ import Testing
         #expect(shell.band.sidebar.isEnabled && shell.band.sidebar.title == ShellWords.hideSidebar)
         shell.band.sidebar.performClick(nil)
         view.layoutSubtreeIfNeeded()
-        #expect(view.tucked && view.sidebar.isHidden && view.threads.frame.minX == 0, "the sidebar did not give its room: \(view.threads.frame)")
+        #expect(view.tucked && view.homePanel.isHidden && view.threads.frame.minX == 0, "the sidebar did not give its room: \(view.threads.frame)")
         #expect(shell.band.sidebar.title == ShellWords.showSidebar && shell.sidebarCommand.enabled)
         shell.toggleSidebar(nil)
         view.layoutSubtreeIfNeeded()
-        #expect(!view.tucked && !view.sidebar.isHidden && view.threads.frame.minX == view.sidebar.frame.maxX)
+        #expect(!view.tucked && !view.homePanel.isHidden && view.threads.frame.minX == view.homePanel.frame.maxX)
+        shell.show(.inbox)
+        shell.settle()
+        #expect(!shell.band.sidebar.isEnabled && shell.band.sidebar.why == "This place has no sidebar.")
         shell.show(.account)
         shell.settle()
         #expect(!shell.band.sidebar.isEnabled && shell.band.sidebar.why != nil, "the account's toggle is on, or mute")

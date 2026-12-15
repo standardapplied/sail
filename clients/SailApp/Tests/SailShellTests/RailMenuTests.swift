@@ -13,7 +13,7 @@ import Testing
     /// pressed again, it closes, and the avatar is let go.
     @Test func theAvatarOpensAndClosesTheUserMenu() throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
-        shell.flow.show(CompanyRailTests.uday)
+        shell.flow.show(CompanyRailTests.admin)
         defer { shell.userMenu.close() }
         Support.press(shell.rail.account)
         #expect(shell.userMenu.isOpen && shell.rail.menuOpen && shell.rail.account.held)

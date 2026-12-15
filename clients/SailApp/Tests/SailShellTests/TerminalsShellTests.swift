@@ -74,7 +74,8 @@ import Testing
         let session = try await Self.opened(shell)
         shell.settle()
         #expect(shell.currentPlace == .terminals(session) && shell.channels.terminalsChosen && shell.section == .work)
-        #expect(shell.words(of: .terminals(session)) == [TerminalsWords.terminals, LocalWords.home] && shell.band.line.parts == [TerminalsWords.terminals, LocalWords.home])
+        #expect(shell.words(of: .terminals(session)) == [TerminalsWords.terminals, LocalWords.home])
+        #expect(shell.rail.facts.chosen == .terminals && shell.channels.sidePanel === shell.channels.terminalsPanel)
         let target = JumpTarget(.terminal, LocalWords.home, context: TerminalsWords.terminals, place: .terminals(session))
         #expect(shell.jumpTargets().last == target && shell.shows(target))
         shell.show(channel)
@@ -167,18 +168,17 @@ import Testing
         let window = try #require(shell.menu().items.last?.submenu)
         let view = shell.channels
         #expect(shell.welcoming && view.signedOut && view.welcomes && !view.isHidden && !shell.welcome.isHidden && shell.currentPlace == nil)
-        #expect(view.sidebar.heading.stringValue == "Sail" && view.sidebar.compose.isHidden)
-        #expect(view.sidebar.list.entries.map(Self.said) == ["\(ChannelsSidebar.terminals): \(TerminalsWords.terminals)"])
+        #expect(view.sidePanel == nil && view.homePanel.isHidden && view.terminalsPanel.isHidden)
+        #expect(shell.rail.facts.destinations == [.terminals] && shell.rail.facts.chosen == nil && shell.rail.facts.company == nil)
         shell.welcome.openTerminals(nil)
         #expect(view.terminalsChosen && shell.welcome.isHidden && !view.terminals.isHidden && shell.currentPlace == .terminals(nil))
+        #expect(view.sidePanel === view.terminalsPanel && !view.terminalsPanel.isHidden && shell.rail.facts.chosen == .terminals)
         shell.terminals.restore()
         try #require(await Support.until(10) { shell.terminals.listing == .listed }, "the host was never listed: \(shell.terminals.listing)")
         let session = try await Self.opened(shell)
         shell.settle()
-        #expect(view.sidebar.list.entries.map(Self.said) == [
-            "\(ChannelsSidebar.terminals): \(TerminalsWords.terminals)", "\(TerminalsWords.mac)", "\(session): \(LocalWords.home), \(LocalWords.homeFolder)",
-        ])
-        #expect(shell.band.line.parts == [TerminalsWords.terminals, LocalWords.home] && shell.restorable(.terminals(session)) == .terminals(session))
+        #expect(view.terminalsPanel.list.entries.map(Self.said) == ["\(TerminalsWords.mac)", "\(session): \(LocalWords.home), \(LocalWords.homeFolder)"])
+        #expect(shell.words(of: shell.currentPlace ?? .account) == [TerminalsWords.terminals, LocalWords.home] && shell.restorable(.terminals(session)) == .terminals(session))
         #expect(shell.jumpTargets() == [JumpTarget(.terminal, LocalWords.home, context: TerminalsWords.terminals, place: .terminals(session))])
         #expect(window.items.contains { $0.representedObject as? String == session && $0.keyEquivalent == "1" }, "the Window menu lists \(window.items.map(\.title))")
         shell.userMenu.onChoose(.signIn)
@@ -190,11 +190,11 @@ import Testing
     @Test func signingOutLeavesTheTerminalsAttached() async throws {
         let (shell, _, door) = try await Self.shell()
         let session = try await Self.opened(shell)
-        #expect(shell.channels.sidebar.list.entries.first.map(Self.said) == "\(ChannelsSidebar.inbox): \(InboxWords.inbox)")
+        #expect(shell.rail.facts.destinations == Destination.allCases && shell.rail.facts.chosen == .terminals)
         shell.flow.show(nil)
         #expect(shell.channels.welcomes && !shell.welcome.isHidden && shell.terminals.panes[session] != nil && shell.terminals.model.terminals.map(\.session) == [session])
         #expect(door.attached(session), "signing out detached the terminal")
-        shell.flow.show(CompanyRailTests.uday)
+        shell.flow.show(CompanyRailTests.admin)
         #expect(shell.terminals.model.terminals.map(\.session) == [session] && door.attached(session), "another person's sign-in took the terminals")
     }
 

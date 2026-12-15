@@ -64,14 +64,14 @@ struct Step: Decodable {
     /// or "enter", "escape", "tab", "backspace", "arrowUp", "arrowDown", "arrowLeft", "arrowRight".
     var press: String?
     var modifiers: [String]?
-    /// The window band's place line says these parts, outermost first ("# app", "Launch checklist"), within `seconds` (5 by
+    /// The window is at the place these parts say, outermost first ("# app", "Launch checklist"), within `seconds` (5 by
     /// default).
     var place: [String]?
-    /// The band's control of this name (`sidebar`, `back`, `forward`, `place`) clicked with real mouse events.
+    /// The band's control of this name (`sidebar`, `back`, `forward`, `search`) clicked with real mouse events.
     var bandClick: String?
     /// Whether the band's Back and Forward are on, `[back, forward]`, within `seconds` (5 by default).
     var canGo: [Bool]?
-    /// Whether the band's place line is the jump field, within `seconds` (5 by default).
+    /// Whether the band's search line is the jump field, within `seconds` (5 by default).
     var jumpOpen: Bool?
     /// The jump field's rows start with these titles, in order, within `seconds` (5 by default).
     var jumpLists: [String]?
@@ -79,10 +79,13 @@ struct Step: Decodable {
     var jumpHas: [String]?
     /// The jump field's row of this title clicked with real mouse events.
     var jumpChoose: String?
-    /// The jump field's list shows hung under the place line and as wide, where the line stands now, within `seconds` (5 by default).
+    /// The jump field's list shows hung under the search line and as wide, where the line stands now, within `seconds` (5 by default).
     var jumpUnderLine: Bool?
-    /// The rail's item of this name clicked with real mouse events.
+    /// The rail's item (`company`, `configure`, `account`) or destination (`home`, `inbox`, `terminals`) of this name clicked with
+    /// real mouse events.
     var railClick: String?
+    /// The destination the rail chooses, within `seconds` (5 by default): "home", "inbox", "terminals", or "none".
+    var railChosen: String?
     /// The window taken off screen or brought back as a person does it: "close" (its close button's action, which hides it),
     /// "reopen" (the Dock icon's), "key" (brought forward as a sheet's tell or the Window menu brings it), "hide" (⌘H's, the app
     /// hidden) or "unhide"; or "front", the app made active and its window key, as the steps after expect.
@@ -124,8 +127,8 @@ struct Step: Decodable {
     var floodFile: Bool?
     /// Waits until the session is attached; false, until it is not.
     var attached: Bool?
-    /// The place shown as a person shows it: "account" (through the user menu), "inbox" or "terminals" (their row in the side
-    /// panel clicked).
+    /// The place shown as a person shows it: "account" (through the user menu), "home", "inbox" or "terminals" (clicked on the
+    /// rail), or, signed out, "welcome" (the welcome shown again).
     var select: String?
     /// The control plane's address, typed into the welcome's field (Change pressed first when
     /// another screen shows).
@@ -133,8 +136,8 @@ struct Step: Decodable {
     /// Typed into the welcome's ticket field (Enroll with a Ticket pressed first on Welcome back),
     /// and nothing pressed: a made-up ticket the goldens answer, never one the server minted.
     var typeTicket: String?
-    /// The rail shows these buttons, top to bottom, by item ("company", "configure", "theme", "account"), each saying what it is
-    /// on hover.
+    /// The rail shows these buttons, top to bottom, by item or destination ("company", "home", "inbox", "terminals", "configure",
+    /// "account"), each saying what it is.
     var rail: [String]?
     /// The welcome in a state as the page draws it, for its frames: "welcome", "connecting",
     /// "unreachable", "enroll", "creating", "signing-after-enrolling", "ticket-refused", "back",
@@ -269,7 +272,8 @@ struct Step: Decodable {
     var channelHeaderSays: String?
     /// The thread row of this title, or the row that reads older threads, clicked.
     var chooseThread: String?
-    /// The Channels sidebar's row of this name clicked: the section shows that channel.
+    /// Home's side panel's row of this name clicked, Home clicked on the rail first where another destination shows: the section
+    /// shows that channel.
     var chooseChannel: String?
     /// The channel of this id holds no thread from now on, as the goldens desk answers it.
     var channelEmpty: String?

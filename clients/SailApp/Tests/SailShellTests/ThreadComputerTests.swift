@@ -317,7 +317,7 @@ import Testing
     @Test func aNonOwnerHasNoPartsAndAsksNoTicket() async throws {
         let (bench, _, _) = try await Self.opened(as: ThreadPaneTests.bob)
         let screen = try #require(bench.store.threadScreen(now: ChannelsViewTests.now))
-        #expect(bench.store.thread?.computer.kind == .known(.workspace) && screen.computer == nil && bench.view.pane.actions.drawers.isEmpty && bench.view.pane.bandButtons == [bench.view.pane.actions.more])
+        #expect(bench.store.thread?.computer.kind == .known(.workspace) && screen.computer == nil && bench.view.pane.actions.drawers.isEmpty && bench.view.pane.header?.controls == [bench.view.pane.actions.more])
         #expect(!bench.view.pane.toggle(.terminal) && bench.view.pane.offers(.files) == (false, false, nil) && bench.view.pane.drawers.isEmpty)
         #expect(!Self.requests(bench).contains { $0.hasSuffix("/terminal:ticket") || $0.hasSuffix("/files:ticket") || $0.hasSuffix("/computer") || $0.contains("/terminal/") })
     }
@@ -1236,7 +1236,7 @@ import Testing
         #expect(pane.focusComposer() && pane.expands == (true, false))
         expand.performClick(nil)
         view.layoutSubtreeIfNeeded()
-        let canvas = NSRect(x: view.sidebar.frame.maxX, y: 0, width: view.bounds.width - view.sidebar.frame.maxX, height: view.bounds.height)
+        let canvas = NSRect(x: view.homePanel.frame.maxX, y: 0, width: view.bounds.width - view.homePanel.frame.maxX, height: view.bounds.height)
         #expect(pane.expanded && pane.expands == (true, true) && view.header?.isHidden == true && view.threads.isHidden && view.threadsDivider.isHidden)
         #expect(pane.frame == canvas && terminal.frame == pane.bounds.divided(atDistance: ThreadHeaderMeasure.height, from: .minYEdge).remainder && !terminal.isHidden)
         #expect(pane.conversation.isHidden && pane.composer.isHidden && pane.header?.isHidden == true && pane.drawerHeaders[.terminal]?.expanded == true && pane.dividers[.terminal]?.isHidden == true)

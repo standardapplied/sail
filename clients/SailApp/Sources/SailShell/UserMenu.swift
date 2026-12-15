@@ -3,8 +3,9 @@ import SailAPI
 import SailControls
 import SailLook
 
-/// The menu behind the Company Rail's avatar: who is signed in and the control plane they are signed in to; Account (⌘,), and
-/// apart Change Server and Sign Out; signed out, Not signed in and Sign In. The theme is the rail's own button. It is the app's
+/// The menu behind the rail's avatar: who is signed in and the control plane they are signed in to (its address, said nowhere else);
+/// Account (⌘,); Theme (Light, Dark, System, the chosen one ticked), whoever is signed in; and apart Change Server and Sign Out;
+/// signed out, Not signed in, Sign In and Theme. It is the app's
 /// picker, 260 pt wide over the button: opened by the pointer it highlights nothing, as a Mac menu does; opened by the keys or
 /// VoiceOver its first item; ↑ ↓ and Tab stop at each item. The avatar is turned over to ink. It closes on Escape, a click outside
 /// it, the button again, a choice, or the window resigning key.
@@ -20,12 +21,26 @@ package final class UserMenu: NSObject {
     }
 
     var onChoose: @MainActor (UserMenuContent.Item) -> Void = { _ in }
+    /// A theme chosen.
+    var onTheme: @MainActor (Appearance) -> Void = { _ in }
     /// Told when it closes, so the button stops being drawn open.
     var onClose: @MainActor () -> Void = {}
 
     package let picker: Picker
     package let identity: UserIdentity
     package private(set) var content = UserMenuContent.signedOut
+    /// The theme in force, ticked.
+    package private(set) var theme = Appearance.auto
+
+    /// One row of the menu: an item of the account's, or a theme.
+    package enum Entry: Equatable {
+        case item(UserMenuContent.Item), theme(Appearance)
+    }
+
+    /// The rows under the identity, in order: the account's items that stay, the themes, then those that leave the control plane.
+    package var entries: [Entry] {
+        content.items.filter { !$0.leaves }.map(Entry.item) + Appearance.allCases.map(Entry.theme) + content.items.filter(\.leaves).map(Entry.item)
+    }
 
     init(look: Look, mono: LabelFont) {
         self.look = look
@@ -46,10 +61,11 @@ package final class UserMenu: NSObject {
         picker.popover
     }
 
-    /// Opens from `button` saying `content`; `withKeys` when the keys opened it.
-    func open(from button: NSView, saying content: UserMenuContent, withKeys: Bool) {
+    /// Opens from `button` saying `content`, `theme` ticked; `withKeys` when the keys opened it.
+    func open(from button: NSView, saying content: UserMenuContent, theme: Appearance, withKeys: Bool) {
         guard !isOpen else { return }
         identity.direction = button.userInterfaceLayoutDirection
+        self.theme = theme
         say(content)
         picker.open(items, from: button, withKeys: withKeys) { [weak self] index in self?.chose(index) }
     }
@@ -70,18 +86,30 @@ package final class UserMenu: NSObject {
         identity.show(content)
     }
 
-    /// The items under the identity's divider, those that leave apart.
+    /// The rows under the identity's divider: the themes a group under their eyebrow, those that leave apart.
     private var items: [Picker.Item] {
-        let firstLeaving = content.items.firstIndex(where: \.leaves)
-        return content.items.enumerated().map { index, item in
-            Picker.Item(MenuRow.Content(item.rawValue, key: item.key.map { "⌘" + $0 }), divided: index == 0 || index == firstLeaving)
+        let entries = entries
+        let firstTheme = entries.firstIndex { if case .theme = $0 { true } else { false } }
+        let firstLeaving = entries.firstIndex { if case let .item(item) = $0 { item.leaves } else { false } }
+        return entries.enumerated().map { index, entry in
+            let divided = index == 0 || index == firstTheme || index == firstLeaving
+            switch entry {
+            case let .item(item): return Picker.Item(MenuRow.Content(item.rawValue, key: item.key.map { "⌘" + $0 }), divided: divided)
+            case let .theme(appearance):
+                return Picker.Item(MenuRow.Content(appearance.said, current: appearance == theme), head: index == firstTheme ? Self.themeHead : nil, divided: divided)
+            }
         }
     }
 
-    /// The row chosen, by its words: the rows listed may be those said before the last change,
-    /// held back under a press.
+    /// The eyebrow over the themes.
+    static let themeHead = "Theme"
+
+    /// The row chosen, by its words and its group: the rows listed may be those said before the last change, held back under a
+    /// press.
     private func chose(_ index: Int) {
-        guard let item = UserMenuContent.Item(rawValue: picker.list.items[index].row.title) else { return }
+        let row = picker.list.items[index]
+        if row.row.current != nil, let appearance = Appearance.allCases.first(where: { $0.said == row.row.title }) { return onTheme(appearance) }
+        guard let item = UserMenuContent.Item(rawValue: row.row.title) else { return }
         onChoose(item)
     }
 

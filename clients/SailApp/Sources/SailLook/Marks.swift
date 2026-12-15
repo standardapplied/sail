@@ -34,9 +34,8 @@ package extension Look {
     }
 
     /// What a fill of `area` points inside the card draws: turned over to ink, the error, or a
-    /// neutral grey (ink at any strength, or an opaque tone that is neither the card's ground, a
-    /// banner's ground, a field's nor an ink of its own). The chrome's own tones are grey here: they
-    /// belong to the chrome alone. `inControl`, a fill inside a control (a segment's track, a well),
+    /// neutral grey (ink at any strength, or an opaque tone that is neither a ground (the chrome, the
+    /// panel, the page, what floats), a banner's ground, a field's nor an ink of its own). `inControl`, a fill inside a control (a segment's track, a well),
     /// a ground's tone is grey too: there it reads as a well, not as the paper.
     func marks(fill: Tint?, area: Double, inControl: Bool = false) -> [Mark] {
         guard let fill, fill.alpha > 0 else { return [] }
@@ -44,7 +43,7 @@ package extension Look {
         if errors.contains(fill.rgb), fill.alpha >= 1 { return [.errorFill] }
         if fill == fillChosen { return [.chosenTile] }
         guard area > 0, fill != field else { return [] }
-        let grounds = [canvas, surface, surfacePop, palette.background] + BannerTone.allCases.map { BannerPaint($0, look: self).fill }
+        let grounds = [chrome, panel, canvas, surface, surfacePop, palette.background] + BannerTone.allCases.map { BannerPaint($0, look: self).fill }
         let inks = [onError, onInverse]
         if inControl, grounds.contains(fill.rgb) { return [.neutralFill(area)] }
         return grounds.contains(fill.rgb) || inks.contains(fill.rgb) ? [] : [.neutralFill(area)]

@@ -3,7 +3,7 @@ import SailAPI
 import SailControls
 import SailLook
 
-/// The place line as the jump field: a click on it or ⌘K turns it into a field that lists the places
+/// The search line as the jump field: a click on it or ⌘K turns it into a field that lists the places
 /// the app holds (``targets``) matching what is typed (``Jump/rank(_:_:age:)``), grouped by kind under
 /// their eyebrows, each row leading with its kind's icon, in the kit's ``Picker`` hung under the line
 /// and as wide, the keys left with the field. Before anything is typed it lists the places visited
@@ -19,7 +19,7 @@ import SailLook
 /// them to.
 @MainActor
 package final class JumpField: NSObject, NSTextFieldDelegate {
-    let line: PlaceLine
+    let line: SearchLine
     package let picker: Picker
     /// Every place it can list: the person's channels and inbox, the threads it holds, and this
     /// Mac's terminals.
@@ -55,7 +55,7 @@ package final class JumpField: NSObject, NSTextFieldDelegate {
         clickWatch != nil && resignWatch != nil
     }
 
-    init(line: PlaceLine, look: Look, mono: LabelFont) {
+    init(line: SearchLine, look: Look, mono: LabelFont) {
         self.line = line
         picker = Picker(look: look, mono: mono)
         super.init()

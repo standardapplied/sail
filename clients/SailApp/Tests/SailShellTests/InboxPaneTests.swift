@@ -41,13 +41,13 @@ import Testing
         return item
     }
 
-    /// The section launched as Bob, its sidebar's Inbox chosen, and its first page answered with `items` at `cursor`, `next` the
+    /// The section launched as Bob, the Inbox chosen, and its first page answered with `items` at `cursor`, `next` the
     /// token of a page after, `open` the person's count.
     @discardableResult
     static func inTheInbox(_ bench: Bench, _ items: [[String: Any]], next: String? = nil, open: Int? = nil, at cursor: Int = 5) async throws -> StreamDesk.Opened {
         let opened = try await ThreadPaneTests.launch(bench, as: bob)
         bench.view.inbox.calendar = calendar
-        bench.view.sidebar.list.choose(ChannelsSidebar.inbox)
+        bench.view.show(.inbox)
         try await bench.asked(first).answer(try Wire.answer("inbox", seq: cursor) { body in
             body["items"] = items
             body["next"] = next
@@ -91,42 +91,42 @@ import Testing
         return format.date(from: words)
     }
 
-    /// The sidebar's Inbox counts the person's open items from their read and from every inbox event, with no inbox open and
-    /// nothing read for it; at none it says no count.
-    @Test func theSidebarCountsOpenItemsWithTheInboxClosed() async throws {
+    /// The person's open items are counted from their read and from every inbox event, with no inbox open and nothing read for
+    /// it; Home's panel lists no Inbox of its own.
+    @Test func theOpenItemsAreCountedWithTheInboxClosed() async throws {
         let bench = try Bench()
         let stream = try await ThreadPaneTests.launch(bench, as: Self.bob)
-        #expect(bench.view.sidebar.inboxOpen == 0 && bench.view.sidebar.list.entries.count == 4, "the Inbox, Terminals, the Channels head and app")
+        #expect(bench.store.me?.inboxOpen == 0 && bench.view.homePanel.list.entries.count == 2, "the Channels head and app")
         stream.write(try Wire.frame("inbox-added", id: 8) { frame in
             frame["object"] = Self.item(Self.mention, "mention", "Bob, look at this.").merging(["inbox_open": 1]) { $1 }
         })
-        await bench.until { bench.view.sidebar.inboxOpen == 1 }
+        await bench.until { bench.store.me?.inboxOpen == 1 }
         stream.write(try Wire.frame("inbox-removed", id: 9) { $0["object"] = ["id": Self.mention, "inbox_open": 0] })
-        await bench.until { bench.view.sidebar.inboxOpen == 0 }
+        await bench.until { bench.store.me?.inboxOpen == 0 }
         #expect(bench.store.inbox == nil && bench.desk.asked.count == 0 && !bench.view.inboxChosen)
     }
 
-    /// The Inbox chosen shows the inbox across the channel's header and both columns, its head over skeleton rows until its first
-    /// page answers, the sidebar's Inbox chosen; a channel chosen lets it go and shows the channel again; chosen again, it is read
+    /// The Inbox chosen shows the inbox across the whole card, no side panel beside it, its head over skeleton rows until its first
+    /// page answers; a channel chosen lets it go and shows the channel again; chosen again, it is read
     /// again.
     @Test func theInboxShowsInPlaceOfTheChannelAndLeavingItLetsItGo() async throws {
         let bench = try Bench()
         try await ThreadPaneTests.launch(bench, as: Self.bob)
         let view = bench.view
-        view.sidebar.list.choose(ChannelsSidebar.inbox)
-        #expect(view.inboxChosen && view.sidebar.list.chosen == ChannelsSidebar.inbox && bench.store.inbox != nil && Self.said(bench) == ["reading"])
+        view.show(.inbox)
+        #expect(view.inboxChosen && view.destination == .inbox && bench.store.inbox != nil && Self.said(bench) == ["reading"])
         #expect(view.header?.isHidden == true && view.threads.isHidden && view.pane.isHidden && view.board.isHidden && !view.inbox.isHidden)
         #expect(!view.inbox.inbox.skeleton.isHidden)
         view.layoutSubtreeIfNeeded()
-        #expect(view.inbox.frame.minX == view.threads.frame.minX && view.inbox.frame.maxX == view.pane.frame.maxX && view.inbox.frame.minY == 0)
+        #expect(view.inbox.frame == view.bounds && view.homePanel.isHidden && view.sidePanel == nil)
         try await bench.asked(Self.first).answer(try Wire.answer("inbox", seq: 5) { body in
             body["items"] = []
             body["inbox_open"] = 0
         })
         await bench.until { Self.said(bench) == [InboxWords.empty] }
-        view.sidebar.onChoose(Wire.channel)
+        view.homePanel.onChoose(Wire.channel)
         #expect(!view.inboxChosen && bench.store.inbox == nil && view.inbox.isHidden && view.header?.isHidden == false && !view.threads.isHidden && !view.pane.isHidden)
-        #expect(view.sidebar.list.chosen == Wire.channel)
+        #expect(view.homePanel.list.chosen == Wire.channel)
         view.showInbox()
         _ = try await bench.asked(Self.first)
     }
@@ -209,7 +209,7 @@ import Testing
             body["at"] = now.addingTimeInterval(-240).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
         })
         await bench.until { bench.store.inboxWrites.isEmpty }
-        #expect(Self.said(bench).last?.hasSuffix(", pending") == false && bench.view.sidebar.inboxOpen == 1)
+        #expect(Self.said(bench).last?.hasSuffix(", pending") == false && bench.store.me?.inboxOpen == 1)
         try Self.run("Snooze until tomorrow", on: Self.mention, bench)
         let tomorrow = try await bench.asked("POST /v1/inbox/\(Self.mention):snooze")
         #expect(Self.instant(try Self.until(tomorrow)) == Self.instant("2026-11-12T09:00:00Z"), "now is 09:05 on 11 Nov, in UTC")
@@ -250,7 +250,7 @@ import Testing
             body["inbox_open"] = 1
         })
         await bench.until { Self.said(bench) == ["Inbox 1", "Which region? · # app · Question"] && bench.store.inboxWrites.isEmpty }
-        #expect(bench.view.sidebar.inboxOpen == 1)
+        #expect(bench.store.me?.inboxOpen == 1)
     }
 
     /// While a page is left, the heads say no count where the pages read may not hold every row, and Show More ends the list; nothing
@@ -314,15 +314,15 @@ import Testing
         let before = marks()
         bench.view.inbox.inbox.list.choose(Self.ask)
         #expect(!bench.view.inboxChosen && bench.store.inbox == nil && bench.store.openThread == thread && bench.view.part == .threads)
-        #expect(!bench.view.threads.isHidden && !bench.view.pane.isHidden && bench.view.header?.isHidden == false && bench.view.sidebar.list.chosen == Wire.channel)
+        #expect(!bench.view.threads.isHidden && !bench.view.pane.isHidden && bench.view.header?.isHidden == false && bench.view.homePanel.list.chosen == Wire.channel)
         _ = try await bench.asked("GET /v1/threads/\(thread)")
         for _ in 0 ..< 50 { await Task.yield() }
         #expect(marks() == before)
     }
 
     /// The keys go with what shows: held by the threads' list, they go to the inbox's as it shows, and from it to the threads' as a
-    /// row opens its thread; a hidden list gives them up, and a key reaching it while hidden chooses nothing. Held by the sidebar,
-    /// they stay there as the Inbox shows.
+    /// row opens its thread; a hidden list gives them up, and a key reaching it while hidden chooses nothing. Held by Home's panel,
+    /// which the Inbox puts away, they go to the inbox.
     @Test func theKeysGoWithWhatShows() async throws {
         let bench = try Bench()
         try await ThreadPaneTests.launch(bench, as: Self.bob)
@@ -343,23 +343,9 @@ import Testing
         await bench.until { Self.said(bench).count == 2 }
         view.inbox.inbox.list.choose(Self.ask)
         #expect(window.firstResponder === view.threads.list && !view.inboxChosen)
-        window.makeFirstResponder(view.sidebar.list)
+        window.makeFirstResponder(view.homePanel.list)
         view.showInbox()
-        #expect(window.firstResponder === view.sidebar.list, "the keys held by the sidebar stay there")
-    }
-
-    /// The Inbox chosen in the sidebar leaves the keys where the sidebar's click puts them, though the threads' list held them as
-    /// the row was chosen; and so does a channel chosen there while the inbox's list holds them.
-    @Test func aRowOfTheSidebarMovesNoKeys() async throws {
-        let bench = try Bench()
-        try await ThreadPaneTests.launch(bench, as: Self.bob)
-        let view = bench.view, window = bench.window
-        window.makeFirstResponder(view.threads.list)
-        view.sidebar.list.choose(ChannelsSidebar.inbox)
-        #expect(view.inboxChosen && window.firstResponder !== view.inbox.inbox.list)
-        window.makeFirstResponder(view.inbox.inbox.list)
-        view.sidebar.list.choose(Wire.channel)
-        #expect(!view.inboxChosen && window.firstResponder !== view.threads.list)
+        #expect(window.firstResponder === view.inbox.inbox.list, "the keys held by Home's panel, which the Inbox puts away, go to the inbox")
     }
 
     /// Shown while the window is off screen, the inbox is not read: the store holds it only while it shows, and the window back

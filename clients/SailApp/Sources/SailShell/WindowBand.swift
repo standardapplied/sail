@@ -1,19 +1,18 @@
 import AppKit
+import SailAPI
 import SailControls
 import SailLook
 
 /// The band across the window's top, in the title bar's row beside the window buttons: the title
 /// bar accessory's view, from where AppKit starts it after the buttons to the window's far edge (right
 /// to left, from the window's left edge to the buttons), or, in full screen, where the title bar
-/// hides, the window's top row. It draws no ground: the window's chrome shows through it.
-///
-/// At its leading end, ``gap`` after the window buttons, the sidebar toggle; over the section's
-/// content (past its left panel), Back and Forward, then the place line in the content's middle
-/// (``PlaceLine``), which a click or ⌘K turns into the jump field; at its trailing end, ``gap`` in
-/// from the window's edge, the section's own controls (``trailing``: an open thread's Files,
-/// Terminal and ⋯; Terminals' New terminal), small and a cluster's gap apart. Narrow, the place line gives way first, down to
-/// its least, then moves along so it never meets the toggle nor the controls at its end; right to
-/// left all of it mirrors. There is no Help: the app has no help to open.
+/// hides, the window's top row. It draws no ground: the window's chrome shows through it, with no
+/// line under it. It holds what is global alone (DESIGN-SYSTEM.md section 4): at its leading end,
+/// ``gap`` after the window buttons, the sidebar toggle; in the window's middle the search line
+/// (``SearchLine``), which a click or ⌘K turns into the jump field, centred on the window's width,
+/// Back and Forward just before it. Narrow, the line gives way, then moves along so it never meets
+/// the toggle; right to left all of it mirrors. Nothing contextual stands in it and it does not say
+/// the place: the main surface's header does. There is no Help: the app has no help to open.
 ///
 /// Its empty part takes no mouse event (it hit-tests to nil), so in the title bar the title bar's
 /// own view gets it: a drag there moves the window and a double-click does what System Settings
@@ -23,13 +22,13 @@ package final class WindowBand: NSView {
     /// The room its first control keeps from the window buttons, and from the window's edge where
     /// no buttons show; and from its far end.
     package static let gap = Look.Space.m
-    /// Back to Forward, and Forward to the place line; the place line to the section's controls, and one of them to the next.
-    static let navGap = Look.Space.xs, lineGap = Look.Space.s, controlsGap = Look.Space.xs
+    /// Back to Forward, and Forward to the search line.
+    static let navGap = Look.Space.xs, lineGap = Look.Space.s
 
     package let sidebar: SailButton
     package let back: SailButton
     package let forward: SailButton
-    package let line: PlaceLine
+    package let line: SearchLine
 
     package var look: Look {
         didSet {
@@ -45,35 +44,12 @@ package final class WindowBand: NSView {
         didSet { if leading != oldValue { needsLayout = true } }
     }
 
-    /// The section's own controls at the band's trailing end, in order: an open thread's (``ThreadActions``), Terminals' New
-    /// terminal; none elsewhere. The
-    /// band holds them while they are set, and lays the ones that show.
-    package var trailing: [SailButton] = [] {
-        didSet {
-            guard trailing.map(ObjectIdentifier.init) != oldValue.map(ObjectIdentifier.init) else { return }
-            for button in oldValue where !trailing.contains(where: { $0 === button }) && button.superview === self {
-                button.removeFromSuperview()
-            }
-            for button in trailing where button.superview !== self {
-                button.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-                addSubview(button)
-            }
-            needsLayout = true
-        }
-    }
-
-    /// Where the section's content stands across the window, in window x, past its left panel: the
-    /// place line is centred over it. Nil, over the band.
-    package var over: () -> ClosedRange<Double>? = { nil } {
-        didSet { needsLayout = true }
-    }
-
     package init(look: Look, mono: LabelFont) {
         self.look = look
         sidebar = SailButton(icon: .sidebar, label: ShellWords.hideSidebar, kind: .quiet, size: .small, look: look, target: nil, action: nil)
         back = SailButton(icon: .back, label: ShellWords.back, kind: .quiet, size: .small, look: look, target: nil, action: nil)
         forward = SailButton(icon: .right, label: ShellWords.forward, kind: .quiet, size: .small, look: look, target: nil, action: nil)
-        line = PlaceLine(look: look, mono: mono)
+        line = SearchLine(look: look, mono: mono)
         super.init(frame: NSRect(x: 0, y: 0, width: 600, height: ShellApp.titleRow))
         for view in [sidebar, back, forward, line] as [NSView] {
             addSubview(view)
@@ -96,7 +72,7 @@ package final class WindowBand: NSView {
     override package var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
         didSet {
             guard userInterfaceLayoutDirection != oldValue else { return }
-            for view in [sidebar, back, forward, line] as [NSView] + trailing {
+            for view in [sidebar, back, forward, line] as [NSView] {
                 view.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             }
             needsLayout = true
@@ -122,18 +98,22 @@ package final class WindowBand: NSView {
         return hit === self ? nil : hit
     }
 
-    /// Where each control stands, measured from the band's leading edge (``Laid``), then mirrored
+    /// The window's middle, measured from the band's leading edge: half the window's width past where the band starts in it (right
+    /// to left, from its right edge); the band's own middle while it is in no window.
+    package var windowMiddle: Double {
+        let width = Double(bounds.width)
+        guard let window else { return width / 2 }
+        let start = Double(convert(NSPoint.zero, to: nil).x), half = Double(window.frame.width) / 2
+        return userInterfaceLayoutDirection == .rightToLeft ? start + width - half : half - start
+    }
+
+    /// Where each control stands, measured from the band's leading edge (``laid(width:leading:middle:button:)``), then mirrored
     /// right to left.
     override package func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let width = Double(bounds.width), rightToLeft = userInterfaceLayoutDirection == .rightToLeft
-        let start = window == nil ? 0 : Double(convert(NSPoint.zero, to: nil).x)
-        let span = over().map { span in
-            rightToLeft ? (start + width - span.upperBound) ... (start + width - span.lowerBound) : (span.lowerBound - start) ... (span.upperBound - start)
-        }
-        let shown = trailing.filter { !$0.isHidden }
-        let side = Look.Size.controlSmall, laid = Self.laid(width: width, leading: leading, over: span, button: side, trailing: shown.count)
+        let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
+        let side = Look.Size.controlSmall, laid = Self.laid(width: Double(bounds.width), leading: leading, middle: windowMiddle, button: side)
         let middle = Double(bounds.height) / 2
         func place(_ view: NSView, at x: Double, width: Double, height: Double) {
             let box = NSRect(x: rightToLeft ? Double(bounds.width) - x - width : x, y: middle - height / 2, width: width, height: height)
@@ -142,58 +122,47 @@ package final class WindowBand: NSView {
         place(sidebar, at: laid.sidebar, width: side, height: side)
         place(back, at: laid.back, width: side, height: side)
         place(forward, at: laid.forward, width: side, height: side)
-        place(line, at: laid.line.lowerBound, width: laid.line.upperBound - laid.line.lowerBound, height: PlaceLine.height)
-        for (button, x) in zip(shown, laid.trailing) {
-            place(button, at: x, width: side, height: side)
-        }
+        place(line, at: laid.line.lowerBound, width: laid.line.upperBound - laid.line.lowerBound, height: SearchLine.height)
     }
 
-    /// Where its controls stand in a band `width` wide, from its leading edge: the toggle `leading`
-    /// in; the `trailing` section's controls ending ``gap`` from the band's end, ``controlsGap``
-    /// apart; the place line as wide as reads well (`Look.readableWidth`) but a page's margins inside
-    /// the content `over` (the band, without one), centred over it, Back and Forward just before it;
-    /// narrower, the line gives way to its least, then the three move along so Back stands ``gap``
-    /// after the toggle, and the line ends no nearer than ``gap`` to the band's end, or ``lineGap``
-    /// to the first of the section's controls.
-    package static func laid(
-        width: Double, leading: Double, over: ClosedRange<Double>?, button: Double, trailing: Int = 0
-    ) -> (sidebar: Double, back: Double, forward: Double, line: ClosedRange<Double>, trailing: [Double]) {
-        let span = over ?? 0 ... width, nav = 2 * button + navGap + lineGap
-        let controls = Double(trailing) * button + Double(max(trailing - 1, 0)) * controlsGap
-        let firstControl = width - gap - controls
-        let first = leading + button + gap, last = trailing > 0 ? firstControl - lineGap : width - gap
-        let room = max(0, last - first - nav)
-        let wanted = min(Look.readableWidth, max(PlaceLine.least, span.upperBound - span.lowerBound - 2 * Look.Space.x3l))
-        let lineWidth = min(wanted, max(room, 0))
-        let middle = (span.lowerBound + span.upperBound) / 2
-        var lineStart = middle - lineWidth / 2
-        lineStart = min(max(lineStart, first + nav), last - lineWidth)
+    /// Where its controls stand in a band `width` wide, from its leading edge: the toggle `leading` in; the search line as wide as
+    /// reads well (`Look.readableWidth`), centred on `middle` (the window's), Back and Forward just before it; narrower, the line
+    /// gives way, then the three move along so Back stands ``gap`` after the toggle, and the line ends no nearer than ``gap`` to the
+    /// band's end.
+    package static func laid(width: Double, leading: Double, middle: Double, button: Double) -> (sidebar: Double, back: Double, forward: Double, line: ClosedRange<Double>) {
+        let nav = 2 * button + navGap + lineGap
+        let first = leading + button + gap, last = width - gap
+        let lineWidth = min(Look.readableWidth, max(0, last - first - nav))
+        let lineStart = min(max(middle - lineWidth / 2, first + nav), last - lineWidth)
         let backAt = lineStart - nav
-        let ends = (0 ..< trailing).map { firstControl + Double($0) * (button + controlsGap) }
-        return (leading, backAt, backAt + button + navGap, lineStart ... lineStart + lineWidth, ends)
+        return (leading, backAt, backAt + button + navGap, lineStart ... lineStart + lineWidth)
     }
 }
 
-/// The band's middle: where the window is, in a quiet tile on the hover fill at a control's corner,
-/// a lens before it and the ⌘K keycap at its end; the place's parts in the tertiary ink with a
-/// chevron between, the last, what is shown, in the medium weight and full ink, cut at its end where
-/// the tile is short. A click on it (or ⌘K, the menu's) asks for the jump field (``onPress``):
-/// while ``editing`` the same tile holds a field in the words' place, its placeholder saying what it
-/// finds, and no keycap. It never moves the window, standing in the title bar.
+/// The band's middle: a quiet tile on the hover fill at a control's corner, a lens before its words and the ⌘K keycap at its end,
+/// its words "Search" and the company's name in the tertiary ink, as a field's placeholder, cut at their end where the tile is
+/// short. A click on it (or ⌘K, the menu's) asks for the jump field (``onPress``): while ``editing`` the same tile holds a field in
+/// the words' place, the same words its placeholder, and no keycap. It never moves the window, standing in the title bar.
 @MainActor
-package final class PlaceLine: NSView {
+package final class SearchLine: NSView {
     /// Its height, a small control's; its least width.
     package static let height = Look.Size.controlSmall, least = 160.0
     /// Its lens's side, and the room each side of the lens and of the keycap.
     static let lens = ButtonSize.mark, inset = Look.Space.s
 
-    /// The place's parts, outermost first: "# app", "Fix the flaky upload test".
-    package var parts: [String] = [] {
+    /// The company it searches, by its name.
+    package var company = Company.unnamed.name {
         didSet {
-            guard parts != oldValue else { return }
-            setAccessibilityValue(parts.joined(separator: " \(ShellWords.between) "))
+            guard company != oldValue else { return }
+            paintField()
+            setAccessibilityValue(words)
             needsDisplay = true
         }
+    }
+
+    /// Its words: "Search Harbor Works".
+    package var words: String {
+        ShellWords.search(company)
     }
 
     package var look: Look {
@@ -207,7 +176,7 @@ package final class PlaceLine: NSView {
     /// The field's words and placeholder in the look's inks.
     private func paintField() {
         field.textColor = NSColor(look.text)
-        field.placeholderAttributedString = Draw.text(ShellWords.jumpPlaceholder, .interface(.label), look.textTertiary)
+        field.placeholderAttributedString = Draw.text(words, .interface(.label), look.textTertiary)
     }
 
     package let key: Keycap
@@ -254,7 +223,8 @@ package final class PlaceLine: NSView {
         tooltip?.hint("⌘K", mono: mono)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel(ShellWords.placeLine)
+        setAccessibilityLabel(ShellWords.searchLine)
+        setAccessibilityValue(words)
         setAccessibilityHelp(ShellWords.jump)
     }
 
@@ -295,15 +265,9 @@ package final class PlaceLine: NSView {
         field.frame = reading(NSRect(x: start, y: ((Double(bounds.height) - tall) / 2).rounded(), width: max(0, Double(bounds.width) - start - Self.inset), height: tall))
     }
 
-    /// The words it draws: the parts, a chevron between, the last strong.
+    /// The words it draws: its own, in the tertiary ink, cut at their end.
     package var said: NSAttributedString {
-        let quiet = NSFont.interface(.label), strong = NSFont.interface(.label.weighted(.medium))
-        let words = NSMutableAttributedString()
-        for (index, part) in parts.enumerated() {
-            let last = index == parts.count - 1
-            words.append(Draw.text(part, last ? strong : quiet, last ? look.text : look.textTertiary))
-            if !last { words.append(Draw.text(" \(ShellWords.between) ", quiet, look.textTertiary)) }
-        }
+        let words = NSMutableAttributedString(attributedString: Draw.text(self.words, .interface(.label), look.textTertiary))
         let lines = NSMutableParagraphStyle()
         lines.lineBreakMode = .byTruncatingTail
         lines.baseWritingDirection = .natural

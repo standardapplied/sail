@@ -18,9 +18,6 @@ extension GalleryEntry {
         func place(_ label: String, _ row: ChannelRow, _ pose: Pose = Pose()) -> Specimen {
             listed(label, SidebarRowCell.item(id: "row", row, look: look, mono: mono), style: .sidebar, width: sidebar, look: look, mono: mono, pose: pose)
         }
-        func inbox(_ label: String, open: Int, _ pose: Pose = Pose()) -> Specimen {
-            listed(label, SidebarRowCell.place(id: "row", ChannelRow(name: InboxWords.inbox, unread: open > 0), icon: InboxWords.icon, count: open, counted: InboxWords.open, look: look, mono: mono), style: .sidebar, width: sidebar, look: look, mono: mono, pose: pose)
-        }
         return [
             place("rest, read", read),
             place("hover", read, Pose(hovered: true)),
@@ -37,13 +34,8 @@ extension GalleryEntry {
             place("being created", ChannelRow(name: "design", pending: true)),
             place("being created, hover", ChannelRow(name: "design", pending: true), Pose(hovered: true)),
             place("being created, narrow", ChannelRow(name: "billing-and-invoicing-platform-reliability", pending: true), Pose(width: sidebarLeast)),
-            inbox("Inbox, 3 open", open: 3),
-            inbox("Inbox, none open", open: 0),
-            inbox("Inbox, 3 open, chosen", open: 3, Pose(chosen: true)),
-            inbox("Inbox, 128 open, narrow, hover", open: 128, Pose(width: sidebarLeast, hovered: true)),
             place("right to left", unread, Pose(rightToLeft: true)),
             place("right to left, paused, hover", longPaused, Pose(hovered: true, rightToLeft: true)),
-            inbox("right to left, Inbox, 3 open", open: 3, Pose(rightToLeft: true)),
         ]
     }
 }

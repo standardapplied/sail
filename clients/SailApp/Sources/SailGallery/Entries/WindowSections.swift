@@ -6,20 +6,24 @@ import SailLook
 import SailSession
 import SailShell
 
-/// The places the window entry shows, each from the place's own parts, laid as ``ChannelsView`` lays them: a channel, its side
-/// panel, header, threads and thread; the Inbox in place of the channel; Terminals, this Mac's listed in the side panel and the
-/// chosen one under its header line; no channel yet, one empty state across the canvas.
+/// The places the window entry shows, each from the place's own parts, laid as ``ChannelsView`` lays them: Home, its side panel,
+/// a channel's header, threads and thread; the Inbox across the card; Terminals, this Mac's listed in its side panel and the chosen
+/// one under its header line; no channel yet, one empty state across the canvas.
 @MainActor
 extension GalleryEntry {
-    /// Channels with `app` chosen and Fix the flaky upload test open: the sidebar, the channel's
-    /// header over its threads, and the thread's header over its conversation and composer.
+    /// Home with `app` chosen and Fix the flaky upload test open: its side panel, the channel's header over its threads, and the
+    /// thread's header, its controls at its end, over its conversation and composer.
     static func channelsSection(look: Look, mono: LabelFont) -> Section {
-        let sidebar = channelsSidebar(look: look, mono: mono)
+        let sidebar = homePanel(look: look, mono: mono)
         let header = ChannelHeader(name: "app", members: everyone, connection: .live, parts: ChannelPart.allCases, chosen: .threads, look: look, mono: mono)
         let threads = SailList(rowStyle: .list, look: look, mono: mono)
         threads.entries = channelThreads.map { .item(TwoLineRowCell.item(id: $0.id, $0.row, look: look)) }
         let thread = ThreadHeader(ThreadHeaderFacts(title: upload, parts: ThreadPart.offered(owner: true)), status: Status(state(.init(turn: true, agent: true)), stage: .inProgress), look: look, mono: mono)
         thread.said = [ThreadState.working.said, BoardWords.staged(.inProgress, claimant: "Ada"), ChannelWords.agent("Claude", for: "Ada")].compactMap(\.self).joined(separator: " · ")
+        let actions = ThreadActions(look: look, mono: mono)
+        actions.drawers = [.files, .terminal]
+        actions.task = ThreadTask(said: nil, offers: [.claim])
+        thread.controls = actions.buttons
         let rows = channelTalk.map { MessageRow($0, look: look, mono: mono) }
         let composer = ComposerView(ink: ChatInk(look: look, mono: mono))
         composer.show(Composer(verb: .send, stop: .stop), placeholder: ThreadWords.reply, answering: false, line: nil)
@@ -32,37 +36,29 @@ extension GalleryEntry {
                 (threads, NSRect(x: columns.sidebar, y: top, width: columns.threads - Look.hairline, height: threads.rect(ofRow: channelThreads.count - 1).maxY)),
             ] + conversation(thread, rows, composer, in: NSRect(x: x, y: top, width: columns.rest, height: height - top))
         }
-        return Section(view: laid, panel: { sidebar.chosenWidth }) {
+        return Section(view: laid) {
             sidebar.list.choose("app")
             threads.choose("upload")
         }
     }
 
-    /// The Inbox in the channel's place beside the sidebar, its Inbox row chosen.
+    /// The Inbox across the card, with no side panel.
     static func inboxSection(look: Look, mono: LabelFont, titles: TitleFont) -> Section {
-        let sidebar = channelsSidebar(look: look, mono: mono)
         let inbox = InboxView(look: look, mono: mono, titleFont: titles)
         inbox.show(.items(Array(inboxItems.prefix(5)), more: false, failed: nil))
-        let laid = Laid(look: look, parts: [sidebar, inbox]) { size in
-            let columns = ChannelsView.columns(Double(size.width), sidebar: sidebar.chosenWidth)
-            return [(sidebar, NSRect(x: 0, y: 0, width: columns.sidebar, height: Double(size.height))), (inbox, NSRect(x: columns.sidebar, y: 0, width: columns.threads + columns.rest, height: Double(size.height)))]
-        }
-        return Section(view: laid, panel: { sidebar.chosenWidth }) {
-            sidebar.list.choose(ChannelsSidebar.inbox)
-            inbox.layoutSubtreeIfNeeded()
-        }
+        let laid = Laid(look: look, parts: [inbox]) { size in [(inbox, NSRect(origin: .zero, size: size))] }
+        return Section(view: laid) { inbox.layoutSubtreeIfNeeded() }
     }
 
-    /// Terminals: this Mac's three listed in the side panel under its name, zsh chosen, filling the canvas on the terminal's
-    /// ground under its header line.
+    /// Terminals: this Mac's three listed in its side panel under its name, New terminal at its title's end, zsh chosen, filling the
+    /// canvas on the terminal's ground under its header line.
     static func terminalsSection(look: Look, mono: LabelFont) -> Section {
-        let sidebar = ChannelsSidebar(look: look, mono: mono, defaults: .standard)
-        sidebar.company = company.name
+        let sidebar = TerminalsPanel(look: look, mono: mono, defaults: .standard)
         let rows = [
             LocalTerminals.Row(session: "mac-1", title: "zsh", detail: "~/Projects/sail"), LocalTerminals.Row(session: "mac-2", title: "Home", detail: "Your home folder"),
             LocalTerminals.Row(session: "mac-3", title: "npm run dev", detail: "~/Projects/web · Ended 11:02 · exit 1"),
         ]
-        sidebar.show(.terminals("Ada’s MacBook Pro", rows), inbox: 2, chosen: "mac-1")
+        sidebar.show(mac: "Ada’s MacBook Pro", rows, chosen: "mac-1")
         let header = TerminalsHeader()
         header.look = look
         header.words = (rows[0].title, rows[0].detail)
@@ -74,35 +70,33 @@ extension GalleryEntry {
                 (canvas, NSRect(x: side, y: top, width: rest, height: max(Double(size.height) - top, 0))),
             ]
         }
-        return Section(view: laid, panel: { sidebar.chosenWidth })
+        return Section(view: laid)
     }
 
-    /// No channel yet: the side panel's Channels head with nothing under it, and one empty state across the canvas offering to
-    /// create one.
+    /// No channel yet: Home's Channels head with nothing under it, and one empty state across the canvas offering to create one.
     static func noChannelsSection(look: Look, mono: LabelFont, titles: TitleFont) -> Section {
-        let sidebar = ChannelsSidebar(look: look, mono: mono, defaults: .standard)
-        sidebar.company = company.name
-        sidebar.show(.channels([]), inbox: 0, chosen: nil)
+        let sidebar = HomePanel(look: look, mono: mono, defaults: .standard)
+        sidebar.company = company
         let create = SailButton(ChannelWords.createAChannel, kind: .primary, look: look, target: nil, action: nil)
         let state = EmptyState(icon: .channel, title: ChannelWords.noChannels, body: ChannelWords.noChannelsBody, actions: [create], look: look, titleFont: titles)
         let laid = Laid(look: look, parts: [sidebar, state]) { size in
             let side = sidebar.chosenWidth
             return [(sidebar, NSRect(x: 0, y: 0, width: side, height: Double(size.height)))]
         }
-        return Section(view: laid, panel: { sidebar.chosenWidth }) {
+        return Section(view: laid) {
             let side = sidebar.chosenWidth
             ChannelsView.centre(state, in: NSRect(x: side, y: 0, width: max(Double(laid.bounds.width) - side, 0), height: Double(laid.bounds.height)))
         }
     }
 
-    /// The side panel: the company's name, the Inbox with 2 open, Terminals, and the person's channels.
-    static func channelsSidebar(look: Look, mono: LabelFont) -> ChannelsSidebar {
-        let sidebar = ChannelsSidebar(look: look, mono: mono, defaults: .standard)
-        sidebar.company = company.name
+    /// Home's side panel: the company's name, New thread, and the person's channels.
+    static func homePanel(look: Look, mono: LabelFont) -> HomePanel {
+        let sidebar = HomePanel(look: look, mono: mono, defaults: .standard)
+        sidebar.company = company
         let channels = [("app", "app", true, false), ("web", "web", true, false), ("design", "design", false, false), ("tasks", "tasks", false, true)].map { id, name, unread, paused in
             SidebarEntry.channel(SidebarChannel(id: id, name: name, unread: unread, agentsPaused: paused))
         }
-        sidebar.show(.channels(channels), inbox: 2, chosen: nil)
+        sidebar.show(channels, chosen: nil)
         return sidebar
     }
 

@@ -276,7 +276,7 @@ import Testing
     @Test(arguments: ["light", "dark"], [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
     func aRowsActionsAreBackedInTheRowsOwnColour(_ name: String, _ direction: NSUserInterfaceLayoutDirection) throws {
         let look = name == "dark" ? Look.dark : .light
-        for (groundName, ground) in [("the surface", look.surface), ("the panel", look.chrome)] {
+        for (groundName, ground) in [("the surface", look.surface), ("the panel", look.panel), ("the chrome", look.chrome)] {
             let (_, backdrop, list, row, cell) = try Self.overflowing(direction, look: look, on: ground)
             func gap() -> NSRect {
                 list.layoutSubtreeIfNeeded()

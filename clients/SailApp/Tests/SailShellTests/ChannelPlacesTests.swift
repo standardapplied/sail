@@ -190,7 +190,7 @@ import Testing
         shell.settle()
         shell.show(Self.place(nil, part: .environment))
         shell.settle()
-        #expect(shell.channels.part == .environment && shell.band.line.parts == ["# app", ChannelPart.environment.said])
+        #expect(shell.channels.part == .environment && shell.words(of: shell.currentPlace ?? .account) == ["# app", ChannelPart.environment.said])
         shell.goBack(shell.band.back)
         shell.settle()
         #expect(shell.currentPlace == Self.place(Self.plan) && shell.channels.part == .threads)

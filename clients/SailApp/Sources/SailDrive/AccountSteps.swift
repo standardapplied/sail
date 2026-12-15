@@ -58,19 +58,19 @@ extension Driver {
         return nil
     }
 
-    /// `place` shown as a person shows it: "account" through the user menu, "inbox" and "terminals" by a click on their row in the
-    /// side panel.
+    /// `place` shown as a person shows it: "account" through the user menu, a destination ("home", "inbox", "terminals") by a click
+    /// on it on the rail; signed out, "welcome" shows the welcome again, as the user menu's Sign in does.
     private func show(_ place: String) async -> (Bool, String) {
         let channels = shell.channels
-        switch place {
-        case "account": return await accountByTheMenu()
-        case "inbox", "terminals":
-            let row = place == "inbox" ? ChannelsSidebar.inbox : ChannelsSidebar.terminals
-            guard await clickRow(row, in: channels.sidebar.list) else { return (false, "the side panel's \(place) row could not be clicked") }
-            let shown = await waitUntil(5) { !channels.isHidden && (place == "inbox" ? channels.inboxChosen : channels.terminalsChosen) }
-            return (shown, "the window shows \(placeSaid)")
-        default: return (false, "no place \(place) to show")
+        if place == "account" { return await accountByTheMenu() }
+        if place == "welcome" {
+            channels.showWelcome()
+            return (channels.welcomes && !shell.welcome.isHidden, "the window shows \(placeSaid)")
         }
+        guard let destination = Destination(rawValue: place), let button = shell.rail.button(destination) else { return (false, "no place \(place) on the rail") }
+        guard await click(button) else { return (false, "the rail's \(place) could not be clicked") }
+        let shown = await waitUntil(5) { !channels.isHidden && channels.destination == destination && button.chosen }
+        return (shown, "the window shows \(placeSaid)")
     }
 
     /// Where the window is, as the place line says it, or the welcome.
@@ -78,15 +78,15 @@ extension Driver {
         shell.currentPlace.map { shell.words(of: $0).joined(separator: " / ") } ?? "the welcome"
     }
 
-    /// The rail's buttons shown, top to bottom, by the item each is, `shown` wanted, each saying what it is on hover: the company's
-    /// tile its name.
+    /// The rail's buttons shown, top to bottom, by the item or destination each is, `shown` wanted, each saying what it is: the
+    /// company's tile its name on hover, a destination its name under its icon, Configure and the account on hover.
     private func railReads(_ shown: [String]) -> (Bool, String) {
-        let buttons = Rail.Item.allCases.map { (item: $0, button: shell.rail.button($0)) }.filter { !$0.button.isHiddenOrHasHiddenAncestor }
-        let order = buttons.sorted { $0.button.convert($0.button.bounds, to: nil).maxY > $1.button.convert($1.button.bounds, to: nil).maxY }
-        let items = order.map(\.item.rawValue), tips = order.map { $0.button.tip ?? "" }
-        let said: [Rail.Item: String] = [.configure: "Configure", .theme: "Theme", .account: "Account"]
-        let named = order.allSatisfy { $0.button.tip == ($0.item == .company ? shell.rail.company?.name : said[$0.item]) }
-        return (items == shown && named, "the rail shows \(items.joined(separator: ", ")), saying \(tips.joined(separator: ", ")) on hover")
+        let rail = shell.rail
+        let items = Rail.Item.allCases.map { (name: $0.rawValue, button: rail.button($0) as NSView, says: $0 == .company ? rail.facts.company?.name : $0.title, said: rail.button($0).tip) }
+        let destinations = rail.destinations.map { (name: $0.destination.rawValue, button: $0 as NSView, says: Optional($0.destination.title), said: Optional($0.said)) }
+        let order = (items + destinations).filter { !$0.button.isHiddenOrHasHiddenAncestor }.sorted { $0.button.convert($0.button.bounds, to: nil).maxY > $1.button.convert($1.button.bounds, to: nil).maxY }
+        let names = order.map(\.name), named = order.allSatisfy { $0.said?.hasPrefix($0.says ?? "\u{0}") == true }
+        return (names == shown && named, "the rail shows \(names.joined(separator: ", ")), saying \(order.map { $0.said ?? "" }.joined(separator: ", "))")
     }
 
     /// The welcome in one of its states, as the page's frames draw it (sail.example.com, Mara), for
@@ -288,8 +288,8 @@ extension Driver {
     /// and its centre against the band's, within 1 pt; the band beside the buttons fitted
     /// (``ShellApp/bandFit(buttons:start:width:rightToLeft:)``: to the window's far edge, right to
     /// left to the buttons) and its controls centred in it where ``WindowBand/laid`` puts them for
-    /// its width and the content beside the rail, the place line over that content; the rail's top
-    /// and the content's `bandHeight` down; and no view of the shell, nor a control of the band, over
+    /// its width, the search line centred on the window; the rail's top and the card's `bandHeight`
+    /// down; and no view of the shell, nor a control of the band, over
     /// a window button.
     func bandGeometry() -> (Bool, String) {
         let window = shell.window
@@ -320,8 +320,8 @@ extension Driver {
     }
 
     /// The band fitted beside the window buttons (in full screen across the window), and its
-    /// controls centred on the row's `middle` where ``WindowBand/laid`` puts them, the place line
-    /// over the section's content; what missed, `said` told where each stands.
+    /// controls centred on the row's `middle` where ``WindowBand/laid`` puts them, the search line
+    /// centred on the window; what missed, `said` told where each stands.
     private func bandControls(_ band: WindowBand, middle: Double, full: Bool, said: inout [String]) -> [String] {
         band.layoutSubtreeIfNeeded()
         let window = shell.window, placed = band.convert(band.bounds, to: nil), width = Double(window.frame.width)
@@ -336,21 +336,20 @@ extension Driver {
                 misses.append(String(format: "the band ends at %.1f with %.1f pt before its first control, not %.1f and %.1f", placed.maxX, band.leading, fit.end, fit.leading))
             }
         }
-        let start = Double(placed.minX), span = shell.contentSpan()
-        let over = rightToLeft ? (start + Double(placed.width) - span.upperBound) ... (start + Double(placed.width) - span.lowerBound) : (span.lowerBound - start) ... (span.upperBound - start)
-        let laid = WindowBand.laid(width: Double(placed.width), leading: band.leading, over: over, button: Look.Size.controlSmall, trailing: band.trailing.filter { !$0.isHidden }.count)
+        let laid = WindowBand.laid(width: Double(placed.width), leading: band.leading, middle: band.windowMiddle, button: Look.Size.controlSmall)
         func leadingX(_ view: NSView) -> NSRect {
             let box = (view as? SailButton).map { $0.alignmentRect(forFrame: $0.frame) } ?? view.frame
             return band.convert(box, to: nil)
         }
-        for (view, wanted, named) in [(band.sidebar, laid.sidebar, "the sidebar toggle"), (band.back, laid.back, "Back"), (band.forward, laid.forward, "Forward"), (band.line, laid.line.lowerBound, "the place line")] as [(NSView, Double, String)] {
+        for (view, wanted, named) in [(band.sidebar, laid.sidebar, "the sidebar toggle"), (band.back, laid.back, "Back"), (band.forward, laid.forward, "Forward"), (band.line, laid.line.lowerBound, "the search line")] as [(NSView, Double, String)] {
             let frame = leadingX(view), found = rightToLeft ? Double(placed.maxX - frame.maxX) : Double(frame.minX - placed.minX)
             if abs(found - wanted) >= 0.5 || abs(Double(frame.midY) - middle) >= 1 {
                 misses.append(String(format: "%@ stands %.1f pt in, centred %+.1f, not %.1f", named, found, Double(frame.midY) - middle, wanted))
             }
         }
         let line = leadingX(band.line)
-        said.append(String(format: "the place line x %.1f–%.1f over the content %.1f–%.1f", line.minX, line.maxX, span.lowerBound, span.upperBound))
+        said.append(String(format: "the search line x %.1f–%.1f, centred %+.1f on the window", line.minX, line.maxX, Double(line.midX) - width / 2))
+        if laid.line.upperBound - laid.line.lowerBound >= Look.readableWidth, abs(Double(line.midX) - width / 2) >= 0.5 { misses.append("the search line is not centred on the window") }
         return misses
     }
 

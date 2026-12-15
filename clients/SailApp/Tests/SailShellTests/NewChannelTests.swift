@@ -30,8 +30,8 @@ import Testing
         let bench = try ChannelsViewTests.Bench()
         let stream = try await bench.launch()
         try await bench.answerChannel()
-        #expect(bench.view.sidebar.newChannel.isEnabled)
-        Support.press(bench.view.sidebar.newChannel)
+        #expect(bench.view.homePanel.newChannel.isEnabled)
+        Support.press(bench.view.homePanel.newChannel)
         let asking = try #require(bench.view.newChannel)
         #expect(bench.window.attachedSheet === asking.sheet.window)
         return (bench, asking, stream)
@@ -63,8 +63,8 @@ import Testing
         Support.press(asking.sheet.confirm)
         let create = try await bench.asked("POST /v1/channels")
         let id = try #require(asking.sent?.clientID)
-        let pending = try #require(bench.view.sidebar.rows.first { $0.id == id.rawValue })
-        #expect(pending.row == ChannelRow(name: "design", pending: true) && bench.view.sidebar.rows.map(\.row.name) == ["app", "design"])
+        let pending = try #require(bench.view.homePanel.rows.first { $0.id == id.rawValue })
+        #expect(pending.row == ChannelRow(name: "design", pending: true) && bench.view.homePanel.rows.map(\.row.name) == ["app", "design"])
         #expect(asking.facts.stage == .creating && !(asking.sheet.field?.isEnabled ?? true) && !asking.sheet.cancel.isEnabled && asking.sheet.confirm.busyWord == "Creating")
         #expect(try Self.key(#selector(NSResponder.cancelOperation(_:)), in: asking))
         #expect(bench.window.attachedSheet === asking.sheet.window, "Esc ended the sheet while its create was under way")
@@ -73,7 +73,7 @@ import Testing
         #expect(bench.store.outcome(of: id) == nil, "the made create is let go with its sheet")
         _ = try await bench.asked("GET /v1/channels/\(Self.made)/threads?limit=50")
         #expect(bench.window.attachedSheet == nil && bench.view.newChannel == nil && bench.view.chosen == Self.made)
-        #expect(bench.view.sidebar.rows.map(\.id) == [Wire.channel, Self.made] && bench.view.sidebar.list.chosen == Self.made)
+        #expect(bench.view.homePanel.rows.map(\.id) == [Wire.channel, Self.made] && bench.view.homePanel.list.chosen == Self.made)
     }
 
     /// The create answered while the section is hidden (another section shown) chooses nothing there, where a question about the
@@ -104,14 +104,14 @@ import Testing
         let reopened = try #require(await bench.desk.opened.next())
         reopened.write(Wire.hello(), try Wire.frame("channel-added", id: 5) { $0["object"] = Self.design }, Wire.live(cursor: 5))
         await bench.until { bench.view.chosen == Self.made && bench.store.me?.channels.count == 2 && bench.store.connection == .live }
-        #expect(bench.view.sidebar.list.chosen == Self.made)
+        #expect(bench.view.homePanel.list.chosen == Self.made)
     }
 
     /// A channel the person chooses themself after making one keeps the selection: the one made, held again, does not take it.
     @Test func aChannelChosenAfterOneIsMadeKeepsTheSelection() async throws {
         let (bench, asking, stream) = try await Self.streaming()
         let me = try await Self.madeDuringARead(bench, asking, stream)
-        bench.view.sidebar.onChoose(Wire.channel)
+        bench.view.homePanel.onChoose(Wire.channel)
         me.answer(try Wire.answer("me", seq: 3) { $0["channels"] = [ChannelsViewTests.app] })
         let answering = Self.answerReads(bench)
         defer { answering.cancel() }
@@ -133,7 +133,7 @@ import Testing
         let reopened = try #require(await bench.desk.opened.next())
         reopened.write(Wire.hello(), try Wire.frame("channel-added", id: 10) { $0["object"] = Self.design }, Wire.live(cursor: 10))
         await bench.until { bench.store.me?.channels.count == 2 && bench.store.connection == .live }
-        #expect(bench.view.inboxChosen && bench.view.sidebar.list.chosen == ChannelsSidebar.inbox)
+        #expect(bench.view.inboxChosen && bench.view.destination == .inbox)
     }
 
     static let design: [String: Any] = ["id": made, "name": "design", "agents_paused": false, "unread": false]
@@ -200,7 +200,7 @@ import Testing
         await bench.until { asking.facts.stage != .creating }
         #expect(bench.window.attachedSheet === asking.sheet.window && asking.name == "design")
         #expect(asking.sheet.field?.error == "Channel name 'design' is already taken." && asking.sheet.confirm.isEnabled && asking.sheet.cancel.isEnabled)
-        #expect(bench.view.sidebar.rows.map(\.row.name) == ["app"])
+        #expect(bench.view.homePanel.rows.map(\.row.name) == ["app"])
         Support.press(asking.sheet.confirm)
         let again = try await bench.asked("POST /v1/channels")
         #expect(again.request.body == first.request.body)
@@ -228,7 +228,7 @@ import Testing
         await bench.until { asking.facts.stage != .creating }
         let field = try #require(asking.sheet.field)
         #expect(asking.facts.stage == .unconfirmed && !field.isEnabled && field.error == "Not known whether it was made." && field.remedy == "Create asks again.")
-        #expect(asking.sheet.confirm.isEnabled && asking.sheet.cancel.isEnabled && bench.view.sidebar.rows.map(\.row) == [ChannelRow(name: "app", unread: true), ChannelRow(name: "design", pending: true, unconfirmed: true)])
+        #expect(asking.sheet.confirm.isEnabled && asking.sheet.cancel.isEnabled && bench.view.homePanel.rows.map(\.row) == [ChannelRow(name: "app", unread: true), ChannelRow(name: "design", pending: true, unconfirmed: true)])
         Support.press(asking.sheet.confirm)
         let again = try await bench.asked("POST /v1/channels")
         #expect(again.request.body == first.request.body)
@@ -237,10 +237,10 @@ import Testing
         Support.press(asking.sheet.cancel)
         #expect(bench.window.attachedSheet == nil && bench.view.newChannel == nil && bench.store.pending.map(\.unattended) == [true])
         let third = try await bench.asked("POST /v1/channels")
-        #expect(third.request.body == first.request.body && bench.view.sidebar.rows.map(\.row.name) == ["app", "design"])
+        #expect(third.request.body == first.request.body && bench.view.homePanel.rows.map(\.row.name) == ["app", "design"])
         third.answer(try Wire.answer("channel-created", seq: 7) { $0["id"] = Self.made; $0["name"] = "design" })
         await bench.until { bench.store.pending.isEmpty }
-        #expect(bench.view.sidebar.rows.map(\.id) == [Wire.channel, Self.made] && bench.view.chosen == Wire.channel)
+        #expect(bench.view.homePanel.rows.map(\.id) == [Wire.channel, Self.made] && bench.view.chosen == Wire.channel)
     }
 
     @Test func cancelLetsGoOfACreateTheServerRefused() async throws {
@@ -261,13 +261,13 @@ import Testing
         Support.press(asking.sheet.confirm)
         _ = try await bench.asked("POST /v1/channels")
         bench.store.stop()
-        #expect(!bench.view.sidebar.newChannel.isEnabled && asking.facts.stage == .typing && !asking.sheet.confirm.isEnabled && asking.sheet.cancel.isEnabled)
+        #expect(!bench.view.homePanel.newChannel.isEnabled && asking.facts.stage == .typing && !asking.sheet.confirm.isEnabled && asking.sheet.cancel.isEnabled)
         #expect(asking.sheet.field?.help == "Signed out" && asking.sheet.field?.isEnabled == false)
         Support.press(asking.sheet.confirm)
-        Support.press(bench.view.sidebar.newChannel)
-        #expect(bench.desk.asked.count == 0 && bench.view.sidebar.rows.map(\.row.name) == ["app"])
+        Support.press(bench.view.homePanel.newChannel)
+        #expect(bench.desk.asked.count == 0 && bench.view.homePanel.rows.map(\.row.name) == ["app"])
         Support.press(asking.sheet.cancel)
-        Support.press(bench.view.sidebar.newChannel)
+        Support.press(bench.view.homePanel.newChannel)
         #expect(bench.view.newChannel == nil && bench.window.attachedSheet == nil)
     }
 }

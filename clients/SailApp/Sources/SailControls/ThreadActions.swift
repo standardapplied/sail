@@ -2,13 +2,13 @@ import AppKit
 import SailAPI
 import SailLook
 
-/// The open thread's controls, the window band's trailing group while a thread is open (DESIGN-SYSTEM.md section 4.1), quiet small
+/// The open thread's controls, at the trailing end of its header row (``ThreadHeader``, DESIGN-SYSTEM.md section 4), quiet small
 /// icon buttons: its owner's Files and Terminal, each opening or closing its drawer (``onOpen``), drawn held and said to VoiceOver as
 /// on while its drawer shows (``shown``), both off with why while Sail does not ask the server (``off``) but one that shows, which
 /// closes, on whatever the thread's computer; and, for a thread read, ⋯, whose menu, hung from its trailing corner as it stands at
-/// the window's end, is what the person may do with the thread's task (``TaskOffer``) and then, its owner, with its computer
+/// the header's end, is what the person may do with the thread's task (``TaskOffer``) and then, its owner, with its computer
 /// (``ComputerItem``), a group of its own; ⋯ is off while that is nothing, and in flight, a spinner in place of its dots and no menu,
-/// while a write of the task is under way. The band lays them (``buttons``).
+/// while a write of the task is under way. The header lays them (``buttons``).
 @MainActor
 public final class ThreadActions: NSObject {
     public let files: SailButton
@@ -82,7 +82,7 @@ public final class ThreadActions: NSObject {
         [(.files, files), (.terminal, terminal)]
     }
 
-    /// The buttons the band shows, in order: Files and Terminal where the person is offered them, then ⋯ for a thread read.
+    /// The buttons the header shows, in order: Files and Terminal where the person is offered them, then ⋯ for a thread read.
     public var buttons: [SailButton] {
         openers.filter { drawers.contains($0.part) }.map(\.button) + (task == nil ? [] : [more])
     }
@@ -123,7 +123,7 @@ public final class ThreadActions: NSObject {
         onOpen(part)
     }
 
-    /// ⋯ pressed: its menu hung from its trailing corner, as a button at the window's end hangs one, so it never runs past it.
+    /// ⋯ pressed: its menu hung from its trailing corner, as a button at a row's end hangs one, so it never runs past the window.
     @objc private func openMore(_ sender: SailButton) {
         guard let menu = sender.menu else { return }
         MenuOpener.open(menu, fromTrailingCornerOf: sender)

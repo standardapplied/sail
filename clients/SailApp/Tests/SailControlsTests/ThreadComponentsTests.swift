@@ -44,7 +44,7 @@ import Testing
         let member = try Self.header(ThreadHeaderFacts(title: "Fix the flaky upload test"))
         #expect(member.lock == nil)
         let composing = ThreadHeader(ThreadHeaderFacts(title: "New thread"), look: .light, mono: try ControlsTests.mono())
-        #expect(composing.words.stringValue == "New thread" && composing.glyph.isHidden)
+        #expect(composing.name.stringValue == "New thread" && composing.words.isHidden && composing.glyph.isHidden)
         header.said = "Needs you"
         #expect(header.words.stringValue == "Needs you")
     }
@@ -59,7 +59,7 @@ import Testing
         #expect(near(glyph.frame.minX, ThreadHeaderMeasure.leading) && near(glyph.frame.width, StatusGlyph.side) && near(glyph.frame.midY, ThreadHeaderMeasure.height / 2))
         let off = try Self.header()
         #expect(off.glyph.isHidden && off.glyph.tip == nil && off.glyph.accessibilityValue() == nil)
-        #expect(near(off.words.frame.minX, working.words.frame.minX) && near(working.words.frame.minX, ThreadHeaderMeasure.leading + ThreadHeaderMeasure.glyph + ThreadHeaderMeasure.glyphGap))
+        #expect(near(off.name.frame.minX, working.name.frame.minX) && near(working.name.frame.minX, ThreadHeaderMeasure.leading + ThreadHeaderMeasure.glyph + ThreadHeaderMeasure.glyphGap))
         working.status = Status(.waiting(on: "Grace"), stage: .inReview)
         #expect(glyph.status?.glyph == .waiting && glyph.tip == "Waits on Grace" && glyph.accessibilityValue() as? String == "Waits on Grace")
         working.status = Status(.quiet, stage: .inReview)

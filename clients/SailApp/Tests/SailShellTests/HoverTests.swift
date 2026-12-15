@@ -13,13 +13,13 @@ import Testing
 /// held where it has a press of its own.
 /// The pointer is put over each through its ``Hover``, as the window server's events reach it.
 @MainActor @Suite(.serialized, .timeLimit(.minutes(1))) struct HoverTests {
-    /// The rail's Configure and Theme take a quiet button's fills: the hover fill under the pointer, the pressed fill from a click's
+    /// The rail's Configure takes a quiet button's fills: the hover fill under the pointer, the pressed fill from a click's
     /// press, none again once the pointer leaves.
     @Test(arguments: [Look.light, .dark])
     func theRailsButtonsTakeAQuietButtonsFills(_ look: Look) throws {
         let rail = Rail(look: look)
-        rail.company = Company.of(AccountFlowTests.plane)
-        for button in [rail.configure, rail.theme] {
+        rail.show(Rail.Facts(company: .unnamed, destinations: Destination.allCases, chosen: nil))
+        for button in [rail.configure] {
             #expect(button.paint.fill == nil, "\(button.tip ?? "")")
             Hover.put(over: button, true)
             #expect(button.paint.fill == look.fillHover, "\(button.tip ?? ""): under the pointer it stands on \(String(describing: button.paint.fill))")

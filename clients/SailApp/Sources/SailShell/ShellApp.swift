@@ -9,12 +9,12 @@ import SailSession
 import SailTerminal
 import SailTerminalView
 
-/// "Sail": one window, 1180 by 800 and no smaller than ``least`` (DESIGN-SYSTEM.md section 4): one band across the window's top on
-/// the chrome (``WindowBand``), the window buttons' home and its drag surface, a hairline at its foot; under it the Company Rail
-/// (``Rail``) at the leading side, and beside it the place shown: the side panel and the canvas (``ChannelsView``: a channel, the
-/// Inbox, or Terminals), or the Account. Signed out, the side panel offers this Mac's terminals alone, which need no sign-in, and
-/// the canvas shows the welcome while Terminals is not chosen. The panes meet edge to edge at single
-/// hairlines; no sheet is drawn round them. The band's row is the title bar–toolbar area of a full-size-content window with an
+/// "Sail": one window, 1180 by 800 and no smaller than ``least`` (DESIGN-SYSTEM.md section 4): one band across the window's top
+/// (``WindowBand``), the window buttons' home and its drag surface, and under it the rail (``Rail``) at the leading side, one chrome
+/// ground with no line; beside the rail and under the band one card (``ShellCard``) holding the place shown: the destination the
+/// rail chose, its side panel and its main surface (``ChannelsView``: Home's channels, the Inbox, or Terminals), or the Account.
+/// Signed out, the rail offers this Mac's terminals alone, which need no sign-in, and the card shows the welcome while Terminals is
+/// not chosen. The band's row is the title bar–toolbar area of a full-size-content window with an
 /// empty toolbar in the compact unified style, so AppKit gives it its height and centres the window buttons in it; the band itself
 /// is a title bar accessory (`.left`) after the buttons, whose empty part is inside the title bar's own view: a drag there moves the
 /// window and a double-click does what System Settings says, as AppKit does it. In full screen, where macOS hides the title bar
@@ -64,9 +64,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     package private(set) var section = Section.work
 
     private let root = NSView()
-    private let content = NSView()
-    /// The band's foot: a hairline across the window under it.
-    private let bandFoot = NSView()
+    private let card: ShellCard
+    /// The company signed in to, and its naming.
+    package let companies: CompanyNaming
     private var appearanceWatch: NSKeyValueObservation?
     private lazy var editorWatch = HolderWatch { [weak self] in self?.paintFieldEditor() }
     private var contrastWatch: (any NSObjectProtocol)?
@@ -100,8 +100,6 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     package let jumpField: JumpField
     private var bandInTheWindow: [NSLayoutConstraint] = []
     private var bandWatch: (any NSObjectProtocol)?
-    /// The side panel's frame watched: the place line stands over what it leaves.
-    private var panelWatch: (any NSObjectProtocol)?
     /// The window buttons watched while hidden after full screen; empty otherwise.
     private var buttonsWatch: [NSKeyValueObservation] = []
     /// Whether the band waits for the window buttons to come back after full screen.
@@ -206,6 +204,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         jumpField = JumpField(line: band.line, look: look, mono: labels)
         self.labels = labels
         news = ToastStack(look: look)
+        card = ShellCard(look: look)
+        companies = CompanyNaming(look: look, titleFont: title, mono: labels)
         self.defaults = defaults
         super.init()
         compose()
@@ -450,7 +450,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// The release staged, and the copy the app runs from, said over whichever place shows.
     private func sayNews(atOnce: Bool) {
-        news.userInterfaceLayoutDirection = content.userInterfaceLayoutDirection
+        news.userInterfaceLayoutDirection = card.userInterfaceLayoutDirection
         news.show(UpdateNews.items(updateReady, translocated: translocated), atOnce: atOnce)
     }
 
@@ -584,9 +584,17 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         show(.work)
     }
 
+    /// A destination chosen on the rail, shown in the card, the jump field shut first.
+    package func show(_ destination: Destination) {
+        jumpField.shut()
+        showWork()
+        channels.show(destination)
+    }
+
     /// What the place shows changed, or the terminals: the Window menu lists the terminals again, the window lands once the
     /// person's channels are read, and the history and the band follow once settled.
     private func placeChanged() {
+        showTheCompany()
         listTerminals()
         landWhenRead()
         settleSoon()
@@ -784,10 +792,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    /// The band says where the window is, offers Back and Forward where they lead somewhere, and the
-    /// sidebar toggle as ⌘\ would act.
+    /// The band offers Back and Forward where they lead somewhere, and the sidebar toggle as ⌘\ would act.
     private func showTheBand() {
-        band.line.parts = currentPlace.map(words(of:)) ?? []
         band.back.isEnabled = !asking && history.can(-1, restorable)
         band.forward.isEnabled = !asking && history.can(1, restorable)
         band.back.says(menuKey: Self.backKey, mono: labels)
@@ -798,8 +804,6 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         band.sidebar.title = title
         band.sidebar.why = sidebar.reason
         band.sidebar.tip = sidebar.reason ?? title
-        band.trailing = section == .work ? channels.bandButtons : []
-        band.needsLayout = true
     }
 
     /// Go ▸ Jump to Place (⌘K) and a click on the place line: the line turned into the jump field,
@@ -863,33 +867,35 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Back's and Forward's keys as their tooltips say them.
     static let backKey = "⌘[", forwardKey = "⌘]"
 
-    /// Where the place's content stands across the window, in window x, past the side panel while it stands beside it: what the
-    /// place line is centred over.
-    package func contentSpan() -> ClosedRange<Double> {
-        let card = content.convert(content.bounds, to: nil)
-        let panel: NSView? = section == .work && !channels.tucked ? channels.sidebar : nil
-        guard let panel, !panel.isHiddenOrHasHiddenAncestor, panel.frame.width > 0 else { return Double(card.minX) ... Double(card.maxX) }
-        let side = panel.convert(panel.bounds, to: nil)
-        return side.minX <= card.minX + 1 ? Double(side.maxX) ... Double(card.maxX) : Double(card.minX) ... Double(side.minX)
-    }
-
     /// Opens the user menu over the rail's avatar, or closes it when it is open. Opened by
     /// anything but the pointer (the keys, VoiceOver), the keys go back to the avatar when it closes.
     @objc public func toggleUserMenu(_: Any?) {
         if userMenu.isOpen { return userMenu.close() }
         rail.menuOpen = true
-        userMenu.open(from: rail.account, saying: flow.menuContent, withKeys: !rail.pressedByPointer)
+        userMenu.open(from: rail.account, saying: flow.menuContent, theme: Appearance.stored(in: defaults), withKeys: !rail.pressedByPointer)
     }
 
-    /// Who is signed in changed, or what the control plane said of them: the user menu while it is open, and the rail's company
-    /// and avatar.
+    /// Who is signed in changed, or what the control plane said of them: the user menu while it is open, and the rail and the
+    /// company.
     private func updateMenu() {
         let content = flow.menuContent
         userMenu.update(content)
         rail.avatar = content.disc
-        let company = flow.standing.map { Company.of($0.controlPlane) }
-        rail.company = company
-        channels.sidebar.company = company?.name
+        showTheCompany()
+    }
+
+    /// The company where it is said: the rail's tile, Home's title and the search line, and Name this company offered to an admin
+    /// of a company the server names none of; the rail's destinations, the chosen one and the Inbox's count.
+    private func showTheCompany() {
+        let company = companies.company, signedIn = flow.standing != nil && !welcoming
+        let admin = (flow.standing.flatMap { try? $0.whoami.get() })?.capabilities.contains(.known(.admin)) == true
+        channels.homePanel.company = company
+        channels.homePanel.namesCompany = admin && !company.named
+        band.line.company = company.name
+        rail.show(Rail.Facts(
+            company: signedIn ? company : nil, destinations: Destination.offered(signedIn: signedIn),
+            chosen: section == .work && !channels.welcomes ? channels.destination : nil, counts: [.inbox: channels.store?.me?.inboxOpen ?? 0]
+        ))
     }
 
     /// The rail's Configure: a menu of the foundations that work today: the chosen channel's Environment, off while no channel is
@@ -909,32 +915,10 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         show(.channel(chosen, part: .environment, thread: nil))
     }
 
-    /// The rail's Theme: Light, Dark and System, the one chosen ticked.
-    private func theme(from button: NSView) {
-        hang(themeMenu(), from: button)
-    }
-
-    /// The Theme menu, the chosen one ticked: what a test reads.
-    package func themeMenu() -> NSMenu {
-        let chosen = Appearance.stored(in: defaults)
-        let items = Appearance.allCases.map { appearance in
-            let item = SystemMenu.item(appearance.said, action: #selector(chooseTheme(_:)), target: self)
-            item.representedObject = appearance.rawValue
-            item.state = appearance == chosen ? .on : .off
-            return item
-        }
-        return SystemMenu.menu("", items)
-    }
-
     /// `menu` hung under `button`'s leading corner, in its direction, as a pop-up hangs.
     private func hang(_ menu: NSMenu, from button: NSView) {
         menu.userInterfaceLayoutDirection = button.userInterfaceLayoutDirection
         menu.popUp(positioning: nil, at: MenuOpener.corner(under: button), in: button)
-    }
-
-    @objc private func chooseTheme(_ sender: NSMenuItem) {
-        guard let appearance = (sender.representedObject as? String).flatMap(Appearance.init(rawValue:)) else { return }
-        choose(appearance)
     }
 
     /// Where the keys rest in what shows: the chosen terminal in Terminals, the welcome's field.
@@ -1071,6 +1055,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             store.start()
         }
         channels.store = sessions
+        companies.store = sessions
     }
 
     /// A check found no one, or could not say who: the wait at launch ends, and the welcome shows. A session it found ended takes
@@ -1139,6 +1124,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         welcome.look = look
         channels.look = look
         news.look = look
+        card.look = look
+        companies.look = look
         band.look = look
         jumpField.look = look
         paintChrome()
@@ -1212,8 +1199,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// bar–toolbar area's height in a window (AppKit sets that one, and centres the buttons in it),
     /// and the band's in full screen.
     package static let titleRow = NSWindow.titleRow
-    /// The chrome over the rail and the content: the title row less its last line, the band's foot.
-    package static let bandHeight = titleRow - Look.hairline
+    /// The chrome over the rail and the card: the band, a little taller than AppKit's title row.
+    package static let bandHeight = ShellMeasure.band
     /// The least frame the window takes: the rail and the content's least (``ChannelsView/least``), the threads and the thread
     /// side by side. AppKit keeps the compact toolbar's row out of `minSize` and adds it above, so `minSize` is this less that row,
     /// and the drive and the tests read this alone.
@@ -1329,10 +1316,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         editor.paintSelection(look)
     }
 
-    /// The band and the rail are one chrome surface, the band's foot a hairline across the window.
+    /// The band and the rail are one chrome surface, with no line.
     private func paintChrome() {
         root.layer?.backgroundColor = NSColor(look.chrome).cgColor
-        bandFoot.layer?.backgroundColor = NSColor(look.separator).cgColor
     }
 
     /// Runs the app, `configure` given it before it launches; a bundle missing its fonts or host
@@ -1368,7 +1354,6 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         editorWatch.watch(window)
         root.wantsLayer = true
-        bandFoot.wantsLayer = true
         apply(look)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -1378,20 +1363,16 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.toolbarStyle = .unifiedCompact
         window.titlebarSeparatorStyle = .none
         titleBarRow.layoutAttribute = .left
-        for view in [rail, content, bandFoot] as [NSView] {
+        for view in [rail, card] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
         channels.welcome = welcome
         for side in [account, channels] as [NSView] {
-            side.frame = content.bounds
-            side.autoresizingMask = [.width, .height]
             side.isHidden = true
-            content.addSubview(side)
+            card.hold(side)
         }
-        news.frame = content.bounds
-        news.autoresizingMask = [.width, .height]
-        content.addSubview(news)
+        card.hold(news)
         news.onAction = { [weak self] id in if id == UpdateNews.toast { self?.restart() } }
         news.onClose = { [weak self] id in self?.unsay(id) }
         news.onLeft = { [weak self] id in if id == UpdateNews.copyToast { self?.unsay(id) } }
@@ -1403,10 +1384,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSLayoutConstraint.activate([
             rail.leadingAnchor.constraint(equalTo: root.leadingAnchor), underTheRow, rail.topAnchor.constraint(greaterThanOrEqualTo: root.topAnchor, constant: Self.bandHeight),
             rail.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            content.leadingAnchor.constraint(equalTo: rail.trailingAnchor), content.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            content.topAnchor.constraint(equalTo: rail.topAnchor), content.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            bandFoot.leadingAnchor.constraint(equalTo: root.leadingAnchor), bandFoot.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            bandFoot.topAnchor.constraint(equalTo: rail.topAnchor), bandFoot.heightAnchor.constraint(equalToConstant: Look.hairline),
+            card.leadingAnchor.constraint(equalTo: rail.trailingAnchor), card.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            card.topAnchor.constraint(equalTo: rail.topAnchor), card.bottomAnchor.constraint(equalTo: root.bottomAnchor),
         ])
         band.postsFrameChangedNotifications = true
         bandWatch = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: band, queue: nil) { [weak self] _ in
@@ -1415,9 +1394,22 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         placeTheBand()
         rail.onCompany = { [weak self] in self?.showWork() }
         rail.onConfigure = { [weak self] button in self?.configure(from: button) }
-        rail.onTheme = { [weak self] button in self?.theme(from: button) }
+        rail.onDestination = { [weak self] destination in self?.show(destination) }
         rail.onAccount = { [weak self] _ in self?.toggleUserMenu(nil) }
         userMenu.onChoose = { [weak self] item in self?.chose(item) }
+        userMenu.onTheme = { [weak self] appearance in
+            self?.userMenu.close()
+            self?.choose(appearance)
+        }
+        channels.homePanel.onNameCompany = { [weak self] in
+            guard let self else { return }
+            companies.ask(on: window)
+        }
+        companies.send = { [weak self] endpoint throws(SailError) in
+            guard let client = self?.client() else { throw .signIn(.signedOut) }
+            return try await client.send(endpoint)
+        }
+        companies.onChange = { [weak self] in self?.showTheCompany() }
         userMenu.onClose = { [weak self] in self?.rail.menuOpen = false }
         flow.onStanding = { [weak self] signedIn, byAPerson in self?.standing(signedIn, byAPerson: byAPerson) }
         flow.onChecked = { [weak self] answer, endedOn in self?.checked(answer, endedOn: endedOn) }
@@ -1434,7 +1426,6 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         band.back.action = #selector(goBack(_:))
         band.forward.target = self
         band.forward.action = #selector(goForward(_:))
-        band.over = { [weak self] in self?.contentSpan() }
         band.sidebar.says(menuKey: Self.sidebarKey, mono: labels)
         band.line.onPress = { [weak self] in self?.jump(nil) }
         jumpField.targets = { [weak self] in self?.jumpTargets() ?? [] }
@@ -1443,10 +1434,6 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         jumpField.resting = { [weak self] in self?.restingResponder }
         jumpField.onGo = { [weak self] target in self?.jump(to: target) }
         jumpField.shows = { [weak self] target in self?.shows(target) == true }
-        channels.sidebar.postsFrameChangedNotifications = true
-        panelWatch = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: channels.sidebar, queue: nil) { [weak self] _ in
-            MainActor.assumeIsolated { self?.band.needsLayout = true }
-        }
         userMenu.popover.fallback = { [weak self] in self?.restingResponder }
         account.beforeSignOut = { [weak self] signOut in
             guard let self else { return signOut() }
@@ -1659,6 +1646,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var sidebarCommand: (hides: Bool, enabled: Bool, reason: String?) {
         guard window.attachedSheet == nil else { return (false, false, "A sheet is open.") }
         guard section == .work else { return (false, false, "The account has no sidebar.") }
+        guard channels.sidePanel != nil else { return (false, false, "This place has no sidebar.") }
         return (!channels.tucked, true, nil)
     }
 }
@@ -1710,7 +1698,7 @@ extension ShellApp: NSMenuItemValidation {
             return shown(window) && free
         case #selector(showInbox(_:)):
             item.state = section == .work && channels.inboxChosen ? .on : .off
-            return signedIn && shown(window) && channels.sidebar.inboxOpen != nil && free
+            return signedIn && shown(window) && channels.store?.me != nil && free
         case #selector(showTerminals(_:)):
             item.state = section == .work && channels.terminalsChosen ? .on : .off
             return shown(window) && free

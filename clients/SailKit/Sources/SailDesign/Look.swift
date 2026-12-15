@@ -31,8 +31,8 @@ public struct Tint: Hashable, Sendable {
 }
 
 /// The Sail look's tokens, light and dark (`sail-plan/DESIGN-SYSTEM.md`, section 3): monochrome ink
-/// on neutral grounds. The chrome (the band, the rail, the side panel) is the panel's grey, the page
-/// is the main ground, and what floats is raised. Text is ink in three strengths; lines, wells and
+/// on neutral grounds. The chrome (the band and the rail) is the ground the card sits on; in the card the
+/// side panel is the panel's grey, the page is the main ground, and what floats is raised. Text is ink in three strengths; lines, wells and
 /// the row states are the same ink at a strength. The one colour that means something is the
 /// danger red: wrong, overdue or destroys. The primary action, a toast and a tooltip are turned over
 /// to ink (`inverse`); a link has its own blue ink, and the keyboard's focus ring its own, and
@@ -42,8 +42,10 @@ public struct Look: Equatable, Sendable {
     public let isDark: Bool
     /// The terminal's colours, its selection and idle cursor its own inks over its obsidian.
     public private(set) var palette: Palette
-    /// The design's `panel`: the window's band, the rail and the side panel.
+    /// The design's `chrome`: the window's band and the rail, one ground with no line, the card's ground.
     public let chrome: RGB
+    /// The design's `panel`: the side panel.
+    public let panel: RGB
     /// The design's `main`: the page and the drawers beside it.
     public let surface: RGB
     /// The design's `raised`: what floats, a popover, a menu, a sheet, the jump field's list.
@@ -99,7 +101,7 @@ public struct Look: Equatable, Sendable {
     public private(set) var increasedContrast = false
 
     public static let light = Look(
-        isDark: false, palette: .light, chrome: RGB(0xF6F6F6), surface: RGB(0xFFFFFF), surfacePop: RGB(0xFFFFFF), field: Tint(0xFFFFFF),
+        isDark: false, palette: .light, chrome: RGB(0xECECEC), panel: RGB(0xF6F6F6), surface: RGB(0xFFFFFF), surfacePop: RGB(0xFFFFFF), field: Tint(0xFFFFFF),
         text: Tint(0x191919), textSecondary: Tint(0x565656), textTertiary: Tint(0x6C6C6C),
         separator: Tint(0x191919, alpha: 0.09), separatorStrong: Tint(0x191919, alpha: 0.15), separatorDashed: Tint(0x191919, alpha: 0.30),
         fillPressed: Tint(0x191919, alpha: 0.13), fillChosen: Tint(0x191919, alpha: 0.075), fillHover: Tint(0x191919, alpha: 0.045),
@@ -110,7 +112,7 @@ public struct Look: Equatable, Sendable {
     ).withTerminalInk()
 
     public static let dark = Look(
-        isDark: true, palette: .dark, chrome: RGB(0x191919), surface: RGB(0x1E1E1E), surfacePop: RGB(0x262626), field: Tint(0xFFFFFF, alpha: 0.03),
+        isDark: true, palette: .dark, chrome: RGB(0x121212), panel: RGB(0x191919), surface: RGB(0x1E1E1E), surfacePop: RGB(0x262626), field: Tint(0xFFFFFF, alpha: 0.03),
         text: Tint(0xF5F7FF), textSecondary: Tint(0xF5F7FF, alpha: 0.72), textTertiary: Tint(0xF5F7FF, alpha: 0.55),
         separator: Tint(0xFFFFFF, alpha: 0.08), separatorStrong: Tint(0xFFFFFF, alpha: 0.14), separatorDashed: Tint(0xFFFFFF, alpha: 0.32),
         fillPressed: Tint(0xFFFFFF, alpha: 0.14), fillChosen: Tint(0xFFFFFF, alpha: 0.09), fillHover: Tint(0xFFFFFF, alpha: 0.05),
@@ -123,11 +125,6 @@ public struct Look: Equatable, Sendable {
     /// The page's ground: the design's `main`, the same as `surface`.
     public var canvas: RGB {
         surface
-    }
-
-    /// The chrome one step off, under the tab strip's count: `well-2` laid over the panel.
-    public var chromeWash: RGB {
-        chrome.blended(toward: fillWellStrong.rgb, by: fillWellStrong.alpha)
     }
 
     /// Between rows of data: the line itself, as the design has one.
@@ -180,8 +177,8 @@ public struct Look: Equatable, Sendable {
         InkMark(fill: nil, ink: textSecondary, edge: separatorStrong)
     }
 
-    /// The sheet's edge on the chrome, down the rail's side and along the band's foot: the line in
-    /// both looks. Nil would draw none, and lay nothing over the sheet.
+    /// The card's edge on the chrome, along its top and down its leading side: the line in both looks.
+    /// Nil would draw none.
     public var cardEdge: Tint? {
         separator
     }
@@ -254,8 +251,11 @@ public struct Look: Equatable, Sendable {
         /// Send in the chat box), a field, a segment and its thumb, a row's tile, a chip, a letter
         /// tile, a tooltip, a tab and the pane it joins.
         public static let control = 7.0
-        /// What floats over a page: a popover, a picker, a menu, the jump field's list, a toast.
+        /// What floats over a page: a popover, a picker, a menu, the jump field's list, a toast; and the top-leading corner of the
+        /// card the window's work sits in on the chrome.
         public static let panel = 10.0
+        /// The company's tile at the top of the rail, as the shell's ruling draws it (DESIGN-SYSTEM.md section 4).
+        public static let tile = 8.0
         /// A box in a page: a card, a banner, a code block, a list's frame, a detail box, an empty
         /// state's tile, an agent's message, a chat card, an ask's card and a card on a board.
         public static let box = 12.0

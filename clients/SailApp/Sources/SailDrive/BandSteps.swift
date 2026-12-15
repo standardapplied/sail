@@ -5,21 +5,26 @@ import SailShell
 import SailTerminalView
 
 extension Driver {
-    /// The window band's steps: what its place line says, its controls clicked as a person clicks
-    /// them, whether Back and Forward are on, the jump field open and what it lists, the section's
-    /// left panel shown or not, and what holds the keys.
+    /// The window band's and the rail's steps: where the window is, the destination the rail chooses, the band's controls clicked
+    /// as a person clicks them, whether Back and Forward are on, the jump field open and what it lists, the side panel shown or
+    /// not, and what holds the keys.
     func performBand(_ step: Step) async -> (Bool, String)? {
         let band = shell.band
         if let parts = step.place {
-            let says = await waitUntil(step.seconds ?? 5) { band.line.parts == parts }
-            return (says, "the place line says \(band.line.parts); \(parts) wanted")
+            let says = await waitUntil(step.seconds ?? 5) { self.placeParts == parts }
+            return (says, "the window is at \(placeParts); \(parts) wanted")
+        }
+        if let name = step.railChosen {
+            let chosen = { self.shell.rail.destinations.filter(\.chosen).map(\.destination.rawValue) }
+            let says = await waitUntil(step.seconds ?? 5) { chosen() == (name == "none" ? [] : [name]) }
+            return (says, "the rail chooses \(chosen()); \(name) wanted")
         }
         if let name = step.bandClick {
-            let controls: [String: NSView] = ["sidebar": band.sidebar, "back": band.back, "forward": band.forward, "place": band.line]
+            let controls: [String: NSView] = ["sidebar": band.sidebar, "back": band.back, "forward": band.forward, "search": band.line]
             guard let control = controls[name] else { return (false, "the band has no \(name)") }
             band.layoutSubtreeIfNeeded()
             let clicked = await click(control)
-            return (clicked, "clicked the band's \(name); the place line says \(band.line.parts)")
+            return (clicked, "clicked the band's \(name); the window is at \(placeParts)")
         }
         if let wanted = step.canGo, wanted.count == 2 {
             let says = await waitUntil(step.seconds ?? 5) { [band.back.isEnabled, band.forward.isEnabled] == wanted }
@@ -45,7 +50,7 @@ extension Driver {
                 return (false, "the jump field lists no \(title): \(shell.jumpField.picker.list.items.map(\.row.title))")
             }
             let clicked = await click(found)
-            return (clicked, "clicked \(title) in the jump field; the place line says \(band.line.parts)")
+            return (clicked, "clicked \(title) in the jump field; the window is at \(placeParts)")
         }
         if step.jumpUnderLine == true {
             let under = { () -> Bool in
@@ -58,8 +63,8 @@ extension Driver {
             return (says, "the list stands at \(shell.jumpField.picker.popover.frame), the line at \(band.line.window.map { $0.convertToScreen(band.line.convert(band.line.bounds, to: nil)) } ?? .zero)")
         }
         if let name = step.railClick {
-            guard let item = Rail.Item(rawValue: name) else { return (false, "no rail item \(name)") }
-            let clicked = await click(shell.rail.button(item))
+            guard let button = Rail.Item(rawValue: name).map(shell.rail.button) ?? Destination(rawValue: name).flatMap(shell.rail.button) else { return (false, "no rail item \(name)") }
+            let clicked = await click(button)
             return (clicked, "clicked the rail's \(name); the window shows \(placeSaid)")
         }
         if let away = step.windowAway {
@@ -87,7 +92,7 @@ extension Driver {
             return (says, "Channels is \(channels.offScreen ? "off" : "on") screen, its times \(channels.ages == nil ? "stopped" : "said"), its board \(shell.sessions?.board == nil ? "let go" : "held")")
         }
         if let shown = step.sidebarShown {
-            let beside = { self.shell.section == .work && !self.shell.channels.isHidden && !self.shell.channels.tucked && !self.shell.channels.sidebar.isHidden }
+            let beside = { self.shell.section == .work && !self.shell.channels.isHidden && self.shell.channels.sidePanel.map { !$0.isHidden } == true }
             let says = await waitUntil(step.seconds ?? 5) { beside() == shown }
             return (says, "the left panel \(beside() ? "shows" : "does not show") beside the content; the toggle says \(band.sidebar.title)")
         }
@@ -106,5 +111,10 @@ extension Driver {
             return (says, "\(whereKeysGo); \(holder) wanted")
         }
         return nil
+    }
+
+    /// Where the window is, as its place's words: "# app", "Fix the flaky upload test"; none while the welcome shows.
+    var placeParts: [String] {
+        shell.currentPlace.map(shell.words(of:)) ?? []
     }
 }

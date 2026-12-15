@@ -587,22 +587,19 @@ final class Kit {
     }
 
     /// The side panel's rows, as wide as it stands less its hairline: a channel at rest, under the pointer, chosen, unread and with
-    /// its agents paused; the Inbox counting its open items; and the design's tiles.
+    /// its agents paused; and the design's tiles.
     private func sidebarRows() {
         let channels = [
             ChannelRow(name: "website"), ChannelRow(name: "client-intake"), ChannelRow(name: "litigation"), ChannelRow(name: "sail", unread: true),
             ChannelRow(name: "infra", agentsPaused: true),
         ]
-        let inbox = SidebarRowCell.place(
-            id: "inbox", ChannelRow(name: InboxWords.inbox, unread: true), icon: InboxWords.icon, count: 3, counted: InboxWords.open, look: look, mono: mono
-        )
-        let entries = [SailList.Entry.item(inbox)] + channels.map { SailList.Entry.item(SidebarRowCell.item(id: $0.name, $0, look: self.look, mono: self.mono)) }
+        let entries = channels.map { SailList.Entry.item(SidebarRowCell.item(id: $0.name, $0, look: self.look, mono: self.mono)) }
         let (rows, rowsHeld) = listed(entries, .sidebar, width: ShellMeasure.sidePanel - Look.hairline)
-        row("Inbox · rest · hover · chosen, the keys here or elsewhere · unread · agents paused", [
-            listRow("sidebar-inbox", rows, rowsHeld, row: 0, id: "inbox"), listRow("sidebar-rest", rows, rowsHeld, row: 1, id: "website"),
-            listRow("sidebar-hover", rows, rowsHeld, row: 2, id: "client-intake", state: ["hover"]),
-            listRow("sidebar-chosen", rows, rowsHeld, row: 3, id: "litigation", state: ["chosen"]), listRow("sidebar-unread", rows, rowsHeld, row: 4, id: "sail"),
-            listRow("sidebar-paused", rows, rowsHeld, row: 5, id: "infra"),
+        row("Rest · hover · chosen, the keys here or elsewhere · unread · agents paused", [
+            listRow("sidebar-rest", rows, rowsHeld, row: 0, id: "website"),
+            listRow("sidebar-hover", rows, rowsHeld, row: 1, id: "client-intake", state: ["hover"]),
+            listRow("sidebar-chosen", rows, rowsHeld, row: 2, id: "litigation", state: ["chosen"]), listRow("sidebar-unread", rows, rowsHeld, row: 3, id: "sail"),
+            listRow("sidebar-paused", rows, rowsHeld, row: 4, id: "infra"),
         ], showing: [rowsHeld])
         let names = ["harbor", "demo", "lighthouse", "marina", "atlas", "keel", "quarry", "beacon", "tidewater", "cove", "7seas"]
         row("Tiles", names.map { held("tile-\($0)", Tile($0, look: look, mono: mono)) })

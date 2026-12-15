@@ -2,13 +2,15 @@ import AppKit
 import SailAPI
 import SailLook
 
-/// A thread's header line over its conversation (``ThreadHeaderMeasure``): its title is the band's place line's, and its controls
-/// the band's (``ThreadActions``), so it is one quiet row of what the thread is doing. It leads with the one state the thread is in
-/// (``Status``) as its glyph, its word on hover; the glyph's place is kept where there is none, so the words stand where they always
-/// do. Then, in the small style, secondary, what it is doing in words (``said``): its agent's state, its task's stage and claimant or
-/// the word of a write of it under way, and its agent; a new thread being written says its facts' title, "New thread", until it is
-/// told otherwise. After the words, a restricted thread's lock, which says on hover who reads the thread. The words are cut at their
-/// end, and said whole on hover, where the row is short. Placed by arithmetic, mirrored right to left; a hairline runs along its foot.
+/// A thread's header row over its conversation (``ThreadHeaderMeasure``), the one row that says the thread and carries its controls
+/// (DESIGN-SYSTEM.md section 4). It leads with the one state the thread is in (``Status``) as its glyph, its word on hover; the
+/// glyph's place is kept where there is none, so the title stands where it always does. Then its title (the facts', "New thread"
+/// while one is written), strong; then, in the small style, secondary, what it is doing in words (``said``): its agent's state, its
+/// task's stage and claimant or the word of a write of it under way, and its agent. After the words, a restricted thread's lock,
+/// which says on hover who reads the thread. At its trailing end the thread's controls (``controls``: its owner's Files and
+/// Terminal, then ⋯, ``ThreadActions``), small and a cluster's gap apart. The title and the words are cut at their end, and said
+/// whole on hover, where the row is short, the title last. Placed by arithmetic, mirrored right to left; a hairline runs along its
+/// foot.
 @MainActor
 public final class ThreadHeader: NSView {
     public var look: Look {
@@ -21,30 +23,47 @@ public final class ThreadHeader: NSView {
         set { glyph.status = newValue }
     }
 
-    /// What the thread is doing, in words.
-    public var said: String {
+    /// What the thread is doing, in words; none, nothing said after the title.
+    public var said = "" {
         didSet {
             guard said != oldValue else { return }
             repaint()
         }
     }
 
+    /// The thread's controls at the row's end, in order; those hidden take no room.
+    public var controls: [SailButton] = [] {
+        didSet {
+            guard controls.map(ObjectIdentifier.init) != oldValue.map(ObjectIdentifier.init) else { return }
+            for button in oldValue where !controls.contains(where: { $0 === button }) && button.superview === self {
+                button.removeFromSuperview()
+            }
+            for button in controls where button.superview !== self {
+                button.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+                addSubview(button)
+            }
+            needsLayout = true
+        }
+    }
+
     public let facts: ThreadHeaderFacts
     package let glyph: StatusGlyphView
     package let lock: IconMark?
+    package let name = NSTextField(labelWithString: "")
     package let words = NSTextField(labelWithString: "")
 
     public init(_ facts: ThreadHeaderFacts, status: Status? = nil, look: Look, mono _: LabelFont) {
         self.facts = facts
         self.look = look
-        said = facts.title
         glyph = StatusGlyphView(status, look: look)
         lock = facts.restricted ? IconMark(.lock, look: look) : nil
         super.init(frame: .zero)
         lock?.tip = ThreadWords.restricted
-        words.lineBreakMode = .byTruncatingTail
-        words.maximumNumberOfLines = 1
-        for view: NSView in [glyph, words, lock].compactMap(\.self) {
+        for label in [name, words] {
+            label.lineBreakMode = .byTruncatingTail
+            label.maximumNumberOfLines = 1
+        }
+        for view: NSView in [glyph, name, words, lock].compactMap(\.self) {
             addSubview(view)
         }
         repaint()
@@ -73,8 +92,11 @@ public final class ThreadHeader: NSView {
     }
 
     private func repaint() {
+        name.attributedStringValue = Draw.text(facts.title, .interface(ThreadHeaderMeasure.name), look.text).cut(.byTruncatingTail)
+        name.tipWhenCut(facts.title)
         words.attributedStringValue = Draw.text(said, .interface(ThreadHeaderMeasure.words), look.textSecondary).cut(.byTruncatingTail)
         words.tipWhenCut(said)
+        words.isHidden = said.isEmpty
         glyph.look = look
         lock?.look = look
         needsLayout = true
@@ -86,21 +108,31 @@ public final class ThreadHeader: NSView {
         facts.restricted ? ThreadHeaderMeasure.lockGap + ThreadHeaderMeasure.lock : 0
     }
 
-    /// Where the words start: after the glyph's place, kept whether or not it shows.
-    private static let wordsStart = ThreadHeaderMeasure.leading + ThreadHeaderMeasure.glyph + ThreadHeaderMeasure.glyphGap
+    /// Where the title starts: after the glyph's place, kept whether or not it shows.
+    private static let nameStart = ThreadHeaderMeasure.leading + ThreadHeaderMeasure.glyph + ThreadHeaderMeasure.glyphGap
 
-    /// Where its parts stand from the leading edge, each centred in the row: the glyph, the words (cut to what the lock leaves
-    /// before the trailing edge) and the lock after them.
-    package var arrangement: (glyph: NSRect, words: NSRect, lock: NSRect) {
+    private var shownControls: [SailButton] {
+        controls.filter { !$0.isHidden }
+    }
+
+    /// Where its parts stand from the leading edge, each centred in the row: the glyph, the title, the words a group's gap after it
+    /// and the lock after them, each cut to what the controls leave; the controls ending at the row's trailing edge.
+    package var arrangement: (glyph: NSRect, name: NSRect, words: NSRect, lock: NSRect, controls: [NSRect]) {
         let width = Double(bounds.width), height = Double(bounds.height)
         func box(_ wide: Double, at x: Double, tall: Double) -> NSRect {
             NSRect(x: x, y: ((height - tall) / 2).rounded(.down), width: wide, height: tall)
         }
-        let size = words.cell?.cellSize ?? .zero
-        let end = width - ThreadHeaderMeasure.trailing - lockRoom
-        let worded = box(min(Double(size.width).rounded(.up), max(0, end - Self.wordsStart)), at: Self.wordsStart, tall: Double(size.height).rounded(.up))
-        let locked = box(lockRoom > 0 ? ThreadHeaderMeasure.lock : 0, at: Double(worded.maxX) + ThreadHeaderMeasure.lockGap, tall: ThreadHeaderMeasure.lock)
-        return (box(ThreadHeaderMeasure.glyph, at: ThreadHeaderMeasure.leading, tall: ThreadHeaderMeasure.glyph), worded, locked)
+        let side = ThreadHeaderMeasure.control.height, count = Double(shownControls.count)
+        let controlsWidth = count * side + max(count - 1, 0) * ThreadHeaderMeasure.controlGap
+        let firstControl = width - ThreadHeaderMeasure.trailing - controlsWidth
+        let end = (count > 0 ? firstControl - ThreadHeaderMeasure.gap : width - ThreadHeaderMeasure.trailing) - lockRoom
+        let named = name.cell?.cellSize ?? .zero, worded = words.cell?.cellSize ?? .zero
+        let nameBox = box(min(Double(named.width).rounded(.up), max(0, end - Self.nameStart)), at: Self.nameStart, tall: Double(named.height).rounded(.up))
+        let wordsAt = min(Double(nameBox.maxX) + (said.isEmpty ? 0 : ThreadHeaderMeasure.glyphGap), max(end, Self.nameStart))
+        let wordsBox = box(said.isEmpty ? 0 : min(Double(worded.width).rounded(.up), max(0, end - wordsAt)), at: wordsAt, tall: Double(worded.height).rounded(.up))
+        let locked = box(lockRoom > 0 ? ThreadHeaderMeasure.lock : 0, at: Double(wordsBox.maxX) + ThreadHeaderMeasure.lockGap, tall: ThreadHeaderMeasure.lock)
+        let controls = (0 ..< shownControls.count).map { box(side, at: firstControl + Double($0) * (side + ThreadHeaderMeasure.controlGap), tall: side) }
+        return (box(ThreadHeaderMeasure.glyph, at: ThreadHeaderMeasure.leading, tall: ThreadHeaderMeasure.glyph), nameBox, wordsBox, locked, controls)
     }
 
     /// `rect`, measured from the leading edge, where it stands in the reading direction.
@@ -114,8 +146,12 @@ public final class ThreadHeader: NSView {
         LayoutPasses.ran(in: self)
         let laid = arrangement
         glyph.frame = reading(laid.glyph)
+        name.frame = reading(laid.name)
         words.frame = reading(laid.words)
         lock?.frame = reading(laid.lock)
+        for (button, box) in zip(shownControls, laid.controls) {
+            button.frame = button.frame(forAlignmentRect: reading(box))
+        }
     }
 
     override public func draw(_: NSRect) {
@@ -124,7 +160,7 @@ public final class ThreadHeader: NSView {
     }
 }
 
-/// A thread's task as the band's ⋯ and the header line say it: its stage and who claimed it, nil while the thread is off the board or
+/// A thread's task as its header's ⋯ and words say it: its stage and who claimed it, nil while the thread is off the board or
 /// its stage is one the app does not know; what the person may do with it (``TaskOffer``), on ⋯'s menu; and the word of a write of it
 /// under way.
 public struct ThreadTask: Equatable, Sendable {
@@ -145,7 +181,7 @@ public struct ThreadTask: Equatable, Sendable {
 }
 
 extension ThreadPart {
-    /// Its button's icon in the band: the terminal's, and the folder for Files; none for the conversation, which always shows.
+    /// Its button's icon in the thread's header: the terminal's, and the folder for Files; none for the conversation, which always shows.
     package var icon: LineIcon? {
         switch self {
         case .conversation: nil

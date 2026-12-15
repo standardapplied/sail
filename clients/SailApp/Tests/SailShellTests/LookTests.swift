@@ -208,7 +208,7 @@ import Testing
         let mono = try LabelFont(directory: Self.fonts), title = try TitleFont(directory: Self.fonts)
         let interface: (TextStyle<TextFace.Sans>) -> NSFont = NSFont.interface, digits: (TextStyle<TextFace.Sans>) -> NSFont = NSFont.digits
         let code: (TextStyle<TextFace.Mono>) -> CTFont = mono.font, serif: (TextStyle<TextFace.Serif>) -> CTFont = title.font
-        #expect(TextStyle<TextFace.Sans>.named.map { Double(interface($0.style).pointSize) } == [15, 13, 13, 13, 12, 12] && TextStyle<TextFace.Sans>.named.map { Double(digits($0.style).pointSize) } == [15, 13, 13, 13, 12, 12])
+        #expect(TextStyle<TextFace.Sans>.named.map { Double(interface($0.style).pointSize) } == [15, 13, 13, 13, 12, 12, 10] && TextStyle<TextFace.Sans>.named.map { Double(digits($0.style).pointSize) } == [15, 13, 13, 13, 12, 12, 10])
         #expect(TextStyle<TextFace.Serif>.named.map { Double((serif($0.style) as NSFont).pointSize) } == [22, 22, 22, 15] && TextStyle<TextFace.Mono>.named.map { Double((code($0.style) as NSFont).pointSize) } == [12, 12, 11])
         #expect(TextStyle<TextFace.Serif>.named.allSatisfy { (serif($0.style) as NSFont).familyName == TitleFont.family })
         #expect(NSFont.interface(.label) == NSFont.systemFont(ofSize: 13, weight: .regular) && NSFont.interface(.labelStrong) == NSFont.systemFont(ofSize: 13, weight: .semibold))

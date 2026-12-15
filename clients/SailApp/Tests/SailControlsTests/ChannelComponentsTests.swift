@@ -64,7 +64,7 @@ import Testing
     @Test func aPlaceIsLedByItsSignAndSaysItsAgentsPaused() throws {
         let (_, _, _, channel) = try Self.listed(ChannelRow(name: "finance", agentsPaused: true))
         let tile = try #require(channel.tile)
-        #expect(tile.bare && tile.icon == nil && near(tile.frame.minX, 0), "the sign at \(tile.frame)")
+        #expect(tile.bare && near(tile.frame.minX, 0), "the sign at \(tile.frame)")
         #expect(near(Self.box(channel.label).minX, Double(tile.frame.maxX) + RowStyle.gap), "the name at \(Self.box(channel.label))")
         let glyph = try #require(channel.glyph)
         #expect(channel.note == nil && !glyph.isHidden && glyph.status == Status(.paused, said: "Agents paused") && glyph.tip == "Agents paused")
@@ -75,30 +75,6 @@ import Testing
         #expect(quiet.note == nil && quiet.glyph == nil)
         let (_, _, _, unconfirmed) = try Self.listed(ChannelRow(name: "design", pending: true, unconfirmed: true))
         #expect(unconfirmed.note?.stringValue == "Not confirmed" && unconfirmed.glyph == nil)
-    }
-
-    /// The Inbox's navigation row is led by its icon, a bare tile, a nav row tall; with open items its name is strong in full ink
-    /// and their count is said at its end, and VoiceOver hears it; with none, it is quiet as a read channel and says no count.
-    @Test func theInboxCountsItsOpenItemsAndSaysNoneAtNone() throws {
-        func listed(_ open: Int) throws -> (SailList, SidebarRowCell) {
-            let list = SailList(rowStyle: .sidebar, look: .light, mono: try ControlsTests.mono())
-            let row = ChannelRow(name: InboxWords.inbox, unread: open > 0)
-            let item = SidebarRowCell.place(id: "inbox", row, icon: InboxWords.icon, count: open, counted: InboxWords.open, look: .light, mono: try ControlsTests.mono())
-            #expect(item.height == ShellMeasure.navRow)
-            list.entries = [.item(item)]
-            list.frame = NSRect(x: 0, y: 0, width: 236, height: Double(list.rect(ofRow: 0).maxY))
-            let view = try #require(list.rowView(atRow: 0, makeIfNecessary: true))
-            view.layoutSubtreeIfNeeded()
-            return (list, try #require(WorkComponentsTests.views(in: view).compactMap { $0 as? SidebarRowCell }.first))
-        }
-        let (list, three) = try listed(3)
-        #expect(three.tile?.bare == true && three.tile?.icon == InboxWords.icon && three.label.stringValue == InboxWords.inbox)
-        #expect(three.note?.stringValue == "3" && three.note?.isHidden == false)
-        #expect(Self.drawn(three).weight == .semibold && Self.drawn(three).ink == NSColor(Look.light.text))
-        #expect(list.entries.first.map { if case let .item(item) = $0 { item.voice } else { "" } } == "Inbox, 3 open")
-        let (quietList, none) = try listed(0)
-        #expect(none.note == nil && Self.drawn(none).weight == .regular && Self.drawn(none).ink == NSColor(Look.light.textSecondary))
-        #expect(quietList.entries.first.map { if case let .item(item) = $0 { item.voice } else { "" } } == "Inbox")
     }
 
     /// A channel being created is dimmed and cannot be chosen, and its name stays quiet under the pointer.

@@ -103,7 +103,7 @@ struct StubbornVault: TokenVault {
         defer { shell.window.orderOut(nil) }
         try UserMenuTests.open(shell, shell.flow.menuContent)
         let view = shell.userMenu.picker.list
-        #expect(UserMenuTests.rows(view) == ["Checking", "Change server", "Sign out"] && view.dividers.count == 1, "\(UserMenuTests.rows(view)) under \(view.dividers.count) dividers")
+        #expect(UserMenuTests.rows(view) == ["Checking", "Light", "Dark", "System", "Change server", "Sign out"] && view.dividers.count == 2, "\(UserMenuTests.rows(view)) under \(view.dividers.count) dividers")
         shell.userMenu.close()
         transport.release()
         await shell.checking?.value

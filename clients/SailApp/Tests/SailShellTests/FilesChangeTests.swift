@@ -117,7 +117,7 @@ import Testing
         menu.popover.keysLeft = Notification.Name("sail.tests.keys-left.\(UUID().uuidString)")
         let button = NSView(frame: NSRect(x: 8, y: 8, width: 28, height: 28))
         view.addSubview(button)
-        menu.open(from: button, saying: UserMenuTests.uday, withKeys: false)
+        menu.open(from: button, saying: UserMenuTests.uday, theme: .auto, withKeys: false)
         try #require(menu.isOpen && KeyHolder.isFirst(menu.picker.keys), "the user menu did not open over \(view.bounds) and take the keys")
         return menu
     }

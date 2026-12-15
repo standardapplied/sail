@@ -8,12 +8,14 @@ public enum ShellWords {
     public static let showSidebarItem = "Show Sidebar", hideSidebarItem = "Hide Sidebar"
     /// Back and Forward through the places the window showed; their menu's name.
     public static let back = "Back", forward = "Forward", go = "Go"
-    /// The tooltip of the place line, which ⌘K turns into the jump field; and its menu item, in the menu bar's title case.
+    /// The tooltip of the search line, which ⌘K turns into the jump field; and its menu item, in the menu bar's title case.
     public static let jump = "Jump to place", jumpItem = "Jump to Place"
     /// Between the parts of a place: "# app › Fix the flaky upload test".
     public static let between = "›"
-    /// The jump field's placeholder: what it finds.
-    public static let jumpPlaceholder = "Jump to a channel or thread"
+    /// The search line's words and the jump field's placeholder: the company it searches, "Search Harbor Works".
+    public static func search(_ company: String) -> String {
+        "Search \(company)"
+    }
     /// The jump field's one row when nothing matches, and the line under it: it finds only what Sail holds now, as no search of the
     /// server exists yet.
     public static let nothingMatches = "Nothing Sail holds matches", searchLater = "Searching all of Sail comes later."
@@ -23,22 +25,24 @@ public enum ShellWords {
     }
     /// The eyebrows over the jump field's groups.
     public static let recent = "Recent", channels = "Channels", threads = "Threads", terminals = "Terminals"
-    /// What the place line is called to VoiceOver.
-    public static let placeLine = "Where you are"
+    /// What the search line is called to VoiceOver.
+    public static let searchLine = "Search"
 }
 
-/// The window's frame, each measure declared once (DESIGN-SYSTEM.md section 4): the Company Rail at the leading side, its company's
-/// tile and the indicator beside the one shown, the account's avatar at its foot, the side panel's width and its navigation rows.
+/// The window's frame, each measure declared once (DESIGN-SYSTEM.md section 4): the band's height, the rail at the leading side,
+/// its company's tile, its destinations and the account's avatar at its foot, and the side panel's width and a terminal's row there.
 public enum ShellMeasure {
-    /// The Company Rail's width, and its tiles': a company's, and each icon button's at its foot.
-    public static let rail = 52.0, tile = 30.0
+    /// The band across the window's top: the chrome over the card.
+    public static let band = 40.0
+    /// The rail's width, and the company's tile at its top.
+    public static let rail = 64.0, tile = 32.0
     /// The account's avatar at the rail's foot.
     public static let avatar = 28.0
-    /// The bar at the rail's leading edge beside the company shown: its width, and its height, the tile's less a control's corner
-    /// at each end.
-    public static let indicator = 2.0, indicatorHeight = tile - 2 * Look.Corner.control
+    /// A destination on the rail: its tile, as wide as the rail less a small gap each side, its icon, and the room between the
+    /// icon and its label; and the gap between one destination and the next.
+    public static let destination = 48.0, destinationIcon = 20.0, destinationGap = Look.Space.xs
     /// The side panel's width until the person drags it.
     public static let sidePanel = 232.0
-    /// A navigation row of the side panel (Inbox, Terminals), and a terminal's row there: its title and, under it, where it is.
-    public static let navRow = 30.0, terminalRow = 44.0
+    /// A terminal's row in the side panel: its title and, under it, where it is.
+    public static let terminalRow = 44.0
 }

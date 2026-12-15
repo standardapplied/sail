@@ -96,7 +96,7 @@ import Testing
     /// the error's tones are error marks.
     @Test(arguments: [Look.light, .dark])
     func theCountReadsEveryTokenOfTheInverseAndTheFocusAndNoneOfTheChromeAsGround(_ look: Look) {
-        #expect(look.marks(fill: Tint(look.chrome), area: 100).isEmpty && look.marks(fill: Tint(look.chromeWash), area: 100) == [.neutralFill(100)])
+        #expect(look.marks(fill: Tint(look.chrome), area: 100).isEmpty && look.marks(fill: Tint(look.panel), area: 100).isEmpty)
         #expect(look.marks(fill: Tint(look.ink, alpha: 0.05), area: 100) == [.neutralFill(100)] && look.marks(fill: look.fillWell, area: 100) == [.neutralFill(100)])
         #expect(look.marks(fill: look.fillChosen, area: 100) == [.chosenTile] && look.marks(fill: look.fillHover, area: 100) == [.neutralFill(100)])
         for inverse in [look.inverse, look.inverseHover, look.inversePressed] {

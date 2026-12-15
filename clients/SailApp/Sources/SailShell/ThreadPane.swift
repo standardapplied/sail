@@ -9,15 +9,15 @@ import SailTerminalWire
 
 /// The thread a channel's list opened, in the third column of the Channels section: its header line (``ThreadHeader``), its
 /// conversation (``ThreadConversation``) and the chat's own composer at its foot, as the store's ``ThreadScreen`` says them; its title
-/// is the band's place line's and its controls the band's trailing group (``ThreadActions``, ``bandButtons``). Each is drawn again
-/// only for what touched it: the header and the band's controls for the thread, the conversation for its messages, the speaking line
+/// and its controls are its header's (``ThreadActions``, at the header row's trailing end). Each is drawn again
+/// only for what touched it: the header and its controls for the thread, the conversation for its messages, the speaking line
 /// alone for the agent's words. Return sends while no turn of the agent's is open, and queues the reply after its step while one is
 /// (the composer's own Send or Queue says which); Stop stops the turn. What the person wrote is kept for each thread while the app
 /// runs. The thread is marked read to its newest message while it is shown, the window is key and that message is in sight, and
 /// again as newer ones come while that holds.
 ///
 /// The owner's Files and Terminal are drawers at the conversation's trailing side, closed until the person opens one: from the
-/// band's buttons or View ▸ Show Files and Show Terminal, which close a drawer that shows, as its own header's Close does
+/// header's buttons or View ▸ Show Files and Show Terminal, which close a drawer that shows, as its own header's Close does
 /// (``DrawerHeader``), and bring forward one that is open but set aside. Both may be open: Files nearer the conversation, Terminal at
 /// the far edge, at single hairlines, each resized by the divider at its leading edge (``PaneDivider``) to a width this person keeps
 /// on this Mac; which are open is the thread's own for this launch, as the person left it, and opens with it again. Where the thread
@@ -51,7 +51,7 @@ import SailTerminalWire
 /// its owner, over all of the pane, until saved or discarded. Closing either drawer leaves them as they are. Each drawer says the
 /// computer in its place while it is not there to open (``ComputerSaid``): none yet, or failed, why, each offering Start computer;
 /// being made or started; and stopped, offering Start computer, in Files (a files ticket never starts it) and in a Terminal made
-/// before it stopped, whose reconnects wait for it to run, as Files' tickets do (``ComputerWatch``). So the band's buttons open them
+/// before it stopped, whose reconnects wait for it to run, as Files' tickets do (``ComputerWatch``). So the header's buttons open them
 /// whatever the computer, and are off, saying why, only while Sail does not ask the server, when both drawers say the connection's
 /// word in their place. A person's opening of Terminal on a stopped computer starts it, by its ticket where no terminal is made,
 /// else by a start, and a Terminal so opened stays through the start it begins; nothing else asks a ticket or a start of a stopped
@@ -69,7 +69,7 @@ import SailTerminalWire
 /// sent from it and it is not marked read: the composer keeps what is typed with Send and Stop off, and an ask's card takes no
 /// press; once the store no longer asks, New Thread sends nothing either. A thread whose read failed while its rows are held says
 /// so in a banner over them, with Try again where asking again may mend it. Its header line says what it is doing: its agent's
-/// state, its task's stage and claimant, and its agent; the band's ⋯ offers what the person may do with its task (``TaskOffer``) as
+/// state, its task's stage and claimant, and its agent; the header's ⋯ offers what the person may do with its task (``TaskOffer``) as
 /// its own fields allow, Add to Board off the board, in flight, offering nothing, while a write of it is under way; and, to its owner,
 /// Stop computer while it runs and Delete computer while it is stopped, each off and saying so while it is under way. Delete computer
 /// asks first in a sheet over what Sail finds the computer would lose (``DeleteComputerSheet``), its look let go however the sheet
@@ -120,7 +120,7 @@ package final class ThreadPane: NSView {
     /// The Files kept past their thread with unsaved text (``letGoFiles(gone:)``).
     var kept: KeptFiles?
     /// The Files' file is being asked about: they show in their drawer whatever would be said in its place, and their drawer opens
-    /// while the band's buttons are off.
+    /// while the header's buttons are off.
     private(set) var revealing = false
     /// The folder each workspace's tree was rooted at, by its key, while the app runs.
     var filesRoots: [String: FileName] = [:]
@@ -130,8 +130,6 @@ package final class ThreadPane: NSView {
     var look: Look {
         didSet { relook() }
     }
-    /// The band's controls changed what they offer outside a change of the store's: what holds the pane shows the band again.
-    var onActions: @MainActor () -> Void = {}
     /// Terminal took the whole canvas, or gave it back: what holds the pane lays it again.
     var onExpanded: @MainActor () -> Void = {}
     /// Whether the person asked for less motion, which a drawer opening follows; a test gives one of its own.
@@ -166,7 +164,7 @@ package final class ThreadPane: NSView {
     package let dividers: [ThreadPart: PaneDivider]
     /// What each open drawer says in its place, and its title.
     private var drawerSaid: [ThreadPart: (said: DrawerSaid, view: EmptyState)] = [:]
-    /// The thread's controls in the band.
+    /// The thread's controls in its header row.
     package let actions: ThreadActions
     package private(set) var draws = Draws()
     /// What the person wrote and did not send, by thread; a new thread's by its channel.
@@ -280,7 +278,7 @@ package final class ThreadPane: NSView {
         }
     }
 
-    /// What a change of the store's touched, drawn again: the header and the band's controls for the thread, the conversation for its
+    /// What a change of the store's touched, drawn again: the header and the header's controls for the thread, the conversation for its
     /// messages and for the connection (whether an ask can be answered), the speaking line alone for the agent's words.
     func changed(_ changed: SessionStore.Changed) {
         if keysKept, KeyHolder.of(window?.firstResponder) is NSView { keysKept = false }
@@ -321,7 +319,7 @@ package final class ThreadPane: NSView {
         writer = person
     }
 
-    /// Thread `id` shown in place of what was: its draft in the composer, no drawer and nothing in the band until its header is read,
+    /// Thread `id` shown in place of what was: its draft in the composer, no drawer and no controls until its header is read,
     /// when the drawers it had open this launch open again.
     private func open(_ id: String) {
         showing = .thread(id)
@@ -356,7 +354,7 @@ package final class ThreadPane: NSView {
         withdrawDelete()
     }
 
-    /// The header line and the band's controls for the thread read: the header made again for other facts, its drawers then opened as
+    /// The header line and the header's controls for the thread read: the header made again for other facts, its drawers then opened as
     /// the thread had them this launch, the person offered only theirs.
     private func drawHeader(_ screen: ThreadScreen) {
         guard let facts = screen.head else { return }
@@ -381,11 +379,13 @@ package final class ThreadPane: NSView {
         actions.off = partsOff
         actions.task = task
         actions.computer = computerItems(screen)
+        header?.controls = actions.buttons
+        header?.needsLayout = true
         note(noted(screen.id))
         showLook()
     }
 
-    /// The band's controls say nothing of the thread shown before.
+    /// The header's controls say nothing of the thread shown before.
     private func forgetActions() {
         actions.drawers = []
         actions.task = nil
@@ -404,7 +404,7 @@ package final class ThreadPane: NSView {
         store?.asks != true ? .notConnected(store.flatMap { ChannelConnection($0.connection).said }) : nil
     }
 
-    /// Thread `id`'s task as the band's ⋯ and the header line say it to the person, once the thread is read: the stage and claimant
+    /// Thread `id`'s task as the header's ⋯ and the header line say it to the person, once the thread is read: the stage and claimant
     /// of its task while it is on the board in a stage the app knows; what they may do with it while the store asks the server, and
     /// a write of it under way. It offers exactly what the task's own fields allow: whether the tasks it waits for are done, and
     /// whether another waits for it, only the board knows, so Claim, Drop and Take Off the Board are offered here and the server's
@@ -586,7 +586,7 @@ package final class ThreadPane: NSView {
         !expanded && laid.inPlace == nil
     }
 
-    /// `part`'s drawer opened, or closed where it shows, as the band's button and View ▸ Show Files and Show Terminal do: whether it
+    /// `part`'s drawer opened, or closed where it shows, as the header's button and View ▸ Show Files and Show Terminal do: whether it
     /// did. One the person is offered opens while Sail asks the server, whatever the computer, and one open but set aside comes
     /// forward; one that shows always closes.
     package func toggle(_ part: ThreadPart) -> Bool {
@@ -631,7 +631,6 @@ package final class ThreadPane: NSView {
             }
         }
         markRead()
-        onActions()
     }
 
     /// `part`'s drawer sliding into its place, its header and what it holds, ``ThreadDrawers/slide`` from the trailing side (the left
@@ -646,7 +645,7 @@ package final class ThreadPane: NSView {
         Motion.slideIn(views.compactMap(\.layer), from: userInterfaceLayoutDirection == .rightToLeft ? -ThreadDrawers.slide : ThreadDrawers.slide, motion: motion)
     }
 
-    /// `part`'s drawer closed, as the band's button, its header's Close and View ▸ Hide do: the keys it held, or that no view held, go
+    /// `part`'s drawer closed, as the header's button, its header's Close and View ▸ Hide do: the keys it held, or that no view held, go
     /// to the composer, or where it does not show to the drawer in its place; held elsewhere they stay. Terminal closed gives back the
     /// canvas it filled.
     func close(_ part: ThreadPart) {
@@ -658,7 +657,6 @@ package final class ThreadPane: NSView {
         if held { giveKeysBack(leaving: part) }
         rescueKeys()
         markRead()
-        onActions()
     }
 
     /// A drawer's header's Close, or its Back where it stands in the conversation's place, which closes every drawer: the
@@ -677,7 +675,6 @@ package final class ThreadPane: NSView {
         setDrawers(open)
         refreshDrawers()
         rescueKeys()
-        onActions()
     }
 
     /// The drawers open now, kept as the thread's for this launch; the threads beside the thread laid again, as they give way to the
@@ -710,7 +707,7 @@ package final class ThreadPane: NSView {
     }
 
     /// Each drawer's header and divider as the drawers lie now: shown with its drawer, its header told whether it stands in the
-    /// conversation's place and whether Terminal fills the canvas, its divider only beside the conversation; the band's buttons held
+    /// conversation's place and whether Terminal fills the canvas, its divider only beside the conversation; the header's buttons held
     /// for the drawers that show; what shows in the conversation's place said again.
     private func placeDrawers() {
         let laid = self.laid
@@ -753,7 +750,6 @@ package final class ThreadPane: NSView {
         }
         rescueKeys()
         markRead()
-        onActions()
     }
 
     /// Terminal no longer fills the canvas: what held the keys before forgotten, and what holds the pane told.
@@ -1557,12 +1553,6 @@ package final class ThreadPane: NSView {
 
     package var stateAction: NSButton? {
         state?.actions.first
-    }
-
-    /// The thread's controls the band shows while a thread is shown (``ThreadActions/buttons``); none while none is, or a new one is
-    /// written.
-    package var bandButtons: [SailButton] {
-        if case .thread = showing { actions.buttons } else { [] }
     }
 
     /// `rect`, measured from the leading edge, where it stands in the reading direction.

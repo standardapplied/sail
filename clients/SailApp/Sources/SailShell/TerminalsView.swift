@@ -61,8 +61,6 @@ package final class TerminalsView: NSView {
     private let defaults: UserDefaults
     package let home: String
     private let header = TerminalsHeader()
-    /// New terminal, the band's trailing group while Terminals shows.
-    package let adds: SailButton
     private let banner: Card
     /// What the place says in a terminal's place: the empty state, or why the listing failed.
     private var said: NSView?
@@ -86,10 +84,7 @@ package final class TerminalsView: NSView {
         self.defaults = defaults
         self.home = home
         banner = Card(look: look, mono: mono)
-        adds = SailButton(icon: .plus, label: TerminalsWords.newTerminal, kind: .quiet, size: ThreadHeaderMeasure.control, look: look, target: nil, action: nil)
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
-        adds.target = self
-        adds.action = #selector(newTerminal)
         wantsLayer = true
         addSubview(header)
         banner.stand(in: self, .above, header, held: [
@@ -527,7 +522,6 @@ package final class TerminalsView: NSView {
         layer?.backgroundColor = NSColor(look.surface).cgColor
         banner.look = look
         header.look = look
-        adds.look = look
         (said as? EmptyState)?.look = look
         (said as? Banner)?.look = look
         panes.values.forEach { $0.look = look }

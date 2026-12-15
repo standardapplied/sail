@@ -116,7 +116,7 @@ import Testing
             guard case let .message(facts) = line.facts else { continue }
             #expect(try Self.view(bench, line.key, as: MessageRow.self).facts == facts)
         }
-        #expect(pane.header?.facts == screen.head && pane.actions.drawers.isEmpty && pane.bandButtons == [pane.actions.more] && pane.state == nil)
+        #expect(pane.header?.facts == screen.head && pane.actions.drawers.isEmpty && pane.header?.controls == [pane.actions.more] && pane.state == nil)
     }
 
     /// A reply shows at once in the pending strength, the composer emptied, and is the person's own message once the server has it.
@@ -330,7 +330,7 @@ import Testing
         let bench = try Bench()
         try await Self.launch(bench)
         try await Self.open(bench)
-        Support.press(bench.view.sidebar.compose)
+        Support.press(bench.view.homePanel.compose)
         let pane = bench.view.pane
         #expect(pane.showing == .composing(channel: Wire.channel, sent: nil) && !pane.title.isHidden && pane.header?.facts.title == ChannelWords.newThread)
         pane.title.field.stringValue = "Launch"
@@ -359,7 +359,7 @@ import Testing
         try await Self.open(bench)
         let list = bench.view.threads.list
         #expect(list.chosen == Wire.thread)
-        Support.press(bench.view.sidebar.compose)
+        Support.press(bench.view.homePanel.compose)
         #expect(bench.store.openThread == nil && list.chosen == nil && bench.view.pane.starting == nil)
         list.choose(Wire.thread)
         #expect(bench.store.openThread == Wire.thread && list.chosen == Wire.thread, "the row could not be chosen")
@@ -369,7 +369,7 @@ import Testing
     @Test func aNewThreadsTitleHoldsNoKeysOnceItIsHidden() async throws {
         let bench = try Bench()
         try await Self.launch(bench)
-        Support.press(bench.view.sidebar.compose)
+        Support.press(bench.view.homePanel.compose)
         let pane = bench.view.pane
         #expect(bench.window.makeFirstResponder(pane.title.field) && KeyHolder.isFirst(pane.title.field))
         bench.view.threads.list.choose(Wire.thread)
@@ -401,7 +401,7 @@ import Testing
         try await Self.failRead(bench, stream)
         let pane = bench.view.pane
         #expect(pane.banner != nil)
-        Support.press(bench.view.sidebar.compose)
+        Support.press(bench.view.homePanel.compose)
         #expect(pane.banner == nil && pane.showing == .composing(channel: Wire.channel, sent: nil))
         key = true
         pane.cameIntoSight()
@@ -494,7 +494,7 @@ import Testing
     @Test func aStoppedStoreStartsNoThread() async throws {
         let bench = try Bench()
         try await Self.launch(bench)
-        let compose = bench.view.sidebar.compose
+        let compose = bench.view.homePanel.compose
         #expect(compose.isEnabled && compose.why == nil)
         Support.press(compose)
         bench.view.pane.composer.text = "Ready to ship."
@@ -554,7 +554,7 @@ import Testing
         #expect(try object(other.request.body)["client_id"] as? String == second.rawValue && second != sent && bench.store.pending.map(\.text) == ["Ready to ship today."])
         other.reply(.failure(.unreachable("gone")))
         await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
-        Support.press(bench.view.sidebar.compose)
+        Support.press(bench.view.homePanel.compose)
         #expect(pane.showing == .composing(channel: Wire.channel, sent: nil) && pane.composer.text.isEmpty && pane.title.field.stringValue.isEmpty)
         #expect((pane.drafts["\u{0}" + Wire.channel] ?? "").isEmpty && !pane.composer.send.isEnabled)
         let again = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
@@ -570,7 +570,7 @@ import Testing
 
     /// The new thread written, sent and on its way: the client id it was sent under and its request.
     static func startLaunch(_ bench: Bench) async throws -> (sent: ClientID, asked: StreamDesk.Asked) {
-        Support.press(bench.view.sidebar.compose)
+        Support.press(bench.view.homePanel.compose)
         let pane = bench.view.pane
         pane.title.field.stringValue = "Launch"
         pane.composer.text = "Ready to ship."
@@ -609,7 +609,7 @@ import Testing
         let pane = bench.view.pane
         first.answer(try Self.slowDown())
         await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
-        Support.press(bench.view.sidebar.compose)
+        Support.press(bench.view.homePanel.compose)
         #expect(pane.composer.text.isEmpty && bench.view.threads.drawn[sent.rawValue]?.detail == "Not started", "left, it stays as its row")
         pane.composer.text = "Another thread."
         bench.view.threads.list.choose(sent.rawValue)
@@ -619,7 +619,7 @@ import Testing
         #expect(pane.composer.text == "Ready to ship, edited.", "the row already written changes nothing")
         bench.view.threads.list.choose(Wire.thread)
         #expect(bench.store.pending.map(\.clientID) == [sent] && bench.view.threads.drawn[sent.rawValue]?.detail == "Not started")
-        Support.press(bench.view.sidebar.compose)
+        Support.press(bench.view.homePanel.compose)
         #expect(pane.showing == .composing(channel: Wire.channel, sent: nil) && pane.composer.text == "Another thread.")
     }
 
@@ -704,7 +704,7 @@ import Testing
     func aNewThreadNotKnownThatIsLeftIsAskedAgainAndStartedOnce(_ newThreadAgain: Bool) async throws {
         let bench = try Bench()
         try await Self.launch(bench)
-        Support.press(bench.view.sidebar.compose)
+        Support.press(bench.view.homePanel.compose)
         let pane = bench.view.pane
         pane.title.field.stringValue = "Launch"
         pane.composer.text = "Ready to ship."
@@ -714,7 +714,7 @@ import Testing
         first.reply(.failure(.unreachable("gone")))
         await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
         if newThreadAgain {
-            Support.press(bench.view.sidebar.compose)
+            Support.press(bench.view.homePanel.compose)
             #expect(pane.showing == .composing(channel: Wire.channel, sent: nil) && pane.composer.text.isEmpty && pane.title.field.stringValue.isEmpty)
             #expect(pane.title.isEnabled && pane.composer.field.isEditable && !pane.composer.send.isEnabled)
         } else {
@@ -854,7 +854,7 @@ import Testing
     @Test func theNextPersonsNewThreadHoldsNothingOfTheLast() async throws {
         let bench = try Bench()
         try await Self.launch(bench, members: ("channel-members-agents", "wire-next"))
-        Support.press(bench.view.sidebar.compose)
+        Support.press(bench.view.homePanel.compose)
         let pane = bench.view.pane
         pane.agents.present = { _ in }
         ComposerAgentsTests.type("Bob's thread for @Ad", in: pane.composer)
@@ -865,7 +865,7 @@ import Testing
         bench.view.store = other
         let drawn = other.onChange
         other.onChange = { changed in
-            if changed.contains(.me), pane.showing == .none { Support.press(bench.view.sidebar.compose) }
+            if changed.contains(.me), pane.showing == .none { Support.press(bench.view.homePanel.compose) }
             drawn(changed)
         }
         other.start()
