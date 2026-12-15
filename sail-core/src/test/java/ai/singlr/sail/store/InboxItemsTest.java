@@ -67,27 +67,19 @@ class InboxItemsTest extends InboxWorld {
         List.of(StreamLog.EventType.INBOX_ADDED, StreamLog.EventType.INBOX_ADDED), told.types(ada));
     var wire = InboxHeard.object(told.inbox(ada).getFirst());
     assertEquals(
-        Map.of(
-            "id",
-            approval.id(),
-            "kind",
-            "approval",
-            "thread_id",
-            thread.id(),
-            "channel_id",
-            channelId,
-            "message",
-            permission.id().format(),
-            "text",
-            "Run echo hi",
-            "options",
-            List.of("allow", "deny"),
-            "at",
-            DateTimeUtils.format(AT),
-            "state",
-            "open",
-            "inbox_open",
-            1),
+        Map.ofEntries(
+            Map.entry("id", approval.id()),
+            Map.entry("kind", "approval"),
+            Map.entry("thread_id", thread.id()),
+            Map.entry("channel_id", channelId),
+            Map.entry("thread_title", "Work"),
+            Map.entry("unread", true),
+            Map.entry("message", permission.id().format()),
+            Map.entry("text", "Run echo hi"),
+            Map.entry("options", List.of("allow", "deny")),
+            Map.entry("at", DateTimeUtils.format(AT)),
+            Map.entry("state", "open"),
+            Map.entry("inbox_open", 1)),
         wire);
     assertEquals(2, InboxHeard.object(told.inbox(ada).getLast()).get("inbox_open"));
     assertTrue(told.inbox(bob).isEmpty() && told.inbox(carol).isEmpty());

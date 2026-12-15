@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1028;
+  public static final int CURRENT_VERSION = 1029;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1303,7 +1303,60 @@ public final class SchemaManager {
                       title TEXT NOT NULL,
                       updated_at INTEGER NOT NULL,
                       PRIMARY KEY (thread_id, session_name)
-                  ) WITHOUT ROWID""")));
+                  ) WITHOUT ROWID""")),
+          new Migration(
+              1029,
+              List.of(
+                  """
+                  CREATE TABLE inbox_items_v1029 (
+                      id TEXT PRIMARY KEY,
+                      person_id TEXT NOT NULL REFERENCES fdes(id) ON DELETE CASCADE,
+                      thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+                      channel_id TEXT NOT NULL,
+                      cause TEXT NOT NULL CHECK (cause IN ('ask', 'needs', 'review', 'mention')),
+                      ask_seq INTEGER NOT NULL DEFAULT 0,
+                      kind TEXT NOT NULL CHECK (kind IN ('ask', 'approval', 'review', 'waits', 'mention')),
+                      message_seq INTEGER,
+                      text TEXT NOT NULL,
+                      options TEXT,
+                      at INTEGER NOT NULL,
+                      state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'snoozed', 'done')),
+                      snoozed_until INTEGER,
+                      snoozed_to_reply INTEGER NOT NULL DEFAULT 0 CHECK (snoozed_to_reply IN (0, 1)),
+                      done_at INTEGER,
+                      open INTEGER GENERATED ALWAYS AS (state = 'open') VIRTUAL,
+                      CHECK (snoozed_until IS NULL OR snoozed_to_reply = 0),
+                      CHECK ((state = 'done' AND done_at IS NOT NULL AND snoozed_until IS NULL AND snoozed_to_reply = 0)
+                          OR (state = 'snoozed' AND done_at IS NULL AND (snoozed_until IS NOT NULL OR snoozed_to_reply = 1))
+                          OR (state = 'open' AND done_at IS NULL AND snoozed_until IS NULL AND snoozed_to_reply = 0))
+                  )""",
+                  """
+                  INSERT INTO inbox_items_v1029
+                      (id, person_id, thread_id, channel_id, cause, ask_seq, kind, message_seq,
+                       text, options, at, state, snoozed_until, snoozed_to_reply, done_at)
+                  SELECT id, person_id, thread_id, channel_id, cause, ask_seq, kind, message_seq,
+                         text, options, at,
+                         CASE WHEN snoozed_until IS NULL AND snoozed_to_reply = 0
+                              THEN 'open' ELSE 'snoozed' END,
+                         snoozed_until, snoozed_to_reply, NULL
+                  FROM inbox_items""",
+                  "DROP TABLE inbox_items",
+                  "ALTER TABLE inbox_items_v1029 RENAME TO inbox_items",
+                  "CREATE UNIQUE INDEX idx_inbox_items_cause"
+                      + " ON inbox_items(person_id, thread_id, cause, ask_seq)"
+                      + " WHERE state != 'done'",
+                  "CREATE INDEX idx_inbox_items_person"
+                      + " ON inbox_items(person_id, open DESC, at DESC, id DESC)"
+                      + " WHERE state != 'done'",
+                  "CREATE INDEX idx_inbox_person_done"
+                      + " ON inbox_items(person_id, done_at DESC, id DESC)"
+                      + " WHERE state = 'done'",
+                  "CREATE INDEX idx_inbox_person_scope"
+                      + " ON inbox_items(person_id, channel_id, thread_id)",
+                  "CREATE INDEX idx_inbox_items_wake ON inbox_items(snoozed_until, id)"
+                      + " WHERE snoozed_until IS NOT NULL",
+                  "CREATE INDEX idx_inbox_items_reply ON inbox_items(thread_id)"
+                      + " WHERE snoozed_to_reply = 1")));
 
   private final Sqlite db;
 

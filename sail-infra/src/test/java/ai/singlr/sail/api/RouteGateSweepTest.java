@@ -187,6 +187,7 @@ class RouteGateSweepTest {
               "GET /v1/inbox the caller's own membership decides",
               "POST /v1/inbox/{item}:snooze membership decides, of a credential that may write",
               "POST /v1/inbox/{item}:done membership decides, of a credential that may write",
+              "POST /v1/inbox/{item}:reopen membership decides, of a credential that may write",
               "GET /v1/threads/{thread}/portals the caller's own membership decides",
               "POST /v1/threads/{thread}/portals/{port}:session membership decides, of a credential that may write",
               "* /v1/threads/{thread}/portals/{port} membership decides, of a credential that may write",

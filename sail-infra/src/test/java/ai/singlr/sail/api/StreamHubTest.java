@@ -15,12 +15,14 @@ import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.store.AuthSessionStore;
 import ai.singlr.sail.store.ChannelStore;
+import ai.singlr.sail.store.DatabaseCatalog;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.RunnerStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.TerminalSessionTitleStore;
 import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TokenStore;
@@ -913,6 +915,38 @@ class StreamHubTest {
     assertEquals(List.of(StreamLog.EventType.RUNNER_REMOVED), drainTypes(adaConn));
     assertEquals(List.of(StreamLog.EventType.RUNNER_REMOVED), drainTypes(bobConn));
     assertEquals(List.of(StreamLog.EventType.RUNNER_REMOVED), drainTypes(adminConn));
+
+    // I5: server.changed reaches every connected person
+    var beforeServer = log.position();
+    new DatabaseCatalog(db).updateName("Standard Applied", log, InstantSource.system());
+    assertEquals(List.of(StreamLog.EventType.SERVER_CHANGED), drainTypes(adaConn));
+    assertEquals(List.of(StreamLog.EventType.SERVER_CHANGED), drainTypes(bobConn));
+    assertEquals(List.of(StreamLog.EventType.SERVER_CHANGED), drainTypes(adminConn));
+    assertEquals(
+        List.of(StreamLog.EventType.SERVER_CHANGED),
+        log.page(bob, beforeServer, log.position()).stream().map(StreamLog.Event::type).toList());
+
+    // I6: terminal.sessions.changed reaches strictly its owner (never bob or admin), live & replay
+    var ch = channels.createChannel(ada, "c-term-hub", "term").value();
+    var thread =
+        threads
+            .createThread(
+                ada, ch.id(), "t-term-hub", "Term", "hi", ThreadStore.Visibility.CHANNEL, List.of())
+            .value();
+    drainTypes(adaConn);
+    drainTypes(bobConn);
+    drainTypes(adminConn);
+    var beforeTerminal = log.position();
+    new TerminalSessionTitleStore(db, log, InstantSource.system())
+        .notifySessionsChanged(ada, thread.id());
+    assertEquals(List.of(StreamLog.EventType.TERMINAL_SESSIONS_CHANGED), drainTypes(adaConn));
+    assertFalse(bobConn.pending(), "bob never sees ada's terminal.sessions.changed");
+    assertFalse(adminConn.pending(), "admin never sees ada's terminal.sessions.changed");
+    assertEquals(
+        List.of(StreamLog.EventType.TERMINAL_SESSIONS_CHANGED),
+        log.page(ada, beforeTerminal, log.position()).stream().map(StreamLog.Event::type).toList());
+    assertEquals(List.of(), log.page(bob, beforeTerminal, log.position()));
+    assertEquals(List.of(), log.page(admin, beforeTerminal, log.position()));
 
     hub.unregister(adaConn);
     hub.unregister(bobConn);

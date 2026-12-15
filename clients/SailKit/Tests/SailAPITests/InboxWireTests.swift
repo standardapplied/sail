@@ -16,11 +16,12 @@ private func served(_ name: String) throws -> SailClient {
 }
 
 private let waitsOnBob = InboxItem(
-    id: waits, kind: .known(.waits), threadID: waitsThread, channelID: channel, text: "Waits on you: Review the copy", at: instant, state: .known(.open)
+    id: waits, kind: .known(.waits), threadID: waitsThread, channelID: channel, text: "Waits on you: Review the copy", at: instant, state: .known(.open),
+    threadTitle: "Review the copy", unread: true
 )
 private let mentionOfBob = InboxItem(
     id: mention, kind: .known(.mention), threadID: mentionThread, channelID: channel, message: "\(mentionThread).2", text: "Bob, the inbox is ready to try.",
-    at: instant, state: .known(.open)
+    at: instant, state: .known(.open), threadTitle: "Ship the inbox", unread: true
 )
 
 /// The inbox as the server records it (its `InboxWireGoldens`), each answer and frame read to the value it holds.
@@ -57,14 +58,14 @@ private let mentionOfBob = InboxItem(
         #expect(replied == .init(item: waitsOnBob.snoozed(.nextReply), inboxOpen: 0) && then == Cursor(13))
     }
 
-    @Test func doneSendsNoBodyAndAnswersTheIdWithTheOpenCount() async throws {
+    @Test func doneSendsNoBodyAndAnswersTheDoneItemWithTheOpenCount() async throws {
         let request = Endpoint.done(item: mention).request
         #expect(request.method == .post && request.path == "/v1/inbox/\(mention):done" && request.body == nil)
         let (done, at) = try await served("inbox-done").read(.done(item: mention))
-        #expect(done == InboxItem.Gone(id: mention, inboxOpen: 1) && at == Cursor(16))
+        #expect(done == InboxItem.Counted(item: mentionOfBob.done(at: instant), inboxOpen: 1) && at == Cursor(16))
     }
 
-    /// Another person's item, a gone one and one marked done already are one absence, in the server's words.
+    /// Another person's item and a gone one are one absence, in the server's words.
     @Test func anItemNotInTheInboxIsRefusedInTheServersWords() async throws {
         await #expect(throws: SailError.refused(Refusal(code: .known(.notFound), message: "That item is not in your inbox."))) {
             try await served("refusal-inbox-not-yours").send(.done(item: mention))
@@ -114,7 +115,14 @@ private extension InboxItem {
     func snoozed(_ until: Until) -> InboxItem {
         InboxItem(
             id: id, kind: kind, threadID: threadID, channelID: channelID, message: message, text: text, options: options, at: at,
-            state: .known(.snoozed), snoozedUntil: until
+            state: .known(.snoozed), snoozedUntil: until, threadTitle: threadTitle, unread: unread
+        )
+    }
+
+    func done(at when: Date) -> InboxItem {
+        InboxItem(
+            id: id, kind: kind, threadID: threadID, channelID: channelID, message: message, text: text, options: options, at: at,
+            state: .known(.done), doneAt: when, threadTitle: threadTitle, unread: unread
         )
     }
 }

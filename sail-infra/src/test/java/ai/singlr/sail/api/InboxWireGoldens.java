@@ -127,6 +127,14 @@ final class InboxWireGoldens {
         recorder.record(
             fixture::send, "refusal-inbox-not-yours", "POST", mention + ":done", ada.token(), null);
         recorder.record(fixture::send, "inbox-done", "POST", mention + ":done", bob.token(), null);
+        recorder.recordFrame("stream-inbox-changed-done", next(bobs, "inbox.changed"));
+        recorder.record(
+            fixture::send, "inbox-done-page", "GET", "/v1/inbox?state=done", bob.token(), null);
+        recorder.record(
+            fixture::send, "inbox-reopened", "POST", mention + ":reopen", bob.token(), null);
+        next(bobs, "inbox.changed");
+        fixture.send("POST", "/v1/threads/" + shipping + ":read", bob.token(), Map.of("seq", 2));
+        assertEquals("thread.read", bobs.nextFrame(WAIT).json().get("type"));
         recorder.recordFrame("stream-inbox-removed", next(bobs, "inbox.removed"));
 
         fixture.send("PUT", "/v1/threads/" + shipping + "/task", ada.token(), Map.of());

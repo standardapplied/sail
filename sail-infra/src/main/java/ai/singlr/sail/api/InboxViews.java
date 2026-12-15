@@ -28,18 +28,11 @@ final class InboxViews {
     return MessagingViews.positioned(body, positioned.seq());
   }
 
-  static ApiResponse snoozed(Positioned<InboxStore.Snoozed> positioned) {
-    var snoozed = positioned.value();
+  static ApiResponse item(Positioned<InboxStore.Counted> positioned) {
+    var counted = positioned.value();
     return MessagingViews.positioned(
         MessagingObjects.withInboxOpen(
-            MessagingObjects.inboxObject(snoozed.item()), snoozed.open()),
-        positioned.seq());
-  }
-
-  static ApiResponse done(Positioned<InboxStore.Done> positioned) {
-    var done = positioned.value();
-    return MessagingViews.positioned(
-        MessagingObjects.withInboxOpen(MessagingObjects.inboxRemovedObject(done.id()), done.open()),
+            MessagingObjects.inboxObject(counted.item()), counted.open()),
         positioned.seq());
   }
 }

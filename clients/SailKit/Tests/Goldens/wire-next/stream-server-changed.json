@@ -1,0 +1,15 @@
+{
+  "data": {
+    "channel_id": "",
+    "object": {
+      "server": {
+        "id": "00000000000000000000000000000001",
+        "name": "Standard Applied"
+      }
+    },
+    "schema_version": 1,
+    "type": "server.changed"
+  },
+  "event": "change",
+  "id": 1
+}

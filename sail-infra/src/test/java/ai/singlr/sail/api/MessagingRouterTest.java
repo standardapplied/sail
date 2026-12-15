@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -948,6 +949,12 @@ class MessagingRouterTest {
     assertTrue(fixture.stores().streamLog().position() > beforeDone);
     assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(done));
     asked.add("POST /v1/inbox/{item}:done");
+    var beforeReopen = fixture.stores().streamLog().position();
+    var reopened = fixture.send("POST", item + ":reopen", bob.token(), null);
+    assertEquals(200, reopened.statusCode(), reopened.body());
+    assertTrue(fixture.stores().streamLog().position() > beforeReopen);
+    assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(reopened));
+    asked.add("POST /v1/inbox/{item}:reopen");
     positioned(
         asked, "DELETE", inThread + "/agents/{id}", thread + "/agents/claude-code", ada, null);
     positioned(
@@ -1128,6 +1135,8 @@ class MessagingRouterTest {
     var item = itemsOf(body).getFirst();
     assertEquals("mention", item.get("kind"));
     assertEquals("Bob, look.", item.get("text"));
+    assertEquals("t-in", item.get("thread_title"));
+    assertEquals(true, item.get("unread"));
     assertEquals(thread.substring("/v1/threads/".length()) + ".2", item.get("message"));
     assertEquals("open", item.get("state"));
     var path = "/v1/inbox/" + item.get("id");
@@ -1144,6 +1153,7 @@ class MessagingRouterTest {
           fixture
               .send("POST", path + ":snooze", other.token(), Map.of("until", "next_reply"))
               .statusCode());
+      assertEquals(404, fixture.send("POST", path + ":reopen", other.token(), null).statusCode());
     }
 
     var snoozed =
@@ -1174,7 +1184,11 @@ class MessagingRouterTest {
             fixture.send("POST", path + ":snooze?x=1", bob.token(), Map.of("until", "next_reply")),
             fixture.send("POST", path + ":done", bob.token(), Map.of("now", true)),
             fixture.send("POST", path + ":done?x=1", bob.token(), null),
+            fixture.send("POST", path + ":reopen", bob.token(), Map.of("now", true)),
+            fixture.send("POST", path + ":reopen?x=1", bob.token(), null),
             fixture.send("POST", "/v1/inbox/not-an-id:done", bob.token(), null),
+            fixture.send("POST", "/v1/inbox/not-an-id:reopen", bob.token(), null),
+            fixture.send("GET", "/v1/inbox?state=unknown", bob.token(), null),
             fixture.send("GET", "/v1/inbox?limit=0", bob.token(), null),
             fixture.send("GET", "/v1/inbox?before=nope", bob.token(), null),
             fixture.send(
@@ -1214,12 +1228,41 @@ class MessagingRouterTest {
 
     var done = fixture.send("POST", path + ":done", bob.token(), null);
     assertEquals(200, done.statusCode(), done.body());
-    assertEquals(
-        Map.of("schema_version", 1, "id", item.get("id"), "inbox_open", 0),
-        YamlUtil.parseMap(done.body()));
+    var doneBody = YamlUtil.parseMap(done.body());
+    assertEquals(item.get("id"), doneBody.get("id"));
+    assertEquals("done", doneBody.get("state"));
+    assertNotNull(doneBody.get("done_at"));
+    assertEquals("t-in", doneBody.get("thread_title"));
+    assertEquals(true, doneBody.get("unread"));
+    assertEquals(0, doneBody.get("inbox_open"));
     var again = fixture.send("POST", path + ":done", bob.token(), null);
-    assertEquals(404, again.statusCode());
-    assertEquals("That item is not in your inbox.", errorMessage(again));
+    assertEquals(200, again.statusCode(), again.body());
+    assertEquals(doneBody, YamlUtil.parseMap(again.body()));
+    assertEquals(seq(done), seq(again));
+
+    var activeExplicit = fixture.send("GET", "/v1/inbox?state=active", bob.token(), null);
+    assertEquals(200, activeExplicit.statusCode());
+    assertEquals(List.of(), itemsOf(YamlUtil.parseMap(activeExplicit.body())));
+
+    var donePage = fixture.send("GET", "/v1/inbox?state=done", bob.token(), null);
+    assertEquals(200, donePage.statusCode(), donePage.body());
+    var doneItems = itemsOf(YamlUtil.parseMap(donePage.body()));
+    assertEquals(1, doneItems.size());
+    assertEquals(item.get("id"), doneItems.getFirst().get("id"));
+    assertEquals("done", doneItems.getFirst().get("state"));
+    assertEquals("t-in", doneItems.getFirst().get("thread_title"));
+    assertEquals(true, doneItems.getFirst().get("unread"));
+
+    var reopened = fixture.send("POST", path + ":reopen", bob.token(), null);
+    assertEquals(200, reopened.statusCode(), reopened.body());
+    var reopenedBody = YamlUtil.parseMap(reopened.body());
+    assertEquals("open", reopenedBody.get("state"));
+    assertFalse(reopenedBody.containsKey("done_at"));
+    assertEquals(1, reopenedBody.get("inbox_open"));
+    var reopenedAgain = fixture.send("POST", path + ":reopen", bob.token(), null);
+    assertEquals(200, reopenedAgain.statusCode());
+    assertEquals(seq(reopened), seq(reopenedAgain));
+    fixture.send("POST", path + ":done", bob.token(), null);
 
     fixture.send(
         "POST",
@@ -1256,7 +1299,8 @@ class MessagingRouterTest {
     for (var refused :
         List.of(
             fixture.send("POST", path + ":snooze", viewer.token(), Map.of("until", "next_reply")),
-            fixture.send("POST", path + ":done", viewer.token(), null))) {
+            fixture.send("POST", path + ":done", viewer.token(), null),
+            fixture.send("POST", path + ":reopen", viewer.token(), null))) {
       assertEquals(403, refused.statusCode(), refused.body());
       assertEquals("read_only_credential", errorCode(refused));
     }
@@ -1307,6 +1351,75 @@ class MessagingRouterTest {
       var gone = replay.nextFrame(wait);
       assertEquals("inbox.removed", gone.json().get("type"));
       assertEquals(0, objectOf(gone).get("inbox_open"));
+      assertEquals("live", replay.nextFrame(wait).event());
+    }
+  }
+
+  @Test
+  void serverChangesDeliverServerChangedLiveAndOnReplayAndSkipNoOps() throws Exception {
+    var wait = Duration.ofSeconds(10);
+    var beforeAll = fixture.stores().streamLog().position();
+    try (var adaStream = fixture.openStream("/v1/stream", ada.token());
+        var bobStream = fixture.openStream("/v1/stream", bob.token())) {
+      adaStream.live(wait);
+      bobStream.live(wait);
+
+      // No-op DELETE logo when unset emits nothing
+      var noopDel = fixture.send("DELETE", "/v1/server/logo", admin.token(), null);
+      assertEquals(200, noopDel.statusCode());
+      assertEquals(beforeAll, fixture.stores().streamLog().position());
+
+      // PATCH /v1/server emits server.changed to everyone
+      var renamed = fixture.send("PATCH", "/v1/server", admin.token(), Map.of("name", "Stead"));
+      assertEquals(200, renamed.statusCode(), renamed.body());
+      var adaRename = adaStream.nextFrame(wait);
+      var bobRename = bobStream.nextFrame(wait);
+      assertEquals("server.changed", adaRename.json().get("type"));
+      assertEquals("server.changed", bobRename.json().get("type"));
+      @SuppressWarnings("unchecked")
+      var serverObj = (Map<String, Object>) objectOf(adaRename).get("server");
+      assertEquals("Stead", serverObj.get("name"));
+      assertFalse(serverObj.containsKey("logo"));
+
+      // No-op PATCH with same name emits nothing
+      var posAfterRename = fixture.stores().streamLog().position();
+      assertEquals(
+          200,
+          fixture.send("PATCH", "/v1/server", admin.token(), Map.of("name", "Stead")).statusCode());
+      assertEquals(posAfterRename, fixture.stores().streamLog().position());
+
+      // PUT /v1/server/logo emits server.changed with logo metadata
+      var png = ShellGapsApiTest.minimalPng(64, 64);
+      var put =
+          fixture.sendBytes("PUT", "/v1/server/logo", admin.token(), "image/png", png, Map.of());
+      assertEquals(200, put.statusCode());
+      var adaLogo = adaStream.nextFrame(wait);
+      var bobLogo = bobStream.nextFrame(wait);
+      assertEquals("server.changed", adaLogo.json().get("type"));
+      assertEquals("server.changed", bobLogo.json().get("type"));
+      @SuppressWarnings("unchecked")
+      var withLogo = (Map<String, Object>) objectOf(adaLogo).get("server");
+      assertEquals("Stead", withLogo.get("name"));
+      assertNotNull(withLogo.get("logo"));
+
+      // DELETE /v1/server/logo emits server.changed without logo
+      var del = fixture.send("DELETE", "/v1/server/logo", admin.token(), null);
+      assertEquals(200, del.statusCode());
+      var adaCleared = adaStream.nextFrame(wait);
+      var bobCleared = bobStream.nextFrame(wait);
+      assertEquals("server.changed", adaCleared.json().get("type"));
+      assertEquals("server.changed", bobCleared.json().get("type"));
+      @SuppressWarnings("unchecked")
+      var withoutLogo = (Map<String, Object>) objectOf(adaCleared).get("server");
+      assertFalse(withoutLogo.containsKey("logo"));
+    }
+
+    // Replay delivers all 3 server.changed events to any member (even with zero channels!)
+    try (var replay = fixture.openStream("/v1/stream?after=" + beforeAll, bob.token())) {
+      assertEquals("hello", replay.nextFrame(wait).event());
+      assertEquals("server.changed", replay.nextFrame(wait).json().get("type"));
+      assertEquals("server.changed", replay.nextFrame(wait).json().get("type"));
+      assertEquals("server.changed", replay.nextFrame(wait).json().get("type"));
       assertEquals("live", replay.nextFrame(wait).event());
     }
   }

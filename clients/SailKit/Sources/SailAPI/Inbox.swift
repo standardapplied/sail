@@ -6,9 +6,9 @@ import Foundation
 /// decisions an approval offers. `at` is when it was made, or for a mention when its newest message was posted. `snoozedUntil` is
 /// present exactly while it is snoozed.
 public struct InboxItem: Codable, Equatable, Sendable, Identifiable {
-    /// Whether an item is open, and counted in the person's `inbox_open`, or snoozed, and not.
+    /// Whether an item is open, and counted in the person's `inbox_open`, snoozed, or marked done.
     public enum State: String, CaseIterable, Codable, Sendable {
-        case open, snoozed
+        case open, snoozed, done
     }
 
     /// Until when an item is snoozed: an instant, or the next message in its thread by anyone but its person (`"next_reply"`).
@@ -55,8 +55,7 @@ public struct InboxItem: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
-    /// An item out of the inbox, by its id, with the person's count of open items after it: what `:done` answers, and what
-    /// `inbox.removed` carries.
+    /// An item out of the inbox, by its id, with the person's count of open items after it: what `inbox.removed` carries.
     public struct Gone: Codable, Equatable, Sendable {
         public let id: String
         public let inboxOpen: Int
@@ -82,10 +81,14 @@ public struct InboxItem: Codable, Equatable, Sendable, Identifiable {
     public let at: Date
     public let state: Open<State>
     public let snoozedUntil: Until?
+    public let doneAt: Date?
+    public let threadTitle: String?
+    public let unread: Bool?
 
     public init(
         id: String, kind: Open<InboxKind>, threadID: String, channelID: String, message: String? = nil, text: String,
-        options: [Open<ChatDecision>]? = nil, at: Date, state: Open<State>, snoozedUntil: Until? = nil
+        options: [Open<ChatDecision>]? = nil, at: Date, state: Open<State>, snoozedUntil: Until? = nil,
+        doneAt: Date? = nil, threadTitle: String? = nil, unread: Bool? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -97,13 +100,18 @@ public struct InboxItem: Codable, Equatable, Sendable, Identifiable {
         self.at = at
         self.state = state
         self.snoozedUntil = snoozedUntil
+        self.doneAt = doneAt
+        self.threadTitle = threadTitle
+        self.unread = unread
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, message, text, options, at, state
+        case id, kind, message, text, options, at, state, unread
         case threadID = "thread_id"
         case channelID = "channel_id"
         case snoozedUntil = "snoozed_until"
+        case doneAt = "done_at"
+        case threadTitle = "thread_title"
     }
 
     private enum OpenKey: String, CodingKey {
@@ -157,13 +165,10 @@ extension Endpoint where Response == InboxItem.Counted {
     public static func snooze(item id: String, until: InboxItem.Until) throws(SailError) -> Self {
         Self(.post, Route.inbox(item: id), action: "snooze", body: try SailJSON.encode(SnoozeAsked(until: until)))
     }
-}
 
-extension Endpoint where Response == InboxItem.Gone {
-    /// Takes item `id` out of the caller's inbox, and nothing else: a task's review or wait marked done leaves the task as it was.
-    /// Answers its id and the open count after it. An agent's question or approval is refused `409` (``InboxKind/canBeMarkedDone``): it
-    /// is answered in its thread or snoozed. Sent again, it is refused `404` as an item not in the inbox: the server keeps no record of
-    /// what was done.
+    /// Marks item `id` done, keeping it in the caller's Done history for up to 30 days. Idempotent on an already-done item.
+    /// Answers the item and the open count after it. An agent's question or approval is refused `409` (``InboxKind/canBeMarkedDone``):
+    /// it is answered in its thread or snoozed.
     public static func done(item id: String) -> Self {
         Self(.post, Route.inbox(item: id), action: "done")
     }

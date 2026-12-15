@@ -245,7 +245,7 @@ class SchemaManagerTest {
     assertEquals(Optional.empty(), schema.migrate(), "a database at this release is not copied");
 
     assertEquals(
-        List.of(1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L),
+        List.of(1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -379,7 +379,8 @@ class SchemaManagerTest {
             Map.entry(1025, "978866f8d1735c78160751c850ac6ab721844906972fedaef5824ce09abcbd4f"),
             Map.entry(1026, "d67f8304dea057c611d5733a2c4858496d6e9c4b282a9f476fb9bc95889b8e13"),
             Map.entry(1027, "b433d154bbe92484ee929a6a6270a8be78c3560b056e594727095c6fe814007e"),
-            Map.entry(1028, "795defeddeb5f543fc10d2b216ac27eadca2903b7ce722fa128e604b26a752c9")),
+            Map.entry(1028, "795defeddeb5f543fc10d2b216ac27eadca2903b7ce722fa128e604b26a752c9"),
+            Map.entry(1029, "a4b59ce4f0157bb50d6f2adeba291922712328026383cc34b74cfe540bb43a0d")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -707,7 +708,7 @@ class SchemaManagerTest {
 
     new SchemaManager(db).migrate();
 
-    assertEquals(1028, new SchemaManager(db).currentVersion());
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
     assertEquals(idBefore, new DatabaseCatalog(db).id());
     assertTrue(columns(db, "catalog").contains("logo"));
     assertTrue(columns(db, "catalog").contains("logo_etag"));
@@ -745,6 +746,97 @@ class SchemaManagerTest {
         db.queryOne("SELECT COUNT(*) FROM terminal_session_titles", row -> row.integer(0))
             .orElseThrow(),
         "deleting a thread cascades its terminal session titles");
+  }
+
+  @Test
+  void aV1028DatabaseMigratesInboxItemsPreservingOpenAndSnoozedAndIndexingDoneQueries() {
+    stageReleaseThrough(1028);
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, created_at)"
+            + " VALUES ('fde_ada', 'ada', 'Ada', 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
+            + " VALUES ('c1', 'app', 'fde_ada', 'cl1', 10)");
+    db.execute(
+        "INSERT INTO channel_members (channel_id, member_id, kind, name, joined_at)"
+            + " VALUES ('c1', 'fde_ada', 'person', 'Ada', 10)");
+    db.execute(
+        "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
+            + " last_seq, last_author_id, last_text, last_at, activity, created_at)"
+            + " VALUES ('t1', 'c1', 'Launch', 'channel', 'fde_ada', 'tc1', 2, 'fde_ada', 'hi', 10,"
+            + " 1, 10)");
+    db.execute(
+        "INSERT INTO inbox_items (id, person_id, thread_id, channel_id, cause, ask_seq, kind,"
+            + " text, at) VALUES ('i-open', 'fde_ada', 't1', 'c1', 'mention', 0, 'mention', 'm', 10)");
+    db.execute(
+        "INSERT INTO inbox_items (id, person_id, thread_id, channel_id, cause, ask_seq, kind,"
+            + " text, at, snoozed_to_reply)"
+            + " VALUES ('i-snoozed', 'fde_ada', 't1', 'c1', 'review', 0, 'review', 'r', 11, 1)");
+
+    new SchemaManager(db).migrate();
+
+    assertEquals(1029, new SchemaManager(db).currentVersion());
+    assertEquals(
+        List.of("i-open|open|1|", "i-snoozed|snoozed|0|"),
+        db.query(
+            "SELECT id || '|' || state || '|' || open || '|' || COALESCE(done_at, '')"
+                + " FROM inbox_items ORDER BY id",
+            row -> row.text(0)));
+
+    var plans =
+        Map.of(
+            "active-first",
+            db.query(
+                "EXPLAIN QUERY PLAN " + InboxStore.FIRST_PAGE_SQL,
+                row -> row.text(3),
+                "fde_ada",
+                50),
+            "active-before",
+            db.query(
+                "EXPLAIN QUERY PLAN " + InboxStore.BEFORE_PAGE_SQL,
+                row -> row.text(3),
+                "fde_ada",
+                1L,
+                10L,
+                "i-open",
+                50),
+            "done-first",
+            db.query(
+                "EXPLAIN QUERY PLAN " + InboxStore.DONE_FIRST_PAGE_SQL,
+                row -> row.text(3),
+                "fde_ada",
+                1L,
+                50),
+            "done-before",
+            db.query(
+                "EXPLAIN QUERY PLAN " + InboxStore.DONE_BEFORE_PAGE_SQL,
+                row -> row.text(3),
+                "fde_ada",
+                1L,
+                10L,
+                "i-open",
+                50),
+            "single-item",
+            db.query(
+                "EXPLAIN QUERY PLAN " + InboxStore.ITEM_SQL,
+                row -> row.text(3),
+                "fde_ada",
+                "i-open"),
+            "open-count",
+            db.query(
+                "EXPLAIN QUERY PLAN " + InboxItems.OPEN_COUNT_SQL, row -> row.text(3), "fde_ada"),
+            "stream-page",
+            db.query(
+                "EXPLAIN QUERY PLAN " + StreamLog.PAGE_SQL,
+                row -> row.text(3),
+                0L,
+                500L,
+                "fde_ada"));
+    plans.forEach(
+        (name, plan) ->
+            assertTrue(
+                plan.stream().noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
+                name + " must not scan or sort: " + plan));
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

@@ -46,7 +46,9 @@ public final class StreamLog {
     INBOX_CHANGED("inbox.changed"),
     INBOX_REMOVED("inbox.removed"),
     RUNNER_CHANGED("runner.changed"),
-    RUNNER_REMOVED("runner.removed");
+    RUNNER_REMOVED("runner.removed"),
+    SERVER_CHANGED("server.changed"),
+    TERMINAL_SESSIONS_CHANGED("terminal.sessions.changed");
 
     private final String wire;
 

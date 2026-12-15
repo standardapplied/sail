@@ -14,8 +14,9 @@ import java.util.Optional;
 /**
  * One thing in a person's inbox, made by the server from what happened in a thread they see: an
  * agent's ask of them, a review or a wait of a task on them, a mention of them. {@code message} is
- * the message it is about (the ask, the newest mention), null for a task's. {@code snoozed} is null
- * while it is open.
+ * the message it is about (the ask, the newest mention), null for a task's. {@code snoozed} is
+ * non-null exactly while {@code state == State.SNOOZED}; {@code doneAt} is non-null exactly while
+ * {@code state == State.DONE}.
  */
 public record InboxItem(
     String id,
@@ -26,7 +27,11 @@ public record InboxItem(
     String text,
     List<String> options,
     Instant at,
-    Snooze snoozed) {
+    State state,
+    Snooze snoozed,
+    Instant doneAt,
+    String threadTitle,
+    boolean unread) {
 
   public InboxItem {
     Objects.requireNonNull(id, "id");
@@ -36,6 +41,46 @@ public record InboxItem(
     Objects.requireNonNull(text, "text");
     options = List.copyOf(options);
     Objects.requireNonNull(at, "at");
+    Objects.requireNonNull(state, "state");
+    Objects.requireNonNull(threadTitle, "threadTitle");
+    switch (state) {
+      case OPEN -> {
+        if (snoozed != null || doneAt != null) {
+          throw new IllegalArgumentException("Open inbox item must not carry snoozed or doneAt.");
+        }
+      }
+      case SNOOZED -> {
+        if (snoozed == null || doneAt != null) {
+          throw new IllegalArgumentException(
+              "Snoozed inbox item must carry snoozed and no doneAt.");
+        }
+      }
+      case DONE -> {
+        if (snoozed != null || doneAt == null) {
+          throw new IllegalArgumentException("Done inbox item must carry doneAt and no snoozed.");
+        }
+      }
+    }
+  }
+
+  public enum State {
+    OPEN("open"),
+    SNOOZED("snoozed"),
+    DONE("done");
+
+    private final String wire;
+
+    State(String wire) {
+      this.wire = wire;
+    }
+
+    public String wire() {
+      return wire;
+    }
+
+    public static Optional<State> of(String wire) {
+      return Arrays.stream(values()).filter(value -> value.wire.equals(wire)).findFirst();
+    }
   }
 
   public enum Kind {
@@ -83,10 +128,61 @@ public record InboxItem(
   public record NextReply() implements Snooze {}
 
   public boolean open() {
-    return snoozed == null;
+    return state == State.OPEN;
+  }
+
+  public boolean done() {
+    return state == State.DONE;
   }
 
   InboxItem snoozedAs(Snooze snooze) {
-    return new InboxItem(id, kind, threadId, channelId, message, text, options, at, snooze);
+    return new InboxItem(
+        id,
+        kind,
+        threadId,
+        channelId,
+        message,
+        text,
+        options,
+        at,
+        State.SNOOZED,
+        snooze,
+        null,
+        threadTitle,
+        unread);
+  }
+
+  InboxItem markedDoneAt(Instant when) {
+    return new InboxItem(
+        id,
+        kind,
+        threadId,
+        channelId,
+        message,
+        text,
+        options,
+        at,
+        State.DONE,
+        null,
+        when,
+        threadTitle,
+        unread);
+  }
+
+  InboxItem reopened() {
+    return new InboxItem(
+        id,
+        kind,
+        threadId,
+        channelId,
+        message,
+        text,
+        options,
+        at,
+        State.OPEN,
+        null,
+        null,
+        threadTitle,
+        unread);
   }
 }

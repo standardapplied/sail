@@ -92,7 +92,13 @@ extension SessionStore {
             let told = try change.object(InboxItem.Counted.self)
             count(told.inboxOpen, at: change.id)
             guard var inbox else { return .inbox }
-            if fresh(&inbox.at, change.id, .item(told.item.id)) { inbox.place(told.item) }
+            if fresh(&inbox.at, change.id, .item(told.item.id)) {
+                if told.item.state == .known(.done) {
+                    inbox.remove(told.item.id)
+                } else {
+                    inbox.place(told.item)
+                }
+            }
             self.inbox = inbox
         }
         return .inbox

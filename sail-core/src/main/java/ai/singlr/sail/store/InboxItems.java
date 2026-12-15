@@ -24,8 +24,8 @@ import java.util.stream.Collectors;
  *
  * <p>An item is made only for a person who acts in its thread ({@link MessagingAccess#acts}), so
  * never for an agent, and goes in the same transaction that takes the thread from them. A person
- * has at most one item a thread for each cause, and one for each ask: a later mention in a thread
- * replaces the earlier and opens it again.
+ * has at most one active item a thread for each cause, and one for each ask: a later mention in a
+ * thread replaces an earlier active one and opens it again.
  */
 final class InboxItems {
 
@@ -64,6 +64,9 @@ final class InboxItems {
     static final TaskItem WAIT =
         new TaskItem(Cause.NEEDS, InboxItem.Kind.WAITS, "A task waits on you.", "Waits on you: ");
   }
+
+  /** An inbox item loaded with its owning person id. */
+  record Loaded(String personId, InboxItem item) {}
 
   /**
    * One thing a person is told of their inbox, without the count it is sent with, and what it did
@@ -132,14 +135,29 @@ final class InboxItems {
           "text",
           "options",
           "at",
+          "state",
           "snoozed_until",
           "snoozed_to_reply",
+          "done_at",
           "person_id");
 
-  /** The columns an item is read by ({@link #map}), each after {@code prefix}, and its person's. */
-  static String columns(String prefix) {
-    return COLUMNS.stream().map(column -> prefix + column).collect(Collectors.joining(", "));
+  private static final String THREAD_AND_READ_COLUMNS =
+      ", t.title, (t.activity > COALESCE(m.read_through, 0) AND "
+          + MessagingAccess.unread("i.person_id", "COALESCE(m.read_through, 0)")
+          + ")";
+
+  /**
+   * The columns an item is read by ({@link #map}), including {@code t.title} and per-person {@code
+   * unread} computed with the same {@code read_through} and {@code thread_reads} rules as {@link
+   * ThreadStore}.
+   */
+  static String selectColumns() {
+    return COLUMNS.stream().map(column -> "i." + column).collect(Collectors.joining(", "))
+        + THREAD_AND_READ_COLUMNS;
   }
+
+  private static final String MEMBER_JOIN =
+      "LEFT JOIN channel_members m ON m.channel_id = t.channel_id AND m.member_id = i.person_id";
 
   /**
    * Whether the person {@code ?1} names sees item {@code i}'s thread now: every read of an inbox
@@ -154,7 +172,14 @@ final class InboxItems {
           .formatted(MessagingAccess.visible("?1"));
 
   static final String OPEN_COUNT_SQL =
-      "SELECT COUNT(*) FROM inbox_items i " + SEEN + " AND i.open = 1";
+      "SELECT COUNT(*) FROM inbox_items i " + SEEN + " AND i.state != 'done' AND i.open = 1";
+
+  private static final String BY_ID_SQL =
+      "SELECT "
+          + selectColumns()
+          + " FROM inbox_items i JOIN threads t ON t.id = i.thread_id "
+          + MEMBER_JOIN
+          + " WHERE i.id = ?1";
 
   /**
    * A task's item's text from thread {@code t}'s title, the SQL expressions {@code untitled} and
@@ -188,7 +213,7 @@ final class InboxItems {
       SELECT ?1, ?2, t.id, t.channel_id, ?3, 0, ?4, %s, ?7
       FROM threads t
       WHERE t.id = ?8 AND %s
-      RETURNING text"""
+      RETURNING id"""
           .formatted(taskText("?5", "?6"), MessagingAccess.acts("?2"));
 
   /**
@@ -272,7 +297,7 @@ final class InboxItems {
 
   /**
    * A mention of each person {@code ?5} pairs with a new id ({@code [person, id]}) who acts in
-   * thread {@code ?1}, replacing an earlier mention of them there and opening it again.
+   * thread {@code ?1}, replacing an earlier active mention of them there and opening it again.
    */
   static final String MENTION_SQL =
       """
@@ -282,10 +307,10 @@ final class InboxItems {
              '%s', 0, '%s', ?2, ?3, ?4
       FROM threads t, json_each(?5) j
       WHERE t.id = ?1 AND %s
-      ON CONFLICT (person_id, thread_id, cause, ask_seq) DO UPDATE
+      ON CONFLICT (person_id, thread_id, cause, ask_seq) WHERE state != 'done' DO UPDATE
       SET message_seq = excluded.message_seq, text = excluded.text, at = excluded.at,
-          snoozed_until = NULL, snoozed_to_reply = 0
-      RETURNING id, person_id"""
+          state = 'open', snoozed_until = NULL, snoozed_to_reply = 0, done_at = NULL
+      RETURNING id"""
           .formatted(
               Cause.MENTION.wire(),
               InboxItem.Kind.MENTION.wire(),
@@ -294,27 +319,29 @@ final class InboxItems {
   static final String DELETE_CAUSE_SQL =
       "DELETE FROM inbox_items"
           + " WHERE person_id = ?1 AND thread_id = ?2 AND cause = ?3 AND ask_seq = ?4"
+          + " AND state != 'done'"
           + " RETURNING id, channel_id, open";
 
   /**
-   * The person {@code ?1}'s mention in thread {@code ?2} that their read to seq {@code ?3} reads.
+   * The person {@code ?1}'s active mention in thread {@code ?2} that their read to seq {@code ?3}
+   * reads.
    */
   static final String READ_SQL =
       "DELETE FROM inbox_items"
           + " WHERE person_id = ?1 AND thread_id = ?2 AND cause = '"
           + Cause.MENTION.wire()
-          + "' AND ask_seq = 0"
+          + "' AND ask_seq = 0 AND state != 'done'"
           + " AND message_seq <= ?3"
           + " RETURNING id, channel_id, open";
 
   /**
-   * The person {@code ?1}'s mentions in channel {@code ?2} that their read of it up to stream
-   * position {@code ?3} reads: those whose message was told at or below it.
+   * The person {@code ?1}'s active mentions in channel {@code ?2} that their read of it up to
+   * stream position {@code ?3} reads: those whose message was told at or below it.
    */
   static final String CHANNEL_READ_SQL =
       """
       DELETE FROM inbox_items
-      WHERE person_id = ?1 AND channel_id = ?2 AND cause = '%s'
+      WHERE person_id = ?1 AND channel_id = ?2 AND cause = '%s' AND state != 'done'
         AND (SELECT m.event
              FROM messages m
              WHERE m.thread_id = inbox_items.thread_id AND m.seq = inbox_items.message_seq) <= ?3
@@ -322,17 +349,18 @@ final class InboxItems {
           .formatted(Cause.MENTION.wire());
 
   static final String LOST_CHANNEL_SQL =
-      "DELETE FROM inbox_items WHERE person_id = ?1 AND channel_id = ?2 RETURNING id, thread_id, open";
+      "DELETE FROM inbox_items WHERE person_id = ?1 AND channel_id = ?2"
+          + " RETURNING id, thread_id, open, state";
 
   static final String LOST_THREAD_SQL =
-      "DELETE FROM inbox_items WHERE person_id = ?1 AND thread_id = ?2 RETURNING id, channel_id, open";
+      "DELETE FROM inbox_items WHERE person_id = ?1 AND channel_id = ?2 AND thread_id = ?3"
+          + " RETURNING id, channel_id, open, state";
 
   /** Opens every item of thread {@code ?1} snoozed to the next reply of anyone but its person. */
   static final String REPLIED_SQL =
-      "UPDATE inbox_items SET snoozed_to_reply = 0"
+      "UPDATE inbox_items SET state = 'open', snoozed_to_reply = 0"
           + " WHERE thread_id = ?1 AND snoozed_to_reply = 1 AND person_id <> ?2"
-          + " RETURNING "
-          + columns("");
+          + " RETURNING id";
 
   private InboxItems() {}
 
@@ -350,18 +378,28 @@ final class InboxItems {
       String question,
       List<String> options) {
     var approval = approves(options);
-    var item =
-        new InboxItem(
-            Ids.newId().toString(),
-            approval ? InboxItem.Kind.APPROVAL : InboxItem.Kind.ASK,
+    var id = Ids.newId().toString();
+    var kind = approval ? InboxItem.Kind.APPROVAL : InboxItem.Kind.ASK;
+    var text = MessagingLimits.preview(question);
+    var storedOptions = approval ? String.join(",", options) : null;
+    var made =
+        db.queryOne(
+            INSERT_SQL,
+            row -> row.text(0),
+            id,
+            to,
             ask.threadId(),
-            channelId,
-            ask.id(),
-            MessagingLimits.preview(question),
-            approval ? options : List.of(),
-            ask.at(),
-            null);
-    insert(db, log, to, Cause.ASK, ask.seq(), item);
+            Cause.ASK.wire(),
+            ask.seq(),
+            kind.wire(),
+            ask.seq(),
+            text,
+            storedOptions,
+            ask.at());
+    if (made.isPresent()) {
+      var item = loadOne(db, id);
+      tell(db, log, List.of(Told.added(to, item)), ask.at());
+    }
   }
 
   /** The ask at {@code askSeq} was answered or withdrawn: the person it asked is asked no more. */
@@ -372,7 +410,7 @@ final class InboxItems {
 
   /**
    * Each person {@code message} mentions, but its author and any agent, who acts in its thread,
-   * holds one mention there: the first is added, a later one replaces it.
+   * holds one active mention there: the first is added, a later one replaces it.
    */
   static void mentioned(
       Sqlite db, StreamLog log, ThreadMessages.Message message, String channelId) {
@@ -387,32 +425,23 @@ final class InboxItems {
     }
     var pairs = minted.entrySet().stream().map(e -> List.of(e.getKey(), e.getValue())).toList();
     var text = MessagingLimits.preview(message.text());
-    var told =
+    var ids =
         db.query(
             MENTION_SQL,
-            row -> {
-              var id = row.text(0);
-              var person = row.text(1);
-              var item =
-                  new InboxItem(
-                      id,
-                      InboxItem.Kind.MENTION,
-                      message.threadId(),
-                      channelId,
-                      message.id(),
-                      text,
-                      List.of(),
-                      message.at(),
-                      null);
-              return id.equals(minted.get(person))
-                  ? Told.added(person, item)
-                  : Told.replaced(person, item);
-            },
+            row -> row.text(0),
             message.threadId(),
             message.seq(),
             text,
             message.at(),
             YamlUtil.dumpJson(pairs));
+    var told =
+        loadByIds(db, ids).stream()
+            .map(
+                loaded ->
+                    loaded.item().id().equals(minted.get(loaded.personId()))
+                        ? Told.added(loaded.personId(), loaded.item())
+                        : Told.replaced(loaded.personId(), loaded.item()))
+            .toList();
     tell(db, log, told, message.at());
   }
 
@@ -421,14 +450,17 @@ final class InboxItems {
    * snoozed to the next reply.
    */
   static void replied(Sqlite db, StreamLog log, String threadId, String authorId, Instant at) {
+    var ids = db.query(REPLIED_SQL, row -> row.text(0), threadId, authorId);
     var told =
-        db.query(
-            REPLIED_SQL, row -> Told.changed(row.text(10), map(row), false), threadId, authorId);
+        loadByIds(db, ids).stream()
+            .map(loaded -> Told.changed(loaded.personId(), loaded.item(), false))
+            .toList();
     tell(db, log, told, at);
   }
 
   /**
-   * {@code personId} read thread {@code threadId} to {@code seq}: a mention there they read goes.
+   * {@code personId} read thread {@code threadId} to {@code seq}: an active mention there they read
+   * goes.
    */
   static void read(
       Sqlite db, StreamLog log, String personId, String threadId, long seq, Instant at) {
@@ -459,25 +491,33 @@ final class InboxItems {
    * {@code personId} no longer sees the threads of channel {@code channelId}, or only thread {@code
    * threadId} when it is not null: every item of theirs there goes. Appended after the event that
    * takes the channel or the thread from them, so a stream that drops what it holds of that scope
-   * on it still tells them.
+   * on it still tells them; already-done items are deleted silently without emitting {@code
+   * inbox.removed}.
    */
   static void lost(
       Sqlite db, StreamLog log, String personId, String channelId, String threadId, Instant at) {
     var told =
-        threadId == null
-            ? db.query(
-                LOST_CHANNEL_SQL,
-                row ->
-                    Told.removed(
-                        personId, row.text(0), channelId, row.text(1), row.integer(2) != 0),
-                personId,
-                channelId)
-            : db.query(
-                LOST_THREAD_SQL,
-                row ->
-                    Told.removed(personId, row.text(0), row.text(1), threadId, row.integer(2) != 0),
-                personId,
-                threadId);
+        (threadId == null
+                ? db.query(
+                    LOST_CHANNEL_SQL,
+                    row ->
+                        InboxItem.State.DONE.wire().equals(row.text(3))
+                            ? null
+                            : Told.removed(
+                                personId, row.text(0), channelId, row.text(1), row.integer(2) != 0),
+                    personId,
+                    channelId)
+                : db.query(
+                    LOST_THREAD_SQL,
+                    row ->
+                        InboxItem.State.DONE.wire().equals(row.text(3))
+                            ? null
+                            : Told.removed(
+                                personId, row.text(0), row.text(1), threadId, row.integer(2) != 0),
+                    personId,
+                    channelId,
+                    threadId))
+            .stream().filter(Objects::nonNull).toList();
     tell(db, log, told, at);
   }
 
@@ -540,14 +580,50 @@ final class InboxItems {
     return db.queryOne(OPEN_COUNT_SQL, row -> row.integer(0), personId).orElseThrow();
   }
 
+  /** Loads one inbox item by id with its thread title and per-person unread state. */
+  static InboxItem loadOne(Sqlite db, String id) {
+    return db.queryOne(BY_ID_SQL, InboxItems::map, id).orElseThrow();
+  }
+
+  /**
+   * Loads inbox items by {@code ids} in a single PK-lookup query with their thread titles and
+   * per-person unread state, preserving {@code ids}'s order.
+   */
+  static List<Loaded> loadByIds(Sqlite db, List<String> ids) {
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    var placeholders = ids.stream().map(ignored -> "?").collect(Collectors.joining(", "));
+    var sql =
+        "SELECT "
+            + selectColumns()
+            + " FROM inbox_items i JOIN threads t ON t.id = i.thread_id "
+            + MEMBER_JOIN
+            + " WHERE i.id IN ("
+            + placeholders
+            + ")";
+    var byId = new HashMap<String, Loaded>(ids.size());
+    db.query(
+        sql,
+        row -> {
+          var loaded = new Loaded(row.text(12), map(row));
+          byId.put(loaded.item().id(), loaded);
+          return Boolean.TRUE;
+        },
+        ids.toArray());
+    return ids.stream().map(byId::get).filter(Objects::nonNull).toList();
+  }
+
   static InboxItem map(Sqlite.Row row) {
     var threadId = row.text(2);
     var options = row.text(6);
-    var until = row.instant(8);
+    var state = InboxItem.State.of(row.text(8)).orElseThrow();
+    var until = row.instant(9);
     InboxItem.Snooze snoozed =
         until != null
             ? new InboxItem.Until(until)
-            : row.integer(9) != 0 ? new InboxItem.NextReply() : null;
+            : row.integer(10) != 0 ? new InboxItem.NextReply() : null;
+    var doneAt = row.isNull(11) ? null : row.instant(11);
     return new InboxItem(
         row.text(0),
         InboxItem.Kind.of(row.text(1)).orElseThrow(),
@@ -557,7 +633,11 @@ final class InboxItems {
         row.text(5),
         options == null ? List.of() : List.of(options.split(",")),
         row.instant(7),
-        snoozed);
+        state,
+        snoozed,
+        doneAt,
+        row.text(13),
+        row.integer(14) != 0);
   }
 
   private static String reviewer(Task task) {
@@ -599,49 +679,7 @@ final class InboxItems {
             task.titled(),
             at,
             thread.id())
-        .ifPresent(
-            text ->
-                tell(
-                    db,
-                    log,
-                    List.of(
-                        Told.added(
-                            has,
-                            new InboxItem(
-                                id,
-                                task.kind(),
-                                thread.id(),
-                                thread.channelId(),
-                                null,
-                                text,
-                                List.of(),
-                                at,
-                                null))),
-                    at));
-  }
-
-  /**
-   * Makes {@code item}, an ask's, {@code personId}'s when they act in its thread, and tells them.
-   */
-  private static void insert(
-      Sqlite db, StreamLog log, String personId, Cause cause, long askSeq, InboxItem item) {
-    var made =
-        db.queryOne(
-            INSERT_SQL,
-            row -> row.text(0),
-            item.id(),
-            personId,
-            item.threadId(),
-            cause.wire(),
-            askSeq,
-            item.kind().wire(),
-            item.message().seq(),
-            item.text(),
-            item.options().isEmpty() ? null : String.join(",", item.options()),
-            item.at());
-    if (made.isPresent()) {
-      tell(db, log, List.of(Told.added(personId, item)), item.at());
-    }
+        .ifPresent(madeId -> tell(db, log, List.of(Told.added(has, loadOne(db, madeId))), at));
   }
 
   private static void deleteCause(

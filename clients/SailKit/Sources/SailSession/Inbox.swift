@@ -18,9 +18,9 @@ public struct Inbox: Equatable, Sendable {
         let at: Int64
         let id: String
 
-        /// The place of `item`; none for an item of a state this app does not know.
+        /// The place of `item`; none for a done item or an item of a state this app does not know.
         init?(_ item: InboxItem) {
-            guard case let .known(state) = item.state else { return nil }
+            guard case let .known(state) = item.state, state != .done else { return nil }
             open = state == .open
             at = Int64((item.at.timeIntervalSince1970 * 1000).rounded())
             id = item.id
@@ -98,7 +98,7 @@ extension InboxItem {
     func snoozed(_ until: Until) -> InboxItem {
         InboxItem(
             id: id, kind: kind, threadID: threadID, channelID: channelID, message: message, text: text, options: options, at: at,
-            state: .known(.snoozed), snoozedUntil: until
+            state: .known(.snoozed), snoozedUntil: until, threadTitle: threadTitle, unread: unread
         )
     }
 }

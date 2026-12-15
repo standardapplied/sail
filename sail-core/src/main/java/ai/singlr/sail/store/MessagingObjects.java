@@ -235,7 +235,8 @@ public final class MessagingObjects {
 
   /**
    * An item of a person's inbox. {@code snoozed_until} is present while it is snoozed: an instant,
-   * or {@code next_reply} for the next reply in its thread ({@link InboxItem.NextReply}).
+   * or {@code next_reply} for the next reply in its thread ({@link InboxItem.NextReply}). {@code
+   * done_at} is present while it is done.
    */
   public static Map<String, Object> inboxObject(InboxItem item) {
     var map = new LinkedHashMap<String, Object>();
@@ -243,6 +244,8 @@ public final class MessagingObjects {
     map.put("kind", item.kind().wire());
     map.put("thread_id", item.threadId());
     map.put("channel_id", item.channelId());
+    map.put("thread_title", item.threadTitle());
+    map.put("unread", item.unread());
     if (item.message() != null) {
       map.put("message", item.message().format());
     }
@@ -251,11 +254,14 @@ public final class MessagingObjects {
       map.put("options", item.options());
     }
     map.put("at", DateTimeUtils.format(item.at()));
-    map.put("state", item.open() ? "open" : "snoozed");
+    map.put("state", item.state().wire());
     switch (item.snoozed()) {
       case InboxItem.Until until -> map.put("snoozed_until", DateTimeUtils.format(until.at()));
       case InboxItem.NextReply _ -> map.put("snoozed_until", "next_reply");
       case null -> {}
+    }
+    if (item.doneAt() != null) {
+      map.put("done_at", DateTimeUtils.format(item.doneAt()));
     }
     return map;
   }

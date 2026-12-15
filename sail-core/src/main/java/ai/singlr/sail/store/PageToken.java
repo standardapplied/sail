@@ -56,6 +56,7 @@ public final class PageToken {
   public enum Scope {
     BOARD("", 3L),
     INBOX("inbox.", 1L),
+    INBOX_DONE("inbox-done.", 0L),
     TASKS("tasks.", 3L);
 
     private final String tag;

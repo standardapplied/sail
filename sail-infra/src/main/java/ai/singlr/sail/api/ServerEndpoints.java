@@ -13,6 +13,7 @@ import ai.singlr.sail.store.StreamLog;
 import com.sun.net.httpserver.HttpExchange;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.time.InstantSource;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -29,24 +30,20 @@ final class ServerEndpoints {
   private final Sqlite db;
   private final DatabaseCatalog catalog;
   private final StreamLog streamLog;
+  private final InstantSource clock;
 
-  ServerEndpoints(Sqlite db, StreamLog streamLog) {
+  ServerEndpoints(Sqlite db, StreamLog streamLog, InstantSource clock) {
     this.db = Objects.requireNonNull(db, "db");
     this.catalog = new DatabaseCatalog(db);
     this.streamLog = Objects.requireNonNull(streamLog, "streamLog");
+    this.clock = Objects.requireNonNull(clock, "clock");
   }
 
   ApiResponse updateServer(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
     var name = MessagingRequest.updateServer(JsonBody.readMap(exchange));
-    var updated =
-        db.transaction(
-            () -> {
-              catalog.rename(name);
-              return new Positioned<>(catalog.metadata(), streamLog.position());
-            });
-    return serverResponse(updated);
+    return serverResponse(catalog.updateName(name, streamLog, clock));
   }
 
   ApiResponse serverLogo(String personId, HttpExchange exchange, Map<String, String> params) {
@@ -112,24 +109,12 @@ final class ServerEndpoints {
           "Company logo must be at most 256 KiB.",
           "Upload a PNG image of at most 256 KiB.");
     }
-    var updated =
-        db.transaction(
-            () -> {
-              catalog.setLogo(bytes);
-              return new Positioned<>(catalog.metadata(), streamLog.position());
-            });
-    return serverResponse(updated);
+    return serverResponse(catalog.updateLogo(bytes, streamLog, clock));
   }
 
   ApiResponse deleteServerLogo(String personId, HttpExchange exchange, Map<String, String> params) {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
-    var updated =
-        db.transaction(
-            () -> {
-              catalog.clearLogo();
-              return new Positioned<>(catalog.metadata(), streamLog.position());
-            });
-    return serverResponse(updated);
+    return serverResponse(catalog.removeLogo(streamLog, clock));
   }
 
   private static ApiResponse serverResponse(Positioned<DatabaseCatalog.Metadata> positioned) {

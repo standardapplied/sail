@@ -229,6 +229,7 @@ class WireGoldensTest {
       ComputerWireGoldens.recordEnds(turnDir.resolve("computer-ends"), recorder, ADA_ID, BOB_ID);
       SwitchWireGoldens.record(turnDir.resolve("switch"), recorder, ADA_ID, BOB_ID);
       ComputerWireGoldens.recordTerminals(turnDir.resolve("terminals"), recorder, ADA_ID, BOB_ID);
+      recordServerChanged(recorder, ADA_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());
@@ -497,6 +498,8 @@ class WireGoldensTest {
           || type == StreamLog.EventType.TASK_REMOVED
           || type == StreamLog.EventType.COMPUTER_CHANGED
           || type == StreamLog.EventType.ENVIRONMENT_CHANGED
+          || type == StreamLog.EventType.SERVER_CHANGED
+          || type == StreamLog.EventType.TERMINAL_SESSIONS_CHANGED
           || type.wire().startsWith("inbox.")
           || type.wire().startsWith("runner.")) {
         continue;
@@ -527,6 +530,25 @@ class WireGoldensTest {
         Boolean.FALSE,
         objectOf(recorded.get("channel.changed")).get("unread"),
         "channel-read channel.changed carries unread: false");
+  }
+
+  private static void recordServerChanged(Recorder recorder, String adminPin) throws Exception {
+    var wait = Duration.ofSeconds(10);
+    var clock = new ManualClock(AT, Duration.ofDays(7));
+    try (var serverFixture =
+        MessagingServerFixture.start(
+            new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
+      recorder.pinId(new DatabaseCatalog(serverFixture.db()).id(), SERVER_ID);
+      var admin = serverFixture.addPinnedPerson(adminPin, "ada", "Ada Lovelace", "admin");
+      try (var live = serverFixture.openStream("/v1/stream", admin.token())) {
+        live.live(wait);
+        serverFixture.send(
+            "PATCH", "/v1/server", admin.token(), Map.of("name", "Standard Applied"));
+        var frame = live.nextFrame(wait);
+        assertEquals("server.changed", frame.json().get("type"));
+        recorder.recordFrame("stream-server-changed", frame);
+      }
+    }
   }
 
   @SuppressWarnings("unchecked")

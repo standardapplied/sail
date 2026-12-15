@@ -102,7 +102,7 @@ func inboxOpen(_ bench: Bench) -> Int? {
         let bench = Bench()
         let stream = try await bench.launch()
         #expect(inboxOpen(bench) == 0)
-        for (frame, event, open) in [("inbox-added", 9, 1), ("inbox-added-waits", 11, 2), ("inbox-changed", 12, 1), ("inbox-changed-replied", 15, 1), ("inbox-removed", 16, 1)] {
+        for (frame, event, open) in [("inbox-added", 9, 1), ("inbox-added-waits", 11, 2), ("inbox-changed", 12, 1), ("inbox-changed-replied", 15, 1), ("inbox-removed", 19, 1)] {
             stream.write(try Wire.frame(frame))
             await bench.until { bench.store.cursor == Cursor(event) }
             #expect(inboxOpen(bench) == open && bench.said.last == .inbox, "\(frame)")
@@ -170,6 +170,10 @@ func inboxOpen(_ bench: Bench) -> Int? {
         stream.write(try inboxRemoved(item4, open: 1, at: 11))
         await bench.until { inboxOpen(bench) == 1 }
         #expect(items(bench) == [item2] && bench.store.inbox?.at == Cursor(11))
+        var doneItem = try inboxItem(item2, at: 1)
+        (doneItem["state"], doneItem["done_at"]) = ("done", minute(2))
+        stream.write(try inboxEvent("changed", doneItem, open: 0, at: 12))
+        await bench.until { items(bench).isEmpty && inboxOpen(bench) == 0 }
     }
 
     /// An event at or below what the inbox was read at is not applied again; one heard while its read was on its way is applied to the

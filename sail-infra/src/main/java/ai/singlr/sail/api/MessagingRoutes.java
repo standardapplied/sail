@@ -29,7 +29,7 @@ final class MessagingRoutes {
       MessagingRouter.Turns turns,
       Environments environments,
       Optional<TerminalTickets> terminal) {
-    var server = new ServerEndpoints(stores.db(), stores.streamLog());
+    var server = new ServerEndpoints(stores.db(), stores.streamLog(), stores.clock());
     var computer = new ComputerEndpoints(stores, turns, terminal);
     var task = new TaskEndpoints(stores.tasks(), stores.board());
     var inbox = new InboxEndpoints(stores.inbox());
@@ -97,7 +97,8 @@ final class MessagingRoutes {
         route(POST, THREAD + "/files:ticket", Gate.TERMINAL, computer::filesTicket),
         route(GET, INBOX, membership, inbox::page),
         route(POST, INBOX + "/{item}:snooze", writes, inbox::snooze),
-        route(POST, INBOX + "/{item}:done", writes, inbox::done));
+        route(POST, INBOX + "/{item}:done", writes, inbox::done),
+        route(POST, INBOX + "/{item}:reopen", writes, inbox::reopen));
   }
 
   private static MessagingEndpoints.Endpoint removingMember(

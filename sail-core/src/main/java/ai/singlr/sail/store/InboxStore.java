@@ -14,17 +14,26 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * A person's inbox as they read it and the two things they do to it, snooze an item and mark it
- * done; everything else in it the server writes ({@link InboxItems}) as threads change. Every read
+ * A person's inbox as they read it and what they do to it: snooze an item, mark it done, or reopen
+ * it; everything else in it the server writes ({@link InboxItems}) as threads change. Every read
  * and write answers only items whose thread the person sees now, so another's item, one gone and
  * one of a thread taken from them are the same absence.
  *
- * <p>Items are in descending order of {@code (open, at, id)}: open ones first, then snoozed ones,
- * each the latest first, two of the same millisecond by id, greater first. A snooze until an
- * instant ends by a pass each minute ({@link #wake()}); a read never writes, so a read may show an
- * item snoozed up to a minute past its instant.
+ * <p>Active items ({@link Filter#ACTIVE}) are in descending order of {@code (open, at, id)}: open
+ * ones first, then snoozed ones, each the latest first, two of the same millisecond by id, greater
+ * first. Done items ({@link Filter#DONE}) are retained for {@link
+ * MessagingLimits#INBOX_DONE_RETENTION} (up to the newest {@link MessagingLimits#INBOX_DONE_MAX}
+ * per person) and paged newest {@code (done_at, id)} first. A snooze until an instant ends by a
+ * pass each minute ({@link #wake()}); a read never writes, so a read may show an item snoozed up to
+ * a minute past its instant.
  */
 public final class InboxStore {
+
+  /** Which slice of a person's inbox {@link #page} reads. */
+  public enum Filter {
+    ACTIVE,
+    DONE
+  }
 
   /** A page of the inbox and how many of the person's items are open, read in one snapshot. */
   public record InboxPage(List<InboxItem> items, Optional<String> nextToken, long open) {
@@ -35,59 +44,111 @@ public final class InboxStore {
   }
 
   /** An item as it is after a change, and how many of its person's items are then open. */
-  public record Snoozed(InboxItem item, long open) {}
-
-  /** The id of an item that is gone, and how many of its person's items are then open. */
-  public record Done(String id, long open) {}
+  public record Counted(InboxItem item, long open) {}
 
   /** Why {@link #done} refuses an agent's ask. */
   static final String ANSWERED_IN_THREAD = "Answer this in the thread, or snooze it.";
 
-  private static final String ORDER = "ORDER BY i.open DESC, i.at DESC, i.id DESC";
+  static final String REVIEW_ENDED = "This task is no longer waiting for your review.";
+  static final String WAITS_ENDED = "This task is no longer waiting on you.";
+  static final String NEWER_ITEM_EXISTS = "A newer item for this thread is already in your inbox.";
+
+  private static final String ACTIVE_ORDER = "ORDER BY i.open DESC, i.at DESC, i.id DESC";
+  private static final String DONE_ORDER = "ORDER BY i.done_at DESC, i.id DESC";
 
   static final String FIRST_PAGE_SQL =
       "SELECT "
-          + InboxItems.columns("i.")
+          + InboxItems.selectColumns()
           + " FROM inbox_items i "
           + InboxItems.SEEN
-          + " "
-          + ORDER
+          + " AND i.state != 'done' "
+          + ACTIVE_ORDER
           + " LIMIT ?2";
 
   static final String BEFORE_PAGE_SQL =
       "SELECT "
-          + InboxItems.columns("i.")
+          + InboxItems.selectColumns()
           + " FROM inbox_items i "
           + InboxItems.SEEN
+          + " AND i.state != 'done'"
           + " AND (i.open, i.at, i.id) < (?2, ?3, ?4) "
-          + ORDER
+          + ACTIVE_ORDER
+          + " LIMIT ?5";
+
+  static final String DONE_FIRST_PAGE_SQL =
+      "SELECT "
+          + InboxItems.selectColumns()
+          + " FROM inbox_items i "
+          + InboxItems.SEEN
+          + " AND i.state = 'done' AND i.done_at >= ?2 "
+          + DONE_ORDER
+          + " LIMIT ?3";
+
+  static final String DONE_BEFORE_PAGE_SQL =
+      "SELECT "
+          + InboxItems.selectColumns()
+          + " FROM inbox_items i "
+          + InboxItems.SEEN
+          + " AND i.state = 'done' AND i.done_at >= ?2"
+          + " AND (i.done_at, i.id) < (?3, ?4) "
+          + DONE_ORDER
           + " LIMIT ?5";
 
   static final String ITEM_SQL =
       "SELECT "
-          + InboxItems.columns("i.")
+          + InboxItems.selectColumns()
           + " FROM inbox_items i "
           + InboxItems.SEEN
           + " AND i.id = ?2";
 
   static final String SNOOZE_SQL =
-      "UPDATE inbox_items SET snoozed_until = ?2, snoozed_to_reply = ?3 WHERE id = ?1";
+      "UPDATE inbox_items SET state = 'snoozed', snoozed_until = ?2, snoozed_to_reply = ?3,"
+          + " done_at = NULL WHERE id = ?1";
 
-  static final String DONE_SQL = "DELETE FROM inbox_items WHERE id = ?1";
+  static final String DONE_SQL =
+      "UPDATE inbox_items SET state = 'done', snoozed_until = NULL, snoozed_to_reply = 0,"
+          + " done_at = ?2 WHERE id = ?1";
+
+  static final String REOPEN_SQL =
+      "UPDATE inbox_items SET state = 'open', snoozed_until = NULL, snoozed_to_reply = 0,"
+          + " done_at = NULL WHERE id = ?1";
+
+  static final String PRUNE_EXPIRED_DONE_SQL =
+      "DELETE FROM inbox_items WHERE person_id = ?1 AND state = 'done' AND done_at < ?2";
+
+  static final String PRUNE_EXCESS_DONE_SQL =
+      """
+      DELETE FROM inbox_items
+      WHERE id IN (SELECT id
+                   FROM inbox_items
+                   WHERE person_id = ?1 AND state = 'done' AND id <> ?2
+                   ORDER BY done_at DESC, id DESC
+                   LIMIT -1 OFFSET ?3)""";
+
+  private static final String TASK_REVIEW_ALIVE_SQL =
+      "SELECT 1 FROM thread_tasks WHERE thread_id = ?1 AND stage = 'in_review'"
+          + " AND accountable = ?2";
+
+  private static final String TASK_WAITS_ALIVE_SQL =
+      "SELECT 1 FROM thread_tasks WHERE thread_id = ?1 AND needs = ?2";
+
+  private static final String ACTIVE_CAUSE_EXISTS_SQL =
+      "SELECT 1 FROM inbox_items"
+          + " WHERE person_id = ?1 AND thread_id = ?2 AND cause = ?3 AND ask_seq = 0"
+          + " AND state != 'done' AND id <> ?4";
 
   /**
    * Opens the items whose snooze has ended by {@code ?1}, the earliest first, at most {@code ?2}.
    */
   static final String WAKE_SQL =
       """
-      UPDATE inbox_items SET snoozed_until = NULL
+      UPDATE inbox_items SET state = 'open', snoozed_until = NULL
       WHERE id IN (SELECT id
                    FROM inbox_items
                    WHERE snoozed_until IS NOT NULL AND snoozed_until <= ?1
                    ORDER BY snoozed_until ASC, id ASC
                    LIMIT ?2)
-      RETURNING %s"""
-          .formatted(InboxItems.columns(""));
+      RETURNING id""";
 
   private final Sqlite db;
   private final StreamLog streamLog;
@@ -100,38 +161,61 @@ public final class InboxStore {
   }
 
   public Positioned<InboxPage> page(String personId, String beforeToken, Integer limit) {
+    return page(personId, Filter.ACTIVE, beforeToken, limit);
+  }
+
+  public Positioned<InboxPage> page(
+      String personId, Filter filter, String beforeToken, Integer limit) {
     MessagingLimits.requirePersonId(personId, "Person id");
+    Objects.requireNonNull(filter, "filter");
     var pageLimit = MessagingLimits.requirePageLimit(limit);
-    var before =
-        beforeToken == null ? null : PageToken.decodePosition(PageToken.Scope.INBOX, beforeToken);
+    var scope = filter == Filter.DONE ? PageToken.Scope.INBOX_DONE : PageToken.Scope.INBOX;
+    var before = beforeToken == null ? null : PageToken.decodePosition(scope, beforeToken);
+    var cutoff = doneCutoff(now());
     return db.read(
         () -> {
           var position = streamLog.position();
           var rows =
-              before == null
-                  ? db.query(FIRST_PAGE_SQL, InboxItems::map, personId, pageLimit + 1)
-                  : db.query(
-                      BEFORE_PAGE_SQL,
-                      InboxItems::map,
-                      personId,
-                      before.order(),
-                      before.millis(),
-                      before.id(),
-                      pageLimit + 1);
+              switch (filter) {
+                case ACTIVE ->
+                    before == null
+                        ? db.query(FIRST_PAGE_SQL, InboxItems::map, personId, pageLimit + 1)
+                        : db.query(
+                            BEFORE_PAGE_SQL,
+                            InboxItems::map,
+                            personId,
+                            before.order(),
+                            before.millis(),
+                            before.id(),
+                            pageLimit + 1);
+                case DONE ->
+                    before == null
+                        ? db.query(
+                            DONE_FIRST_PAGE_SQL, InboxItems::map, personId, cutoff, pageLimit + 1)
+                        : db.query(
+                            DONE_BEFORE_PAGE_SQL,
+                            InboxItems::map,
+                            personId,
+                            cutoff,
+                            before.millis(),
+                            before.id(),
+                            pageLimit + 1);
+              };
           var hasMore = rows.size() > pageLimit;
           var page = hasMore ? rows.subList(0, pageLimit) : rows;
-          var next = hasMore ? Optional.of(tokenAfter(page.getLast())) : Optional.<String>empty();
+          var next =
+              hasMore ? Optional.of(tokenAfter(filter, page.getLast())) : Optional.<String>empty();
           return new Positioned<>(
               new InboxPage(page, next, InboxItems.openCount(db, personId)), position);
         });
   }
 
   /**
-   * Snoozes {@code personId}'s item {@code itemId} until {@code until}, an instant to come or the
-   * next reply in its thread ({@link InboxItem.NextReply}). Snoozing it as it is snoozed writes
-   * nothing.
+   * Snoozes {@code personId}'s active item {@code itemId} until {@code until}, an instant to come
+   * or the next reply in its thread ({@link InboxItem.NextReply}). Snoozing it as it is snoozed
+   * writes nothing.
    */
-  public Positioned<Snoozed> snooze(String personId, String itemId, InboxItem.Snooze until) {
+  public Positioned<Counted> snooze(String personId, String itemId, InboxItem.Snooze until) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireInboxItemId(itemId);
     Objects.requireNonNull(until, "until");
@@ -140,10 +224,13 @@ public final class InboxStore {
     }
     return db.transaction(
         () -> {
-          var item = requireItem(personId, itemId);
+          var item = requireItem(personId, itemId, now());
+          if (item.done()) {
+            throw MessagingNotFoundException.inboxItem();
+          }
           if (until.equals(item.snoozed())) {
             return new Positioned<>(
-                new Snoozed(item, InboxItems.openCount(db, personId)), streamLog.position());
+                new Counted(item, InboxItems.openCount(db, personId)), streamLog.position());
           }
           db.execute(
               SNOOZE_SQL,
@@ -157,34 +244,71 @@ public final class InboxStore {
                   streamLog,
                   List.of(InboxItems.Told.changed(personId, snoozed, item.open())),
                   now());
-          return new Positioned<>(new Snoozed(snoozed, counts.get(personId)), streamLog.position());
+          return new Positioned<>(new Counted(snoozed, counts.get(personId)), streamLog.position());
         });
   }
 
   /**
-   * Takes {@code personId}'s item {@code itemId} out of their inbox. What made it stays as it is:
-   * the task of a review or a wait is as it was. An agent's ask ({@link InboxItem.Kind#asks}) is
-   * refused: it goes when it is answered or withdrawn in its thread, and is snoozed until then.
+   * Marks {@code personId}'s item {@code itemId} done, keeping it in their Done history for up to
+   * {@link MessagingLimits#INBOX_DONE_RETENTION} (newest {@link MessagingLimits#INBOX_DONE_MAX}).
+   * Idempotent on an already-done item. An agent's ask ({@link InboxItem.Kind#asks}) is refused: it
+   * goes when it is answered or withdrawn in its thread, and is snoozed until then.
    */
-  public Positioned<Done> done(String personId, String itemId) {
+  public Positioned<Counted> done(String personId, String itemId) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireInboxItemId(itemId);
     return db.transaction(
         () -> {
-          var item = requireItem(personId, itemId);
+          var now = now();
+          var item = requireItem(personId, itemId, now);
+          if (item.done()) {
+            return new Positioned<>(
+                new Counted(item, InboxItems.openCount(db, personId)), streamLog.position());
+          }
           if (item.kind().asks()) {
             throw new MessagingConflictException(ANSWERED_IN_THREAD);
           }
-          db.execute(DONE_SQL, itemId);
+          db.execute(DONE_SQL, itemId, now);
+          db.execute(PRUNE_EXPIRED_DONE_SQL, personId, doneCutoff(now));
+          db.execute(PRUNE_EXCESS_DONE_SQL, personId, itemId, MessagingLimits.INBOX_DONE_MAX - 1);
+          var doneItem = item.markedDoneAt(now);
           var counts =
               InboxItems.tell(
                   db,
                   streamLog,
-                  List.of(
-                      InboxItems.Told.removed(
-                          personId, itemId, item.channelId(), item.threadId(), item.open())),
-                  now());
-          return new Positioned<>(new Done(itemId, counts.get(personId)), streamLog.position());
+                  List.of(InboxItems.Told.changed(personId, doneItem, item.open())),
+                  now);
+          return new Positioned<>(
+              new Counted(doneItem, counts.get(personId)), streamLog.position());
+        });
+  }
+
+  /**
+   * Reopens {@code personId}'s done or snoozed item {@code itemId}. Idempotent when already open.
+   * Refuses with {@link MessagingConflictException} when the item's underlying cause has ended or a
+   * newer active item for the same thread and cause is already present.
+   */
+  public Positioned<Counted> reopen(String personId, String itemId) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireInboxItemId(itemId);
+    return db.transaction(
+        () -> {
+          var now = now();
+          var item = requireItem(personId, itemId, now);
+          if (item.open()) {
+            return new Positioned<>(
+                new Counted(item, InboxItems.openCount(db, personId)), streamLog.position());
+          }
+          if (item.done()) {
+            verifyCauseAlive(personId, item);
+          }
+          db.execute(REOPEN_SQL, itemId);
+          var reopened = item.reopened();
+          var counts =
+              InboxItems.tell(
+                  db, streamLog, List.of(InboxItems.Told.changed(personId, reopened, false)), now);
+          return new Positioned<>(
+              new Counted(reopened, counts.get(personId)), streamLog.position());
         });
   }
 
@@ -196,30 +320,74 @@ public final class InboxStore {
     return db.transaction(
         () -> {
           var now = now();
+          var ids = db.query(WAKE_SQL, row -> row.text(0), now, MessagingLimits.INBOX_WAKE_BATCH);
           var told =
-              db.query(
-                  WAKE_SQL,
-                  row -> InboxItems.Told.changed(row.text(10), InboxItems.map(row), false),
-                  now,
-                  MessagingLimits.INBOX_WAKE_BATCH);
+              InboxItems.loadByIds(db, ids).stream()
+                  .map(loaded -> InboxItems.Told.changed(loaded.personId(), loaded.item(), false))
+                  .toList();
           InboxItems.tell(db, streamLog, told, now);
           return told.size();
         });
   }
 
-  private InboxItem requireItem(String personId, String itemId) {
-    return db.queryOne(ITEM_SQL, InboxItems::map, personId, itemId)
-        .orElseThrow(MessagingNotFoundException::inboxItem);
+  private InboxItem requireItem(String personId, String itemId, Instant now) {
+    var item =
+        db.queryOne(ITEM_SQL, InboxItems::map, personId, itemId)
+            .orElseThrow(MessagingNotFoundException::inboxItem);
+    if (item.done() && item.doneAt().isBefore(doneCutoff(now))) {
+      throw MessagingNotFoundException.inboxItem();
+    }
+    return item;
+  }
+
+  private void verifyCauseAlive(String personId, InboxItem item) {
+    var cause =
+        switch (item.kind()) {
+          case REVIEW -> {
+            if (db.queryOne(TASK_REVIEW_ALIVE_SQL, row -> row.integer(0), item.threadId(), personId)
+                .isEmpty()) {
+              throw new MessagingConflictException(REVIEW_ENDED);
+            }
+            yield InboxItems.Cause.REVIEW;
+          }
+          case WAITS -> {
+            if (db.queryOne(TASK_WAITS_ALIVE_SQL, row -> row.integer(0), item.threadId(), personId)
+                .isEmpty()) {
+              throw new MessagingConflictException(WAITS_ENDED);
+            }
+            yield InboxItems.Cause.NEEDS;
+          }
+          case MENTION -> InboxItems.Cause.MENTION;
+          case ASK, APPROVAL -> throw new MessagingConflictException(ANSWERED_IN_THREAD);
+        };
+    if (db.queryOne(
+            ACTIVE_CAUSE_EXISTS_SQL,
+            row -> row.integer(0),
+            personId,
+            item.threadId(),
+            cause.wire(),
+            item.id())
+        .isPresent()) {
+      throw new MessagingConflictException(NEWER_ITEM_EXISTS);
+    }
   }
 
   private Instant now() {
     return clock.instant().truncatedTo(ChronoUnit.MILLIS);
   }
 
-  private static String tokenAfter(InboxItem item) {
-    return PageToken.encodePosition(
-        PageToken.Scope.INBOX,
-        new PageToken.Position(
-            item.open() ? 1L : 0L, DateTimeUtils.toMillis(item.at()), item.id()));
+  private static Instant doneCutoff(Instant now) {
+    return now.minus(MessagingLimits.INBOX_DONE_RETENTION);
+  }
+
+  private static String tokenAfter(Filter filter, InboxItem item) {
+    return filter == Filter.DONE
+        ? PageToken.encodePosition(
+            PageToken.Scope.INBOX_DONE,
+            new PageToken.Position(0L, DateTimeUtils.toMillis(item.doneAt()), item.id()))
+        : PageToken.encodePosition(
+            PageToken.Scope.INBOX,
+            new PageToken.Position(
+                item.open() ? 1L : 0L, DateTimeUtils.toMillis(item.at()), item.id()));
   }
 }

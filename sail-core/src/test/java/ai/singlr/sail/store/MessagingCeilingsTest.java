@@ -49,7 +49,7 @@ class MessagingCeilingsTest {
   static final long CREATE_THREAD_STATEMENTS = 14L;
   static final long ADD_RESTRICTED_PARTICIPANT_STATEMENTS = 11L;
   static final long ADD_PARTICIPANT_STATEMENTS = 7L;
-  static final long POST_MENTION_MEMBERS_STATEMENTS = 19L;
+  static final long POST_MENTION_MEMBERS_STATEMENTS = 20L;
   static final long POST_AGENT_JOIN_STATEMENTS = 21L;
   static final long POST_AGENT_PRESENT_STATEMENTS = 16L;
   static final long ADD_AGENT_STATEMENTS = 11L;
@@ -75,7 +75,7 @@ class MessagingCeilingsTest {
    * An ask opening, answered and withdrawn while its turn goes on each end with the thread's {@code
    * thread.changed}: the thread read as it now stands and its event, two statements.
    */
-  static final long ASK_ASKED_STATEMENTS = 11L + INBOX_TOLD_STATEMENTS;
+  static final long ASK_ASKED_STATEMENTS = 12L + INBOX_TOLD_STATEMENTS;
 
   static final long ASK_WITHDRAWN_STATEMENTS = 8L + INBOX_TOLD_STATEMENTS;
   static final long ASK_WITHDRAW_OPEN_STATEMENTS = 6L + INBOX_TOLD_STATEMENTS;
@@ -98,8 +98,9 @@ class MessagingCeilingsTest {
   static final long INBOX_PAGE_STATEMENTS = 5L;
   static final long INBOX_SNOOZE_STATEMENTS = 7L;
   static final long INBOX_SNOOZE_AS_IT_IS_STATEMENTS = 5L;
-  static final long INBOX_DONE_STATEMENTS = 7L;
-  static final long INBOX_WAKE_ONE_STATEMENTS = 5L;
+  static final long INBOX_DONE_STATEMENTS = 9L;
+  static final long INBOX_REOPEN_STATEMENTS = 8L;
+  static final long INBOX_WAKE_ONE_STATEMENTS = 6L;
 
   private Sqlite db;
   private StreamLog log;
@@ -1240,7 +1241,7 @@ class MessagingCeilingsTest {
     var beforeChange = db.statements();
     tasks.put(ada, t1.id(), new TaskStore.Change(null, null, bob, null, null, null));
     assertEquals(
-        TASK_CHANGE_STATEMENTS + INBOX_TOLD_STATEMENTS,
+        TASK_CHANGE_STATEMENTS + INBOX_TOLD_STATEMENTS + 1L,
         db.statements() - beforeChange,
         "a task that comes to wait on someone is in their inbox");
     tasks.put(
@@ -1276,7 +1277,7 @@ class MessagingCeilingsTest {
     var beforeChangeOfAWaiter = db.statements();
     tasks.put(ada, t1.id(), new TaskStore.Change(null, null, bob, null, null, null));
     assertEquals(
-        TASK_CHANGE_STATEMENTS + INBOX_TOLD_STATEMENTS,
+        TASK_CHANGE_STATEMENTS + INBOX_TOLD_STATEMENTS + 1L,
         db.statements() - beforeChangeOfAWaiter,
         "a change that leaves what the task waits for alone rewrites none of it");
 
@@ -1383,9 +1384,10 @@ class MessagingCeilingsTest {
           db.execute(
               "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)"
                   + " INSERT INTO inbox_items (id, person_id, thread_id, channel_id, cause, kind,"
-                  + " text, at, snoozed_until)"
+                  + " text, at, state, snoozed_until)"
                   + " SELECT printf('00000000-0000-7000-9200-%012d', i), ?1,"
                   + " printf('00000000-0000-7000-9100-%012d', i), ?2, 'review', 'review', 'x', i,"
+                  + " CASE i % 2 WHEN 0 THEN 'snoozed' ELSE 'open' END,"
                   + " CASE i % 2 WHEN 0 THEN 9999999999999 END FROM n",
               bob, channel.id());
         });
@@ -1404,19 +1406,38 @@ class MessagingCeilingsTest {
     assertTrue(wakePlan.contains("idx_inbox_items_wake"), wakePlan);
     var repliedPlan = explain(InboxItems.REPLIED_SQL, thread.id(), ada);
     assertTrue(repliedPlan.contains("idx_inbox_items_reply (thread_id=?)"), repliedPlan);
+    var doneFirstPlan = explain(InboxStore.DONE_FIRST_PAGE_SQL, bob, 1L, 51);
+    assertTrue(doneFirstPlan.contains("idx_inbox_person_done (person_id=?"), doneFirstPlan);
+    var doneBeforePlan =
+        explain(
+            InboxStore.DONE_BEFORE_PAGE_SQL,
+            bob,
+            1L,
+            5L,
+            "00000000-0000-7000-9200-000000000500",
+            51);
+    assertTrue(doneBeforePlan.contains("idx_inbox_person_done (person_id=?"), doneBeforePlan);
     for (var plan :
         List.of(
             firstPlan,
             beforePlan,
+            doneFirstPlan,
+            doneBeforePlan,
             countPlan,
             wakePlan,
             repliedPlan,
+            explain(InboxStore.PRUNE_EXPIRED_DONE_SQL, bob, 1L),
+            explain(
+                InboxStore.PRUNE_EXCESS_DONE_SQL,
+                bob,
+                "00000000-0000-7000-9200-000000000500",
+                MessagingLimits.INBOX_DONE_MAX - 1),
             explain(InboxStore.ITEM_SQL, bob, "00000000-0000-7000-9200-000000000500"),
             explain(InboxItems.DELETE_CAUSE_SQL, bob, thread.id(), "ask", 3L),
             explain(InboxItems.READ_SQL, bob, thread.id(), 3L),
             explain(InboxItems.CHANNEL_READ_SQL, bob, channel.id(), 3L),
             explain(InboxItems.LOST_CHANNEL_SQL, bob, channel.id()),
-            explain(InboxItems.LOST_THREAD_SQL, bob, thread.id()),
+            explain(InboxItems.LOST_THREAD_SQL, bob, channel.id(), thread.id()),
             explain(
                 InboxItems.INSERT_SQL,
                 "00000000-0000-7000-9300-000000000001",
@@ -1465,6 +1486,15 @@ class MessagingCeilingsTest {
     var beforeDone = db.statements();
     inbox.done(bob, item.id());
     assertEquals(INBOX_DONE_STATEMENTS, db.statements() - beforeDone, tag);
+
+    var beforeDonePage = db.statements();
+    inbox.page(bob, InboxStore.Filter.DONE, null, 50);
+    assertEquals(INBOX_PAGE_STATEMENTS, db.statements() - beforeDonePage, tag);
+
+    var beforeReopen = db.statements();
+    inbox.reopen(bob, item.id());
+    assertEquals(INBOX_REOPEN_STATEMENTS, db.statements() - beforeReopen, tag);
+    inbox.done(bob, item.id());
   }
 
   private void assertAskCeilings(

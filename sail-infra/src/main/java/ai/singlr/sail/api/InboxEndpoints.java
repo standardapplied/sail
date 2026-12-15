@@ -18,7 +18,7 @@ import java.util.Set;
  */
 final class InboxEndpoints {
 
-  private static final Set<String> PAGE_QUERY = Set.of("before", "limit");
+  private static final Set<String> PAGE_QUERY = Set.of("before", "limit", "state");
 
   private final InboxStore inbox;
 
@@ -30,20 +30,39 @@ final class InboxEndpoints {
     var query = ApiExchange.query(exchange.getRequestURI());
     MessagingRequest.rejectUnknownQuery(query, PAGE_QUERY);
     return InboxViews.page(
-        inbox.page(personId, MessagingRequest.before(query), MessagingRequest.limit(query)));
+        inbox.page(
+            personId, state(query), MessagingRequest.before(query), MessagingRequest.limit(query)));
+  }
+
+  private static InboxStore.Filter state(Map<String, String> query) {
+    if (!query.containsKey("state")) {
+      return InboxStore.Filter.ACTIVE;
+    }
+    return switch (query.get("state")) {
+      case "active" -> InboxStore.Filter.ACTIVE;
+      case "done" -> InboxStore.Filter.DONE;
+      default -> throw new IllegalArgumentException("state must be \"active\" or \"done\".");
+    };
   }
 
   ApiResponse snooze(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
     var until = MessagingRequest.snooze(JsonBody.readMap(exchange));
-    return InboxViews.snoozed(inbox.snooze(personId, params.get("item"), until));
+    return InboxViews.item(inbox.snooze(personId, params.get("item"), until));
   }
 
   ApiResponse done(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
     MessagingRequest.requireEmpty(JsonBody.readMap(exchange));
-    return InboxViews.done(inbox.done(personId, params.get("item")));
+    return InboxViews.item(inbox.done(personId, params.get("item")));
+  }
+
+  ApiResponse reopen(String personId, HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    MessagingRequest.requireEmpty(JsonBody.readMap(exchange));
+    return InboxViews.item(inbox.reopen(personId, params.get("item")));
   }
 }

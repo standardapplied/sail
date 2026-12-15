@@ -742,6 +742,93 @@ class ThreadComputerTest {
     }
   }
 
+  @Test
+  void terminalSessionsChangedEmitsPersonOnlyOnRenameClearAndOpenNeverOnAttach() throws Exception {
+    var thread =
+        bench.createThread(
+            bench.samId,
+            bench.acmeChannel.id(),
+            "t-term-events",
+            "Terminal events",
+            "Go",
+            List.of("claude-code"));
+    bench.executor.quiesce();
+    var ws = ThreadBench.computerOf(thread.id());
+    var adminId =
+        new ai.singlr.sail.store.FdeStore(bench.chat.db)
+            .add("boss", "Boss", "boss@example.com", "admin")
+            .id();
+    var listed = List.of(session("app-shell", "sam", 0, null, 5_000L, ws));
+    var door =
+        new TerminalTickets(
+            new TerminalTickets.Host() {
+              @Override
+              public PtyMessage ticket(
+                  String credential,
+                  PtyMessage.TicketAction action,
+                  String target,
+                  String workspace) {
+                return new PtyMessage.Ticket("t-1");
+              }
+
+              @Override
+              public PtyMessage sessions(String credential) {
+                return new PtyMessage.Sessions(listed, null);
+              }
+            },
+            new InetSocketAddress("127.0.0.1", 7900));
+    var network = new SailApiServer.PrivateNetwork(Optional.empty(), Optional.of(door));
+
+    try (var http = new ThreadHttp(bench, network)) {
+      var sam = http.tokenFor("sam");
+      var path = "/v1/threads/" + thread.id() + "/terminal/sessions/app-shell";
+      var ticketPath = "/v1/threads/" + thread.id() + "/terminal:ticket";
+
+      // 1. Attach to existing idle shell -> NO terminal.sessions.changed event
+      var beforeAttach = bench.stores.streamLog().position();
+      var attached = http.send("POST", ticketPath, sam, null);
+      assertEquals(201, attached.statusCode(), attached.body());
+      assertEquals("attach", YamlUtil.parseMap(attached.body()).get("start"));
+      assertEquals(beforeAttach, bench.stores.streamLog().position());
+
+      // 2. Open a new session -> emits person-only terminal.sessions.changed
+      var opened = http.send("POST", ticketPath, sam, Map.of("open", true));
+      assertEquals(201, opened.statusCode(), opened.body());
+      assertEquals("open", YamlUtil.parseMap(opened.body()).get("start"));
+      var afterOpen = bench.stores.streamLog().position();
+      assertEquals(beforeAttach + 1L, afterOpen);
+      assertEquals(Optional.of(Long.toString(afterOpen)), opened.headers().firstValue("Seq"));
+      var samOpenEvents = bench.stores.streamLog().page(bench.samId, beforeAttach, afterOpen);
+      assertEquals(1, samOpenEvents.size());
+      assertEquals(StreamLog.EventType.TERMINAL_SESSIONS_CHANGED, samOpenEvents.getFirst().type());
+      assertEquals(
+          Map.of("thread_id", thread.id()),
+          YamlUtil.parseMap(samOpenEvents.getFirst().payload()).get("object"));
+      assertEquals(List.of(), bench.stores.streamLog().page(bench.tomId, beforeAttach, afterOpen));
+      assertEquals(List.of(), bench.stores.streamLog().page(adminId, beforeAttach, afterOpen));
+
+      // 3. Rename emits person-only terminal.sessions.changed; no-op rename emits nothing
+      var beforeRename = bench.stores.streamLog().position();
+      assertEquals(200, http.send("PATCH", path, sam, Map.of("title", "Shell")).statusCode());
+      var afterRename = bench.stores.streamLog().position();
+      assertEquals(beforeRename + 1L, afterRename);
+      assertEquals(1, bench.stores.streamLog().page(bench.samId, beforeRename, afterRename).size());
+      assertEquals(List.of(), bench.stores.streamLog().page(adminId, beforeRename, afterRename));
+
+      assertEquals(200, http.send("PATCH", path, sam, Map.of("title", "Shell")).statusCode());
+      assertEquals(afterRename, bench.stores.streamLog().position());
+
+      // 4. Clear emits person-only terminal.sessions.changed; second clear emits nothing
+      var clearBody = new LinkedHashMap<String, Object>();
+      clearBody.put("title", null);
+      assertEquals(200, http.send("PATCH", path, sam, clearBody).statusCode());
+      var afterClear = bench.stores.streamLog().position();
+      assertEquals(afterRename + 1L, afterClear);
+      assertEquals(200, http.send("PATCH", path, sam, clearBody).statusCode());
+      assertEquals(afterClear, bench.stores.streamLog().position());
+    }
+  }
+
   private static PtyMessage.SessionInfo session(
       String name,
       String opener,

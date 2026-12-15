@@ -15,7 +15,9 @@
           "message": "00000000-0000-7000-8000-000000000027.2",
           "state": "open",
           "text": "Bob, the inbox is ready to try.",
-          "thread_id": "00000000-0000-7000-8000-000000000027"
+          "thread_id": "00000000-0000-7000-8000-000000000027",
+          "thread_title": "Ship the inbox",
+          "unread": true
         }
       ],
       "schema_version": 1

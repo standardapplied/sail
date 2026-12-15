@@ -5,7 +5,7 @@ import SailChat
 /// another of the same item, or lets it go. One that failed in words made nothing (``SailError/tookNothing``); any other failure may
 /// follow a write the server did (`mayBeTaken`), and what the item now is reaches the app as any change does. The store never sends one
 /// again by itself: it is sent again only when the person asks, as it was, which the server takes as the same: a snooze it already has
-/// writes nothing, and a `:done` of an item no longer in the inbox is refused as not found, which the store takes as done.
+/// writes nothing, a `:done` on an already-done item answers it as it is, and one refused as not found is taken as done.
 public struct InboxWrite: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         /// Puts the item away until an instant or the next reply in its thread.
@@ -76,10 +76,10 @@ extension SessionStore {
                     place(counted.item, at: at)
                     count(counted.inboxOpen, at: at)
                 case .done:
-                    let (gone, at) = try await answered(.done(item: id))
+                    let (counted, at) = try await answered(.done(item: id))
                     inboxWrites[id] = nil
                     takeOut(id, at: at)
-                    count(gone.inboxOpen, at: at)
+                    count(counted.inboxOpen, at: at)
                 }
                 onChange(.inbox)
             } catch {

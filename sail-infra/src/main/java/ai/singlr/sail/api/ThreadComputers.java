@@ -212,7 +212,7 @@ final class ThreadComputers {
     enforceRunnerAccess(own.value(), personId);
     NameValidator.requireValidSessionName(sessionName);
     if (title == null) {
-      var seq = sessionTitles.clearTitle(threadId, sessionName);
+      var seq = sessionTitles.clearTitle(personId, threadId, sessionName);
       return new Positioned<>(Map.of("session", sessionName), seq);
     }
     TerminalSessionTitleStore.validateTitle(title);
@@ -236,7 +236,7 @@ final class ThreadComputers {
     if (!live) {
       throw MessagingNotFoundException.session(sessionName, "this thread's computer");
     }
-    var saved = sessionTitles.setTitle(threadId, sessionName, title);
+    var saved = sessionTitles.setTitle(personId, threadId, sessionName, title);
     var body = new LinkedHashMap<String, Object>();
     body.put("session", sessionName);
     body.put("title", saved.value());
@@ -312,13 +312,19 @@ final class ThreadComputers {
       default -> {}
     }
     var handle = handleOf(personId);
-    return seated(
-        door,
-        credential,
-        handle,
-        new Seat(placeOf(computer), "this thread's computer", own.seq()),
-        session,
-        open);
+    var issued =
+        seated(
+            door,
+            credential,
+            handle,
+            new Seat(placeOf(computer), "this thread's computer", own.seq()),
+            session,
+            open);
+    if (issued.session().map(Ticket.Session::opens).orElse(false)) {
+      var seq = sessionTitles.notifySessionsChanged(personId, threadId);
+      return new Ticket(issued.ticket(), issued.session(), issued.at(), seq);
+    }
+    return issued;
   }
 
   /**

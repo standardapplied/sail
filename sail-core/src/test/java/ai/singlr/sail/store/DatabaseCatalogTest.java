@@ -12,11 +12,16 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.Secrets;
+import ai.singlr.sail.config.YamlUtil;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.time.InstantSource;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -220,6 +225,74 @@ class DatabaseCatalogTest {
       writeChunk(dupIhdr, "IHDR", ihdrData);
       writeChunk(dupIhdr, "IEND", new byte[0]);
       assertThrows(IllegalArgumentException.class, () -> catalog.setLogo(dupIhdr.toByteArray()));
+    }
+  }
+
+  @Test
+  void metadataMutationsEmitCompanyWideServerChangedOnlyWhenCatalogActuallyChanges() {
+    try (var db = migrated(dir.resolve("events.db"))) {
+      var emitted = new ArrayList<Map.Entry<StreamLog.Event, StreamLog.Audience>>();
+      var log = new StreamLog(db, (event, audience) -> emitted.add(Map.entry(event, audience)));
+      var clock = InstantSource.fixed(Instant.parse("2026-12-01T09:00:00Z"));
+      var catalog = new DatabaseCatalog(db);
+
+      // No-op clear when unset emits nothing
+      assertEquals(0L, catalog.updateName(null, log, clock).seq());
+      assertEquals(0L, catalog.removeLogo(log, clock).seq());
+      assertEquals(List.of(), emitted);
+
+      // Rename emits server.changed to company audience
+      var renamed = catalog.updateName("  Acme  ", log, clock);
+      assertEquals(1L, renamed.seq());
+      assertEquals("Acme", renamed.value().name());
+      assertEquals(1, emitted.size());
+      assertEquals(StreamLog.EventType.SERVER_CHANGED, emitted.getFirst().getKey().type());
+      assertEquals(StreamLog.Audience.company(), emitted.getFirst().getValue());
+      assertEquals(
+          Map.of("server", Map.of("id", catalog.id(), "name", "Acme")),
+          YamlUtil.parseMap(emitted.getFirst().getKey().payload()).get("object"));
+
+      // No-op rename with same value emits nothing
+      emitted.clear();
+      assertEquals(1L, catalog.updateName("Acme", log, clock).seq());
+      assertEquals(List.of(), emitted);
+
+      // Setting logo emits server.changed carrying both name and logo
+      var png = minimalPng(64, 64, new byte[] {7, 8, 9});
+      var withLogo = catalog.updateLogo(png, log, clock);
+      assertEquals(2L, withLogo.seq());
+      assertEquals(1, emitted.size());
+      assertEquals(
+          Map.of(
+              "server",
+              Map.of(
+                  "id",
+                  catalog.id(),
+                  "name",
+                  "Acme",
+                  "logo",
+                  Map.of("url", "/v1/server/logo", "etag", withLogo.value().logoEtag()))),
+          YamlUtil.parseMap(emitted.getFirst().getKey().payload()).get("object"));
+
+      // Re-uploading identical logo bytes is a no-op (skips BLOB UPDATE and emits nothing)
+      emitted.clear();
+      var beforeNoopLogo = db.statements();
+      assertEquals(2L, catalog.updateLogo(png, log, clock).seq());
+      assertEquals(4L, db.statements() - beforeNoopLogo, "BEGIN + metadata + position + COMMIT");
+      assertEquals(List.of(), emitted);
+
+      // Removing logo emits server.changed without logo
+      var cleared = catalog.removeLogo(log, clock);
+      assertEquals(3L, cleared.seq());
+      assertEquals(1, emitted.size());
+      assertEquals(
+          Map.of("server", Map.of("id", catalog.id(), "name", "Acme")),
+          YamlUtil.parseMap(emitted.getFirst().getKey().payload()).get("object"));
+
+      // Second remove is a no-op
+      emitted.clear();
+      assertEquals(3L, catalog.removeLogo(log, clock).seq());
+      assertEquals(List.of(), emitted);
     }
   }
 

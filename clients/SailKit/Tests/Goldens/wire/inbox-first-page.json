@@ -14,7 +14,9 @@
           "kind": "waits",
           "state": "open",
           "text": "Waits on you: Review the copy",
-          "thread_id": "00000000-0000-7000-8000-000000000029"
+          "thread_id": "00000000-0000-7000-8000-000000000029",
+          "thread_title": "Review the copy",
+          "unread": true
         }
       ],
       "next": "aW5ib3guMS4xNzk0Mzg3NjAwNjU2LjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDAzMA",

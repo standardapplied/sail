@@ -54,6 +54,8 @@ public final class MessagingLimits {
   public static final long TASK_LIMIT_SECONDS_MAX = 2_592_000L;
   public static final int INBOX_WAKE_BATCH = 100;
   public static final Duration INBOX_WAKE_PASS = Duration.ofMinutes(1);
+  public static final Duration INBOX_DONE_RETENTION = Duration.ofDays(30);
+  public static final int INBOX_DONE_MAX = 200;
 
   /** Matches {@code fdes.id} ({@code fde_<hex>} or canonical UUIDs for future agent members). */
   public static final Pattern PERSON_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}");

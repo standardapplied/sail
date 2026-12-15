@@ -27,6 +27,9 @@ public final class TerminalSessionTitleStore {
 
   private static final int BATCH_SIZE = 500;
 
+  private static final String EXISTING_TITLE_SQL =
+      "SELECT title FROM terminal_session_titles WHERE thread_id = ?1 AND session_name = ?2";
+
   private static final String SET_SQL =
       """
       INSERT INTO terminal_session_titles (thread_id, session_name, title, updated_at)
@@ -74,27 +77,70 @@ public final class TerminalSessionTitleStore {
     return trimmed;
   }
 
-  /** Persists a validated user-given title for {@code sessionName} in {@code threadId}. */
-  public Positioned<String> setTitle(String threadId, String sessionName, String rawTitle) {
+  /**
+   * Persists a validated user-given title for {@code sessionName} in {@code threadId} and appends a
+   * person-only {@code terminal.sessions.changed} event when the stored title changed.
+   */
+  public Positioned<String> setTitle(
+      String ownerId, String threadId, String sessionName, String rawTitle) {
+    MessagingLimits.requirePersonId(ownerId, "Person id");
     MessagingLimits.requireThreadId(threadId);
     NameValidator.requireValidSessionName(sessionName);
     var trimmed = validateTitle(rawTitle);
     return db.transaction(
         () -> {
-          db.execute(SET_SQL, threadId, sessionName, trimmed, clock.instant());
+          var existing =
+              db.queryOne(EXISTING_TITLE_SQL, row -> row.text(0), threadId, sessionName)
+                  .orElse(null);
+          if (!trimmed.equals(existing)) {
+            var now = clock.instant();
+            db.execute(SET_SQL, threadId, sessionName, trimmed, now);
+            streamLog.append(
+                StreamLog.Audience.personOnly(ownerId),
+                StreamLog.EventType.TERMINAL_SESSIONS_CHANGED,
+                Map.of("thread_id", threadId),
+                now);
+          }
           return new Positioned<>(trimmed, streamLog.position());
         });
   }
 
-  /** Clears any user-given title for {@code sessionName} in {@code threadId}. */
-  public long clearTitle(String threadId, String sessionName) {
+  /**
+   * Clears any user-given title for {@code sessionName} in {@code threadId} and appends a
+   * person-only {@code terminal.sessions.changed} event when a title was removed.
+   */
+  public long clearTitle(String ownerId, String threadId, String sessionName) {
+    MessagingLimits.requirePersonId(ownerId, "Person id");
     MessagingLimits.requireThreadId(threadId);
     NameValidator.requireValidSessionName(sessionName);
     return db.transaction(
         () -> {
           db.execute(CLEAR_SQL, threadId, sessionName);
+          if (db.changes() > 0) {
+            streamLog.append(
+                StreamLog.Audience.personOnly(ownerId),
+                StreamLog.EventType.TERMINAL_SESSIONS_CHANGED,
+                Map.of("thread_id", threadId),
+                clock.instant());
+          }
           return streamLog.position();
         });
+  }
+
+  /**
+   * Appends a person-only {@code terminal.sessions.changed} event for {@code ownerId} naming {@code
+   * threadId} (e.g., after opening a new terminal session), returning the new stream position.
+   */
+  public long notifySessionsChanged(String ownerId, String threadId) {
+    MessagingLimits.requirePersonId(ownerId, "Person id");
+    MessagingLimits.requireThreadId(threadId);
+    return db.transaction(
+        () ->
+            streamLog.append(
+                StreamLog.Audience.personOnly(ownerId),
+                StreamLog.EventType.TERMINAL_SESSIONS_CHANGED,
+                Map.of("thread_id", threadId),
+                clock.instant()));
   }
 
   /** User-given titles for terminal sessions of {@code threadId}, keyed by session name. */

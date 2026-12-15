@@ -9,7 +9,9 @@
       "kind": "waits",
       "state": "open",
       "text": "Waits on you: Review the copy",
-      "thread_id": "00000000-0000-7000-8000-000000000029"
+      "thread_id": "00000000-0000-7000-8000-000000000029",
+      "thread_title": "Review the copy",
+      "unread": true
     },
     "schema_version": 1,
     "thread_id": "00000000-0000-7000-8000-000000000029",

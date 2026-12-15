@@ -301,13 +301,19 @@ final class ComputerWireGoldens {
                   null,
                   PtyMessage.Agent.NONE)));
 
-      recorder.record(
-          http::send,
-          "thread-terminal-session-renamed",
-          "PATCH",
-          "/v1/threads/" + thread + "/terminal/sessions/app-claude",
-          sam,
-          Map.of("title", "API server"));
+      try (var live = http.openStream("/v1/stream", sam)) {
+        live.live(WAIT);
+        recorder.record(
+            http::send,
+            "thread-terminal-session-renamed",
+            "PATCH",
+            "/v1/threads/" + thread + "/terminal/sessions/app-claude",
+            sam,
+            Map.of("title", "API server"));
+        var sessionsChanged = live.nextFrame(WAIT);
+        assertEquals("terminal.sessions.changed", sessionsChanged.json().get("type"));
+        recorder.recordFrame("stream-terminal-sessions-changed", sessionsChanged);
+      }
       recorder.record(
           http::send,
           "thread-terminal-sessions",

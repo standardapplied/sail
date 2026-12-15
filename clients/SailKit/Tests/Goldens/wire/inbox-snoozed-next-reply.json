@@ -17,7 +17,9 @@
       "snoozed_until": "next_reply",
       "state": "snoozed",
       "text": "Waits on you: Review the copy",
-      "thread_id": "00000000-0000-7000-8000-000000000029"
+      "thread_id": "00000000-0000-7000-8000-000000000029",
+      "thread_title": "Review the copy",
+      "unread": true
     },
     "headers": {
       "seq": "13"

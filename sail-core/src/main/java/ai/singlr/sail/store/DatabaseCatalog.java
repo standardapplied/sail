@@ -7,7 +7,10 @@ package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.common.Strings;
+import java.time.Instant;
+import java.time.InstantSource;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -84,9 +87,14 @@ public final class DatabaseCatalog {
    * Sets or clears ({@code null}) this box's display name (1–64 printable characters once trimmed).
    */
   public Optional<String> rename(String raw) {
+    var validated = validateName(raw);
+    db.execute("UPDATE catalog SET name = ?", validated);
+    return Optional.ofNullable(validated);
+  }
+
+  private static String validateName(String raw) {
     if (raw == null) {
-      db.execute("UPDATE catalog SET name = NULL");
-      return Optional.empty();
+      return null;
     }
     for (var i = 0; i < raw.length(); i++) {
       if (Character.isISOControl(raw.charAt(i))) {
@@ -98,8 +106,7 @@ public final class DatabaseCatalog {
       throw new IllegalArgumentException(
           "Server name must be between 1 and " + NAME_MAX + " characters.");
     }
-    db.execute("UPDATE catalog SET name = ?", trimmed);
-    return Optional.of(trimmed);
+    return trimmed;
   }
 
   /** Optional stored company logo PNG and its 16-char hex ETag; empty until an admin sets one. */
@@ -120,8 +127,7 @@ public final class DatabaseCatalog {
    * 16-character lowercase hex SHA-256 ETag.
    */
   public Logo setLogo(byte[] png) {
-    validatePng(png);
-    var etag = Secrets.hash(png).substring(0, ETAG_HEX_LENGTH);
+    var etag = validateAndHashLogo(png);
     db.execute("UPDATE catalog SET logo = ?, logo_etag = ?", png, etag);
     return new Logo(png, etag);
   }
@@ -129,6 +135,81 @@ public final class DatabaseCatalog {
   /** Clears any stored company logo. */
   public void clearLogo() {
     db.execute("UPDATE catalog SET logo = NULL, logo_etag = NULL");
+  }
+
+  /**
+   * Atomically updates the display name and appends a company-wide {@code server.changed} event
+   * only when the stored server metadata actually changed.
+   */
+  public Positioned<Metadata> updateName(String raw, StreamLog streamLog, InstantSource clock) {
+    Objects.requireNonNull(streamLog, "streamLog");
+    Objects.requireNonNull(clock, "clock");
+    var next = validateName(raw);
+    return db.transaction(
+        () -> {
+          var before = metadata();
+          if (Objects.equals(before.name(), next)) {
+            return new Positioned<>(before, streamLog.position());
+          }
+          db.execute("UPDATE catalog SET name = ?", next);
+          var after = new Metadata(before.id(), next, before.logoEtag());
+          emitServerChanged(streamLog, after, clock.instant());
+          return new Positioned<>(after, streamLog.position());
+        });
+  }
+
+  /**
+   * Atomically updates the company logo and appends a company-wide {@code server.changed} event
+   * only when the stored server metadata actually changed.
+   */
+  public Positioned<Metadata> updateLogo(byte[] png, StreamLog streamLog, InstantSource clock) {
+    Objects.requireNonNull(streamLog, "streamLog");
+    Objects.requireNonNull(clock, "clock");
+    var etag = validateAndHashLogo(png);
+    return db.transaction(
+        () -> {
+          var before = metadata();
+          if (Objects.equals(before.logoEtag(), etag)) {
+            return new Positioned<>(before, streamLog.position());
+          }
+          db.execute("UPDATE catalog SET logo = ?, logo_etag = ?", png, etag);
+          var after = new Metadata(before.id(), before.name(), etag);
+          emitServerChanged(streamLog, after, clock.instant());
+          return new Positioned<>(after, streamLog.position());
+        });
+  }
+
+  /**
+   * Atomically clears the company logo and appends a company-wide {@code server.changed} event only
+   * when a logo was actually cleared.
+   */
+  public Positioned<Metadata> removeLogo(StreamLog streamLog, InstantSource clock) {
+    Objects.requireNonNull(streamLog, "streamLog");
+    Objects.requireNonNull(clock, "clock");
+    return db.transaction(
+        () -> {
+          var before = metadata();
+          if (before.logoEtag() == null) {
+            return new Positioned<>(before, streamLog.position());
+          }
+          clearLogo();
+          var after = new Metadata(before.id(), before.name(), null);
+          emitServerChanged(streamLog, after, clock.instant());
+          return new Positioned<>(after, streamLog.position());
+        });
+  }
+
+  private static String validateAndHashLogo(byte[] png) {
+    validatePng(png);
+    return Secrets.hash(png).substring(0, ETAG_HEX_LENGTH);
+  }
+
+  private static void emitServerChanged(StreamLog streamLog, Metadata meta, Instant at) {
+    streamLog.append(
+        StreamLog.Audience.company(),
+        StreamLog.EventType.SERVER_CHANGED,
+        Map.of("server", MessagingObjects.serverObject(meta.id(), meta.name(), meta.logoEtag())),
+        at);
   }
 
   private static void validatePng(byte[] png) {

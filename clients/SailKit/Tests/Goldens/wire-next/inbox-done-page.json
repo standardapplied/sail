@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/inbox?state=done"
+  },
+  "response": {
+    "body": {
+      "inbox_open": 1,
+      "items": [
+        {
+          "at": "2026-11-11T09:00:00.656Z",
+          "channel_id": "00000000-0000-7000-8000-000000000026",
+          "done_at": "2026-11-11T09:00:00.656Z",
+          "id": "00000000-0000-7000-8000-000000000028",
+          "kind": "mention",
+          "message": "00000000-0000-7000-8000-000000000027.2",
+          "state": "done",
+          "text": "Bob, the inbox is ready to try.",
+          "thread_id": "00000000-0000-7000-8000-000000000027",
+          "thread_title": "Ship the inbox",
+          "unread": true
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "16"
+    },
+    "status": 200
+  }
+}

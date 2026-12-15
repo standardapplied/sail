@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.config.YamlUtil;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
@@ -26,6 +27,8 @@ class TerminalSessionTitleStoreTest {
   private StreamLog log;
   private ComputerStore computers;
   private TerminalSessionTitleStore titles;
+  private final List<Map.Entry<StreamLog.Event, StreamLog.Audience>> emitted = new ArrayList<>();
+  private String ada;
   private String t1;
   private String t2;
 
@@ -34,8 +37,9 @@ class TerminalSessionTitleStoreTest {
     db = Sqlite.openMemory();
     new SchemaManager(db).migrate();
     var fdes = new FdeStore(db);
-    var ada = fdes.add("ada", "Ada", "ada@example.com", "member").id();
-    log = new StreamLog(db, StreamLog.Listener.NONE);
+    ada = fdes.add("ada", "Ada", "ada@example.com", "member").id();
+    emitted.clear();
+    log = new StreamLog(db, (event, audience) -> emitted.add(Map.entry(event, audience)));
     var channels = new ChannelStore(db, log);
     var threads = new ThreadStore(db, log);
     var channelId = channels.createChannel(ada, "ch-1", "app").value().id();
@@ -57,6 +61,7 @@ class TerminalSessionTitleStoreTest {
             .id();
     computers.begin(ada, t1, List.of("t-1"), 4, true);
     computers.ran(t1, 1L, "v1");
+    emitted.clear();
   }
 
   @AfterEach
@@ -65,16 +70,29 @@ class TerminalSessionTitleStoreTest {
   }
 
   @Test
-  void terminalSessionTitlesPersistBatchReadClearValidateAndCleanUpWhenComputerGoes() {
+  void terminalSessionTitlesPersistBatchReadClearValidateEmitPersonOnlyEventsAndCleanUp() {
     assertEquals(Map.of(), titles.titlesForThread(t1));
     assertEquals(Map.of(), titles.titlesForThreads(List.of()));
     assertEquals(Map.of(), titles.titlesForThreads(List.of(t1, t2)));
 
-    var set1 = titles.setTitle(t1, "app-claude", "  API server  ");
+    var set1 = titles.setTitle(ada, t1, "app-claude", "  API server  ");
     assertEquals("API server", set1.value());
     assertEquals(log.position(), set1.seq());
-    titles.setTitle(t1, "app-shell", "Logs");
-    titles.setTitle(t2, "app-main", "Worker");
+    assertEquals(1, emitted.size());
+    assertEquals(StreamLog.EventType.TERMINAL_SESSIONS_CHANGED, emitted.getFirst().getKey().type());
+    assertEquals(StreamLog.Audience.personOnly(ada), emitted.getFirst().getValue());
+    assertEquals(
+        Map.of("thread_id", t1),
+        YamlUtil.parseMap(emitted.getFirst().getKey().payload()).get("object"));
+
+    // Setting the exact same title is a no-op and emits no spurious event
+    emitted.clear();
+    var same = titles.setTitle(ada, t1, "app-claude", "API server");
+    assertEquals("API server", same.value());
+    assertEquals(List.of(), emitted);
+
+    titles.setTitle(ada, t1, "app-shell", "Logs");
+    titles.setTitle(ada, t2, "app-main", "Worker");
 
     assertEquals(
         Map.of("app-claude", "API server", "app-shell", "Logs"), titles.titlesForThread(t1));
@@ -91,28 +109,53 @@ class TerminalSessionTitleStoreTest {
         db.statements() - beforeBatch,
         "batched read is BEGIN + one SELECT + COMMIT regardless of thread count");
 
-    assertEquals("API v2", titles.setTitle(t1, "app-claude", "API v2").value());
+    emitted.clear();
+    assertEquals("API v2", titles.setTitle(ada, t1, "app-claude", "API v2").value());
     assertEquals("API v2", titles.titlesForThread(t1).get("app-claude"));
+    assertEquals(1, emitted.size());
 
-    assertEquals(log.position(), titles.clearTitle(t1, "app-shell"));
+    emitted.clear();
+    assertEquals(log.position() + 1L, titles.clearTitle(ada, t1, "app-shell"));
     assertEquals(Map.of("app-claude", "API v2"), titles.titlesForThread(t1));
+    assertEquals(1, emitted.size());
+    assertEquals(StreamLog.EventType.TERMINAL_SESSIONS_CHANGED, emitted.getFirst().getKey().type());
+
+    // Clearing an already-absent title is a no-op and emits no event
+    emitted.clear();
+    assertEquals(log.position(), titles.clearTitle(ada, t1, "app-shell"));
+    assertEquals(List.of(), emitted);
+
+    // Explicit notification when opening a new session
+    var seq = titles.notifySessionsChanged(ada, t1);
+    assertEquals(log.position(), seq);
+    assertEquals(1, emitted.size());
+    assertEquals(StreamLog.EventType.TERMINAL_SESSIONS_CHANGED, emitted.getFirst().getKey().type());
+    assertEquals(StreamLog.Audience.personOnly(ada), emitted.getFirst().getValue());
+    assertEquals(
+        Map.of("thread_id", t1),
+        YamlUtil.parseMap(emitted.getFirst().getKey().payload()).get("object"));
 
     assertTrue(computers.moved(t1, ComputerStore.State.RUNNING, ComputerStore.State.GONE));
     assertEquals(Map.of(), titles.titlesForThread(t1));
     assertEquals(Map.of("app-main", "Worker"), titles.titlesForThread(t2));
 
-    assertThrows(IllegalArgumentException.class, () -> titles.setTitle(t2, "../escape", "Bad"));
-    assertThrows(IllegalArgumentException.class, () -> titles.setTitle(t2, "app-main", null));
-    assertThrows(IllegalArgumentException.class, () -> titles.setTitle(t2, "app-main", "   "));
-    assertThrows(IllegalArgumentException.class, () -> titles.setTitle(t2, "app-main", "\u3000"));
     assertThrows(
-        IllegalArgumentException.class, () -> titles.setTitle(t2, "app-main", "a".repeat(65)));
+        IllegalArgumentException.class, () -> titles.setTitle(ada, t2, "../escape", "Bad"));
+    assertThrows(IllegalArgumentException.class, () -> titles.setTitle(ada, t2, "app-main", null));
+    assertThrows(IllegalArgumentException.class, () -> titles.setTitle(ada, t2, "app-main", "   "));
     assertThrows(
-        IllegalArgumentException.class, () -> titles.setTitle(t2, "app-main", "Line\nBreak"));
-    assertThrows(IllegalArgumentException.class, () -> titles.setTitle(t2, "app-main", "API\n"));
-    assertThrows(IllegalArgumentException.class, () -> titles.setTitle(t2, "app-main", "\tAPI"));
+        IllegalArgumentException.class, () -> titles.setTitle(ada, t2, "app-main", "\u3000"));
     assertThrows(
-        IllegalArgumentException.class, () -> titles.setTitle(t2, "app-main", "Null\u0000Char"));
+        IllegalArgumentException.class, () -> titles.setTitle(ada, t2, "app-main", "a".repeat(65)));
+    assertThrows(
+        IllegalArgumentException.class, () -> titles.setTitle(ada, t2, "app-main", "Line\nBreak"));
+    assertThrows(
+        IllegalArgumentException.class, () -> titles.setTitle(ada, t2, "app-main", "API\n"));
+    assertThrows(
+        IllegalArgumentException.class, () -> titles.setTitle(ada, t2, "app-main", "\tAPI"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> titles.setTitle(ada, t2, "app-main", "Null\u0000Char"));
 
     // Batched lookup chunks > 500 thread IDs cleanly within one read transaction
     var manyIds = new ArrayList<String>(520);

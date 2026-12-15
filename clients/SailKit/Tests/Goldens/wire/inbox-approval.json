@@ -19,7 +19,9 @@
           ],
           "state": "open",
           "text": "Write current date into stamp.txt",
-          "thread_id": "00000000-0000-7000-8000-000000000014"
+          "thread_id": "00000000-0000-7000-8000-000000000014",
+          "thread_title": "Stamp release",
+          "unread": true
         }
       ],
       "schema_version": 1

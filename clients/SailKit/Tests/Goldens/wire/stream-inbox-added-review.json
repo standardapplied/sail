@@ -9,12 +9,14 @@
       "kind": "review",
       "state": "open",
       "text": "Ready for your review: Ship the inbox",
-      "thread_id": "00000000-0000-7000-8000-000000000027"
+      "thread_id": "00000000-0000-7000-8000-000000000027",
+      "thread_title": "Ship the inbox",
+      "unread": false
     },
     "schema_version": 1,
     "thread_id": "00000000-0000-7000-8000-000000000027",
     "type": "inbox.added"
   },
   "event": "change",
-  "id": 20
+  "id": 23
 }

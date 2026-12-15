@@ -429,6 +429,9 @@ class StreamLogTest {
     var macRunner =
         runnerStore.enroll("ada-mac", RunnerStore.Kind.PERSONAL_MAC, ada, 4, ada).value().runner();
     runnerStore.revoke(macRunner.id());
+    new DatabaseCatalog(db).updateName("Standard Applied", log, InstantSource.system());
+    new TerminalSessionTitleStore(db, log, InstantSource.system())
+        .notifySessionsChanged(ada, open.id());
     db.transaction(
         () ->
             log.append(
@@ -449,7 +452,8 @@ class StreamLogTest {
             StreamLog.EventType.CHANNEL_REMOVED,
             StreamLog.EventType.INBOX_ADDED,
             StreamLog.EventType.INBOX_CHANGED,
-            StreamLog.EventType.INBOX_REMOVED);
+            StreamLog.EventType.INBOX_REMOVED,
+            StreamLog.EventType.TERMINAL_SESSIONS_CHANGED);
 
     for (var item : published) {
       var event = item.event();
