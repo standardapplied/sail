@@ -100,23 +100,16 @@ package final class ShellModel {
         section == .work && !welcomes ? destination : nil
     }
 
-    /// The destination whose side panel the card lays beside its main surface: Channels' and Terminals'; none for the Inbox, the
-    /// Account or the welcome.
-    package var sidePanel: Destination? {
-        guard let chosen, chosen.hasSidePanel else { return nil }
-        return chosen
-    }
-
-    /// The side panel shows: its destination lays one and it is not put away.
+    /// The side panel shows: a destination is chosen, whose panel the card lays beside its main surface, and it is not put away.
     package var showsSidePanel: Bool {
-        sidePanel != nil && !sidePanelHidden
+        chosen != nil && !sidePanelHidden
     }
 
     /// What ⌘\ does now.
     package var sidebarCommand: SidebarCommand {
         if sheetUp { return .off(ShellWords.sheetOpen) }
         if section != .work { return .off(ShellWords.accountHasNoSidebar) }
-        guard sidePanel != nil else { return .off(ShellWords.noSidebar) }
+        guard chosen != nil else { return .off(ShellWords.noSidebar) }
         return SidebarCommand(hides: !sidePanelHidden, reason: nil)
     }
 

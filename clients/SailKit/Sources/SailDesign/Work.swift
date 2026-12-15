@@ -159,9 +159,9 @@ public enum TwoLineRowMeasure {
     public static let gap = RowStyle.gap
 }
 
-/// What an inbox item's row says on one line (`RowStyle.line`, SHELL-LOOK-3): its kind's glyph (none for a kind this client does
-/// not know, its slot kept), what it says, its channel and, while it is snoozed, until when folded after it in quiet ink, and how
-/// long ago it came at the line's end. Snoozed, the whole row is quiet.
+/// What an inbox item's row says (the Inbox's side panel): its kind's glyph (none for a kind this client does not know, its slot
+/// kept), what it says on one line, its channel and, while it is snoozed, until when, in quiet ink, and how long ago it came.
+/// Snoozed, the whole row is quiet.
 public struct InboxLine: Equatable, Sendable {
     public let status: Status?
     public let text: String
@@ -206,14 +206,6 @@ public struct InboxLine: Equatable, Sendable {
             "Snoozed " + until
         }
     }
-}
-
-/// An inbox row's own measures, inside its row's insets: the kind's glyph in its slot, its words, its place a row's inner gap after
-/// them in the small style, its time at its end; where the line is short its words are cut first, down to half its room, then its
-/// place.
-public enum InboxLineMeasure {
-    public static let text = TextStyle<TextFace.Sans>.label, place = TextStyle<TextFace.Sans>.small, time = TwoLineRowMeasure.time
-    public static let glyphSlot = TwoLineRowMeasure.glyphSlot, gap = RowStyle.gap
 }
 
 extension InboxKind {

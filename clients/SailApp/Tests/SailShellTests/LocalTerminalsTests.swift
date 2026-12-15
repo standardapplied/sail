@@ -127,9 +127,9 @@ import Testing
     /// The window lands on the channel the person last had open on this Mac while it is still theirs, else on their Inbox.
     @Test func theWindowLandsOnTheLastChannelElseTheInbox() {
         #expect(ShellApp.landing(last: "c2", channels: ["c1", "c2"]) == .channel("c2", part: .threads, thread: nil))
-        #expect(ShellApp.landing(last: "gone", channels: ["c1"]) == .inbox)
-        #expect(ShellApp.landing(last: nil, channels: ["c1"]) == .inbox)
-        #expect(ShellApp.landing(last: "c1", channels: []) == .inbox)
+        #expect(ShellApp.landing(last: "gone", channels: ["c1"]) == .inbox(nil))
+        #expect(ShellApp.landing(last: nil, channels: ["c1"]) == .inbox(nil))
+        #expect(ShellApp.landing(last: "c1", channels: []) == .inbox(nil))
         #expect(ShellApp.lastChannelKey(plane: "sail.example.com", handle: "ada") != ShellApp.lastChannelKey(plane: "sail.example.com", handle: "grace"))
     }
 }

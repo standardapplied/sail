@@ -7,7 +7,8 @@ package enum WindowPlace: Hashable, Sendable {
     /// A channel by its id, the view its switch shows and, in its threads, the thread open; the
     /// board and the Environment show no thread.
     case channel(String, part: ChannelPart, thread: String?)
-    case inbox
+    /// The Inbox and the thread an item of it opened in the main surface; none while no item is open.
+    case inbox(InboxThread?)
     /// Terminals and its terminal chosen, by its session; none while this Mac has none.
     case terminals(String?)
     case account
@@ -16,6 +17,20 @@ package enum WindowPlace: Hashable, Sendable {
     /// no thread.
     package static func channel(_ id: String, part: ChannelPart, open thread: String?) -> WindowPlace {
         .channel(id, part: part, thread: part == .threads ? thread : nil)
+    }
+}
+
+/// The thread an item of the Inbox opened: the item, by its id, and its thread and the thread's channel, by theirs. It stays the
+/// place while its thread shows, after the item left the inbox.
+package struct InboxThread: Hashable, Sendable {
+    package let item: String
+    package let channel: String
+    package let thread: String
+
+    package init(item: String, channel: String, thread: String) {
+        self.item = item
+        self.channel = channel
+        self.thread = thread
     }
 }
 

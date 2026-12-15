@@ -262,29 +262,42 @@ private struct ThreadRowView: View {
     }
 }
 
-/// A quiet line under a channel, or in place of every channel's threads: its words in the detail's style, in the error's ink where
-/// something failed; one that acts is a link.
+/// A quiet line under a channel, or in place of every channel's threads (``PanelNote``), in from the channel's name.
 private struct NoteRowView: View {
     let note: ChannelsPanelModel.Note
     let press: () -> Void
+
+    var body: some View {
+        PanelNote(words: note.words, failed: note.failed, action: note.action, id: note.id, press: note.press == nil ? nil : press)
+            .padding(.leading, RowStyle.sidebar.leading + RowStyle.disclosure + RowStyle.gap)
+            .padding(.trailing, RowStyle.sidebar.leading)
+    }
+}
+
+/// A side panel's quiet line: its words in the detail's style, in the error's ink where something failed, a row's height at least;
+/// one that acts is a link, its words where it names no action, else its action after them.
+struct PanelNote: View {
+    let words: String
+    let failed: Bool
+    let action: String?
+    let id: String
+    let press: (() -> Void)?
     @Environment(\.look) private var look
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if note.press != nil, note.action == nil {
-                NoteLink(words: note.words, id: note.id, press: press)
+            if let press, action == nil {
+                NoteLink(words: words, id: id, press: press)
             } else {
-                Text(note.words)
+                Text(words)
                     .font(.interface(.small))
-                    .foregroundStyle(note.failed ? Color(look.error) : Color(look.textTertiary))
-                if let action = note.action {
-                    NoteLink(words: action, id: note.id, press: press)
+                    .foregroundStyle(failed ? Color(look.error) : Color(look.textTertiary))
+                if let action, let press {
+                    NoteLink(words: action, id: id, press: press)
                 }
             }
         }
         .frame(maxWidth: .infinity, minHeight: RowStyle.sidebar.height, alignment: .leading)
-        .padding(.leading, RowStyle.sidebar.leading + RowStyle.disclosure + RowStyle.gap)
-        .padding(.trailing, RowStyle.sidebar.leading)
     }
 }
 
@@ -370,7 +383,7 @@ private struct TerminalRowView: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, RowStyle.sidebar.leading)
-            .frame(height: ShellMeasure.terminalRow)
+            .frame(height: ShellMeasure.twoLineRow)
         }
         .overlay(alignment: .trailing) {
             if hovering, panel.renaming != row.session {

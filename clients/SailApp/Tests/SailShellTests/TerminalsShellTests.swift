@@ -53,13 +53,13 @@ import Testing
     /// while there is no terminal, and a terminal while it is open.
     @Test func whatEachPlaceRestoresTo() async throws {
         let (signedOut, _, _) = try ChannelsViewTests.shell()
-        for place in [WindowPlace.account, .inbox, .terminals("mac-gone"), .channel(Wire.channel, part: .threads, thread: nil)] {
+        for place in [WindowPlace.account, .inbox(nil), .terminals("mac-gone"), .channel(Wire.channel, part: .threads, thread: nil)] {
             #expect(signedOut.restorable(place) == nil, "signed out, \(place) can be shown")
         }
         #expect(signedOut.restorable(.terminals(nil)) == .terminals(nil))
         let (shell, _, _) = try await Self.shell()
         let app = WindowPlace.channel(Wire.channel, part: .board, thread: nil), other = WindowPlace.channel("00000000-0000-7000-8000-000000000099", part: .threads, thread: nil)
-        #expect(shell.restorable(.account) == .account && shell.restorable(.inbox) == .inbox && shell.restorable(app) == app && shell.restorable(other) == nil)
+        #expect(shell.restorable(.account) == .account && shell.restorable(.inbox(nil)) == .inbox(nil) && shell.restorable(app) == app && shell.restorable(other) == nil)
         #expect(shell.restorable(.terminals(nil)) == .terminals(nil) && shell.restorable(.terminals("mac-gone")) == nil)
         let session = try await Self.opened(shell)
         #expect(shell.restorable(.terminals(session)) == .terminals(session) && shell.restorable(.terminals(nil)) == nil && shell.restorable(.terminals("mac-gone")) == nil)
@@ -75,7 +75,7 @@ import Testing
         shell.settle()
         #expect(shell.currentPlace == .terminals(session) && shell.channels.terminalsChosen && shell.section == .work)
         #expect(shell.words(of: .terminals(session)) == [TerminalsWords.terminals, LocalWords.home])
-        #expect(shell.model.chosen == .terminals && shell.model.sidePanel == .terminals)
+        #expect(shell.model.chosen == .terminals && shell.model.chosen == .terminals)
         let target = JumpTarget(.terminal, LocalWords.home, context: TerminalsWords.terminals, place: .terminals(session))
         #expect(shell.jumpTargets().last == target && shell.shows(target))
         shell.show(channel)
@@ -168,11 +168,11 @@ import Testing
         let window = try #require(shell.menu().items.last?.submenu)
         let view = shell.channels
         #expect(shell.welcoming && view.signedOut && view.welcomes && !view.isHidden && !shell.welcome.isHidden && shell.currentPlace == nil)
-        #expect(shell.model.sidePanel == nil)
+        #expect(shell.model.chosen == nil)
         #expect(shell.model.offered == [.terminals] && shell.model.chosen == nil && shell.model.railCompany == nil)
         shell.welcome.openTerminals(nil)
         #expect(view.terminalsChosen && shell.welcome.isHidden && !view.terminals.isHidden && shell.currentPlace == .terminals(nil))
-        #expect(shell.model.sidePanel == .terminals && shell.model.showsSidePanel && shell.model.chosen == .terminals)
+        #expect(shell.model.chosen == .terminals && shell.model.showsSidePanel && shell.model.chosen == .terminals)
         shell.terminals.restore()
         try #require(await Support.until(10) { shell.terminals.listing == .listed }, "the host was never listed: \(shell.terminals.listing)")
         let session = try await Self.opened(shell)
@@ -258,12 +258,12 @@ import Testing
         shell.land()
         try #require(shell.welcoming && shell.channels.welcomes && !shell.channels.isHiddenOrHasHiddenAncestor)
         shell.flow.show(AccountPaneTests.someone, byAPerson: true)
-        #expect(shell.channels.inboxChosen && shell.channels.place == .inbox)
+        #expect(shell.channels.inboxChosen && shell.channels.place == .inbox(nil))
         let answering = Task { @MainActor in
             while let asked = await desk.asked.next() {
                 switch asked.line {
                 case "GET /v1/me": asked.answer(try Wire.answer("me", seq: 0) { $0["channels"] = [ChannelsViewTests.app] })
-                case InboxPaneTests.first: asked.answer(try Wire.answer("inbox", seq: 0))
+                case InboxPanelTests.first: asked.answer(try Wire.answer("inbox", seq: 0))
                 default: asked.answer(try Wire.answer("channel-threads", seq: 0))
                 }
             }
@@ -272,8 +272,8 @@ import Testing
         let opened = try #require(await desk.opened.next(), "the stream was never opened: \(desk.gets)")
         opened.write(Wire.hello(), Wire.live(cursor: 0))
         #expect(await Support.until { !shell.landing && shell.channels.store?.inbox?.items.isEmpty == false }, "the Inbox was never held: \(desk.gets)")
-        #expect(shell.currentPlace == .inbox, "\(String(describing: shell.currentPlace))")
-        #expect(desk.gets.count { $0 == InboxPaneTests.first } == 1, "the Inbox was read twice: \(desk.gets)")
+        #expect(shell.currentPlace == .inbox(nil), "\(String(describing: shell.currentPlace))")
+        #expect(desk.gets.count { $0 == InboxPanelTests.first } == 1, "the Inbox was read twice: \(desk.gets)")
     }
 
     /// A row of the side panel as a test reads it.

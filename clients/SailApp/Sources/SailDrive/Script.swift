@@ -408,24 +408,21 @@ struct Step: Decodable {
     var threadOffers: [String]?
     /// The open thread's ⋯ menu opened by a click on it, and its item of this title chosen once AppKit tracks it.
     var threadMenu: String?
-    /// The sidebar's Inbox says this count of open items within `seconds`; "" for none.
+    /// The rail's Inbox says this count of open items within `seconds`; "" for none.
     var inboxRail: String?
-    /// The sidebar's Inbox clicked.
+    /// The rail's Inbox pressed, the Inbox and its side panel shown.
     var chooseInbox: Bool?
-    /// The inbox says these, row by row (``InboxView/said``), within `seconds`.
+    /// The Inbox's side panel says these, line by line (``InboxPanelModel/said``), within `seconds`.
     var inboxSays: [String]?
-    /// The menu of the inbox's row of the first title opened as a person opens it, by the second (`ellipsis`: a click on its ⋯, the
-    /// pointer over the row; `right-click`), and its item of the third chosen once AppKit tracks it.
-    var inboxMenu: [String]?
-    /// The inbox's row of the first title offers the rest, in order, on it and in its menu, within `seconds`.
+    /// The act of the second title performed on the Inbox's row of the first, as VoiceOver performs it (its menu's items).
+    var inboxAct: [String]?
+    /// The Inbox's row of the first title offers the rest as VoiceOver finds them (its menu's items, in whatever order SwiftUI
+    /// lists them), within `seconds`.
     var inboxOffers: [String]?
-    /// The inbox's row of this title clicked.
+    /// The Inbox's row of this title pressed, and its thread shown in the main surface, the Inbox still chosen.
     var chooseInboxItem: String?
     /// Whether the store holds the person's inbox open, within `seconds`.
     var inboxHeld: Bool?
-    /// What holds the keys in the Channels section within `seconds`: `threads` (its list), `inbox` (its list), `sidebar`, or
-    /// `neither`.
-    var channelsKeys: String?
     /// The thread open in the Channels section is the one of this title, read, within `seconds`.
     var threadOpen: String?
 

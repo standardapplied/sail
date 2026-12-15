@@ -517,7 +517,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         account.isHidden = true
         channels.isHidden = true
         let content = NSHostingView(rootView: ShellView(
-            shell: model, channels: channels.channelsPanel, terminals: channels.terminalsPanel, naming: companies, actions: actions, mono: MonoFaces(labels)
+            shell: model, channels: channels.channelsPanel, terminals: channels.terminalsPanel, inbox: channels.inboxPanel, naming: companies, actions: actions,
+            mono: MonoFaces(labels)
         ) { Hosted(view: panes) })
         content.sizingOptions = []
         window.contentView = content

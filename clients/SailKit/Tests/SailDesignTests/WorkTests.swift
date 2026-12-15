@@ -88,8 +88,6 @@ import Testing
         #expect(TwoLineRowMeasure.title == .label && TwoLineRowMeasure.time == .micro && TwoLineRowMeasure.detail == .small)
         #expect(TwoLineRowMeasure.glyphSlot == 24 && TwoLineRowMeasure.gap == 8)
         #expect(TwoLineRowMeasure.title.lineHeight + TwoLineRowMeasure.detail.lineHeight < Look.Size.rowTwoLine - Look.hairline)
-        #expect(InboxLineMeasure.text == .label && InboxLineMeasure.place == .small && InboxLineMeasure.time == .micro && InboxLineMeasure.glyphSlot == 24)
-        #expect(InboxLineMeasure.text.lineHeight <= RowStyle.line.height && StatusGlyph.side <= RowStyle.line.height)
     }
 
     /// A card on the board is filled as a row is and never at rest, pressed over chosen over hover;

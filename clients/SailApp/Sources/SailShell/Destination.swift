@@ -2,8 +2,8 @@ import SailControls
 import SailLook
 
 /// What kind of work the window shows (DESIGN-SYSTEM.md section 4), the rail's choice: Home (the channels and their threads), the
-/// Inbox, and Terminals. The one place that says what each is: its name and icon on the
-/// rail, whether it lays a side panel beside its main surface, and which are offered to whom.
+/// Inbox, and Terminals, each laying its side panel beside its main surface. The one place that says what each is: its name and
+/// icon on the rail, and which are offered to whom.
 package enum Destination: String, CaseIterable, Sendable {
     case home, inbox, terminals
 
@@ -24,11 +24,6 @@ package enum Destination: String, CaseIterable, Sendable {
         case .inbox: "tray"
         case .terminals: "apple.terminal"
         }
-    }
-
-    /// Whether a side panel stands beside its main surface: Home's and Terminals'; the Inbox takes the card.
-    package var hasSidePanel: Bool {
-        self != .inbox
     }
 
     /// The destinations the rail offers: every one to a person signed in; signed out, Terminals alone, as this Mac's terminals

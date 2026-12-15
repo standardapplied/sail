@@ -444,7 +444,7 @@ import Testing
     @Test(arguments: ["board", "inbox"])
     func aThreadLinkAsksAboutTheUnsavedFile(_ from: String) async throws {
         let (bench, _, _, files, pane) = try await Self.unsaved()
-        if from == "board" { bench.view.board.onOpen(ThreadPaneTests.turn) } else { bench.view.inbox.onOpen(ThreadPaneTests.agents, ThreadPaneTests.turn) }
+        if from == "board" { bench.view.board.onOpen(ThreadPaneTests.turn) } else { bench.view.inboxPanel.onChoose(InboxThread(item: "item", channel: ThreadPaneTests.agents, thread: ThreadPaneTests.turn)) }
         #expect(bench.view.pane.files === files && bench.store.openThread == ThreadPaneTests.asking)
         try Self.answer("Cancel", in: bench)
         #expect(await Support.until { bench.window.attachedSheet == nil })

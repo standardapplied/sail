@@ -74,7 +74,9 @@ final class WeakActions: ShellActions {
 package enum ShellIDs {
     package static let company = "rail.company", configure = "rail.configure", account = "rail.account"
     package static let sidebar = "band.sidebar", back = "band.back", forward = "band.forward", search = "band.search"
-    package static let channelsPanel = "panel.channels", terminalsPanel = "panel.terminals", sidePanelDivider = "panel.divider"
+    package static let channelsPanel = "panel.channels", terminalsPanel = "panel.terminals", inboxPanel = "panel.inbox", sidePanelDivider = "panel.divider"
+    /// The Inbox's panel's quiet line in place of its rows or after them: Try again, Show more.
+    package static let inboxNote = "panel.inbox.note"
     package static let newThread = "panel.newThread", newChannel = "panel.newChannel", newTerminal = "panel.newTerminal", nameCompany = "panel.nameCompany"
 
     package static func destination(_ destination: Destination) -> String {
@@ -88,6 +90,16 @@ package enum ShellIDs {
     /// A thread's row under its channel in Home's side panel, by its row's id.
     package static func thread(_ id: String) -> String {
         "panel.thread.\(id)"
+    }
+
+    /// An item's row in the Inbox's side panel, by its id.
+    package static func inboxItem(_ id: String) -> String {
+        "panel.inbox.item.\(id)"
+    }
+
+    /// What became of a write of item `id`, under its row, with Discard or Ask again.
+    package static func inboxNote(_ id: String) -> String {
+        "panel.inbox.note.\(id)"
     }
 
     package static func terminal(_ session: String) -> String {
@@ -125,18 +137,20 @@ package struct ShellView<Main: View>: View {
     let shell: ShellModel
     let channels: ChannelsPanelModel
     let terminals: TerminalsPanelModel
+    let inbox: InboxPanelModel
     let naming: CompanyNaming
     let actions: any ShellActions
     let mono: MonoFaces
     let main: Main
 
     package init(
-        shell: ShellModel, channels: ChannelsPanelModel, terminals: TerminalsPanelModel, naming: CompanyNaming, actions: any ShellActions, mono: MonoFaces,
-        @ViewBuilder main: () -> Main
+        shell: ShellModel, channels: ChannelsPanelModel, terminals: TerminalsPanelModel, inbox: InboxPanelModel, naming: CompanyNaming, actions: any ShellActions,
+        mono: MonoFaces, @ViewBuilder main: () -> Main
     ) {
         self.shell = shell
         self.channels = channels
         self.terminals = terminals
+        self.inbox = inbox
         self.naming = naming
         self.actions = actions
         self.mono = mono
@@ -146,7 +160,7 @@ package struct ShellView<Main: View>: View {
     package var body: some View {
         HStack(spacing: 0) {
             RailView(shell: shell, actions: actions)
-            Card(shell: shell, channels: channels, terminals: terminals, actions: actions, main: main)
+            Card(shell: shell, channels: channels, terminals: terminals, inbox: inbox, actions: actions, main: main)
         }
         .background(Chrome())
         .sheet(isPresented: Bindable(naming).asking) { CompanyNamingSheet(naming: naming).environment(\.look, shell.look) }
@@ -167,21 +181,23 @@ private struct Chrome: View {
 /// The card on the chrome: its top-leading corner rounded at a panel's corner, its edge a hairline along its top and down its
 /// leading side, flush to the window's trailing and bottom edges. In it the side panel, where the destination lays one and it is
 /// not put away, then the main surface; the side panel gives way, down to its least, before the main surface goes under its own.
-/// Both side panels stand all the time, the one not shown closed to no width, so each keeps where it was scrolled and what it held.
+/// Every side panel stands all the time, the ones not shown closed to no width, so each keeps where it was scrolled and what it held.
 private struct Card<Main: View>: View {
     let shell: ShellModel
     let channels: ChannelsPanelModel
     let terminals: TerminalsPanelModel
+    let inbox: InboxPanelModel
     let actions: any ShellActions
     let main: Main
     @Environment(\.look) private var look
 
     var body: some View {
         GeometryReader { card in
-            let width = sideWidth(in: Double(card.size.width)), shown = shell.showsSidePanel ? shell.sidePanel : nil
+            let width = sideWidth(in: Double(card.size.width)), shown = shell.showsSidePanel ? shell.chosen : nil
             HStack(spacing: 0) {
                 ZStack(alignment: .leading) {
                     ChannelsPanel(shell: shell, panel: channels, actions: actions).standing(shown == .home, width: width)
+                    InboxPanel(panel: inbox).standing(shown == .inbox, width: width)
                     TerminalsPanel(panel: terminals).standing(shown == .terminals, width: width)
                 }
                 .frame(width: shown == nil ? 0 : width, alignment: .leading)

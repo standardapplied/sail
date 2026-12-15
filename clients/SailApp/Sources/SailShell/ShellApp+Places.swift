@@ -63,7 +63,7 @@ extension ShellApp {
     /// Where the window lands for `channels`, the person's channels' ids as read: the channel they last had open on this Mac
     /// (`last`) while it is still theirs, else their Inbox (rule 20).
     package static func landing(last: String?, channels: [String]) -> WindowPlace {
-        guard let last, channels.contains(last) else { return .inbox }
+        guard let last, channels.contains(last) else { return .inbox(nil) }
         return .channel(last, part: .threads, thread: nil)
     }
 
@@ -140,23 +140,32 @@ extension ShellApp {
         Set(called.keys)
     }
 
-    /// Whether `place` is a thread the store knows gone.
+    /// The thread `place` shows, and its channel: a channel's thread, or one an item of the Inbox opened.
+    static func thread(of place: WindowPlace) -> (channel: String, thread: String)? {
+        switch place {
+        case let .channel(id, _, thread?): (id, thread)
+        case let .inbox(open?): (open.channel, open.thread)
+        case .channel, .inbox, .terminals, .account: nil
+        }
+    }
+
+    /// Whether `place` shows a thread the store knows gone.
     func gone(_ place: WindowPlace) -> Bool {
-        guard case let .channel(id, _, thread?) = place else { return false }
+        guard let (id, thread) = Self.thread(of: place) else { return false }
         return known(thread, in: id) == .gone
     }
 
-    /// Whether `place` is a thread only some of its channel see, as the store holds it now.
+    /// Whether `place` shows a thread only some of its channel see, as the store holds it now.
     func restricted(_ place: WindowPlace) -> Bool {
-        guard case let .channel(id, _, thread?) = place, case let .held(row) = known(thread, in: id) else { return false }
+        guard let (id, thread) = Self.thread(of: place), case let .held(row) = known(thread, in: id) else { return false }
         return row.visibility != .known(.channel)
     }
 
-    /// The remembered title of thread place `place`, where it may still be said: not gone, and
+    /// The remembered title of the thread `place` shows, where it may still be said: not gone, and
     /// held by the store or, of a channel not read this launch, one every member of the channel sees,
     /// the person still among them.
     func title(of place: WindowPlace) -> String? {
-        guard case let .channel(id, _, thread?) = place else { return nil }
+        guard let (id, thread) = Self.thread(of: place) else { return nil }
         switch known(thread, in: id) {
         case let .held(row): return row.title
         case .gone: return nil
@@ -170,15 +179,18 @@ extension ShellApp {
 
     /// What of `place` the window can show now (``History/go(_:_:)``): a terminal still open (Terminals with none only while none
     /// is), whoever is signed in; and only while someone is, a channel still the person's (a thread of it the store knows gone, the
-    /// channel alone), their inbox, and the account.
+    /// channel alone), their inbox (a thread an item opened that is gone or of a channel no longer theirs, the Inbox alone), and the
+    /// account.
     package func restorable(_ place: WindowPlace) -> WindowPlace? {
         if case .terminals = place {} else if flow.standing == nil { return nil }
         switch place {
         case let .channel(id, part, _):
             guard channels.store?.me?.channels.contains(where: { $0.id == id }) == true else { return nil }
             return gone(place) ? .channel(id, part: part, thread: nil) : place
-        case .inbox:
-            return channels.store?.me != nil ? place : nil
+        case let .inbox(open):
+            guard let me = channels.store?.me else { return nil }
+            guard let open, me.channels.contains(where: { $0.id == open.channel }), !gone(place) else { return .inbox(nil) }
+            return place
         case let .terminals(session):
             guard let session else { return terminals.model.terminals.isEmpty ? place : nil }
             return terminals.model.terminal(session) != nil ? place : nil
@@ -199,9 +211,13 @@ extension ShellApp {
                 if let self, before != section { show(before) }
                 kept()
             })
-        case .inbox:
+        case let .inbox(open):
+            let before = section
             showWork()
-            channels.showInbox()
+            channels.showInbox(open, otherwise: { [weak self] in
+                if let self, before != section { show(before) }
+                kept()
+            })
         case let .terminals(session):
             showWork()
             channels.showTerminals()
@@ -244,7 +260,7 @@ extension ShellApp {
             guard thread != nil else { return [channel] }
             return [channel] + (title(of: place).map { [$0] } ?? [])
         case .inbox:
-            return [InboxWords.inbox]
+            return [InboxWords.inbox] + (title(of: place).map { [$0] } ?? [])
         case let .terminals(session):
             return [TerminalsWords.terminals] + (session.flatMap { session in terminals.rows.first { $0.session == session }?.title }.map { [$0] } ?? [])
         case .account:
@@ -273,7 +289,7 @@ extension ShellApp {
         var targets: [JumpTarget] = []
         if let store = channels.store, let me = store.me {
             targets += me.channels.map { JumpTarget(.channel, $0.name, place: .channel($0.id, part: channels.parts[$0.id] ?? .threads, thread: nil)) }
-            targets.append(JumpTarget(.channel, InboxWords.inbox, place: .inbox))
+            targets.append(JumpTarget(.channel, InboxWords.inbox, place: .inbox(nil)))
             if let open = store.openChannel, let name = me.channels.first(where: { $0.id == open })?.name {
                 targets += (store.threads[open] ?? []).filter { known($0.id, in: open) != .gone }.map { JumpTarget(.thread, $0.title, context: "# \(name)", place: .channel(open, part: .threads, thread: $0.id)) }
             }
@@ -297,7 +313,7 @@ extension ShellApp {
             let context = said.count > 1 ? said.dropLast().joined(separator: " \(ShellWords.between) ") : nil
             return switch place {
             case let .channel(_, _, thread): JumpTarget(thread == nil ? .channel : .thread, title, context: context, place: place)
-            case .inbox: JumpTarget(.channel, title, place: place)
+            case let .inbox(open): JumpTarget(open == nil ? .channel : .thread, title, context: context, place: place)
             case .terminals: JumpTarget(.terminal, title, context: context, place: place)
             case .account: nil
             }

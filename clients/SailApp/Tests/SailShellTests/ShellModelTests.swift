@@ -29,20 +29,20 @@ import Testing
         #expect(model.offered == [.home, .inbox, .terminals] && model.railCompany == Company.named("Harbor Works"))
     }
 
-    /// Home and Terminals lay their side panels, the Inbox none; the Account and the welcome none, the rail choosing nothing there.
+    /// Each destination lays its side panel; the Account and the welcome none, the rail choosing nothing there.
     @Test(arguments: Destination.allCases)
     func eachDestinationLaysItsOwnSidePanel(_ destination: Destination) {
         let (model, _) = Self.model()
         model.destination = destination
-        #expect(model.chosen == destination && model.sidePanel == (destination == .inbox ? nil : destination) && model.showsSidePanel == (destination != .inbox))
+        #expect(model.chosen == destination && model.showsSidePanel)
         model.section = .account
-        #expect(model.chosen == nil && model.sidePanel == nil && !model.showsSidePanel)
+        #expect(model.chosen == nil && !model.showsSidePanel)
         model.section = .work
         model.welcoming = true
         #expect(model.welcomes == (destination != .terminals) && model.chosen == (destination == .terminals ? .terminals : nil))
     }
 
-    /// ⌘\ hides the side panel and shows it again where one shows; off, with why, in the Inbox, the account and while a sheet asks,
+    /// ⌘\ hides the side panel and shows it again where one shows; off, with why, under the welcome, in the account and while a sheet asks,
     /// where it changes nothing.
     @Test func sidebarCommandRules() {
         let (model, _) = Self.model()
@@ -56,9 +56,12 @@ import Testing
         model.sheetUp = false
         model.toggleSidePanel()
         model.destination = .inbox
+        #expect(model.sidebarCommand == ShellModel.SidebarCommand(hides: true, reason: nil), "the Inbox lays its side panel")
+        model.welcoming = true
         #expect(model.sidebarCommand == .off(ShellWords.noSidebar))
         model.toggleSidePanel()
-        #expect(!model.sidePanelHidden, "⌘\\ acted in the Inbox")
+        #expect(!model.sidePanelHidden, "⌘\\ acted under the welcome")
+        model.welcoming = false
         model.destination = .terminals
         model.section = .account
         #expect(model.sidebarCommand == .off(ShellWords.accountHasNoSidebar))

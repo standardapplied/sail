@@ -14,7 +14,7 @@ import Testing
 
     @Test func everyEntryDrawsEachSpecimenInBothLooks() throws {
         let mono = try LabelFont(directory: Gallery.fonts)
-        #expect(GalleryEntry.all.map(\.name) == ["thread-row", "board-card", "board", "board-menus", "inbox-row", "inbox", "inbox-menus", "ask-card", "channel-row", "members-button", "channel-header", "channel-header-3", "new-channel", "add-people", "thread-header", "thread-computer", "thread-files", "message-row", "markdown-preview", "line-icons", "status-glyphs", "corners", "environment", "template-card", "build-card", "template-edit", "change-environment"])
+        #expect(GalleryEntry.all.map(\.name) == ["thread-row", "board-card", "board", "board-menus", "ask-card", "channel-row", "members-button", "channel-header", "channel-header-3", "new-channel", "add-people", "thread-header", "thread-computer", "thread-files", "message-row", "markdown-preview", "line-icons", "status-glyphs", "corners", "environment", "template-card", "build-card", "template-edit", "change-environment"])
         for entry in GalleryEntry.all {
             for (name, look) in Gallery.looks {
                 for specimen in entry.specimens(look, mono) {

@@ -39,7 +39,7 @@ public enum ShellWords {
 }
 
 /// The window's frame, each measure declared once (DESIGN-SYSTEM.md section 4): the rail at the leading side, its company's tile
-/// and the account's avatar at its foot, and the side panel's width and a terminal's row there.
+/// and the account's avatar at its foot, and the side panel's width and its two-line row.
 public enum ShellMeasure {
     /// The rail's width, icons only, and the company's tile at its top.
     public static let rail = 52.0, tile = 32.0
@@ -49,6 +49,6 @@ public enum ShellMeasure {
     public static let avatar = 28.0
     /// The side panel's width until the person drags it.
     public static let sidePanel = 232.0
-    /// A terminal's row in the side panel: its title and, under it, where it is.
-    public static let terminalRow = 44.0
+    /// A two-line row in the side panel: a terminal's title over where it is, an inbox item's words over its channel.
+    public static let twoLineRow = 44.0
 }

@@ -36,24 +36,23 @@ import Testing
         #expect(panel.chosen == Wire.channel && panel.createsChannels && panel.newThreadOff == nil)
     }
 
-    /// Each destination's side panel: Home's and Terminals', each its own; none for the Inbox, which takes the card, nor while the
-    /// welcome shows; the one shown is the only one not hidden, and ⌘\ puts it away and back.
+    /// Each destination's side panel: Home's, the Inbox's and Terminals', each its own; none while the welcome shows; the one shown is the only one not hidden, and ⌘\ puts it away and back.
     @Test func eachDestinationLaysItsOwnSidePanel() async throws {
         let bench = try Bench()
         try await bench.launch()
         let view = bench.view, model = view.shell
         for destination in Destination.allCases {
             view.show(destination)
-            #expect(view.destination == destination && model.sidePanel == (destination == .inbox ? nil : destination) && model.showsSidePanel == (destination != .inbox), "\(destination)")
+            #expect(view.destination == destination && model.chosen == destination && model.showsSidePanel, "\(destination)")
         }
         view.show(.terminals)
         model.toggleSidePanel()
-        #expect(!model.showsSidePanel && model.sidePanelHidden && model.sidePanel == .terminals)
+        #expect(!model.showsSidePanel && model.sidePanelHidden && model.chosen == .terminals)
         model.toggleSidePanel()
         #expect(model.showsSidePanel)
         view.show(.home)
         view.signedOut = true
-        #expect(view.welcomes && model.sidePanel == nil && !model.showsSidePanel)
+        #expect(view.welcomes && model.chosen == nil && !model.showsSidePanel)
     }
 
     /// New Thread, at the panel title's end, is off saying why while the store does not ask the server, and while no channel is
@@ -77,7 +76,7 @@ import Testing
         bench.view.showInbox()
         try #require(bench.view.inboxChosen)
         bench.view.channelsPanel.onNewThread()
-        #expect(!bench.view.inboxChosen && bench.view.part == .threads && bench.view.inbox.isHidden)
+        #expect(!bench.view.inboxChosen && bench.view.part == .threads && !bench.view.pane.isHidden)
         #expect(bench.view.pane.showing == .composing(channel: Wire.channel, sent: nil) && bench.view.channelsPanel.chosen == Wire.channel)
     }
 
@@ -96,7 +95,7 @@ import Testing
         #expect(bench.view.newChannel != nil && bench.window.attachedSheet != nil, "Create a channel asked for no name")
         bench.view.newChannel?.withdraw()
         bench.view.showInbox()
-        #expect(bench.view.noChannels == nil && !bench.view.inbox.isHidden)
+        #expect(bench.view.noChannels == nil && bench.view.inboxChosen)
         bench.view.showTerminals()
         #expect(bench.view.noChannels == nil && !bench.view.terminals.isHidden)
     }

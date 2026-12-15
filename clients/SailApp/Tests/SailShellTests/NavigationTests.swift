@@ -65,12 +65,12 @@ import Testing
         shell.settle()
         #expect(shell.history.entries.suffix(3) == [.terminals(sessions[1]), .terminals(sessions[0]), .account], "\(shell.history.entries)")
         #expect(shell.model.canGoBack && !shell.model.canGoForward)
-        #expect(shell.words(of: shell.currentPlace ?? .inbox) == [RailWords.account] && shell.model.chosen == nil)
+        #expect(shell.words(of: shell.currentPlace ?? .inbox(nil)) == [RailWords.account] && shell.model.chosen == nil)
         shell.goBack(nil)
         shell.settle()
         let first = try #require(shell.terminals.rows.first { $0.session == sessions[0] }).title
-        #expect(shell.section == .work && shell.terminals.model.chosen == sessions[0] && shell.words(of: shell.currentPlace ?? .inbox) == [TerminalsWords.terminals, first])
-        #expect(shell.model.chosen == .terminals && shell.model.sidePanel == .terminals && shell.model.showsSidePanel)
+        #expect(shell.section == .work && shell.terminals.model.chosen == sessions[0] && shell.words(of: shell.currentPlace ?? .inbox(nil)) == [TerminalsWords.terminals, first])
+        #expect(shell.model.chosen == .terminals && shell.model.showsSidePanel)
         shell.goBack(nil)
         shell.settle()
         #expect(shell.terminals.model.chosen == sessions[1] && shell.model.canGoForward)
@@ -205,8 +205,8 @@ import Testing
         #expect(shell.section == .account && !shell.validateMenuItem(back) && shell.validateMenuItem(forward))
     }
 
-    /// ⌘\ and the band's toggle: Home hides its side panel and shows it again, the toggle saying what it will do; in the Inbox,
-    /// which has none, and in the account it is off with why, and so while a sheet asks.
+    /// ⌘\ and the band's toggle: Home hides its side panel and shows it again, the toggle saying what it will do; the Inbox
+    /// lays its own; in the account it is off with why, and so while a sheet asks.
     @Test func theSidebarToggleHidesTheSidePanelAndSaysWhatItWillDo() throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
         shell.flow.show(AccountPaneTests.someone)
@@ -220,9 +220,7 @@ import Testing
         #expect(!model.sidePanelHidden && model.showsSidePanel)
         shell.show(.inbox)
         shell.settle()
-        #expect(shell.sidebarCommand == .off(ShellWords.noSidebar) && model.sidePanel == nil)
-        shell.toggleSidebar(nil)
-        #expect(!model.sidePanelHidden, "⌘\\ acted where there is no side panel")
+        #expect(shell.sidebarCommand == ShellModel.SidebarCommand(hides: true, reason: nil) && model.chosen == .inbox && model.showsSidePanel, "the Inbox lays its side panel")
         shell.show(.account)
         shell.settle()
         #expect(shell.sidebarCommand == .off(ShellWords.accountHasNoSidebar))

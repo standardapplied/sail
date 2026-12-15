@@ -1,0 +1,294 @@
+import Foundation
+import Observation
+import SailAPI
+import SailControls
+import SailDesign
+import SailSession
+
+/// An item of the inbox as its row says it: its thread and channel, its kind (nil for one this app does not know), what its line
+/// says, whether it is snoozed, the ways it may be snoozed now, whether a write of it is under way, and what became of one that
+/// failed.
+package struct InboxRowFacts: Equatable, Sendable {
+    package let id: String
+    package let channel: String
+    package let thread: String
+    package let kind: InboxKind?
+    package let line: InboxLine
+    package let snoozed: Bool
+    package let snoozes: [Snooze]
+    package let pending: Bool
+    package let outcome: WriteOutcome?
+
+    package init(
+        id: String, channel: String, thread: String, kind: InboxKind?, line: InboxLine, snoozed: Bool, snoozes: [Snooze], pending: Bool = false, outcome: WriteOutcome? = nil
+    ) {
+        self.id = id
+        self.channel = channel
+        self.thread = thread
+        self.kind = kind
+        self.line = line
+        self.snoozed = snoozed
+        self.snoozes = snoozes
+        self.pending = pending
+        self.outcome = outcome
+    }
+
+    /// Whether it may be marked done: an agent's question or approval is answered in its thread (``InboxKind/canBeMarkedDone``).
+    package var marksDone: Bool {
+        kind?.canBeMarkedDone ?? true
+    }
+
+    /// What the row says (``InboxLine/said``: its words, its channel, its kind's word, until when it is snoozed), then ", pending"
+    /// while a write of it is under way, ", says" and the server's words after one was refused, or ", not confirmed".
+    package var said: String {
+        let after = switch outcome {
+        case let .refused(words)?: ", says " + words
+        case .unconfirmed?: ", not confirmed"
+        case nil: pending ? ", pending" : ""
+        }
+        return line.said + after
+    }
+
+    /// What VoiceOver hears of its row: what it says, and how long ago it came.
+    package var voice: String {
+        said + ", " + line.time
+    }
+
+    /// The thread it opens in the main surface.
+    package var opens: InboxThread {
+        InboxThread(item: id, channel: channel, thread: thread)
+    }
+}
+
+/// The Inbox's side panel (DESIGN-SYSTEM.md section 4): the person's inbox as the store holds it open, in the inbox's order, the
+/// open items then the snoozed, with the person's count of open items, the rail's; and the item whose thread the main surface shows
+/// (``open``), which stays while the Inbox is left and comes back with it. ↑ and ↓ walk the rows (``keyed``) and Return opens the
+/// one the keys stand on, as a click does. When the item open leaves the list (marked done, answered, its task moved on), the row
+/// that takes its place opens, or none where the list is empty; a mention its thread's reading took out stays open, as reading it
+/// was what opening it was for. Its acts on an item go to the store: Mark done, each snooze, and Ask again or Discard of a write that
+/// failed; Show more and Try again read the inbox further or again.
+@Observable
+@MainActor
+package final class InboxPanelModel {
+    /// What the panel shows: the inbox being read; its rows, whether a page is left after them, and why a later read failed while
+    /// they are held; that nothing is in it; or why its read failed.
+    package enum Shows: Equatable, Sendable {
+        case reading
+        case items([InboxRowFacts], more: Bool, failed: SailError?)
+        case empty
+        case failed(SailError)
+    }
+
+    package private(set) var shows = Shows.reading
+    /// The person's count of open items, the rail's badge's.
+    package private(set) var count = 0
+    /// The item whose thread the main surface shows; it stays after its item leaves the list where reading it took it out.
+    package private(set) var open: InboxThread?
+    /// The row the keys stand on: the one open until ↑ or ↓ moves them.
+    package private(set) var keyed: String?
+    /// How many times the list was given the keys (``takeKeys()``): each time its list takes them.
+    package private(set) var keysAsked = 0
+
+    /// The store of the person signed in, whose inbox it shows and acts on.
+    @ObservationIgnored var store: SessionStore?
+    /// An item chosen, or the item that takes the place of the one open as it leaves: its thread to be opened, none to show.
+    @ObservationIgnored var onChoose: @MainActor (InboxThread?) -> Void = { _ in }
+    /// Whether the thread open holds what the person has not saved: the item open leaving then moves nothing, as no question about
+    /// it is asked that the person did not start.
+    @ObservationIgnored var holdsUnsaved: @MainActor () -> Bool = { false }
+    /// The time the rows' times are said as of, and a snooze measured from.
+    @ObservationIgnored var now: @MainActor () -> Date = { Date() }
+    /// Where the person is: the calendar a snooze until tomorrow and a snooze's time are told in.
+    @ObservationIgnored package var calendar = Calendar.autoupdatingCurrent
+    /// The items the person marked done here, until their rows leave.
+    @ObservationIgnored private var markedDone: Set<String> = []
+
+    package init() {}
+
+    /// The rows listed.
+    package var rows: [InboxRowFacts] {
+        if case let .items(rows, _, _) = shows { rows } else { [] }
+    }
+
+    /// The row of the item open, while it is listed.
+    package var chosen: String? {
+        open.flatMap { open in rows.contains { $0.id == open.item } ? open.item : nil }
+    }
+
+    /// The rows the keys walk: every item but one whose write is under way.
+    package var walked: [String] {
+        rows.filter { !$0.pending }.map(\.id)
+    }
+
+    /// The inbox drawn again as the store holds it now.
+    func draw() {
+        show(Self.shows(of: store, now: now(), calendar: calendar), count: store?.me?.inboxOpen ?? 0)
+    }
+
+    /// The panel as `shows` and `count` say; the item open, where it left the list, followed.
+    package func show(_ shows: Shows, count: Int) {
+        let before = rows
+        self.count = count
+        if shows != self.shows { self.shows = shows }
+        follow(from: before)
+        markedDone.formIntersection(rows.map(\.id))
+    }
+
+    /// The thread the main surface shows now, opened from the Inbox, or none.
+    package func opened(_ thread: InboxThread?) {
+        open = thread
+        keyed = thread?.item
+    }
+
+    /// A row clicked, or Return on the row the keys stand on: its thread opened.
+    package func choose(_ id: String) {
+        guard let row = rows.first(where: { $0.id == id }), !row.pending else { return }
+        onChoose(row.opens)
+    }
+
+    /// The Inbox entered by the person (the rail, View ▸ Show Inbox, the jump field, Back and Forward): its list takes the keys.
+    package func takeKeys() {
+        keysAsked += 1
+    }
+
+    /// ↑ or ↓: the keys stand on row `id`.
+    package func key(_ id: String) {
+        keyed = id
+    }
+
+    /// Return: the row the keys stand on opened.
+    package func openKeyed() {
+        guard let keyed else { return }
+        choose(keyed)
+    }
+
+    package func done(_ id: String) {
+        markedDone.insert(id)
+        store?.done(item: id)
+    }
+
+    package func snooze(_ id: String, _ way: Snooze) {
+        store?.snooze(item: id, until: way.until(now: now(), calendar: calendar))
+    }
+
+    /// Ask again, under a row whose write is not known to have been taken.
+    package func again(_ id: String) {
+        store?.retry(item: id)
+    }
+
+    /// Discard, under a row whose write was refused.
+    package func discard(_ id: String) {
+        store?.discard(item: id)
+    }
+
+    /// Show more pressed, or scrolled into sight: the next page asked, unless the last read of one failed, which Try again asks. The
+    /// store reads each page once (``SessionStore/moreInbox()``): asked again while it is under way, nothing more is read.
+    package func more() {
+        guard let store, store.failed[.inboxPage] == nil else { return }
+        store.moreInbox()
+    }
+
+    /// Try again: the read of the inbox that failed, or of its next page, asked again.
+    package func tryAgain() {
+        guard let store else { return }
+        store.retry(store.failed[.inbox] == nil ? .inboxPage : .inbox)
+    }
+
+    /// The item open left the rows listed `before` (``Shows/items(_:more:failed:)`` or ``Shows/empty``, never a read under way):
+    /// the first row from its place on whose write is not under way opened, else the last before it, or none; a mention the person
+    /// did not mark done stays open, as its thread's reading took it out, and so does a thread holding what the person has not
+    /// saved.
+    private func follow(from before: [InboxRowFacts]) {
+        switch shows {
+        case .items, .empty: break
+        case .reading, .failed: return
+        }
+        guard let open, let at = before.firstIndex(where: { $0.id == open.item }), !rows.contains(where: { $0.id == open.item }) else { return }
+        if before[at].kind == .mention && !markedDone.contains(open.item) || holdsUnsaved() { return }
+        let next = rows.dropFirst(at).first { !$0.pending } ?? rows.prefix(at).last { !$0.pending }
+        onChoose(next?.opens)
+    }
+
+    /// What the panel says, line by line, as the drive reads it: its title and count, each row (``InboxRowFacts/said``) under the
+    /// Snoozed head where it is snoozed, and Show more; or the one line it says in place of rows.
+    package var said: [String] {
+        let title = count > 0 ? "\(InboxWords.inbox) \(count)" : InboxWords.inbox
+        switch shows {
+        case .reading: return [title, PanelWords.loading]
+        case .empty: return [title, InboxWords.empty]
+        case .failed: return [title, InboxWords.failed]
+        case let .items(rows, more, failed):
+            let open = rows.filter { !$0.snoozed }, snoozed = rows.filter(\.snoozed)
+            let head = snoozed.isEmpty ? [] : [more ? InboxWords.snoozed : "\(InboxWords.snoozed) \(snoozed.count)"]
+            let foot = failed != nil ? [InboxWords.readFailed] : more ? [InboxWords.showMore] : []
+            return [title] + open.map(\.said) + head + snoozed.map(\.said) + foot
+        }
+    }
+
+    /// What the panel shows of `store` at `now`: why it cannot be read while the sign-in ended; the inbox being read; its first read
+    /// failed; empty; or its rows, each saying its channel by the person's channels, its times said as of `now` in `calendar`.
+    static func shows(of store: SessionStore?, now: Date, calendar: Calendar) -> Shows {
+        guard let store else { return .reading }
+        if store.connection == .signedOut { return .failed(.signIn(.ended)) }
+        guard let held = store.inbox, let items = store.inboxItems(), let me = store.me else { return .reading }
+        let failed = store.failed[.inbox] ?? store.failed[.inboxPage]
+        if items.isEmpty, !held.isRead { return failed.map(Shows.failed) ?? .reading }
+        if items.isEmpty, !held.more { return .empty }
+        let channels = Dictionary(me.channels.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        return .items(items.map { item in
+            row(item, channel: channels[item.channelID] ?? InboxWords.someChannel, now: now, calendar: calendar, outcome: store.outcome(ofItem: item.id))
+        }, more: held.more, failed: failed)
+    }
+
+    /// `item`'s row in `channel`, its times said as of `now`, its write as `outcome` says.
+    private static func row(_ item: InboxItem, channel: String, now: Date, calendar: Calendar, outcome: CommandOutcome?) -> InboxRowFacts {
+        let snoozed = item.snoozedUntil.map { InboxLine.Snoozed($0, now: now, calendar: calendar) }
+        let kind: InboxKind? = if case let .known(kind) = item.kind { kind } else { nil }
+        let line = InboxLine(kind: kind, text: item.text, channel: channel, snoozed: snoozed, time: Ago.short(now.timeIntervalSince(item.at)))
+        return InboxRowFacts(
+            id: item.id, channel: item.channelID, thread: item.threadID, kind: kind, line: line, snoozed: item.state == .known(.snoozed),
+            snoozes: Snooze.allCases.filter { $0 != .nextReply || item.snoozedUntil != .nextReply }, pending: outcome == .underWay,
+            outcome: outcome.flatMap(WriteOutcome.init)
+        )
+    }
+}
+
+extension Snooze {
+    /// The hour of the day a snooze until tomorrow ends at, where the person is.
+    static let morning = 9
+
+    /// Until when this snooze, chosen at `now`, puts an item away: an hour on; the next day at ``morning`` in `calendar`; or the next
+    /// reply in its thread.
+    func until(now: Date, calendar: Calendar) -> InboxItem.Until {
+        switch self {
+        case .hour:
+            return .instant(calendar.date(byAdding: .hour, value: 1, to: now) ?? now)
+        case .tomorrow:
+            let day = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+            return .instant(calendar.date(bySettingHour: Self.morning, minute: 0, second: 0, of: day) ?? day)
+        case .nextReply:
+            return .nextReply
+        }
+    }
+}
+
+extension InboxLine.Snoozed {
+    /// Until when an item is snoozed, as its row says it at `now` in `calendar`: the next reply; or a time, by itself today, after
+    /// "tomorrow at" tomorrow, and after its day at a later one.
+    init(_ until: InboxItem.Until, now: Date, calendar: Calendar) {
+        guard case let .instant(date) = until else {
+            self = .nextReply
+            return
+        }
+        let locale = calendar.locale ?? .current
+        let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone))
+        if calendar.isDate(date, inSameDayAs: now) {
+            self = .until(time)
+        } else if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) {
+            self = .until("tomorrow at \(time)")
+        } else {
+            let day = date.formatted(Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).weekday(.abbreviated).day().month(.abbreviated))
+            self = .until("\(day) at \(time)")
+        }
+    }
+}

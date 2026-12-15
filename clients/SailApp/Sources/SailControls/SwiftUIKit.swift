@@ -156,9 +156,10 @@ public struct RenameField: View {
 
 public extension View {
     /// A list's rows walked by the keys: holding them, ↑ and ↓ choose the row before or after `chosen` among `ids`, the first or
-    /// the last where none is chosen, and stop at its ends. The one way a SwiftUI list takes the arrow keys.
-    func listKeys(_ ids: [String], chosen: String?, choose: @escaping @MainActor (String) -> Void) -> some View {
-        modifier(ListKeys(ids: ids, chosen: chosen, choose: choose))
+    /// the last where none is chosen, and stop at its ends; each new `asked` gives the list the keys. The one way a SwiftUI list
+    /// takes the arrow keys, and is given them.
+    func listKeys(_ ids: [String], chosen: String?, asked: Int = 0, choose: @escaping @MainActor (String) -> Void) -> some View {
+        modifier(ListKeys(ids: ids, chosen: chosen, asked: asked, choose: choose))
     }
 
     /// A tree's rows folded by the keys: → opens the row the keys stand on (`fold(true)`), ← closes it (`fold(false)`), mirrored
@@ -187,12 +188,16 @@ package struct FoldKeys: ViewModifier {
 package struct ListKeys: ViewModifier {
     let ids: [String]
     let chosen: String?
+    let asked: Int
     let choose: @MainActor (String) -> Void
+    @FocusState private var focused: Bool
 
     package func body(content: Content) -> some View {
         content
             .focusable()
             .focusEffectDisabled()
+            .focused($focused)
+            .onChange(of: asked) { focused = true }
             .onKeyPress(.upArrow) { step(-1) }
             .onKeyPress(.downArrow) { step(1) }
     }

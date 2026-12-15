@@ -40,9 +40,9 @@ import Testing
     }
 
     @Test func backAndForthWalksTheWayAndSettlingThereMovesThePlaceInForce() throws {
-        var history = Self.walked([Self.app, Self.flaky, Self.board, .inbox, Self.tide, Self.tab])
+        var history = Self.walked([Self.app, Self.flaky, Self.board, .inbox(nil), Self.tide, Self.tab])
         #expect(!history.can(1, Self.all))
-        for wanted in [Self.tide, .inbox, Self.board, Self.flaky, Self.app] {
+        for wanted in [Self.tide, .inbox(nil), Self.board, Self.flaky, Self.app] {
             let going = try Self.went(&history, -1, Self.all)
             #expect(going == wanted)
             history.visit(going)
@@ -51,7 +51,7 @@ import Testing
         #expect(!history.can(-1, Self.all), "back past the first place")
         let none = history.go(-1, Self.all)
         #expect(none == nil)
-        for wanted in [Self.flaky, Self.board, .inbox, Self.tide, Self.tab] {
+        for wanted in [Self.flaky, Self.board, .inbox(nil), Self.tide, Self.tab] {
             let going = try Self.went(&history, 1, Self.all)
             #expect(going == wanted)
             history.visit(going)
@@ -63,8 +63,8 @@ import Testing
         var history = Self.walked([Self.app, Self.flaky, Self.board])
         let back = try Self.went(&history, -1, Self.all)
         history.visit(back)
-        history.visit(.inbox)
-        #expect(history.entries == [Self.app, Self.flaky, .inbox])
+        history.visit(.inbox(nil))
+        #expect(history.entries == [Self.app, Self.flaky, .inbox(nil)])
         #expect(!history.can(1, Self.all))
     }
 
@@ -76,8 +76,8 @@ import Testing
         history.visit(Self.flaky)
         #expect(history.current == Self.flaky && history.entries.count == 3 && history.pending == nil, "the question answered later did not land where Back went")
         _ = try Self.went(&history, -1, Self.all)
-        history.visit(.inbox)
-        #expect(history.entries == [Self.app, Self.flaky, .inbox], "a guard's own place is a visit")
+        history.visit(.inbox(nil))
+        #expect(history.entries == [Self.app, Self.flaky, .inbox(nil)], "a guard's own place is a visit")
     }
 
     /// Back kept by a guard's question goes nowhere later: the place it was going to, visited after, is pushed as any visit is.
@@ -94,7 +94,7 @@ import Testing
     }
 
     @Test func goneOnTheWayAreDroppedAndAThreadGoneIsItsChannel() throws {
-        var history = Self.walked([Self.tab, Self.app, Self.tide, Self.flaky, .inbox])
+        var history = Self.walked([Self.tab, Self.app, Self.tide, Self.flaky, .inbox(nil)])
         let restorable: (WindowPlace) -> WindowPlace? = { place in
             switch place {
             case Self.tide: nil
@@ -105,10 +105,10 @@ import Testing
         let first = try Self.went(&history, -1, restorable)
         #expect(first == Self.app, "the thread gone is shown as its channel")
         history.visit(first)
-        #expect(history.entries == [Self.tab, Self.app, Self.tide, Self.app, .inbox])
+        #expect(history.entries == [Self.tab, Self.app, Self.tide, Self.app, .inbox(nil)])
         let second = try Self.went(&history, -1, restorable)
         #expect(second == Self.tab, "the terminal closed, then the channel shown now, were not passed")
-        #expect(history.entries == [Self.tab, Self.app, .inbox])
+        #expect(history.entries == [Self.tab, Self.app, .inbox(nil)])
         history.visit(second)
         #expect(history.current == Self.tab && history.cursor == 0)
         #expect(history.can(1, restorable))
@@ -130,9 +130,9 @@ import Testing
     }
 
     @Test func recentIsNewestFirstEachOnceWithoutThePlaceInForce() {
-        let history = Self.walked([Self.app, Self.tide, Self.app, .inbox, Self.tab])
-        #expect(history.recent(8) == [.inbox, Self.app, Self.tide])
-        #expect(history.recent(2) == [.inbox, Self.app])
+        let history = Self.walked([Self.app, Self.tide, Self.app, .inbox(nil), Self.tab])
+        #expect(history.recent(8) == [.inbox(nil), Self.app, Self.tide])
+        #expect(history.recent(2) == [.inbox(nil), Self.app])
         #expect(history.age(of: Self.app) == 2 && history.age(of: .account) == nil)
     }
 

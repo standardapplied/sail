@@ -278,7 +278,7 @@ extension JumpTarget {
     /// The kit's icon its row leads with.
     var icon: LineIcon {
         switch place {
-        case .inbox: InboxWords.icon
+        case let .inbox(open): open == nil ? InboxWords.icon : .chat
         case let .channel(_, _, thread): thread == nil ? .channel : .chat
         case .terminals: .terminal
         case .account: .out

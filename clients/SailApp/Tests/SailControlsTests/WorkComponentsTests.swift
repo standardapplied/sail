@@ -115,37 +115,15 @@ import Testing
         #expect(TwoLineRowCell(TwoLineRow(title: "t", time: "now", detail: "d"), look: .light).start == 0, "a row not asked keeps no slot")
     }
 
-    /// An inbox row offers its ask's first answer on the row and the rest in its menu, or Mark Done
-    /// on the row where it has none; each action gives its own decision, snooze or done; it snoozes
-    /// only the ways it is given, and offers no Mark Done where it is given no done.
-    @Test func anInboxRowOffersOneAnswerOnTheRow() {
-        var said: [String] = []
-        let buttons = [CardButton(title: "Allow", kind: .primary, decision: .allow, trailing: false), CardButton(title: "Don’t allow", kind: .quiet, decision: .deny, trailing: true)]
-        let actions = InboxRow.actions(answers: buttons, answer: { said.append($0.rawValue) }, snooze: { said.append("\($0)") }, done: { said.append("done") })
-        #expect(actions.map(\.title) == ["Allow", "Don’t allow", "Snooze for an hour", "Snooze until tomorrow", "Snooze until the next reply", "Mark done"])
-        #expect(actions.map(\.onRow) == [true, false, false, false, false, false])
-        #expect(actions.map(\.startsGroup) == [false, false, true, false, false, true])
-        actions.forEach { $0.run() }
-        #expect(said == ["allow", "deny", "hour", "tomorrow", "nextReply", "done"])
-        let plain = InboxRow.actions(answers: [], answer: { _ in }, snooze: { _ in }, done: {})
-        #expect(plain.map(\.title) == ["Mark done", "Snooze for an hour", "Snooze until tomorrow", "Snooze until the next reply"] && plain.map(\.onRow) == [true, false, false, false])
-        #expect(plain.map(\.startsGroup) == [false, false, false, false])
-        let snoozed = InboxRow.actions(answers: [], snoozes: [.hour, .tomorrow], answer: { _ in }, snooze: { _ in }, done: {})
-        #expect(snoozed.map(\.title) == ["Mark done", "Snooze for an hour", "Snooze until tomorrow"], "only the ways it is given")
-        let asked = InboxRow.actions(answers: [], answer: { _ in }, snooze: { _ in }, done: nil)
-        #expect(asked.map(\.title) == ["Snooze for an hour", "Snooze until tomorrow", "Snooze until the next reply"] && !asked.contains(where: \.onRow), "no done, no Mark Done")
-        let approved = InboxRow.actions(answers: buttons, answer: { _ in }, snooze: { _ in }, done: nil)
-        #expect(approved.map(\.title) == ["Allow", "Don’t allow", "Snooze for an hour", "Snooze until tomorrow", "Snooze until the next reply"])
-    }
-
     static let overflowing = TwoLineRow(
         title: "Codex, for Maximiliana Featherstonehaugh-Okonkwo, wants to merge the billing migration to main tonight", time: "4 min",
         detail: "# billing-and-invoicing-platform-team · Approval waiting on the release owner"
     )
 
     static var answered: [SailList.Action] {
-        let buttons = [CardButton(title: "Allow", kind: .primary, decision: .allow, trailing: false), CardButton(title: "Don’t allow", kind: .quiet, decision: .deny, trailing: true)]
-        return InboxRow.actions(answers: buttons, answer: { _ in }, snooze: { _ in }, done: {})
+        ["Allow", "Don’t allow", "Snooze for an hour", "Snooze until tomorrow", "Snooze until the next reply", "Mark done"].enumerated().map { at, title in
+            SailList.Action(title, onRow: at == 0, startsGroup: at == 2 || at == 5) {}
+        }
     }
 
     /// An overflowing inbox row 440 pt wide in a window never ordered in, on `ground`, read
@@ -319,71 +297,6 @@ import Testing
         #expect(now.window == nil)
     }
 
-    static let line = InboxLine(kind: .ask, text: "Claude, for Ada, wants to run npm run deploy", channel: "app", snoozed: nil, time: "4 min")
-
-    /// A list of one inbox row, `width` wide, read `direction`, as ``listed(_:width:look:actions:direction:)`` makes a thread's.
-    static func listedInbox(_ line: InboxLine, width: Double, actions: [SailList.Action] = [], direction: NSUserInterfaceLayoutDirection = .leftToRight) throws -> (SailList, InboxRowCell) {
-        let list = SailList(rowStyle: .line, look: .light, mono: try ControlsTests.mono())
-        list.actionsOver = \.surface
-        list.userInterfaceLayoutDirection = direction
-        list.entries = [.item(SailList.Item(id: "row", name: line.text, voice: line.said, content: InboxRowCell(line, look: .light, motion: Motion(reduced: true)), actions: actions))]
-        list.frame = NSRect(x: 0, y: 0, width: width, height: Double(list.rect(ofRow: 0).maxY))
-        list.layoutSubtreeIfNeeded()
-        let view = try #require(list.rowView(atRow: 0, makeIfNecessary: true))
-        for each in Self.views(in: view) {
-            each.userInterfaceLayoutDirection = direction
-            each.needsLayout = true
-        }
-        view.layoutSubtreeIfNeeded()
-        return (list, try #require(Self.views(in: view).compactMap { $0 as? InboxRowCell }.first))
-    }
-
-    /// An inbox row is one line a control tall: its kind's glyph in its slot at the leading edge, centred in the row, saying its
-    /// kind's word on hover, no element of its own as the row speaks the word; its words after the slot, medium, semibold under the pointer;
-    /// its place a row's gap after them in the small style and the tertiary ink; its time whole at the line's end; all on one
-    /// baseline. Right to left, mirrored.
-    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
-    func anInboxRowIsOneLineLedByItsKind(_ direction: NSUserInterfaceLayoutDirection) throws {
-        let (list, cell) = try Self.listedInbox(Self.line, width: 600, direction: direction)
-        let width = Double(cell.bounds.width), side = StatusGlyph.side, rightToLeft = direction == .rightToLeft
-        #expect(RowStyle.line.height == Look.Size.controlRegular && !RowStyle.line.hairline && RowStyle.line.margin + RowStyle.line.leading == RowStyle.list.leading)
-        #expect(near(cell.bounds.height, RowStyle.line.height), "the row is \(cell.bounds.height) tall")
-        #expect(cell.glyph.frame == NSRect(x: rightToLeft ? width - side : 0, y: ((Double(cell.bounds.height) - side) / 2).rounded(.down), width: side, height: side), "\(direction): \(cell.glyph.frame)")
-        #expect(!cell.glyph.isAccessibilityElement() && cell.glyph.accessibilityValue() as? String == "Question" && cell.glyph.tip == "Question", "the row speaks its kind")
-        let fitted = cell.fitted
-        #expect(fitted.text.string == Self.line.text && fitted.place.string == "# app" && cell.tip == nil)
-        #expect(near(fitted.placeStart, InboxLineMeasure.glyphSlot + Double(fitted.text.size().width) + InboxLineMeasure.gap))
-        #expect(Self.weight(fitted.text) == .medium && (fitted.place.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor) == NSColor(Look.light.textTertiary))
-        let view = try #require(list.rowView(atRow: 0, makeIfNecessary: false))
-        Hover.put(over: view, true)
-        #expect(Self.weight(cell.fitted.text) == .semibold, "under the pointer")
-        let snoozed = InboxRowCell(InboxLine(kind: .mention, text: "Ada: look", channel: "acme", snoozed: .nextReply, time: "1 d"), look: .light)
-        snoozed.frame = NSRect(x: 0, y: 0, width: 400, height: RowStyle.line.height)
-        #expect((snoozed.fitted.text.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor) == NSColor(Look.light.textTertiary), "snoozed, its words are quiet")
-        let unknown = InboxRowCell(InboxLine(kind: nil, text: "Something new", channel: "app", snoozed: nil, time: "1 d"), look: .light)
-        unknown.frame = NSRect(x: 0, y: 0, width: 400, height: RowStyle.line.height)
-        #expect(unknown.glyph.isHidden && near(unknown.fitted.placeStart, InboxLineMeasure.glyphSlot + Double(unknown.fitted.text.size().width) + InboxLineMeasure.gap), "its glyph's place kept")
-    }
-
-    /// Where the line is short its words give way first, cut at their end, down to half the room, then its place, cut at its end;
-    /// the time stays whole; its words said whole on hover while they are cut. While its actions show over its end, its words and
-    /// place end a row's gap before them, its time under them.
-    @Test func anInboxRowsWordsGiveWayBeforeItsPlace() throws {
-        let long = InboxLine(kind: .approval, text: String(repeating: "Codex, for Maximiliana, wants to merge the migration ", count: 2), channel: "billing", snoozed: .until("tomorrow at 9:00"), time: "12 min")
-        let (_, cell) = try Self.listedInbox(long, width: 600)
-        var fitted = cell.fitted
-        #expect(fitted.text.string.hasSuffix("\u{2026}") && fitted.place.string == long.place && cell.tip == long.text, "the words give way first: \(fitted)")
-        let placeEnd = fitted.placeStart + Double(fitted.place.size().width)
-        #expect(placeEnd <= cell.wordsEnd + 0.5 && placeEnd > cell.wordsEnd - InboxLineMeasure.gap, "the place runs to the words' end: \(placeEnd), \(cell.wordsEnd)")
-        let (_, narrow) = try Self.listedInbox(long, width: 260)
-        fitted = narrow.fitted
-        let room = narrow.wordsEnd - InboxLineMeasure.glyphSlot
-        #expect(fitted.place.string.hasSuffix("\u{2026}") && Double(fitted.text.size().width) > room / 2 - InboxLineMeasure.gap - 12, "narrow, both cut, the words keep about half: \(fitted)")
-        #expect(near(narrow.trailingColumn, Double(NSAttributedString(string: "12 min", attributes: [.font: NSFont.digits(InboxLineMeasure.time)]).size().width) + InboxLineMeasure.gap))
-        narrow.covered = 120
-        #expect(near(narrow.wordsEnd, Double(narrow.bounds.width) - 120) && narrow.fitted.text.string.hasSuffix("\u{2026}"))
-    }
-
     final class Presses: NSObject {
         var count = 0
 
@@ -511,11 +424,10 @@ import Testing
         #expect(near(card.question.frame.minX, inset))
     }
 
-    /// A row's time is set in digits of one width (`NSFont.digits`), as every count and time is: a two-line row's and an inbox
-    /// row's time column is as wide for "11 min" as for "88 min", so a time that changes in place keeps its column.
+    /// A row's time is set in digits of one width (`NSFont.digits`), as every count and time is: a two-line row's time column is as
+    /// wide for "11 min" as for "88 min", so a time that changes in place keeps its column.
     @Test func aRowsTimeIsSetInDigitsOfOneWidth() {
         let thread = ["11 min", "88 min"].map { TwoLineRowCell(TwoLineRow(title: "t", time: $0, detail: "d"), look: .light).trailingColumn }
-        let inbox = ["11 min", "88 min"].map { InboxRowCell(InboxLine(kind: .ask, text: "t", channel: "app", snoozed: nil, time: $0), look: .light).trailingColumn }
-        #expect(thread[0] == thread[1] && inbox[0] == inbox[1], "the time's column is \(thread) in a two-line row and \(inbox) in an inbox row")
+        #expect(thread[0] == thread[1], "the time's column is \(thread) in a two-line row")
     }
 }

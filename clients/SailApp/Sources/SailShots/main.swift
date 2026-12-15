@@ -8,8 +8,8 @@ import SailShell
 import SwiftUI
 
 /// The SwiftUI shell drawn offscreen with `ImageRenderer`, no window and no control plane, to PNGs in the folder named (the
-/// scratch folder by default): Home with its side panel, the Inbox, Terminals with its Cloud computers, and Terminals signed out, in
-/// both looks; Home right to left; and the rail close up. The AppKit panes the card hosts are a placeholder here, which `ImageRenderer` cannot draw.
+/// scratch folder by default): Home with its side panel, the Inbox with its items and empty, Terminals with its Cloud computers, and
+/// Terminals signed out, in both looks; Home right to left; and the rail close up. The AppKit panes the card hosts are a placeholder here, which `ImageRenderer` cannot draw.
 @MainActor
 enum Shots {
     static let size = CGSize(width: 1180, height: 760)
@@ -33,6 +33,7 @@ enum Shots {
         let name: String
         let destination: Destination
         let signedIn: Bool
+        var empty = false
     }
 
     /// What the shots' control plane answers `GET /v1/terminals` with: two running thread computers of the person's, one session
@@ -71,8 +72,33 @@ enum Shots {
 
     static let scenes = [
         Scene(name: "home", destination: .home, signedIn: true), Scene(name: "inbox", destination: .inbox, signedIn: true),
+        Scene(name: "inbox-empty", destination: .inbox, signedIn: true, empty: true),
         Scene(name: "terminals", destination: .terminals, signedIn: true), Scene(name: "terminals-signed-out", destination: .terminals, signedIn: false),
     ]
+
+    /// The Inbox's rows: two open, the first open in the main surface, one waiting on a write, one refused, and one snoozed.
+    static func inbox(_ scene: Scene) -> InboxPanelModel {
+        let inbox = InboxPanelModel()
+        guard !scene.empty else {
+            inbox.show(.empty, count: 0)
+            return inbox
+        }
+        let row = { (id: String, kind: InboxKind, text: String, channel: String, time: String, snoozed: InboxLine.Snoozed?, pending: Bool, outcome: WriteOutcome?) in
+            InboxRowFacts(
+                id: id, channel: "c1", thread: "t\(id)", kind: kind, line: InboxLine(kind: kind, text: text, channel: channel, snoozed: snoozed, time: time),
+                snoozed: snoozed != nil, snoozes: Snooze.allCases, pending: pending, outcome: outcome
+            )
+        }
+        inbox.show(.items([
+            row("1", .approval, "Claude Code wants to run npm run deploy", "sail", "4 min", nil, false, nil),
+            row("2", .mention, "Ada: the launch list needs you before Friday", "infra", "12 min", nil, false, nil),
+            row("3", .review, "Ready for your review: Rotate the deploy keys", "infra", "1 h", nil, true, nil),
+            row("4", .waits, "Waits on you: Release notes for 0.85", "sail", "2 h", nil, false, .refused("This credential is read-only.")),
+            row("5", .mention, "Ada: the numbers look off", "sail", "1 d", .nextReply, false, nil),
+        ], more: false, failed: nil), count: 4)
+        inbox.opened(InboxThread(item: "1", channel: "c1", thread: "t1"))
+        return inbox
+    }
 
     static func models(_ scene: Scene, look: Look) async -> (ShellModel, ChannelsPanelModel, TerminalsPanelModel) {
         let defaults = UserDefaults(suiteName: "sail.shots") ?? .standard
@@ -83,7 +109,7 @@ enum Shots {
         shell.signedIn = scene.signedIn
         shell.welcoming = !scene.signedIn
         shell.company = Company.named("Standard Applied")
-        shell.inboxCount = 3
+        shell.inboxCount = scene.empty ? 0 : 4
         shell.canGoBack = true
         shell.channelChosen = true
         shell.account = scene.signedIn
@@ -136,7 +162,11 @@ enum Shots {
     static func window(_ scene: Scene, look: Look, direction: LayoutDirection) async -> some View {
         let (shell, channels, terminals) = await models(scene, look: look)
         let actions = NoActions()
-        let pane = scene.signedIn || scene.destination == .terminals ? "\(scene.destination.title): the AppKit pane, hosted" : "The welcome: the AppKit pane, hosted"
+        let pane = switch (scene.signedIn || scene.destination == .terminals, scene.destination) {
+        case (false, _): "The welcome: the AppKit pane, hosted"
+        case (true, .inbox): scene.empty ? "Nothing needs you: the AppKit empty state, hosted" : "The thread of the item open: the AppKit pane, hosted"
+        case (true, _): "\(scene.destination.title): the AppKit pane, hosted"
+        }
         return VStack(spacing: 0) {
             HStack(spacing: Look.Space.m) {
                 Color.clear.frame(width: Look.Space.x3l * 2)
@@ -146,7 +176,7 @@ enum Shots {
                 Spacer(minLength: 0)
             }
             .frame(height: NSWindow.titleRow)
-            ShellView(shell: shell, channels: channels, terminals: terminals, naming: CompanyNaming(), actions: actions, mono: mono) { Pane(words: pane) }
+            ShellView(shell: shell, channels: channels, terminals: terminals, inbox: inbox(scene), naming: CompanyNaming(), actions: actions, mono: mono) { Pane(words: pane) }
         }
         .background(Color(look.chrome))
         .environment(\.look, look)
