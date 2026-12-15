@@ -121,6 +121,17 @@ final class ComputerEndpoints {
   }
 
   /**
+   * {@code GET /v1/threads/{t}/terminal/sessions}: live terminal sessions on the thread's computer
+   * for its owner, agent sessions included, newest first; empty list with state when not running.
+   */
+  ApiResponse terminalSessions(String personId, HttpExchange exchange, Map<String, String> params) {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    var listed =
+        computers.terminalSessions(personId, ApiAuth.credentialOf(exchange), params.get("thread"));
+    return MessagingViews.positioned(listed.value(), listed.seq());
+  }
+
+  /**
    * {@code POST /v1/threads/{t}/terminal:ticket}: a ticket to the thread's terminal, its owner's.
    */
   ApiResponse terminalTicket(String personId, HttpExchange exchange, Map<String, String> params)

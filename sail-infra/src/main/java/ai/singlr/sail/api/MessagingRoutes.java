@@ -83,6 +83,7 @@ final class MessagingRoutes {
         route(POST, THREAD + "/computer:stop", writes, computer::stopComputer),
         route(GET, THREAD + "/computer/holdings", writes, computer::holdings),
         route(POST, THREAD + "/computer:delete", writes, computer::deleteComputer),
+        route(GET, THREAD + "/terminal/sessions", membership, computer::terminalSessions),
         route(POST, THREAD + "/terminal:ticket", Gate.TERMINAL, computer::terminalTicket),
         route(POST, THREAD + "/files:ticket", Gate.TERMINAL, computer::filesTicket),
         route(GET, INBOX, membership, inbox::page),

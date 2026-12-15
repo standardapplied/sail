@@ -330,8 +330,10 @@ class ThreadComputerTest {
             bench.turns);
     var name = ThreadBench.computerOf(thread.id());
     var agent = new PtyMessage.Agent("claude-code", "default", false, false);
+    var signIn = new PtyMessage.Agent("claude-code", "default", false, true);
     listed.set(
         List.of(
+            session("app-signin", "sam", 0, signIn, 6, name),
             session("app-agent", "sam", 0, agent, 5, name),
             session("app-held", "sam", 1, null, 4, name),
             session("app-toms", "tom", 0, null, 3, name),
@@ -341,16 +343,25 @@ class ThreadComputerTest {
     var chosen = computers.terminal(bench.samId, "tok", thread.id(), null, false);
     var held = computers.terminal(bench.samId, "tok", thread.id(), "app-held", false);
     var opened = computers.terminal(bench.samId, "tok", thread.id(), null, true);
-    listed.set(List.of(session("app-agent", "sam", 0, agent, 5, name)));
+    listed.set(
+        List.of(
+            session("app-signin", "sam", 0, signIn, 6, name),
+            session("app-agent", "sam", 0, agent, 5, name),
+            session("app-toms", "tom", 0, null, 3, name)));
     var fresh = computers.terminal(bench.samId, "tok", thread.id(), null, false);
+    var agentTicket = computers.terminal(bench.samId, "tok", thread.id(), "app-agent", false);
     var gone =
         assertThrows(
             MessagingNotFoundException.class,
             () -> computers.terminal(bench.samId, "tok", thread.id(), "app-gone", false));
-    var agents =
+    var signInRefused =
         assertThrows(
             MessagingNotFoundException.class,
-            () -> computers.terminal(bench.samId, "tok", thread.id(), "app-agent", false));
+            () -> computers.terminal(bench.samId, "tok", thread.id(), "app-signin", false));
+    var tomsNamed =
+        assertThrows(
+            MessagingNotFoundException.class,
+            () -> computers.terminal(bench.samId, "tok", thread.id(), "app-toms", false));
     var toms =
         assertThrows(
             MessagingRefusedException.class,
@@ -363,17 +374,177 @@ class ThreadComputerTest {
     assertEquals(
         List.of(true, true),
         List.of(opened.session().orElseThrow().opens(), fresh.session().orElseThrow().opens()));
+    assertEquals(
+        List.of("app-agent", "attach"),
+        List.of(agentTicket.session().orElseThrow().name(), agentTicket.toMap().get("start")),
+        "explicit session attaches to an owner's live agent session");
     assertEquals(Map.of("project", "acme", "workspace", name), opened.toMap().get("place"));
     assertEquals(
-        List.of("attach app-shell ", "attach app-held ", "open acme " + name, "open acme " + name),
+        List.of(
+            "attach app-shell ",
+            "attach app-held ",
+            "open acme " + name,
+            "open acme " + name,
+            "attach app-agent "),
         asked);
     assertEquals(
         "No live session 'app-gone' of yours in this thread's computer.", gone.getMessage());
     assertEquals(
-        "No live session 'app-agent' of yours in this thread's computer.",
-        agents.getMessage(),
-        "an agent's session is never a terminal to attach");
+        "No live session 'app-signin' of yours in this thread's computer.",
+        signInRefused.getMessage(),
+        "a harness sign-in prompt is never a terminal to attach");
+    assertEquals(
+        "No live session 'app-toms' of yours in this thread's computer.", tomsNamed.getMessage());
     assertEquals("Only the thread's owner opens its Terminal and Files.", toms.getMessage());
+  }
+
+  /**
+   * {@code GET /v1/threads/{t}/terminal/sessions} lists the owner's live attachable sessions on
+   * that thread's running computer, agent sessions included, newest first; non-running states
+   * answer an empty list beside the computer's state rather than a refusal; non-owners are refused.
+   */
+  @Test
+  void threadTerminalSessionsListsOwnersLiveAgentAndShellSessionsAndNonRunningStates()
+      throws Exception {
+    var thread =
+        bench.createThread(
+            bench.samId, bench.acmeChannel.id(), "th-ts1", "Live", "Go", List.of("claude-code"));
+    var plain =
+        bench.createThread(
+            bench.samId, bench.acmeChannel.id(), "th-ts2", "Plain", "No box", List.of());
+    bench.executor.quiesce();
+    var listed = new AtomicReference<List<PtyMessage.SessionInfo>>(List.of());
+    var door =
+        new TerminalTickets(
+            new TerminalTickets.Host() {
+              @Override
+              public PtyMessage ticket(
+                  String credential,
+                  PtyMessage.TicketAction action,
+                  String target,
+                  String workspace) {
+                return new PtyMessage.Ticket("t-1");
+              }
+
+              @Override
+              public PtyMessage sessions(String credential) {
+                return new PtyMessage.Sessions(listed.get(), null);
+              }
+            },
+            new InetSocketAddress("127.0.0.1", 7900));
+    var computers =
+        new ThreadComputers(
+            bench.stores.computers(),
+            bench.chat.fdes,
+            bench.stores.runners(),
+            Optional.of(door),
+            bench.turns);
+    var name = ThreadBench.computerOf(thread.id());
+    var claude = new PtyMessage.Agent("claude-code", "default", true, false);
+    var signIn = new PtyMessage.Agent("claude-code", "default", true, true);
+    var dead =
+        new PtyMessage.SessionInfo(
+            "app-dead",
+            "i-dead",
+            false,
+            0,
+            "",
+            "",
+            List.of("bash", "-l"),
+            "acme",
+            name,
+            "sam",
+            9_000L,
+            "exited",
+            PtyMessage.Agent.NONE);
+    listed.set(
+        List.of(
+            dead,
+            session("app-signin", "sam", 0, signIn, 8_000L, name),
+            session("app-shell", "sam", 1, null, 2_000L, name),
+            session("app-claude", "sam", 0, claude, 5_000L, name),
+            session("app-toms", "tom", 0, null, 7_000L, name)));
+
+    var running = computers.terminalSessions(bench.samId, "tok", thread.id());
+    assertEquals(Map.of("state", "running"), running.value().get("computer"));
+    @SuppressWarnings("unchecked")
+    var sessions = (List<Map<String, Object>>) running.value().get("sessions");
+    assertEquals(2, sessions.size());
+    assertEquals("app-claude", sessions.get(0).get("name"));
+    assertEquals("sam", sessions.get(0).get("opener"));
+    assertEquals(0, sessions.get(0).get("attached"));
+    assertEquals(
+        DateTimeUtils.format(DateTimeUtils.ofMillis(5_000L)), sessions.get(0).get("created_at"));
+    assertEquals(List.of("bash", "-l"), sessions.get(0).get("command"));
+    assertEquals(
+        Map.of(
+            "harness",
+            "claude-code",
+            "display",
+            "Claude Code",
+            "mode",
+            "default",
+            "login",
+            "inside",
+            "sign_in",
+            false),
+        sessions.get(0).get("agent"));
+    assertEquals("app-shell", sessions.get(1).get("name"));
+    assertEquals(1, sessions.get(1).get("attached"));
+    assertEquals(null, sessions.get(1).get("agent"));
+
+    var none = computers.terminalSessions(bench.samId, "tok", plain.id());
+    assertEquals(Map.of("state", "none"), none.value().get("computer"));
+    assertEquals(List.of(), none.value().get("sessions"));
+
+    bench.chat.db.execute(
+        "UPDATE thread_computers SET state = 'stopped' WHERE thread_id = ?1", thread.id());
+    var stopped = computers.terminalSessions(bench.samId, "tok", thread.id());
+    assertEquals(Map.of("state", "stopped"), stopped.value().get("computer"));
+    assertEquals(List.of(), stopped.value().get("sessions"));
+
+    bench.chat.db.execute(
+        "UPDATE thread_computers SET state = 'running' WHERE thread_id = ?1", thread.id());
+    bench.chat.incus.onOk("incus list --format json", "[]");
+    var gone = computers.terminalSessions(bench.samId, "tok", thread.id());
+    assertEquals(Map.of("state", "gone"), gone.value().get("computer"));
+    assertEquals(List.of(), gone.value().get("sessions"));
+
+    assertThrows(
+        MessagingRefusedException.class,
+        () -> computers.terminalSessions(bench.tomId, "tok", thread.id()));
+
+    try (var http = new ThreadHttp(bench)) {
+      var res =
+          http.send(
+              "GET",
+              "/v1/threads/" + plain.id() + "/terminal/sessions",
+              http.tokenFor("sam"),
+              null);
+      assertEquals(200, res.statusCode());
+      assertEquals(
+          Optional.of(Long.toString(bench.stores.streamLog().position())),
+          res.headers().firstValue("Seq"));
+      var parsed = YamlUtil.parseMap(res.body());
+      assertEquals(Map.of("state", "none"), parsed.get("computer"));
+      assertEquals(List.of(), parsed.get("sessions"));
+      assertEquals(
+          422,
+          http.send(
+                  "GET",
+                  "/v1/threads/" + plain.id() + "/terminal/sessions?bad=1",
+                  http.tokenFor("sam"),
+                  null)
+              .statusCode());
+      assertEquals(
+          403,
+          http.send(
+                  "GET",
+                  "/v1/threads/" + plain.id() + "/terminal/sessions",
+                  http.tokenFor("tom"),
+                  null)
+              .statusCode());
+    }
   }
 
   private static PtyMessage.SessionInfo session(

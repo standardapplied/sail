@@ -177,6 +177,7 @@ class RouteGateSweepTest {
               "POST /v1/threads/{thread}/computer:stop membership decides, of a credential that may write",
               "GET /v1/threads/{thread}/computer/holdings membership decides, of a credential that may write",
               "POST /v1/threads/{thread}/computer:delete membership decides, of a credential that may write",
+              "GET /v1/threads/{thread}/terminal/sessions the caller's own membership decides",
               "POST /v1/threads/{thread}/terminal:ticket the terminal host decides",
               "POST /v1/threads/{thread}/files:ticket the terminal host decides",
               "GET /v1/inbox the caller's own membership decides",

@@ -7,7 +7,6 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.identity.Actor;
-import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.runner.HybridChatOfThread;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.FdeStore;
@@ -114,8 +113,8 @@ final class ThreadComputers {
 
   /**
    * Caller {@code personId}'s own running thread computers (filtered from {@code active}) paired
-   * with their live shell sessions on the terminal host (empty session list when no terminal door
-   * is offered).
+   * with their live terminal sessions on the terminal host (agent and shell sessions alike, newest
+   * first; empty session list when no terminal door is offered).
    */
   Positioned<List<Map<String, Object>>> terminals(
       String personId, String credential, Positioned<List<ThreadStore.Thread>> active) {
@@ -134,44 +133,81 @@ final class ThreadComputers {
     if (owned.isEmpty()) {
       return new Positioned<>(List.of(), active.seq());
     }
-    var handle = fdes.byId(personId).map(FdeStore.Fde::handle).orElse(personId);
-    var liveMine =
-        terminal.map(door -> door.allSessions(credential)).orElse(List.of()).stream()
-            .filter(info -> info.live() && info.agent().none() && info.opener().equals(handle))
+    var handle = handleOf(personId);
+    var allSessions = terminal.map(door -> door.allSessions(credential)).orElse(List.of());
+    var items =
+        owned.stream()
+            .map(
+                thread -> {
+                  var computer = thread.computer();
+                  var entry = new LinkedHashMap<String, Object>();
+                  entry.put("thread_id", thread.id());
+                  entry.put("channel_id", thread.channelId());
+                  entry.put("title", thread.title());
+                  entry.put("computer", Map.of("state", computer.state().wire()));
+                  entry.put(
+                      "sessions",
+                      WorkspaceSessionsResponse.Session.threadSessionsFor(
+                          allSessions, computer.project(), computer.workspace(), handle));
+                  return (Map<String, Object>) entry;
+                })
             .toList();
-    var items = owned.stream().map(thread -> terminalEntry(thread, liveMine)).toList();
     return new Positioned<>(items, active.seq());
   }
 
-  private static Map<String, Object> terminalEntry(
-      ThreadStore.Thread thread, List<PtyMessage.SessionInfo> liveMine) {
-    var computer = thread.computer();
-    var entry = new LinkedHashMap<String, Object>();
-    entry.put("thread_id", thread.id());
-    entry.put("channel_id", thread.channelId());
-    entry.put("title", thread.title());
-    entry.put("computer", Map.of("state", computer.state().wire()));
-    var sessions =
-        liveMine.stream()
-            .filter(
-                info ->
-                    info.project().equals(computer.project())
-                        && info.workspace().equals(computer.workspace()))
-            .sorted(
-                Comparator.comparingLong(PtyMessage.SessionInfo::createdAtMillis)
-                    .reversed()
-                    .thenComparing(PtyMessage.SessionInfo::name))
-            .map(ThreadComputers::sessionEntry)
-            .toList();
-    entry.put("sessions", sessions);
-    return entry;
+  /**
+   * Live terminal sessions on the thread's computer for its owner ({@code GET
+   * /v1/threads/{t}/terminal/sessions}), agent sessions included, newest first. When the computer
+   * is not running (none, starting, stopped, failed, or gone), answers an empty session list beside
+   * its state rather than a refusal.
+   */
+  Positioned<Map<String, Object>> terminalSessions(
+      String personId, String credential, String threadId) {
+    var own = computers.owned(personId, threadId, Words.TERMINAL.notOwner());
+    enforceRunnerAccess(own.value(), personId);
+    var computer = own.value().computer();
+    if (computer == null || !computer.present()) {
+      return new Positioned<>(terminalSessionsBody("none", List.of()), own.seq());
+    }
+    if (computer.state() != ComputerStore.State.RUNNING) {
+      return new Positioned<>(terminalSessionsBody(computer.state().wire(), List.of()), own.seq());
+    }
+    if (!turns.holds(
+        personId, computer.project(), computer.workspace(), computer.shared() ? null : threadId)) {
+      return new Positioned<>(terminalSessionsBody("gone", List.of()), own.seq());
+    }
+    var handle = handleOf(personId);
+    var listed =
+        terminal
+            .map(
+                door ->
+                    door.sessions(credential, computer.project(), computer.workspace(), null)
+                        .sessions())
+            .orElse(List.of());
+    var sessions = WorkspaceSessionsResponse.Session.threadSessions(listed, handle);
+    return new Positioned<>(terminalSessionsBody(computer.state().wire(), sessions), own.seq());
   }
 
-  private static Map<String, Object> sessionEntry(PtyMessage.SessionInfo info) {
-    var session = new LinkedHashMap<String, Object>();
-    session.put("name", info.name());
-    session.put("attached", info.attached());
-    return session;
+  private static Map<String, Object> terminalSessionsBody(
+      String state, List<Map<String, Object>> sessions) {
+    var body = new LinkedHashMap<String, Object>();
+    body.put("computer", Map.of("state", state));
+    body.put("sessions", sessions);
+    return body;
+  }
+
+  private String handleOf(String personId) {
+    return fdes.byId(personId).map(FdeStore.Fde::handle).orElse(personId);
+  }
+
+  private void enforceRunnerAccess(ComputerStore.Owned owned, String personId) {
+    if (owned.runnerId() != null) {
+      runners
+          .findById(owned.runnerId())
+          .ifPresent(
+              runner ->
+                  HybridChatOfThread.enforceTerminalAccess(runner, owned.ownerId(), personId));
+    }
   }
 
   /**
@@ -182,14 +218,7 @@ final class ThreadComputers {
    */
   private Positioned<ComputerStore.Owned> held(String personId, String threadId, Words words) {
     var own = computers.owned(personId, threadId, words.notOwner());
-    if (own.value().runnerId() != null) {
-      runners
-          .findById(own.value().runnerId())
-          .ifPresent(
-              runner ->
-                  HybridChatOfThread.enforceTerminalAccess(
-                      runner, own.value().ownerId(), personId));
-    }
+    enforceRunnerAccess(own.value(), personId);
     var computer = own.value().computer();
     if (computer == null || !computer.present()) {
       throw new MessagingConflictException(words.none());
@@ -227,7 +256,7 @@ final class ThreadComputers {
       }
       default -> {}
     }
-    var handle = fdes.byId(personId).map(FdeStore.Fde::handle).orElse(personId);
+    var handle = handleOf(personId);
     return seated(
         door,
         credential,
@@ -245,9 +274,9 @@ final class ThreadComputers {
 
   /**
    * A terminal ticket into {@code seat}'s place for person {@code handle}, holding {@code
-   * credential}, as the server chooses its session: {@code session} when they name the one they
-   * hold, a new one when {@code open}, else their own newest live shell there no client holds, else
-   * a new one.
+   * credential}, as the server chooses its session: {@code session} when they name any live
+   * attachable session of theirs there (shell or agent), a new one when {@code open}, else their
+   * own newest live shell there no client holds, else a new one.
    */
   static Ticket seated(
       TerminalTickets door,
@@ -263,15 +292,15 @@ final class ThreadComputers {
       return opened(door, credential, place, seq);
     }
     var listed = door.sessions(credential, place.project(), place.workspace(), null).sessions();
-    var mine =
-        listed.stream()
-            .filter(row -> row.live() && row.agent().none() && row.opener().equals(handle));
+    var mine = listed.stream().filter(row -> row.attachableBy(handle));
     var chosen =
         session != null
             ? mine.filter(row -> row.name().equals(session))
                 .findFirst()
                 .orElseThrow(() -> MessagingNotFoundException.session(session, where))
-            : mine.filter(row -> row.attached() == 0).findFirst().orElse(null);
+            : mine.filter(row -> row.agent().none() && row.attached() == 0)
+                .findFirst()
+                .orElse(null);
     if (chosen == null) {
       return opened(door, credential, place, seq);
     }

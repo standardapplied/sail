@@ -387,7 +387,21 @@ class ShellGapsApiTest {
                         "ada",
                         4000L,
                         "",
-                        new PtyMessage.Agent("claude-code", "Claude Code", true, false)),
+                        new PtyMessage.Agent("claude-code", "default", true, false)),
+                    new PtyMessage.SessionInfo(
+                        "agent-signin",
+                        "i1",
+                        true,
+                        0,
+                        "",
+                        "",
+                        List.of("claude"),
+                        "app",
+                        "ws-1",
+                        "ada",
+                        4500L,
+                        "",
+                        new PtyMessage.Agent("claude-code", "default", true, true)),
                     new PtyMessage.SessionInfo(
                         "bobs-shell",
                         "i1",
@@ -554,22 +568,40 @@ class ShellGapsApiTest {
 
       var listed = body(withDoor.send("GET", "/v1/terminals", a.token(), null));
       assertEquals(1, calls.get());
+      @SuppressWarnings("unchecked")
+      var terminals = (List<Map<String, Object>>) listed.get("terminals");
+      assertEquals(1, terminals.size());
+      var first = terminals.get(0);
+      assertEquals(t1, first.get("thread_id"));
+      assertEquals(chId, first.get("channel_id"));
+      assertEquals("Build box", first.get("title"));
+      assertEquals(Map.of("state", "running"), first.get("computer"));
+      @SuppressWarnings("unchecked")
+      var sessions = (List<Map<String, Object>>) first.get("sessions");
+      assertEquals(3, sessions.size());
+      assertEquals("agent-1", sessions.get(0).get("name"));
+      assertEquals("ada", sessions.get(0).get("opener"));
+      assertEquals(0, sessions.get(0).get("attached"));
+      assertEquals(List.of("claude"), sessions.get(0).get("command"));
       assertEquals(
-          List.of(
-              Map.of(
-                  "thread_id",
-                  t1,
-                  "channel_id",
-                  chId,
-                  "title",
-                  "Build box",
-                  "computer",
-                  Map.of("state", "running"),
-                  "sessions",
-                  List.of(
-                      Map.of("name", "shell-new", "attached", 2),
-                      Map.of("name", "shell-old", "attached", 0)))),
-          listed.get("terminals"));
+          Map.of(
+              "harness",
+              "claude-code",
+              "display",
+              "Claude Code",
+              "mode",
+              "default",
+              "login",
+              "inside",
+              "sign_in",
+              false),
+          sessions.get(0).get("agent"));
+      assertEquals("shell-new", sessions.get(1).get("name"));
+      assertEquals(2, sessions.get(1).get("attached"));
+      assertEquals(null, sessions.get(1).get("agent"));
+      assertEquals("shell-old", sessions.get(2).get("name"));
+      assertEquals(0, sessions.get(2).get("attached"));
+      assertEquals(null, sessions.get(2).get("agent"));
       assertEquals(
           List.of(),
           body(withDoor.send("GET", "/v1/terminals", boss.token(), null)).get("terminals"),

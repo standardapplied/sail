@@ -126,6 +126,65 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
       if (endedReason != null) m.put("ended_reason", endedReason);
       return m;
     }
+
+    /**
+     * Thread-terminal wire shape: {@code name}, {@code opener}, {@code attached}, {@code
+     * created_at}, {@code command}, {@code agent}.
+     */
+    Map<String, Object> toThreadSessionMap() {
+      var m = new LinkedHashMap<String, Object>();
+      m.put("name", name);
+      m.put("opener", opener);
+      m.put("attached", attached);
+      m.put("created_at", DateTimeUtils.format(createdAt));
+      m.put("command", command);
+      m.put(
+          "agent",
+          agent.none()
+              ? null
+              : WorkspaceSessionsResponse.agent(
+                  agent.harness(), agent.mode(), agent.inside(), agent.signIn()));
+      return m;
+    }
+
+    /**
+     * True when {@code handle} may attach to this terminal session (live, opened by them, not a
+     * sign-in prompt).
+     */
+    boolean attachableBy(String handle) {
+      return live && !agent.signIn() && opener.equals(handle);
+    }
+
+    /** Owner's live attachable sessions from a workspace listing, newest first, as wire maps. */
+    static List<Map<String, Object>> threadSessions(List<Session> listed, String handle) {
+      return listed.stream()
+          .filter(row -> row.attachableBy(handle))
+          .sorted(Comparator.comparing(Session::createdAt).reversed().thenComparing(Session::name))
+          .map(Session::toThreadSessionMap)
+          .toList();
+    }
+
+    /**
+     * Owner's live attachable sessions in one workspace from an all-sessions host listing, newest
+     * first.
+     */
+    static List<Map<String, Object>> threadSessionsFor(
+        List<PtyMessage.SessionInfo> all, String project, String workspace, String handle) {
+      return all.stream()
+          .filter(
+              info ->
+                  info.live()
+                      && !info.agent().signIn()
+                      && info.opener().equals(handle)
+                      && info.project().equals(project)
+                      && info.workspace().equals(workspace))
+          .sorted(
+              Comparator.comparingLong(PtyMessage.SessionInfo::createdAtMillis)
+                  .reversed()
+                  .thenComparing(PtyMessage.SessionInfo::name))
+          .map(info -> of(info).toThreadSessionMap())
+          .toList();
+    }
   }
 
   /** The terminals listed, with the caller's {@code chats} beside them. */

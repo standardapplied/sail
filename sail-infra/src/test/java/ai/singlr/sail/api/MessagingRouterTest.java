@@ -831,6 +831,7 @@ class MessagingRouterTest {
           "POST /v1/threads/{thread}/computer:stop",
           "GET /v1/threads/{thread}/computer/holdings",
           "POST /v1/threads/{thread}/computer:delete",
+          "GET /v1/threads/{thread}/terminal/sessions",
           "POST /v1/threads/{thread}/terminal:ticket",
           "POST /v1/threads/{thread}/files:ticket");
 
