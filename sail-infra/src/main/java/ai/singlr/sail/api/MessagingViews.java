@@ -34,7 +34,10 @@ final class MessagingViews {
     person.put("name", value.person().name());
     var body = new LinkedHashMap<String, Object>();
     body.put("person", person);
-    body.put("server", MessagingObjects.serverObject(value.serverId(), value.serverName()));
+    body.put(
+        "server",
+        MessagingObjects.serverObject(
+            value.serverId(), value.serverName(), value.serverLogoEtag()));
     body.put("channels", value.channels().stream().map(MessagingObjects::channelObject).toList());
     body.put("inbox_open", value.inboxOpen());
     body.put("tasks_open", value.tasksOpen());

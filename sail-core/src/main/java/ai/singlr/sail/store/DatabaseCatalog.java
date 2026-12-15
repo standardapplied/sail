@@ -5,7 +5,9 @@
 
 package ai.singlr.sail.store;
 
+import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.common.Strings;
+import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -21,6 +23,34 @@ public final class DatabaseCatalog {
   /** Maximum length of the company/box display name. */
   public static final int NAME_MAX = 64;
 
+  /** Maximum raw byte size of the company logo PNG (256 KiB). */
+  public static final int LOGO_MAX_BYTES = 256 * 1024;
+
+  /** Minimum width/height in pixels of the square company logo PNG. */
+  public static final int LOGO_MIN_PX = 32;
+
+  /** Maximum width/height in pixels of the square company logo PNG. */
+  public static final int LOGO_MAX_PX = 1024;
+
+  /** Refusal wording when uploaded logo bytes are not a valid square PNG within bounds. */
+  public static final String INVALID_LOGO =
+      "Company logo must be a square PNG image (32 to 1024 px, at most 256 KiB).";
+
+  private static final byte[] PNG_SIGNATURE = {
+    (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
+  };
+  private static final int IHDR_TYPE = 0x49484452;
+  private static final int IEND_TYPE = 0x49454E44;
+  private static final int IHDR_DATA_LENGTH = 13;
+  private static final int MIN_PNG_LENGTH = 33;
+  private static final int ETAG_HEX_LENGTH = 16;
+
+  /** Stored company logo PNG bytes paired with its 16-char lowercase hex SHA-256 ETag. */
+  public record Logo(byte[] bytes, String etag) {}
+
+  /** Server identity, optional display name, and optional logo ETag read atomically. */
+  public record Metadata(String id, String name, String logoEtag) {}
+
   private final Sqlite db;
 
   public DatabaseCatalog(Sqlite db) {
@@ -30,6 +60,18 @@ public final class DatabaseCatalog {
   /** This database's own catalog id. */
   public String id() {
     return db.queryOne("SELECT id FROM catalog", row -> row.text(0)).orElseThrow();
+  }
+
+  /** Atomically reads this server's id, optional display name, and optional logo ETag. */
+  public Metadata metadata() {
+    return db.queryOne(
+            "SELECT id, COALESCE(name, ''), COALESCE(logo_etag, '') FROM catalog",
+            row ->
+                new Metadata(
+                    row.text(0),
+                    row.text(1).isBlank() ? null : row.text(1),
+                    row.text(2).isEmpty() ? null : row.text(2)))
+        .orElseThrow();
   }
 
   /** Optional display name of this company/box; empty until an admin sets one. */
@@ -58,6 +100,99 @@ public final class DatabaseCatalog {
     }
     db.execute("UPDATE catalog SET name = ?", trimmed);
     return Optional.of(trimmed);
+  }
+
+  /** Optional stored company logo PNG and its 16-char hex ETag; empty until an admin sets one. */
+  public Optional<Logo> logo() {
+    return db.queryOne(
+        "SELECT logo, logo_etag FROM catalog WHERE logo IS NOT NULL AND logo_etag IS NOT NULL",
+        row -> new Logo(row.bytes(0), row.text(1)));
+  }
+
+  /** Optional ETag of the stored company logo; empty until an admin sets one. */
+  public Optional<String> logoEtag() {
+    return db.queryOne("SELECT COALESCE(logo_etag, '') FROM catalog", row -> row.text(0))
+        .filter(etag -> !etag.isEmpty());
+  }
+
+  /**
+   * Validates and stores a square PNG company logo (32–1024 px, at most 256 KiB), computing its
+   * 16-character lowercase hex SHA-256 ETag.
+   */
+  public Logo setLogo(byte[] png) {
+    validatePng(png);
+    var etag = Secrets.hash(png).substring(0, ETAG_HEX_LENGTH);
+    db.execute("UPDATE catalog SET logo = ?, logo_etag = ?", png, etag);
+    return new Logo(png, etag);
+  }
+
+  /** Clears any stored company logo. */
+  public void clearLogo() {
+    db.execute("UPDATE catalog SET logo = NULL, logo_etag = NULL");
+  }
+
+  private static void validatePng(byte[] png) {
+    if (png == null || png.length < MIN_PNG_LENGTH || png.length > LOGO_MAX_BYTES) {
+      throw new IllegalArgumentException(INVALID_LOGO);
+    }
+    if (!Arrays.equals(png, 0, PNG_SIGNATURE.length, PNG_SIGNATURE, 0, PNG_SIGNATURE.length)) {
+      throw new IllegalArgumentException(INVALID_LOGO);
+    }
+    if (bigEndianInt(png, 8) != IHDR_DATA_LENGTH || bigEndianInt(png, 12) != IHDR_TYPE) {
+      throw new IllegalArgumentException(INVALID_LOGO);
+    }
+    var width = bigEndianInt(png, 16);
+    var height = bigEndianInt(png, 20);
+    if (width != height || width < LOGO_MIN_PX || width > LOGO_MAX_PX) {
+      throw new IllegalArgumentException(INVALID_LOGO);
+    }
+    var offset = 8;
+    var seenIend = false;
+    while (offset < png.length) {
+      if (offset + 12 > png.length) {
+        throw new IllegalArgumentException(INVALID_LOGO);
+      }
+      if (!isAsciiLetters(png, offset + 4)) {
+        throw new IllegalArgumentException(INVALID_LOGO);
+      }
+      var chunkLen = Integer.toUnsignedLong(bigEndianInt(png, offset));
+      var chunkType = bigEndianInt(png, offset + 4);
+      if (offset > 8 && chunkType == IHDR_TYPE) {
+        throw new IllegalArgumentException(INVALID_LOGO);
+      }
+      var next = offset + 12L + chunkLen;
+      if (next > png.length) {
+        throw new IllegalArgumentException(INVALID_LOGO);
+      }
+      if (chunkType == IEND_TYPE) {
+        if (chunkLen != 0L || next != png.length) {
+          throw new IllegalArgumentException(INVALID_LOGO);
+        }
+        seenIend = true;
+        break;
+      }
+      offset = (int) next;
+    }
+    if (!seenIend) {
+      throw new IllegalArgumentException(INVALID_LOGO);
+    }
+  }
+
+  private static boolean isAsciiLetters(byte[] bytes, int offset) {
+    for (var i = 0; i < 4; i++) {
+      var b = bytes[offset + i] & 0xFF;
+      if ((b < 'A' || b > 'Z') && (b < 'a' || b > 'z')) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static int bigEndianInt(byte[] bytes, int offset) {
+    return ((bytes[offset] & 0xFF) << 24)
+        | ((bytes[offset + 1] & 0xFF) << 16)
+        | ((bytes[offset + 2] & 0xFF) << 8)
+        | (bytes[offset + 3] & 0xFF);
   }
 
   /** The catalog of the main database this node syncs with; empty until a round records one. */

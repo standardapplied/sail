@@ -15,6 +15,7 @@ import ai.singlr.sail.identity.Role;
 import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.TerminalSessionTitleStore;
 import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TokenStore;
 import java.net.InetSocketAddress;
@@ -378,6 +379,8 @@ class ThreadFilesTest {
     var computers =
         new ThreadComputers(
             bench.stores.computers(),
+            new TerminalSessionTitleStore(
+                bench.stores.db(), bench.stores.streamLog(), bench.stores.clock()),
             bench.chat.fdes,
             bench.stores.runners(),
             Optional.of(door),

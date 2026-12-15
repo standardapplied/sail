@@ -93,13 +93,16 @@ final class ApiExchange {
 
   static void write(HttpExchange exchange, ApiResponse response) throws IOException {
     var headers = exchange.getResponseHeaders();
+    if (response.status() == 304 || response.status() == 204) {
+      for (var entry : response.headers().entrySet()) {
+        headers.set(entry.getKey(), entry.getValue());
+      }
+      exchange.sendResponseHeaders(response.status(), -1);
+      return;
+    }
     headers.set("Content-Type", "application/json; charset=utf-8");
     for (var entry : response.headers().entrySet()) {
       headers.set(entry.getKey(), entry.getValue());
-    }
-    if (response.status() == 304 || response.status() == 204) {
-      exchange.sendResponseHeaders(response.status(), -1);
-      return;
     }
     if (response.content() != null) {
       try (var input = response.content()) {

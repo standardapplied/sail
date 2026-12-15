@@ -557,6 +557,7 @@ public final class ComputerStore {
           }
           if (to == State.GONE) {
             db.execute("DELETE FROM thread_checkpoints WHERE thread_id = ?1", threadId);
+            db.execute("DELETE FROM terminal_session_titles WHERE thread_id = ?1", threadId);
           }
           if (note != null) {
             messages.note(threadId, Actor.SYSTEM_HANDLE, note);

@@ -228,6 +228,7 @@ class WireGoldensTest {
       EnvironmentWireGoldens.record(recorder, ADA_ID, BOB_ID);
       ComputerWireGoldens.recordEnds(turnDir.resolve("computer-ends"), recorder, ADA_ID, BOB_ID);
       SwitchWireGoldens.record(turnDir.resolve("switch"), recorder, ADA_ID, BOB_ID);
+      ComputerWireGoldens.recordTerminals(turnDir.resolve("terminals"), recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());

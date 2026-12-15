@@ -414,6 +414,31 @@ final class MessagingServerFixture implements AutoCloseable {
     return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
   }
 
+  HttpResponse<byte[]> sendBytes(
+      String method,
+      String path,
+      String token,
+      String contentType,
+      byte[] body,
+      Map<String, String> headers)
+      throws Exception {
+    var publisher =
+        body == null
+            ? HttpRequest.BodyPublishers.noBody()
+            : HttpRequest.BodyPublishers.ofByteArray(body);
+    var builder =
+        HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + path))
+            .method(method, publisher);
+    if (token != null) {
+      builder.header("Authorization", "Bearer " + token);
+    }
+    if (contentType != null) {
+      builder.header("Content-Type", contentType);
+    }
+    headers.forEach(builder::header);
+    return client.send(builder.build(), HttpResponse.BodyHandlers.ofByteArray());
+  }
+
   @Override
   public void close() {
     client.close();

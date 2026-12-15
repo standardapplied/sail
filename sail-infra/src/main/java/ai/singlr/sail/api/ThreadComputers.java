@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.engine.NameValidator;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.runner.HybridChatOfThread;
 import ai.singlr.sail.store.ComputerStore;
@@ -15,6 +16,7 @@ import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.RunnerStore;
+import ai.singlr.sail.store.TerminalSessionTitleStore;
 import ai.singlr.sail.store.ThreadStore;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -81,6 +83,7 @@ final class ThreadComputers {
       "This thread's computer could not start: Start computer tries again.";
 
   private final ComputerStore computers;
+  private final TerminalSessionTitleStore sessionTitles;
   private final FdeStore fdes;
   private final RunnerStore runners;
   private final Optional<TerminalTickets> terminal;
@@ -88,11 +91,13 @@ final class ThreadComputers {
 
   ThreadComputers(
       ComputerStore computers,
+      TerminalSessionTitleStore sessionTitles,
       FdeStore fdes,
       RunnerStore runners,
       Optional<TerminalTickets> terminal,
       MessagingRouter.Turns turns) {
     this.computers = Objects.requireNonNull(computers, "computers");
+    this.sessionTitles = Objects.requireNonNull(sessionTitles, "sessionTitles");
     this.fdes = Objects.requireNonNull(fdes, "fdes");
     this.runners = Objects.requireNonNull(runners, "runners");
     this.terminal = Objects.requireNonNull(terminal, "terminal");
@@ -135,6 +140,8 @@ final class ThreadComputers {
     }
     var handle = handleOf(personId);
     var allSessions = terminal.map(door -> door.allSessions(credential)).orElse(List.of());
+    var titlesByThread =
+        sessionTitles.titlesForThreads(owned.stream().map(ThreadStore.Thread::id).toList());
     var items =
         owned.stream()
             .map(
@@ -148,7 +155,11 @@ final class ThreadComputers {
                   entry.put(
                       "sessions",
                       WorkspaceSessionsResponse.Session.threadSessionsFor(
-                          allSessions, computer.project(), computer.workspace(), handle));
+                          allSessions,
+                          computer.project(),
+                          computer.workspace(),
+                          handle,
+                          titlesByThread.getOrDefault(thread.id(), Map.of())));
                   return (Map<String, Object>) entry;
                 })
             .toList();
@@ -184,8 +195,52 @@ final class ThreadComputers {
                     door.sessions(credential, computer.project(), computer.workspace(), null)
                         .sessions())
             .orElse(List.of());
-    var sessions = WorkspaceSessionsResponse.Session.threadSessions(listed, handle);
+    var titles = sessionTitles.titlesForThread(threadId);
+    var sessions = WorkspaceSessionsResponse.Session.threadSessions(listed, handle, titles);
     return new Positioned<>(terminalSessionsBody(computer.state().wire(), sessions), own.seq());
+  }
+
+  /**
+   * Sets or clears ({@code title == null}) the owner's display title for {@code sessionName} in
+   * {@code threadId}. Clearing succeeds regardless of computer or session liveness; setting
+   * requires the computer to be running and {@code sessionName} to be a live attachable session of
+   * the owner's there.
+   */
+  Positioned<Map<String, Object>> renameTerminalSession(
+      String personId, String credential, String threadId, String sessionName, String title) {
+    var own = computers.owned(personId, threadId, Words.TERMINAL.notOwner());
+    enforceRunnerAccess(own.value(), personId);
+    NameValidator.requireValidSessionName(sessionName);
+    if (title == null) {
+      var seq = sessionTitles.clearTitle(threadId, sessionName);
+      return new Positioned<>(Map.of("session", sessionName), seq);
+    }
+    TerminalSessionTitleStore.validateTitle(title);
+    var computer = own.value().computer();
+    if (computer == null || !computer.present()) {
+      throw new MessagingConflictException(Words.TERMINAL.none());
+    }
+    if (computer.state() != ComputerStore.State.RUNNING) {
+      throw new MessagingConflictException("This thread's computer is not running.");
+    }
+    if (!turns.holds(
+        personId, computer.project(), computer.workspace(), computer.shared() ? null : threadId)) {
+      throw new MessagingConflictException(GONE);
+    }
+    var door = terminal.orElseThrow(TerminalTickets::notOffered);
+    var handle = handleOf(personId);
+    var listed =
+        door.sessions(credential, computer.project(), computer.workspace(), null).sessions();
+    var live =
+        listed.stream().anyMatch(row -> row.attachableBy(handle) && row.name().equals(sessionName));
+    if (!live) {
+      throw MessagingNotFoundException.session(sessionName, "this thread's computer");
+    }
+    var saved = sessionTitles.setTitle(threadId, sessionName, title);
+    var body = new LinkedHashMap<String, Object>();
+    body.put("session", sessionName);
+    body.put("title", saved.value());
+    return new Positioned<>(body, saved.seq());
   }
 
   private static Map<String, Object> terminalSessionsBody(

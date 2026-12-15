@@ -1,0 +1,20 @@
+{
+  "request": {
+    "body": {
+      "title": "API server"
+    },
+    "method": "PATCH",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000046/terminal/sessions/app-claude"
+  },
+  "response": {
+    "body": {
+      "schema_version": 1,
+      "session": "app-claude",
+      "title": "API server"
+    },
+    "headers": {
+      "seq": "10"
+    },
+    "status": 200
+  }
+}

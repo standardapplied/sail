@@ -41,6 +41,7 @@ import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.TerminalSessionTitleStore;
 import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TokenStore;
@@ -724,6 +725,7 @@ class AccessDoorsBaselineTest {
     var threads =
         new ThreadComputers(
             new ComputerStore(world.db, log, InstantSource.system()),
+            new TerminalSessionTitleStore(world.db, log, InstantSource.system()),
             new FdeStore(world.db),
             stores.runners(),
             Optional.of(door),

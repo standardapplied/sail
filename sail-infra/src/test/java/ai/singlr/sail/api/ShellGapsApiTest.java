@@ -5,17 +5,26 @@
 
 package ai.singlr.sail.api;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.pty.PtyMessage;
+import ai.singlr.sail.store.DatabaseCatalog;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.InstantSource;
 import java.util.HashMap;
@@ -802,6 +811,210 @@ class ShellGapsApiTest {
   private static List<String> threadIds(Map<String, Object> response) {
     var threads = (List<Map<String, Object>>) response.get("threads");
     return threads.stream().map(thread -> thread.get("id").toString()).toList();
+  }
+
+  @Test
+  void companyLogoIsAdminManagedPngOnlyCachedWithEtagAndExposedInMe() throws Exception {
+    var beforeMe = body(fixture.send("GET", "/v1/me", ada.token(), null));
+    @SuppressWarnings("unchecked")
+    var beforeServer = (Map<String, Object>) beforeMe.get("server");
+    assertFalse(beforeServer.containsKey("logo"));
+
+    var missing = fixture.sendBytes("GET", "/v1/server/logo", ada.token(), null, null, Map.of());
+    assertEquals(404, missing.statusCode());
+
+    var viewer = fixture.addPerson("vic", "Vic Viewer", "viewer");
+    var png = minimalPng(64, 64);
+    assertEquals(
+        403,
+        fixture
+            .sendBytes("PUT", "/v1/server/logo", ada.token(), "image/png", png, Map.of())
+            .statusCode());
+    assertEquals(
+        403,
+        fixture
+            .sendBytes("PUT", "/v1/server/logo", viewer.token(), "image/png", png, Map.of())
+            .statusCode());
+    assertEquals(403, fixture.send("DELETE", "/v1/server/logo", ada.token(), null).statusCode());
+    assertEquals(403, fixture.send("DELETE", "/v1/server/logo", viewer.token(), null).statusCode());
+
+    // Query parameter rejection
+    assertEquals(
+        422,
+        fixture
+            .sendBytes("GET", "/v1/server/logo?x=1", ada.token(), null, null, Map.of())
+            .statusCode());
+    assertEquals(
+        422,
+        fixture
+            .sendBytes("PUT", "/v1/server/logo?x=1", admin.token(), "image/png", png, Map.of())
+            .statusCode());
+    assertEquals(
+        422, fixture.send("DELETE", "/v1/server/logo?x=1", admin.token(), null).statusCode());
+
+    // Content-Type rejection (missing, SVG, JSON)
+    assertEquals(
+        415,
+        fixture
+            .sendBytes("PUT", "/v1/server/logo", admin.token(), null, png, Map.of())
+            .statusCode());
+    var svg = "<svg xmlns='http://www.w3.org/2000/svg'/>".getBytes(StandardCharsets.UTF_8);
+    assertEquals(
+        415,
+        fixture
+            .sendBytes("PUT", "/v1/server/logo", admin.token(), "image/svg+xml", svg, Map.of())
+            .statusCode());
+    assertEquals(
+        415,
+        fixture
+            .sendBytes("PUT", "/v1/server/logo", admin.token(), "application/json", png, Map.of())
+            .statusCode());
+
+    // Payload > 256 KiB rejected with 413
+    var oversized = new byte[DatabaseCatalog.LOGO_MAX_BYTES + 1];
+    assertEquals(
+        413,
+        fixture
+            .sendBytes("PUT", "/v1/server/logo", admin.token(), "image/png", oversized, Map.of())
+            .statusCode());
+
+    // SVG / non-square / out-of-range / truncated bytes sent as image/png rejected with 422
+    var disguisedSvg =
+        fixture.sendBytes("PUT", "/v1/server/logo", admin.token(), "image/png", svg, Map.of());
+    assertEquals(422, disguisedSvg.statusCode());
+    assertEquals(
+        DatabaseCatalog.INVALID_LOGO,
+        ((Map<?, ?>)
+                YamlUtil.parseMap(new String(disguisedSvg.body(), StandardCharsets.UTF_8))
+                    .get("error"))
+            .get("message"));
+    assertEquals(
+        422,
+        fixture
+            .sendBytes(
+                "PUT", "/v1/server/logo", admin.token(), "image/png", minimalPng(64, 32), Map.of())
+            .statusCode());
+    assertEquals(
+        422,
+        fixture
+            .sendBytes(
+                "PUT", "/v1/server/logo", admin.token(), "image/png", minimalPng(16, 16), Map.of())
+            .statusCode());
+
+    // Upload valid PNG (with content-type parameter too)
+    var expectedEtag = Secrets.hash(png).substring(0, 16);
+    var put =
+        fixture.sendBytes(
+            "PUT", "/v1/server/logo", admin.token(), "image/png; charset=binary", png, Map.of());
+    assertEquals(200, put.statusCode());
+    assertTrue(put.headers().firstValue("Seq").isPresent());
+    var putBody = YamlUtil.parseMap(new String(put.body(), StandardCharsets.UTF_8));
+    assertEquals(
+        Map.of(
+            "id",
+            beforeServer.get("id"),
+            "logo",
+            Map.of("url", "/v1/server/logo", "etag", expectedEtag),
+            "schema_version",
+            1),
+        putBody);
+
+    // PATCH /v1/server preserves logo in response
+    var named = fixture.send("PATCH", "/v1/server", admin.token(), Map.of("name", "Acme"));
+    assertEquals(200, named.statusCode());
+    assertEquals(Map.of("url", "/v1/server/logo", "etag", expectedEtag), body(named).get("logo"));
+
+    // GET /v1/me includes server.logo
+    var afterMe = body(fixture.send("GET", "/v1/me", ada.token(), null));
+    @SuppressWarnings("unchecked")
+    var afterServer = (Map<String, Object>) afterMe.get("server");
+    assertEquals(Map.of("url", "/v1/server/logo", "etag", expectedEtag), afterServer.get("logo"));
+
+    // Any authenticated member (including viewer) fetches the raw PNG with cache + security headers
+    var fetched = fixture.sendBytes("GET", "/v1/server/logo", viewer.token(), null, null, Map.of());
+    assertEquals(200, fetched.statusCode());
+    assertArrayEquals(png, fetched.body());
+    assertEquals(Optional.of("image/png"), fetched.headers().firstValue("Content-Type"));
+    assertEquals(Optional.of("\"" + expectedEtag + "\""), fetched.headers().firstValue("ETag"));
+    assertEquals(
+        Optional.of("private, max-age=300"), fetched.headers().firstValue("Cache-Control"));
+    assertEquals(Optional.of("nosniff"), fetched.headers().firstValue("X-Content-Type-Options"));
+
+    // Conditional GET (exact, weak, multi-tag, wildcard -> 304 without Content-Type; mismatch ->
+    // 200)
+    for (var inm :
+        List.of(
+            "\"" + expectedEtag + "\"",
+            "W/\"" + expectedEtag + "\"",
+            "\"other\", \"" + expectedEtag + "\"",
+            "*")) {
+      var notModified =
+          fixture.sendBytes(
+              "GET", "/v1/server/logo", ada.token(), null, null, Map.of("If-None-Match", inm));
+      assertEquals(304, notModified.statusCode(), inm);
+      assertEquals(0, notModified.body().length, inm);
+      assertTrue(
+          notModified.headers().firstValue("Content-Type").isEmpty(),
+          "304 must not emit Content-Type: " + inm);
+      assertEquals(
+          Optional.of("\"" + expectedEtag + "\""), notModified.headers().firstValue("ETag"));
+    }
+    try (var http = HttpClient.newHttpClient()) {
+      var multiLine =
+          http.send(
+              HttpRequest.newBuilder(
+                      URI.create("http://127.0.0.1:" + fixture.port() + "/v1/server/logo"))
+                  .GET()
+                  .header("Authorization", "Bearer " + ada.token())
+                  .header("If-None-Match", "\"other\"")
+                  .header("If-None-Match", "\"" + expectedEtag + "\"")
+                  .build(),
+              HttpResponse.BodyHandlers.ofByteArray());
+      assertEquals(304, multiLine.statusCode());
+      assertTrue(multiLine.headers().firstValue("Content-Type").isEmpty());
+      assertEquals(Optional.of("\"" + expectedEtag + "\""), multiLine.headers().firstValue("ETag"));
+    }
+    var stale =
+        fixture.sendBytes(
+            "GET",
+            "/v1/server/logo",
+            ada.token(),
+            null,
+            null,
+            Map.of("If-None-Match", "\"0000000000000000\""));
+    assertEquals(200, stale.statusCode());
+    assertArrayEquals(png, stale.body());
+
+    // DELETE clears logo, preserves server name, and returns 404 on subsequent GET
+    var deleted = fixture.send("DELETE", "/v1/server/logo", admin.token(), null);
+    assertEquals(200, deleted.statusCode());
+    assertTrue(deleted.headers().firstValue("Seq").isPresent());
+    assertEquals(
+        Map.of("id", beforeServer.get("id"), "name", "Acme", "schema_version", 1), body(deleted));
+    var clearedMe = body(fixture.send("GET", "/v1/me", ada.token(), null));
+    assertFalse(((Map<?, ?>) clearedMe.get("server")).containsKey("logo"));
+    assertEquals(
+        404,
+        fixture
+            .sendBytes("GET", "/v1/server/logo", ada.token(), null, null, Map.of())
+            .statusCode());
+  }
+
+  static byte[] minimalPng(int width, int height) {
+    var out = new ByteArrayOutputStream();
+    out.writeBytes(new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A});
+    var ihdr =
+        ByteBuffer.allocate(13).putInt(width).putInt(height).put((byte) 8).put((byte) 6).array();
+    writePngChunk(out, "IHDR", ihdr);
+    writePngChunk(out, "IEND", new byte[0]);
+    return out.toByteArray();
+  }
+
+  private static void writePngChunk(ByteArrayOutputStream out, String type, byte[] data) {
+    out.writeBytes(ByteBuffer.allocate(4).putInt(data.length).array());
+    out.writeBytes(type.getBytes(StandardCharsets.US_ASCII));
+    out.writeBytes(data);
+    out.writeBytes(new byte[4]);
   }
 
   private static Map<String, Object> body(HttpResponse<String> response) {

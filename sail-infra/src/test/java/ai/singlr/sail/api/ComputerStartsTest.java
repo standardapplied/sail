@@ -27,6 +27,7 @@ import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.TerminalSessionTitleStore;
 import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import java.net.InetSocketAddress;
@@ -380,7 +381,13 @@ class ComputerStartsTest {
 
     var noDoor =
         new ThreadComputers(
-            computers, bench.chat.fdes, bench.stores.runners(), Optional.empty(), bench.turns);
+            computers,
+            new TerminalSessionTitleStore(
+                bench.stores.db(), bench.stores.streamLog(), bench.stores.clock()),
+            bench.chat.fdes,
+            bench.stores.runners(),
+            Optional.empty(),
+            bench.turns);
     assertThrows(
         ApiException.class,
         () -> Actor.call(sam, () -> noDoor.terminal(bench.samId, "tok", thread, null, false)));
@@ -481,6 +488,8 @@ class ComputerStartsTest {
             new InetSocketAddress("127.0.0.1", 7900));
     return new ThreadComputers(
         bench.stores.computers(),
+        new TerminalSessionTitleStore(
+            bench.stores.db(), bench.stores.streamLog(), bench.stores.clock()),
         bench.chat.fdes,
         bench.stores.runners(),
         Optional.of(door),

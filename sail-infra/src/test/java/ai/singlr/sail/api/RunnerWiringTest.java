@@ -19,6 +19,7 @@ import ai.singlr.sail.runner.WebSocketHandshake;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.RunnerStore;
+import ai.singlr.sail.store.TerminalSessionTitleStore;
 import ai.singlr.sail.store.ThreadStore;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -158,7 +159,13 @@ class RunnerWiringTest {
 
       var threadComputers =
           new ThreadComputers(
-              bench.stores.computers(), bench.chat.fdes, runners, Optional.empty(), bench.turns);
+              bench.stores.computers(),
+              new TerminalSessionTitleStore(
+                  bench.stores.db(), bench.stores.streamLog(), bench.stores.clock()),
+              bench.chat.fdes,
+              runners,
+              Optional.empty(),
+              bench.turns);
       assertThrows(
           MessagingRefusedException.class,
           () -> threadComputers.computer(bench.samId, remoteThread.id()));

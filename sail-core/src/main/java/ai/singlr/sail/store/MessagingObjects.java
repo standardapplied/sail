@@ -16,13 +16,23 @@ import java.util.Map;
  */
 public final class MessagingObjects {
 
+  /** Relative URL path where the company logo PNG is served. */
+  public static final String SERVER_LOGO_URL = "/v1/server/logo";
+
   private MessagingObjects() {}
 
-  public static Map<String, Object> serverObject(String serverId, String serverName) {
+  public static Map<String, Object> serverObject(
+      String serverId, String serverName, String logoEtag) {
     var server = new LinkedHashMap<String, Object>();
     server.put("id", serverId);
     if (serverName != null) {
       server.put("name", serverName);
+    }
+    if (logoEtag != null) {
+      var logo = new LinkedHashMap<String, Object>();
+      logo.put("url", SERVER_LOGO_URL);
+      logo.put("etag", logoEtag);
+      server.put("logo", logo);
     }
     return server;
   }

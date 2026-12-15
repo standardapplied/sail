@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/terminals"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "action": "Use a credential bound to a person.",
+        "code": "forbidden",
+        "field_errors": [],
+        "message": "This credential acts for no person."
+      },
+      "schema_version": 1
+    },
+    "status": 403
+  }
+}

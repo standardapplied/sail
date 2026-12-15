@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1027;
+  public static final int CURRENT_VERSION = 1028;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1290,7 +1290,20 @@ public final class SchemaManager {
                   "CREATE INDEX idx_thread_checkpoints_thread"
                       + " ON thread_checkpoints(thread_id, created_at DESC, id DESC)",
                   "CREATE INDEX idx_thread_checkpoints_thread_kind"
-                      + " ON thread_checkpoints(thread_id, kind, created_at DESC, id DESC)")));
+                      + " ON thread_checkpoints(thread_id, kind, created_at DESC, id DESC)")),
+          new Migration(
+              1028,
+              List.of(
+                  "ALTER TABLE catalog ADD COLUMN logo BLOB",
+                  "ALTER TABLE catalog ADD COLUMN logo_etag TEXT",
+                  """
+                  CREATE TABLE terminal_session_titles (
+                      thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+                      session_name TEXT NOT NULL,
+                      title TEXT NOT NULL,
+                      updated_at INTEGER NOT NULL,
+                      PRIMARY KEY (thread_id, session_name)
+                  ) WITHOUT ROWID""")));
 
   private final Sqlite db;
 

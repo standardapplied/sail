@@ -23,12 +23,15 @@ import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.TerminalSessionTitleStore;
 import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
+import ai.singlr.sail.store.TokenStore;
 import java.net.InetSocketAddress;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -324,6 +327,8 @@ class ThreadComputerTest {
     var computers =
         new ThreadComputers(
             bench.stores.computers(),
+            new TerminalSessionTitleStore(
+                bench.stores.db(), bench.stores.streamLog(), bench.stores.clock()),
             bench.chat.fdes,
             bench.stores.runners(),
             Optional.of(door),
@@ -435,6 +440,8 @@ class ThreadComputerTest {
     var computers =
         new ThreadComputers(
             bench.stores.computers(),
+            new TerminalSessionTitleStore(
+                bench.stores.db(), bench.stores.streamLog(), bench.stores.clock()),
             bench.chat.fdes,
             bench.stores.runners(),
             Optional.of(door),
@@ -544,6 +551,194 @@ class ThreadComputerTest {
                   http.tokenFor("tom"),
                   null)
               .statusCode());
+    }
+  }
+
+  /**
+   * {@code PATCH /v1/threads/{t}/terminal/sessions/{session}} renames or clears a live attachable
+   * session's display title for the thread's owner, reflects it on both {@code /terminal/sessions}
+   * and {@code /v1/terminals} (omitting when unset), and enforces ownership, write-gate,
+   * validation, computer state, and session liveness rules.
+   */
+  @Test
+  void terminalSessionRenamePersistsSurfacesInListingsClearsAndEnforcesGuards() throws Exception {
+    var thread =
+        bench.createThread(
+            bench.samId, bench.acmeChannel.id(), "th-ren1", "Live", "Go", List.of("claude-code"));
+    var plain =
+        bench.createThread(
+            bench.samId, bench.acmeChannel.id(), "th-ren2", "Plain", "No box", List.of());
+    bench.executor.quiesce();
+    var ws = ThreadBench.computerOf(thread.id());
+    var claude = new PtyMessage.Agent("claude-code", "default", true, false);
+    var signIn = new PtyMessage.Agent("claude-code", "default", true, true);
+    var listed =
+        new AtomicReference<>(
+            List.of(
+                session("app-claude", "sam", 0, claude, 5_000L, ws),
+                session("app-shell", "sam", 1, null, 2_000L, ws),
+                session("app-signin", "sam", 0, signIn, 8_000L, ws),
+                session("app-toms", "tom", 0, null, 7_000L, ws)));
+    var door =
+        new TerminalTickets(
+            new TerminalTickets.Host() {
+              @Override
+              public PtyMessage ticket(
+                  String credential,
+                  PtyMessage.TicketAction action,
+                  String target,
+                  String workspace) {
+                return new PtyMessage.Ticket("t-1");
+              }
+
+              @Override
+              public PtyMessage sessions(String credential) {
+                return new PtyMessage.Sessions(listed.get(), null);
+              }
+            },
+            new InetSocketAddress("127.0.0.1", 7900));
+    var network = new SailApiServer.PrivateNetwork(Optional.empty(), Optional.of(door));
+    var viewerToken =
+        new TokenStore(bench.chat.db).create("tok-sam-ro", "viewer", bench.samId, null).token();
+
+    try (var http = new ThreadHttp(bench, network)) {
+      var sam = http.tokenFor("sam");
+      var tom = http.tokenFor("tom");
+      var path = "/v1/threads/" + thread.id() + "/terminal/sessions/app-claude";
+
+      // Rename live agent session (with surrounding whitespace trimmed)
+      var renamed = http.send("PATCH", path, sam, Map.of("title", "  API server  "));
+      assertEquals(200, renamed.statusCode(), renamed.body());
+      assertEquals(
+          Optional.of(Long.toString(bench.stores.streamLog().position())),
+          renamed.headers().firstValue("Seq"));
+      assertEquals(
+          Map.of("session", "app-claude", "title", "API server", "schema_version", 1),
+          YamlUtil.parseMap(renamed.body()));
+
+      // GET /v1/threads/{t}/terminal/sessions includes title on renamed session and omits on others
+      var threadSessions =
+          YamlUtil.parseMap(
+              http.send("GET", "/v1/threads/" + thread.id() + "/terminal/sessions", sam, null)
+                  .body());
+      @SuppressWarnings("unchecked")
+      var sessions = (List<Map<String, Object>>) threadSessions.get("sessions");
+      assertEquals("API server", sessions.get(0).get("title"));
+      assertFalse(sessions.get(1).containsKey("title"));
+
+      // GET /v1/terminals also includes title on renamed session and omits on others
+      var terminals = YamlUtil.parseMap(http.send("GET", "/v1/terminals", sam, null).body());
+      @SuppressWarnings("unchecked")
+      var entries = (List<Map<String, Object>>) terminals.get("terminals");
+      assertEquals(1, entries.size());
+      @SuppressWarnings("unchecked")
+      var listedSessions = (List<Map<String, Object>>) entries.getFirst().get("sessions");
+      assertEquals("API server", listedSessions.get(0).get("title"));
+      assertFalse(listedSessions.get(1).containsKey("title"));
+
+      // Validation & authorization refusals
+      assertEquals(
+          422, http.send("PATCH", path + "?extra=1", sam, Map.of("title", "X")).statusCode());
+      assertEquals(422, http.send("PATCH", path, sam, Map.of()).statusCode());
+      assertEquals(422, http.send("PATCH", path, sam, Map.of("other", "x")).statusCode());
+      assertEquals(422, http.send("PATCH", path, sam, Map.of("title", 123)).statusCode());
+      assertEquals(422, http.send("PATCH", path, sam, Map.of("title", "   ")).statusCode());
+      assertEquals(422, http.send("PATCH", path, sam, Map.of("title", "Bad\nTitle")).statusCode());
+      assertEquals(422, http.send("PATCH", path, sam, Map.of("title", "API\n")).statusCode());
+      assertEquals(422, http.send("PATCH", path, sam, Map.of("title", "\tAPI")).statusCode());
+      assertEquals(
+          422,
+          http.send(
+                  "PATCH",
+                  "/v1/threads/" + thread.id() + "/terminal/sessions/bad..name",
+                  sam,
+                  Map.of("title", "Ok"))
+              .statusCode());
+      assertEquals(403, http.send("PATCH", path, tom, Map.of("title", "Hijack")).statusCode());
+      assertEquals(
+          403, http.send("PATCH", path, viewerToken, Map.of("title", "ReadOnly")).statusCode());
+      // Non-member (even admin) -> 404; admin member who is not owner -> 403
+      var ada = http.tokenFor("ada");
+      assertEquals(404, http.send("PATCH", path, ada, Map.of("title", "Outsider")).statusCode());
+      bench.stores.channels().addMember(bench.samId, bench.acmeChannel.id(), bench.adaId);
+      assertEquals(
+          403, http.send("PATCH", path, ada, Map.of("title", "AdminNotOwner")).statusCode());
+
+      // Non-live / sign-in / other-user session -> 404
+      assertEquals(
+          404,
+          http.send(
+                  "PATCH",
+                  "/v1/threads/" + thread.id() + "/terminal/sessions/app-missing",
+                  sam,
+                  Map.of("title", "Ghost"))
+              .statusCode());
+      assertEquals(
+          404,
+          http.send(
+                  "PATCH",
+                  "/v1/threads/" + thread.id() + "/terminal/sessions/app-signin",
+                  sam,
+                  Map.of("title", "SignIn"))
+              .statusCode());
+      assertEquals(
+          404,
+          http.send(
+                  "PATCH",
+                  "/v1/threads/" + thread.id() + "/terminal/sessions/app-toms",
+                  sam,
+                  Map.of("title", "Toms"))
+              .statusCode());
+
+      // Without terminal door offered -> 404 (TERMINAL_NOT_OFFERED)
+      var noDoor =
+          new ThreadComputers(
+              bench.stores.computers(),
+              new TerminalSessionTitleStore(
+                  bench.stores.db(), bench.stores.streamLog(), bench.stores.clock()),
+              bench.chat.fdes,
+              bench.stores.runners(),
+              Optional.empty(),
+              bench.turns);
+      var notOffered =
+          assertThrows(
+              ApiException.class,
+              () ->
+                  noDoor.renameTerminalSession(
+                      bench.samId, "tok", thread.id(), "app-claude", "NoDoor"));
+      assertEquals(ErrorCode.TERMINAL_NOT_OFFERED, notOffered.failure().errorCode());
+
+      // Computer none -> 409 on set, 200 on clear (null)
+      assertEquals(
+          409,
+          http.send(
+                  "PATCH",
+                  "/v1/threads/" + plain.id() + "/terminal/sessions/app-shell",
+                  sam,
+                  Map.of("title", "NoBox"))
+              .statusCode());
+
+      // Computer stopped -> 409 on set, 200 on clear (null)
+      bench.chat.db.execute(
+          "UPDATE thread_computers SET state = 'stopped' WHERE thread_id = ?1", thread.id());
+      assertEquals(409, http.send("PATCH", path, sam, Map.of("title", "Stopped")).statusCode());
+      var clearBody = new LinkedHashMap<String, Object>();
+      clearBody.put("title", null);
+      var cleared = http.send("PATCH", path, sam, clearBody);
+      assertEquals(200, cleared.statusCode(), cleared.body());
+      assertEquals(
+          Map.of("session", "app-claude", "schema_version", 1), YamlUtil.parseMap(cleared.body()));
+      assertEquals(
+          Map.of(),
+          new TerminalSessionTitleStore(
+                  bench.stores.db(), bench.stores.streamLog(), bench.stores.clock())
+              .titlesForThread(thread.id()));
+
+      // Computer running in DB but gone from Incus -> 409 on set
+      bench.chat.db.execute(
+          "UPDATE thread_computers SET state = 'running' WHERE thread_id = ?1", thread.id());
+      bench.chat.incus.onOk("incus list --format json", "[]");
+      assertEquals(409, http.send("PATCH", path, sam, Map.of("title", "Gone")).statusCode());
     }
   }
 

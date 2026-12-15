@@ -57,12 +57,14 @@ public final class ChannelStore {
       Person person,
       String serverId,
       String serverName,
+      String serverLogoEtag,
       List<Channel> channels,
       long inboxOpen,
       long tasksOpen,
       long running) {}
 
-  private record MeSummary(String serverName, long inboxOpen, long tasksOpen, long running) {}
+  private record MeSummary(
+      String serverName, String serverLogoEtag, long inboxOpen, long tasksOpen, long running) {}
 
   private record ExistingMember(
       MemberKind kind, String name, String handle, long readThrough, boolean left) {}
@@ -145,6 +147,7 @@ public final class ChannelStore {
    */
   static final String ME_SUMMARY_SQL =
       "SELECT (SELECT name FROM catalog),"
+          + " (SELECT logo_etag FROM catalog),"
           + " ("
           + InboxItems.OPEN_COUNT_SQL
           + "),"
@@ -204,14 +207,6 @@ public final class ChannelStore {
     return new DatabaseCatalog(db).name().orElse(null);
   }
 
-  /**
-   * Sets or clears this box's optional display name, returning the stored value and stream cursor.
-   */
-  public Positioned<Optional<String>> renameServer(String name) {
-    return db.transaction(
-        () -> new Positioned<>(new DatabaseCatalog(db).rename(name), streamLog.position()));
-  }
-
   public Positioned<Me> me(String personId) {
     MessagingLimits.requirePersonId(personId, "Person id");
     return db.read(
@@ -237,9 +232,10 @@ public final class ChannelStore {
                       row ->
                           new MeSummary(
                               Strings.isBlank(row.text(0)) ? null : row.text(0),
-                              row.integer(1),
+                              Strings.isBlank(row.text(1)) ? null : row.text(1),
                               row.integer(2),
-                              row.integer(3)),
+                              row.integer(3),
+                              row.integer(4)),
                       personId)
                   .orElseThrow();
           return new Positioned<>(
@@ -247,6 +243,7 @@ public final class ChannelStore {
                   person,
                   serverId,
                   summary.serverName(),
+                  summary.serverLogoEtag(),
                   channels,
                   summary.inboxOpen(),
                   summary.tasksOpen(),

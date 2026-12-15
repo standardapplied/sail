@@ -29,6 +29,7 @@ final class MessagingRoutes {
       MessagingRouter.Turns turns,
       Environments environments,
       Optional<TerminalTickets> terminal) {
+    var server = new ServerEndpoints(stores.db(), stores.streamLog());
     var computer = new ComputerEndpoints(stores, turns, terminal);
     var task = new TaskEndpoints(stores.tasks(), stores.board());
     var inbox = new InboxEndpoints(stores.inbox());
@@ -39,7 +40,10 @@ final class MessagingRoutes {
     var writes = Gate.MEMBERSHIP_WRITES;
     return List.of(
         route(GET, "/v1/me", membership, endpoints::me),
-        route(PATCH, "/v1/server", Gate.PEOPLE, endpoints::updateServer),
+        route(PATCH, "/v1/server", Gate.PEOPLE, server::updateServer),
+        route(GET, "/v1/server/logo", membership, server::serverLogo),
+        route(PUT, "/v1/server/logo", Gate.PEOPLE, server::putServerLogo),
+        route(DELETE, "/v1/server/logo", Gate.PEOPLE, server::deleteServerLogo),
         route(GET, "/v1/tasks", membership, task::tasks),
         route(GET, "/v1/running", membership, computer::running),
         route(GET, "/v1/terminals", membership, computer::terminals),
@@ -84,6 +88,11 @@ final class MessagingRoutes {
         route(GET, THREAD + "/computer/holdings", writes, computer::holdings),
         route(POST, THREAD + "/computer:delete", writes, computer::deleteComputer),
         route(GET, THREAD + "/terminal/sessions", membership, computer::terminalSessions),
+        route(
+            PATCH,
+            THREAD + "/terminal/sessions/{session}",
+            writes,
+            computer::renameTerminalSession),
         route(POST, THREAD + "/terminal:ticket", Gate.TERMINAL, computer::terminalTicket),
         route(POST, THREAD + "/files:ticket", Gate.TERMINAL, computer::filesTicket),
         route(GET, INBOX, membership, inbox::page),

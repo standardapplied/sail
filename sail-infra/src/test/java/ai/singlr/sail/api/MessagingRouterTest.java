@@ -832,6 +832,7 @@ class MessagingRouterTest {
           "GET /v1/threads/{thread}/computer/holdings",
           "POST /v1/threads/{thread}/computer:delete",
           "GET /v1/threads/{thread}/terminal/sessions",
+          "PATCH /v1/threads/{thread}/terminal/sessions/{session}",
           "POST /v1/threads/{thread}/terminal:ticket",
           "POST /v1/threads/{thread}/files:ticket");
 
@@ -962,6 +963,29 @@ class MessagingRouterTest {
     assertEquals(200, renamed.statusCode());
     assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(renamed));
     asked.add("PATCH /v1/server");
+    var putLogo =
+        fixture.sendBytes(
+            "PUT",
+            "/v1/server/logo",
+            admin.token(),
+            "image/png",
+            ShellGapsApiTest.minimalPng(64, 64),
+            Map.of());
+    assertEquals(200, putLogo.statusCode());
+    assertEquals(
+        Optional.of(Long.toString(fixture.stores().streamLog().position())),
+        putLogo.headers().firstValue("Seq"));
+    asked.add("PUT /v1/server/logo");
+    var getLogo = fixture.sendBytes("GET", "/v1/server/logo", ada.token(), null, null, Map.of());
+    assertEquals(200, getLogo.statusCode());
+    assertEquals(
+        Optional.of(Long.toString(fixture.stores().streamLog().position())),
+        getLogo.headers().firstValue("Seq"));
+    asked.add("GET /v1/server/logo");
+    var deleteLogo = fixture.send("DELETE", "/v1/server/logo", admin.token(), null);
+    assertEquals(200, deleteLogo.statusCode());
+    assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(deleteLogo));
+    asked.add("DELETE /v1/server/logo");
     positioned(asked, "GET", "/v1/tasks", "/v1/tasks", ada, null);
     positioned(asked, "GET", "/v1/running", "/v1/running", ada, null);
     positioned(asked, "GET", "/v1/terminals", "/v1/terminals", ada, null);

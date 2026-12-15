@@ -128,12 +128,15 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
     }
 
     /**
-     * Thread-terminal wire shape: {@code name}, {@code opener}, {@code attached}, {@code
-     * created_at}, {@code command}, {@code agent}.
+     * Thread-terminal wire shape: {@code name}, optional {@code title}, {@code opener}, {@code
+     * attached}, {@code created_at}, {@code command}, {@code agent}.
      */
-    Map<String, Object> toThreadSessionMap() {
+    Map<String, Object> toThreadSessionMap(String title) {
       var m = new LinkedHashMap<String, Object>();
       m.put("name", name);
+      if (title != null) {
+        m.put("title", title);
+      }
       m.put("opener", opener);
       m.put("attached", attached);
       m.put("created_at", DateTimeUtils.format(createdAt));
@@ -156,11 +159,12 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
     }
 
     /** Owner's live attachable sessions from a workspace listing, newest first, as wire maps. */
-    static List<Map<String, Object>> threadSessions(List<Session> listed, String handle) {
+    static List<Map<String, Object>> threadSessions(
+        List<Session> listed, String handle, Map<String, String> titles) {
       return listed.stream()
           .filter(row -> row.attachableBy(handle))
           .sorted(Comparator.comparing(Session::createdAt).reversed().thenComparing(Session::name))
-          .map(Session::toThreadSessionMap)
+          .map(row -> row.toThreadSessionMap(titles.get(row.name())))
           .toList();
     }
 
@@ -169,7 +173,11 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
      * first.
      */
     static List<Map<String, Object>> threadSessionsFor(
-        List<PtyMessage.SessionInfo> all, String project, String workspace, String handle) {
+        List<PtyMessage.SessionInfo> all,
+        String project,
+        String workspace,
+        String handle,
+        Map<String, String> titles) {
       return all.stream()
           .filter(
               info ->
@@ -182,7 +190,7 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
               Comparator.comparingLong(PtyMessage.SessionInfo::createdAtMillis)
                   .reversed()
                   .thenComparing(PtyMessage.SessionInfo::name))
-          .map(info -> of(info).toThreadSessionMap())
+          .map(info -> of(info).toThreadSessionMap(titles.get(info.name())))
           .toList();
     }
   }

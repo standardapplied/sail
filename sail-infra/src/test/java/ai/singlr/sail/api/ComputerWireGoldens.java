@@ -7,9 +7,13 @@ package ai.singlr.sail.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.ThreadStore;
+import ai.singlr.sail.store.TokenStore;
+import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -17,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Records a thread's own computer's HTTP and stream golden examples for {@link WireGoldensTest}
@@ -203,6 +208,129 @@ final class ComputerWireGoldens {
         bench.executor.quiesce();
         assertEquals("none", ((Map<?, ?>) changed(live).json().get("object")).get("state"));
       }
+    }
+  }
+
+  /**
+   * Records {@code GET /v1/threads/{t}/terminal/sessions}, {@code PATCH
+   * /v1/threads/{t}/terminal/sessions/{session}}, and {@code GET /v1/terminals} golden examples in
+   * {@code wire-next/} (H4, I2, I4).
+   */
+  static void recordTerminals(
+      Path dir, WireGoldensTest.Recorder recorder, String ownerPin, String otherPin)
+      throws Exception {
+    Files.createDirectories(dir);
+    var sessions = new AtomicReference<List<PtyMessage.SessionInfo>>(List.of());
+    var door =
+        new SailApiServer.PrivateNetwork(
+            Optional.empty(),
+            Optional.of(
+                new TerminalTickets(
+                    new TerminalTickets.Host() {
+                      @Override
+                      public PtyMessage ticket(
+                          String credential,
+                          PtyMessage.TicketAction action,
+                          String target,
+                          String workspace) {
+                        return new PtyMessage.Ticket("tkt-golden");
+                      }
+
+                      @Override
+                      public PtyMessage sessions(String credential) {
+                        return new PtyMessage.Sessions(sessions.get(), null);
+                      }
+                    },
+                    new InetSocketAddress("127.0.0.1", 7900))));
+    try (var bench = new ThreadBench(dir);
+        var http = new ThreadHttp(bench, door)) {
+      recorder.pinId(bench.samId, ownerPin);
+      recorder.pinId(bench.tomId, otherPin);
+      bench.computers.readiness = new ComputerMaker.Ready("v4");
+      var sam = http.tokenFor("sam");
+      var serviceToken = new TokenStore(bench.chat.db).create("tok-service", "admin").token();
+
+      var thread = thread(bench, "th-terminals", "Fix the flaky upload test");
+      http.send("POST", start(thread), sam, null);
+      bench.executor.quiesce();
+      var ws = ComputerRules.nameOf(thread);
+      var nowMs = DateTimeUtils.now().toEpochMilli();
+      var claude = new PtyMessage.Agent("claude-code", "default", true, false);
+      sessions.set(
+          List.of(
+              new PtyMessage.SessionInfo(
+                  "app-claude",
+                  "i-claude",
+                  true,
+                  0,
+                  "",
+                  "",
+                  List.of("claude"),
+                  "acme",
+                  ws,
+                  "sam",
+                  nowMs,
+                  null,
+                  claude),
+              new PtyMessage.SessionInfo(
+                  "app-shell",
+                  "i-shell",
+                  true,
+                  0,
+                  "",
+                  "",
+                  List.of("bash", "-l"),
+                  "acme",
+                  ws,
+                  "sam",
+                  nowMs - 60_000L,
+                  null,
+                  PtyMessage.Agent.NONE),
+              new PtyMessage.SessionInfo(
+                  "app-held",
+                  "i-held",
+                  true,
+                  1,
+                  "sam",
+                  "",
+                  List.of("bash", "-l"),
+                  "acme",
+                  ws,
+                  "sam",
+                  nowMs - 120_000L,
+                  null,
+                  PtyMessage.Agent.NONE)));
+
+      recorder.record(
+          http::send,
+          "thread-terminal-session-renamed",
+          "PATCH",
+          "/v1/threads/" + thread + "/terminal/sessions/app-claude",
+          sam,
+          Map.of("title", "API server"));
+      recorder.record(
+          http::send,
+          "thread-terminal-sessions",
+          "GET",
+          "/v1/threads/" + thread + "/terminal/sessions",
+          sam,
+          null);
+      recorder.record(http::send, "terminals", "GET", "/v1/terminals", sam, null);
+
+      bench
+          .stores
+          .computers()
+          .moved(thread, ComputerStore.State.RUNNING, ComputerStore.State.STOPPED);
+      recorder.record(
+          http::send,
+          "thread-terminal-sessions-stopped",
+          "GET",
+          "/v1/threads/" + thread + "/terminal/sessions",
+          sam,
+          null);
+      recorder.record(http::send, "terminals-empty", "GET", "/v1/terminals", sam, null);
+      recorder.record(
+          http::send, "refusal-terminals-forbidden", "GET", "/v1/terminals", serviceToken, null);
     }
   }
 

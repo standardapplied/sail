@@ -39,6 +39,7 @@ final class MessagingRequest {
       Set.of("client_id", "decision", "message", "answers");
   private static final Set<String> STEPS_QUERY = Set.of("after");
   private static final Set<String> TERMINAL_TICKET_FIELDS = Set.of("session", "open");
+  private static final Set<String> RENAME_SESSION_FIELDS = Set.of("title");
   private static final Set<String> SNOOZE_FIELDS = Set.of("until");
   private static final Set<String> COMPUTER_DELETE_FIELDS = Set.of("confirm");
   private static final String NEXT_REPLY = "next_reply";
@@ -101,6 +102,14 @@ final class MessagingRequest {
       throw new IllegalArgumentException("name is required.");
     }
     return optionalString(body, "name");
+  }
+
+  static String renameTerminalSession(Map<String, Object> body) {
+    rejectUnknown(body, RENAME_SESSION_FIELDS);
+    if (!body.containsKey("title")) {
+      throw new IllegalArgumentException("title is required.");
+    }
+    return optionalString(body, "title");
   }
 
   static void requireEmpty(Map<String, Object> body) {

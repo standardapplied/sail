@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000046/terminal/sessions"
+  },
+  "response": {
+    "body": {
+      "computer": {
+        "state": "stopped"
+      },
+      "schema_version": 1,
+      "sessions": []
+    },
+    "headers": {
+      "seq": "11"
+    },
+    "status": 200
+  }
+}

@@ -93,6 +93,7 @@ class SchemaManagerTest {
             "switched_workspaces",
             "task_waits",
             "template_edits",
+            "terminal_session_titles",
             "thread_agents",
             "thread_checkpoints",
             "thread_computers",
@@ -244,7 +245,7 @@ class SchemaManagerTest {
     assertEquals(Optional.empty(), schema.migrate(), "a database at this release is not copied");
 
     assertEquals(
-        List.of(1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L),
+        List.of(1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -377,7 +378,8 @@ class SchemaManagerTest {
             Map.entry(1024, "c653b4a672b15f75f86b24e388da7ffeeb715819aed8c078d3325813ceb611f9"),
             Map.entry(1025, "978866f8d1735c78160751c850ac6ab721844906972fedaef5824ce09abcbd4f"),
             Map.entry(1026, "d67f8304dea057c611d5733a2c4858496d6e9c4b282a9f476fb9bc95889b8e13"),
-            Map.entry(1027, "b433d154bbe92484ee929a6a6270a8be78c3560b056e594727095c6fe814007e")),
+            Map.entry(1027, "b433d154bbe92484ee929a6a6270a8be78c3560b056e594727095c6fe814007e"),
+            Map.entry(1028, "795defeddeb5f543fc10d2b216ac27eadca2903b7ce722fa128e604b26a752c9")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -630,7 +632,7 @@ class SchemaManagerTest {
 
     new SchemaManager(db).migrate();
 
-    assertEquals(1027, new SchemaManager(db).currentVersion());
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
     assertEquals(
         List.of(
             "id",
@@ -685,6 +687,64 @@ class SchemaManagerTest {
     assertTrue(
         excessPlan.stream().noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
         "oldestExcess uses idx_thread_checkpoints_thread_kind without temp sort: " + excessPlan);
+  }
+
+  @Test
+  void aV1027DatabaseAddsCatalogLogoColumnsAndTerminalSessionTitlesTable() {
+    stageReleaseThrough(1027);
+    var idBefore = new DatabaseCatalog(db).id();
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, created_at)"
+            + " VALUES ('fde_ada', 'ada', 'Ada', 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
+            + " VALUES ('c1', 'app', 'fde_ada', 'cl1', 10)");
+    db.execute(
+        "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
+            + " last_seq, last_author_id, last_text, last_at, activity, created_at)"
+            + " VALUES ('t1', 'c1', 'T', 'channel', 'fde_ada', 'tc1', 1, 'fde_ada', 'hi', 10, 1,"
+            + " 10)");
+
+    new SchemaManager(db).migrate();
+
+    assertEquals(1028, new SchemaManager(db).currentVersion());
+    assertEquals(idBefore, new DatabaseCatalog(db).id());
+    assertTrue(columns(db, "catalog").contains("logo"));
+    assertTrue(columns(db, "catalog").contains("logo_etag"));
+    assertEquals(
+        List.of("thread_id", "session_name", "title", "updated_at"),
+        columns(db, "terminal_session_titles"));
+
+    db.execute(
+        "INSERT INTO terminal_session_titles (thread_id, session_name, title, updated_at)"
+            + " VALUES ('t1', 'app-shell', 'API server', 20)");
+    var singlePlan =
+        db.query(
+            "EXPLAIN QUERY PLAN SELECT session_name, title FROM terminal_session_titles"
+                + " WHERE thread_id = ?1",
+            row -> row.text(3),
+            "t1");
+    assertTrue(
+        singlePlan.stream().noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
+        "single-thread title lookup uses PK prefix without scan: " + singlePlan);
+
+    var batchPlan =
+        db.query(
+            "EXPLAIN QUERY PLAN SELECT thread_id, session_name, title FROM terminal_session_titles"
+                + " WHERE thread_id IN (?1, ?2)",
+            row -> row.text(3),
+            "t1",
+            "t2");
+    assertTrue(
+        batchPlan.stream().noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
+        "batched title lookup uses PK prefix without scan: " + batchPlan);
+
+    db.execute("DELETE FROM threads WHERE id = 't1'");
+    assertEquals(
+        0L,
+        db.queryOne("SELECT COUNT(*) FROM terminal_session_titles", row -> row.integer(0))
+            .orElseThrow(),
+        "deleting a thread cascades its terminal session titles");
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

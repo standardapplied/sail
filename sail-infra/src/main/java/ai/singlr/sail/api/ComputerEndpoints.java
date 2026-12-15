@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.store.MessagingObjects;
+import ai.singlr.sail.store.TerminalSessionTitleStore;
 import ai.singlr.sail.store.ThreadStore;
 import com.sun.net.httpserver.HttpExchange;
 import java.io.IOException;
@@ -33,7 +34,13 @@ final class ComputerEndpoints {
     this.turns = Objects.requireNonNull(turns, "turns");
     this.threads = stores.threads();
     this.computers =
-        new ThreadComputers(stores.computers(), stores.fdes(), stores.runners(), terminal, turns);
+        new ThreadComputers(
+            stores.computers(),
+            new TerminalSessionTitleStore(stores.db(), stores.streamLog(), stores.clock()),
+            stores.fdes(),
+            stores.runners(),
+            terminal,
+            turns);
   }
 
   /**
@@ -129,6 +136,24 @@ final class ComputerEndpoints {
     var listed =
         computers.terminalSessions(personId, ApiAuth.credentialOf(exchange), params.get("thread"));
     return MessagingViews.positioned(listed.value(), listed.seq());
+  }
+
+  /**
+   * {@code PATCH /v1/threads/{t}/terminal/sessions/{session}}: sets or clears ({@code null}) the
+   * owner's display title for a terminal session in the thread's computer.
+   */
+  ApiResponse renameTerminalSession(
+      String personId, HttpExchange exchange, Map<String, String> params) throws IOException {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    var title = MessagingRequest.renameTerminalSession(JsonBody.readMap(exchange));
+    var updated =
+        computers.renameTerminalSession(
+            personId,
+            ApiAuth.credentialOf(exchange),
+            params.get("thread"),
+            params.get("session"),
+            title);
+    return MessagingViews.positioned(updated.value(), updated.seq());
   }
 
   /**

@@ -5,11 +5,16 @@
 
 package ai.singlr.sail.store;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.common.Secrets;
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -105,5 +110,136 @@ class DatabaseCatalogTest {
       assertThrows(IllegalArgumentException.class, () -> catalog.rename("\u0000Acme"));
       assertThrows(IllegalArgumentException.class, () -> catalog.rename("Bad\0Name"));
     }
+  }
+
+  @Test
+  void companyLogoValidatesSquarePngStoresEtagAndClears() {
+    try (var db = migrated(dir.resolve("logo.db"))) {
+      var catalog = new DatabaseCatalog(db);
+      assertEquals(Optional.empty(), catalog.logo());
+      assertEquals(Optional.empty(), catalog.logoEtag());
+
+      var png64 = minimalPng(64, 64, new byte[] {1, 2, 3, 4});
+      var saved = catalog.setLogo(png64);
+      var expectedEtag = Secrets.hash(png64).substring(0, 16);
+      assertEquals(expectedEtag, saved.etag());
+      assertTrue(saved.etag().matches("[0-9a-f]{16}"), saved.etag());
+      assertArrayEquals(png64, saved.bytes());
+      assertEquals(Optional.of(expectedEtag), catalog.logoEtag());
+      var loaded = catalog.logo().orElseThrow();
+      assertArrayEquals(png64, loaded.bytes());
+      assertEquals(expectedEtag, loaded.etag());
+
+      var pngMin = minimalPng(32, 32, new byte[0]);
+      assertEquals(Secrets.hash(pngMin).substring(0, 16), catalog.setLogo(pngMin).etag());
+      var pngMax = minimalPng(1024, 1024, new byte[0]);
+      assertEquals(Secrets.hash(pngMax).substring(0, 16), catalog.setLogo(pngMax).etag());
+
+      catalog.clearLogo();
+      assertEquals(Optional.empty(), catalog.logo());
+      assertEquals(Optional.empty(), catalog.logoEtag());
+
+      assertThrows(IllegalArgumentException.class, () -> catalog.setLogo(null));
+      assertThrows(IllegalArgumentException.class, () -> catalog.setLogo(new byte[0]));
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              catalog.setLogo(
+                  "<svg xmlns='http://www.w3.org/2000/svg'/>".getBytes(StandardCharsets.UTF_8)));
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> catalog.setLogo(new byte[DatabaseCatalog.LOGO_MAX_BYTES + 1]));
+      assertThrows(
+          IllegalArgumentException.class, () -> catalog.setLogo(minimalPng(64, 32, new byte[0])));
+      assertThrows(
+          IllegalArgumentException.class, () -> catalog.setLogo(minimalPng(31, 31, new byte[0])));
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> catalog.setLogo(minimalPng(1025, 1025, new byte[0])));
+
+      // Wrong IHDR length
+      var badIhdrLen = minimalPng(64, 64, new byte[0]);
+      badIhdrLen[11] = 12;
+      assertThrows(IllegalArgumentException.class, () -> catalog.setLogo(badIhdrLen));
+
+      // Wrong first chunk type
+      var badFirstChunk = minimalPng(64, 64, new byte[0]);
+      badFirstChunk[12] = 'X';
+      assertThrows(IllegalArgumentException.class, () -> catalog.setLogo(badFirstChunk));
+
+      // Missing IEND (truncated right after IHDR)
+      var noIend = new byte[33];
+      System.arraycopy(png64, 0, noIend, 0, 33);
+      assertThrows(IllegalArgumentException.class, () -> catalog.setLogo(noIend));
+
+      // Truncated trailing chunk header (< 12 bytes after IHDR)
+      var shortTrailer = new byte[37];
+      System.arraycopy(png64, 0, shortTrailer, 0, 37);
+      assertThrows(IllegalArgumentException.class, () -> catalog.setLogo(shortTrailer));
+
+      // Chunk length extends past EOF (and unsigned 32-bit overflow guard)
+      var hugeChunk = minimalPng(64, 64, new byte[] {1, 2});
+      hugeChunk[33] = (byte) 0xFF;
+      hugeChunk[34] = (byte) 0xFF;
+      hugeChunk[35] = (byte) 0xFF;
+      hugeChunk[36] = (byte) 0xFF;
+      assertThrows(IllegalArgumentException.class, () -> catalog.setLogo(hugeChunk));
+
+      // Trailing garbage after IEND
+      var trailing = new byte[pngMin.length + 1];
+      System.arraycopy(pngMin, 0, trailing, 0, pngMin.length);
+      assertThrows(IllegalArgumentException.class, () -> catalog.setLogo(trailing));
+
+      // Non-zero IEND length
+      var badIend = new ByteArrayOutputStream();
+      badIend.writeBytes(noIend);
+      badIend.writeBytes(ByteBuffer.allocate(4).putInt(1).array());
+      badIend.writeBytes("IEND".getBytes(StandardCharsets.US_ASCII));
+      badIend.write(0);
+      badIend.writeBytes(new byte[4]);
+      assertThrows(IllegalArgumentException.class, () -> catalog.setLogo(badIend.toByteArray()));
+
+      // Non-ASCII-letter chunk types (0x00000000 and "<svg")
+      var zeroType = new ByteArrayOutputStream();
+      zeroType.writeBytes(noIend);
+      zeroType.writeBytes(new byte[12]);
+      writeChunk(zeroType, "IEND", new byte[0]);
+      assertThrows(IllegalArgumentException.class, () -> catalog.setLogo(zeroType.toByteArray()));
+
+      var svgChunk = new ByteArrayOutputStream();
+      svgChunk.writeBytes(noIend);
+      writeChunk(svgChunk, "<svg", new byte[0]);
+      writeChunk(svgChunk, "IEND", new byte[0]);
+      assertThrows(IllegalArgumentException.class, () -> catalog.setLogo(svgChunk.toByteArray()));
+
+      // Duplicate IHDR chunk
+      var dupIhdr = new ByteArrayOutputStream();
+      dupIhdr.writeBytes(noIend);
+      var ihdrData =
+          ByteBuffer.allocate(13).putInt(64).putInt(64).put((byte) 8).put((byte) 6).array();
+      writeChunk(dupIhdr, "IHDR", ihdrData);
+      writeChunk(dupIhdr, "IEND", new byte[0]);
+      assertThrows(IllegalArgumentException.class, () -> catalog.setLogo(dupIhdr.toByteArray()));
+    }
+  }
+
+  private static byte[] minimalPng(int width, int height, byte[] idatPayload) {
+    var out = new ByteArrayOutputStream();
+    out.writeBytes(new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A});
+    var ihdr =
+        ByteBuffer.allocate(13).putInt(width).putInt(height).put((byte) 8).put((byte) 6).array();
+    writeChunk(out, "IHDR", ihdr);
+    if (idatPayload.length > 0) {
+      writeChunk(out, "IDAT", idatPayload);
+    }
+    writeChunk(out, "IEND", new byte[0]);
+    return out.toByteArray();
+  }
+
+  private static void writeChunk(ByteArrayOutputStream out, String type, byte[] data) {
+    out.writeBytes(ByteBuffer.allocate(4).putInt(data.length).array());
+    out.writeBytes(type.getBytes(StandardCharsets.US_ASCII));
+    out.writeBytes(data);
+    out.writeBytes(new byte[4]);
   }
 }
