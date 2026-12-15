@@ -20,8 +20,11 @@
   {"name": "s-no-side-panel-in-the-inbox", "sidebarShown": false},
   {"name": "c-channels", "chooseChannel": "app"},
   {"name": "c-the-sidebar", "channelsSidebar": ["app, unread"]},
-  {"name": "c-the-first-page", "threadsSay": ["Deploy notes, new", "Show older threads"]},
-  {"name": "c-older-threads", "chooseThread": "Show older threads"},
+  {"name": "c-close-app", "axAction": ["panel.channel.00000000-0000-7000-8000-000000000001", "Collapse"]},
+  {"name": "c-app-closed", "threadsSay": []},
+  {"name": "c-open-app", "axAction": ["panel.channel.00000000-0000-7000-8000-000000000001", "Expand"]},
+  {"name": "c-the-first-page", "threadsSay": ["Deploy notes, new", "Show more"]},
+  {"name": "c-older-threads", "chooseThread": "Show more"},
   {"name": "c-both-pages", "threadsSay": ["Deploy notes, new", "Launch checklist"]},
   {"name": "t-the-checklist-read-now", "wireAnswers": {"route": "GET /v1/threads/00000000-0000-7000-8000-000000000002", "name": "thread", "seq": 41}},
   {"name": "t-read-from-the-first", "wireAnswers": {"route": "GET /v1/threads/00000000-0000-7000-8000-000000000002/messages?limit=50", "name": "thread-messages", "fields": {"last_read_seq": 1}, "seq": 41}},
@@ -72,5 +75,8 @@
   {"name": "s-the-cloud-rows-read-again", "cloudRows": ["API server", "Shell", "Shell"]},
   {"name": "s-open-a-cloud-row", "axPress": "panel.cloud.00000000-0000-7000-8000-000000000002/app-claude"},
   {"name": "s-in-its-thread", "place": ["# app", "Launch checklist"]},
-  {"name": "s-its-terminal-drawer-asked", "threadDrawers": ["terminal"]}
+  {"name": "s-its-terminal-drawer-asked", "threadDrawers": ["terminal"]},
+  {"name": "s-home-for-a-new-thread", "axPress": "rail.home"},
+  {"name": "s-new-thread", "axPress": "panel.newThread"},
+  {"name": "s-writing-the-new-thread", "threadFocus": true}
 ]}

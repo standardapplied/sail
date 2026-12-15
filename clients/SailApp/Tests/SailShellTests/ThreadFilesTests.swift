@@ -206,7 +206,7 @@ import Testing
     @Test func anotherThreadEndsTheFiles() async throws {
         let (bench, door, _, files) = try await Self.opened()
         #expect(bench.view.pane.unsavedFile == nil)
-        bench.view.threads.list.choose(ThreadPaneTests.turn)
+        bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         _ = try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)")
         #expect(bench.view.pane.files == nil && files.superview == nil && files.stage == nil)
         #expect(await Support.until(10) { door.filesConnections == 0 }, "the connection outlived the thread")
@@ -221,7 +221,7 @@ import Testing
         #expect(await Support.until(10) { pane.editor.isEditable }, "the file never opened")
         pane.editor.insertText("Mine. ", replacementRange: NSRange(location: 0, length: 0))
         let before = ThreadComputerTests.requests(bench).count
-        bench.view.threads.list.choose(ThreadPaneTests.turn)
+        bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         #expect(bench.view.pane.files === files && bench.store.openThread == ThreadPaneTests.asking && ThreadComputerTests.requests(bench).count == before)
         #expect(bench.view.pane.unsavedFile === pane)
         try Self.answer("Cancel", in: bench)
@@ -270,17 +270,17 @@ import Testing
     @Test func cancelKeepsTheThreadItsRowAndThePart() async throws {
         let (bench, _, _, files, pane) = try await Self.unsaved()
         try ThreadComputerTests.close(bench)
-        bench.view.threads.list.choose(ThreadPaneTests.turn)
+        bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         #expect(bench.view.pane.front == .files && !files.isHidden, "the file asked about is not in sight")
         try Self.answer("Cancel", in: bench)
-        #expect(await Support.until { bench.view.threads.list.chosen == ThreadPaneTests.asking }, "the list chose \(bench.view.threads.list.chosen ?? "nothing")")
+        #expect(await Support.until { bench.view.channelsPanel.open == ThreadPaneTests.asking }, "the list chose \(bench.view.channelsPanel.open ?? "nothing")")
         #expect(bench.view.pane.front == nil && bench.view.pane.files === files && pane.unsaved && bench.store.openThread == ThreadPaneTests.asking)
     }
 
     /// Discard lets the thread go with its file, and the other thread opens.
     @Test func discardLetsTheThreadGo() async throws {
         let (bench, _, _, files, _) = try await Self.unsaved()
-        bench.view.threads.list.choose(ThreadPaneTests.turn)
+        bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         try Self.answer("Discard", in: bench)
         _ = try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)")
         #expect(bench.view.pane.files == nil && files.stage == nil)
@@ -310,7 +310,7 @@ import Testing
         stream.write(try ThreadComputerTests.told("stopped", since: "2026-11-27T11:00:00.000Z", id: 24))
         await bench.until { bench.store.thread?.computer.state == .known(.stopped) }
         try #require(files.isHidden && ThreadComputerTests.stated(bench) == ThreadWords.computerStopped)
-        bench.view.threads.list.choose(ThreadPaneTests.turn)
+        bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         let sheet = try #require(bench.window.attachedSheet, "no question was asked")
         #expect(!files.isHiddenOrHasHiddenAncestor && ThreadComputerTests.stated(bench) == nil, "the file asked about is hidden behind \(ThreadComputerTests.stated(bench) ?? "nothing")")
         #expect(Self.button("Save", in: sheet.contentView) == nil && Self.button("Discard", in: sheet.contentView) != nil, "Save was offered on a stopped computer")
@@ -327,7 +327,7 @@ import Testing
         let panel = try #require(files.stage?.panel)
         door.dropFiles()
         #expect(await Support.until(10) { panel.phase != .connected }, "the connection never dropped")
-        bench.view.threads.list.choose(ThreadPaneTests.turn)
+        bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         let sheet = try #require(bench.window.attachedSheet, "no question was asked")
         #expect(Self.button("Save", in: sheet.contentView) == nil && Self.says("They cannot be saved now. " + ThreadWords.unsaveableNotConnected, in: sheet.contentView))
         try Self.answer("Cancel", in: bench)
@@ -341,7 +341,7 @@ import Testing
         _ = try await bench.asked(ThreadComputerTests.sessions)
         bench.store.stop()
         try #require(bench.view.pane.actions.off != nil && bench.view.pane.front == .terminal)
-        bench.view.threads.list.choose(ThreadPaneTests.turn)
+        bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         #expect(bench.view.pane.front == .files && !files.isHiddenOrHasHiddenAncestor)
         try Self.answer("Cancel", in: bench)
         #expect(await Support.until { bench.window.attachedSheet == nil })
@@ -356,7 +356,7 @@ import Testing
         _ = try await bench.asked(ThreadComputerTests.sessions)
         stream.write(try ThreadComputerTests.told("stopped", since: "2026-11-27T11:00:00.000Z", id: 24))
         await bench.until { bench.store.thread?.computer.state == .known(.stopped) }
-        bench.view.threads.list.choose(ThreadPaneTests.turn)
+        bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         try Self.answer("Cancel", in: bench)
         #expect(await Support.until { bench.window.attachedSheet == nil })
         #expect(bench.view.pane.front == .terminal && pane.unsaved)
@@ -370,7 +370,7 @@ import Testing
         try ThreadComputerTests.close(bench)
         bench.store.stop()
         try #require(bench.view.pane.actions.off != nil && bench.view.pane.drawers.isEmpty)
-        bench.view.threads.list.choose(ThreadPaneTests.turn)
+        bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         _ = try #require(bench.window.attachedSheet, "no question was asked")
         #expect(bench.view.pane.front == .files && !files.isHiddenOrHasHiddenAncestor, "the file asked about is hidden")
         try Self.answer("Cancel", in: bench)

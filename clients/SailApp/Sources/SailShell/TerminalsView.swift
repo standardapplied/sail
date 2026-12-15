@@ -580,7 +580,7 @@ package final class TerminalsHeader: NSView {
 package enum TerminalsWords {
     package static let terminals = "Terminals", newTerminal = "New terminal", close = ThreadWords.close, rename = "Rename"
     /// The head over the Cloud's computers, and what it says under it while they load, or where none runs.
-    package static let cloud = "Cloud", loading = "Loading…", noneInTheCloud = "No Cloud terminals running"
+    package static let cloud = "Cloud", loading = PanelWords.loading, noneInTheCloud = "No Cloud terminals running"
     /// The place with no terminal, and one whose listing failed, with what it offers.
     package static let none = "No terminals on this Mac", unreached = "Sail can’t reach this Mac’s terminals"
     /// A terminal whose end the host did not confirm offers these.

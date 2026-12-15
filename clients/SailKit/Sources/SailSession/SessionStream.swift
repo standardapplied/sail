@@ -53,15 +53,17 @@ extension SessionStore {
             throw error
         case nil: return
         }
-        for id in threads.keys where id != openChannel { letGo(channel: id) }
+        let shown = [openChannel].compactMap(\.self) + listed.subtracting([openChannel].compactMap(\.self)).sorted()
+        for id in threads.keys where !shown.contains(id) { letGo(channel: id) }
         recent = [:]
-        if let channel = openChannel {
+        for channel in shown {
             let opening = opens[.channel(channel)]
             switch await again(asked, { [self] () async throws(SailError) in try await readChannel(channel) }) {
             case let .success((read, at))? where unchanged(.channel(channel), since: opening): hold(read.0, read.1, of: channel, at: at)
             case .failure(.refused)? where unchanged(.channel(channel), since: opening):
                 letGo(channel: channel)
-                openChannel = nil
+                if openChannel == channel { openChannel = nil }
+                listed.remove(channel)
             case let .failure(error)? where fails(.channel(channel), since: opening): (failed[.channel(channel)], listsAt[channel]) = (error, nil)
             case nil: return
             default: break
@@ -119,7 +121,7 @@ extension SessionStore {
     /// Whether the channel, thread, board, Environment or inbox `scope` is still the open one and has not been opened again since `opening` was counted.
     private func unchanged(_ scope: Scope, since opening: Int?) -> Bool {
         let open = switch scope {
-        case let .channel(id): openChannel == id
+        case let .channel(id): openChannel == id || listed.contains(id)
         case let .thread(id): openThread == id
         case let .board(id): board?.channel == id
         case let .environment(id): environment?.channel == id
@@ -269,6 +271,7 @@ extension SessionStore {
             pending.removeAll { $0.into.channel == id }
             recent = recent.filter { $0.value.thread.channelID != id }
             if openChannel == id { openChannel = nil }
+            listed.remove(id)
             if thread?.channelID == id { show(thread: nil) }
             if board?.channel == id { letGoBoard() }
             if environment?.channel == id { letGoEnvironment() }

@@ -93,8 +93,6 @@ public enum ThreadWords {
         "\(pane) width"
     }
 
-    /// The side panel and the threads, as VoiceOver names the dividers that drag them.
-    public static let sidebar = "Sidebar", threads = "Threads"
     /// A thread's Files whose first ticket was refused or could not be asked, over why.
     public static let filesRefused = "Sail can’t open this thread’s files"
     /// Why a thread's file with unsaved text cannot be saved now, while it is kept past its thread, in its line.

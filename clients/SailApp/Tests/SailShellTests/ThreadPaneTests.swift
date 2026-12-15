@@ -35,7 +35,7 @@ import Testing
         opened.write(Wire.hello(), Wire.live(cursor: 0))
         try await bench.asked("GET /v1/channels/\(channel)/threads?limit=50").answer(try Wire.answer(page, seq: 0, change))
         try await bench.asked("GET /v1/channels/\(channel)/members").answer(try Wire.answer(members.name, in: members.folder, seq: 0))
-        await bench.until { bench.view.threads.body.map { $0 != .loading } ?? false }
+        await bench.until { bench.view.channelsPanel.said(of: bench.view.chosen ?? "") != [PanelWords.loading] }
         return opened
     }
 
@@ -43,7 +43,7 @@ import Testing
     static func open(
         _ bench: Bench, _ id: String = Wire.thread, thread: String = "thread", messages: String = "thread-messages", at cursor: Int = 7, _ change: (inout [String: Any]) -> Void = { _ in }
     ) async throws {
-        bench.view.threads.list.choose(id)
+        bench.view.channelsPanel.choose(id)
         try await bench.asked("GET /v1/threads/\(id)").answer(try Wire.answer(thread, seq: cursor))
         try await bench.asked("GET /v1/threads/\(id)/messages?limit=50").answer(try Wire.answer(messages, seq: cursor, change))
         await bench.until { bench.view.pane.header != nil && bench.store.thread?.id == id && !bench.store.messages.isEmpty }
@@ -83,12 +83,12 @@ import Testing
         try await Self.launch(bench) { $0["threads"] = [try? ChannelsViewTests.row(Wire.thread, "Launch checklist", activity: 7), try? ChannelsViewTests.row("t-other", "Other", activity: 3)].compactMap(\.self) }
         try await Self.open(bench)
         let lines = bench.view.pane.conversation.lines.filter { $0.key != .new }
-        bench.view.threads.list.choose("t-other")
+        bench.view.channelsPanel.choose("t-other")
         _ = try await bench.asked("GET /v1/threads/t-other")
         #expect(bench.view.pane.conversation.lines.isEmpty && bench.view.pane.header == nil)
         let asked = bench.desk.requests.withLock { $0.count }
         bench.view.pane.seen = { _ in true }
-        bench.view.threads.list.choose(Wire.thread)
+        bench.view.channelsPanel.choose(Wire.thread)
         #expect(bench.view.pane.conversation.lines == lines && !lines.isEmpty && bench.view.pane.header?.facts.title == "Launch checklist", "the New divider waits for the read")
         try await bench.asked("GET /v1/threads/\(Wire.thread)").answer(try Wire.answer("thread", seq: 8) { $0["last_read_seq"] = 1 })
         try await bench.asked("GET /v1/threads/\(Wire.thread)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 8))
@@ -205,13 +205,13 @@ import Testing
         let stream = try await Self.launch(bench, as: Self.ada, channel: Self.agents, page: "channel-threads-ask", members: ("channel-members-agents", "wire-next"))
         try await Self.open(bench, Self.turn, thread: "thread-turn-open", messages: "thread-messages-turn", at: 9, Self.turnOpen)
         let pane = bench.view.pane
-        let before = (draws: pane.conversation.draws, header: pane.draws.header, screens: pane.draws.screens, threads: bench.view.draws.threads, views: pane.conversation.views)
+        let before = (draws: pane.conversation.draws, header: pane.draws.header, screens: pane.draws.screens, panels: bench.view.draws.panels, views: pane.conversation.views)
         #expect(pane.conversation.lines.last?.facts == .message(.speaking(by: "Claude Code", text: "done", grouped: false)))
         stream.write(try Wire.frame("words") { $0["index"] = 1; $0["text"] = " and more" })
         await bench.until { bench.store.spoken?.text == "done and more" }
         #expect(pane.conversation.lines.last?.facts == .message(.speaking(by: "Claude Code", text: "done and more", grouped: false)))
         #expect(pane.conversation.draws.lines == before.draws.lines && pane.conversation.draws.speaking == before.draws.speaking + 1)
-        #expect(pane.conversation.draws.made == before.draws.made + 1 && pane.draws.header == before.header && bench.view.draws.threads == before.threads)
+        #expect(pane.conversation.draws.made == before.draws.made + 1 && pane.draws.header == before.header && bench.view.draws.panels == before.panels)
         #expect(pane.draws.screens == before.screens, "the words derived the whole screen again")
         for (key, view) in before.views where key != .speaking {
             #expect(pane.conversation.views[key] === view, "\(key) was made again")
@@ -337,8 +337,8 @@ import Testing
         pane.composer.text = "Ready to ship."
         pane.composer.sendPressed()
         let sent = try #require(pane.starting?.sent)
-        #expect(bench.view.threads.said.first == "Launch" && pane.composer.send.isEnabled == false)
-        bench.view.threads.list.choose(sent.rawValue)
+        #expect(bench.view.channelsPanel.said(of: bench.view.chosen ?? "").first == "Launch" && pane.composer.send.isEnabled == false)
+        bench.view.channelsPanel.choose(sent.rawValue)
         #expect(bench.store.openThread == nil && pane.showing == .composing(channel: Wire.channel, sent: sent), "the row of a thread not started yet is written, no thread open")
         let start = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
         #expect(try object(start.request.body)["title"] as? String == "Launch" && object(start.request.body)["text"] as? String == "Ready to ship.")
@@ -349,7 +349,7 @@ import Testing
             thread["activity"] = 9
         })
         _ = try await bench.asked("GET /v1/threads/t-new")
-        #expect(bench.store.openThread == "t-new" && pane.showing == .thread("t-new") && pane.title.isHidden && bench.view.threads.said.first == "Launch")
+        #expect(bench.store.openThread == "t-new" && pane.showing == .thread("t-new") && pane.title.isHidden && bench.view.channelsPanel.said(of: bench.view.chosen ?? "").first == "Launch")
     }
 
     /// New Thread lets go of the thread open, so its row is no longer the one chosen and can be chosen again.
@@ -357,12 +357,12 @@ import Testing
         let bench = try Bench()
         try await Self.launch(bench)
         try await Self.open(bench)
-        let list = bench.view.threads.list
-        #expect(list.chosen == Wire.thread)
-        bench.view.channelsPanel.onNewThread()
-        #expect(bench.store.openThread == nil && list.chosen == nil && bench.view.pane.starting == nil)
-        list.choose(Wire.thread)
-        #expect(bench.store.openThread == Wire.thread && list.chosen == Wire.thread, "the row could not be chosen")
+        let panel = bench.view.channelsPanel
+        #expect(panel.open == Wire.thread)
+        panel.onNewThread()
+        #expect(bench.store.openThread == nil && panel.open == nil && bench.view.pane.starting == nil)
+        panel.choose(Wire.thread)
+        #expect(bench.store.openThread == Wire.thread && panel.open == Wire.thread, "the row could not be chosen")
     }
 
     /// The new thread's title, hidden once another thread is chosen, gives up the keys it held, which no one sees it take.
@@ -372,7 +372,7 @@ import Testing
         bench.view.channelsPanel.onNewThread()
         let pane = bench.view.pane
         #expect(bench.window.makeFirstResponder(pane.title.field) && KeyHolder.isFirst(pane.title.field))
-        bench.view.threads.list.choose(Wire.thread)
+        bench.view.channelsPanel.choose(Wire.thread)
         #expect(pane.title.isHidden && !KeyHolder.isFirst(pane.title.field), "the hidden title holds the keys: \(String(describing: bench.window.firstResponder))")
     }
 
@@ -384,10 +384,10 @@ import Testing
         first.answer(try Self.slowDown())
         await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
         try await Self.open(bench)
-        bench.view.threads.list.choose(sent.rawValue)
-        #expect(bench.store.openThread == nil && bench.view.threads.list.chosen == sent.rawValue && bench.view.pane.starting?.sent == sent)
-        bench.view.threads.list.choose(Wire.thread)
-        #expect(bench.store.openThread == Wire.thread && bench.view.threads.list.chosen == Wire.thread)
+        bench.view.channelsPanel.choose(sent.rawValue)
+        #expect(bench.store.openThread == nil && bench.view.channelsPanel.open == sent.rawValue && bench.view.pane.starting?.sent == sent)
+        bench.view.channelsPanel.choose(Wire.thread)
+        #expect(bench.store.openThread == Wire.thread && bench.view.channelsPanel.open == Wire.thread)
     }
 
     /// A new thread written shows nothing of the thread before it: no banner over it, no read mark for it once the window is key, and
@@ -417,9 +417,9 @@ import Testing
     static func backBeforeTheRead(_ bench: Bench) async throws {
         try await Self.launch(bench, as: Self.ada) { $0["threads"] = [try? ChannelsViewTests.row(Wire.thread, "Launch checklist", activity: 7), try? ChannelsViewTests.row("t-other", "Other", activity: 3)].compactMap(\.self) }
         try await Self.open(bench)
-        bench.view.threads.list.choose("t-other")
+        bench.view.channelsPanel.choose("t-other")
         _ = try await bench.asked("GET /v1/threads/t-other")
-        bench.view.threads.list.choose(Wire.thread)
+        bench.view.channelsPanel.choose(Wire.thread)
     }
 
     /// Until the thread's read answers, the composer keeps what is typed and sends nothing, Return included; then it sends it.
@@ -443,9 +443,9 @@ import Testing
         let bench = try Bench()
         try await Self.launch(bench, as: Self.ada, channel: Self.agents, page: "channel-threads-ask", members: ("channel-members-agents", "wire-next"))
         try await Self.open(bench, Self.asking, thread: "thread-ask-open", messages: "thread-messages-ask", at: 23, Self.askOpen)
-        bench.view.threads.list.choose(Self.turn)
+        bench.view.channelsPanel.choose(Self.turn)
         _ = try await bench.asked("GET /v1/threads/\(Self.turn)")
-        bench.view.threads.list.choose(Self.asking)
+        bench.view.channelsPanel.choose(Self.asking)
         let card = try Self.view(bench, .message(Self.theAsk), as: AskCard.self)
         #expect(!card.facts.answerable && card.buttons.allSatisfy { !$0.isEnabled })
         try #require(card.buttons.first).performClick(nil)
@@ -517,8 +517,8 @@ import Testing
         await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
         for _ in 1 ... 2 {
             #expect(pane.composer.notice.stringValue == Self.notKnown && !pane.composer.notice.isHidden)
-            #expect(!pane.title.isEnabled && !pane.composer.field.isEditable && pane.composer.send.isEnabled && bench.view.threads.said.first == "Launch")
-            #expect(bench.view.threads.drawn[sent.rawValue]?.detail == "Not confirmed")
+            #expect(!pane.title.isEnabled && !pane.composer.field.isEditable && pane.composer.send.isEnabled && bench.view.channelsPanel.said(of: bench.view.chosen ?? "").first == "Launch")
+            #expect(bench.view.channelsPanel.facts(sent.rawValue)?.row.detail == "Not confirmed")
             pane.title.field.stringValue = "Launch today"
             pane.composer.text = "Ready to ship today."
             pane.composer.sendPressed()
@@ -541,7 +541,7 @@ import Testing
         first.answer(try Self.slowDown())
         await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
         #expect(pane.composer.notice.stringValue == "Slow down." && pane.title.isEnabled && pane.composer.field.isEditable)
-        #expect(bench.view.threads.drawn[sent.rawValue]?.detail == "Not started")
+        #expect(bench.view.channelsPanel.facts(sent.rawValue)?.row.detail == "Not started")
         pane.composer.sendPressed()
         let same = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
         #expect(same.request.body == first.request.body, "refused and sent again as it was, it is the same thread")
@@ -585,12 +585,12 @@ import Testing
         try await Self.launch(bench)
         let (sent, first) = try await Self.startLaunch(bench)
         let pane = bench.view.pane
-        bench.view.threads.list.choose(Wire.thread)
+        bench.view.channelsPanel.choose(Wire.thread)
         _ = try await bench.asked("GET /v1/threads/\(Wire.thread)")
         first.answer(try Self.slowDown())
         await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
-        #expect(bench.view.threads.said.first == "Launch" && bench.view.threads.drawn[sent.rawValue]?.detail == "Not started")
-        bench.view.threads.list.choose(sent.rawValue)
+        #expect(bench.view.channelsPanel.said(of: bench.view.chosen ?? "").first == "Launch" && bench.view.channelsPanel.facts(sent.rawValue)?.row.detail == "Not started")
+        bench.view.channelsPanel.choose(sent.rawValue)
         #expect(pane.showing == .composing(channel: Wire.channel, sent: sent) && pane.title.field.stringValue == "Launch" && pane.composer.text == "Ready to ship.")
         #expect(pane.composer.notice.stringValue == "Slow down." && pane.title.isEnabled && pane.composer.field.isEditable && pane.composer.send.isEnabled)
         #expect(bench.store.pending.map(\.unattended) == [false], "written here again, it is the person's to send")
@@ -610,15 +610,15 @@ import Testing
         first.answer(try Self.slowDown())
         await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
         bench.view.channelsPanel.onNewThread()
-        #expect(pane.composer.text.isEmpty && bench.view.threads.drawn[sent.rawValue]?.detail == "Not started", "left, it stays as its row")
+        #expect(pane.composer.text.isEmpty && bench.view.channelsPanel.facts(sent.rawValue)?.row.detail == "Not started", "left, it stays as its row")
         pane.composer.text = "Another thread."
-        bench.view.threads.list.choose(sent.rawValue)
+        bench.view.channelsPanel.choose(sent.rawValue)
         #expect(pane.showing == .composing(channel: Wire.channel, sent: sent) && pane.title.field.stringValue == "Launch" && pane.composer.text == "Ready to ship.")
         pane.composer.text = "Ready to ship, edited."
-        bench.view.threads.onChoose(.starting(sent))
+        bench.view.channelsPanel.onOpen(.starting(sent), Wire.channel)
         #expect(pane.composer.text == "Ready to ship, edited.", "the row already written changes nothing")
-        bench.view.threads.list.choose(Wire.thread)
-        #expect(bench.store.pending.map(\.clientID) == [sent] && bench.view.threads.drawn[sent.rawValue]?.detail == "Not started")
+        bench.view.channelsPanel.choose(Wire.thread)
+        #expect(bench.store.pending.map(\.clientID) == [sent] && bench.view.channelsPanel.facts(sent.rawValue)?.row.detail == "Not started")
         bench.view.channelsPanel.onNewThread()
         #expect(pane.showing == .composing(channel: Wire.channel, sent: nil) && pane.composer.text == "Another thread.")
     }
@@ -632,33 +632,32 @@ import Testing
         let pane = bench.view.pane
         first.reply(.failure(.unreachable("gone")))
         await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
-        bench.view.threads.list.choose(Wire.thread)
+        bench.view.channelsPanel.choose(Wire.thread)
         let start = "POST /v1/channels/\(Wire.channel)/threads"
         let resent = try #require(try await bench.asked(together: [start, "GET /v1/threads/\(Wire.thread)"])[start])
         #expect(resent.request.body == first.request.body)
         resent.answer(try Wire.answer("refusal-not-found", seq: 9))
         await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
         let askAgain = try Self.offer(bench, sent)
-        #expect(askAgain.title == "Ask again" && bench.view.threads.drawn[sent.rawValue]?.detail == "Not confirmed")
+        #expect(askAgain.title == "Ask again" && bench.view.channelsPanel.facts(sent.rawValue)?.row.detail == "Not confirmed")
         askAgain.run()
         let again = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
         #expect(again.request.body == first.request.body && bench.store.pending.count == 1)
         again.answer(try Wire.answer("refusal-client-id-reused", seq: 9) { $0["error"] = ["code": "conflict", "message": "Nothing is held under it.", "field_errors": [] as [Any]] })
         await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
-        bench.view.threads.list.choose(sent.rawValue)
+        bench.view.channelsPanel.choose(sent.rawValue)
         #expect(pane.showing == .composing(channel: Wire.channel, sent: sent))
         let discard = try Self.offer(bench, sent)
-        #expect(discard.title == "Discard" && bench.view.threads.drawn[sent.rawValue]?.detail == "Not started")
+        #expect(discard.title == "Discard" && bench.view.channelsPanel.facts(sent.rawValue)?.row.detail == "Not started")
         discard.run()
-        #expect(bench.store.pending.isEmpty && bench.view.threads.said.first != "Launch" && pane.showing == .none && bench.store.openThread == nil, "the thread was let go when it was written")
+        #expect(bench.store.pending.isEmpty && bench.view.channelsPanel.said(of: bench.view.chosen ?? "").first != "Launch" && pane.showing == .none && bench.store.openThread == nil, "the thread was let go when it was written")
     }
 
     /// The one thing the row of the thread sent as `sent` offers.
-    static func offer(_ bench: Bench, _ sent: ClientID) throws -> SailList.Action {
-        let items = bench.view.threads.list.entries.compactMap { if case let .item(item) = $0 { item } else { nil } }
-        let actions = try #require(items.first { $0.id == sent.rawValue }).actions
-        #expect(actions.count == 1)
-        return try #require(actions.first)
+    static func offer(_ bench: Bench, _ sent: ClientID) throws -> (title: String, run: () -> Void) {
+        let panel = bench.view.channelsPanel
+        let offer = try #require(panel.facts(sent.rawValue)?.offer)
+        return (offer == .askAgain ? ThreadWords.askAgain : ThreadWords.discard, { panel.onOffer(sent, offer) })
     }
 
     /// The server's thread, heard while the words are locked, opens once, and the composer takes words again.
@@ -678,7 +677,7 @@ import Testing
         })
         _ = try await bench.asked("GET /v1/threads/t-new")
         #expect(bench.store.openThread == "t-new" && pane.showing == .thread("t-new") && pane.composer.field.isEditable && pane.composer.text.isEmpty)
-        #expect(bench.store.pending.isEmpty && bench.view.threads.said == ["Launch", "Launch checklist, new"])
+        #expect(bench.store.pending.isEmpty && bench.view.channelsPanel.said(of: bench.view.chosen ?? "") == ["Launch", "Launch checklist, new"])
         #expect(bench.desk.requests.withLock { $0 }.filter { $0.hasPrefix("POST") }.count == 1)
     }
 
@@ -718,7 +717,7 @@ import Testing
             #expect(pane.showing == .composing(channel: Wire.channel, sent: nil) && pane.composer.text.isEmpty && pane.title.field.stringValue.isEmpty)
             #expect(pane.title.isEnabled && pane.composer.field.isEditable && !pane.composer.send.isEnabled)
         } else {
-            bench.view.threads.list.choose(Wire.thread)
+            bench.view.channelsPanel.choose(Wire.thread)
         }
         #expect((pane.drafts["\u{0}" + Wire.channel] ?? "").isEmpty)
         let start = "POST /v1/channels/\(Wire.channel)/threads"
@@ -731,7 +730,7 @@ import Testing
             thread["activity"] = 9
         })
         await bench.until { bench.store.pending.isEmpty }
-        #expect(bench.view.threads.said.filter { $0 == "Launch" }.count == 1 && bench.store.threads[Wire.channel]?.filter { $0.clientID == sent }.count == 1)
+        #expect(bench.view.channelsPanel.said(of: bench.view.chosen ?? "").filter { $0 == "Launch" }.count == 1 && bench.store.threads[Wire.channel]?.filter { $0.clientID == sent }.count == 1)
         #expect(bench.desk.requests.withLock { $0 }.filter { $0.hasPrefix("POST") }.count == 2)
     }
 
@@ -837,10 +836,10 @@ import Testing
         try await Self.answer(bench, reads)
         #expect(other.openThread == (same ? Wire.thread : nil), "the thread open before was \(same ? "not opened again" : "opened for another person")")
         if !same {
-            while other.threads[Wire.channel] == nil || bench.view.threads.said.isEmpty {
+            while other.threads[Wire.channel] == nil || bench.view.channelsPanel.said(of: bench.view.chosen ?? "").isEmpty {
                 try #require(await changes.next() != nil)
             }
-            bench.view.threads.list.choose(Wire.thread)
+            bench.view.channelsPanel.choose(Wire.thread)
             try await Self.answer(bench, ["GET /v1/threads/\(Wire.thread)": "thread", "GET /v1/threads/\(Wire.thread)/messages?limit=50": "thread-messages"])
         }
         while bench.view.pane.showing != .thread(Wire.thread) || other.thread == nil {
@@ -901,8 +900,6 @@ import Testing
             let pane = bench.view.pane, header = try #require(pane.header)
             #expect(Double(pane.frame.width) >= ThreadPane.least - 0.5 && near(header.frame.width, pane.frame.width), "\(width) pt: the thread is \(pane.frame.width) pt")
             #expect(pane.bounds.contains(pane.composer.frame) && header.bounds.contains(header.words.frame) && !pane.actions.more.isHidden, "\(width) pt")
-            let threads = bench.view.threads.frame
-            #expect(rightToLeft ? pane.frame.maxX <= threads.minX + 0.5 : pane.frame.minX >= threads.maxX - 0.5, "\(width) pt: the thread \(pane.frame), the threads \(threads)")
             let passes = LayoutPasses.ran
             bench.view.layoutSubtreeIfNeeded()
             #expect(LayoutPasses.said(since: passes) == nil, "\(width) pt: \(LayoutPasses.said(since: passes) ?? "")")

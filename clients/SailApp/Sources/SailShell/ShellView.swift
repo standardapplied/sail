@@ -85,6 +85,11 @@ package enum ShellIDs {
         "panel.channel.\(id)"
     }
 
+    /// A thread's row under its channel in Home's side panel, by its row's id.
+    package static func thread(_ id: String) -> String {
+        "panel.thread.\(id)"
+    }
+
     package static func terminal(_ session: String) -> String {
         "panel.terminal.\(session)"
     }

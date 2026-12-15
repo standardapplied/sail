@@ -1,1 +1,0 @@
-- **The rail's company tile shows the company's logo.** Where an admin set a logo for the company, the tile at the top of the rail shows it in place of the monogram, read once with your sign-in and held while Sail runs; the monogram stands while it is read, where none is set and where it could not be read, and a new logo shows as soon as the server names it.

@@ -198,7 +198,7 @@ import Testing
         try ThreadComputerTests.close(bench)
         stream.write(try Wire.frame("computer-changed-none", id: 24) { frame in (frame["thread_id"], frame["channel_id"]) = (ThreadPaneTests.asking, ThreadPaneTests.agents) })
         await bench.until { bench.store.thread?.computer.state == .known(.none) }
-        bench.view.threads.list.choose(ThreadPaneTests.turn)
+        bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         try Files.answer("Discard", in: bench)
         _ = try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)")
         #expect(bench.view.pane.files == nil && bench.view.pane.front == nil && Files.tickets(bench) == 1)
@@ -237,7 +237,7 @@ import Testing
         pane.editor.insertText("More. ", replacementRange: NSRange(location: 0, length: 0))
         undo.endUndoGrouping()
         try #require(undo.canUndo, "the edit registered no undo")
-        bench.view.threads.list.choose(ThreadPaneTests.turn)
+        bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         try Files.answer("Discard", in: bench)
         _ = try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)")
         #expect(files.stage == nil && !undo.canUndo && !undo.canRedo, "Edit ▸ Undo still says \(undo.undoMenuItemTitle)")

@@ -34,7 +34,7 @@ import Testing
         bench.view.environment.timeZone = TimeZone(identifier: "UTC") ?? .current
         let opened = try await ThreadPaneTests.launch(bench, as: bob)
         #expect(bench.view.pick(.environment))
-        #expect(bench.view.environment.shows == .reading && bench.view.threads.isHidden && bench.view.pane.isHidden && !bench.view.environment.isHidden)
+        #expect(bench.view.environment.shows == .reading && bench.view.pane.isHidden && !bench.view.environment.isHidden)
         try await bench.asked(read).answer(try answer(name, seq: cursor) { body in
             if let may { body["may"] = may }
         })
@@ -144,7 +144,7 @@ import Testing
 
     /// Change Environment, a window of its own, is fitted again as its window is made narrower under it.
     @Test func theChangeSheetFitsTheWindowAsItNarrows() async throws {
-        let bench = try Bench()
+        let bench = try Bench(width: ThreadComputerTests.wide)
         try await Self.onTheEnvironment(bench)
         bench.view.environment.page.onChange()
         let sheet = try #require(bench.view.environment.sheet)

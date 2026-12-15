@@ -48,7 +48,7 @@ package final class AddPeopleSheet: NSObject, NSTextFieldDelegate {
     package var facts: AddPeopleFacts {
         let listed: AddPeopleFacts.People = switch store.addable(to: channel) {
         case nil: .reading
-        case let .failure(error)?: .failed(error.description, again: ThreadsPane.again(error))
+        case let .failure(error)?: .failed(error.description, again: error.mends)
         case let .success(people)?: .read(people)
         }
         let chosen = people.chosen, add = sent.flatMap { sent in sent.person == chosen ? store.pending.first { $0.clientID == sent.clientID } : nil }

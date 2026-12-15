@@ -77,7 +77,7 @@ import Testing
         bench.view.showInbox()
         try #require(bench.view.inboxChosen)
         bench.view.channelsPanel.onNewThread()
-        #expect(!bench.view.inboxChosen && bench.view.part == .threads && !bench.view.threads.isHidden && bench.view.inbox.isHidden)
+        #expect(!bench.view.inboxChosen && bench.view.part == .threads && bench.view.inbox.isHidden)
         #expect(bench.view.pane.showing == .composing(channel: Wire.channel, sent: nil) && bench.view.channelsPanel.chosen == Wire.channel)
     }
 
@@ -89,7 +89,7 @@ import Testing
         let state = try #require(bench.view.noChannels)
         #expect(state.title.stringValue == ChannelWords.noChannels && state.body.stringValue == ChannelWords.noChannelsBody)
         #expect(state.actions.map(\.title) == [ChannelWords.createAChannel] && ChannelWords.createAChannel == "Create a channel")
-        #expect(bench.view.threads.isHidden && bench.view.pane.isHidden && bench.view.header == nil)
+        #expect(bench.view.pane.isHidden && bench.view.header == nil)
         let shown = Support.found(EmptyState.self, in: bench.view).filter { !$0.isHiddenOrHasHiddenAncestor }
         #expect(shown.count == 1 && shown.first === state, "the canvas shows \(shown.map(\.title.stringValue))")
         Support.press(try #require(state.actions.first))
@@ -106,6 +106,6 @@ import Testing
         let bench = try Bench()
         try await bench.launch()
         try await bench.answerChannel()
-        #expect(bench.view.noChannels == nil && !bench.view.threads.isHidden && !bench.view.pane.isHidden)
+        #expect(bench.view.noChannels == nil && !bench.view.pane.isHidden)
     }
 }

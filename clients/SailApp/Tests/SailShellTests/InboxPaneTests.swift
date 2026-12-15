@@ -115,7 +115,7 @@ import Testing
         let view = bench.view
         view.show(.inbox)
         #expect(view.inboxChosen && view.destination == .inbox && bench.store.inbox != nil && Self.said(bench) == ["reading"])
-        #expect(view.header?.isHidden == true && view.threads.isHidden && view.pane.isHidden && view.board.isHidden && !view.inbox.isHidden)
+        #expect(view.header?.isHidden == true && view.pane.isHidden && view.board.isHidden && !view.inbox.isHidden)
         #expect(!view.inbox.inbox.skeleton.isHidden)
         view.layoutSubtreeIfNeeded()
         #expect(view.inbox.frame == view.bounds && view.shell.sidePanel == nil)
@@ -125,7 +125,7 @@ import Testing
         })
         await bench.until { Self.said(bench) == [InboxWords.empty] }
         view.channelsPanel.onChoose(Wire.channel)
-        #expect(!view.inboxChosen && bench.store.inbox == nil && view.inbox.isHidden && view.header?.isHidden == false && !view.threads.isHidden && !view.pane.isHidden)
+        #expect(!view.inboxChosen && bench.store.inbox == nil && view.inbox.isHidden && view.header?.isHidden == false && !view.pane.isHidden)
         #expect(view.channelsPanel.chosen == Wire.channel)
         view.showInbox()
         _ = try await bench.asked(Self.first)
@@ -314,38 +314,27 @@ import Testing
         let before = marks()
         bench.view.inbox.inbox.list.choose(Self.ask)
         #expect(!bench.view.inboxChosen && bench.store.inbox == nil && bench.store.openThread == thread && bench.view.part == .threads)
-        #expect(!bench.view.threads.isHidden && !bench.view.pane.isHidden && bench.view.header?.isHidden == false && bench.view.channelsPanel.chosen == Wire.channel)
+        #expect(!bench.view.pane.isHidden && bench.view.header?.isHidden == false && bench.view.channelsPanel.chosen == Wire.channel)
         _ = try await bench.asked("GET /v1/threads/\(thread)")
         for _ in 0 ..< 50 { await Task.yield() }
         #expect(marks() == before)
     }
 
-    /// The keys go with what shows: held by the threads' list, they go to the inbox's as it shows, and from it to the threads' as a
-    /// row opens its thread; a hidden list gives them up, and a key reaching it while hidden chooses nothing. Held by Home's panel,
-    /// which the Inbox puts away, they go to the inbox.
+    /// The keys go with what shows: held by no view, they go to the inbox's list as it shows, and leave it as a row opens its thread.
     @Test func theKeysGoWithWhatShows() async throws {
         let bench = try Bench()
         try await ThreadPaneTests.launch(bench, as: Self.bob)
         let view = bench.view, window = bench.window
-        window.makeFirstResponder(view.threads.list)
+        window.makeFirstResponder(nil)
         view.showInbox()
-        #expect(window.firstResponder === view.inbox.inbox.list)
-        let down = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: "\u{F701}", charactersIgnoringModifiers: "\u{F701}",
-            isARepeat: false, keyCode: 125
-        ))
-        view.threads.list.keyDown(with: down)
-        #expect(view.threads.list.chosen == nil && bench.store.openThread == nil, "a hidden list chose a thread")
+        #expect(window.firstResponder === view.inbox.inbox.list, "the keys held by no view go to the inbox")
         try await bench.asked(Self.first).answer(try Wire.answer("inbox", seq: 5) { body in
             body["items"] = [Self.item(Self.ask, "ask", "Which region?")]
             body["inbox_open"] = 1
         })
         await bench.until { Self.said(bench).count == 2 }
         view.inbox.inbox.list.choose(Self.ask)
-        #expect(window.firstResponder === view.threads.list && !view.inboxChosen)
-        window.makeFirstResponder(nil)
-        view.showInbox()
-        #expect(window.firstResponder === view.inbox.inbox.list, "the keys held by no view go to the inbox")
+        #expect(window.firstResponder !== view.inbox.inbox.list && !view.inboxChosen)
     }
 
     /// Shown while the window is off screen, the inbox is not read: the store holds it only while it shows, and the window back

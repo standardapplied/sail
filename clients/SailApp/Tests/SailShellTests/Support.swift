@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import SailControls
 import SailLook
+import SailSession
 @testable import SailShell
 import SailTestPasskey
 import SailVT
@@ -297,5 +298,12 @@ final class KeyWindow: NSWindow {
     private func told(wasKey: Bool) {
         guard isKeyWindow != wasKey else { return }
         NotificationCenter.default.post(name: isKeyWindow ? NSWindow.didBecomeKeyNotification : NSWindow.didResignKeyNotification, object: self)
+    }
+}
+
+extension ChannelsPanelModel {
+    /// The facts of the thread row `id` Home's side panel shows.
+    func facts(_ id: String) -> ThreadRowFacts? {
+        lines.lazy.compactMap { line -> ThreadRowFacts? in if case let .thread(facts, _) = line, facts.id == id { facts } else { nil } }.first
     }
 }

@@ -160,6 +160,28 @@ public extension View {
     func listKeys(_ ids: [String], chosen: String?, choose: @escaping @MainActor (String) -> Void) -> some View {
         modifier(ListKeys(ids: ids, chosen: chosen, choose: choose))
     }
+
+    /// A tree's rows folded by the keys: → opens the row the keys stand on (`fold(true)`), ← closes it (`fold(false)`), mirrored
+    /// right to left.
+    func foldKeys(_ fold: @escaping @MainActor (Bool) -> Void) -> some View {
+        modifier(FoldKeys(fold: fold))
+    }
+}
+
+package struct FoldKeys: ViewModifier {
+    let fold: @MainActor (Bool) -> Void
+    @Environment(\.layoutDirection) private var direction
+
+    package func body(content: Content) -> some View {
+        content
+            .onKeyPress(.rightArrow) { folded(direction == .leftToRight) }
+            .onKeyPress(.leftArrow) { folded(direction == .rightToLeft) }
+    }
+
+    private func folded(_ open: Bool) -> KeyPress.Result {
+        fold(open)
+        return .handled
+    }
 }
 
 package struct ListKeys: ViewModifier {

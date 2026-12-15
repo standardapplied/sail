@@ -114,7 +114,7 @@ package final class InboxView: NSView {
         self.titleFont = titleFont
         list = SailList(rowStyle: .line, look: look, mono: mono)
         scroll = QuietScrollView(look: look)
-        skeleton = SkeletonRows(look: look, kind: .inbox)
+        skeleton = SkeletonRows(look: look)
         super.init(frame: .zero)
         list.actionsOver = \.surface
         scroll.documentView = list

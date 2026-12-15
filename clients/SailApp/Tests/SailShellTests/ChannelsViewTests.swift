@@ -15,8 +15,9 @@ import Testing
 /// holds: what each part draws, and when.
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct ChannelsViewTests {
-    /// The main surface as wide as the drive's 1024 pt window leaves beside the rail and the side panel, and the least window's.
-    static let card = 1024.0 - ShellMeasure.rail - ShellMeasure.sidePanel, leastCard = ChannelsView.least
+    /// The main surface as wide as the channels drive's narrow window leaves beside the rail and the side panel, the thread at its
+    /// least, and the least window's.
+    static let card = ThreadPane.least, leastCard = ChannelsView.least
     /// Five minutes and a second after the recorded threads' newest line.
     static let now = Date(timeIntervalSince1970: Double(Goldens.pinnedMilliseconds) / 1000 + 301)
     static let threads = "GET /v1/channels/\(Wire.channel)/threads?limit=50", members = "GET /v1/channels/\(Wire.channel)/members"
@@ -28,6 +29,8 @@ import Testing
         let store: SessionStore
         let view: ChannelsView
         let window: NSWindow
+        /// A view of the window outside the channel's place that takes the keys: where a test holds them elsewhere.
+        let elsewhere: NSView
         private let changes = WaitQueue<Int>()
 
         /// `view`, else one made, in a window `width` wide.
@@ -38,6 +41,8 @@ import Testing
             view.now = { ChannelsViewTests.now }
             window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
             window.contentView = view
+            elsewhere = ElsewhereKeys()
+            view.addSubview(elsewhere)
             view.store = store
             let drawn = store.onChange
             store.onChange = { [changes] changed in
@@ -90,7 +95,7 @@ import Testing
         func answerChannel(at cursor: Int = 0, _ change: (inout [String: Any]) -> Void = { _ in }) async throws {
             try await asked(ChannelsViewTests.threads).answer(try Wire.answer("channel-threads", seq: cursor, change))
             try await asked(ChannelsViewTests.members).answer(try Wire.answer("channel-members", seq: cursor))
-            await until { view.threads.body.map { $0 != .loading } ?? false }
+            await until { view.channelsPanel.said(of: view.chosen ?? "") != [PanelWords.loading] }
             view.layoutSubtreeIfNeeded()
         }
     }
@@ -195,11 +200,11 @@ import Testing
         try await Self.refuseEveryRead(desk)
         let reads = { desk.requests.withLock { $0 }.filter { $0 == "GET /v1/me" }.count }
         #expect(reads() == 1 && old.connection == .signedOut && shell.sessions === old && shell.flow.standing != nil, "\(reads()) reads of the person on one session")
-        let threads = shell.channels.threads
-        #expect(threads.body == .failed(.signIn(.ended)) && threads.said == [ThreadsPane.failed] && shell.channels.header?.connection == nil)
-        let signIn = try #require(threads.state?.actions.first)
-        #expect(signIn.title == "Sign in again")
-        signIn.performClick(nil)
+        let panel = shell.channels.channelsPanel
+        #expect(panel.said(of: shell.channels.chosen ?? "") == [PanelWords.cannotList] && shell.channels.header?.connection == nil)
+        let signIn = try #require(panel.note())
+        #expect(signIn.action == "Sign in again" && signIn.press == .signInAgain)
+        panel.press(signIn)
         #expect(shell.section == .account)
         await shell.flow.underWay?.value
         let new = try #require(shell.sessions)
@@ -257,6 +262,25 @@ import Testing
         #expect(try #require(await bench.desk.asked.next()).line == "GET /v1/channels/\(web)/threads?limit=50")
     }
 
+    /// Two channels kept open: the one not chosen is listed in the store, whichever is chosen; a thread of the one not chosen,
+    /// chosen in the side panel, chooses its channel and opens it there, the other listed in its place.
+    @Test func aThreadOfAnotherChannelChoosesItsChannel() async throws {
+        let bench = try Bench()
+        let web = "00000000-0000-7000-8000-000000000008", other: [String: Any] = ["id": web, "name": "web", "agents_paused": false]
+        try await bench.launch(channels: [Self.app, other])
+        try await bench.answerChannel()
+        bench.view.channelsPanel.setOpen(Wire.channel, true)
+        bench.view.channelsPanel.setOpen(web, true)
+        try await bench.asked("GET /v1/channels/\(web)/threads?limit=50").answer(try Wire.answer("channel-threads", seq: 0))
+        try await bench.asked("GET /v1/channels/\(web)/members").answer(try Wire.answer("channel-members", seq: 0))
+        await bench.until { bench.store.threads[web] != nil }
+        #expect(bench.store.listed == [web] && bench.view.channelsPanel.opened == [Wire.channel, web])
+        bench.view.channelsPanel.onOpen(.thread(Wire.thread), web)
+        #expect(bench.view.chosen == web && bench.store.openChannel == web && bench.store.openThread == Wire.thread)
+        #expect(bench.view.place == .channel(web, part: .threads, thread: Wire.thread) && bench.view.channelsPanel.chosen == web)
+        #expect(bench.store.listed == [Wire.channel], "the channel left, still open in the panel, is listed")
+    }
+
     /// Choosing another channel lets go of the thread shown, its read answered or not, so no thread of one channel stands beside
     /// another's list; one that was read shows at once from what was kept when it is chosen again.
     @Test(arguments: [false, true])
@@ -265,7 +289,7 @@ import Testing
         let web = "00000000-0000-7000-8000-000000000008", other: [String: Any] = ["id": web, "name": "web", "agents_paused": false]
         try await bench.launch(channels: [Self.app, other])
         try await bench.answerChannel()
-        bench.view.threads.list.choose(Wire.thread)
+        bench.view.channelsPanel.choose(Wire.thread)
         let thread = try await bench.asked("GET /v1/threads/\(Wire.thread)")
         if read {
             thread.answer(try Wire.answer("thread", seq: 0))
@@ -282,7 +306,7 @@ import Testing
         try await bench.asked("GET /v1/channels/\(web)/threads?limit=50").answer(try Wire.answer("channel-threads", seq: 0) { $0["threads"] = [] })
         try await bench.asked("GET /v1/channels/\(web)/members").answer(try Wire.answer("channel-members", seq: 0))
         bench.view.channelsPanel.choose(Wire.channel)
-        bench.view.threads.list.choose(Wire.thread)
+        bench.view.channelsPanel.choose(Wire.thread)
         #expect(bench.view.pane.header?.facts.title == "Launch checklist" && !bench.view.pane.conversation.lines.isEmpty, "the thread was not kept")
     }
 
@@ -312,7 +336,7 @@ import Testing
         bench.view.show(.terminals)
         #expect(bench.view.terminalsChosen && bench.view.place == .terminals(nil) && bench.view.chosen == Wire.channel)
         #expect(bench.view.shell.sidePanel == .terminals && bench.view.terminalsPanel.mac == TerminalsWords.mac && bench.view.terminalsPanel.rows.isEmpty)
-        #expect(!bench.view.terminals.isHidden && bench.view.threads.isHidden && bench.view.pane.isHidden && bench.view.header?.isHidden == true)
+        #expect(!bench.view.terminals.isHidden && bench.view.pane.isHidden && bench.view.header?.isHidden == true)
         bench.view.show(.inbox)
         #expect(!bench.view.terminalsChosen && bench.view.inboxChosen && bench.view.place == .inbox && bench.view.terminals.isHidden)
         #expect(bench.view.shell.sidePanel == nil && bench.view.destination == .inbox)
@@ -321,15 +345,15 @@ import Testing
         #expect(bench.view.shell.sidePanel == .home && bench.view.channelsPanel.chosen == Wire.channel)
     }
 
-    /// Skeleton rows until the first are read, then the rows, newest first, the unread one new.
+    /// The channel's threads load under it until the first are read, then the rows, newest first, the unread one new.
     @Test func theListShowsSkeletonRowsThenTheRows() async throws {
         let bench = try Bench()
         try await bench.launch()
-        #expect(bench.view.threads.body == .loading && !bench.view.threads.skeleton.isHidden && bench.view.threads.said.isEmpty)
+        #expect(bench.view.channelsPanel.said(of: bench.view.chosen ?? "") == [PanelWords.loading])
         try await bench.answerChannel { page in
             page["threads"] = [try? Self.row("t-old", "Old", activity: 3), try? Self.row("t-new", "New", activity: 9, seq: 3)].compactMap(\.self)
         }
-        #expect(bench.view.threads.skeleton.isHidden && bench.view.threads.said == ["New, new", "Old"])
+        #expect(bench.view.channelsPanel.said(of: bench.view.chosen ?? "") == ["New, new", "Old"])
         #expect(bench.view.header?.members.members.count == 2 && bench.view.channelsPanel.newThreadOff == nil)
     }
 
@@ -337,7 +361,7 @@ import Testing
         let bench = try Bench()
         try await bench.launch()
         try await bench.answerChannel { $0["threads"] = [] }
-        #expect(bench.view.threads.body == .empty && bench.view.threads.said == [ThreadsPane.empty] && bench.view.threads.skeleton.isHidden)
+        #expect(bench.view.channelsPanel.said(of: bench.view.chosen ?? "") == [PanelWords.noThreads])
     }
 
     /// A failed read says why, and Try Again reads the channel again.
@@ -345,39 +369,37 @@ import Testing
         let bench = try Bench()
         try await bench.launch()
         try await bench.asked(Self.threads).reply(.failure(.unreachable("gone")))
-        await bench.until { bench.view.threads.body == .failed(.unreachable("gone")) }
-        let state = try #require(bench.view.threads.state)
-        #expect(bench.view.threads.said == [ThreadsPane.failed] && bench.view.threads.skeleton.isHidden)
+        await bench.until { bench.view.channelsPanel.said(of: bench.view.chosen ?? "") == [PanelWords.cannotList] }
         #expect(bench.view.header?.members.members == .unknown && bench.view.header?.members.button.title == "", "a count of members never read")
-        let again = try #require(state.actions.first)
-        #expect(again.title == "Try again")
-        again.performClick(nil)
+        let again = try #require(bench.view.channelsPanel.note(Wire.channel))
+        #expect(again.action == "Try again")
+        bench.view.channelsPanel.press(again)
         try await bench.answerChannel()
-        #expect(bench.view.threads.said == ["Launch checklist, new"] && bench.view.threads.state == nil)
+        #expect(bench.view.channelsPanel.said(of: bench.view.chosen ?? "") == ["Launch checklist, new"])
     }
 
-    /// The person's read failed: the list's place says why, in the error's own words, in place of
-    /// skeleton rows, and Try Again reads the person again, then their channel.
+    /// The person's read failed: Home's side panel says so in place of every channel's threads, and Try Again reads the person
+    /// again, then their channel.
     @Test func aFailedReadOfThePersonSaysWhyAndTriesAgain() async throws {
         let bench = try Bench()
         bench.store.start()
         try await bench.asked("GET /v1/me").reply(.failure(.unreachable("gone")))
         await bench.until { bench.store.failed[.me] != nil }
-        #expect(bench.view.threads.body == .failed(.unreachable("gone")) && bench.view.threads.said == [ThreadsPane.failed] && bench.view.threads.skeleton.isHidden)
-        let again = try #require(bench.view.threads.state?.actions.first)
-        #expect(again.title == "Try again")
-        again.performClick(nil)
+        #expect(bench.view.channelsPanel.said(of: bench.view.chosen ?? "") == [PanelWords.cannotList])
+        let again = try #require(bench.view.channelsPanel.note())
+        #expect(again.action == "Try again")
+        bench.view.channelsPanel.press(again)
         try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 0))
         try await bench.answerChannel()
-        #expect(bench.view.threads.said == ["Launch checklist, new"] && bench.view.threads.state == nil)
+        #expect(bench.view.channelsPanel.said(of: bench.view.chosen ?? "") == ["Launch checklist, new"] && bench.view.channelsPanel.note() == nil)
     }
 
-    /// A person with no channel is told so, not shown skeleton rows. Regression cover: the first
-    /// read tells the threads too, so this held before the person's read drew them.
+    /// A person with no channel is told so in the one empty state. Regression cover: the first read tells the panel too, so this
+    /// held before the person's read drew it.
     @Test func noChannelSaysSo() async throws {
         let bench = try Bench()
         try await bench.launch(channels: [])
-        #expect(bench.view.threads.body == .noChannels && bench.view.threads.said == [ThreadsPane.noChannels] && bench.view.threads.skeleton.isHidden)
+        #expect(bench.view.channelsPanel.said(of: bench.view.chosen ?? "").isEmpty && bench.view.channelsPanel.lines.isEmpty && bench.view.noChannels != nil)
         #expect(bench.view.header == nil && bench.desk.gets == ["GET /v1/me"])
     }
 
@@ -401,7 +423,7 @@ import Testing
             stream.write(try Wire.frame("channel-removed"))
         }
         await bench.until { bench.store.me?.channels.isEmpty == true }
-        #expect(bench.view.threads.body == .noChannels && bench.view.threads.said == [ThreadsPane.noChannels] && bench.view.header == nil)
+        #expect(bench.view.channelsPanel.said(of: bench.view.chosen ?? "").isEmpty && bench.view.noChannels != nil && bench.view.header == nil)
         #expect(bench.view.chosen == nil && bench.view.channelsPanel.rows.isEmpty)
     }
 
@@ -446,7 +468,7 @@ import Testing
         #expect(!orphan.isValid)
     }
 
-    /// A thread the store opens, not the list, is the list's chosen and the rest gives way to it,
+    /// A thread the store opens, not the panel, is the panel's open row and the rest gives way to it,
     /// and choosing it so opens nothing again; the open thread taken away, nothing is chosen and
     /// the thread's place says it is gone.
     @Test func theThreadTheStoreOpensIsChosen() async throws {
@@ -454,13 +476,13 @@ import Testing
         let stream = try await bench.launch(at: 2)
         try await bench.answerChannel(at: 2)
         var chosen = 0
-        let open = bench.view.threads.onChoose
-        bench.view.threads.onChoose = { id in
+        let open = bench.view.channelsPanel.onOpen
+        bench.view.channelsPanel.onOpen = { id, channel in
             chosen += 1
-            open(id)
+            open(id, channel)
         }
         bench.store.open(thread: Wire.thread)
-        #expect(bench.view.threads.list.chosen == Wire.thread && bench.view.pane.showing == .thread(Wire.thread) && bench.view.pane.stated == nil && chosen == 0)
+        #expect(bench.view.channelsPanel.open == Wire.thread && bench.view.pane.showing == .thread(Wire.thread) && bench.view.pane.stated == nil && chosen == 0)
         try await bench.asked("GET /v1/threads/\(Wire.thread)").answer(try Wire.answer("thread", seq: 2))
         try await bench.asked("GET /v1/threads/\(Wire.thread)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 2))
         await bench.until { bench.store.thread != nil }
@@ -471,12 +493,12 @@ import Testing
             data["thread_id"] = Wire.thread
         })
         await bench.until { bench.store.openThread == nil }
-        #expect(bench.view.threads.list.chosen == nil && bench.view.pane.showing == .gone && bench.view.pane.stated == ThreadWords.gone && chosen == 0)
+        #expect(bench.view.channelsPanel.open == nil && bench.view.pane.showing == .gone && bench.view.pane.stated == ThreadWords.gone && chosen == 0)
         #expect(bench.desk.gets.filter { $0.hasPrefix("GET /v1/threads/") }.count == 2 && bench.desk.asked.count == 0)
     }
 
-    /// The list read again after a break, and failing, keeps its rows and ends in a row that says
-    /// the read failed; choosing it reads the list again, and its rows come back whole.
+    /// The list read again after a break, and failing, keeps its rows and ends in a line that says
+    /// the read failed; pressing it reads the list again, and its rows come back whole.
     @Test func aListReadAgainThatFailsKeepsItsRowsAndTriesAgain() async throws {
         let bench = try Bench()
         let stream = try await bench.launch()
@@ -487,26 +509,26 @@ import Testing
         try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 0))
         try await bench.asked(Self.threads).reply(.failure(.unreachable("gone")))
         await bench.until { bench.store.failed[.channel(Wire.channel)] != nil }
-        #expect(bench.view.threads.said == ["Launch checklist, new", ThreadsPane.readFailed])
-        bench.view.threads.list.choose(ThreadsPane.more)
+        #expect(bench.view.channelsPanel.said(of: bench.view.chosen ?? "") == ["Launch checklist, new", PanelWords.readFailed])
+        bench.view.channelsPanel.press(try #require(bench.view.channelsPanel.note(Wire.channel)))
         #expect(bench.store.failed[.channel(Wire.channel)] == nil, "choosing the failed row asked nothing again")
         try await bench.answerChannel()
-        await bench.until { bench.view.threads.said == ["Launch checklist, new"] }
+        await bench.until { bench.view.channelsPanel.said(of: bench.view.chosen ?? "") == ["Launch checklist, new"] }
     }
 
-    /// While older threads are left, the list ends in the row that reads them; choosing it reads the
-    /// next page, and the chosen thread stays chosen.
+    /// While older threads are left, the list ends in Show more; pressing it, with no more held, reads the next page, and no
+    /// thread is opened.
     @Test func theRowAtTheEndReadsOlderThreads() async throws {
         let bench = try Bench()
         try await bench.launch()
         try await bench.answerChannel { $0["next"] = "MjU" }
-        #expect(bench.view.threads.said == ["Launch checklist, new", ThreadsPane.older])
-        bench.view.threads.list.choose(ThreadsPane.more)
+        #expect(bench.view.channelsPanel.said(of: bench.view.chosen ?? "") == ["Launch checklist, new", PanelWords.showMore])
+        bench.view.channelsPanel.press(try #require(bench.view.channelsPanel.note(Wire.channel)))
         try await bench.asked("GET /v1/channels/\(Wire.channel)/threads?before=MjU&limit=50").answer(try Wire.answer("channel-threads", seq: 0) { page in
             page["threads"] = [try? Self.row("t-older", "Older", activity: 1)].compactMap(\.self)
         })
-        await bench.until { bench.view.threads.said == ["Launch checklist, new", "Older"] }
-        #expect(bench.view.threads.list.chosen == nil)
+        await bench.until { bench.view.channelsPanel.said(of: bench.view.chosen ?? "") == ["Launch checklist, new", "Older"] }
+        #expect(bench.view.channelsPanel.open == nil)
     }
 
     /// Choosing a row opens its thread in place of "Choose a thread", and asks nothing of reading it
@@ -516,8 +538,8 @@ import Testing
         try await bench.launch()
         try await bench.answerChannel()
         #expect(bench.view.pane.stated == ChannelsView.chooseAThread && bench.view.pane.showing == .none)
-        bench.view.threads.list.choose(Wire.thread)
-        #expect(bench.store.openThread == Wire.thread && bench.view.threads.list.chosen == Wire.thread && bench.view.pane.showing == .thread(Wire.thread))
+        bench.view.channelsPanel.choose(Wire.thread)
+        #expect(bench.store.openThread == Wire.thread && bench.view.channelsPanel.open == Wire.thread && bench.view.pane.showing == .thread(Wire.thread))
         #expect(try #require(await bench.desk.asked.next()).line == "GET /v1/threads/\(Wire.thread)")
         #expect(!bench.desk.requests.withLock { $0 }.contains { $0.hasPrefix("POST") })
     }
@@ -532,20 +554,20 @@ import Testing
         }
         stream.write(try Wire.frame("channel-changed"))
         await bench.until { bench.view.channelsPanel.rows.first?.row.unread == false }
-        let asked = bench.desk.gets, threads = bench.view.draws.threads
+        let asked = bench.desk.gets, panels = bench.view.draws.panels
         stream.write(try Wire.frame("message-added", id: 30) { frame in
             var message = frame["object"] as? [String: Any] ?? [:]
             message["event"] = 30
             frame["object"] = message
         })
-        await bench.until { bench.view.threads.said.first == "Checklist, new" }
-        #expect(bench.view.threads.said == ["Checklist, new", "Top"] && bench.view.channelsPanel.rows.first?.row.unread == true)
-        #expect(bench.desk.gets == asked && bench.view.draws.threads > threads)
+        await bench.until { bench.view.channelsPanel.said(of: bench.view.chosen ?? "").first == "Checklist, new" }
+        #expect(bench.view.channelsPanel.said(of: bench.view.chosen ?? "") == ["Checklist, new", "Top"] && bench.view.channelsPanel.rows.first?.row.unread == true)
+        #expect(bench.desk.gets == asked && bench.view.draws.panels > panels)
     }
 
     /// Each part is drawn again only for what touched it: an agent's words, an open thread's or its
-    /// messages draw nothing here; the person's read draws the sidebar and the threads' place, and
-    /// the connection the header and the threads' place, which says a sign-in the server ended.
+    /// messages draw nothing here; the person's read, the channels' threads and the connection each draw the side panel, which
+    /// says a sign-in the server ended, and the connection the header too.
     @Test func eachPartIsDrawnForWhatTouchedItAlone() throws {
         let bench = try Bench()
         let view = bench.view, before = view.draws
@@ -554,11 +576,11 @@ import Testing
         }
         #expect(view.draws == before)
         view.changed(.connection)
-        #expect(view.draws.header == before.header + 1 && view.draws.threads == before.threads + 1 && view.draws.panels == before.panels)
+        #expect(view.draws.header == before.header + 1 && view.draws.panels == before.panels + 1)
         view.changed(.threads)
-        #expect(view.draws.threads == before.threads + 2 && view.draws.panels == before.panels)
+        #expect(view.draws.panels == before.panels + 2)
         view.changed(.me)
-        #expect(view.draws.panels == before.panels + 1 && view.draws.threads == before.threads + 3)
+        #expect(view.draws.panels == before.panels + 3)
     }
 
     /// The store's connection as the header says it: nothing while live, connecting or stopped.
@@ -568,21 +590,6 @@ import Testing
     ])
     func theHeaderSaysTheConnection(connection: SessionStore.Connection, said: ChannelConnection) {
         #expect(ChannelConnection(connection) == said)
-    }
-
-    /// Times are said again as of the time it is now.
-    @Test func theTimesAreSaidAgain() async throws {
-        let bench = try Bench()
-        try await bench.launch()
-        try await bench.answerChannel()
-        let times = { () -> [String] in
-            guard case let .rows(rows, _, _)? = bench.view.threads.body else { return [] }
-            return rows.map(\.row.time)
-        }
-        #expect(times() == ["5 min"])
-        bench.view.now = { ChannelsViewTests.now.addingTimeInterval(60) }
-        bench.view.drawThreads()
-        #expect(times() == ["6 min"])
     }
 
     /// Waits for the store's wait before it connects again: the first, half a second; the
@@ -661,5 +668,12 @@ struct ChannelsOnly: Transport {
 
     func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {
         try await desk.open(request)
+    }
+}
+
+/// A view that takes the keys and nothing else.
+final class ElsewhereKeys: NSView {
+    override var acceptsFirstResponder: Bool {
+        true
     }
 }

@@ -96,17 +96,17 @@ import Testing
         let view = bench.view
         #expect(view.part == .threads && view.header?.parts?.chosen == .threads && view.board.isHidden && bench.store.board == nil)
         #expect(view.pick(.board))
-        #expect(view.header?.parts?.chosen == .board && view.threads.isHidden && view.pane.isHidden && !view.board.isHidden && Self.said(bench) == ["reading"])
+        #expect(view.header?.parts?.chosen == .board && view.pane.isHidden && !view.board.isHidden && Self.said(bench) == ["reading"])
         #expect(view.board.shows == .reading([Status(.ready), Status(.inProgress), Status(.inReview), Status(.done)]), "the heads read lead with their stages' glyphs")
         view.layoutSubtreeIfNeeded()
-        #expect(view.board.frame.minX == view.threads.frame.minX && view.board.frame.maxX == view.pane.frame.maxX && view.board.frame.minY == ChannelHeaderMeasure.height)
+        #expect(view.board.frame == NSRect(x: 0, y: ChannelHeaderMeasure.height, width: view.pane.frame.width, height: view.pane.frame.height))
         try await bench.asked(Self.board).answer(try Wire.answer("board", seq: 5) { body in
             body["cards"] = []
             body["next"] = nil
         })
         await bench.until { Self.said(bench) == [BoardWords.empty] }
         #expect(view.pick(.threads))
-        #expect(bench.store.board == nil && !view.threads.isHidden && view.board.isHidden)
+        #expect(bench.store.board == nil && view.board.isHidden)
         #expect(view.pick(.board))
         let cards = [try Self.card(Self.wireTests, "Wire tests", "ready")]
         try await bench.asked(Self.board).answer(try Wire.answer("board", seq: 6) { body in
@@ -274,25 +274,6 @@ import Testing
         #expect(bench.view.pane.header?.status == Status(.ready, said: "Ready"))
         #expect(bench.view.pick(.board))
         _ = try await bench.asked(Self.board)
-    }
-
-    /// The keys held by the threads' list are given up as the board shows (its cards take none), and a card clicked gives them to
-    /// the threads, where its thread opens; while the board shows, a key reaching the hidden list chooses nothing.
-    @Test func theKeysLeaveTheThreadsForTheBoardAndComeBackWithACard() async throws {
-        let bench = try Bench()
-        try await ThreadPaneTests.launch(bench, as: Self.bob)
-        let view = bench.view, window = bench.window
-        window.makeFirstResponder(view.threads.list)
-        #expect(view.pick(.board))
-        #expect(window.firstResponder !== view.threads.list)
-        try await bench.asked(Self.board).answer(try Wire.answer("board", seq: 5) { body in
-            body["cards"] = [try? Self.card(Self.shipBoard, "Ship board", "ready")].compactMap(\.self)
-            body["next"] = nil
-        })
-        await bench.until { Self.said(bench) != ["reading"] }
-        bench.view.layoutSubtreeIfNeeded()
-        try Self.tile(bench, Self.shipBoard).card.performClick(nil)
-        #expect(view.part == .threads && window.firstResponder === view.threads.list)
     }
 
     /// Off the board, the band's ⋯ offers Add to Board, which puts it there as ready and accountable to the person; the thread's

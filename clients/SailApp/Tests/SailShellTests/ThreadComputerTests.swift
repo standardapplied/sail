@@ -49,7 +49,7 @@ import Testing
     }
 
     /// A main surface wide enough for the thread to hold one drawer beside its conversation.
-    static let wide = 1400.0 - ShellMeasure.sidePanel
+    static let wide = 768.0
 
     /// The band's button of `part` clicked: its drawer opens, or closes where it shows, or comes forward where it is set aside.
     static func press(_ bench: Bench, _ part: ThreadPart) throws {
@@ -133,7 +133,7 @@ import Testing
 
     /// The working thread chosen and read at 23, its computer as `computer` says it.
     static func turn(_ bench: Bench, computer: [String: Any]) async throws {
-        bench.view.threads.list.choose(ThreadPaneTests.turn)
+        bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)").answer(try Wire.answer("thread-turn-open", seq: 23) { $0["computer"] = computer })
         try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)/messages?limit=50").answer(try Wire.answer("thread-messages-turn", seq: 23, ThreadPaneTests.turnOpen))
         await bench.until { bench.store.thread?.id == ThreadPaneTests.turn && bench.view.pane.header != nil }
@@ -209,7 +209,7 @@ import Testing
         try Self.tab(bench, .terminal)
         #expect(!terminal.isHidden && bench.view.pane.computer?.terminal === terminal && Self.requests(bench).count - before == 3)
         let session = try #require(door.sessions.first)
-        bench.view.threads.list.choose(ThreadPaneTests.turn)
+        bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         _ = try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)")
         #expect(bench.view.pane.computer == nil && terminal.superview == nil)
         #expect(await Support.until { door.left(session) == 1 }, "the terminal stayed attached")
@@ -227,7 +227,7 @@ import Testing
         #expect(terminal.pane == nil && terminal.saidTitle == "Sail can’t open this thread’s terminal")
         let again = try #require(terminal.said?.actions.first)
         #expect(again.title == Said.tryAgain && Self.requests(bench).filter { $0 == Self.ticket }.count == 1)
-        try #require(bench.window.makeFirstResponder(bench.view.threads.list))
+        try #require(bench.window.makeFirstResponder(bench.elsewhere))
         again.performClick(nil)
         #expect(!(bench.window.firstResponder is NSView), "Try Again left the keys with \(String(describing: bench.window.firstResponder))")
         try await Self.opening(bench).answer(HTTPResponse(status: 502, headers: [:], body: Data()))
@@ -265,7 +265,7 @@ import Testing
         #expect(try Self.stated(bench) == ThreadWords.noComputer && Self.offered(bench).title == ThreadWords.startComputer)
         try Self.tab(bench, .terminal)
         #expect(Self.stated(bench) == ThreadWords.noComputer && bench.view.pane.computer == nil && Self.requests(bench).count == before)
-        try #require(bench.window.makeFirstResponder(bench.view.threads.list))
+        try #require(bench.window.makeFirstResponder(bench.elsewhere))
         try Self.offered(bench).performClick(nil)
         let asked = try await bench.asked(Self.start)
         #expect(try Self.offered(bench).busyWord == ThreadWords.startingWord)
@@ -432,7 +432,7 @@ import Testing
     @Test func aStoreChangeTakesNoKeysChoosingTerminalDoes() async throws {
         let (bench, door, _) = try await Self.opened()
         let terminal = try await Self.attached(bench, door)
-        let list = bench.view.threads.list
+        let list = bench.elsewhere
         #expect(bench.window.makeFirstResponder(list))
         bench.view.changed([.thread, .messages, .connection])
         #expect(bench.window.firstResponder === list, "the keys went to \(String(describing: bench.window.firstResponder))")
@@ -606,9 +606,9 @@ import Testing
         #expect(bench.window.firstResponder === tree, "Files left the keys with the hidden terminal")
         try Self.tab(bench, .terminal)
         #expect(bench.window.firstResponder === view, "Terminal brought forward took no keys")
-        #expect(bench.window.makeFirstResponder(bench.view.threads.list))
+        #expect(bench.window.makeFirstResponder(bench.elsewhere))
         try Self.press(bench, .terminal)
-        #expect(bench.window.firstResponder === bench.view.threads.list, "the terminal closed by its button took keys held elsewhere")
+        #expect(bench.window.firstResponder === bench.elsewhere, "the terminal closed by its button took keys held elsewhere")
         try Self.press(bench, .files)
         try Self.press(bench, .terminal)
         #expect(bench.window.firstResponder === view)
@@ -616,11 +616,11 @@ import Testing
         #expect(bench.window.firstResponder !== view && KeyHolder.isFirst(field), "the terminal closed by its button kept the keys")
     }
 
-    /// The keys held elsewhere, the threads' list, stay there as Files' tree comes and as the pane closes; the store's changes
+    /// The keys held elsewhere, a view outside the pane, stay there as Files' tree comes and as the pane closes; the store's changes
     /// leave them too.
     @Test func keysHeldElsewhereStayAsThePaneChanges() async throws {
         let (bench, door, _) = try await Self.opened(width: Self.wide)
-        let list = bench.view.threads.list
+        let list = bench.elsewhere
         try Self.press(bench, .files)
         #expect(bench.window.makeFirstResponder(list))
         ThreadFilesTests.answer(try await bench.asked(ThreadFilesTests.ticket), at: door)
@@ -654,7 +654,7 @@ import Testing
         try Self.press(bench, .files)
         _ = try await bench.asked(ThreadFilesTests.ticket)
         let side = try #require(Self.side(bench))
-        bench.view.threads.list.choose(ThreadPaneTests.turn)
+        bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         _ = try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)")
         #expect(bench.view.pane.drawers.isEmpty && Self.side(bench) == nil && side.isHidden)
     }
@@ -780,7 +780,7 @@ import Testing
             _ = try await Self.attached(bench, door)
             pane.toggleExpanded()
             bench.view.layoutSubtreeIfNeeded()
-            try #require(pane.expanded && bench.view.threads.isHidden)
+            try #require(pane.expanded)
         } else {
             try Self.press(bench, .files)
         }
@@ -797,27 +797,7 @@ import Testing
         bench.view.layoutSubtreeIfNeeded()
         #expect(pane.drawers.isEmpty && Self.side(bench) == nil && side.isHidden && pane.actions.files.isHidden)
         #expect(pane.offers(.files) == (false, false, nil))
-        #expect(!pane.expanded && pane.conversationShows && !pane.conversation.isHidden && !pane.composer.isHidden && !bench.view.threads.isHidden && bench.view.header?.isHidden == false)
-    }
-
-    /// Files closed beside Terminal where the thread has room for one drawer beside its conversation (the drive's
-    /// `k-the-composer-kept-them-after`): the thread is as narrow as the threads left it for the two until they give way again, so
-    /// for that moment Terminal stands in the conversation's place and takes the keys the composer would have had; standing beside
-    /// again, it gives them to the composer.
-    @Test func filesClosedBesideTerminalGiveTheKeysToTheComposer() async throws {
-        let card = ChannelsView.threadsWidth.least + ThreadDrawers.wants([.terminal])[0]
-        let (bench, door, _) = try await Self.opened(width: card)
-        let pane = bench.view.pane
-        let terminal = try await Self.attached(bench, door)
-        bench.view.layoutSubtreeIfNeeded()
-        try #require(!Self.inPlace(bench) && pane.focusComposer())
-        try Self.press(bench, .files)
-        bench.view.layoutSubtreeIfNeeded()
-        try #require(pane.front == .files && terminal.isHidden && Double(pane.bounds.width) < ThreadDrawers.wants([.terminal])[0], "the thread is \(pane.bounds.width) pt")
-        try Self.close(bench)
-        try #require(Self.inPlace(bench) && pane.front == .terminal, "Terminal did not stand in the conversation's place for a moment")
-        bench.view.layoutSubtreeIfNeeded()
-        #expect(!Self.inPlace(bench) && KeyHolder.isFirst(pane.composer.field), "the keys are with \(String(describing: bench.window.firstResponder))")
+        #expect(!pane.expanded && pane.conversationShows && !pane.conversation.isHidden && !pane.composer.isHidden && bench.view.header?.isHidden == false)
     }
 
     /// A drawer set aside and never made, coming into sight as the window widens, is made after the layout pass that sizes the
@@ -830,7 +810,7 @@ import Testing
         try Self.press(bench, .files)
         _ = try await bench.asked(ThreadFilesTests.ticket)
         try await Self.turn(bench, computer: ["kind": "workspace", "state": "running"])
-        bench.view.threads.list.choose(ThreadPaneTests.asking)
+        bench.view.channelsPanel.choose(ThreadPaneTests.asking)
         let read = "GET /v1/threads/\(ThreadPaneTests.asking)", asked = try await bench.asked(together: [read, ThreadFilesTests.ticket])
         try #require(asked[read]).answer(try Wire.answer("thread-ask-open", seq: 23))
         try await bench.asked("\(read)/messages?limit=50").answer(try Wire.answer("thread-messages-ask", seq: 23, ThreadPaneTests.askOpen))
@@ -854,69 +834,6 @@ import Testing
         #expect(bench.view.pane.front == nil)
     }
 
-    /// While a drawer is open, the threads give way down to their least before the thread is too narrow to hold it beside the
-    /// conversation, and keep their width where even that leaves too little; with nothing open they keep it as before. Terminal stands
-    /// beside from 260 + 720 pt of the main surface. Both open, the threads give way for
-    /// the two where that makes room, else for the one opened last alone.
-    @Test func theThreadsGiveWaySoTheDrawersCanStandBeside() {
-        let least = ChannelsView.threadsWidth.least, standard = ChannelsView.threadsWidth.standard, wants = ThreadDrawers.wants([.terminal]), beside = wants[0]
-        for sidebar in [0.0] {
-            let starts = sidebar + least + beside
-            let at = ChannelsView.columns(starts, sidebar: sidebar, wants: wants), under = ChannelsView.columns(starts - 1, sidebar: sidebar, wants: wants)
-            #expect(at == (sidebar, least, beside), "\(sidebar): at \(starts) the columns are \(at)")
-            #expect(under.threads == min(standard, starts - 1 - sidebar - ThreadPane.least) && under.rest < beside, "\(sidebar): under \(starts) the columns are \(under)")
-            let roomy = ChannelsView.columns(sidebar + standard + beside, sidebar: sidebar, wants: wants)
-            #expect(roomy == (sidebar, standard, beside))
-            let between = ChannelsView.columns(sidebar + 330 + beside, sidebar: sidebar, wants: wants)
-            #expect(between == (sidebar, 330, beside))
-            for width in stride(from: 900.0, through: 1600, by: 10) {
-                let open = ChannelsView.columns(width, sidebar: sidebar, wants: wants), shut = ChannelsView.columns(width, sidebar: sidebar)
-                #expect(open.sidebar == shut.sidebar && open.threads >= least && open.threads <= shut.threads && open.sidebar + open.threads + open.rest == width)
-                #expect((open.rest >= beside) == (width >= starts), "\(width) pt: the thread is \(open.rest)")
-                if open.rest < beside { #expect(open == shut, "\(width) pt: in place, the threads kept less than their width") }
-            }
-            let both = ThreadDrawers.wants([.files, .terminal])
-            #expect(ChannelsView.columns(sidebar + least + both[0], sidebar: sidebar, wants: both) == (sidebar, least, both[0]), "both stand beside")
-            let one = ChannelsView.columns(sidebar + standard + both[1], sidebar: sidebar, wants: both)
-            #expect(one == (sidebar, standard, both[1]), "the one opened last stands beside, the threads at their width: \(one)")
-        }
-        #expect(least + beside == 980)
-    }
-
-    /// The threads keep the width the person dragged them to, within their own, where the card has room for it, and give way as
-    /// before where it has not.
-    @Test func theThreadsKeepTheirDraggedWidth() {
-        let least = ChannelsView.threadsWidth.least
-        #expect(ChannelsView.columns(1600, sidebar: 236, threads: 520) == (236, 520, 844))
-        #expect(ChannelsView.columns(1600, sidebar: 236, threads: 5000) == (236, 600, 764), "never over their most")
-        #expect(ChannelsView.columns(1600, sidebar: 236, threads: 10) == (236, least, 1600 - 236 - least), "never under their least")
-        #expect(ChannelsView.columns(1000, sidebar: 236, threads: 520) == (236, 1000 - 236 - ThreadPane.least, ThreadPane.least), "the thread keeps its least")
-        #expect(ChannelsView.columns(1600, sidebar: 236, threads: 520, wants: [1000, 720]) == (236, 364, 1000), "they give way for both drawers")
-    }
-
-    /// In a section just wide enough, opening Files narrows the threads to their least and stands Files beside the conversation;
-    /// closing them gives the threads their width back; a second pass lays nothing out again. Right to left, the
-    /// thread stands at the threads' left.
-    @Test(arguments: [false, true])
-    func openingAPartNarrowsTheThreadsAndClosingGivesThemBack(rightToLeft: Bool) async throws {
-        let card = ChannelsView.threadsWidth.least + ThreadDrawers.wants([.files])[0]
-        let (bench, _, _) = try await Self.opened(width: card)
-        if rightToLeft { ThreadPaneTests.direct(bench.view) }
-        let view = bench.view, pane = view.pane
-        view.layoutSubtreeIfNeeded()
-        #expect(near(view.threads.frame.width, ChannelsView.threadsWidth.standard))
-        try Self.press(bench, .files)
-        view.layoutSubtreeIfNeeded()
-        #expect(near(view.threads.frame.width, ChannelsView.threadsWidth.least) && near(pane.frame.width, ThreadDrawers.wants([.files])[0]) && !Self.inPlace(bench))
-        #expect(rightToLeft ? pane.frame.maxX <= view.threads.frame.minX + 0.5 : pane.frame.minX >= view.threads.frame.maxX - 0.5)
-        let passes = LayoutPasses.ran
-        view.layoutSubtreeIfNeeded()
-        #expect(LayoutPasses.said(since: passes) == nil, "\(LayoutPasses.said(since: passes) ?? "")")
-        try Self.close(bench)
-        view.layoutSubtreeIfNeeded()
-        #expect(near(view.threads.frame.width, ChannelsView.threadsWidth.standard) && pane.front == nil)
-    }
-
     /// A terminal whose computer the store tells stopped (an idle stop, a sleep) asks no ticket when the Mac wakes, which would
     /// start it: Terminal says the computer is stopped with Start Computer, the terminal hidden. Pressed, the start alone is asked,
     /// and once the computer is told running the terminal asks for its session and takes the keys, which the press asked for.
@@ -929,7 +846,7 @@ import Testing
         bench.view.pane.reached()
         #expect(await Support.until { terminal.watch.waits }, "the reconnect asked \(Self.requests(bench).dropFirst(before.count))")
         #expect(Self.requests(bench) == before)
-        let list = bench.view.threads.list
+        let list = bench.elsewhere
         try #require(bench.window.makeFirstResponder(list))
         try Self.offered(bench).performClick(nil)
         let start = "POST /v1/threads/\(ThreadPaneTests.asking)/computer:start"
@@ -1006,7 +923,7 @@ import Testing
         try await Self.turn(bench, computer: ["kind": "none", "state": "none"])
         try Self.press(bench, .terminal)
         #expect(Self.stated(bench) == ThreadWords.noComputer)
-        let list = bench.view.threads.list
+        let list = bench.elsewhere
         try #require(bench.window.makeFirstResponder(list))
         stream.write(try Self.changed("starting", id: 24))
         stream.write(try Self.changed("running", id: 25))
@@ -1054,7 +971,7 @@ import Testing
         let (bench, door, stream) = try await Self.opened()
         let terminal = try await Self.cut(told: "stopped", bench, door, stream)
         try Self.close(bench)
-        let before = Self.requests(bench), list = bench.view.threads.list
+        let before = Self.requests(bench), list = bench.elsewhere
         try #require(bench.window.makeFirstResponder(list))
         try Self.press(bench, .terminal)
         try #require(Self.stated(bench) == nil && !terminal.isHidden, "Terminal says \(Self.stated(bench) ?? "nothing")")
@@ -1091,7 +1008,7 @@ import Testing
     @Test func keysKeptForATerminalWhoseStartFailsGoToTheComposer() async throws {
         let (bench, _, stream) = try await Self.opened(width: Self.wide)
         try await Self.turn(bench, computer: ["kind": "workspace", "state": "starting", "since": "2026-11-27T09:00:00.000Z"])
-        try #require(bench.window.makeFirstResponder(bench.view.threads.list))
+        try #require(bench.window.makeFirstResponder(bench.elsewhere))
         try Self.press(bench, .terminal)
         try #require(Self.stated(bench) == ThreadWords.startingComputer && !Self.inPlace(bench))
         #expect(!(bench.window.firstResponder is NSView), "Terminal left the keys with \(String(describing: bench.window.firstResponder))")
@@ -1237,19 +1154,19 @@ import Testing
         expand.performClick(nil)
         view.layoutSubtreeIfNeeded()
         let canvas = view.bounds
-        #expect(pane.expanded && pane.expands == (true, true) && view.header?.isHidden == true && view.threads.isHidden && view.threadsDivider.isHidden)
+        #expect(pane.expanded && pane.expands == (true, true) && view.header?.isHidden == true)
         #expect(pane.frame == canvas && terminal.frame == pane.bounds.divided(atDistance: ThreadHeaderMeasure.height, from: .minYEdge).remainder && !terminal.isHidden)
         #expect(pane.conversation.isHidden && pane.composer.isHidden && pane.header?.isHidden == true && pane.drawerHeaders[.terminal]?.expanded == true && pane.dividers[.terminal]?.isHidden == true)
         #expect(bench.window.firstResponder === terminal.pane?.terminal && pane.computer?.terminal === terminal && Self.requests(bench).filter { $0 == Self.ticket }.count == tickets)
         expand.performClick(nil)
         view.layoutSubtreeIfNeeded()
-        #expect(!pane.expanded && view.header?.isHidden == false && !view.threads.isHidden && !pane.conversation.isHidden && pane.frame.minX >= view.threads.frame.maxX - 0.5)
+        #expect(!pane.expanded && view.header?.isHidden == false && !pane.conversation.isHidden)
         #expect(KeyHolder.isFirst(pane.composer.field), "Collapse left the keys with \(String(describing: bench.window.firstResponder))")
         pane.toggleExpanded()
         try Self.press(bench, .files)
         _ = try await bench.asked(ThreadFilesTests.ticket)
         view.layoutSubtreeIfNeeded()
-        #expect(!pane.expanded && pane.front == .files && !view.threads.isHidden && view.header?.isHidden == false)
+        #expect(!pane.expanded && pane.front == .files && view.header?.isHidden == false)
         pane.toggleExpanded()
         #expect(!pane.expanded && pane.expands == (false, false), "Terminal set aside took the canvas")
         try Self.tab(bench, .terminal)
@@ -1257,7 +1174,7 @@ import Testing
         #expect(pane.expanded)
         try await Self.turn(bench, computer: ["kind": "workspace", "state": "running"])
         view.layoutSubtreeIfNeeded()
-        #expect(!pane.expanded && !view.threads.isHidden && pane.drawers.isEmpty, "another thread kept the canvas")
+        #expect(!pane.expanded && pane.drawers.isEmpty, "another thread kept the canvas")
     }
 
     /// Terminal closed while it fills the canvas gives the canvas back with it.
@@ -1269,7 +1186,7 @@ import Testing
         try #require(pane.expanded)
         try Self.close(bench)
         bench.view.layoutSubtreeIfNeeded()
-        #expect(!pane.expanded && pane.drawers.isEmpty && !bench.view.threads.isHidden && KeyHolder.isFirst(pane.composer.field))
+        #expect(!pane.expanded && pane.drawers.isEmpty && KeyHolder.isFirst(pane.composer.field))
     }
 
     /// Which drawers are open is each thread's own for this launch: another thread opens with none of them; back, the thread opens
@@ -1282,13 +1199,13 @@ import Testing
         _ = try await bench.asked(ThreadFilesTests.ticket)
         try await Self.turn(bench, computer: ["kind": "workspace", "state": "running"])
         #expect(pane.drawers.isEmpty && pane.front == nil && pane.actions.shown.isEmpty)
-        #expect(bench.window.makeFirstResponder(bench.view.threads.list))
-        bench.view.threads.list.choose(ThreadPaneTests.asking)
+        #expect(bench.window.makeFirstResponder(bench.elsewhere))
+        bench.view.channelsPanel.choose(ThreadPaneTests.asking)
         let read = "GET /v1/threads/\(ThreadPaneTests.asking)", asked = try await bench.asked(together: [read, ThreadFilesTests.ticket])
         try #require(asked[read]).answer(try Wire.answer("thread-ask-open", seq: 23))
         try await bench.asked("\(read)/messages?limit=50").answer(try Wire.answer("thread-messages-ask", seq: 23, ThreadPaneTests.askOpen))
         await bench.until { bench.store.thread?.id == ThreadPaneTests.asking && !bench.store.messages.isEmpty }
-        #expect(pane.drawers == [.files] && pane.front == .files && pane.actions.shown == [.files] && bench.window.firstResponder === bench.view.threads.list)
+        #expect(pane.drawers == [.files] && pane.front == .files && pane.actions.shown == [.files] && bench.window.firstResponder === bench.elsewhere)
     }
 
     /// Both drawers open where there is room stand beside the conversation, Files nearer it and Terminal at the far edge whichever
@@ -1298,7 +1215,7 @@ import Testing
         let suite = "ThreadComputerTests.\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let made = ChannelsView(shell: ShellModel(defaults: Support.defaults()), look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: try ChannelsViewTests.terminals(.light), defaults: defaults)
-        let (bench, _, _) = try await Self.opened(width: 1800 - ShellMeasure.sidePanel, view: made)
+        let (bench, _, _) = try await Self.opened(width: 1168, view: made)
         let pane = bench.view.pane
         try Self.press(bench, .terminal)
         _ = try await bench.asked(Self.sessions)
@@ -1478,7 +1395,7 @@ import Testing
     /// Anyone but the computer's owner gets none of its items on the band's ⋯.
     @Test func onlyTheOwnerGetsTheComputersItems() async throws {
         let (bench, _, _) = try await Self.opened()
-        bench.view.threads.list.choose(ThreadPaneTests.turn)
+        bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)").answer(try Wire.answer("thread-turn-open", seq: 23) { thread in
             (thread["owner"], thread["computer"]) = (ThreadPaneTests.bob, ["kind": "workspace", "state": "running"])
         })

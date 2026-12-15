@@ -92,7 +92,6 @@ extension Driver {
                 case "terminal": return held is TerminalView
                 case "jump": return held === self.shell.line.field
                 case "field": return window.firstResponder is NSTextView
-                case "threads": return held === self.shell.channels.threads.list
                 case "window": return held == nil || held === window
                 default: return false
                 }

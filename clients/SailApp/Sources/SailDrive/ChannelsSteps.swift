@@ -26,13 +26,17 @@ extension Driver {
         }
         if let names = step.channelsSidebar {
             let panel = view.channelsPanel
-            let said = { panel.rows.map { $0.row.unconfirmed ? "\($0.row.name), not confirmed" : $0.row.pending ? "\($0.row.name), creating" : $0.row.unread ? "\($0.row.name), unread" : $0.row.name } }
+            let said = { panel.lines.compactMap { line -> String? in
+                guard case let .channel(_, row, _) = line else { return nil }
+                return row.unconfirmed ? "\(row.name), not confirmed" : row.pending ? "\(row.name), creating" : row.unread ? "\(row.name), unread" : row.name
+            } }
             let says = await waitUntil(step.seconds ?? 10) { said() == names }
             return (says, "the side panel says \(said()), chosen \(panel.chosen ?? "none"); \(names) wanted")
         }
         if let rows = step.threadsSay {
-            let says = await waitUntil(step.seconds ?? 10) { view.threads.said == rows }
-            return (says, "the threads say \(view.threads.said); \(rows) wanted")
+            let said = { view.channelsPanel.said(of: view.chosen ?? "") }
+            let says = await waitUntil(step.seconds ?? 10) { said() == rows }
+            return (says, "the threads say \(said()); \(rows) wanted")
         }
         if let word = step.channelHeaderSays {
             let said = { view.header.map { $0.connection.said ?? "" } }
@@ -40,10 +44,18 @@ extension Driver {
             return (says, "the header says \(said().map { "“\($0)”" } ?? "nothing, as there is none"); “\(word)” wanted")
         }
         if let title = step.chooseThread {
-            let list = view.threads.list
-            let id = { list.entries.lazy.compactMap { entry -> String? in if case let .item(item) = entry, item.name == title { item.id } else { nil } }.first }
-            guard await waitUntil(step.seconds ?? 10, { id() != nil }), let row = id(), await clickRow(row, in: list) else { return (false, "no thread row says \(title): \(view.threads.said)") }
-            return (true, "clicked \(title); chosen \(list.chosen ?? "none")")
+            let panel = view.channelsPanel
+            let id = { panel.lines.lazy.compactMap { line -> String? in
+                switch line {
+                case let .thread(facts, channel) where channel == view.chosen && facts.row.title == title: ShellIDs.thread(facts.id)
+                case let .note(note) where note.id == ChannelsPanelModel.noteID(view.chosen ?? "") && note.words == title: note.id
+                default: nil
+                }
+            }.first }
+            guard await waitUntil(step.seconds ?? 10, { id() != nil }), let row = id(), await press(row, within: step.seconds ?? 5).0 else {
+                return (false, "no thread row says \(title): \(panel.said(of: view.chosen ?? ""))")
+            }
+            return (true, "pressed \(title); open \(panel.open ?? "none")")
         }
         if let name = step.chooseChannel {
             if shell.model.sidePanel != .home {
@@ -51,9 +63,9 @@ extension Driver {
                     return (false, "Home on the rail could not be pressed to show its channels")
                 }
             }
-            let id = { view.channelsPanel.rows.first { $0.row.name == name }?.id }
+            let id = { view.channelsPanel.lines.lazy.compactMap { line -> String? in if case let .channel(id, row, _) = line, row.name == name { id } else { nil } }.first }
             guard await waitUntil(step.seconds ?? 10, { id() != nil }), let row = id(), await press(ShellIDs.channel(row), within: step.seconds ?? 5).0 else {
-                return (false, "no channel row says \(name): \(view.channelsPanel.rows.map(\.row.name))")
+                return (false, "no channel row says \(name): \(view.channelsPanel.lines.map(\.id))")
             }
             let chosen = await waitUntil(step.seconds ?? 5) { view.chosen == row }
             return (chosen, "pressed \(name); the section shows \(view.chosen ?? "no channel")")
@@ -65,13 +77,6 @@ extension Driver {
             } catch {
                 return (false, "the recorded pages: \(error)")
             }
-        }
-        if let title = step.hoverThread {
-            let list = view.threads.list
-            let id = list.entries.lazy.compactMap { entry -> String? in if case let .item(item) = entry, item.name == title { item.id } else { nil } }.first
-            guard title.isEmpty || id != nil else { return (false, "no thread row says \(title)") }
-            list.point(at: id)
-            return (true, title.isEmpty ? "the pointer given back" : "the pointer over \(title)")
         }
         if let done = await performThreadComputer(step) { return done }
         if let asked = step.channelsAsked {
@@ -303,7 +308,6 @@ extension Driver {
         if let wanted = step.channelsKeys {
             let holder = { () -> String in
                 let held = KeyHolder.of(self.shell.window.firstResponder)
-                if held === view.threads.list { return "threads" }
                 if held === list { return "inbox" }
                 return "neither"
             }
@@ -689,12 +693,17 @@ extension Driver {
         }
         if step.channelsWide == true {
             let view = shell.channels, frame = shell.window.frame
-            let beside = ThreadDrawers.wants([.terminal])[0], needs = ChannelsView.threadsWidth.least + beside, chrome = Double(frame.width) - Double(view.bounds.width)
+            let beside = ThreadDrawers.wants([.terminal])[0], chrome = Double(frame.width) - Double(view.bounds.width)
             let left = shell.window.screen?.visibleFrame.minX ?? frame.minX
-            shell.window.setFrame(NSRect(x: left, y: frame.minY, width: needs + chrome, height: frame.height), display: true)
+            shell.window.setFrame(NSRect(x: left, y: frame.minY, width: beside + chrome, height: frame.height), display: true)
             shell.window.contentView?.layoutSubtreeIfNeeded()
-            let card = Double(view.bounds.width), laid = ChannelsView.columns(card, sidebar: 0, threads: view.threadsChosen, wants: [beside])
-            return (laid.rest >= beside, "the window is \(shell.window.frame.width) wide and the main surface \(card); with Terminal open the threads would be \(laid.threads) and the thread \(laid.rest), \(beside) wanted beside the conversation")
+            let short = beside - Double(view.bounds.width)
+            if short > 0 {
+                shell.window.setFrame(NSRect(x: left, y: frame.minY, width: Double(shell.window.frame.width) + short, height: frame.height), display: true)
+                shell.window.contentView?.layoutSubtreeIfNeeded()
+            }
+            let card = Double(view.bounds.width)
+            return (card >= beside, "the window is \(shell.window.frame.width) wide and the main surface \(card); \(beside) wanted beside the conversation")
         }
         if let wanted = step.viewItems {
             let said = { Self.viewItems(self.shell) }

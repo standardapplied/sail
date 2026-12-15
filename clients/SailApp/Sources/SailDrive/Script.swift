@@ -261,19 +261,18 @@ struct Step: Decodable {
     var streamEnds: Bool?
     /// The Channels sidebar's rows say these names, ", unread" after one with something unread.
     var channelsSidebar: [String]?
-    /// The chosen channel's threads say these (``ThreadsPane/said``) within `seconds`.
+    /// The chosen channel's threads, nested under it in Home's side panel, say these (``ChannelsPanelModel/said(of:)``) within
+    /// `seconds`.
     var threadsSay: [String]?
     /// The chosen channel's header says this of the connection, "" for nothing.
     var channelHeaderSays: String?
-    /// The thread row of this title, or the row that reads older threads, clicked.
+    /// The chosen channel's thread row of this title in Home's side panel, or its row that shows more, pressed.
     var chooseThread: String?
     /// Home's side panel's row of this name clicked, Home clicked on the rail first where another destination shows: the section
     /// shows that channel.
     var chooseChannel: String?
     /// The channel of this id holds no thread from now on, as the goldens desk answers it.
     var channelEmpty: String?
-    /// The pointer held over the thread row of this title; "" gives it back.
-    var hoverThread: String?
     /// Each of these routes was asked so many times in all, within `seconds`.
     var channelsAsked: [String: Int]?
     /// The Channels section laid out right to left, or left to right again.

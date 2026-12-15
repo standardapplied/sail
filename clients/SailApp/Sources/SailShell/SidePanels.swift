@@ -6,60 +6,6 @@ import SailLook
 import SailSession
 import SwiftUI
 
-/// Home's side panel's rows and what its actions offer, fed from the store's change path (``ChannelsView``): each channel as the
-/// server lists them, the one shown chosen, and whether New thread and New channel can act. A stream's event that changes none of
-/// them re-evaluates none of its rows.
-@Observable
-@MainActor
-package final class ChannelsPanelModel {
-    package struct Row: Equatable, Identifiable, Sendable {
-        package let id: String
-        package let row: ChannelRow
-    }
-
-    package private(set) var rows: [Row] = []
-    package private(set) var chosen: String?
-    /// Why New thread does nothing now; nil while it writes one.
-    package private(set) var newThreadOff: String? = PanelWords.chooseAChannel
-    /// Whether New channel asks for one: while the store asks the server.
-    package private(set) var createsChannels = false
-
-    @ObservationIgnored var onChoose: @MainActor (String) -> Void = { _ in }
-    @ObservationIgnored var onNewThread: @MainActor () -> Void = {}
-    @ObservationIgnored var onNewChannel: @MainActor () -> Void = {}
-
-    package init() {}
-
-    /// Its rows as `entries` say them, the row `chosen` chosen.
-    package func show(_ entries: [SidebarEntry], chosen: String?) {
-        let rows = entries.map { entry in
-            switch entry {
-            case let .channel(channel): Row(id: channel.id, row: ChannelRow(name: channel.name, unread: channel.unread, agentsPaused: channel.agentsPaused))
-            case let .creating(clientID, name, unconfirmed): Row(id: clientID.rawValue, row: ChannelRow(name: name, pending: true, unconfirmed: unconfirmed))
-            }
-        }
-        self.rows = rows
-        self.chosen = chosen
-    }
-
-    /// What New thread and New channel offer now.
-    package func offer(newThreadOff: String?, createsChannels: Bool) {
-        self.newThreadOff = newThreadOff
-        self.createsChannels = createsChannels
-    }
-
-    /// Whether a channel being created is listed, which a change of the connection may settle.
-    package var listsACreation: Bool {
-        rows.contains { $0.row.pending }
-    }
-
-    /// A row chosen: a channel being created cannot be.
-    package func choose(_ id: String) {
-        guard rows.first(where: { $0.id == id })?.row.pending == false else { return }
-        onChoose(id)
-    }
-}
-
 /// A destination's side panel (DESIGN-SYSTEM.md section 4) on the panel's ground: a title row, the destination's title and its
 /// one quiet action at the row's end, and under it the destination's rows, which scroll.
 struct SidePanelFrame<Title: View, Action: View, Rows: View>: View {
@@ -183,27 +129,39 @@ private struct ChannelRows: View {
                 .accessibilityIdentifier(ShellIDs.newChannel)
         }
         VStack(spacing: 0) {
-            ForEach(panel.rows) { row in
-                ChannelRowView(row: row.row, chosen: row.id == panel.chosen) { panel.choose(row.id) }
-                    .accessibilityIdentifier(ShellIDs.channel(row.id))
+            ForEach(panel.lines) { line in
+                switch line {
+                case let .channel(id, row, open):
+                    ChannelRowView(row: row, open: open, chosen: id == panel.keyed, toggle: { panel.setOpen(id, !open) }) { panel.choose(id) }
+                        .accessibilityIdentifier(ShellIDs.channel(id))
+                case let .thread(facts, _):
+                    ThreadRowView(facts: facts, chosen: facts.id == panel.keyed, panel: panel)
+                        .accessibilityIdentifier(ShellIDs.thread(facts.id))
+                case let .note(note):
+                    NoteRowView(note: note) { panel.press(note) }
+                }
             }
         }
-        .listKeys(panel.rows.filter { !$0.row.pending }.map(\.id), chosen: panel.chosen) { panel.choose($0) }
+        .listKeys(panel.walked, chosen: panel.keyed) { panel.choose($0) }
+        .foldKeys { panel.fold($0) }
     }
 }
 
-/// A channel's row: its sign and its name, in full ink and semibold while unread or chosen, the name before anything at its end:
-/// Not confirmed, or its agents paused as the paused glyph, its words on hover and to VoiceOver; dimmed, and not to be chosen,
-/// while it is being created.
+/// A channel's row: its disclosure, its sign and its name, in full ink and semibold while unread or chosen, the name before anything
+/// at its end: Not confirmed, or its agents paused as the paused glyph, its words on hover and to VoiceOver; dimmed, and not to be
+/// chosen, while it is being created, when it has no disclosure.
 private struct ChannelRowView: View {
     let row: ChannelRow
+    let open: Bool
     let chosen: Bool
+    let toggle: () -> Void
     let choose: () -> Void
     @Environment(\.look) private var look
 
     var body: some View {
         Button(action: choose) {
-            HStack(spacing: Look.Space.s) {
+            HStack(spacing: RowStyle.gap) {
+                Disclosure(open: open, shown: !row.pending, toggle: toggle)
                 LineIconView(.channel, side: ButtonSize.mark)
                     .foregroundStyle(Color(look.textSecondary))
                 Text(row.name)
@@ -227,7 +185,125 @@ private struct ChannelRowView: View {
         .buttonStyle(TileStyle(chosen: chosen))
         .disabled(row.pending)
         .accessibilityLabel(row.said)
+        .accessibilityValue(row.pending ? "" : open ? PanelWords.expanded : PanelWords.collapsed)
         .accessibilityAddTraits(chosen ? .isSelected : [])
+        .accessibilityAction(named: open ? PanelWords.collapse : PanelWords.expand, toggle)
+    }
+}
+
+/// A channel's chevron in the disclosure's slot: down while its threads show, toward the reading direction while they do not (the
+/// icon mirrors right to left); a
+/// click on it opens or closes them, and chooses nothing. A row with none keeps its slot.
+private struct Disclosure: View {
+    let open: Bool
+    let shown: Bool
+    let toggle: () -> Void
+    @Environment(\.look) private var look
+
+    var body: some View {
+        if shown {
+            LineIconView(open ? .down : .right, side: RowStyle.disclosure)
+                .foregroundStyle(Color(look.textTertiary))
+                .frame(width: RowStyle.disclosure, height: RowStyle.sidebar.height)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: toggle)
+                .accessibilityHidden(true)
+        } else {
+            Color.clear.frame(width: RowStyle.disclosure, height: RowStyle.disclosure)
+        }
+    }
+}
+
+/// A thread's row under its channel, in from the channel's name: its state's glyph, its slot kept, and its title, at full weight while
+/// unread or chosen; its state's word on hover and to VoiceOver. A thread not started says so at its end and offers Ask again or
+/// Discard in its menu.
+private struct ThreadRowView: View {
+    let facts: ThreadRowFacts
+    let chosen: Bool
+    let panel: ChannelsPanelModel
+    @Environment(\.look) private var look
+
+    var body: some View {
+        Button { panel.choose(facts.id) } label: {
+            HStack(spacing: RowStyle.gap) {
+                Group {
+                    if let status = facts.row.status {
+                        StatusGlyphView(status.glyph, side: StatusGlyph.side)
+                            .foregroundStyle(Color(look.textSecondary))
+                            .help(status.said)
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(width: StatusGlyph.side, height: StatusGlyph.side)
+                Text(facts.row.title)
+                    .font(.interface(facts.row.new || chosen ? .labelStrong : .label))
+                    .foregroundStyle(Color(facts.row.new || chosen ? look.text : look.textSecondary))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(1)
+                Spacer(minLength: 0)
+                if case .starting = facts.key {
+                    Text(facts.row.detail).font(.interface(.small)).foregroundStyle(Color(look.textTertiary)).lineLimit(1)
+                }
+            }
+            .padding(.leading, RowStyle.sidebar.leading + RowStyle.disclosure + RowStyle.gap)
+            .padding(.trailing, RowStyle.sidebar.leading)
+            .frame(height: RowStyle.sidebar.height)
+        }
+        .buttonStyle(TileStyle(chosen: chosen))
+        .contextMenu {
+            if let offer = facts.offer, case let .starting(sent) = facts.key {
+                Button(offer == .askAgain ? ThreadWords.askAgain : ThreadWords.discard) { panel.onOffer(sent, offer) }
+            }
+        }
+        .accessibilityLabel(facts.row.new ? "\(facts.row.said), \(PanelWords.new)" : facts.row.said)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+/// A quiet line under a channel, or in place of every channel's threads: its words in the detail's style, in the error's ink where
+/// something failed; one that acts is a link.
+private struct NoteRowView: View {
+    let note: ChannelsPanelModel.Note
+    let press: () -> Void
+    @Environment(\.look) private var look
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if note.press != nil, note.action == nil {
+                NoteLink(words: note.words, id: note.id, press: press)
+            } else {
+                Text(note.words)
+                    .font(.interface(.small))
+                    .foregroundStyle(note.failed ? Color(look.error) : Color(look.textTertiary))
+                if let action = note.action {
+                    NoteLink(words: action, id: note.id, press: press)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: RowStyle.sidebar.height, alignment: .leading)
+        .padding(.leading, RowStyle.sidebar.leading + RowStyle.disclosure + RowStyle.gap)
+        .padding(.trailing, RowStyle.sidebar.leading)
+    }
+}
+
+/// A note's action: its words in the link's ink.
+private struct NoteLink: View {
+    let words: String
+    let id: String
+    let press: () -> Void
+    @Environment(\.look) private var look
+
+    var body: some View {
+        Button(action: press) {
+            Text(words)
+                .font(.interface(.small))
+                .foregroundStyle(Color(look.link))
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .accessibilityIdentifier(id)
     }
 }
 
@@ -506,7 +582,10 @@ struct SidePanelDivider: View {
     }
 }
 
-/// Why a side panel's action does nothing now, each once.
+/// What the side panels say, each once.
 package enum PanelWords {
     package static let chooseAChannel = "Choose a channel first.", notReached = "Sail is not reaching your control plane."
+    package static let loading = "Loading…", noThreads = "No threads yet", cannotList = "Sail can’t list the threads"
+    package static let readFailed = "Threads could not be read. Try again.", showMore = "Show more", new = "new"
+    package static let expand = "Expand", collapse = "Collapse", expanded = "Expanded", collapsed = "Collapsed"
 }

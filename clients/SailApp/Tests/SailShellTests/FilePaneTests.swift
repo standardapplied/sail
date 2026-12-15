@@ -691,7 +691,7 @@ import Testing
         pane.editor.undoManager?.undo()
         #expect(await Support.until(5) { pane.editor.string == "# Tide\n" && !pane.unsaved })
         pane.editor.undoManager?.redo()
-        bench.view.threads.list.choose(ThreadPaneTests.turn)
+        bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         #expect(bench.window.attachedSheet != nil, "the thread was left over redone, unsaved text without asking")
         #expect(files.stage?.pane === pane)
         try ThreadFilesTests.answer("Cancel", in: bench)

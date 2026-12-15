@@ -176,6 +176,9 @@ public final class SessionStore {
     /// The members of each channel whose threads are held, those who left included.
     public internal(set) var members: [String: [Member]] = [:]
     public internal(set) var openChannel: String?
+    /// The channels whose threads a screen lists beside the open one's (Home's side panel's channels shown open): each held as the
+    /// open one's is, and read again with it after a break (``list(channels:)``).
+    public internal(set) var listed: Set<String> = []
     public internal(set) var openThread: String?
     public internal(set) var thread: ChannelThread?
     /// The open thread's messages, oldest first.
@@ -356,6 +359,21 @@ public final class SessionStore {
         guard asks else { return }
         openChannel = id
         onChange(.threads)
+        readList(of: id)
+    }
+
+    /// A screen lists the threads of `ids` beside the open channel's: each read as an opened one is, unless it is held at a cursor,
+    /// and read again after a break while it is listed; one whose read failed is asked again only by ``retry(_:)``. One no longer
+    /// listed is held as long as one no screen has open is.
+    public func list(channels ids: Set<String>) {
+        listed = ids
+        for id in ids.sorted() where asks && failed[.channel(id)] == nil {
+            readList(of: id)
+        }
+    }
+
+    /// The threads and members of channel `id` read, unless they are held at a cursor.
+    private func readList(of id: String) {
         guard listsAt[id] == nil else { return }
         opens[.channel(id), default: 0] += 1
         fetch(.channel(id), { [self] () async throws(SailError) in try await readChannel(id) }, still: { [self] in listsAt[id] == nil }) { [self] read, at in
@@ -405,7 +423,8 @@ public final class SessionStore {
         case .me where waiting != nil: reconnectNow()
         case .me: readMe()
         case let .channel(id) where listsAt[id] != nil: more(channel: id)
-        case let .channel(id): open(channel: id)
+        case let .channel(id) where openChannel == id: open(channel: id)
+        case let .channel(id) where listed.contains(id): readList(of: id)
         case let .thread(id) where openThread == id && threadAt != nil && (messages.first?.seq ?? 1) > 1: older(id)
         case let .thread(id) where openThread == id: open(thread: id)
         case let .board(id): open(board: id)
@@ -413,7 +432,7 @@ public final class SessionStore {
         case .inbox: openInbox()
         case .inboxPage where inbox != nil: moreInbox()
         case let .environment(id): open(environment: id)
-        case .thread, .mark, .row, .cards, .card, .inboxPage, .computer: break
+        case .channel, .thread, .mark, .row, .cards, .card, .inboxPage, .computer: break
         }
     }
 

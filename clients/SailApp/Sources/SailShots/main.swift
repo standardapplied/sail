@@ -88,13 +88,24 @@ enum Shots {
         shell.channelChosen = true
         shell.account = scene.signedIn
             ? .signedIn(handle: "uday", whoami: nil, server: "sail.standardapplied.com", unreachable: false, refreshing: false) : .signedOut
-        let channels = ChannelsPanelModel()
+        defaults.set(["c1": true], forKey: ChannelsPanelModel.openKey)
+        let channels = ChannelsPanelModel(defaults: defaults)
+        let thread = { (id: String, title: String, new: Bool, glyph: StatusGlyph?, said: String) in
+            ThreadRowFacts(key: .thread(id), row: TwoLineRow(title: title, time: "", detail: "", new: new, status: glyph.map { Status($0, said: said) }, keepsGlyphSlot: true))
+        }
         channels.show([
             .channel(SidebarChannel(id: "c1", name: "sail", unread: true, agentsPaused: false)),
             .channel(SidebarChannel(id: "c2", name: "infra", unread: false, agentsPaused: false)),
             .channel(SidebarChannel(id: "c3", name: "design-review-and-the-long-channel-name", unread: false, agentsPaused: true)),
             .creating(ClientID(rawValue: "new"), name: "launch", unconfirmed: false),
-        ], chosen: "c2")
+        ], chosen: "c2", open: "t4", threads: [
+            "c1": .rows([
+                thread("t1", "V8c shell polish", true, .needsYou, "Needs you"), thread("t2", "ZFS pool on the main box", false, .working, "Working"),
+                thread("t3", "Release notes for 0.85", false, nil, ""),
+            ], more: true, failed: nil),
+            "c2": .rows([thread("t4", "Rotate the deploy keys", false, .waiting, "Waits on Ada"), thread("t5", "Disk alerts", true, nil, "")], more: false, failed: nil),
+            "c3": .loading,
+        ])
         channels.offer(newThreadOff: nil, createsChannels: true)
         let terminals = TerminalsPanelModel()
         terminals.show(mac: "Uday's MacBook Pro", [
