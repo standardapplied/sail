@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.84.3
+
+- **The rail's company tile shows the company's logo.** Where an admin set a logo for the company, the tile at the top of the rail shows it in place of the monogram, read once with your sign-in and held while Sail runs; the monogram stands while it is read, where none is set and where it could not be read, and a new logo shows as soon as the server names it.
+- **Home nests each channel's threads under it in the side panel, and the thread fills the main surface.** Each channel in Home's side panel opens and closes with its disclosure (or → and ←) and, open, lists its threads with their state, those that need you and those running first, then the most recent, five at a time with Show more; which channels show open is kept on this Mac, and the channel of the thread you are in always shows open. The middle threads column is gone: the main surface shows the chosen thread alone, under the channel's header with Threads, Board and Environment.
+
 ## 0.84.2
 
 - **Terminals lists your Cloud terminals and renames any terminal in place.** Terminals' side panel lists, under this Mac's terminals, each running thread computer of yours under its channel and thread, a row a session; choosing one opens that thread's Terminal on it. A row is renamed in place from its menu, by a double-click or, on the chosen terminal, F2: Return keeps the name, Escape keeps the old one, and nothing typed clears it. A Cloud session's title is saved on the server, shown at once and taken back, saying why, if the server refuses it; this Mac's names are kept on this Mac.
