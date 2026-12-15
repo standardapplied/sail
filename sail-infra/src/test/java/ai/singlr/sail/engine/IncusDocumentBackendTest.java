@@ -297,6 +297,19 @@ class IncusDocumentBackendTest {
             DocumentBackend.FileRead.Present.class,
             seamBackend.readSnapshotFile("acme-ws", "cp-1", "nested/doc.md", 64));
     assertArrayEquals("from-zfs\n".getBytes(StandardCharsets.UTF_8), viaSeam.bytes());
+
+    // Symlinked ancestor above workspaceRoot (e.g. macOS /var -> /private/var) still succeeds
+    // while symlinks inside workspaceRoot remain rejected.
+    var symlinkedPools = Files.createSymbolicLink(tempDir.resolve("pools-alias"), pools);
+    var aliasedBackend = new IncusDocumentBackend(shell, symlinkedPools);
+    var viaAlias =
+        assertInstanceOf(
+            DocumentBackend.FileRead.Present.class,
+            aliasedBackend.readSnapshotFile("acme-ws", "cp-1", "nested/doc.md", 64));
+    assertArrayEquals("from-zfs\n".getBytes(StandardCharsets.UTF_8), viaAlias.bytes());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> aliasedBackend.readSnapshotFile("acme-ws", "cp-1", "leaf-link.md", 64));
   }
 
   @Test

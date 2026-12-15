@@ -108,8 +108,9 @@ final class SnapshotFileReader {
 
   private static DocumentBackend.FileRead readConfinedFile(
       Path workspaceRoot, String relativePath, int maxBytes) throws IOException {
+    var canonicalRoot = workspaceRoot.toRealPath();
     var segments = relativePath.split("/", -1);
-    var current = workspaceRoot;
+    var current = canonicalRoot;
     for (var i = 0; i < segments.length; i++) {
       current = current.resolve(segments[i]);
       BasicFileAttributes attrs;
@@ -136,7 +137,6 @@ final class SnapshotFileReader {
         }
       }
     }
-    var canonicalRoot = workspaceRoot.toRealPath();
     var canonicalLeaf = current.toRealPath(LinkOption.NOFOLLOW_LINKS);
     if (!canonicalLeaf.startsWith(canonicalRoot)) {
       throw new IllegalArgumentException("Document path escapes snapshot workspace root.");
