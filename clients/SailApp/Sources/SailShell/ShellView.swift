@@ -10,13 +10,11 @@ package protocol ShellActions: AnyObject {
     func choose(destination: Destination)
     /// The company's tile: the work shown.
     func showCompany()
-    /// Configure ▸ Environment: the chosen channel's Environment.
-    func configureEnvironment()
     /// An item of the account's menu.
     func account(_ item: UserMenuContent.Item)
     /// A theme chosen in the account's menu.
     func theme(_ appearance: Appearance)
-    /// Name this company, in Home's title.
+    /// Name this company, in Home's title: Configure's Company, its name typed over.
     func nameCompany()
     /// The band's Back, Forward and sidebar toggle.
     func back()
@@ -39,10 +37,6 @@ final class WeakActions: ShellActions {
 
     func showCompany() {
         target?.showCompany()
-    }
-
-    func configureEnvironment() {
-        target?.configureEnvironment()
     }
 
     func account(_ item: UserMenuContent.Item) {
@@ -72,9 +66,13 @@ final class WeakActions: ShellActions {
 
 /// The accessibility identifiers the drive finds the shell's controls by: never their place or their words.
 package enum ShellIDs {
-    package static let company = "rail.company", configure = "rail.configure", account = "rail.account"
+    package static let company = "rail.company", account = "rail.account"
     package static let sidebar = "band.sidebar", back = "band.back", forward = "band.forward", search = "band.search"
     package static let channelsPanel = "panel.channels", terminalsPanel = "panel.terminals", inboxPanel = "panel.inbox", sidePanelDivider = "panel.divider"
+    package static let configurePanel = "panel.configure", configureSurface = "configure.page"
+    /// Configure ▸ Company's name, the field it is typed in, Rename, Choose image and Remove.
+    package static let companyName = "configure.company.name", companyNameField = "configure.company.field", companyRename = "configure.company.rename"
+    package static let companyChooseLogo = "configure.company.chooseLogo", companyRemoveLogo = "configure.company.removeLogo"
     /// The Inbox's panel's quiet line in place of its rows or after them: Try again, Show more.
     package static let inboxNote = "panel.inbox.note"
     /// Tasks' board, its line saying a later read failed, and its Show more.
@@ -83,6 +81,20 @@ package enum ShellIDs {
 
     package static func destination(_ destination: Destination) -> String {
         "rail.\(destination.rawValue)"
+    }
+
+    /// A page's row in Configure's side panel.
+    package static func configurePage(_ page: ConfigurePage) -> String {
+        "panel.configure.\(page.rawValue)"
+    }
+
+    /// A row of a Configure page's list, by what it lists' id, and the line saying a later read of the page failed.
+    package static func configureRow(_ page: ConfigurePage, _ id: String) -> String {
+        "configure.\(page.rawValue).\(id)"
+    }
+
+    package static func configureNote(_ page: ConfigurePage) -> String {
+        "configure.\(page.rawValue).note"
     }
 
     package static func channel(_ id: String) -> String {
@@ -149,20 +161,20 @@ package struct ShellView<Main: View>: View {
     let channels: ChannelsPanelModel
     let terminals: TerminalsPanelModel
     let inbox: InboxPanelModel
-    let naming: CompanyNaming
+    let configure: ConfigureModel
     let actions: any ShellActions
     let mono: MonoFaces
     let main: Main
 
     package init(
-        shell: ShellModel, channels: ChannelsPanelModel, terminals: TerminalsPanelModel, inbox: InboxPanelModel, naming: CompanyNaming, actions: any ShellActions,
+        shell: ShellModel, channels: ChannelsPanelModel, terminals: TerminalsPanelModel, inbox: InboxPanelModel, configure: ConfigureModel, actions: any ShellActions,
         mono: MonoFaces, @ViewBuilder main: () -> Main
     ) {
         self.shell = shell
         self.channels = channels
         self.terminals = terminals
         self.inbox = inbox
-        self.naming = naming
+        self.configure = configure
         self.actions = actions
         self.mono = mono
         self.main = main()
@@ -171,10 +183,9 @@ package struct ShellView<Main: View>: View {
     package var body: some View {
         HStack(spacing: 0) {
             RailView(shell: shell, actions: actions)
-            Card(shell: shell, channels: channels, terminals: terminals, inbox: inbox, actions: actions, main: main)
+            Card(shell: shell, channels: channels, terminals: terminals, inbox: inbox, configure: configure, actions: actions, main: main)
         }
         .background(Chrome())
-        .sheet(isPresented: Bindable(naming).asking) { CompanyNamingSheet(naming: naming).environment(\.look, shell.look) }
         .environment(\.look, shell.look)
         .environment(\.mono, mono)
     }
@@ -198,6 +209,7 @@ private struct Card<Main: View>: View {
     let channels: ChannelsPanelModel
     let terminals: TerminalsPanelModel
     let inbox: InboxPanelModel
+    let configure: ConfigureModel
     let actions: any ShellActions
     let main: Main
     @Environment(\.look) private var look
@@ -210,6 +222,7 @@ private struct Card<Main: View>: View {
                     ChannelsPanel(shell: shell, panel: channels, actions: actions).standing(shown == .home, width: width)
                     InboxPanel(panel: inbox).standing(shown == .inbox, width: width)
                     TerminalsPanel(panel: terminals).standing(shown == .terminals, width: width)
+                    ConfigurePanel(panel: configure).standing(shown == .configure, width: width)
                 }
                 .frame(width: shown == nil ? 0 : width, alignment: .leading)
                 .clipped()

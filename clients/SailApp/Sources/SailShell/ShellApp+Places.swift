@@ -145,7 +145,7 @@ extension ShellApp {
         switch place {
         case let .channel(id, _, thread?): (id, thread)
         case let .inbox(open?): (open.channel, open.thread)
-        case .channel, .inbox, .tasks, .terminals, .account: nil
+        case .channel, .inbox, .tasks, .terminals, .configure, .account: nil
         }
     }
 
@@ -180,7 +180,7 @@ extension ShellApp {
     /// What of `place` the window can show now (``History/go(_:_:)``): a terminal still open (Terminals with none only while none
     /// is), whoever is signed in; and only while someone is, a channel still the person's (a thread of it the store knows gone, the
     /// channel alone), their inbox (a thread an item opened that is gone or of a channel no longer theirs, the Inbox alone), Tasks
-    /// once the person is read, and the account.
+    /// and Configure once the person is read, and the account.
     package func restorable(_ place: WindowPlace) -> WindowPlace? {
         if case .terminals = place {} else if flow.standing == nil { return nil }
         switch place {
@@ -191,7 +191,7 @@ extension ShellApp {
             guard let me = channels.store?.me else { return nil }
             guard let open, me.channels.contains(where: { $0.id == open.channel }), !gone(place) else { return .inbox(nil) }
             return place
-        case .tasks:
+        case .tasks, .configure:
             return channels.store?.me == nil ? nil : place
         case let .terminals(session):
             guard let session else { return terminals.model.terminals.isEmpty ? place : nil }
@@ -227,6 +227,9 @@ extension ShellApp {
             showWork()
             channels.showTerminals()
             if let session { terminals.choose(session) }
+        case let .configure(page):
+            showWork()
+            channels.showConfigure(page)
         case .account:
             show(.account)
         }
@@ -268,6 +271,8 @@ extension ShellApp {
             return [InboxWords.inbox] + (title(of: place).map { [$0] } ?? [])
         case .tasks:
             return [BoardWords.tasks]
+        case let .configure(page):
+            return [ConfigureWords.configure, page.title]
         case let .terminals(session):
             return [TerminalsWords.terminals] + (session.flatMap { session in terminals.rows.first { $0.session == session }?.title }.map { [$0] } ?? [])
         case .account:
@@ -289,8 +294,8 @@ extension ShellApp {
         jumpField.open()
     }
 
-    /// Every place the jump field can list, as the app holds them now: the person's channels and their inbox, the threads held of
-    /// the open channel, then the threads visited, and this Mac's terminals, which need no sign-in. No search of the server: none
+    /// Every place the jump field can list, as the app holds them now: the person's channels, their inbox, Tasks and Configure's
+    /// pages, the threads held of the open channel, then the threads visited, and this Mac's terminals, which need no sign-in. No search of the server: none
     /// exists yet.
     package func jumpTargets() -> [JumpTarget] {
         var targets: [JumpTarget] = []
@@ -298,6 +303,7 @@ extension ShellApp {
             targets += me.channels.map { JumpTarget(.channel, $0.name, place: .channel($0.id, part: channels.parts[$0.id] ?? .threads, thread: nil)) }
             targets.append(JumpTarget(.channel, InboxWords.inbox, place: .inbox(nil)))
             targets.append(JumpTarget(.channel, BoardWords.tasks, place: .tasks))
+            targets += ConfigurePage.allCases.map { JumpTarget(.channel, $0.title, context: ConfigureWords.configure, place: .configure($0)) }
             if let open = store.openChannel, let name = me.channels.first(where: { $0.id == open })?.name {
                 targets += (store.threads[open] ?? []).filter { known($0.id, in: open) != .gone }.map { JumpTarget(.thread, $0.title, context: "# \(name)", place: .channel(open, part: .threads, thread: $0.id)) }
             }
@@ -322,7 +328,7 @@ extension ShellApp {
             return switch place {
             case let .channel(_, _, thread): JumpTarget(thread == nil ? .channel : .thread, title, context: context, place: place)
             case let .inbox(open): JumpTarget(open == nil ? .channel : .thread, title, context: context, place: place)
-            case .tasks: JumpTarget(.channel, title, context: context, place: place)
+            case .tasks, .configure: JumpTarget(.channel, title, context: context, place: place)
             case .terminals: JumpTarget(.terminal, title, context: context, place: place)
             case .account: nil
             }

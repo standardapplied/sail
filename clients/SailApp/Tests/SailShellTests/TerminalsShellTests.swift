@@ -94,8 +94,7 @@ import Testing
 
     /// File ▸ New Terminal and View ▸ Show Terminals are on signed in, signed out and while the launch's check is out, Show
     /// Terminals ticked while Terminals shows; Close Terminal and Show Latency only while Terminals shows a terminal; Show Previous
-    /// and Next Terminal while there are two to go between; Show Inbox and Configure ▸ Environment only signed in, Environment
-    /// while a channel is chosen, saying to choose one otherwise.
+    /// and Next Terminal while there are two to go between; Show Inbox and Show Configure only signed in, once the person is read.
     @Test func theTerminalsItemsAreOnOnlyWhereTheyAct() async throws {
         let (signedOut, _, _) = try ChannelsViewTests.shell()
         signedOut.shown = { _ in true }
@@ -107,14 +106,14 @@ import Testing
             for action in [#selector(ShellApp.newTerminal(_:)), #selector(ShellApp.showTerminals(_:)), #selector(ShellApp.chooseTerminal(_:))] {
                 #expect(Self.validated(shell, action).on, "\(shell.waiting ? "checking" : "signed out"), \(action) is off")
             }
-            #expect(!Self.validated(shell, #selector(ShellApp.closeTerminal(_:))).on && !Self.validated(shell, #selector(ShellApp.showEnvironment(_:))).on)
+            #expect(!Self.validated(shell, #selector(ShellApp.closeTerminal(_:))).on && !Self.validated(shell, #selector(ShellApp.showConfigure(_:))).on)
         }
         #expect(!Self.validated(signedOut, #selector(ShellApp.showInbox(_:))).on)
         let (shell, _, _) = try await Self.shell()
         #expect(Self.validated(shell, #selector(ShellApp.newTerminal(_:))).on && Self.validated(shell, #selector(ShellApp.chooseTerminal(_:))).on)
         #expect(Self.validated(shell, #selector(ShellApp.showTerminals(_:))) == (true, .off, nil))
         #expect(!Self.validated(shell, #selector(ShellApp.closeTerminal(_:))).on && !Self.validated(shell, #selector(ShellApp.toggleLatency(_:))).on)
-        #expect(Self.validated(shell, #selector(ShellApp.showEnvironment(_:))) == (true, .off, nil))
+        #expect(Self.validated(shell, #selector(ShellApp.showConfigure(_:))) == (true, .off, nil))
         _ = try await Self.opened(shell)
         #expect(Self.validated(shell, #selector(ShellApp.showTerminals(_:))) == (true, .on, nil))
         #expect(Self.validated(shell, #selector(ShellApp.closeTerminal(_:))).on && Self.validated(shell, #selector(ShellApp.toggleLatency(_:))).on)
@@ -126,7 +125,7 @@ import Testing
         let noChannel = try ChannelsViewTests.shell().0
         noChannel.shown = { _ in true }
         noChannel.flow.show(AccountPaneTests.someone)
-        #expect(Self.validated(noChannel, #selector(ShellApp.showEnvironment(_:))) == (false, .off, "Choose a channel first."))
+        #expect(Self.validated(noChannel, #selector(ShellApp.showConfigure(_:))) == (false, .off, nil))
     }
 
     /// The Window menu lists the terminals after its own items: a separator, then each by its title on ⌘1 onward, the one chosen

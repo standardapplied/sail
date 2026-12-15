@@ -9,7 +9,8 @@ import SwiftUI
 
 /// The SwiftUI shell drawn offscreen with `ImageRenderer`, no window and no control plane, to PNGs in the folder named (the
 /// scratch folder by default): Home with its side panel, the Inbox with its items and empty, Tasks' board across the card and empty,
-/// Terminals with its Cloud computers, and Terminals signed out, in both looks; Home right to left; and the rail close up. The AppKit
+/// Terminals with its Cloud computers, Terminals signed out, and Configure's Company as an admin and as anyone else and its Computers,
+/// in both looks; Home right to left; and the rail close up. The AppKit
 /// panes the card hosts are a placeholder here, which `ImageRenderer` cannot draw.
 @MainActor
 enum Shots {
@@ -21,7 +22,6 @@ enum Shots {
     final class NoActions: ShellActions {
         func choose(destination _: Destination) {}
         func showCompany() {}
-        func configureEnvironment() {}
         func account(_: UserMenuContent.Item) {}
         func theme(_: Appearance) {}
         func nameCompany() {}
@@ -35,6 +35,8 @@ enum Shots {
         let destination: Destination
         let signedIn: Bool
         var empty = false
+        var admin = false
+        var page: ConfigurePage?
     }
 
     /// What the shots' control plane answers `GET /v1/terminals` with: two running thread computers of the person's, one session
@@ -71,12 +73,47 @@ enum Shots {
         }
     }
 
+    /// What the shots' control plane answers `GET /v1/runners` with: a Cloud runner and the person's Mac, offline.
+    struct Computers: Transport {
+        static var body: [String: Any] {
+            [
+                "schema_version": 1,
+                "runners": [
+                    ["id": "n1", "name": "cloud-1", "kind": "cloud_incus", "status": "online", "capabilities": [], "active_computers": 3, "max_computers": 8, "created_at": "2026-12-01T00:00:00.000Z"],
+                    ["id": "n2", "name": "Uday's MacBook Pro", "kind": "personal_mac", "status": "offline", "capabilities": [], "active_computers": 0, "max_computers": 2, "created_at": "2026-12-01T00:00:00.000Z"],
+                ],
+            ]
+        }
+
+        func send(_: HTTPRequest) async throws(SailError) -> HTTPResponse {
+            HTTPResponse(status: 200, body: (try? JSONSerialization.data(withJSONObject: Self.body)) ?? Data())
+        }
+
+        func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {
+            throw .unexpected(route: request.route, status: 404)
+        }
+    }
+
     static let scenes = [
         Scene(name: "home", destination: .home, signedIn: true), Scene(name: "inbox", destination: .inbox, signedIn: true),
         Scene(name: "inbox-empty", destination: .inbox, signedIn: true, empty: true),
         Scene(name: "tasks", destination: .tasks, signedIn: true), Scene(name: "tasks-empty", destination: .tasks, signedIn: true, empty: true),
         Scene(name: "terminals", destination: .terminals, signedIn: true), Scene(name: "terminals-signed-out", destination: .terminals, signedIn: false),
+        Scene(name: "configure-company-admin", destination: .configure, signedIn: true, admin: true, page: .company),
+        Scene(name: "configure-company-member", destination: .configure, signedIn: true, page: .company),
+        Scene(name: "configure-computers", destination: .configure, signedIn: true, page: .computers),
     ]
+
+    /// Configure on the scene's page: its side panel's pages and what the page shows, its list read from the shots' control plane.
+    static func configure(_ scene: Scene, defaults: UserDefaults) async -> (ConfigureModel, ConfigurePages) {
+        let configure = ConfigureModel(defaults: defaults)
+        configure.show(scene.page ?? .company)
+        let pages = ConfigurePages(company: CompanyPageModel(server: CompanyServer()))
+        pages.reach = { SailClient(transport: Computers(), token: "shots") }
+        pages.shown(configure.chosen)
+        await pages.computers.reading?.value
+        return (configure, pages)
+    }
 
     /// The Inbox's rows: two open, the first open in the main surface, one waiting on a write, one refused, and one snoozed.
     static func inbox(_ scene: Scene) -> InboxPanelModel {
@@ -141,7 +178,7 @@ enum Shots {
         return tasks
     }
 
-    static func models(_ scene: Scene, look: Look) async -> (ShellModel, ChannelsPanelModel, TerminalsPanelModel) {
+    static func models(_ scene: Scene, look: Look) async -> (ShellModel, ChannelsPanelModel, TerminalsPanelModel, ConfigureModel, ConfigurePages) {
         let defaults = UserDefaults(suiteName: "sail.shots") ?? .standard
         defaults.removePersistentDomain(forName: "sail.shots")
         let shell = ShellModel(defaults: defaults)
@@ -152,7 +189,7 @@ enum Shots {
         shell.company = Company.named("Standard Applied")
         shell.inboxCount = scene.empty ? 0 : 4
         shell.canGoBack = true
-        shell.channelChosen = true
+        shell.admin = scene.admin
         shell.account = scene.signedIn
             ? .signedIn(handle: "uday", whoami: nil, server: "sail.standardapplied.com", unreachable: false, refreshing: false) : .signedOut
         defaults.set(["c1": true], forKey: ChannelsPanelModel.openKey)
@@ -184,7 +221,8 @@ enum Shots {
             terminals.channelName = { ["c1": "sail", "c2": "infra"][$0] }
             await terminals.refresh()?.value
         }
-        return (shell, channels, terminals)
+        let (configure, pages) = await configure(scene, defaults: defaults)
+        return (shell, channels, terminals, configure, pages)
     }
 
     /// What the card's main surface shows here: a placeholder naming the AppKit pane it hosts in the app.
@@ -201,7 +239,7 @@ enum Shots {
     }
 
     static func window(_ scene: Scene, look: Look, direction: LayoutDirection) async -> some View {
-        let (shell, channels, terminals) = await models(scene, look: look)
+        let (shell, channels, terminals, configure, pages) = await models(scene, look: look)
         let actions = NoActions()
         let pane = switch (scene.signedIn || scene.destination == .terminals, scene.destination) {
         case (false, _): "The welcome: the AppKit pane, hosted"
@@ -218,8 +256,10 @@ enum Shots {
                 Spacer(minLength: 0)
             }
             .frame(height: NSWindow.titleRow)
-            ShellView(shell: shell, channels: channels, terminals: terminals, inbox: inbox(scene), naming: CompanyNaming(), actions: actions, mono: mono) {
-                if scene.destination == .tasks {
+            ShellView(shell: shell, channels: channels, terminals: terminals, inbox: inbox(scene), configure: configure, actions: actions, mono: mono) {
+                if scene.destination == .configure {
+                    ConfigurePageView(page: configure.chosen, shell: shell, pages: pages)
+                } else if scene.destination == .tasks {
                     ZStack {
                         TasksBoard(model: tasks(scene))
                         Pane(words: pane)
@@ -237,7 +277,7 @@ enum Shots {
     }
 
     static func rail(look: Look) async -> some View {
-        let (shell, _, _) = await models(scenes[0], look: look)
+        let (shell, _, _, _, _) = await models(scenes[0], look: look)
         return RailView(shell: shell, actions: NoActions())
             .frame(height: Look.Size.bar * 7)
             .background(Color(look.chrome))

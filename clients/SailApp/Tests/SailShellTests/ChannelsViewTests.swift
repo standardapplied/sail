@@ -37,7 +37,7 @@ import Testing
         init(width: Double = ChannelsViewTests.card, look: Look = .light, view made: ChannelsView? = nil) throws {
             let clock = clock
             store = SessionStore(client: SailClient(transport: desk, token: "tok"), sleep: { try await clock.sleep($0) }, uptime: { clock.now })
-            view = try made ?? ChannelsView(shell: ShellModel(defaults: Support.defaults()), look: look, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: try ChannelsViewTests.terminals(look), defaults: Support.defaults())
+            view = try made ?? ChannelsView(shell: ShellModel(defaults: Support.defaults()), look: look, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: try ChannelsViewTests.terminals(look), defaults: Support.defaults(), company: CompanyServer())
             view.now = { ChannelsViewTests.now }
             window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
             window.contentView = view
@@ -126,7 +126,7 @@ import Testing
         #expect(!shell.welcome.isHidden && shell.channels.welcomes && !shell.channels.inboxChosen && shell.currentPlace == nil, "signed out, the Inbox is not the welcome")
         #expect(shell.model.offered == [.terminals] && shell.model.chosen == nil)
         shell.flow.show(AccountPaneTests.someone)
-        #expect(shell.model.offered == [.home, .inbox, .tasks, .terminals])
+        #expect(shell.model.offered == [.home, .inbox, .tasks, .terminals, .configure])
         shell.show(.inbox)
         #expect(shell.section == .work && shell.channels.inboxChosen && !shell.channels.isHidden && shell.channels.place == .inbox(nil))
         #expect(shell.model.chosen == .inbox)
@@ -458,7 +458,7 @@ import Testing
         #expect(bench.view.ages == nil && !ticking.isValid)
         weak var gone: ChannelsView?
         let orphan = try autoreleasepool {
-            let view = ChannelsView(shell: ShellModel(defaults: Support.defaults()), look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: try Self.terminals(.light), defaults: Support.defaults())
+            let view = ChannelsView(shell: ShellModel(defaults: Support.defaults()), look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: try Self.terminals(.light), defaults: Support.defaults(), company: CompanyServer())
             view.shown()
             gone = view
             return try #require(view.ages)

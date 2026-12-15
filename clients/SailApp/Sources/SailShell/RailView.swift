@@ -6,7 +6,7 @@ import SwiftUI
 /// The rail (DESIGN-SYSTEM.md section 4), 52 pt at the window's leading side under the band, on the chrome with no line, icons
 /// only, each named by its tooltip and to VoiceOver. At its top the company's tile, while someone is signed in; under it the
 /// destinations offered, the chosen one on the chosen fill, the Inbox's open count in a badge at its icon's corner. At its foot
-/// Configure, signed in, then the account's avatar, whose menu holds who is signed in, the control plane's address, Theme,
+/// Configure, a destination too, signed in, then the account's avatar, whose menu holds who is signed in, the control plane's address, Theme,
 /// Account, Change server and Sign out.
 package struct RailView: View {
     let shell: ShellModel
@@ -52,27 +52,11 @@ struct RailSymbol: View {
 private struct CompanyTile: View {
     let shell: ShellModel
     let actions: any ShellActions
-    @Environment(\.look) private var look
 
     var body: some View {
         if let company = shell.railCompany {
             Button { actions.showCompany() } label: {
-                Group {
-                    if let logo = shell.logo {
-                        Image(nsImage: logo)
-                            .resizable()
-                            .interpolation(.high)
-                            .aspectRatio(contentMode: .fill)
-                    } else {
-                        Text(company.monogram)
-                            .font(.interface(.labelStrong))
-                            .foregroundStyle(Color(look.onInverse))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(Color(look.inverse))
-                    }
-                }
-                .frame(width: ShellMeasure.tile, height: ShellMeasure.tile)
-                .clipShape(RoundedRectangle(cornerRadius: Look.Corner.tile))
+                CompanyFace(company: company, logo: shell.logo)
             }
             .buttonStyle(.plain)
             .help(company.name)
@@ -83,12 +67,40 @@ private struct CompanyTile: View {
     }
 }
 
+/// The company's face, wherever it is shown (the rail's tile, Configure's Company): its logo, else its monogram turned over to ink, a
+/// tile's side square at the tile's corner.
+struct CompanyFace: View {
+    let company: Company
+    let logo: NSImage?
+    @Environment(\.look) private var look
+
+    var body: some View {
+        Group {
+            if let logo {
+                Image(nsImage: logo)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fill)
+            } else {
+                Text(company.monogram)
+                    .font(.interface(.labelStrong))
+                    .foregroundStyle(Color(look.onInverse))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(look.inverse))
+            }
+        }
+        .frame(width: ShellMeasure.tile, height: ShellMeasure.tile)
+        .clipShape(RoundedRectangle(cornerRadius: Look.Corner.tile))
+        .accessibilityHidden(true)
+    }
+}
+
 private struct Destinations: View {
     let shell: ShellModel
     let actions: any ShellActions
 
     var body: some View {
-        ForEach(shell.offered, id: \.self) { destination in
+        ForEach(shell.offered.filter { !$0.atFoot }, id: \.self) { destination in
             DestinationButton(destination: destination, chosen: shell.chosen == destination, count: destination == .inbox ? shell.inboxCount : 0) {
                 actions.choose(destination: destination)
             }
@@ -133,23 +145,12 @@ private struct DestinationButton: View {
 private struct RailFoot: View {
     let shell: ShellModel
     let actions: any ShellActions
-    @Environment(\.look) private var look
 
     var body: some View {
-        if shell.signedIn {
-            Menu {
-                Button(ChannelPart.environment.said) { actions.configureEnvironment() }
-                    .disabled(!shell.channelChosen)
-            } label: {
-                RailSymbol(name: RailWords.configureSymbol, ink: look.textSecondary)
+        ForEach(shell.offered.filter(\.atFoot), id: \.self) { destination in
+            DestinationButton(destination: destination, chosen: shell.chosen == destination, count: 0) {
+                actions.choose(destination: destination)
             }
-            .menuStyle(.button)
-            .buttonStyle(TileStyle())
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(RailWords.configure)
-            .accessibilityLabel(RailWords.configure)
-            .accessibilityIdentifier(ShellIDs.configure)
         }
         AccountMenu(shell: shell, actions: actions)
     }
@@ -224,6 +225,5 @@ private struct Avatar: View {
 
 /// What the rail says beyond its destinations, each once.
 enum RailWords {
-    static let configure = "Configure", account = "Account", theme = "Theme"
-    static let configureSymbol = "slider.horizontal.3", personSymbol = "person"
+    static let account = "Account", theme = "Theme", personSymbol = "person"
 }

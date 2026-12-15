@@ -20,7 +20,9 @@ import SwiftUI
 /// the main surface says the inbox is empty or to choose an item. Tasks, chosen on the rail, lays no side panel: the board of every
 /// channel (``TasksBoard``, SwiftUI, hosted here as the other places' panes are) takes the whole card, held open in the store as a
 /// channel's board is while it shows; empty, or its first read failed, the main surface says so in its place; a card chosen opens its
-/// thread in its channel, as a jump there does. The first
+/// thread in its channel, as a jump there does. Configure, at the rail's foot, lists its pages in its side panel (``configure``) and
+/// shows the page chosen across the main surface (``ConfigureSurface``, SwiftUI, hosted as Tasks' board is), each read as it shows.
+/// The first
 /// channel is
 /// opened when the section is first shown, then the one chosen
 /// last this launch. Each part is drawn again only for what touched it: the side panel for the person
@@ -83,6 +85,8 @@ public final class ChannelsView: NSView {
             pane.store = store
             board.store = store
             tasks.store = store
+            configurePages.forget()
+            if configureChosen { configurePages.shown(configure.chosen) }
             environment.store = store
             inboxPanel.store = store
             inboxPanel.opened(nil)
@@ -134,6 +138,10 @@ public final class ChannelsView: NSView {
     /// Tasks: the board of every channel, and its SwiftUI view, hosted.
     package let tasks = TasksModel()
     package let tasksPane: NSView
+    /// Configure: its side panel's pages, what each page shows, and its SwiftUI view, hosted.
+    package let configure: ConfigureModel
+    package let configurePages: ConfigurePages
+    package let configurePane: NSView
     /// What the main surface says in Tasks in place of the columns: no task is on the board, or why it could not be read.
     package private(set) var tasksState: EmptyState?
     package let terminals: TerminalsView
@@ -155,6 +163,11 @@ public final class ChannelsView: NSView {
     /// Tasks is chosen, and its board shows across the whole card.
     package var tasksChosen: Bool {
         destination == .tasks
+    }
+
+    /// Configure is chosen, and its page shows across the main surface.
+    package var configureChosen: Bool {
+        destination == .configure
     }
 
     /// Terminals is chosen, and shows in place of the channel, its terminals listed in its side panel.
@@ -197,9 +210,9 @@ public final class ChannelsView: NSView {
         shell.welcomes
     }
 
-    /// Whether the Inbox, Tasks, Terminals or the welcome shows in the channel's place.
+    /// Whether the Inbox, Tasks, Terminals, Configure or the welcome shows in the channel's place.
     package var elsewhere: Bool {
-        inboxChosen || tasksChosen || terminalsChosen || welcomes
+        inboxChosen || tasksChosen || terminalsChosen || configureChosen || welcomes
     }
     package private(set) var draws = Draws()
     /// The view chosen last this launch for each channel that was not shown its threads.
@@ -213,7 +226,7 @@ public final class ChannelsView: NSView {
         didSet { oldValue?.invalidate() }
     }
 
-    init(shell: ShellModel, look: Look, mono: LabelFont, titleFont: TitleFont, terminals: TerminalsView, defaults: UserDefaults) {
+    init(shell: ShellModel, look: Look, mono: LabelFont, titleFont: TitleFont, terminals: TerminalsView, defaults: UserDefaults, company: CompanyServer) {
         self.shell = shell
         self.look = look
         self.mono = mono
@@ -225,14 +238,20 @@ public final class ChannelsView: NSView {
         let hosting = NSHostingView(rootView: TasksSurface(shell: shell, model: tasks))
         hosting.sizingOptions = []
         tasksPane = hosting
+        configure = ConfigureModel(defaults: defaults)
+        configurePages = ConfigurePages(company: CompanyPageModel(server: company))
+        let configuring = NSHostingView(rootView: ConfigureSurface(shell: shell, configure: configure, pages: configurePages, mono: MonoFaces(mono)))
+        configuring.sizingOptions = []
+        configurePane = configuring
         self.terminals = terminals
         super.init(frame: .zero)
         pane.clipsToBounds = true
         board.isHidden = true
         environment.isHidden = true
         tasksPane.isHidden = true
+        configurePane.isHidden = true
         terminals.isHidden = true
-        for view in [pane, board, environment, tasksPane, terminals] as [NSView] {
+        for view in [pane, board, environment, tasksPane, configurePane, terminals] as [NSView] {
             addSubview(view)
         }
         pane.onExpanded = { [weak self] in
@@ -246,6 +265,11 @@ public final class ChannelsView: NSView {
         inboxPanel.onChoose = { [weak self] open in self?.openFromTheInbox(open) }
         tasks.onOpen = { [weak self] channel, thread in self?.go(to: channel, part: .threads, thread: thread) }
         tasks.onSignInAgain = { [weak self] in self?.onSignInAgain() }
+        configure.onChoose = { [weak self] page in
+            self?.configurePages.shown(page)
+            self?.onPlace()
+        }
+        configurePages.onEnvironment = { [weak self] id in self?.go(to: id, part: .environment, thread: nil) }
         inboxPanel.holdsUnsaved = { [weak self] in self?.pane.unsavedFile != nil }
         inboxPanel.now = { [weak self] in self?.now() ?? Date() }
         channelsPanel.onChoose = { [weak self] id in
@@ -419,7 +443,10 @@ public final class ChannelsView: NSView {
             showCompose()
             newChannel?.show()
         }
-        if changed.contains(.me) { openTheMade() }
+        if changed.contains(.me) {
+            openTheMade()
+            configurePages.told(store?.me)
+        }
         if !changed.isDisjoint(with: [.me, .connection]) { sayNoChannels() }
         let opened = changed.contains(.me) && openTheChosen()
         if let reopen, let store, let person = store.me?.person.id {
@@ -485,10 +512,12 @@ public final class ChannelsView: NSView {
     /// once with none. A kept file shown to no one is asked about where it stands.
     func askToLeave(then go: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void) {
         askingToLeave = true
-        let before = (inbox: inboxChosen, tasks: tasksChosen, terminals: terminalsChosen, part: part), held = window.flatMap { KeyHolder.of($0.firstResponder) as? NSView }
-        let hidden = before.inbox && !inboxThreadShows || before.tasks || before.terminals || before.part != .threads
+        let before = (inbox: inboxChosen, tasks: tasksChosen, terminals: terminalsChosen, configure: configureChosen, part: part)
+        let held = window.flatMap { KeyHolder.of($0.firstResponder) as? NSView }
+        let away = before.tasks || before.terminals || before.configure
+        let hidden = before.inbox && !inboxThreadShows || away || before.part != .threads
         let reveals = pane.unsavedFile != nil && (pane.kept == nil || pane.keptShows) && hidden
-        environment.keptBehind = reveals && !before.inbox && !before.tasks && !before.terminals && before.part == .environment
+        environment.keptBehind = reveals && !before.inbox && !away && before.part == .environment
         if reveals { show(inbox: false, part: .threads) }
         pane.askToLeave(then: { [weak self] in
             guard let self else { return go() }
@@ -504,6 +533,8 @@ public final class ChannelsView: NSView {
             if reveals {
                 if before.terminals {
                     showTerminals()
+                } else if before.configure {
+                    showConfigure()
                 } else if before.tasks {
                     showTasks()
                 } else {
@@ -561,6 +592,7 @@ public final class ChannelsView: NSView {
         if welcomes { return nil }
         if inboxChosen { return .inbox(inboxPanel.open) }
         if tasksChosen { return .tasks }
+        if configureChosen { return .configure(configure.chosen) }
         return chosen.map { WindowPlace.channel($0, part: part, open: store?.openThread) }
     }
 
@@ -577,6 +609,7 @@ public final class ChannelsView: NSView {
         board.isHidden = !onBoard
         environment.isHidden = !onEnvironment
         tasksPane.isHidden = !tasksChosen
+        configurePane.isHidden = !configureChosen
         terminals.isHidden = !terminalsChosen
         welcome?.isHidden = !welcomes
         needsLayout = true
@@ -675,14 +708,32 @@ public final class ChannelsView: NSView {
     }
 
     /// `destination` chosen on the rail: the one place that says what each shows (``showHome()``, ``showInbox(movingKeys:)``,
-    /// ``showTasks()``, ``showTerminals(givingKeys:)``).
+    /// ``showTasks()``, ``showTerminals(givingKeys:)``, ``showConfigure(_:)``), each giving what it shows the keys as it is entered.
     package func show(_ destination: Destination) {
         switch destination {
         case .home: showHome()
         case .inbox: showInbox()
         case .tasks: showTasks()
         case .terminals: showTerminals()
+        case .configure: showConfigure()
         }
+    }
+
+    /// Configure chosen, on the rail, by View ▸ Show Configure, the jump field, Back or Forward: the page `page`, else the one chosen
+    /// last, shown across the main surface in place of the channel as it was left, the thread kept behind as the inbox keeps it, and
+    /// read again; its list given the keys, but where the company's name is being typed, whose field holds them.
+    package func showConfigure(_ page: ConfigurePage? = nil) {
+        guard !signedOut else { return }
+        if let page { configure.show(page) }
+        if !configureChosen {
+            made = nil
+            destination = .configure
+            showThePart()
+            drawPanels()
+        }
+        configurePages.shown(configure.chosen)
+        if !configurePages.company.renaming { configure.takeKeys() }
+        onPlace()
     }
 
     /// Tasks chosen, on the rail, by the jump field, Back or Forward: its board shown across the whole card in place of the channel
@@ -700,9 +751,11 @@ public final class ChannelsView: NSView {
     }
 
     /// Home chosen: the channel chosen shown again as it was left, its thread kept, in place of the Inbox or Terminals; with no
-    /// channel, the one empty state that offers one.
+    /// channel, the one empty state that offers one. Its list takes the keys, chosen already or not.
     package func showHome() {
-        guard !signedOut, destination != .home else { return }
+        guard !signedOut else { return }
+        channelsPanel.takeKeys()
+        guard destination != .home else { return }
         if let chosen { return choose(chosen) }
         destination = .home
         showThePart()
@@ -744,7 +797,7 @@ public final class ChannelsView: NSView {
     private var keysInThePlace: Bool {
         guard let window else { return false }
         guard let holder = KeyHolder.of(window.firstResponder) as? NSView else { return true }
-        return [pane, board, environment, tasksPane, terminals].contains { !$0.isHidden && holder.isDescendant(of: $0) }
+        return [pane, board, environment, tasksPane, configurePane, terminals].contains { !$0.isHidden && holder.isDescendant(of: $0) }
     }
 
     /// The keys given to what shows in the channel's place now: the thread's composer, in a channel's threads or opened from the
@@ -757,6 +810,7 @@ public final class ChannelsView: NSView {
             window?.makeFirstResponder(tasksPane)
             return tasks.takeKeys()
         }
+        if configureChosen { return configure.takeKeys() }
         if !inboxChosen || inboxThreadShows, part == .threads, pane.focusComposer() { return }
         window?.makeFirstResponder(nil)
     }
@@ -968,8 +1022,8 @@ public final class ChannelsView: NSView {
     }
 
     /// Terminals chosen in the side panel, or by View ▸ Show Terminals: shown in place of the channel, its terminals listed, the
-    /// chosen one taking the keys unless not `givingKeys` (its row reached by the arrow keys, which stay with the list); the thread
-    /// kept behind as the inbox keeps it.
+    /// chosen one taking the keys, or with none its list, unless not `givingKeys` (its row reached by the arrow keys, which stay
+    /// with the list); the thread kept behind as the inbox keeps it.
     package func showTerminals(givingKeys: Bool = true) {
         if !terminalsChosen {
             made = nil
@@ -979,7 +1033,8 @@ public final class ChannelsView: NSView {
             onPlace()
         }
         drawPanels()
-        if givingKeys { terminals.shown() }
+        guard givingKeys else { return }
+        if terminals.chosen == nil { terminalsPanel.takeKeys() } else { terminals.shown() }
     }
 
     /// A Cloud session chosen in Terminals' side panel: its thread opened in its channel's threads as a jump there opens it, once
@@ -1002,7 +1057,7 @@ public final class ChannelsView: NSView {
 
     /// New terminal, from Terminals' side panel or the File menu: Terminals shown, a terminal opened in it.
     package func newTerminal() {
-        showTerminals()
+        showTerminals(givingKeys: false)
         terminals.newTerminal()
     }
 
@@ -1139,6 +1194,7 @@ public final class ChannelsView: NSView {
         environment.frame = board.frame
         if let inboxState { ChannelsView.centre(inboxState, in: bounds) }
         tasksPane.frame = bounds
+        configurePane.frame = bounds
         if let tasksState { ChannelsView.centre(tasksState, in: bounds) }
         terminals.frame = bounds
         welcome?.frame = bounds

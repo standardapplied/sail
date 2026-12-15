@@ -63,6 +63,8 @@ package final class TerminalsPanelModel {
     package private(set) var chosen: String?
     /// The Cloud row opened last from here, by its ``CloudRow/id``, chosen while it is listed.
     package private(set) var cloudChosen: String?
+    /// How many times the list was given the keys (``takeKeys()``): each time its list takes them.
+    package private(set) var keysAsked = 0
     package private(set) var cloud = Cloud.signedOut
     /// The row whose title is being typed over, by its id: a terminal's session, or a Cloud row's ``CloudRow/id``.
     package private(set) var renaming: String?
@@ -90,6 +92,11 @@ package final class TerminalsPanelModel {
     @ObservationIgnored private var asked = 0
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private var renames: [String: Int] = [:]
+
+    /// Terminals entered by the person with no terminal to take them: its list takes the keys.
+    package func takeKeys() {
+        keysAsked += 1
+    }
 
     package init() {}
 

@@ -36,6 +36,22 @@ import Testing
         #expect(try JSONDecoder().decode(Me.Server.self, from: Data(#"{"id":"srv"}"#.utf8)).logo == nil)
     }
 
+    /// `PUT /v1/server/logo` sends the PNG's bytes as an image, and `DELETE` clears it; each is answered by the server as it now
+    /// stands (hand-built from WIRE.md 4n: no recorded example of either exists).
+    @Test func theLogoIsSetAsItsBytesAndCleared() throws {
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        let set = Endpoint.setServerLogo(png).request
+        #expect(set.method == .put && set.path == "/v1/server/logo" && set.body == png && set.headers == ["Content-Type": "image/png"])
+        let answered = HTTPResponse(status: 200, body: Data(#"{"id":"srv","logo":{"url":"/v1/server/logo","etag":"9c1d"},"schema_version":1}"#.utf8))
+        #expect(try Endpoint.setServerLogo(png).decode(answered) == Me.Server(id: "srv", logo: Me.Server.Logo(url: "/v1/server/logo", etag: "9c1d")))
+        let removed = Endpoint<Me.Server>.removeServerLogo.request
+        #expect(removed.method == .delete && removed.path == "/v1/server/logo" && removed.body == nil)
+        let cleared = HTTPResponse(status: 200, body: Data(#"{"id":"srv","name":"Harbor Works","schema_version":1}"#.utf8))
+        #expect(try Endpoint<Me.Server>.removeServerLogo.decode(cleared) == Me.Server(id: "srv", name: "Harbor Works"))
+        let refused = HTTPResponse(status: 413, body: Data(#"{"error":{"code":"payload_too_large","message":"A logo is at most 256 KiB."}}"#.utf8))
+        #expect(throws: SailError.self) { try Endpoint.setServerLogo(png).decode(refused) }
+    }
+
     /// `GET /v1/server/logo` answers the PNG's bytes whole, and a logo that is not set is the server's refusal.
     @Test func theLogoIsReadAsItsBytes() throws {
         let endpoint = Endpoint<Data>.serverLogo

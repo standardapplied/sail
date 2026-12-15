@@ -75,7 +75,7 @@ extension Driver {
     /// The rail's controls offered, by their identifiers' last part, in the rail's order, `shown` wanted: found in the window's
     /// accessibility tree, once its next pass has made them.
     private func railReads(_ shown: [String], within seconds: Double) async -> (Bool, String) {
-        let ids = [ShellIDs.company] + Destination.allCases.map(ShellIDs.destination) + [ShellIDs.configure, ShellIDs.account]
+        let ids = [ShellIDs.company] + Destination.allCases.map(ShellIDs.destination) + [ShellIDs.account]
         let offered = { ids.filter { self.element($0) != nil }.map { String($0.split(separator: ".").last ?? "") } }
         let says = await waitUntil(seconds) { offered() == shown }
         return (says, "the rail offers \(offered()); \(shown) wanted")

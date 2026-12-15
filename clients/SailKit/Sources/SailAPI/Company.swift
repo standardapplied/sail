@@ -53,6 +53,24 @@ extension Endpoint where Response == Me.Server {
     }
 }
 
+/// What the server takes as the company's logo (WIRE.md 4n, `PUT /v1/server/logo`): a square PNG, 32 to 1024 pixels a side, of at
+/// most 256 KiB; anything else it refuses.
+public enum ServerLogo {
+    public static let mostBytes = 256 * 1024
+    public static let sides = 32 ... 1024
+}
+
+extension Endpoint where Response == Me.Server {
+    /// The company's logo set to `png` (an admin's alone), sent as its bytes: the server answers the server as it now stands, its
+    /// logo's new `etag` with it.
+    public static func setServerLogo(_ png: Data) -> Self {
+        Self(.put, Route.server + ["logo"], headers: ["Content-Type": "image/png"], body: png)
+    }
+
+    /// The company's logo cleared (an admin's alone): the server answers the server with no logo.
+    public static let removeServerLogo = Self(.delete, Route.server + ["logo"])
+}
+
 extension Endpoint where Response == Data {
     /// The company's logo, a square PNG, as the server keeps it; refused with `404` while none is set.
     public static let serverLogo = Self(.get, Route.server + ["logo"])

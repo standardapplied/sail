@@ -59,8 +59,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.section
     }
 
-    /// The company signed in to, and its naming.
-    package let companies: CompanyNaming
+    /// The company signed in to, and every write of it.
+    package let companies: CompanyServer
     /// The company's logo on the rail's tile.
     package let logo = CompanyLogo()
     private var appearanceWatch: NSKeyValueObservation?
@@ -202,12 +202,12 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         account = AccountPane(flow: flow, look: look, title: title, labels: labels)
         welcome = WelcomeView(flow: flow, look: look, title: title, mono: labels, version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         terminals = TerminalsView(host: local, fonts: mono, look: look, mono: labels, titleFont: title, defaults: defaults, home: home)
-        channels = ChannelsView(shell: model, look: look, mono: labels, titleFont: title, terminals: terminals, defaults: defaults)
+        companies = CompanyServer()
+        channels = ChannelsView(shell: model, look: look, mono: labels, titleFont: title, terminals: terminals, defaults: defaults, company: companies)
         line = SearchLine(look: look, mono: labels)
         jumpField = JumpField(line: line, look: look, mono: labels)
         self.labels = labels
         news = ToastStack(look: look)
-        companies = CompanyNaming()
         self.defaults = defaults
         panes = HostedPanes([channels, account, news])
         super.init()
@@ -517,7 +517,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         account.isHidden = true
         channels.isHidden = true
         let content = NSHostingView(rootView: ShellView(
-            shell: model, channels: channels.channelsPanel, terminals: channels.terminalsPanel, inbox: channels.inboxPanel, naming: companies, actions: actions,
+            shell: model, channels: channels.channelsPanel, terminals: channels.terminalsPanel, inbox: channels.inboxPanel, configure: channels.configure, actions: actions,
             mono: MonoFaces(labels)
         ) { Hosted(view: panes) })
         content.sizingOptions = []
@@ -526,10 +526,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         news.onClose = { [weak self] id in self?.unsay(id) }
         news.onLeft = { [weak self] id in if id == UpdateNews.copyToast { self?.unsay(id) } }
         welcome.onTerminals = { [weak self] in self?.showTerminals(nil) }
-        companies.send = { [weak self] endpoint throws(SailError) in
-            guard let client = self?.client() else { throw .signIn(.signedOut) }
-            return try await client.send(endpoint)
-        }
+        companies.reach = { [weak self] in self?.client() }
+        channels.configurePages.reach = { [weak self] in self?.client() }
         companies.onChange = { [weak self] in self?.showTheCompany() }
         logo.send = { [weak self] endpoint throws(SailError) in
             guard let client = self?.client() else { throw .signIn(.signedOut) }

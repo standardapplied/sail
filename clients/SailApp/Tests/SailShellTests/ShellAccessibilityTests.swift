@@ -21,7 +21,7 @@ import Testing
         let shell = try Support.shell(.light)
         shell.showWork()
         let band = [ShellIDs.sidebar, ShellIDs.back, ShellIDs.forward, ShellIDs.search]
-        let rail = [ShellIDs.company] + Destination.allCases.map(ShellIDs.destination) + [ShellIDs.configure, ShellIDs.account]
+        let rail = [ShellIDs.company] + Destination.allCases.map(ShellIDs.destination) + [ShellIDs.account]
         #expect(Self.found(shell, rail + band) == [ShellIDs.destination(.terminals), ShellIDs.account] + band)
         shell.flow.show(AccountPaneTests.someone)
         shell.show(.home)

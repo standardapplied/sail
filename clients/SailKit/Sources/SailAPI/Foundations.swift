@@ -1,0 +1,183 @@
+import Foundation
+
+extension Route {
+    package static let routines = ["v1", "routines"]
+    package static let skills = ["v1", "skills"]
+    package static let integrations = ["v1", "integrations"]
+    package static let runners = ["v1", "runners"]
+}
+
+/// The company's routines in the channels the caller sees (`GET /v1/routines`, WIRE.md 4p).
+public struct Routines: Codable, Equatable, Sendable {
+    public let routines: [Routine]
+
+    public init(routines: [Routine]) {
+        self.routines = routines
+    }
+}
+
+/// A routine as Configure lists it: its name, its channel, what wakes it and whether it is on.
+public struct Routine: Codable, Equatable, Sendable, Identifiable {
+    /// What wakes a routine.
+    public enum Trigger: String, Sendable {
+        case schedule, webhook, manual
+    }
+
+    public let id: String
+    public let name: String
+    public let channelID: String
+    public let trigger: Open<Trigger>
+    /// Its schedule, a cron expression, and the zone it is read in, where a schedule wakes it.
+    public let schedule: String?
+    public let timezone: String?
+    public let enabled: Bool
+
+    public init(id: String, name: String, channelID: String, trigger: Open<Trigger>, schedule: String? = nil, timezone: String? = nil, enabled: Bool) {
+        self.id = id
+        self.name = name
+        self.channelID = channelID
+        self.trigger = trigger
+        self.schedule = schedule
+        self.timezone = timezone
+        self.enabled = enabled
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, timezone, enabled
+        case channelID = "channel_id"
+        case trigger = "trigger_kind"
+        case schedule = "schedule_cron"
+    }
+}
+
+/// The company's skills (`GET /v1/skills`, WIRE.md 4p).
+public struct Skills: Codable, Equatable, Sendable {
+    public let skills: [Skill]
+
+    public init(skills: [Skill]) {
+        self.skills = skills
+    }
+}
+
+/// A company skill as Configure lists it: its name, what it is for, and whether every channel takes it.
+public struct Skill: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let slug: String
+    public let name: String
+    public let description: String?
+    public let autoAttach: Bool
+
+    public init(id: String, slug: String, name: String, description: String? = nil, autoAttach: Bool) {
+        self.id = id
+        self.slug = slug
+        self.name = name
+        self.description = description
+        self.autoAttach = autoAttach
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, slug, name, description
+        case autoAttach = "auto_attach"
+    }
+}
+
+/// The company's MCP connectors (`GET /v1/integrations`, WIRE.md 4p): their secrets' values are never sent.
+public struct Integrations: Codable, Equatable, Sendable {
+    public let integrations: [Integration]
+
+    public init(integrations: [Integration]) {
+        self.integrations = integrations
+    }
+}
+
+/// An integration as Configure lists it: its name, how an agent reaches it, and whether it is on.
+public struct Integration: Codable, Equatable, Sendable, Identifiable {
+    /// How an agent reaches it: a command its computer runs, or an address over HTTP.
+    public enum Kind: String, Sendable {
+        case mcpStdio = "mcp_stdio"
+        case mcpHTTP = "mcp_http"
+    }
+
+    public let id: String
+    public let slug: String
+    public let name: String
+    public let kind: Open<Kind>
+    public let enabled: Bool
+
+    public init(id: String, slug: String, name: String, kind: Open<Kind>, enabled: Bool) {
+        self.id = id
+        self.slug = slug
+        self.name = name
+        self.kind = kind
+        self.enabled = enabled
+    }
+}
+
+/// The computers the caller's work runs on (`GET /v1/runners`, WIRE.md 4o): every Cloud runner of the company and the caller's own
+/// Macs, never another person's.
+public struct Runners: Codable, Equatable, Sendable {
+    public let runners: [CompanyRunner]
+
+    public init(runners: [CompanyRunner]) {
+        self.runners = runners
+    }
+}
+
+/// A runner (WIRE.md 4o) as Configure lists it: its name, Cloud or a person's Mac, whether it is reached, and how many of the computers it may
+/// hold it holds.
+public struct CompanyRunner: Codable, Equatable, Sendable, Identifiable {
+    public enum Kind: String, Sendable {
+        case cloud = "cloud_incus"
+        case mac = "personal_mac"
+    }
+
+    public enum Status: String, Sendable {
+        case online, offline
+    }
+
+    public let id: String
+    public let name: String
+    public let kind: Open<Kind>
+    public let status: Open<Status>
+    public let activeComputers: Int
+    public let maxComputers: Int
+
+    public init(id: String, name: String, kind: Open<Kind>, status: Open<Status>, activeComputers: Int, maxComputers: Int) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.status = status
+        self.activeComputers = activeComputers
+        self.maxComputers = maxComputers
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, kind, status
+        case activeComputers = "active_computers"
+        case maxComputers = "max_computers"
+    }
+}
+
+extension Endpoint where Response == Routines {
+    public static var routines: Self {
+        Self(.get, Route.routines)
+    }
+}
+
+extension Endpoint where Response == Skills {
+    public static var skills: Self {
+        Self(.get, Route.skills)
+    }
+}
+
+extension Endpoint where Response == Integrations {
+    public static var integrations: Self {
+        Self(.get, Route.integrations)
+    }
+}
+
+extension Endpoint where Response == Runners {
+    public static var runners: Self {
+        Self(.get, Route.runners)
+    }
+}

@@ -19,23 +19,15 @@ extension ShellApp {
         showTheCompany()
     }
 
-    /// The company where it is said: the rail's tile, its logo where the server names one, Home's title and the search line, and Name this company offered to an admin
-    /// of a company the server names none of; who is signed in, the Inbox's count and whether a channel is chosen.
+    /// The company where it is said: the rail's tile, its logo where the server names one, Home's title, the search line and
+    /// Configure's Company; whether the person is an admin, who names it; who is signed in and the Inbox's count.
     func showTheCompany() {
-        let admin = (flow.standing.flatMap { try? $0.whoami.get() })?.capabilities.contains(.known(.admin)) == true
-        let company = companies.company
-        model.company = company
-        logo.show(companies.store?.me?.server)
-        model.namesCompany = admin && !company.named
+        model.admin = (flow.standing.flatMap { try? $0.whoami.get() })?.capabilities.contains(.known(.admin)) == true
+        model.company = companies.company
+        logo.show(companies.server)
+        model.logoSet = companies.server?.logo != nil
         model.signedIn = flow.standing != nil && !welcoming
         model.inboxCount = channels.store?.me?.inboxOpen ?? 0
-        model.channelChosen = channels.chosen != nil
-    }
-
-    /// Configure ▸ Environment: the chosen channel's Environment shown.
-    @objc func showEnvironment(_: Any?) {
-        guard let chosen = channels.chosen else { return }
-        show(.channel(chosen, part: .environment, thread: nil))
     }
 
     /// Sign In where a lapsed sign-in offers it (a thread's terminal, the channels): the passkey ceremony at once, as Account's
@@ -193,10 +185,6 @@ extension ShellApp: ShellActions {
         showWork()
     }
 
-    package func configureEnvironment() {
-        showEnvironment(nil)
-    }
-
     package func account(_ item: UserMenuContent.Item) {
         chose(item)
     }
@@ -206,7 +194,8 @@ extension ShellApp: ShellActions {
     }
 
     package func nameCompany() {
-        companies.ask()
+        channels.configurePages.company.beginRename()
+        show(.configure(.company))
     }
 
     package func back() {

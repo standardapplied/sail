@@ -25,6 +25,14 @@ extension Driver {
             let found = await waitUntil(step.seconds ?? 5) { self.element(id) != nil }
             return (found, "the window \(found ? "holds" : "holds no") \(id); it shows \(placeSaid)")
         }
+        if let said = step.axSays, said.count == 2 {
+            let says = { () -> String? in
+                guard let element = self.element(said[0]) else { return nil }
+                return element.accessibilityLabel?() ?? nil
+            }
+            let found = await waitUntil(step.seconds ?? 5) { says() == said[1] }
+            return (found, "\(said[0]) says \(says().map { $0.debugDescription } ?? "nothing, not in the window"); \(said[1].debugDescription) wanted")
+        }
         if let parts = step.threadDrawers {
             let open = { self.shell.channels.pane.drawers.map { "\($0)" } }
             let says = await waitUntil(step.seconds ?? 5) { open() == parts }

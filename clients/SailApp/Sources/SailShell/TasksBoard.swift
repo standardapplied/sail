@@ -20,12 +20,7 @@ package struct TasksBoard: View {
 
     package var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(BoardWords.tasks)
-                .font(.interface(.labelStrong))
-                .foregroundStyle(Color(look.text))
-                .accessibilityAddTraits(.isHeader)
-                .padding(.horizontal, BoardMeasure.inset)
-                .frame(maxWidth: .infinity, minHeight: Look.Size.bar, maxHeight: Look.Size.bar, alignment: .leading)
+            PageHead(BoardWords.tasks)
             Hairline(.across)
             switch model.shows {
             case let .reading(heads):

@@ -17,7 +17,7 @@ import SailTerminalView
 /// arithmetic in a centred column (``column(width:)``), scrolling, mirrored right to left.
 @MainActor
 public final class AccountPane: NSView {
-    static let groupGap = Look.Space.xxl, headGap = Look.Space.s, disc = 52.0, row = Look.Size.rowTwoLine, widest = 720.0
+    static let groupGap = Look.Space.xxl, headGap = Look.Space.s, disc = 52.0, row = Look.Size.rowTwoLine, widest = PageMeasure.widest
     static let refusalPadding = Look.Space.s, bannerFoot = Look.Space.m
     /// The page's room round the column, and between a head's words and its button.
     static let padding = (top: Look.Space.xxl, sides: Look.Space.x3l, bottom: Look.Space.xxl, head: Look.Space.l)

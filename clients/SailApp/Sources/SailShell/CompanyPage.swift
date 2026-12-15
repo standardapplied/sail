@@ -1,0 +1,235 @@
+import Foundation
+import Observation
+import SailAPI
+import SailControls
+import SailLook
+import SwiftUI
+
+/// Configure ▸ Company (DESIGN-SYSTEM.md section 4): the company's name and its logo, an admin's to change. The name is renamed in
+/// place and sent (`PATCH /v1/server`), the name sent shown, dimmed, while it is on its way; the logo is a file the person picks,
+/// made the square PNG the server takes before anything is sent (``LogoImage``), then set (`PUT /v1/server/logo`), or removed
+/// (`DELETE /v1/server/logo`). Every write goes through the company's one path (``CompanyServer``), whose answer the rail's tile,
+/// Home's title and this page then say; a refusal, the server's or the app's, is said under its row. The people of the company are
+/// not listed: no read of them exists (BACKEND-GAPS.md I10).
+@Observable
+@MainActor
+package final class CompanyPageModel {
+    /// A write of the logo under way.
+    package enum LogoWrite: Equatable, Sendable {
+        case setting, removing
+    }
+
+    /// The name is being typed over where it stands.
+    package private(set) var renaming = false
+    /// The name sent, until the server answers it.
+    package private(set) var naming: String?
+    /// Why the last naming was refused.
+    package private(set) var nameRefused: String?
+    /// The write of the logo under way.
+    package private(set) var logoWrite: LogoWrite?
+    /// Why the last logo picked or sent was refused.
+    package private(set) var logoRefused: String?
+    /// The file picker is up for the logo.
+    package var choosingFile = false
+
+    /// The last naming and the last write of the logo, what a test awaits.
+    @ObservationIgnored package private(set) var nameSent: Task<Void, Never>?
+    @ObservationIgnored package private(set) var logoSent: Task<Void, Never>?
+    @ObservationIgnored private let server: CompanyServer
+
+    package init(server: CompanyServer) {
+        self.server = server
+    }
+
+    /// Rename, or Name this company: the name typed over where it stands, while no write of the company is on its way (one at a time,
+    /// so no answer older than another stands over it).
+    package func beginRename() {
+        guard naming == nil, logoWrite == nil else { return }
+        nameRefused = nil
+        renaming = true
+    }
+
+    /// The name typed kept (Return, or the keys going elsewhere) and sent, trimmed; Escape (nil), nothing typed, the name it has, or
+    /// a field that ends once its renaming no longer stands (another person signed in meanwhile) sends nothing.
+    package func rename(_ typed: String?) {
+        guard renaming else { return }
+        renaming = false
+        let name = typed?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let company = server.company
+        guard !name.isEmpty, !(company.named && name == company.name) else { return }
+        naming = name
+        nameRefused = nil
+        nameSent = Task { [weak self, server] in
+            let refusal = await Self.refusal { () throws(SailError) in try await server.write(try Endpoint.nameServer(name)) }
+            guard let self, !Task.isCancelled else { return }
+            naming = nil
+            nameRefused = refusal
+        }
+    }
+
+    /// Choose image: the file picker up.
+    package func chooseLogo() {
+        guard logoWrite == nil, naming == nil else { return }
+        logoRefused = nil
+        choosingFile = true
+    }
+
+    /// The file the picker gave, read and set as the logo; a file it gave that cannot be read is said, and the picker cancelled
+    /// says nothing.
+    package func chose(_ picked: Result<URL, any Error>) {
+        guard case let .success(url) = picked else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else { return logoRefused = LogoImage.Refusal.notAnImage.said }
+        setLogo(data)
+    }
+
+    /// `data` made the logo the server takes and sent, or why it cannot be one said and nothing sent.
+    package func setLogo(_ data: Data) {
+        guard logoWrite == nil, naming == nil else { return }
+        switch LogoImage.squarePNG(data) {
+        case let .failure(refusal): logoRefused = refusal.said
+        case let .success(png): write(.setServerLogo(png), as: .setting)
+        }
+    }
+
+    /// Remove: the logo cleared, the rail's tile its monogram again.
+    package func removeLogo() {
+        guard logoWrite == nil, naming == nil else { return }
+        write(.removeServerLogo, as: .removing)
+    }
+
+    /// Another person signed in, or none: nothing under way or said of the last one's.
+    func forget() {
+        nameSent?.cancel()
+        logoSent?.cancel()
+        (nameSent, logoSent) = (nil, nil)
+        renaming = false
+        naming = nil
+        nameRefused = nil
+        logoWrite = nil
+        logoRefused = nil
+        choosingFile = false
+    }
+
+    private func write(_ endpoint: Endpoint<Me.Server>, as kind: LogoWrite) {
+        logoWrite = kind
+        logoRefused = nil
+        logoSent = Task { [weak self, server] in
+            let refusal = await Self.refusal { () throws(SailError) in try await server.write(endpoint) }
+            guard let self, !Task.isCancelled else { return }
+            logoWrite = nil
+            logoRefused = refusal
+        }
+    }
+
+    /// What `write` was refused for, in the server's words; nil where it was taken.
+    private static func refusal(_ write: () async throws(SailError) -> Void) async -> String? {
+        do throws(SailError) {
+            try await write()
+            return nil
+        } catch {
+            return error.description
+        }
+    }
+}
+
+/// Configure ▸ Company's page: the Name and Logo sections, each a row with what an admin may do at its end, and its refusal under
+/// it; everyone else reads them.
+struct CompanyPageView: View {
+    let shell: ShellModel
+    @Bindable var model: CompanyPageModel
+
+    var body: some View {
+        PageFrame(ConfigureWords.company) {
+            PageSection(CompanyWords.name, note: shell.admin ? nil : CompanyWords.adminsChange) {
+                CompanyNameRow(shell: shell, model: model)
+            }
+            PageSection(CompanyWords.logo, note: shell.admin ? CompanyWords.logoNote : nil) {
+                CompanyLogoRow(shell: shell, model: model)
+            }
+        }
+        .fileImporter(isPresented: $model.choosingFile, allowedContentTypes: [.image]) { model.chose($0) }
+    }
+}
+
+/// The company's name, or the field it is typed in; the name sent, dimmed, while it is on its way; Rename, or Name this company, at
+/// its end for an admin.
+private struct CompanyNameRow: View {
+    let shell: ShellModel
+    let model: CompanyPageModel
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let company = shell.company
+        PageRowFrame(failed: model.nameRefused) {
+            if model.renaming {
+                RenameField(company.named ? company.name : "") { model.rename($0) }
+                    .accessibilityIdentifier(ShellIDs.companyNameField)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(model.naming ?? company.name)
+                        .font(.interface(.label))
+                        .foregroundStyle(Color(look.text))
+                        .opacity(model.naming == nil ? 1 : Look.dim)
+                    Text(company.named ? CompanyWords.named : CompanyWords.unnamed)
+                        .font(.interface(.small))
+                        .foregroundStyle(Color(look.textSecondary))
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(model.naming ?? company.name)
+                .accessibilityValue(company.named ? CompanyWords.named : CompanyWords.unnamed)
+                .accessibilityIdentifier(ShellIDs.companyName)
+            }
+        } trailing: {
+            if shell.admin, !model.renaming {
+                Button(model.naming != nil ? CompanyWords.naming : company.named ? CompanyWords.rename : CompanyWords.nameCompany) { model.beginRename() }
+                    .buttonStyle(SailButtonStyle(.secondary))
+                    .disabled(model.naming != nil || model.logoWrite != nil)
+                    .accessibilityIdentifier(ShellIDs.companyRename)
+            }
+        }
+    }
+}
+
+/// The company's face as the rail's tile shows it, what it is, and, for an admin, Choose image and, while a logo is set, Remove.
+private struct CompanyLogoRow: View {
+    let shell: ShellModel
+    let model: CompanyPageModel
+    @Environment(\.look) private var look
+
+    var body: some View {
+        PageRowFrame(failed: model.logoRefused) {
+            HStack(spacing: Look.Space.m) {
+                CompanyFace(company: shell.company, logo: shell.logo)
+                Text(shell.logoSet ? CompanyWords.logoSet : CompanyWords.monogram)
+                    .font(.interface(.label))
+                    .foregroundStyle(Color(look.text))
+            }
+        } trailing: {
+            if shell.admin {
+                HStack(spacing: Look.Space.s) {
+                    if shell.logoSet {
+                        Button(model.logoWrite == .removing ? CompanyWords.removing : CompanyWords.remove) { model.removeLogo() }
+                            .buttonStyle(SailButtonStyle(.destructiveQuiet))
+                            .accessibilityIdentifier(ShellIDs.companyRemoveLogo)
+                    }
+                    Button(model.logoWrite == .setting ? CompanyWords.uploading : CompanyWords.chooseImage) { model.chooseLogo() }
+                        .buttonStyle(SailButtonStyle(.secondary))
+                        .accessibilityIdentifier(ShellIDs.companyChooseLogo)
+                }
+                .disabled(model.logoWrite != nil || model.naming != nil)
+            }
+        }
+    }
+}
+
+/// What the company and its page say, each once.
+package enum CompanyWords {
+    package static let nameCompany = "Name this company", rename = "Rename", naming = "Naming", name = "Name", logo = "Logo"
+    package static let named = "On the rail and in Home, for everyone signed in here", unnamed = "Not named yet: everyone here reads Sail"
+    package static let adminsChange = "An admin of this company names it and sets its logo."
+    package static let logoNote = "Any image: Sail sends it as a square PNG of at most \(ServerLogo.mostBytes / 1024) KB."
+    package static let monogram = "The monogram of its name", logoSet = "Its logo"
+    package static let chooseImage = "Choose image", uploading = "Uploading", remove = "Remove", removing = "Removing"
+}

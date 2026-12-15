@@ -26,7 +26,7 @@ import Testing
         model.company = Company.named("Harbor Works")
         #expect(model.offered == [.terminals] && model.railCompany == nil)
         model.signedIn = true
-        #expect(model.offered == [.home, .inbox, .tasks, .terminals] && model.railCompany == Company.named("Harbor Works"))
+        #expect(model.offered == [.home, .inbox, .tasks, .terminals, .configure] && model.railCompany == Company.named("Harbor Works"))
     }
 
     /// Each destination lays its side panel but Tasks, whose board takes the whole card; the Account and the welcome none, the rail
@@ -113,13 +113,13 @@ import Testing
         #expect(ListKeys.next(after: nil, by: 1, in: ids) == "a" && ListKeys.next(after: "gone", by: -1, in: ids) == "c" && ListKeys.next(after: nil, by: 1, in: []) == nil)
     }
 
-    /// Every value a part of the SwiftUI shell reads: the rail's, the band's, the card's and both side panels'.
+    /// Every value a part of the SwiftUI shell reads: the rail's, the band's, the card's and the side panels'.
     static func readEverything(_ shell: ShellApp) {
         let model = shell.model, channels = shell.channels.channelsPanel, terminals = shell.channels.terminalsPanel
         _ = (model.look, model.destination, model.section, model.welcoming, model.signedIn, model.company, model.namesCompany, model.inboxCount)
-        _ = (model.account, model.theme, model.channelChosen, model.canGoBack, model.canGoForward, model.sidePanelHidden, model.sidePanelWidth)
+        _ = (model.account, model.theme, model.admin, model.logo, model.canGoBack, model.canGoForward, model.sidePanelHidden, model.sidePanelWidth)
         _ = (model.sheetUp, channels.rows, channels.chosen, channels.newThreadOff, channels.createsChannels, terminals.mac, terminals.rows, terminals.chosen)
-        _ = shell.companies.asking
+        _ = (channels.keysAsked, terminals.keysAsked, shell.channels.configure.chosen, shell.channels.configure.keysAsked, shell.channels.configurePages.channels)
     }
 
     /// The performance rule: an agent's streaming words, written to the channels' stream, reach the shell by the store and the

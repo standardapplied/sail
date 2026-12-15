@@ -78,6 +78,8 @@ package final class ChannelsPanelModel {
     package private(set) var chosen: String?
     /// The row of the thread open in the chosen channel, or of the new thread written in it.
     package private(set) var open: String?
+    /// How many times the list was given the keys (``takeKeys()``): each time its list takes them.
+    package private(set) var keysAsked = 0
     /// Why New thread does nothing now; nil while it writes one.
     package private(set) var newThreadOff: String? = PanelWords.chooseAChannel
     /// Whether New channel asks for one: while the store asks the server.
@@ -108,6 +110,11 @@ package final class ChannelsPanelModel {
     package init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
         kept = defaults?.dictionary(forKey: Self.openKey) as? [String: Bool] ?? [:]
+    }
+
+    /// Home entered by the person: its list takes the keys.
+    package func takeKeys() {
+        keysAsked += 1
     }
 
     /// Its rows as `entries` say them: channel `chosen` the one chosen, and `open` the row of its thread open; under each channel

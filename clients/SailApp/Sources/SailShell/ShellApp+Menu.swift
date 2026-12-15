@@ -54,6 +54,7 @@ extension ShellApp {
             item(ShellWords.showSidebarItem, #selector(ShellApp.toggleSidebar(_:)), Self.sidebarShortcut.key, Self.sidebarShortcut.modifiers, target: self), .separator(),
             item("Show \(InboxWords.inbox)", #selector(ShellApp.showInbox(_:)), "I", [.command, .shift], target: self),
             item("Show \(TerminalsWords.terminals)", #selector(ShellApp.showTerminals(_:)), "T", [.command, .shift], target: self),
+            item("Show \(ConfigureWords.configure)", #selector(ShellApp.showConfigure(_:)), "", target: self),
         ] + ChannelPart.allCases.enumerated().map { index, part in
             let shows = item("Show \(part.said)", #selector(ShellApp.showChannelPart(_:)), "\(index + 1)", [.command, .option], target: self)
             shows.tag = index
@@ -184,6 +185,11 @@ extension ShellApp {
         item.flatMap { ThreadPart.allCases.indices.contains($0.tag) ? ThreadPart.allCases[$0.tag] : nil }
     }
 
+    /// View ▸ Show Configure: Configure shown on the page chosen last, as the rail's Configure does, the jump field shut first.
+    @objc func showConfigure(_: Any?) {
+        show(Destination.configure)
+    }
+
     /// ⇧⌘I, View ▸ Show Inbox: the person's inbox shown, as its row in the side panel does, the jump field shut first.
     @objc func showInbox(_: Any?) {
         if !channels.inboxChosen { jumpField.shut() }
@@ -228,7 +234,7 @@ extension ShellApp: NSMenuItemValidation {
     /// on with no sheet, Show Terminals ticked while Terminals shows; Close Terminal and View ▸ Show Latency while Terminals shows a
     /// terminal; Window's terminals and Show Previous and Next Terminal while there are terminals to go to. Sail ▸ Check for Updates is off, with its reason, for a build that is no release or
     /// while no one is signed in; Sail ▸ Change Server and Sign Out are off where there is no session to forget or a person's
-    /// action is under way; Configure ▸ Environment while a channel is chosen.
+    /// action is under way; View ▸ Show Configure as Show Inbox is, ticked while Configure shows.
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let free = window.attachedSheet == nil, signedIn = !welcoming && flow.standing != nil
         let inTerminals = section == .work && channels.terminalsChosen && shown(window)
@@ -272,9 +278,9 @@ extension ShellApp: NSMenuItemValidation {
             return inTerminals && terminals.chosen != nil && free
         case #selector(showPreviousTerminal(_:)), #selector(showNextTerminal(_:)):
             return free && terminals.model.terminals.count > 1
-        case #selector(showEnvironment(_:)):
-            item.toolTip = channels.chosen == nil ? "Choose a channel first." : nil
-            return signedIn && channels.chosen != nil && free
+        case #selector(showConfigure(_:)):
+            item.state = section == .work && channels.configureChosen ? .on : .off
+            return signedIn && shown(window) && channels.store?.me != nil && free
         case #selector(toggleSidebar(_:)):
             let command = sidebarCommand
             item.title = command.hides ? ShellWords.hideSidebarItem : ShellWords.showSidebarItem

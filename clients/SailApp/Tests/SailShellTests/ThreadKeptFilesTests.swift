@@ -278,6 +278,20 @@ import Testing
         #expect(await Support.until { bench.window.attachedSheet == nil } && bench.view.pane.files === files && pane.unsaved && bench.store.openThread == nil)
     }
 
+    /// Leaving Configure for another thread under the open thread's unsaved file asks over that thread, and Cancel shows Configure
+    /// again on its page, the file kept.
+    @Test func leavingConfigureUnderAnUnsavedFileAsksAndCancelPutsItBack() async throws {
+        let (bench, _, _, files, pane) = try await Files.unsaved()
+        bench.view.showConfigure(.skills)
+        try #require(bench.view.configureChosen && bench.view.place == .configure(.skills))
+        bench.view.channelsPanel.choose(ThreadPaneTests.turn)
+        _ = try #require(bench.window.attachedSheet, "leaving asked nothing")
+        #expect(!bench.view.configureChosen && !bench.view.pane.isHidden, "the question was asked over Configure, not its thread")
+        try Files.answer("Cancel", in: bench)
+        #expect(await Support.until { bench.window.attachedSheet == nil })
+        #expect(bench.view.configureChosen && bench.view.place == .configure(.skills) && !bench.view.configurePane.isHidden && bench.view.pane.files === files && pane.unsaved)
+    }
+
     /// Sign Out asks about the open thread's unsaved file as well, as quitting does: Cancel keeps it and signs nothing out.
     @Test func signingOutAsksAboutTheThreadsUnsavedFile() async throws {
         let (shell, _, _) = try ChannelsViewTests.shell()

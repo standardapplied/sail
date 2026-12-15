@@ -145,7 +145,7 @@ import Testing
         let place = try Bench()
         let view = ChannelsView(
             shell: ShellModel(defaults: Support.defaults()), look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: place.view,
-            defaults: Support.defaults()
+            defaults: Support.defaults(), company: CompanyServer()
         )
         place.window.contentView = view
         try await place.listed()
@@ -168,7 +168,7 @@ import Testing
     static func panel(over bench: Bench) throws -> ChannelsView {
         let view = ChannelsView(
             shell: ShellModel(defaults: Support.defaults()), look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: bench.view,
-            defaults: Support.defaults()
+            defaults: Support.defaults(), company: CompanyServer()
         )
         bench.window.contentView = view
         return view

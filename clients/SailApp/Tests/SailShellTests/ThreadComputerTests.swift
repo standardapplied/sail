@@ -1214,7 +1214,7 @@ import Testing
     @Test func bothDrawersStandBesideFilesNearerTheConversation() async throws {
         let suite = "ThreadComputerTests.\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let made = ChannelsView(shell: ShellModel(defaults: Support.defaults()), look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: try ChannelsViewTests.terminals(.light), defaults: defaults)
+        let made = ChannelsView(shell: ShellModel(defaults: Support.defaults()), look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: try ChannelsViewTests.terminals(.light), defaults: defaults, company: CompanyServer())
         let (bench, _, _) = try await Self.opened(width: 1168, view: made)
         let pane = bench.view.pane
         try Self.press(bench, .terminal)

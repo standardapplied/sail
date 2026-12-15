@@ -46,16 +46,16 @@ package final class ShellModel {
     package var company = Company.unnamed
     /// The company's logo, once read: the rail's tile shows its monogram while there is none.
     package var logo: NSImage?
-    /// Whether the person may name the company: an admin's, while the server names none.
-    package var namesCompany = false
+    /// Whether the server names a logo, read or not: Configure's Company offers to remove it.
+    package var logoSet = false
+    /// Whether the person signed in is an admin, who names the company and sets its logo.
+    package var admin = false
     /// The Inbox's open count.
     package var inboxCount = 0
     /// Who is signed in, as the account's menu says them.
     package var account = UserMenuContent.signedOut
     /// The Appearance chosen.
     package var theme = Appearance.auto
-    /// Whether a channel is chosen: Configure's Environment is its.
-    package var channelChosen = false
     /// A sheet asks over the window: ⌘\ does nothing meanwhile.
     package var sheetUp = false
     /// Whether Back and Forward lead somewhere the window can still show.
@@ -88,6 +88,11 @@ package final class ShellModel {
     /// The company the rail's tile says: none while no one is signed in.
     package var railCompany: Company? {
         signedIn ? company : nil
+    }
+
+    /// Whether Name this company is offered: to an admin, while the server names none.
+    package var namesCompany: Bool {
+        admin && !company.named
     }
 
     /// The welcome shows in the card: signed out, while Terminals is not chosen.

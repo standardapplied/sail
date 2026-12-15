@@ -38,12 +38,28 @@ struct SidePanelFrame<Title: View, Action: View, Rows: View>: View {
     }
 }
 
+/// A side panel's title: the destination's name in the panel title's style.
+struct PanelTitle: View {
+    let words: String
+    @Environment(\.look) private var look
+
+    init(_ words: String) {
+        self.words = words
+    }
+
+    var body: some View {
+        Text(words)
+            .font(.interface(.panelTitle))
+            .foregroundStyle(Color(look.text))
+            .lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
 /// A group head in a side panel: its words in the eyebrow style, and an action at its end.
 struct PanelHead<Action: View>: View {
     let words: String
     let action: Action
-    @Environment(\.look) private var look
-    @Environment(\.mono) private var mono
 
     init(_ words: String, @ViewBuilder action: () -> Action) {
         self.words = words
@@ -52,14 +68,7 @@ struct PanelHead<Action: View>: View {
 
     var body: some View {
         HStack(spacing: Look.Space.s) {
-            Text(words)
-                .font(mono.eyebrow)
-                .kerning(mono.eyebrowKern)
-                .textCase(.uppercase)
-                .foregroundStyle(Color(look.textTertiary))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .accessibilityAddTraits(.isHeader)
+            Eyebrow(words)
             Spacer(minLength: 0)
             action
         }
@@ -142,7 +151,7 @@ private struct ChannelRows: View {
                 }
             }
         }
-        .listKeys(panel.walked, chosen: panel.keyed) { panel.choose($0) }
+        .listKeys(panel.walked, chosen: panel.keyed, asked: panel.keysAsked) { panel.choose($0) }
         .foldKeys { panel.fold($0) }
     }
 }
@@ -323,14 +332,10 @@ private struct NoteLink: View {
 /// they load, there are none, or why they could not be read.
 struct TerminalsPanel: View {
     let panel: TerminalsPanelModel
-    @Environment(\.look) private var look
 
     var body: some View {
         SidePanelFrame {
-            Text(TerminalsWords.terminals)
-                .font(.interface(.panelTitle))
-                .foregroundStyle(Color(look.text))
-                .accessibilityAddTraits(.isHeader)
+            PanelTitle(TerminalsWords.terminals)
         } action: {
             IconButton(.plus, label: TerminalsWords.newTerminal) { panel.onNewTerminal() }
                 .accessibilityIdentifier(ShellIDs.newTerminal)
@@ -342,7 +347,7 @@ struct TerminalsPanel: View {
                         .accessibilityIdentifier(ShellIDs.terminal(row.session))
                 }
             }
-            .listKeys(panel.rows.map(\.session), chosen: panel.chosen) { panel.onChoose($0, true) }
+            .listKeys(panel.rows.map(\.session), chosen: panel.chosen, asked: panel.keysAsked) { panel.onChoose($0, true) }
             .onKeyPress(renameKey) {
                 guard let chosen = panel.chosen else { return .ignored }
                 panel.beginRename(chosen)

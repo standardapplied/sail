@@ -72,6 +72,9 @@ struct Step: Decodable {
     var axPress: String?
     /// The window holds the element whose accessibility identifier is this ("tasks.card.<thread>"), within `seconds` (5 by default).
     var axFinds: String?
+    /// The element whose accessibility identifier is `[0]` says `[1]` to VoiceOver (its label), within `seconds`
+    /// (5 by default): Configure ▸ Company's name ("configure.company.name").
+    var axSays: [String]?
     /// The custom action named `[1]` of the control whose accessibility identifier is `[0]` performed as VoiceOver performs it
     /// ("Rename" on "panel.cloud.<thread>/<session>"), once the window holds it within `seconds` (5 by default).
     var axAction: [String]?
@@ -87,7 +90,7 @@ struct Step: Decodable {
     var jumpHas: [String]?
     /// The jump field's row of this title clicked with real mouse events.
     var jumpChoose: String?
-    /// The destination the rail chooses, within `seconds` (5 by default): "home", "inbox", "tasks", "terminals", or "none".
+    /// The destination the rail chooses, within `seconds` (5 by default): "home", "inbox", "tasks", "terminals", "configure", or "none".
     var railChosen: String?
     /// The window taken off screen or brought back as a person does it: "close" (its close button's action, which hides it),
     /// "reopen" (the Dock icon's), "key" (brought forward as a sheet's tell or the Window menu brings it), "hide" (⌘H's, the app

@@ -13,6 +13,8 @@ package enum WindowPlace: Hashable, Sendable {
     case tasks
     /// Terminals and its terminal chosen, by its session; none while this Mac has none.
     case terminals(String?)
+    /// Configure and its page chosen.
+    case configure(ConfigurePage)
     case account
 
     /// A channel's place as the switch and the threads hold it: the board and the Environment keep

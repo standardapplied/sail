@@ -87,39 +87,67 @@ import Testing
         #expect(Appearance.stored(in: shell.defaults) == .auto && shell.model.theme == .auto && set.count == 2 && set.last.map { $0 == nil } == true)
     }
 
-    /// Configure's Environment is the chosen channel's: off while no channel is chosen, and on once the person's channel is.
-    @Test func configureSaysTheEnvironment() async throws {
-        let (shell, _, _) = try ChannelsViewTests.shell()
-        #expect(!shell.model.channelChosen && !shell.validateMenuItem(SystemMenu.item("", action: #selector(ShellApp.showEnvironment(_:)), target: shell)))
-        let read = try await Self.read(as: AccountPaneTests.someone, server: nil)
-        read.showWork()
-        #expect(read.model.channelChosen)
+    /// A server body as `PATCH /v1/server` and `PUT` and `DELETE /v1/server/logo` answer it (WIRE.md 4n; no recorded example of the
+    /// logo's writes exists, so these are typed by hand).
+    static func server(name: String? = nil, logo etag: String? = nil) -> HTTPResponse {
+        var body: [String: Any] = ["id": "00000000000000000000000000000001", "schema_version": 1]
+        if let name { body["name"] = name }
+        if let etag { body["logo"] = ["url": "/v1/server/logo", "etag": etag] }
+        return HTTPResponse(status: 200, body: (try? JSONSerialization.data(withJSONObject: body)) ?? Data())
     }
 
-    /// Name this company sends the name typed, trimmed, and the server's answer names the company at once, though the read of the
-    /// person is older, and stays its name as the store rewrites the rest of the person (a count told by the stream); a refusal is
-    /// said in the server's words, the question kept.
-    @Test func namingTheCompanySendsItAndSaysARefusal() async throws {
+    /// The server's refusal, as its envelope says it.
+    static func refused(_ status: Int, _ code: String, _ message: String) -> HTTPResponse {
+        HTTPResponse(status: status, body: Data(#"{"error":{"code":"\#(code)","message":"\#(message)"}}"#.utf8))
+    }
+
+    /// A shell read as Uday, an admin, of a company the server names none of, its company's writes sent to a desk of their own.
+    static func writing() async throws -> (shell: ShellApp, desk: StreamDesk, writes: StreamDesk) {
         let (shell, desk) = try await Self.reading(as: Self.admin, server: nil)
-        let naming = shell.companies
-        var sent: [HTTPRequest] = []
-        var answer: Result<Me.Server, SailError> = .failure(.refused(Refusal(code: .known(.badRequest), message: "A name is 1 to 64 characters.", action: nil)))
-        naming.send = { endpoint throws(SailError) in
-            sent.append(endpoint.request)
-            return try answer.get()
-        }
+        let writes = StreamDesk()
+        shell.companies.reach = { SailClient(transport: writes, token: "test") }
+        return (shell, desk, writes)
+    }
+
+    /// Name this company, in Home's title, opens Configure on the company, its name's field taking the keys.
+    @Test func nameThisCompanyOpensConfiguresCompany() async throws {
+        let shell = try await Self.read(as: Self.admin, server: nil)
+        shell.showWork()
+        try #require(shell.model.namesCompany)
         shell.nameCompany()
-        #expect(naming.asking && !naming.confirms)
-        naming.typed = "  Harbor Works "
-        #expect(naming.confirms)
-        naming.confirm()
-        await naming.sending?.value
-        #expect(sent.map(\.body) == [Data(#"{"name":"Harbor Works"}"#.utf8)] && sent.first?.method == .patch && sent.first?.path == "/v1/server")
-        #expect(naming.asking && naming.refusal == "A name is 1 to 64 characters." && naming.confirms && shell.model.railCompany == .unnamed)
-        answer = .success(Me.Server(id: "00000000000000000000000000000001", name: "Harbor Works"))
-        naming.confirm()
-        await naming.sending?.value
-        #expect(!naming.asking && shell.model.railCompany == Company.named("Harbor Works") && !shell.model.namesCompany)
+        #expect(shell.model.chosen == .configure && shell.currentPlace == .configure(.company) && shell.channels.configurePages.company.renaming)
+    }
+
+    /// The name typed is sent trimmed, and the server's answer names the company at once, though the read of the person is older, and
+    /// stays its name as the store rewrites the rest of the person (a count told by the stream); a refusal is said in the server's
+    /// words under the name, which stays; Escape and the name it has send nothing.
+    @Test func renamingTheCompanySendsItAndSaysARefusal() async throws {
+        let (shell, desk, writes) = try await Self.writing()
+        let page = shell.channels.configurePages.company
+        page.beginRename()
+        page.rename(nil)
+        page.beginRename()
+        page.rename("   ")
+        #expect(!page.renaming && page.nameSent == nil, "Escape or nothing typed sent a name")
+        page.beginRename()
+        page.rename("  Harbor Works ")
+        #expect(!page.renaming && page.naming == "Harbor Works")
+        var asked = try #require(await writes.asked.next())
+        #expect(asked.line == "PATCH /v1/server" && asked.request.body == Data(#"{"name":"Harbor Works"}"#.utf8))
+        page.beginRename()
+        #expect(!page.renaming, "a second naming was begun while one is on its way")
+        asked.answer(Self.refused(422, "invalid_request", "A name is 1 to 64 characters."))
+        await page.nameSent?.value
+        #expect(page.naming == nil && page.nameRefused == "A name is 1 to 64 characters." && shell.model.railCompany == .unnamed)
+        page.beginRename()
+        page.rename("Harbor Works")
+        asked = try #require(await writes.asked.next())
+        asked.answer(Self.server(name: "Harbor Works"))
+        await page.nameSent?.value
+        #expect(page.nameRefused == nil && shell.model.railCompany == Company.named("Harbor Works") && !shell.model.namesCompany)
+        page.beginRename()
+        page.rename("Harbor Works")
+        #expect(writes.requests.withLock { $0.count } == 2, "the name it has was sent again")
         let opened = try #require(await desk.opened.next())
         opened.write(Wire.hello(), Wire.live(cursor: 0), try Wire.frame("inbox-removed", id: 1) { $0["object"] = ["id": "00000000-0000-7000-8000-000000000031", "inbox_open": 2] })
         let store = try #require(shell.sessions)
@@ -130,23 +158,93 @@ import Testing
         #expect(shell.model.railCompany == Company.named("Harbor Works") && shell.model.inboxCount == 2, "the stream's event put the name back")
     }
 
-    /// Cancel ends the question and lets go of a naming under way: its late answer names nothing.
-    @Test func cancelLetsGoOfTheNaming() async throws {
-        let (shell, _) = try await Self.reading(as: Self.admin, server: nil)
-        let naming = shell.companies
-        let held = AsyncStream<Void>.makeStream()
-        naming.send = { _ throws(SailError) in
-            for await _ in held.stream {}
-            return Me.Server(id: "00000000000000000000000000000001", name: "Late")
+    /// A name field that ends once its renaming was let go (another person signed in, the field still standing) sends nothing; a
+    /// write of the logo is not begun while a naming is on its way, nor a naming while the logo is written.
+    @Test func aNameFieldLetGoSendsNothingAndWritesGoOneAtATime() async throws {
+        let (shell, _, writes) = try await Self.writing()
+        let page = shell.channels.configurePages.company
+        page.beginRename()
+        page.forget()
+        page.rename("Typed before")
+        #expect(page.naming == nil && page.nameSent == nil && writes.requests.withLock { $0.isEmpty })
+        page.beginRename()
+        page.rename("Harbor Works")
+        page.removeLogo()
+        page.setLogo(try CompanyLogoTests.png(side: 64))
+        #expect(page.logoWrite == nil && page.logoSent == nil)
+        let asked = try #require(await writes.asked.next())
+        asked.answer(Self.server(name: "Harbor Works"))
+        await page.nameSent?.value
+        page.removeLogo()
+        page.beginRename()
+        #expect(page.logoWrite == .removing && !page.renaming)
+    }
+
+    /// A picked image is sent as the square PNG the server takes, and the server's answer has the rail's tile read the logo it
+    /// names; Remove clears it and the tile says the monogram again.
+    @Test func theLogoIsSetAndRemovedAndTheTileFollows() async throws {
+        let (shell, _, writes) = try await Self.writing()
+        let png = try CompanyLogoTests.png(side: 640)
+        var logoReads = 0
+        shell.logo.send = { _ throws(SailError) in
+            logoReads += 1
+            return png
         }
-        shell.nameCompany()
-        naming.typed = "Late"
-        naming.confirm()
-        let sending = try #require(naming.sending)
-        naming.asking = false
-        held.continuation.finish()
+        let page = shell.channels.configurePages.company
+        page.setLogo(try LogoImageTests.png(width: 900, height: 600))
+        #expect(page.logoWrite == .setting)
+        var asked = try #require(await writes.asked.next())
+        let sent = try #require(asked.request.body.flatMap(NSBitmapImageRep.init(data:)))
+        #expect(asked.line == "PUT /v1/server/logo" && asked.request.headers["Content-Type"] == "image/png" && sent.pixelsWide == 512 && sent.pixelsHigh == 512)
+        asked.answer(Self.server(logo: "e1"))
+        await page.logoSent?.value
+        await shell.logo.reading?.value
+        #expect(page.logoWrite == nil && page.logoRefused == nil && shell.model.logo != nil && logoReads == 1)
+        page.removeLogo()
+        asked = try #require(await writes.asked.next())
+        #expect(asked.line == "DELETE /v1/server/logo" && asked.request.body == nil)
+        asked.answer(Self.server())
+        await page.logoSent?.value
+        #expect(shell.model.logo == nil && page.logoWrite == nil)
+    }
+
+    /// The server's refusal of a logo is said under it, in its words, and the tile keeps what it showed; a file that cannot be a
+    /// logo is refused before anything is sent.
+    @Test func aLogoRefusedIsSaid() async throws {
+        let (shell, _, writes) = try await Self.writing()
+        let page = shell.channels.configurePages.company
+        page.setLogo(Data("not an image".utf8))
+        #expect(page.logoRefused == LogoImage.Refusal.notAnImage.said && page.logoWrite == nil && page.logoSent == nil)
+        page.setLogo(try CompanyLogoTests.png(side: 64))
+        let asked = try #require(await writes.asked.next())
+        asked.answer(Self.refused(413, "payload_too_large", "A logo is at most 256 KiB."))
+        await page.logoSent?.value
+        #expect(page.logoRefused == "A logo is at most 256 KiB." && page.logoWrite == nil && shell.model.logo == nil)
+        page.chooseLogo()
+        #expect(page.choosingFile && page.logoRefused == nil)
+    }
+
+    /// An answer that comes once the person signed out and in again (the connection deaf to the page's letting go), over the same
+    /// server as read, changes nothing, and the page forgets what it was doing.
+    @Test func anAnswerForAPersonGoneChangesNothing() async throws {
+        let (shell, desk, writes) = try await Self.writing()
+        writes.deaf.withLock { $0 = true }
+        let page = shell.channels.configurePages.company
+        page.beginRename()
+        page.rename("Late")
+        let asked = try #require(await writes.asked.next())
+        let sending = try #require(page.nameSent)
+        shell.flow.show(nil)
+        #expect(page.naming == nil && !page.renaming)
+        shell.flow.show(Self.admin)
+        var me = try #require(await desk.asked.next())
+        while me.line != "GET /v1/me" { me = try #require(await desk.asked.next()) }
+        me.answer(try Wire.answer("me", seq: 0) { $0["server"] = ["id": "00000000000000000000000000000001"] })
+        let store = try #require(shell.sessions)
+        try #require(await Support.until(10) { store.me != nil })
+        asked.answer(Self.server(name: "Late"))
         await sending.value
-        #expect(naming.sending == nil && !naming.asking && shell.model.railCompany == .unnamed)
+        #expect(shell.companies.company == .unnamed && page.naming == nil && page.nameRefused == nil)
     }
 }
 
