@@ -103,6 +103,7 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "tasks": { try wrote(try await $0.send(.tasks(limit: 2))) },
     "tasks-next-page": { try wrote(try await $0.send(.tasks(before: "dGFza3MuMy4xNzk0Mzg3NjAwNjU2LjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDA1MQ", limit: 2))) },
     "people": { try wrote(try await $0.send(.people)) },
+    "company-agents": { try wrote(try await $0.send(.companyAgents)) },
     "routines": { try wrote(try await $0.send(.routines)) },
     "routines-empty": { try wrote(try await $0.send(.routines)) },
     "skills": { try wrote(try await $0.send(.skills)) },

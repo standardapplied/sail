@@ -5,15 +5,15 @@ import SailControls
 import SailSession
 
 /// A page of Configure (DESIGN-SYSTEM.md section 4: "Only the pages the server can back are listed"): the company, and each of its
-/// foundations the server lists today (WIRE.md 4o, 4p) or the app holds (a channel's Environment). Agents are not among them: no
-/// read of a company's agents exists (BACKEND-GAPS.md I11).
+/// foundations the server lists today (WIRE.md 4n, 4o, 4p) or the app holds (a channel's Environment), in the design's order.
 package enum ConfigurePage: String, CaseIterable, Sendable {
-    case company, routines, skills, integrations, environments, computers
+    case company, agents, routines, skills, integrations, environments, computers
 
     /// Its name, its row's in the side panel and its page's title.
     package var title: String {
         switch self {
         case .company: ConfigureWords.company
+        case .agents: ConfigureWords.agents
         case .routines: ConfigureWords.routines
         case .skills: ConfigureWords.skills
         case .integrations: ConfigureWords.integrations
@@ -145,6 +145,7 @@ package final class ConfigureRead<Body: Decodable & Equatable & Sendable> {
 package final class ConfigurePages {
     package let company: CompanyPageModel
     package let people = ConfigureRead(Endpoint.people)
+    package let agents = ConfigureRead(Endpoint.companyAgents)
     package let routines = ConfigureRead(Endpoint.routines)
     package let skills = ConfigureRead(Endpoint.skills)
     package let integrations = ConfigureRead(Endpoint.integrations)
@@ -163,6 +164,7 @@ package final class ConfigurePages {
     @ObservationIgnored package var reach: @MainActor () -> SailClient? = { nil } {
         didSet {
             people.reach = reach
+            agents.reach = reach
             routines.reach = reach
             skills.reach = reach
             integrations.reach = reach
@@ -178,6 +180,7 @@ package final class ConfigurePages {
         case .integrations: integrations.read()
         case .computers: computers.read()
         case .company: people.read()
+        case .agents: agents.read()
         case .environments: break
         }
     }
@@ -189,7 +192,8 @@ package final class ConfigurePages {
         readAgain()
     }
 
-    /// What tells that the list page `page` shows changed, and its read again; none for a page that lists nothing of the server's.
+    /// What tells that the list page `page` shows changed, and its read again; none for a page that lists nothing of the server's. No
+    /// event tells the agents changed (BACKEND-GAPS.md I16): they are read as their page shows and after a break.
     private func list(_ page: ConfigurePage) -> (SessionStore.Changed, () -> Void)? {
         switch page {
         case .routines: (.routines, routines.changed)
@@ -197,12 +201,13 @@ package final class ConfigurePages {
         case .integrations: (.integrations, integrations.changed)
         case .computers: (.runners, computers.changed)
         case .company: (.people, people.changed)
+        case .agents: ([], agents.changed)
         case .environments: nil
         }
     }
 
     /// The person's channels as the store reads them now.
-    func told(_ me: Me?) {
+    package func told(_ me: Me?) {
         let channels = me?.channels ?? []
         if channels != self.channels { self.channels = channels }
     }
@@ -211,6 +216,7 @@ package final class ConfigurePages {
     func forget() {
         company.forget()
         people.forget()
+        agents.forget()
         routines.forget()
         skills.forget()
         integrations.forget()
@@ -226,6 +232,6 @@ package final class ConfigurePages {
 
 /// What Configure says, each once.
 package enum ConfigureWords {
-    package static let configure = "Configure", company = "Company", routines = "Routines", skills = "Skills", integrations = "Integrations"
+    package static let configure = "Configure", company = "Company", agents = "Agents", routines = "Routines", skills = "Skills", integrations = "Integrations"
     package static let environments = "Environments", computers = "Computers"
 }

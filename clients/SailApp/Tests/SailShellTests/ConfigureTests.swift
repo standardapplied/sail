@@ -23,11 +23,11 @@ import Testing
         let model = ConfigureModel(defaults: defaults)
         var told: [ConfigurePage] = []
         model.onChoose = { told.append($0) }
-        #expect(model.chosen == .company && model.pages == [.company, .routines, .skills, .integrations, .environments, .computers])
+        #expect(model.chosen == .company && model.pages == [.company, .agents, .routines, .skills, .integrations, .environments, .computers])
         model.choose(.skills)
         model.show(.computers)
         #expect(model.chosen == .computers && told == [.skills] && ConfigureModel(defaults: defaults).chosen == .computers)
-        defaults.set("agents", forKey: ConfigureModel.pageKey)
+        defaults.set("portals", forKey: ConfigureModel.pageKey)
         #expect(ConfigureModel(defaults: defaults).chosen == .company)
         model.takeKeys()
         model.takeKeys()
@@ -152,6 +152,33 @@ import Testing
         #expect(left.people.map(\.handle) == ["ada", "bob"])
         pages.forget()
         #expect(pages.people.shows == .reading)
+    }
+
+    /// Agents lists the agents the company offers, each by name with its harness and the channels that offer it by the person's
+    /// names for them (one not theirs left out), Asks first where it asks before it acts; read as the page shows and again after a
+    /// break, no event telling a change (BACKEND-GAPS.md I16).
+    @Test func agentsListsWhatTheCompanyOffersAndWhere() async throws {
+        let desk = StreamDesk()
+        let pages = ConfigurePages(company: CompanyPageModel(server: CompanyServer()))
+        pages.reach = { SailClient(transport: desk, token: "test") }
+        pages.told(Me(person: .init(id: "p", name: "P"), server: .init(id: "s"), channels: [Channel(id: "00000000-0000-7000-8000-000000000053", name: "ops", agentsPaused: false, unread: nil)], inboxOpen: 0))
+        pages.shown(.agents)
+        var asked = try #require(await desk.asked.next())
+        #expect(asked.line == "GET /v1/company/agents")
+        asked.answer(try Wire.answer("company-agents", seq: 4))
+        await pages.agents.reading?.value
+        guard case let .read(body, failed: nil) = pages.agents.shows else { Issue.record("not read: \(pages.agents.shows)"); return }
+        #expect(ConfigureRows.agents(body, channel: pages.channelName) == [
+            PageRowFacts(id: "claude-code", title: "Claude Code", detail: "claude-code · # ops", note: "Asks first"),
+            PageRowFacts(id: "codex", title: "Codex CLI", detail: "codex · # ops"),
+        ])
+        pages.told([.routines, .skills, .integrations, .runners, .people, .me], shown: .agents)
+        #expect(pages.agents.reading == nil && desk.requests.withLock { $0 }.count == 1)
+        pages.told(.connection, shown: .agents)
+        asked = try #require(await desk.asked.next())
+        #expect(asked.line == "GET /v1/company/agents")
+        asked.answer(try Wire.answer("company-agents", seq: 5))
+        await pages.agents.reading?.value
     }
 
     @Test func eachListSaysWhatItsRowsAre() {

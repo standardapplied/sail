@@ -9,7 +9,7 @@ import SwiftUI
 
 /// The SwiftUI shell drawn offscreen with `ImageRenderer`, no window and no control plane, to PNGs in the folder named (the
 /// scratch folder by default): Home with its side panel, the Inbox with its open items, its items done and empty, Tasks' board across the card and empty,
-/// Terminals with its Cloud computers, Terminals signed out, and Configure's Company, with its people, as an admin and as anyone else and its Computers,
+/// Terminals with its Cloud computers, Terminals signed out, and Configure's Company, with its people, as an admin and as anyone else, its Agents and its Computers,
 /// in both looks; Home right to left; and the rail close up. The AppKit
 /// panes the card hosts are a placeholder here, which `ImageRenderer` cannot draw.
 @MainActor
@@ -74,7 +74,7 @@ enum Shots {
     }
 
     /// What the shots' control plane answers Configure's reads with: `GET /v1/runners` a Cloud runner and the person's Mac, offline;
-    /// `GET /v1/people` the company's three people, one an admin.
+    /// `GET /v1/people` the company's three people, one an admin; `GET /v1/company/agents` the two agents its channels offer.
     struct Foundations: Transport {
         static var bodies: [String: [String: Any]] { [
             "GET /v1/runners": [
@@ -90,6 +90,13 @@ enum Shots {
                     ["id": "p1", "name": "Ada Lovelace", "handle": "ada", "role": "member", "passkeys": 1],
                     ["id": "p2", "name": "Grace Hopper", "handle": "grace", "role": "member", "passkeys": 2],
                     ["id": "p3", "name": "Uday Chandra", "handle": "uday", "role": "admin", "passkeys": 2],
+                ],
+            ],
+            "GET /v1/company/agents": [
+                "schema_version": 1,
+                "agents": [
+                    ["id": "claude-code", "name": "Claude Code", "harness": "claude-code", "asks_first": true, "channels": ["c1", "c2"]],
+                    ["id": "codex", "name": "Codex CLI", "harness": "codex", "asks_first": false, "channels": ["c1"]],
                 ],
             ],
         ] }
@@ -111,6 +118,7 @@ enum Shots {
         Scene(name: "terminals", destination: .terminals, signedIn: true), Scene(name: "terminals-signed-out", destination: .terminals, signedIn: false),
         Scene(name: "configure-company-admin", destination: .configure, signedIn: true, admin: true, page: .company),
         Scene(name: "configure-company-member", destination: .configure, signedIn: true, page: .company),
+        Scene(name: "configure-agents", destination: .configure, signedIn: true, page: .agents),
         Scene(name: "configure-computers", destination: .configure, signedIn: true, page: .computers),
     ]
 
@@ -120,9 +128,14 @@ enum Shots {
         configure.show(scene.page ?? .company)
         let pages = ConfigurePages(company: CompanyPageModel(server: CompanyServer()))
         pages.reach = { SailClient(transport: Foundations(), token: "shots") }
+        pages.told(Me(
+            person: .init(id: "p3", name: "Uday Chandra"), server: .init(id: "s1"),
+            channels: [Channel(id: "c1", name: "sail", agentsPaused: false, unread: nil), Channel(id: "c2", name: "infra", agentsPaused: false, unread: nil)], inboxOpen: 0
+        ))
         pages.shown(configure.chosen)
         await pages.computers.reading?.value
         await pages.people.reading?.value
+        await pages.agents.reading?.value
         return (configure, pages)
     }
 

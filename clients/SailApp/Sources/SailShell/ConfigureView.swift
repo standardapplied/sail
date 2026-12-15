@@ -74,6 +74,8 @@ package struct ConfigurePageView: View {
         switch page {
         case .company:
             CompanyPageView(shell: shell, model: pages.company, people: pages.people)
+        case .agents:
+            ReadPage(page: page, read: pages.agents, empty: ConfigureWords.noAgents) { ConfigureRows.agents($0, channel: pages.channelName) }
         case .routines:
             ReadPage(page: page, read: pages.routines, empty: ConfigureWords.noRoutines) { ConfigureRows.routines($0, channel: pages.channelName) }
         case .skills:
@@ -213,6 +215,16 @@ package enum ConfigureRows {
         }
     }
 
+    /// An agent the company offers: its name, its harness and the channels that offer it by name, Asks first where it asks before it
+    /// acts.
+    package static func agents(_ body: CompanyAgents, channel: (String) -> String?) -> [PageRowFacts] {
+        body.agents.map { agent in
+            let channels = agent.channels.compactMap(channel).map { "# \($0)" }.joined(separator: ", ")
+            let detail = ([agent.harness] + (channels.isEmpty ? [] : [channels])).joined(separator: ConfigureWords.between)
+            return PageRowFacts(id: agent.id, title: agent.name, detail: detail, note: agent.asksFirst ? ConfigureWords.asksFirst : nil)
+        }
+    }
+
     /// A person of the company: their name, their handle, and their role, Admin or Member.
     package static func people(_ body: People) -> [PageRowFacts] {
         body.people.map { person in
@@ -250,7 +262,8 @@ extension ConfigureWords {
         "\(active) of \(most) computers running"
     }
 
-    static let admin = "Admin", member = "Member", people = "People"
+    static let admin = "Admin", member = "Member", people = "People", asksFirst = "Asks first"
+    static let noAgents = (title: "No agents yet", words: "The agents a channel's Environment offers show here, with the channels that offer them.")
     static let noPeople = (title: "No one here yet", words: "Everyone signed in to this company shows here.")
 
     static func cannotRead(_ what: String) -> String {

@@ -2,6 +2,7 @@ import Foundation
 
 extension Route {
     package static let people = ["v1", "people"]
+    package static let companyAgents = ["v1", "company", "agents"]
     package static let routines = ["v1", "routines"]
     package static let skills = ["v1", "skills"]
     package static let integrations = ["v1", "integrations"]
@@ -36,6 +37,38 @@ public struct CompanyPerson: Codable, Equatable, Sendable, Identifiable {
         self.handle = handle
         self.role = role
         self.passkeys = passkeys
+    }
+}
+
+/// The agents the company offers in the channels the caller sees (`GET /v1/company/agents`, WIRE.md 4n, I11), by harness.
+public struct CompanyAgents: Codable, Equatable, Sendable {
+    public let agents: [CompanyAgent]
+
+    public init(agents: [CompanyAgent]) {
+        self.agents = agents
+    }
+}
+
+/// An agent the company offers, as Configure ▸ Agents lists it: its name, its harness, whether it asks before it acts, and the
+/// channels that offer it.
+public struct CompanyAgent: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let harness: String
+    public let asksFirst: Bool
+    public let channels: [String]
+
+    public init(id: String, name: String, harness: String, asksFirst: Bool, channels: [String]) {
+        self.id = id
+        self.name = name
+        self.harness = harness
+        self.asksFirst = asksFirst
+        self.channels = channels
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, harness, channels
+        case asksFirst = "asks_first"
     }
 }
 
@@ -209,6 +242,12 @@ public struct FoundationChange: Codable, Equatable, Sendable {
 extension Endpoint where Response == People {
     public static var people: Self {
         Self(.get, Route.people)
+    }
+}
+
+extension Endpoint where Response == CompanyAgents {
+    public static var companyAgents: Self {
+        Self(.get, Route.companyAgents)
     }
 }
 
