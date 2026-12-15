@@ -1,10 +1,42 @@
 import Foundation
 
 extension Route {
+    package static let people = ["v1", "people"]
     package static let routines = ["v1", "routines"]
     package static let skills = ["v1", "skills"]
     package static let integrations = ["v1", "integrations"]
     package static let runners = ["v1", "runners"]
+}
+
+/// The company's people (`GET /v1/people`, WIRE.md 4n, I10): everyone signed in to it, in the order of their names.
+public struct People: Codable, Equatable, Sendable {
+    public let people: [CompanyPerson]
+
+    public init(people: [CompanyPerson]) {
+        self.people = people
+    }
+}
+
+/// A person of the company as Configure ▸ Company lists them: their name, their handle, their role, and how many passkeys they
+/// sign in with.
+public struct CompanyPerson: Codable, Equatable, Sendable, Identifiable {
+    public enum Role: String, Sendable {
+        case admin, member
+    }
+
+    public let id: String
+    public let name: String
+    public let handle: String
+    public let role: Open<Role>
+    public let passkeys: Int
+
+    public init(id: String, name: String, handle: String, role: Open<Role>, passkeys: Int) {
+        self.id = id
+        self.name = name
+        self.handle = handle
+        self.role = role
+        self.passkeys = passkeys
+    }
 }
 
 /// The company's routines in the channels the caller sees (`GET /v1/routines`, WIRE.md 4p).
@@ -171,6 +203,12 @@ public struct FoundationChange: Codable, Equatable, Sendable {
     public init(kind: Open<Kind>, id: String) {
         self.kind = kind
         self.id = id
+    }
+}
+
+extension Endpoint where Response == People {
+    public static var people: Self {
+        Self(.get, Route.people)
     }
 }
 

@@ -5,8 +5,9 @@ import SailKitTestSupport
 import Testing
 
 /// What the stream tells of the company and of lists the store does not hold: the server's new name and logo replace the person's
-/// (`server.changed`, WIRE.md 4n), and a terminal session, a foundation or a runner changed is said as what it touched, for the screen
-/// that lists it to read it again (`terminal.sessions.changed`, `foundations.changed`, `runner.changed`; 4n, 4p, 4o).
+/// (`server.changed`, WIRE.md 4n), and a terminal session, a foundation, a runner or a person changed is said as what it touched, for
+/// the screen that lists it to read it again (`terminal.sessions.changed`, `foundations.changed`, `runner.changed`, `person.changed`;
+/// 4n, 4p, 4o).
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct SessionCompanyEventsTests {
     @Test func theCompanysNewNameAndLogoReplaceThePersonsServer() async throws {
@@ -39,7 +40,7 @@ import Testing
         let stream = try await bench.launch()
         let told: [(kind: String?, frame: String, said: SessionStore.Changed)] = [
             (nil, "terminal-sessions-changed", .terminals), ("routine", "foundations-changed", .routines), ("skill", "foundations-changed", .skills),
-            ("integration", "foundations-changed", .integrations), (nil, "runner-changed", .runners),
+            ("integration", "foundations-changed", .integrations), (nil, "runner-changed", .runners), (nil, "person-changed", .people),
         ]
         for (index, told) in told.enumerated() {
             let (kind, frame, said, event) = (told.kind, told.frame, told.said, 10 + index)
@@ -48,7 +49,8 @@ import Testing
             } else {
                 try Wire.frame("server-changed", id: event) { data in
                     data["type"] = frame.replacingOccurrences(of: "-", with: ".")
-                    data["object"] = kind.map { ["kind": $0, "id": "f\(event)"] } ?? ["runner": ["id": "r1", "name": "cloud-eu-1"]]
+                    let person: [String: Any] = ["person": ["id": "fde_9", "name": "Dee", "handle": "dee", "role": "member", "active": false]]
+                    data["object"] = kind.map { ["kind": $0, "id": "f\(event)"] } ?? (frame == "runner-changed" ? ["runner": ["id": "r1", "name": "cloud-eu-1"]] : person)
                 }
             }
             stream.write(bytes)

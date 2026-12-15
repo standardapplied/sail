@@ -137,12 +137,14 @@ package final class ConfigureRead<Body: Decodable & Equatable & Sendable> {
     }
 }
 
-/// What Configure's pages show, each its own model: the company, and each list read from the server; the person's channels, which
-/// Environments lists and a routine's row names. A page is read when it shows; another person signed in forgets them all.
+/// What Configure's pages show, each its own model: the company and its people, and each list read from the server; the person's
+/// channels, which Environments lists and a routine's row names. A page is read when it shows; another person signed in forgets them
+/// all.
 @Observable
 @MainActor
 package final class ConfigurePages {
     package let company: CompanyPageModel
+    package let people = ConfigureRead(Endpoint.people)
     package let routines = ConfigureRead(Endpoint.routines)
     package let skills = ConfigureRead(Endpoint.skills)
     package let integrations = ConfigureRead(Endpoint.integrations)
@@ -160,6 +162,7 @@ package final class ConfigurePages {
     /// The API as the person signed in, for every list's read.
     @ObservationIgnored package var reach: @MainActor () -> SailClient? = { nil } {
         didSet {
+            people.reach = reach
             routines.reach = reach
             skills.reach = reach
             integrations.reach = reach
@@ -174,7 +177,8 @@ package final class ConfigurePages {
         case .skills: skills.read()
         case .integrations: integrations.read()
         case .computers: computers.read()
-        case .company, .environments: break
+        case .company: people.read()
+        case .environments: break
         }
     }
 
@@ -192,7 +196,8 @@ package final class ConfigurePages {
         case .skills: (.skills, skills.changed)
         case .integrations: (.integrations, integrations.changed)
         case .computers: (.runners, computers.changed)
-        case .company, .environments: nil
+        case .company: (.people, people.changed)
+        case .environments: nil
         }
     }
 
@@ -205,6 +210,7 @@ package final class ConfigurePages {
     /// Another person signed in, or none: every page forgets what it held.
     func forget() {
         company.forget()
+        people.forget()
         routines.forget()
         skills.forget()
         integrations.forget()

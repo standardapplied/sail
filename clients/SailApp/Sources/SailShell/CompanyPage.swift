@@ -9,8 +9,8 @@ import SwiftUI
 /// place and sent (`PATCH /v1/server`), the name sent shown, dimmed, while it is on its way; the logo is a file the person picks,
 /// made the square PNG the server takes before anything is sent (``LogoImage``), then set (`PUT /v1/server/logo`), or removed
 /// (`DELETE /v1/server/logo`). Every write goes through the company's one path (``CompanyServer``), whose answer the rail's tile,
-/// Home's title and this page then say; a refusal, the server's or the app's, is said under its row. The people of the company are
-/// not listed: no read of them exists (BACKEND-GAPS.md I10).
+/// Home's title and this page then say; a refusal, the server's or the app's, is said under its row. The company's people are read
+/// apart (``ConfigurePages/people``), and listed under them.
 @Observable
 @MainActor
 package final class CompanyPageModel {
@@ -135,10 +135,11 @@ package final class CompanyPageModel {
 }
 
 /// Configure ▸ Company's page: the Name and Logo sections, each a row with what an admin may do at its end, and its refusal under
-/// it; everyone else reads them.
+/// it, everyone else reading them; then the company's people, read-only.
 struct CompanyPageView: View {
     let shell: ShellModel
     @Bindable var model: CompanyPageModel
+    let people: ConfigureRead<People>
 
     var body: some View {
         PageFrame(ConfigureWords.company) {
@@ -148,6 +149,7 @@ struct CompanyPageView: View {
             PageSection(CompanyWords.logo, note: shell.admin ? CompanyWords.logoNote : nil) {
                 CompanyLogoRow(shell: shell, model: model)
             }
+            ReadSection(page: .company, title: ConfigureWords.people, read: people, empty: ConfigureWords.noPeople, rows: ConfigureRows.people)
         }
         .fileImporter(isPresented: $model.choosingFile, allowedContentTypes: [.image]) { model.chose($0) }
     }

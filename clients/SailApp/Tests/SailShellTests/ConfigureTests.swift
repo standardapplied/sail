@@ -78,9 +78,9 @@ import Testing
         let pages = ConfigurePages(company: CompanyPageModel(server: CompanyServer()))
         pages.reach = { SailClient(transport: desk, token: "test") }
         let asked = { desk.requests.withLock { $0 } }
-        pages.told([.skills, .integrations, .runners], shown: .routines)
-        pages.told([.routines, .connection], shown: .company)
-        pages.told(.routines, shown: .environments)
+        pages.told([.skills, .integrations, .runners, .people], shown: .routines)
+        pages.told([.routines, .runners], shown: .company)
+        pages.told([.routines, .connection], shown: .environments)
         #expect(asked().isEmpty && pages.routines.reading == nil)
         pages.told(.routines, shown: .routines)
         let first = try #require(await desk.asked.next())
@@ -94,7 +94,10 @@ import Testing
         await pages.routines.reading?.value
         guard case let .read(body, failed: nil) = pages.routines.shows else { Issue.record("not read: \(pages.routines.shows)"); return }
         #expect(body.routines.count == 2 && asked().count == 2 && pages.routines.reading == nil)
-        for (change, page, line) in [(SessionStore.Changed.skills, ConfigurePage.skills, "GET /v1/skills"), (.integrations, .integrations, "GET /v1/integrations"), (.connection, .computers, "GET /v1/runners")] {
+        for (change, page, line) in [
+            (SessionStore.Changed.skills, ConfigurePage.skills, "GET /v1/skills"), (.integrations, .integrations, "GET /v1/integrations"), (.connection, .computers, "GET /v1/runners"),
+            (.people, .company, "GET /v1/people"),
+        ] {
             pages.told(change, shown: page)
             let read = try #require(await desk.asked.next())
             #expect(read.line == line)
@@ -119,6 +122,36 @@ import Testing
         next.answer(try Wire.answer("skills", seq: 9))
         await read.reading?.value
         #expect(read.reading == nil && desk.requests.withLock { $0 }.count == 2, "the change before the sign-in is not read again")
+    }
+
+    /// Company lists the company's people as the server reads them, each by name with their handle and role, a role a newer server
+    /// sends in its own word; read as the page shows, and again when one joins, leaves or changes role (`person.changed`), one who
+    /// left gone with that read.
+    @Test func companyListsThePeopleAndFollowsTheirChanges() async throws {
+        let desk = StreamDesk()
+        let pages = ConfigurePages(company: CompanyPageModel(server: CompanyServer()))
+        pages.reach = { SailClient(transport: desk, token: "test") }
+        pages.shown(.company)
+        var asked = try #require(await desk.asked.next())
+        #expect(asked.line == "GET /v1/people")
+        asked.answer(try Wire.answer("people", seq: 0))
+        await pages.people.reading?.value
+        guard case let .read(body, failed: nil) = pages.people.shows else { Issue.record("not read: \(pages.people.shows)"); return }
+        #expect(ConfigureRows.people(body) == [
+            PageRowFacts(id: "fde_00000000000000000000000000000001", title: "Ada Lovelace", detail: "ada", note: "Admin"),
+            PageRowFacts(id: "fde_00000000000000000000000000000002", title: "Bob", detail: "bob", note: "Member"),
+            PageRowFacts(id: "fde_00000000000000000000000000000003", title: "Carol", detail: "carol", note: "viewer"),
+        ])
+        pages.told(.people, shown: .company)
+        asked = try #require(await desk.asked.next())
+        asked.answer(try Wire.answer("people", seq: 1) { body in
+            body["people"] = (body["people"] as? [[String: Any]])?.filter { $0["handle"] as? String != "carol" }
+        })
+        await pages.people.reading?.value
+        guard case let .read(left, failed: nil) = pages.people.shows else { Issue.record("not read: \(pages.people.shows)"); return }
+        #expect(left.people.map(\.handle) == ["ada", "bob"])
+        pages.forget()
+        #expect(pages.people.shows == .reading)
     }
 
     @Test func eachListSaysWhatItsRowsAre() {
@@ -152,7 +185,8 @@ import Testing
         #expect(ConfigureRows.environments([Channel(id: "c1", name: "ops", agentsPaused: false, unread: nil)]) == [PageRowFacts(id: "c1", title: "# ops", detail: "Environment")])
     }
 
-    /// Configure, entered on the rail, shows the page chosen last and gives its list the keys; a page chosen reads its list and is a
+    /// Configure, entered on the rail, shows the page chosen last (Company, which reads the people) and gives its list the keys; a
+    /// page chosen reads its list and is a
     /// place of the window, which Back returns from; each page is a place the jump field offers; an Environment chosen opens in its
     /// channel; signed out, no page of it can be gone back to.
     @Test func configureIsAPlaceOfTheWindow() async throws {
@@ -164,6 +198,9 @@ import Testing
         shell.choose(destination: .configure)
         #expect(shell.model.chosen == .configure && shell.model.showsSidePanel && shell.currentPlace == .configure(.company))
         #expect(shell.words(of: .configure(.company)) == ["Configure", "Company"] && shell.channels.configure.keysAsked == 1)
+        let people = try #require(await reads.asked.next())
+        #expect(people.line == "GET /v1/people", "Company reads the company's people")
+        people.answer(try Wire.answer("people", seq: 0))
         shell.settle()
         shell.channels.configure.choose(.computers)
         let reading = try #require(pages.computers.reading)

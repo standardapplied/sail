@@ -25,6 +25,16 @@ private func served(_ name: String, first list: String, _ change: (inout [String
         #expect(requests.map(\.route) == ["GET /v1/routines", "GET /v1/skills", "GET /v1/integrations", "GET /v1/runners"] && requests.allSatisfy { $0.body == nil })
     }
 
+    /// The company's people, in the order of their names, each with their handle, their role and their passkeys; a role a newer
+    /// server sends is kept as it came.
+    @Test func thePeopleAreReadWithTheirHandleRoleAndPasskeys() async throws {
+        #expect(Endpoint.people.request.route == "GET /v1/people")
+        let (body, at) = try await served("people").read(.people)
+        #expect(body.people.map(\.name) == ["Ada Lovelace", "Bob", "Carol"] && at == Cursor(0))
+        #expect(body.people.first == CompanyPerson(id: "fde_00000000000000000000000000000001", name: "Ada Lovelace", handle: "ada", role: .known(.admin), passkeys: 2))
+        #expect(body.people.map(\.role) == [.known(.admin), .known(.member), .unknown("viewer")])
+    }
+
     @Test func routinesSayWhatWakesThemByTheirSchedule() async throws {
         let body = try await served("routines").send(.routines)
         #expect(body.routines.first == Routine(

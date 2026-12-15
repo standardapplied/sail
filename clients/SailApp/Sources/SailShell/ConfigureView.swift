@@ -73,7 +73,7 @@ package struct ConfigurePageView: View {
     package var body: some View {
         switch page {
         case .company:
-            CompanyPageView(shell: shell, model: pages.company)
+            CompanyPageView(shell: shell, model: pages.company, people: pages.people)
         case .routines:
             ReadPage(page: page, read: pages.routines, empty: ConfigureWords.noRoutines) { ConfigureRows.routines($0, channel: pages.channelName) }
         case .skills:
@@ -88,35 +88,49 @@ package struct ConfigurePageView: View {
     }
 }
 
-/// A page that lists what the server reads for it: its rows, the one line saying they are read, or the page's notice that there are
-/// none or why they could not be read, with Try again where asking again may mend it; a later read's failure said over the rows.
+/// A page that lists what the server reads for it: its one section, ``ReadSection``.
 private struct ReadPage<Body: Decodable & Equatable & Sendable>: View {
     let page: ConfigurePage
+    let read: ConfigureRead<Body>
+    let empty: (title: String, words: String)
+    let rows: (Body) -> [PageRowFacts]
+
+    var body: some View {
+        PageFrame(page.title) {
+            ReadSection(page: page, title: page.title, read: read, empty: empty, rows: rows)
+        }
+    }
+}
+
+/// A section of page `page` that lists what the server reads for it: its rows under `title`, the one line saying they are read, or
+/// the page's notice that there are none or why they could not be read, with Try again where asking again may mend it; a later
+/// read's failure said over the rows.
+struct ReadSection<Body: Decodable & Equatable & Sendable>: View {
+    let page: ConfigurePage
+    let title: String
     let read: ConfigureRead<Body>
     let empty: (title: String, words: String)
     let rows: (Body) -> [PageRowFacts]
     @Environment(\.look) private var look
 
     var body: some View {
-        PageFrame(page.title) {
-            switch read.shows {
-            case .reading:
-                Text(PanelWords.loading)
-                    .font(.interface(.small))
-                    .foregroundStyle(Color(look.textTertiary))
-            case let .failed(error):
-                PageNotice(.cloudOff, title: ConfigureWords.cannotRead(page), words: error.description, failed: true, action: Self.again(error), press: read.read)
-            case let .read(body, failed):
-                if let failed {
-                    PanelNote(words: failed.description, failed: true, action: Self.again(failed), id: ShellIDs.configureNote(page), press: read.read)
-                }
-                let listed = rows(body)
-                if listed.isEmpty {
-                    PageNotice(.layers, title: empty.title, words: empty.words)
-                } else {
-                    PageSection(page.title) {
-                        PageList(listed) { ShellIDs.configureRow(page, $0) }
-                    }
+        switch read.shows {
+        case .reading:
+            Text(PanelWords.loading)
+                .font(.interface(.small))
+                .foregroundStyle(Color(look.textTertiary))
+        case let .failed(error):
+            PageNotice(.cloudOff, title: ConfigureWords.cannotRead(title), words: error.description, failed: true, action: Self.again(error), press: read.read)
+        case let .read(body, failed):
+            if let failed {
+                PanelNote(words: failed.description, failed: true, action: Self.again(failed), id: ShellIDs.configureNote(page), press: read.read)
+            }
+            let listed = rows(body)
+            if listed.isEmpty {
+                PageNotice(.layers, title: empty.title, words: empty.words)
+            } else {
+                PageSection(title) {
+                    PageList(listed) { ShellIDs.configureRow(page, $0) }
                 }
             }
         }
@@ -199,6 +213,18 @@ package enum ConfigureRows {
         }
     }
 
+    /// A person of the company: their name, their handle, and their role, Admin or Member.
+    package static func people(_ body: People) -> [PageRowFacts] {
+        body.people.map { person in
+            let role = switch person.role {
+            case .known(.admin): ConfigureWords.admin
+            case .known(.member): ConfigureWords.member
+            case let .unknown(word): word
+            }
+            return PageRowFacts(id: person.id, title: person.name, detail: person.handle, note: role)
+        }
+    }
+
     /// A channel's Environment, by its channel.
     package static func environments(_ channels: [Channel]) -> [PageRowFacts] {
         channels.map { PageRowFacts(id: $0.id, title: "# \($0.name)", detail: ChannelPart.environment.said) }
@@ -224,7 +250,10 @@ extension ConfigureWords {
         "\(active) of \(most) computers running"
     }
 
-    static func cannotRead(_ page: ConfigurePage) -> String {
-        "\(page.title) could not be read"
+    static let admin = "Admin", member = "Member", people = "People"
+    static let noPeople = (title: "No one here yet", words: "Everyone signed in to this company shows here.")
+
+    static func cannotRead(_ what: String) -> String {
+        "\(what) could not be read"
     }
 }

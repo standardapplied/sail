@@ -9,7 +9,7 @@ import SwiftUI
 
 /// The SwiftUI shell drawn offscreen with `ImageRenderer`, no window and no control plane, to PNGs in the folder named (the
 /// scratch folder by default): Home with its side panel, the Inbox with its open items, its items done and empty, Tasks' board across the card and empty,
-/// Terminals with its Cloud computers, Terminals signed out, and Configure's Company as an admin and as anyone else and its Computers,
+/// Terminals with its Cloud computers, Terminals signed out, and Configure's Company, with its people, as an admin and as anyone else and its Computers,
 /// in both looks; Home right to left; and the rail close up. The AppKit
 /// panes the card hosts are a placeholder here, which `ImageRenderer` cannot draw.
 @MainActor
@@ -73,20 +73,30 @@ enum Shots {
         }
     }
 
-    /// What the shots' control plane answers `GET /v1/runners` with: a Cloud runner and the person's Mac, offline.
-    struct Computers: Transport {
-        static var body: [String: Any] {
-            [
+    /// What the shots' control plane answers Configure's reads with: `GET /v1/runners` a Cloud runner and the person's Mac, offline;
+    /// `GET /v1/people` the company's three people, one an admin.
+    struct Foundations: Transport {
+        static var bodies: [String: [String: Any]] { [
+            "GET /v1/runners": [
                 "schema_version": 1,
                 "runners": [
                     ["id": "n1", "name": "cloud-1", "kind": "cloud_incus", "status": "online", "capabilities": [], "active_computers": 3, "max_computers": 8, "created_at": "2026-12-01T00:00:00.000Z"],
                     ["id": "n2", "name": "Uday's MacBook Pro", "kind": "personal_mac", "status": "offline", "capabilities": [], "active_computers": 0, "max_computers": 2, "created_at": "2026-12-01T00:00:00.000Z"],
                 ],
-            ]
-        }
+            ],
+            "GET /v1/people": [
+                "schema_version": 1,
+                "people": [
+                    ["id": "p1", "name": "Ada Lovelace", "handle": "ada", "role": "member", "passkeys": 1],
+                    ["id": "p2", "name": "Grace Hopper", "handle": "grace", "role": "member", "passkeys": 2],
+                    ["id": "p3", "name": "Uday Chandra", "handle": "uday", "role": "admin", "passkeys": 2],
+                ],
+            ],
+        ] }
 
-        func send(_: HTTPRequest) async throws(SailError) -> HTTPResponse {
-            HTTPResponse(status: 200, body: (try? JSONSerialization.data(withJSONObject: Self.body)) ?? Data())
+        func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
+            guard let body = Self.bodies[request.route] else { throw .unexpected(route: request.route, status: 404) }
+            return HTTPResponse(status: 200, body: (try? JSONSerialization.data(withJSONObject: body)) ?? Data())
         }
 
         func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {
@@ -109,9 +119,10 @@ enum Shots {
         let configure = ConfigureModel(defaults: defaults)
         configure.show(scene.page ?? .company)
         let pages = ConfigurePages(company: CompanyPageModel(server: CompanyServer()))
-        pages.reach = { SailClient(transport: Computers(), token: "shots") }
+        pages.reach = { SailClient(transport: Foundations(), token: "shots") }
         pages.shown(configure.chosen)
         await pages.computers.reading?.value
+        await pages.people.reading?.value
         return (configure, pages)
     }
 

@@ -304,6 +304,7 @@ extension SessionStore {
             case .unknown: []
             }
         case "runner.changed": return .runners
+        case "person.changed": return .people
         default: return []
         }
         return .held
