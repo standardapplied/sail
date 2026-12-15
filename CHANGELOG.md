@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.84.0
+
+- **Company logo endpoints (`PUT`/`GET`/`DELETE /v1/server/logo`) and `me.server.logo`** — admins can upload a square PNG logo (32–1024 px, up to 256 KiB, pure-Java PNG validation with zero SVG surface) served to members with ETag/`304` caching and `nosniff`, and exposed on `GET /v1/me` when set (schema v1028).
+- **Terminal session display titles (`PATCH /v1/threads/{thread}/terminal/sessions/{session}`)** — thread owners can name or clear live terminal sessions (1–64 printable characters), surfaced in `GET /v1/threads/{thread}/terminal/sessions` and batched into `GET /v1/terminals`, with automatic cleanup when a thread's computer is deleted.
+- **Wire-next goldens for terminal listings** — recorded `wire-next/` examples for `GET /v1/threads/{thread}/terminal/sessions`, `PATCH /v1/threads/{thread}/terminal/sessions/{session}`, and `GET /v1/terminals` (running, stopped, empty, and forbidden).
+- **The Mac app's shell is Slack-style: destinations on the rail, one card for the work.** The band and the rail are one chrome ground with no line, and everything right of the rail sits in one card with a rounded top-leading corner. The rail holds the company's tile and the destinations Home, Inbox (with its open count) and Terminals; signed out, Terminals alone. Each destination owns its side panel: Home's says the company and New thread over the channels, Terminals' says Terminals and New terminal over this Mac's terminals, and the Inbox takes the whole card. The band is global only: the sidebar toggle, Back, Forward and the search field, which reads "Search" and the company's name and is centred on the window. A thread's Files, Terminal and ⋯ are at the end of its own header row, which now says its title. The company is named by the server (`me.server.name`), never by a host; while it has no name it is Sail, and an admin is offered Name this company. Theme moved into the account menu, which also says the control plane's address.
+
 ## 0.83.1
 
 - **Thread terminal sessions and agent-session attachment (`H1`–`H3`).** Added `GET /v1/threads/{t}/terminal/sessions` for a thread computer's owner listing all live attachable sessions (agent sessions and plain shells alike, newest first, empty list with state when not running), allowed `POST /v1/threads/{t}/terminal:ticket { session }` to attach to the owner's live agent sessions, and included live agent sessions and full session metadata in `GET /v1/terminals`.
