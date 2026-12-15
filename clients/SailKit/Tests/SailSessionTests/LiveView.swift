@@ -30,7 +30,7 @@ struct LiveView {
             view.threads[channel] = all
             view.members[channel] = try await client.read(.members(channel: channel)).response.members
         }
-        if let board = store.board?.channel {
+        if case let .channel(board)? = store.board?.scope {
             var next: String?
             repeat {
                 let page = try await client.read(.board(channel: board, before: next, limit: 100)).response
@@ -163,13 +163,13 @@ struct LiveView {
     private static func board(_ store: SessionStore, _ view: LiveView) -> [String] {
         guard let board = store.board else { return [] }
         guard board.isRead else {
-            let failed = store.failed[.board(board.channel)] != nil || store.failed[.cards(board.channel)] != nil
-            return failed ? [] : ["board of \(board.channel): unread, with no failure and no read asked"]
+            let failed = store.failed[.board(board.scope)] != nil || store.failed[.cards(board.scope)] != nil
+            return failed ? [] : ["board of \(board.scope): unread, with no failure and no read asked"]
         }
         let held = board.cards
         let theirs = view.cards.filter { Board.Place($0.thread.task, of: $0.thread.id).map(board.holds) == true }
         guard held.map(\.thread.id) == theirs.map(\.thread.id) else {
-            return ["board of \(board.channel): store cards \(held.map(\.thread.id)), server's to the store's last \(theirs.map(\.thread.id))"]
+            return ["board of \(board.scope): store cards \(held.map(\.thread.id)), server's to the store's last \(theirs.map(\.thread.id))"]
         }
         return zip(held, theirs).compactMap { mine, server in
             let same = mine.thread.title == server.thread.title && mine.thread.task == server.thread.task && Set(mine.blockedBy) == Set(server.blockedBy)

@@ -36,14 +36,14 @@ import Testing
         #expect(panel.chosen == Wire.channel && panel.createsChannels && panel.newThreadOff == nil)
     }
 
-    /// Each destination's side panel: Home's, the Inbox's and Terminals', each its own; none while the welcome shows; the one shown is the only one not hidden, and ⌘\ puts it away and back.
+    /// Each destination's side panel: Home's, the Inbox's and Terminals', each its own, and none for Tasks; none while the welcome shows; the one shown is the only one not hidden, and ⌘\ puts it away and back.
     @Test func eachDestinationLaysItsOwnSidePanel() async throws {
         let bench = try Bench()
         try await bench.launch()
         let view = bench.view, model = view.shell
         for destination in Destination.allCases {
             view.show(destination)
-            #expect(view.destination == destination && model.chosen == destination && model.showsSidePanel, "\(destination)")
+            #expect(view.destination == destination && model.chosen == destination && model.showsSidePanel == destination.hasSidePanel, "\(destination)")
         }
         view.show(.terminals)
         model.toggleSidePanel()

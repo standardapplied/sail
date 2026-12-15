@@ -1,25 +1,37 @@
 import SailAPI
 
 extension SessionStore {
-    /// A screen shows `channel`'s board: its first page of cards is read unless it is held at a cursor, and held in place of any other
-    /// channel's, what failed of a board let go forgotten with it. It is kept true by the stream as every piece is, read again after a break as the open channel and thread are
-    /// (a read of either that answers first holds it, and the other's failure after that says nothing), and the next page is read
-    /// by ``moreCards()``.
-    public func open(board channel: String) {
+    /// A screen shows the board of `scope`, a channel's or every channel's: its first page of cards is read unless it is held at a
+    /// cursor, and held in place of any other board, what failed of a board let go forgotten with it. It is kept true by the stream
+    /// as every piece is, read again after a break as the open channel and thread are (a read of either that answers first holds it,
+    /// and the other's failure after that says nothing), and the next page is read by ``moreCards()``.
+    public func open(board scope: BoardScope) {
         guard asks else { return }
-        if board?.channel != channel {
+        if board?.scope != scope {
             letGoBoard()
-            board = Board(channel: channel)
+            board = Board(scope: scope)
         }
         onChange(.board)
         guard board?.at == nil else { return }
-        opens[.board(channel), default: 0] += 1
+        opens[.board(scope), default: 0] += 1
         fetch(
-            .board(channel), { [self] () async throws(SailError) in try await readBoard(channel) },
-            still: { [self] in board?.channel == channel && board?.at == nil }
+            .board(scope), { [self] () async throws(SailError) in try await readBoard(scope) },
+            still: { [self] in board?.scope == scope && board?.at == nil }
         ) { [self] page, at in
-            hold(page, of: channel, at: at)
+            hold(page, of: scope, at: at)
         }
+    }
+
+    /// The board of every channel read again from its first page, as when it is opened: a channel the person joined at `cursor`
+    /// brings tasks no event told of. A read already on its way that answers from below the newest join is read again once held
+    /// (``hold(_:of:at:)``); one that fails is said, and Try again reads it, as a first read is.
+    func readEveryChannelAgain(joined cursor: Cursor) {
+        guard var held = board, held.scope == .everyChannel else { return }
+        held.joinedAt = max(held.joinedAt ?? cursor, cursor)
+        board = held
+        guard held.at != nil else { return }
+        board?.at = nil
+        open(board: .everyChannel)
     }
 
     /// A screen shows no board: what was held of it is let go, and what failed of it, so a board opened again says only its own reads.
@@ -32,14 +44,14 @@ extension SessionStore {
     /// The board held is let go, and what failed of its reads and of its next page's, wherever it goes: what a board opened again
     /// says failed is its own.
     func letGoBoard() {
-        board.map { forgetFailures(of: $0.channel) }
+        board.map { forgetFailures(of: $0.scope) }
         board = nil
     }
 
-    /// The failures of the reads of `channel`'s board and of its next page forgotten.
-    private func forgetFailures(of channel: String) {
-        failed[.board(channel)] = nil
-        failed[.cards(channel)] = nil
+    /// The failures of the reads of the board of `scope` and of its next page forgotten.
+    private func forgetFailures(of scope: BoardScope) {
+        failed[.board(scope)] = nil
+        failed[.cards(scope)] = nil
     }
 
     /// The next page of the open board joins the cards held, when there is one, asked as its own scope (``Scope/cards(_:)``) so a
@@ -47,10 +59,10 @@ extension SessionStore {
     /// cursor and the page's, and the events after that are applied again.
     public func moreCards() {
         guard let held = board, let token = held.next, held.at != nil else { return }
-        let channel = held.channel
+        let scope = held.scope
         fetch(
-            .cards(channel), page: token, { [client, boardPage] () async throws(SailError) in try await client.read(.board(channel: channel, before: token, limit: boardPage)) },
-            still: { [self] in board?.channel == channel && board?.at != nil && board?.next == token }
+            .cards(scope), page: token, { [client, boardPage] () async throws(SailError) in try await client.read(Self.page(of: scope, before: token, limit: boardPage)) },
+            still: { [self] in board?.scope == scope && board?.at != nil && board?.next == token }
         ) { [self] page, at in
             guard var board else { return }
             board.ends(with: page)
@@ -69,17 +81,25 @@ extension SessionStore {
         return board.columns(for: me.person.id)
     }
 
-    func readBoard(_ channel: String) async throws(SailError) -> (BoardPage, Cursor) {
-        try await client.read(.board(channel: channel, limit: boardPage))
+    func readBoard(_ scope: BoardScope) async throws(SailError) -> (BoardPage, Cursor) {
+        try await client.read(Self.page(of: scope, before: nil, limit: boardPage))
+    }
+
+    /// The read of a page of the board of `scope`: a channel's board, or the tasks of every channel.
+    private static func page(of scope: BoardScope, before: String?, limit: Int) -> Endpoint<BoardPage> {
+        switch scope {
+        case let .channel(id): .board(channel: id, before: before, limit: limit)
+        case .everyChannel: .tasks(before: before, limit: limit)
+        }
     }
 
     /// A read of the board's first page in place of the cards held, but for a card a command answered above it placed (or took off),
     /// which the read does not show yet (the class's rule), and which is held only where the page ends at or after it. What was told of
     /// tasks up to the read is forgotten: the read tells it again, as far as it reaches, and what it does not reach is read alone. A
     /// read of the first page or of a next one that failed before says nothing once it is held.
-    func hold(_ page: BoardPage, of channel: String, at: Cursor) {
-        guard var board, board.channel == channel else { return }
-        forgetFailures(of: channel)
+    func hold(_ page: BoardPage, of scope: BoardScope, at: Cursor) {
+        guard var board, board.scope == scope else { return }
+        forgetFailures(of: scope)
         let placed = board.threads.filter { answered(.card($0.id), after: at) }
         board.threads = []
         board.ends(with: page)
@@ -92,6 +112,7 @@ extension SessionStore {
         }
         board.at = at
         self.board = board
+        if let joined = board.joinedAt, at < joined { readEveryChannelAgain(joined: joined) }
     }
 
     /// A `task.changed` or `task.removed`, told alone (WIRE.md section 4): the task of the thread it names, in each piece that holds
@@ -111,7 +132,7 @@ extension SessionStore {
             thread = thread?.tasked(task)
             changed.insert(.thread)
         }
-        guard var board, board.channel == channel else { return changed }
+        guard var board, board.scope.covers(channel) else { return changed }
         if let task { board.hear(task, of: id, at: change.id) }
         let held = board.threads.first { $0.id == id }
         var reads = false
@@ -127,7 +148,7 @@ extension SessionStore {
     /// A thread as the server tells it now, by an event, a read alone or a command's answer, on the open board: its card in its place,
     /// added when the pages read would list it, or let go when they would not.
     func placeCard(_ thread: ChannelThread, at cursor: Cursor, answer: Bool) {
-        guard var board, board.channel == thread.channelID else { return }
+        guard var board, board.scope.covers(thread.channelID) else { return }
         if let task = thread.task { board.hear(task, of: thread.id, at: cursor) }
         let held = board.threads.first { $0.id == thread.id }
         if held != nil || Board.Place(thread.task, of: thread.id).map(board.holds) == true, fresh(&board.at, cursor, .card(thread.id), answer: answer) {
@@ -139,14 +160,14 @@ extension SessionStore {
 
     /// A message heard or posted on a thread whose card the open board holds moves the card's thread as it moves a list's row.
     func moveCard(by message: ChannelMessage, in channel: String, at cursor: Cursor, answer: Bool) {
-        guard var board, board.channel == channel, let held = board.threads.first(where: { $0.id == message.threadID }) else { return }
+        guard var board, board.scope.covers(channel), let held = board.threads.first(where: { $0.id == message.threadID }) else { return }
         if fresh(&board.at, cursor, answer: answer) { board.place(held.moved(by: message, reader: me?.person.id, readTo: readTo[channel])) }
         self.board = board
     }
 
     /// A thread taken away takes its card off the open board.
     func removeCard(_ id: String, in channel: String, at cursor: Cursor) {
-        guard var board, board.channel == channel, board.threads.contains(where: { $0.id == id }) else { return }
+        guard var board, board.scope.covers(channel), board.threads.contains(where: { $0.id == id }) else { return }
         if fresh(&board.at, cursor) { board.remove(id) }
         self.board = board
     }
@@ -154,7 +175,7 @@ extension SessionStore {
     /// Each task `task` waits for that nothing has told of, read alone (``read(card:of:)``), once the board is held at a cursor: its
     /// read tells of every task its cards wait for.
     private func readUntold(_ task: ChannelThread.BoardTask, in channel: String) {
-        guard let board, board.channel == channel, board.at != nil else { return }
+        guard let board, board.scope.covers(channel), board.at != nil else { return }
         for id in board.untold(task) { read(card: id, of: channel) }
     }
 
@@ -165,10 +186,10 @@ extension SessionStore {
     /// ``Board/readsOfAThread`` times is asked no more until the board is read again.
     func read(card id: String, of channel: String) {
         let failed: @MainActor (SailError) -> Void = { [self] _ in
-            if board?.channel == channel { board?.failedReads[id, default: 0] += 1 }
+            if board?.scope.covers(channel) == true { board?.failedReads[id, default: 0] += 1 }
         }
         fetch(.card(id), failure: failed, { [client] () async throws(SailError) in try await client.read(.thread(id)) }, still: { [self] in
-            board?.channel == channel
+            board?.scope.covers(channel) == true
         }) { [self] thread, at in
             guard var board, let held = board.at, let task = thread.task else { return }
             board.hear(task, of: id, at: at)

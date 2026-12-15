@@ -145,7 +145,7 @@ extension ShellApp {
         switch place {
         case let .channel(id, _, thread?): (id, thread)
         case let .inbox(open?): (open.channel, open.thread)
-        case .channel, .inbox, .terminals, .account: nil
+        case .channel, .inbox, .tasks, .terminals, .account: nil
         }
     }
 
@@ -179,8 +179,8 @@ extension ShellApp {
 
     /// What of `place` the window can show now (``History/go(_:_:)``): a terminal still open (Terminals with none only while none
     /// is), whoever is signed in; and only while someone is, a channel still the person's (a thread of it the store knows gone, the
-    /// channel alone), their inbox (a thread an item opened that is gone or of a channel no longer theirs, the Inbox alone), and the
-    /// account.
+    /// channel alone), their inbox (a thread an item opened that is gone or of a channel no longer theirs, the Inbox alone), Tasks
+    /// once the person is read, and the account.
     package func restorable(_ place: WindowPlace) -> WindowPlace? {
         if case .terminals = place {} else if flow.standing == nil { return nil }
         switch place {
@@ -191,6 +191,8 @@ extension ShellApp {
             guard let me = channels.store?.me else { return nil }
             guard let open, me.channels.contains(where: { $0.id == open.channel }), !gone(place) else { return .inbox(nil) }
             return place
+        case .tasks:
+            return channels.store?.me == nil ? nil : place
         case let .terminals(session):
             guard let session else { return terminals.model.terminals.isEmpty ? place : nil }
             return terminals.model.terminal(session) != nil ? place : nil
@@ -218,6 +220,9 @@ extension ShellApp {
                 if let self, before != section { show(before) }
                 kept()
             })
+        case .tasks:
+            showWork()
+            channels.showTasks()
         case let .terminals(session):
             showWork()
             channels.showTerminals()
@@ -261,6 +266,8 @@ extension ShellApp {
             return [channel] + (title(of: place).map { [$0] } ?? [])
         case .inbox:
             return [InboxWords.inbox] + (title(of: place).map { [$0] } ?? [])
+        case .tasks:
+            return [BoardWords.tasks]
         case let .terminals(session):
             return [TerminalsWords.terminals] + (session.flatMap { session in terminals.rows.first { $0.session == session }?.title }.map { [$0] } ?? [])
         case .account:
@@ -290,6 +297,7 @@ extension ShellApp {
         if let store = channels.store, let me = store.me {
             targets += me.channels.map { JumpTarget(.channel, $0.name, place: .channel($0.id, part: channels.parts[$0.id] ?? .threads, thread: nil)) }
             targets.append(JumpTarget(.channel, InboxWords.inbox, place: .inbox(nil)))
+            targets.append(JumpTarget(.channel, BoardWords.tasks, place: .tasks))
             if let open = store.openChannel, let name = me.channels.first(where: { $0.id == open })?.name {
                 targets += (store.threads[open] ?? []).filter { known($0.id, in: open) != .gone }.map { JumpTarget(.thread, $0.title, context: "# \(name)", place: .channel(open, part: .threads, thread: $0.id)) }
             }
@@ -314,6 +322,7 @@ extension ShellApp {
             return switch place {
             case let .channel(_, _, thread): JumpTarget(thread == nil ? .channel : .thread, title, context: context, place: place)
             case let .inbox(open): JumpTarget(open == nil ? .channel : .thread, title, context: context, place: place)
+            case .tasks: JumpTarget(.channel, title, context: context, place: place)
             case .terminals: JumpTarget(.terminal, title, context: context, place: place)
             case .account: nil
             }
@@ -332,10 +341,11 @@ extension ShellApp {
         restorable(target.place) == target.place
     }
 
-    /// Where the keys rest in what shows: the chosen terminal in Terminals, the welcome's field.
+    /// Where the keys rest in what shows: the chosen terminal in Terminals, Tasks' board, the welcome's field.
     var restingResponder: NSResponder? {
         guard section == .work else { return nil }
         if channels.welcomes { return welcome.field?.field }
+        if channels.tasksChosen { return channels.tasksPane }
         guard channels.terminalsChosen else { return nil }
         return terminals.chosen?.terminal
     }

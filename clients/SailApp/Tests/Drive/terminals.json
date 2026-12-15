@@ -14,7 +14,7 @@
   {"name": "o-create-passkey", "clickButton": "Create passkey"},
   {"name": "o-signed-in", "pane": "Uday"},
   {"name": "o-landed-on-the-inbox", "place": ["Inbox"]},
-  {"name": "t-the-rail-signed-in", "rail": ["company", "home", "inbox", "terminals", "configure", "account"]},
+  {"name": "t-the-rail-signed-in", "rail": ["company", "home", "inbox", "tasks", "terminals", "configure", "account"]},
   {"name": "t-terminals", "select": "terminals"},
   {"name": "t-in-terminals", "place": ["Terminals"]},
   {"name": "t-none-yet", "terminalRows": []},

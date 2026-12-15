@@ -16,7 +16,7 @@
   {"name": "c-the-stream-says-hello", "streamFrames": [{"name": "hello"}, {"name": "live"}]},
   {"name": "c-landed-on-the-inbox", "place": ["Inbox"]},
   {"name": "c-channels", "chooseChannel": "app"},
-  {"name": "c-the-rail", "rail": ["company", "home", "inbox", "terminals", "configure", "account"]},
+  {"name": "c-the-rail", "rail": ["company", "home", "inbox", "tasks", "terminals", "configure", "account"]},
   {"name": "c-the-sidebar", "channelsSidebar": ["app, unread"]},
   {"name": "c-the-first-page", "threadsSay": ["Deploy notes, new", "Show more"]},
   {"name": "c-the-header-quiet", "channelHeaderSays": ""},

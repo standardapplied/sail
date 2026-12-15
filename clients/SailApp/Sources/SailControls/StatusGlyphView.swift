@@ -1,5 +1,6 @@
 import AppKit
 import SailLook
+import SwiftUI
 
 /// A state's glyph (``StatusGlyph``) at its 16 pt in the middle of its bounds, in the look's inks: the secondary for its lines, the
 /// separator for a turn's track, the full ink where it needs the person, the danger's where it failed, and its cut-outs letting what it
@@ -251,5 +252,33 @@ extension Draw {
         }
         context.endTransparencyLayer()
         context.restoreGState()
+    }
+}
+
+/// A state's glyph in a SwiftUI view (DESIGN.md, "The state glyphs"), `side` points square: drawn by the one ``Draw/status(_:in:look:turning:)``
+/// in the look in force, its inks the glyph's own, still (a SwiftUI row's working glyph does not turn). Its word is its host's to say:
+/// it is no accessibility element.
+public struct GlyphView: View {
+    let glyph: StatusGlyph
+    let side: Double
+    @Environment(\.look) private var look
+
+    public init(_ glyph: StatusGlyph, side: Double) {
+        self.glyph = glyph
+        self.side = side
+    }
+
+    public var body: some View {
+        Canvas { context, size in
+            context.withCGContext { cg in
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: cg, flipped: true)
+                Draw.status(glyph, in: NSRect(origin: .zero, size: size), look: look)
+                NSGraphicsContext.restoreGraphicsState()
+            }
+        }
+        .frame(width: side, height: side)
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityHidden(true)
     }
 }

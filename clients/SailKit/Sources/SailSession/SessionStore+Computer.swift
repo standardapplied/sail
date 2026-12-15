@@ -207,7 +207,7 @@ extension SessionStore {
             readWhy()
             changed.insert(.thread)
         }
-        if var board, board.channel == channel, let held = board.threads.first(where: { $0.id == id }), fresh(&board.at, change.id, .card(id)) {
+        if var board, board.scope.covers(channel), let held = board.threads.first(where: { $0.id == id }), fresh(&board.at, change.id, .card(id)) {
             board.place(held.computed(told))
             self.board = board
             changed.insert(.board)

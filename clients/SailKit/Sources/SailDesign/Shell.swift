@@ -29,6 +29,9 @@ public enum ShellWords {
     public static let searchLine = "Search"
     /// Why ⌘\ does nothing where it is off.
     public static let sheetOpen = "A sheet is open.", accountHasNoSidebar = "The account has no sidebar.", noSidebar = "This place has no sidebar."
+    public static func hasNoSidebar(_ destination: String) -> String {
+        "\(destination) has no sidebar."
+    }
     /// What the rail is called to VoiceOver, and the Inbox's count as it says it.
     public static let rail = "Destinations"
     public static func open(_ count: Int) -> String {

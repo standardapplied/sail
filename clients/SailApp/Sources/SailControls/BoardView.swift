@@ -33,33 +33,47 @@ public struct BoardColumnFacts: Equatable {
 }
 
 /// A card of the board as its view draws it: the thread it is of, what the card says, what the person may do with its task (its
-/// menu), whether a write of it is under way, and what became of one that failed.
+/// menu), whether a write of it is under way, and what became of one that failed; on the board of every channel, the channel its
+/// thread is of, by its id and its name.
 public struct BoardTileFacts: Equatable {
     public let id: String
     public let card: BoardCardFacts
     public let offers: [TaskOffer]
     public let pending: Bool
     public let outcome: WriteOutcome?
+    public let channel: Channel?
 
-    public init(id: String, card: BoardCardFacts, offers: [TaskOffer], pending: Bool = false, outcome: WriteOutcome? = nil) {
+    /// The channel a card's thread is of, by its id and as it is named.
+    public struct Channel: Equatable, Sendable {
+        public let id: String
+        public let name: String
+
+        public init(id: String, name: String) {
+            self.id = id
+            self.name = name
+        }
+    }
+
+    public init(id: String, card: BoardCardFacts, offers: [TaskOffer], pending: Bool = false, outcome: WriteOutcome? = nil, channel: Channel? = nil) {
         self.id = id
         self.card = card
         self.offers = offers
         self.pending = pending
         self.outcome = outcome
+        self.channel = channel
     }
 }
 
 extension BoardTileFacts {
-    /// What the card says: its title and its claim, then ", pending" while a write of it is under way, ", says" and the server's
-    /// words after one was refused, or ", not confirmed".
+    /// What the card says: its title, its channel where it names one, and its claim, then ", pending" while a write of it is under
+    /// way, ", says" and the server's words after one was refused, or ", not confirmed".
     package var said: String {
         let after = switch outcome {
         case let .refused(words)?: ", says " + words
         case .unconfirmed?: ", not confirmed"
         case nil: pending ? ", pending" : ""
         }
-        return card.title + " · " + card.claim + after
+        return ([card.title] + [channel.map { BoardWords.channel($0.name) }].compactMap(\.self) + [card.claim]).joined(separator: " · ") + after
     }
 
     /// What VoiceOver hears of the card: what it says, and its agent's state where its glyph shows one.

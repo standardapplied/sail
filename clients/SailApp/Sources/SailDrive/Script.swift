@@ -70,6 +70,8 @@ struct Step: Decodable {
     /// The control of the rail, the band or a side panel whose accessibility identifier this is (`ShellIDs`: "rail.inbox",
     /// "band.back", "panel.channel.c1") pressed as VoiceOver presses it, once the window holds it within `seconds` (5 by default).
     var axPress: String?
+    /// The window holds the element whose accessibility identifier is this ("tasks.card.<thread>"), within `seconds` (5 by default).
+    var axFinds: String?
     /// The custom action named `[1]` of the control whose accessibility identifier is `[0]` performed as VoiceOver performs it
     /// ("Rename" on "panel.cloud.<thread>/<session>"), once the window holds it within `seconds` (5 by default).
     var axAction: [String]?
@@ -85,7 +87,7 @@ struct Step: Decodable {
     var jumpHas: [String]?
     /// The jump field's row of this title clicked with real mouse events.
     var jumpChoose: String?
-    /// The destination the rail chooses, within `seconds` (5 by default): "home", "inbox", "terminals", or "none".
+    /// The destination the rail chooses, within `seconds` (5 by default): "home", "inbox", "tasks", "terminals", or "none".
     var railChosen: String?
     /// The window taken off screen or brought back as a person does it: "close" (its close button's action, which hides it),
     /// "reopen" (the Dock icon's), "key" (brought forward as a sheet's tell or the Window menu brings it), "hide" (⌘H's, the app

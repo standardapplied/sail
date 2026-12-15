@@ -213,12 +213,12 @@ import Testing
         shell.show(Self.place(nil, part: .board))
         try await bench.asked(BoardPaneTests.board).answer(try Wire.answer("board", seq: 5) { $0["cards"] = [] })
         await bench.until { shell.channels.board.board.said != ["reading"] }
-        try #require(bench.store.board?.channel == Wire.channel && shell.channels.ages != nil)
+        try #require(bench.store.board?.scope == .channel(Wire.channel) && shell.channels.ages != nil)
         #expect(!shell.windowShouldClose(shell.window))
         try #require(bench.store.board == nil && shell.channels.ages == nil, "the closed window kept the board or its times")
         shell.windowDidDeminiaturize(Notification(name: NSWindow.didDeminiaturizeNotification))
         _ = try await bench.asked(BoardPaneTests.board)
-        #expect(bench.store.board?.channel == Wire.channel && shell.channels.ages != nil && shell.channels.part == .board)
+        #expect(bench.store.board?.scope == .channel(Wire.channel) && shell.channels.ages != nil && shell.channels.part == .board)
     }
 
     /// The closed window back as the key window, however it came back (a sheet's tell, the Window menu, ⌘-Tab), opens the board
@@ -237,7 +237,7 @@ import Testing
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: shell.window)
         try #require(!shell.offScreen && shell.channels.ages != nil, "the window key again left Channels off screen")
         _ = try await bench.asked(BoardPaneTests.board)
-        #expect(bench.store.board?.channel == Wire.channel)
+        #expect(bench.store.board?.scope == .channel(Wire.channel))
     }
 
     /// The closed window shown again but not key (the app in the background, its window showing) holds Channels again: showing

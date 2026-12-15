@@ -1,13 +1,29 @@
 import Foundation
 import SailAPI
 
-/// A channel's board as the store holds it: its cards in the server's order, Ready, In progress, In review, then Done, each stage the
-/// one that entered it last first and two that entered it in the same millisecond by their thread's id, greatest first; a dropped task
-/// is on no board. Every card is placed by its own task, so one whose stage changes moves at once to the top of its new column.
+/// Which tasks a board holds: one channel's (its Board view), or those of every channel the person is in (the Tasks destination,
+/// `GET /v1/tasks`), in the same order.
+public enum BoardScope: Hashable, Sendable {
+    case channel(String)
+    case everyChannel
+
+    /// Whether a task of `channel` is on a board of this scope.
+    public func covers(_ channel: String) -> Bool {
+        switch self {
+        case let .channel(id): id == channel
+        case .everyChannel: true
+        }
+    }
+}
+
+/// A board as the store holds it, of one channel or of every channel the person is in (``BoardScope``): its cards in the server's
+/// order, Ready, In progress, In review, then Done, each stage the one that entered it last first and two that entered it in the same
+/// millisecond by their thread's id, greatest first, whatever their channel; a dropped task is on no board. Every card is placed by
+/// its own task, so one whose stage changes moves at once to the top of its new column.
 ///
 /// The pages read hold every card at or before the place of the last card of the last page read, `boundary`, and none after it:
 /// those come with a later page, so a card that moves past the boundary is let go and one that moves above it is read alone and held.
-/// Once no page is left there is no boundary, and the board holds every task of the channel the person sees. It is true at a cursor, as
+/// Once no page is left there is no boundary, and the board holds every task of its scope the person sees. It is true at a cursor, as
 /// every piece the store holds is, and at none while its first read is on its way or its read again failed.
 ///
 /// What each card waits for is kept current as tasks change: a task is done or not as the newest event or read that told it said,
@@ -49,7 +65,7 @@ public struct Board: Equatable, Sendable {
     /// again.
     static let readsOfAThread = 3
 
-    public let channel: String
+    public let scope: BoardScope
     var threads: [ChannelThread] = []
     /// The token of the page after those held, as the server gave it; none after the last.
     var next: String?
@@ -57,11 +73,14 @@ public struct Board: Equatable, Sendable {
     var boundary: Place?
     var at: Cursor?
     var told: [String: Told] = [:]
+    /// The newest cursor at which the person joined a channel, on the board of every channel: a read from below it misses that
+    /// channel's tasks.
+    var joinedAt: Cursor?
     /// How many reads of each thread read alone for its task failed since the board was last read.
     var failedReads: [String: Int] = [:]
 
-    init(channel: String) {
-        self.channel = channel
+    init(scope: BoardScope) {
+        self.scope = scope
     }
 
     /// Whether the cards are held at a cursor: read, and not failed since.
@@ -125,6 +144,11 @@ public struct Board: Equatable, Sendable {
 
     mutating func remove(_ id: String) {
         threads.removeAll { $0.id == id }
+    }
+
+    /// Every card of `channel` let go: the person is no longer in it.
+    mutating func remove(channel: String) {
+        threads.removeAll { $0.channelID == channel }
     }
 
     /// The page that ends the pages held: what is left after it, and where the last of its cards this app can place stands. A page

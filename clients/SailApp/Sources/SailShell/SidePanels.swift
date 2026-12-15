@@ -174,8 +174,7 @@ private struct ChannelRowView: View {
                 if let note = row.note {
                     Text(note).font(.interface(.small)).foregroundStyle(Color(look.textTertiary)).lineLimit(1)
                 } else if let status = row.status {
-                    StatusGlyphView(status.glyph, side: ButtonSize.mark)
-                        .foregroundStyle(Color(look.textSecondary))
+                    GlyphView(status.glyph, side: ButtonSize.mark)
                         .help(status.said)
                 }
             }
@@ -228,8 +227,7 @@ private struct ThreadRowView: View {
             HStack(spacing: RowStyle.gap) {
                 Group {
                     if let status = facts.row.status {
-                        StatusGlyphView(status.glyph, side: StatusGlyph.side)
-                            .foregroundStyle(Color(look.textSecondary))
+                        GlyphView(status.glyph, side: StatusGlyph.side)
                             .help(status.said)
                     } else {
                         Color.clear

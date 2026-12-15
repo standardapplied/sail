@@ -123,8 +123,7 @@ private struct InboxRowView: View {
         HStack(alignment: .firstTextBaseline, spacing: RowStyle.gap) {
             Group {
                 if let status = facts.line.status {
-                    StatusGlyphView(status.glyph, side: StatusGlyph.side)
-                        .foregroundStyle(Color(look.textSecondary))
+                    GlyphView(status.glyph, side: StatusGlyph.side)
                         .help(status.said)
                 } else {
                     Color.clear

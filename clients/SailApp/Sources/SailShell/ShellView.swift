@@ -77,6 +77,8 @@ package enum ShellIDs {
     package static let channelsPanel = "panel.channels", terminalsPanel = "panel.terminals", inboxPanel = "panel.inbox", sidePanelDivider = "panel.divider"
     /// The Inbox's panel's quiet line in place of its rows or after them: Try again, Show more.
     package static let inboxNote = "panel.inbox.note"
+    /// Tasks' board, its line saying a later read failed, and its Show more.
+    package static let tasks = "tasks.board", tasksNote = "tasks.note", tasksMore = "tasks.more"
     package static let newThread = "panel.newThread", newChannel = "panel.newChannel", newTerminal = "panel.newTerminal", nameCompany = "panel.nameCompany"
 
     package static func destination(_ destination: Destination) -> String {
@@ -100,6 +102,15 @@ package enum ShellIDs {
     /// What became of a write of item `id`, under its row, with Discard or Ask again.
     package static func inboxNote(_ id: String) -> String {
         "panel.inbox.note.\(id)"
+    }
+
+    /// A card of Tasks' board, by its thread's id, and what became of a write of it, under it.
+    package static func task(_ id: String) -> String {
+        "tasks.card.\(id)"
+    }
+
+    package static func taskNote(_ id: String) -> String {
+        "tasks.card.note.\(id)"
     }
 
     package static func terminal(_ session: String) -> String {

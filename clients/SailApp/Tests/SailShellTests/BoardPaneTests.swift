@@ -134,7 +134,7 @@ import Testing
         #expect(bench.view.part == .threads && bench.store.board == nil && bench.view.header?.parts?.chosen == .threads)
         _ = try await bench.asked("GET /v1/channels/00000000-0000-7000-8000-000000000010/threads?limit=50")
         bench.view.channelsPanel.onChoose(Wire.channel)
-        #expect(bench.view.part == .board && bench.store.board?.channel == Wire.channel && bench.view.header?.parts?.chosen == .board)
+        #expect(bench.view.part == .board && bench.store.board?.scope == .channel(Wire.channel) && bench.view.header?.parts?.chosen == .board)
         _ = try await bench.asked(Self.board)
     }
 
@@ -329,7 +329,7 @@ import Testing
         try await bench.asked(Self.board).answer(try Wire.answer("refusal-not-found", seq: 9))
         try await bench.asked(Self.board).answer(try Wire.answer("refusal-not-found", seq: 9))
         await bench.until { Self.said(bench) == [BoardWords.failed] }
-        #expect(bench.store.board?.channel == Wire.channel && bench.view.part == .board)
+        #expect(bench.store.board?.scope == .channel(Wire.channel) && bench.view.part == .board)
     }
 
     /// Clicking a card while another thread is open lets that thread go before the threads show: it is not marked read on the way,

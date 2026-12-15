@@ -202,8 +202,8 @@ final class LiveRun {
     /// words, which the run lets go.
     private func board(_ app: LiveApp) -> String {
         guard let channel = app.store.openChannel, channels[channel] != nil else { return openChannel(app) }
-        guard app.store.board?.channel == channel else {
-            app.store.open(board: channel)
+        guard app.store.board?.scope == .channel(channel) else {
+            app.store.open(board: .channel(channel))
             return "\(app.name) open board of \(short(channel))"
         }
         for (id, write) in app.store.taskWrites where write.failed != nil { app.store.discard(task: id) }

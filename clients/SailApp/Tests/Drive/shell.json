@@ -15,7 +15,7 @@
   {"name": "c-the-person-read", "channelsAsked": {"GET /v1/me": 1}},
   {"name": "c-the-stream-says-hello", "streamFrames": [{"name": "hello"}, {"name": "live"}]},
   {"name": "c-landed-on-the-inbox", "place": ["Inbox"]},
-  {"name": "s-the-rail", "rail": ["company", "home", "inbox", "terminals", "configure", "account"]},
+  {"name": "s-the-rail", "rail": ["company", "home", "inbox", "tasks", "terminals", "configure", "account"]},
   {"name": "s-the-inbox-chosen", "railChosen": "inbox"},
   {"name": "s-the-inbox-side-panel", "sidebarShown": true},
   {"name": "c-channels", "chooseChannel": "app"},
@@ -89,5 +89,16 @@
   {"name": "s-its-terminal-drawer-asked", "threadDrawers": ["terminal"]},
   {"name": "s-home-for-a-new-thread", "axPress": "rail.home"},
   {"name": "s-new-thread", "axPress": "panel.newThread"},
-  {"name": "s-writing-the-new-thread", "threadFocus": true}
+  {"name": "s-writing-the-new-thread", "threadFocus": true},
+  {"name": "k-the-tasks", "wireAnswers": {"route": "GET /v1/tasks?limit=50", "name": "board", "texts": {"cards.0.thread.id": "00000000-0000-7000-8000-000000000002", "cards.0.thread.channel_id": "00000000-0000-7000-8000-000000000001", "cards.0.thread.title": "Launch checklist"}, "values": {"next": null, "cards.0.blocked_by": [], "cards.0.thread.task.waits_for": []}}},
+  {"name": "k-tasks", "axPress": "rail.tasks"},
+  {"name": "k-in-tasks", "place": ["Tasks"]},
+  {"name": "k-tasks-chosen", "railChosen": "tasks"},
+  {"name": "k-no-side-panel", "sidebarShown": false},
+  {"name": "k-a-card-shows", "axFinds": "tasks.card.00000000-0000-7000-8000-000000000002"},
+  {"name": "k-open-the-card", "axPress": "tasks.card.00000000-0000-7000-8000-000000000002"},
+  {"name": "k-its-thread-in-its-channel", "place": ["# app", "Launch checklist"]},
+  {"name": "k-home-chosen", "railChosen": "home"},
+  {"name": "k-back", "axPress": "band.back"},
+  {"name": "k-back-in-tasks", "place": ["Tasks"]}
 ]}

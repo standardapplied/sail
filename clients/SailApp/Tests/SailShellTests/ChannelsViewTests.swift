@@ -126,7 +126,7 @@ import Testing
         #expect(!shell.welcome.isHidden && shell.channels.welcomes && !shell.channels.inboxChosen && shell.currentPlace == nil, "signed out, the Inbox is not the welcome")
         #expect(shell.model.offered == [.terminals] && shell.model.chosen == nil)
         shell.flow.show(AccountPaneTests.someone)
-        #expect(shell.model.offered == [.home, .inbox, .terminals])
+        #expect(shell.model.offered == [.home, .inbox, .tasks, .terminals])
         shell.show(.inbox)
         #expect(shell.section == .work && shell.channels.inboxChosen && !shell.channels.isHidden && shell.channels.place == .inbox(nil))
         #expect(shell.model.chosen == .inbox)

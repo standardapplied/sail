@@ -9,6 +9,8 @@ package enum WindowPlace: Hashable, Sendable {
     case channel(String, part: ChannelPart, thread: String?)
     /// The Inbox and the thread an item of it opened in the main surface; none while no item is open.
     case inbox(InboxThread?)
+    /// Tasks: the board across channels, which opens no thread of its own (a card's thread opens in its channel).
+    case tasks
     /// Terminals and its terminal chosen, by its session; none while this Mac has none.
     case terminals(String?)
     case account

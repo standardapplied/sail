@@ -243,8 +243,8 @@ extension ShellApp: NSMenuItemValidation {
             return false
         case #selector(showChannelPart(_:)):
             let part = Self.channelPart(of: item)
-            item.state = !channels.inboxChosen && !channels.terminalsChosen && channels.part == part ? .on : .off
-            return section == .work && signedIn && shown(window) && !channels.inboxChosen && !channels.terminalsChosen && channels.header?.parts != nil && free
+            item.state = !channels.elsewhere && channels.part == part ? .on : .off
+            return section == .work && signedIn && shown(window) && !channels.elsewhere && channels.header?.parts != nil && free
         case #selector(showThreadPart(_:)):
             guard let part = Self.threadPart(of: item), let keys = part.keys else { return false }
             let offered = channels.pane.offers(part)

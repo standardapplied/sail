@@ -124,8 +124,8 @@ public final class SessionStore {
         case me
         case channel(String)
         case thread(String)
-        case board(String)
-        case cards(String)
+        case board(BoardScope)
+        case cards(BoardScope)
         case inbox
         case inboxPage
         case mark(String)
@@ -183,7 +183,7 @@ public final class SessionStore {
     public internal(set) var thread: ChannelThread?
     /// The open thread's messages, oldest first.
     public internal(set) var messages: [ChannelMessage] = []
-    /// The channel's board a screen shows (``open(board:)``).
+    /// The board a screen shows, a channel's or every channel's (``open(board:)``).
     public internal(set) var board: Board?
     /// The person's writes to tasks not answered yet, or not taken, by thread: one a thread at a time.
     public internal(set) var taskWrites: [String: TaskWrite] = [:]
@@ -427,8 +427,8 @@ public final class SessionStore {
         case let .channel(id) where listed.contains(id): readList(of: id)
         case let .thread(id) where openThread == id && threadAt != nil && (messages.first?.seq ?? 1) > 1: older(id)
         case let .thread(id) where openThread == id: open(thread: id)
-        case let .board(id): open(board: id)
-        case let .cards(id) where board?.channel == id: moreCards()
+        case let .board(scope): open(board: scope)
+        case let .cards(scope) where board?.scope == scope: moreCards()
         case .inbox: openInbox()
         case .inboxPage where inbox != nil: moreInbox()
         case let .environment(id): open(environment: id)

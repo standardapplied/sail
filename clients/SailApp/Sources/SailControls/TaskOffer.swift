@@ -87,8 +87,15 @@ public enum TaskOffer: CaseIterable, Equatable, Sendable {
     }
 }
 
-/// The words of a channel's board and of a thread's task in its header, each once.
+/// The words of a channel's board, of the board of every channel (Tasks) and of a thread's task in its header, each once.
 public enum BoardWords {
+    /// The destination whose board is every channel's.
+    public static let tasks = "Tasks"
+    /// A card's channel on the board of every channel.
+    public static func channel(_ name: String) -> String {
+        "# \(name)"
+    }
+
     /// The column of the tasks that wait on the person.
     public static let needsYou = "Needs you"
     /// The board with no task on it, and what to do about it.

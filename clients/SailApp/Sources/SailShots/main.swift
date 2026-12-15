@@ -8,8 +8,9 @@ import SailShell
 import SwiftUI
 
 /// The SwiftUI shell drawn offscreen with `ImageRenderer`, no window and no control plane, to PNGs in the folder named (the
-/// scratch folder by default): Home with its side panel, the Inbox with its items and empty, Terminals with its Cloud computers, and
-/// Terminals signed out, in both looks; Home right to left; and the rail close up. The AppKit panes the card hosts are a placeholder here, which `ImageRenderer` cannot draw.
+/// scratch folder by default): Home with its side panel, the Inbox with its items and empty, Tasks' board across the card and empty,
+/// Terminals with its Cloud computers, and Terminals signed out, in both looks; Home right to left; and the rail close up. The AppKit
+/// panes the card hosts are a placeholder here, which `ImageRenderer` cannot draw.
 @MainActor
 enum Shots {
     static let size = CGSize(width: 1180, height: 760)
@@ -73,6 +74,7 @@ enum Shots {
     static let scenes = [
         Scene(name: "home", destination: .home, signedIn: true), Scene(name: "inbox", destination: .inbox, signedIn: true),
         Scene(name: "inbox-empty", destination: .inbox, signedIn: true, empty: true),
+        Scene(name: "tasks", destination: .tasks, signedIn: true), Scene(name: "tasks-empty", destination: .tasks, signedIn: true, empty: true),
         Scene(name: "terminals", destination: .terminals, signedIn: true), Scene(name: "terminals-signed-out", destination: .terminals, signedIn: false),
     ]
 
@@ -98,6 +100,45 @@ enum Shots {
         ], more: false, failed: nil), count: 4)
         inbox.opened(InboxThread(item: "1", channel: "c1", thread: "t1"))
         return inbox
+    }
+
+    /// Tasks' board: a card that waits on the person, cards of two channels in each stage, one claimed and working, one whose write
+    /// is under way, one refused, and Done paging behind.
+    static func tasks(_ scene: Scene) -> TasksModel {
+        let tasks = TasksModel()
+        guard !scene.empty else {
+            tasks.show(.empty)
+            return tasks
+        }
+        let channels = ["c1": "sail", "c2": "infra", "c3": "design-review"]
+        let tile = { (id: String, title: String, channel: String, claim: String?, state: ThreadState, pending: Bool, outcome: WriteOutcome?) in
+            BoardTileFacts(
+                id: id, card: BoardCardFacts(title: title, claimant: claim, state: state), offers: [.claim, .moveToDone, .drop], pending: pending, outcome: outcome,
+                channel: BoardTileFacts.Channel(id: channel, name: channels[channel] ?? "")
+            )
+        }
+        tasks.show(.columns([
+            BoardColumnFacts(id: BoardWords.needsYou, title: BoardWords.needsYou, glyph: .waitsOnYou, tiles: [
+                tile("t1", "Approve the deploy key rotation", "c2", BoardWords.staged(.inReview, claimant: "Ada"), .needsYou, false, nil),
+            ]),
+            BoardColumnFacts(id: "ready", title: TaskStage.ready.said, glyph: .ready, tiles: [
+                tile("t2", "Ship the onboarding checklist", "c1", nil, .quiet, false, nil),
+                tile("t3", "Rename the staging bucket", "c2", BoardWords.waitsFor(2), .quiet, false, nil),
+                tile("t4", "Quarterly numbers for Acme", "c3", nil, .quiet, true, nil),
+            ]),
+            BoardColumnFacts(id: "in_progress", title: TaskStage.inProgress.said, glyph: .inProgress, tiles: [
+                tile("t5", "Fix the flaky sign-in test", "c1", "Claude, for Uday", .working, false, nil),
+                tile("t6", "Migrate the billing service off the legacy queue and onto the new event stream", "c2", "Grace", .quiet, false, .refused("Grace holds this task.")),
+            ]),
+            BoardColumnFacts(id: "in_review", title: TaskStage.inReview.said, glyph: .inReview, tiles: [
+                tile("t7", "Write the release notes for 0.85", "c1", "Uday", .waiting(on: "Grace"), false, nil),
+            ]),
+            BoardColumnFacts(id: "done", title: TaskStage.done.said, glyph: .done, tiles: [
+                tile("t8", "Nightly report", "c3", "Ada", .done, false, nil), tile("t9", "Rotate the signing keys", "c2", "Uday", .done, false, nil),
+            ], more: true, asks: true),
+        ], failed: nil))
+        tasks.walk(.down)
+        return tasks
     }
 
     static func models(_ scene: Scene, look: Look) async -> (ShellModel, ChannelsPanelModel, TerminalsPanelModel) {
@@ -165,6 +206,7 @@ enum Shots {
         let pane = switch (scene.signedIn || scene.destination == .terminals, scene.destination) {
         case (false, _): "The welcome: the AppKit pane, hosted"
         case (true, .inbox): scene.empty ? "Nothing needs you: the AppKit empty state, hosted" : "The thread of the item open: the AppKit pane, hosted"
+        case (true, .tasks): scene.empty ? "No tasks yet: the AppKit empty state, hosted" : ""
         case (true, _): "\(scene.destination.title): the AppKit pane, hosted"
         }
         return VStack(spacing: 0) {
@@ -176,7 +218,16 @@ enum Shots {
                 Spacer(minLength: 0)
             }
             .frame(height: NSWindow.titleRow)
-            ShellView(shell: shell, channels: channels, terminals: terminals, inbox: inbox(scene), naming: CompanyNaming(), actions: actions, mono: mono) { Pane(words: pane) }
+            ShellView(shell: shell, channels: channels, terminals: terminals, inbox: inbox(scene), naming: CompanyNaming(), actions: actions, mono: mono) {
+                if scene.destination == .tasks {
+                    ZStack {
+                        TasksBoard(model: tasks(scene))
+                        Pane(words: pane)
+                    }
+                } else {
+                    Pane(words: pane)
+                }
+            }
         }
         .background(Color(look.chrome))
         .environment(\.look, look)

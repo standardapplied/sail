@@ -126,8 +126,8 @@ import Testing
     /// other source names its corner or its hairline, and a round shape is drawn only by the files
     /// named here, none of which says a state with it but the state glyphs' one view: a spinner's
     /// ring, an avatar's disc, a build step still to come, a radio. The state glyphs draw theirs from
-    /// the kit's parts through `Draw.status` alone (StatusGlyphView.swift), which `theStateGlyphsAreDrawnInOnePlace` keeps so, and in
-    /// SwiftUI through `StatusGlyphView` (SailLook/LookUI.swift), beside the line icons' circles.
+    /// the kit's parts through `Draw.status` alone (StatusGlyphView.swift, in SwiftUI too), which `theStateGlyphsAreDrawnInOnePlace`
+    /// keeps so; SailLook/LookUI.swift draws the line icons' circles.
     @Test func noViewOutsideTheKitDrawsAStateMark() throws {
         let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "Sources")

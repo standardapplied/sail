@@ -26,15 +26,16 @@ import Testing
         model.company = Company.named("Harbor Works")
         #expect(model.offered == [.terminals] && model.railCompany == nil)
         model.signedIn = true
-        #expect(model.offered == [.home, .inbox, .terminals] && model.railCompany == Company.named("Harbor Works"))
+        #expect(model.offered == [.home, .inbox, .tasks, .terminals] && model.railCompany == Company.named("Harbor Works"))
     }
 
-    /// Each destination lays its side panel; the Account and the welcome none, the rail choosing nothing there.
+    /// Each destination lays its side panel but Tasks, whose board takes the whole card; the Account and the welcome none, the rail
+    /// choosing nothing there.
     @Test(arguments: Destination.allCases)
     func eachDestinationLaysItsOwnSidePanel(_ destination: Destination) {
         let (model, _) = Self.model()
         model.destination = destination
-        #expect(model.chosen == destination && model.showsSidePanel)
+        #expect(model.chosen == destination && model.showsSidePanel == (destination != .tasks))
         model.section = .account
         #expect(model.chosen == nil && !model.showsSidePanel)
         model.section = .work
@@ -65,6 +66,18 @@ import Testing
         model.destination = .terminals
         model.section = .account
         #expect(model.sidebarCommand == .off(ShellWords.accountHasNoSidebar))
+    }
+
+    /// In Tasks ⌘\ is off, saying why, and changes nothing: no side panel shows, and the one put away elsewhere stays put away.
+    @Test func sidebarCommandIsOffInTasks() {
+        let (model, _) = Self.model()
+        model.toggleSidePanel()
+        model.destination = .tasks
+        #expect(model.sidebarCommand == .off(ShellWords.hasNoSidebar(Destination.tasks.title)) && !model.showsSidePanel)
+        model.toggleSidePanel()
+        #expect(model.sidePanelHidden, "⌘\\ acted in Tasks")
+        model.destination = .home
+        #expect(model.sidebarCommand == ShellModel.SidebarCommand(hides: false, reason: nil) && !model.showsSidePanel)
     }
 
     /// A drag of the divider widens the side panel in whole points from where it began, toward the trailing side, mirrored right

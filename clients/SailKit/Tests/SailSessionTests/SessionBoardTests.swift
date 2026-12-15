@@ -43,7 +43,7 @@ func taskChanged(_ id: String, in channel: String = boardChannel, at event: Int,
 /// Opens the board and answers its first page at `cursor` with `cards`, the last page unless `next` names one after.
 @MainActor
 func openBoard(_ bench: Bench, of channel: String = boardChannel, at cursor: Int = 9, cards: [[String: Any]], next: String? = nil) async throws {
-    bench.store.open(board: channel)
+    bench.store.open(board: .channel(channel))
     try await bench.asked("GET /v1/channels/\(channel)/board?limit=50").answer(try boardPage(cards, next: next, seq: cursor))
     await bench.until { bench.store.board?.isRead == true }
 }
@@ -78,12 +78,12 @@ func ids(_ bench: Bench) -> [String] {
     @Test func aBoardIsReadAPageAtATimeAndHeldWhileItShows() async throws {
         let bench = Bench()
         _ = try await bench.launch()
-        bench.store.open(board: boardChannel)
+        bench.store.open(board: .channel(boardChannel))
         #expect(bench.store.board?.isRead == false)
         try await bench.asked("GET /v1/channels/\(boardChannel)/board?limit=50").answer(try Wire.answer("board", seq: 9))
         await bench.until { bench.store.board?.isRead == true }
         #expect(ids(bench) == [testing] && bench.store.board?.cards.first?.blockedBy == [shipping] && bench.store.board?.more == true)
-        bench.store.open(board: boardChannel)
+        bench.store.open(board: .channel(boardChannel))
         bench.store.moreCards()
         let next = try #require(bench.store.board?.next)
         try await bench.asked("GET /v1/channels/\(boardChannel)/board?before=\(next)&limit=50").answer(try Wire.answer("board-next-page", seq: 9))
@@ -97,11 +97,11 @@ func ids(_ bench: Bench) -> [String] {
     @Test func aBoardReadThatFailedIsSaidAndAskedAgain() async throws {
         let bench = Bench()
         _ = try await bench.launch()
-        bench.store.open(board: boardChannel)
+        bench.store.open(board: .channel(boardChannel))
         try await bench.asked("GET /v1/channels/\(boardChannel)/board?limit=50").reply(.failure(.unreachable("gone")))
-        await bench.until { bench.store.failed[.board(boardChannel)] != nil }
-        bench.store.retry(.board(boardChannel))
-        #expect(bench.store.failed[.board(boardChannel)] == nil)
+        await bench.until { bench.store.failed[.board(.channel(boardChannel))] != nil }
+        bench.store.retry(.board(.channel(boardChannel)))
+        #expect(bench.store.failed[.board(.channel(boardChannel))] == nil)
         try await bench.asked("GET /v1/channels/\(boardChannel)/board?limit=50").answer(try Wire.answer("board", seq: 9))
         await bench.until { bench.store.board?.isRead == true }
         #expect(ids(bench) == [testing])
@@ -116,7 +116,7 @@ func ids(_ bench: Bench) -> [String] {
         bench.store.moreCards()
         let more = try await bench.asked("GET /v1/channels/\(boardChannel)/board?before=past&limit=50")
         bench.store.closeBoard()
-        bench.store.open(board: boardChannel)
+        bench.store.open(board: .channel(boardChannel))
         let first = try await bench.asked("GET /v1/channels/\(boardChannel)/board?limit=50")
         more.answer(try boardPage([try card(lower)], seq: 10))
         first.answer(try boardPage([try card(shipping)], seq: 11))
@@ -128,13 +128,13 @@ func ids(_ bench: Bench) -> [String] {
     @Test func aPageOfABoardLetGoIsNotPlacedOnTheBoardOpenedSince() async throws {
         let bench = Bench()
         _ = try await bench.launch()
-        bench.store.open(board: boardChannel)
+        bench.store.open(board: .channel(boardChannel))
         let first = try await bench.asked("GET /v1/channels/\(boardChannel)/board?limit=50")
         try await openBoard(bench, of: otherBoard, cards: [try card(lower, in: otherBoard)])
         first.answer(try boardPage([try card(higher)], seq: 10))
         await bench.until { bench.store.running == 1 }
-        #expect(bench.store.board?.channel == otherBoard && ids(bench) == [lower])
-        bench.store.open(board: boardChannel)
+        #expect(bench.store.board?.scope == .channel(otherBoard) && ids(bench) == [lower])
+        bench.store.open(board: .channel(boardChannel))
         try await bench.asked("GET /v1/channels/\(boardChannel)/board?limit=50").answer(try boardPage([try card(higher)], seq: 12))
         await bench.until { ids(bench) == [higher] }
     }
@@ -318,7 +318,7 @@ func ids(_ bench: Bench) -> [String] {
         try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 20))
         let again = try await bench.asked("GET /v1/channels/\(boardChannel)/board?limit=50")
         bench.store.closeBoard()
-        bench.store.open(board: boardChannel)
+        bench.store.open(board: .channel(boardChannel))
         try await bench.asked("GET /v1/channels/\(boardChannel)/board?limit=50").answer(try boardPage([try card(shipping)], seq: 21))
         await bench.until { ids(bench) == [shipping] }
         again.answer(try boardPage([try card(testing)], seq: 20))
@@ -342,7 +342,7 @@ func ids(_ bench: Bench) -> [String] {
         try await breakStream(bench, opened)
         try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 30))
         try await bench.asked("GET /v1/channels/\(boardChannel)/board?limit=50").reply(.failure(.unreachable("gone")))
-        await bench.until { bench.store.failed[.board(boardChannel)] != nil }
+        await bench.until { bench.store.failed[.board(.channel(boardChannel))] != nil }
         #expect(ids(bench) == [shipping] && bench.store.board?.isRead == false)
     }
 }

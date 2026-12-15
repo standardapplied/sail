@@ -355,13 +355,13 @@ final class LiveWorld {
     /// What `app`'s store holds of its board, its connection and its writes, beside every card the server answers for that board now.
     func board(of app: LiveApp) async throws -> String {
         let store = app.store
-        guard let board = store.board else { return "\(app.name) holds no board (connection \(store.connection))" }
+        guard let board = store.board, case let .channel(channel) = board.scope else { return "\(app.name) holds no channel's board (connection \(store.connection))" }
         let mine = board.cards.map(Self.card).joined(separator: "\n  ")
         let client = try Live.client(app === a ? "A_VIEW" : "B_VIEW")
         var theirs: [BoardCard] = []
         var next: String?
         repeat {
-            let page = try await client.read(.board(channel: board.channel, before: next, limit: 100)).response
+            let page = try await client.read(.board(channel: channel, before: next, limit: 100)).response
             theirs += page.cards
             next = page.next
         } while next != nil

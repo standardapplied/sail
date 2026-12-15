@@ -207,14 +207,14 @@ struct SessionLiveTests {
         let task = { (id: String) in a.store.board?.cards.first { $0.thread.id == id }?.thread.task }
         try await world.step(a, "hear the board's channel") { a.store.me?.channels.contains { $0.id == channel } == true }
         a.store.open(channel: channel)
-        a.store.open(board: channel)
+        a.store.open(board: .channel(channel))
         try await world.step(a, "hold the empty board") { a.store.board?.isRead == true && a.settled }
         for id in tasks {
             a.store.change(task: id, TaskChange(waitsFor: id == tasks[1] ? [tasks[0]] : nil))
             try await world.step(a, "put \(id) on the board") { task(id) != nil && a.settled }
         }
         a.store.closeBoard()
-        a.store.open(board: channel)
+        a.store.open(board: .channel(channel))
         try await world.step(a, "read the board's first page") { a.store.board?.isRead == true && a.settled }
         #expect(a.store.board?.cards.count == min(5, Live.boardPage) && a.store.board?.more == (Live.boardPage < 5))
         while a.store.board?.more == true {

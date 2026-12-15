@@ -100,16 +100,18 @@ package final class ShellModel {
         section == .work && !welcomes ? destination : nil
     }
 
-    /// The side panel shows: a destination is chosen, whose panel the card lays beside its main surface, and it is not put away.
+    /// The side panel shows: a destination is chosen that lays one beside its main surface, and it is not put away.
     package var showsSidePanel: Bool {
-        chosen != nil && !sidePanelHidden
+        chosen?.hasSidePanel == true && !sidePanelHidden
     }
 
-    /// What ⌘\ does now.
+    /// What ⌘\ does now: nothing, with its reason, over a sheet, in the Account, where no destination shows or one with no side
+    /// panel does.
     package var sidebarCommand: SidebarCommand {
         if sheetUp { return .off(ShellWords.sheetOpen) }
         if section != .work { return .off(ShellWords.accountHasNoSidebar) }
-        guard chosen != nil else { return .off(ShellWords.noSidebar) }
+        guard let chosen else { return .off(ShellWords.noSidebar) }
+        guard chosen.hasSidePanel else { return .off(ShellWords.hasNoSidebar(chosen.title)) }
         return SidebarCommand(hides: !sidePanelHidden, reason: nil)
     }
 

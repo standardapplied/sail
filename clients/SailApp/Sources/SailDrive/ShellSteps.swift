@@ -7,7 +7,7 @@ import SailTerminalView
 extension Driver {
     /// The shell's steps: where the window is, the destination the rail chooses, a control of the rail, the band or a side panel
     /// pressed as VoiceOver presses it, found by its accessibility identifier and never by its place or its words, whether Back and
-    /// Forward are on, the jump field open and what it lists, the side panel shown or not, and what holds the keys.
+    /// Forward are on, an element found by its identifier, the jump field open and what it lists, the side panel shown or not, and what holds the keys.
     func performShell(_ step: Step) async -> (Bool, String)? {
         if let parts = step.place {
             let says = await waitUntil(step.seconds ?? 5) { self.placeParts == parts }
@@ -20,6 +20,10 @@ extension Driver {
         }
         if let id = step.axPress {
             return await press(id, within: step.seconds ?? 5)
+        }
+        if let id = step.axFinds {
+            let found = await waitUntil(step.seconds ?? 5) { self.element(id) != nil }
+            return (found, "the window \(found ? "holds" : "holds no") \(id); it shows \(placeSaid)")
         }
         if let parts = step.threadDrawers {
             let open = { self.shell.channels.pane.drawers.map { "\($0)" } }

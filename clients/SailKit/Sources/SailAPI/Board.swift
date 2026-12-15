@@ -59,6 +59,8 @@ public struct TaskChange: Encodable, Equatable, Sendable {
 }
 
 extension Route {
+    package static let tasks = ["v1", "tasks"]
+
     package static func task(thread id: String) -> [String] {
         thread(id) + ["task"]
     }
@@ -81,6 +83,12 @@ extension Endpoint where Response == BoardPage {
     /// A page of `channel`'s board: the first, or the one after the page whose `next` is `before`, a token passed back as it came.
     public static func board(channel id: String, before: String? = nil, limit: Int? = nil) -> Self {
         Self(.get, Route.channel(id) + ["board"], query: [("before", before), ("limit", limit.map(String.init))])
+    }
+
+    /// A page of the board across every channel the caller is in (`GET /v1/tasks`), in the board's order: the first, or the one after
+    /// the page whose `next` is `before`, a token passed back as it came.
+    public static func tasks(before: String? = nil, limit: Int? = nil) -> Self {
+        Self(.get, Route.tasks, query: [("before", before), ("limit", limit.map(String.init))])
     }
 }
 

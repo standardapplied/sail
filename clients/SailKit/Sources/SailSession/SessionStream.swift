@@ -79,13 +79,13 @@ extension SessionStore {
             default: break
             }
         }
-        if let channel = board?.channel {
-            let opening = opens[.board(channel)]
-            switch await again(asked, { [self] () async throws(SailError) in try await readBoard(channel) }) {
-            case let .success((page, at))? where unchanged(.board(channel), since: opening): hold(page, of: channel, at: at)
-            case .failure(.refused)? where unchanged(.board(channel), since: opening): letGoBoard()
-            case let .failure(error)? where fails(.board(channel), since: opening):
-                (failed[.board(channel)], failed[.cards(channel)]) = (error, nil)
+        if let scope = board?.scope {
+            let opening = opens[.board(scope)]
+            switch await again(asked, { [self] () async throws(SailError) in try await readBoard(scope) }) {
+            case let .success((page, at))? where unchanged(.board(scope), since: opening): hold(page, of: scope, at: at)
+            case .failure(.refused)? where unchanged(.board(scope), since: opening): letGoBoard()
+            case let .failure(error)? where fails(.board(scope), since: opening):
+                (failed[.board(scope)], failed[.cards(scope)]) = (error, nil)
                 board?.at = nil
             case nil: return
             default: break
@@ -123,7 +123,7 @@ extension SessionStore {
         let open = switch scope {
         case let .channel(id): openChannel == id || listed.contains(id)
         case let .thread(id): openThread == id
-        case let .board(id): board?.channel == id
+        case let .board(scope): board?.scope == scope
         case let .environment(id): environment?.channel == id
         case .inbox: inbox != nil
         default: false
@@ -260,12 +260,15 @@ extension SessionStore {
         switch change.type {
         case "channel.added", "channel.changed":
             let channel = try change.object(Channel.self)
+            if change.type == "channel.added", me?.channels.contains(where: { $0.id == channel.id }) == false { readEveryChannelAgain(joined: change.id) }
             read(threadsOf: channel, at: change.id)
             guard fresh(&meAt, change.id) else { return channel.readUpTo == nil ? [] : .threads }
             place(answeredAt[.me(channel.id)].map { change.id <= $0 } == true ? channel.marked(nil) : channel)
             return channel.readUpTo == nil ? .me : .held
         case "channel.removed":
-            guard let id = change.channelID, fresh(&meAt, change.id) else { return [] }
+            let held = board
+            if let id = change.channelID, board?.scope == .everyChannel, board?.at.map({ change.id > $0 }) ?? true { board?.remove(channel: id) }
+            guard let id = change.channelID, fresh(&meAt, change.id) else { return board == held ? [] : .board }
             me = me?.replacing(me?.channels.filter { $0.id != id } ?? [])
             letGo(channel: id)
             pending.removeAll { $0.into.channel == id }
@@ -273,7 +276,7 @@ extension SessionStore {
             if openChannel == id { openChannel = nil }
             listed.remove(id)
             if thread?.channelID == id { show(thread: nil) }
-            if board?.channel == id { letGoBoard() }
+            if board?.scope == .channel(id) { letGoBoard() }
             if environment?.channel == id { letGoEnvironment() }
         case "thread.added", "thread.changed", "thread.read":
             place(try change.object(ChannelThread.self), at: change.id, adds: change.type == "thread.added")

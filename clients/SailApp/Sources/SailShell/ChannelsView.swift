@@ -3,6 +3,7 @@ import SailAPI
 import SailControls
 import SailLook
 import SailSession
+import SwiftUI
 
 /// The card's main surface beside the side panel, live from the app's ``SessionStore``: the place chosen for the destination the
 /// rail chose (``ShellModel/destination``), and the rows of its side panel (``channelsPanel``, ``terminalsPanel``), which the
@@ -16,7 +17,10 @@ import SailSession
 /// read then saying why. Each is let go while the section is hidden or its window is off screen (``away(_:)``), and opened again when it shows. The Inbox, chosen on
 /// the rail, lists the person's inbox in its side panel (``inboxPanel``), held open in the store as the board is, while it shows; an
 /// item chosen there shows its thread in the main surface, the thread's pane over all of it, the Inbox still chosen; with none open,
-/// the main surface says the inbox is empty or to choose an item. The first
+/// the main surface says the inbox is empty or to choose an item. Tasks, chosen on the rail, lays no side panel: the board of every
+/// channel (``TasksBoard``, SwiftUI, hosted here as the other places' panes are) takes the whole card, held open in the store as a
+/// channel's board is while it shows; empty, or its first read failed, the main surface says so in its place; a card chosen opens its
+/// thread in its channel, as a jump there does. The first
 /// channel is
 /// opened when the section is first shown, then the one chosen
 /// last this launch. Each part is drawn again only for what touched it: the side panel for the person
@@ -78,6 +82,7 @@ public final class ChannelsView: NSView {
             pane.clear()
             pane.store = store
             board.store = store
+            tasks.store = store
             environment.store = store
             inboxPanel.store = store
             inboxPanel.opened(nil)
@@ -126,6 +131,11 @@ public final class ChannelsView: NSView {
     package let inboxPanel = InboxPanelModel()
     /// What the main surface says in the Inbox while no item is open: the inbox is empty, or to choose an item.
     package private(set) var inboxState: EmptyState?
+    /// Tasks: the board of every channel, and its SwiftUI view, hosted.
+    package let tasks = TasksModel()
+    package let tasksPane: NSView
+    /// What the main surface says in Tasks in place of the columns: no task is on the board, or why it could not be read.
+    package private(set) var tasksState: EmptyState?
     package let terminals: TerminalsView
     /// The destination chosen on the rail: Home at first.
     package private(set) var destination: Destination {
@@ -140,6 +150,11 @@ public final class ChannelsView: NSView {
     /// The Inbox is chosen with an item open, whose thread fills the main surface.
     private var inboxThreadShows: Bool {
         inboxChosen && inboxPanel.open != nil
+    }
+
+    /// Tasks is chosen, and its board shows across the whole card.
+    package var tasksChosen: Bool {
+        destination == .tasks
     }
 
     /// Terminals is chosen, and shows in place of the channel, its terminals listed in its side panel.
@@ -182,9 +197,9 @@ public final class ChannelsView: NSView {
         shell.welcomes
     }
 
-    /// Whether the Inbox, Terminals or the welcome shows in the channel's place.
-    private var elsewhere: Bool {
-        inboxChosen || terminalsChosen || welcomes
+    /// Whether the Inbox, Tasks, Terminals or the welcome shows in the channel's place.
+    package var elsewhere: Bool {
+        inboxChosen || tasksChosen || terminalsChosen || welcomes
     }
     package private(set) var draws = Draws()
     /// The view chosen last this launch for each channel that was not shown its threads.
@@ -207,13 +222,17 @@ public final class ChannelsView: NSView {
         pane = ThreadPane(look: look, mono: mono, titleFont: titleFont, defaults: defaults)
         board = BoardPane(look: look, titleFont: titleFont)
         environment = EnvironmentPane(look: look, mono: mono, titleFont: titleFont)
+        let hosting = NSHostingView(rootView: TasksSurface(shell: shell, model: tasks))
+        hosting.sizingOptions = []
+        tasksPane = hosting
         self.terminals = terminals
         super.init(frame: .zero)
         pane.clipsToBounds = true
         board.isHidden = true
         environment.isHidden = true
+        tasksPane.isHidden = true
         terminals.isHidden = true
-        for view in [pane, board, environment, terminals] as [NSView] {
+        for view in [pane, board, environment, tasksPane, terminals] as [NSView] {
             addSubview(view)
         }
         pane.onExpanded = { [weak self] in
@@ -225,6 +244,8 @@ public final class ChannelsView: NSView {
             leaving(unless: store?.openThread == id) { [weak self] in self?.openFromTheBoard(id) }
         }
         inboxPanel.onChoose = { [weak self] open in self?.openFromTheInbox(open) }
+        tasks.onOpen = { [weak self] channel, thread in self?.go(to: channel, part: .threads, thread: thread) }
+        tasks.onSignInAgain = { [weak self] in self?.onSignInAgain() }
         inboxPanel.holdsUnsaved = { [weak self] in self?.pane.unsavedFile != nil }
         inboxPanel.now = { [weak self] in self?.now() ?? Date() }
         channelsPanel.onChoose = { [weak self] id in
@@ -357,6 +378,8 @@ public final class ChannelsView: NSView {
     /// list touches either only when it changes them, not at every thread's change.
     private var boardNamed: [Member]?
     private var environmentNamed: [Member]?
+    /// The members of every channel held when Tasks last named its cards' people by them.
+    private var tasksNamed: [String: [Member]]?
 
     /// Whether the board shows: chosen, in a section shown, its window on screen.
     private var boardShows: Bool {
@@ -371,6 +394,11 @@ public final class ChannelsView: NSView {
     /// Whether the inbox shows: chosen, in a section shown, its window on screen.
     private var inboxShows: Bool {
         inboxChosen && !isHiddenOrHasHiddenAncestor && !offScreen
+    }
+
+    /// Whether Tasks shows: chosen, in a section shown, its window on screen.
+    private var tasksShows: Bool {
+        tasksChosen && !isHiddenOrHasHiddenAncestor && !offScreen
     }
 
     /// Hidden, the section lets the board, the Environment and the inbox go: the store holds each open only while it shows, and
@@ -417,6 +445,10 @@ public final class ChannelsView: NSView {
         if inboxShows, !changed.isDisjoint(with: [.inbox, .me, .connection]) {
             if let store, store.asks, store.inbox == nil { showThePart() } else { drawInbox() }
         }
+        if tasksShows, !changed.isDisjoint(with: [.board, .me, .connection]) || changed.contains(.threads) && store?.members != tasksNamed {
+            tasksNamed = store?.members
+            if let store, store.asks, store.board == nil { showThePart() } else { drawTasks() }
+        }
         if terminalsChosen { terminalsPanel.told(changed) }
         if let addPeople, !changed.isDisjoint(with: [.me, .threads, .connection]) {
             if addPeople.channel == chosen { addPeople.show() } else { addPeople.withdraw() }
@@ -453,10 +485,10 @@ public final class ChannelsView: NSView {
     /// once with none. A kept file shown to no one is asked about where it stands.
     func askToLeave(then go: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void) {
         askingToLeave = true
-        let before = (inbox: inboxChosen, terminals: terminalsChosen, part: part), held = window.flatMap { KeyHolder.of($0.firstResponder) as? NSView }
-        let hidden = before.inbox && !inboxThreadShows || before.terminals || before.part != .threads
+        let before = (inbox: inboxChosen, tasks: tasksChosen, terminals: terminalsChosen, part: part), held = window.flatMap { KeyHolder.of($0.firstResponder) as? NSView }
+        let hidden = before.inbox && !inboxThreadShows || before.tasks || before.terminals || before.part != .threads
         let reveals = pane.unsavedFile != nil && (pane.kept == nil || pane.keptShows) && hidden
-        environment.keptBehind = reveals && !before.inbox && !before.terminals && before.part == .environment
+        environment.keptBehind = reveals && !before.inbox && !before.tasks && !before.terminals && before.part == .environment
         if reveals { show(inbox: false, part: .threads) }
         pane.askToLeave(then: { [weak self] in
             guard let self else { return go() }
@@ -470,7 +502,13 @@ public final class ChannelsView: NSView {
             guard let self else { return otherwise() }
             askingToLeave = false
             if reveals {
-                if before.terminals { showTerminals() } else { show(inbox: before.inbox, part: before.part) }
+                if before.terminals {
+                    showTerminals()
+                } else if before.tasks {
+                    showTasks()
+                } else {
+                    show(inbox: before.inbox, part: before.part)
+                }
                 environment.keptBehind = false
                 if let held, held.window === window, !held.isHiddenOrHasHiddenAncestor { window?.makeFirstResponder(held) } else { giveKeys() }
             }
@@ -522,6 +560,7 @@ public final class ChannelsView: NSView {
         if terminalsChosen { return .terminals(terminals.model.chosen) }
         if welcomes { return nil }
         if inboxChosen { return .inbox(inboxPanel.open) }
+        if tasksChosen { return .tasks }
         return chosen.map { WindowPlace.channel($0, part: part, open: store?.openThread) }
     }
 
@@ -537,6 +576,7 @@ public final class ChannelsView: NSView {
         showExpansion()
         board.isHidden = !onBoard
         environment.isHidden = !onEnvironment
+        tasksPane.isHidden = !tasksChosen
         terminals.isHidden = !terminalsChosen
         welcome?.isHidden = !welcomes
         needsLayout = true
@@ -545,9 +585,10 @@ public final class ChannelsView: NSView {
         if !environment.keptBehind { environment.channel = onEnvironment ? chosen : nil }
         guard let store else { return }
         let shows = !isHiddenOrHasHiddenAncestor && !offScreen
-        if onBoard, shows, let chosen, store.board?.channel != chosen {
-            store.open(board: chosen)
-        } else if !(onBoard && shows), store.board != nil {
+        let scope: BoardScope? = !shows ? nil : tasksChosen ? .everyChannel : onBoard ? chosen.map(BoardScope.channel) : nil
+        if let scope, store.board?.scope != scope {
+            store.open(board: scope)
+        } else if scope == nil, store.board != nil {
             store.closeBoard()
         }
         if onEnvironment, shows, let chosen, store.environment?.channel != chosen {
@@ -563,6 +604,37 @@ public final class ChannelsView: NSView {
         if onBoard { board.show() }
         if onEnvironment { environment.show() }
         if inboxChosen { drawInbox() } else { sayInbox() }
+        if tasksChosen { drawTasks() } else { sayTasks() }
+    }
+
+    /// Tasks' board drawn from the store, and what the main surface says in place of its columns.
+    private func drawTasks() {
+        tasks.draw()
+        sayTasks()
+    }
+
+    /// What the main surface says in Tasks in place of the columns: that no task is on the board, or why it could not be read, with
+    /// what mends it where something does; nothing while columns show or Tasks is not chosen. Made again only when that changes.
+    private func sayTasks() {
+        let words: (icon: LineIcon, title: String, body: String, mends: String?)? = switch tasksChosen ? tasks.shows : nil {
+        case .empty?: (.layers, BoardWords.empty, BoardWords.emptyBody, nil)
+        case let .failed(error)?: (.cloudOff, BoardWords.failed, error.description, error.mends)
+        case .reading?, .columns?, nil: nil
+        }
+        guard words?.body != tasksState?.body.stringValue || words?.title != tasksState?.title.stringValue else { return }
+        tasksState?.removeFromSuperview()
+        tasksState = words.map { said in
+            let mends = said.mends.map { [SailButton($0, kind: .secondary, look: look, target: self, action: #selector(mendTasks(_:)))] } ?? []
+            let made = EmptyState(icon: said.icon, title: said.title, body: said.body, actions: mends, look: look, titleFont: titleFont)
+            made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            addSubview(made, positioned: .below, relativeTo: terminals)
+            return made
+        }
+        needsLayout = true
+    }
+
+    @objc private func mendTasks(_: Any?) {
+        tasks.tryAgain()
     }
 
     /// The Inbox's side panel drawn from the store, the item open followed where it left the list, and what the main surface says
@@ -603,13 +675,28 @@ public final class ChannelsView: NSView {
     }
 
     /// `destination` chosen on the rail: the one place that says what each shows (``showHome()``, ``showInbox(movingKeys:)``,
-    /// ``showTerminals(givingKeys:)``).
+    /// ``showTasks()``, ``showTerminals(givingKeys:)``).
     package func show(_ destination: Destination) {
         switch destination {
         case .home: showHome()
         case .inbox: showInbox()
+        case .tasks: showTasks()
         case .terminals: showTerminals()
         }
+    }
+
+    /// Tasks chosen, on the rail, by the jump field, Back or Forward: its board shown across the whole card in place of the channel
+    /// as it was left, the thread kept behind as the inbox keeps it, and given the keys, chosen already or not.
+    package func showTasks() {
+        guard !signedOut else { return }
+        if !tasksChosen {
+            made = nil
+            destination = .tasks
+            showThePart()
+            drawPanels()
+            onPlace()
+        }
+        giveKeys()
     }
 
     /// Home chosen: the channel chosen shown again as it was left, its thread kept, in place of the Inbox or Terminals; with no
@@ -657,7 +744,7 @@ public final class ChannelsView: NSView {
     private var keysInThePlace: Bool {
         guard let window else { return false }
         guard let holder = KeyHolder.of(window.firstResponder) as? NSView else { return true }
-        return [pane, board, environment, terminals].contains { !$0.isHidden && holder.isDescendant(of: $0) }
+        return [pane, board, environment, tasksPane, terminals].contains { !$0.isHidden && holder.isDescendant(of: $0) }
     }
 
     /// The keys given to what shows in the channel's place now: the thread's composer, in a channel's threads or opened from the
@@ -666,6 +753,10 @@ public final class ChannelsView: NSView {
     package func giveKeys() {
         if terminalsChosen { return terminals.shown() }
         if welcomes { return }
+        if tasksChosen {
+            window?.makeFirstResponder(tasksPane)
+            return tasks.takeKeys()
+        }
         if !inboxChosen || inboxThreadShows, part == .threads, pane.focusComposer() { return }
         window?.makeFirstResponder(nil)
     }
@@ -986,6 +1077,7 @@ public final class ChannelsView: NSView {
         board.look = look
         environment.look = look
         inboxState?.look = look
+        tasksState?.look = look
         terminals.look = look
         noChannels?.look = look
         needsDisplay = true
@@ -1046,6 +1138,8 @@ public final class ChannelsView: NSView {
         board.frame = NSRect(x: 0, y: top, width: width, height: under)
         environment.frame = board.frame
         if let inboxState { ChannelsView.centre(inboxState, in: bounds) }
+        tasksPane.frame = bounds
+        if let tasksState { ChannelsView.centre(tasksState, in: bounds) }
         terminals.frame = bounds
         welcome?.frame = bounds
         if let noChannels { ChannelsView.centre(noChannels, in: bounds) }
