@@ -416,7 +416,7 @@ extension FilesStage {
         guard let pane else { return nil }
         return FilePaneShown(
             view: pane, editor: pane.editor, text: pane.editor.string, clean: !pane.unsaved, editable: pane.editor.isEditable, note: pane.noteWords, sentence: pane.sentenceWords,
-            facts: pane.factsWords, image: pane.image, sliding: slide != nil, readTheirs: { [weak pane] in pane?.theirs?.text }
+            facts: pane.factsWords, image: pane.image, sliding: slide != nil, settled: pane.settled, holdsText: pane.holdsText, readTheirs: { [weak pane] in pane?.theirs?.text }
         )
     }
 

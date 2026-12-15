@@ -133,8 +133,10 @@ import Testing
             "GET /v1/channels/\(agents)/members": ("channel-members-agents", "wire-next", 0), "GET /v1/inbox?limit=50": ("inbox", "wire", 0),
             "GET /v1/threads/\(turn)": ("thread-turn-open", "wire", 9), "GET /v1/threads/\(turn)/messages?limit=50": ("thread-messages-turn", "wire", 9),
         ]
+        let handled = Told()
         let answering = Task { @MainActor in
             while let asked = await desk.asked.next() {
+                defer { handled.count() }
                 guard let answer = answers[asked.line] else { continue }
                 asked.answer(try Wire.answer(answer.name, in: answer.folder, seq: answer.seq) { body in
                     if asked.line == "GET /v1/me" {
@@ -152,6 +154,12 @@ import Testing
         try #require(await Support.until(10) { shell.sessions?.me != nil })
         shell.show(.channel(agents, part: .threads, thread: turn))
         try #require(await Support.until(10) { shell.sessions?.spoken != nil }, "the thread with its agent speaking never opened")
+        let quiet = { () -> Bool in
+            let asked = desk.requests.withLock { $0.filter { !$0.hasPrefix("OPEN ") }.count }
+            guard let store = shell.sessions, handled.times == asked else { return false }
+            return store.threads[agents] != nil && store.members[agents] != nil && store.thread?.id == turn && shell.model.inboxCount == store.me?.inboxOpen
+        }
+        try #require(await Support.until(10) { quiet() }, "a read the shell observes was never answered")
         shell.settle()
         var said = shell.sessions?.spoken?.text ?? ""
         for (index, word) in [" and", " more", " words"].enumerated() {

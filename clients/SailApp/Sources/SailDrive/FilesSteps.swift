@@ -97,8 +97,9 @@ extension Driver {
         }
         if let name = step.fileOpen {
             guard filesHere.openFile(at: Self.filesPath(name)) else { return (false, "no file row \(name) to open") }
-            let opened = await waitForState(step.seconds ?? 10) { pane()?.sliding == false }
-            return (opened, "the file pane: \(pane().map { "\($0.text.utf8.count) bytes" } ?? "none")")
+            let opened = await waitForState(step.seconds ?? 10) { pane().map { !$0.sliding && $0.settled && (!$0.holdsText || $0.editable) } == true }
+            let said = pane().map { "\($0.text.utf8.count) bytes\($0.settled ? "" : ", still read")\($0.holdsText && !$0.editable ? ", not yet typed in" : "")" }
+            return (opened, "the file pane: \(said ?? "none")")
         }
         if let text = step.fileShows {
             let shown = await waitForState(step.seconds ?? 10) { pane()?.text == text && pane()?.editable == true }

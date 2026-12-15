@@ -545,6 +545,21 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         NSPasteboard.general.setString(file.path.shown, forType: .string)
     }
 
+    /// The file's first read has settled: its text is whole in the view, or the pane says what it is instead (an image, why it is
+    /// not shown).
+    var settled: Bool {
+        switch file.state {
+        case .reading: false
+        case .text: file.whole
+        case .image, .notText, .tooLarge, .notAFile, .refused: true
+        }
+    }
+
+    /// The file is text, which the person types in once it is whole.
+    var holdsText: Bool {
+        file.state == .text
+    }
+
     /// The one line's words, nil while none shows.
     var noteWords: String? {
         note.isHidden ? nil : note.stringValue

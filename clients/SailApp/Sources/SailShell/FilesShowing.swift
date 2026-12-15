@@ -47,6 +47,9 @@ package struct FilePaneShown {
     package let image: ImageView
     /// It slides in or out still.
     package let sliding: Bool
+    /// The file's first read has settled (``FilePane/settled``), and whether the file is text, which is typed in once it has.
+    package let settled: Bool
+    package let holdsText: Bool
     let readTheirs: @MainActor () -> String?
 
     /// The workspace's bytes the pane holds for Compare, as text, decoded when asked.
