@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.84.5
+
+- **Tasks is a destination on the rail: the board across every channel takes the whole window beside it.** It has the columns a channel's board has (Needs you, Ready, In progress, In review, Done), each card saying its channel, kept live as tasks change anywhere; a card's menu moves, claims, releases, drops and takes off its task as on a channel's board. Choosing a card, or Return on the one the arrow keys stand on, opens its thread in its channel, and Back returns to Tasks. There is no side panel there, so the sidebar toggle is off and says why.
+- **Configure is a destination at the rail's foot.** Its side panel lists Company, Routines, Skills, Integrations, Environments and Computers, the pages the server backs today; the page chosen shows in the main surface and is kept on this Mac. Company names the company in place and sets or removes its logo (an admin's to change; any image is sent as a square PNG of at most 256 KB, and a refusal is said under it), the rail's tile following; Routines, Skills, Integrations and Computers list what the server holds, read-only; Environments opens each channel's Environment. Name this company now opens Company. View ▸ Show Configure, Back and Forward and ⌘K reach its pages. Entering Home or Terminals with no terminal gives its list the keys, as the Inbox and Configure do.
+
 ## 0.84.4
 
 - **The Inbox lists its items in the side panel, and the item chosen shows its thread beside it.** Choosing an item opens its thread in the main surface while the Inbox stays chosen, so it is answered without leaving the Inbox; Mark done and each snooze are on the row's menu, Mark done also at its end under the pointer. When the open item is done or answered the next one opens, and an empty inbox says "Nothing needs you". ↑ and ↓ walk the list and Return opens an item; Back and Forward step through the items opened.
